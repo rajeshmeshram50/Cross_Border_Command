@@ -14,6 +14,7 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ClmTncController extends Controller
 {
@@ -72,12 +73,25 @@ class ClmTncController extends Controller
     {
         $user = $request->user(); if (!$user) abort(401);
         if ($stop = $this->denied($user, 'view')) return $stop;
-        $query = ClmDocumentCategory::query()->orderBy('id');
+        $request->validate([
+            'status'   => 'nullable|in:active,inactive',
+            'sort'     => 'nullable|in:id_asc,id_desc,name_asc,name_desc',
+            'per_page' => 'nullable|integer|min:1|max:200',
+            'page'     => 'nullable|integer|min:1',
+        ]);
+        $sort = (string) $request->input('sort', 'id_asc');
+        $query = ClmDocumentCategory::query()->orderBy(str_starts_with($sort, 'name') ? 'name' : 'id', str_ends_with($sort, 'desc') ? 'desc' : 'asc');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
-        $rows = $query->get();
-        return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count()]);
+        if ($request->filled('status')) $query->where('status', $request->input('status'));
+        if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $query->where(fn ($w) => $w->where('name', 'ilike', $like)->orWhere('short_code', 'ilike', $like)->orWhere('code', 'ilike', $like));
+        }
+        $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
+        $total = $perPage ? (clone $query)->count() : null;
+        $rows = $perPage ? $query->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $query->get();
+        return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count(), 'total' => $total ?? $rows->count()]);
     }
-
     public function categoriesStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
@@ -86,7 +100,7 @@ class ClmTncController extends Controller
 
         $data = $request->validate([
             'short_code' => 'required|string|max:12',
-            'name'       => 'required|string|max:255',
+            'name'       => ['required', 'string', 'max:255', 'regex:/^[^<>]*$/'],
             'status'     => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
 
@@ -131,7 +145,7 @@ class ClmTncController extends Controller
 
         $data = $request->validate([
             'short_code' => 'sometimes|required|string|max:12',
-            'name'       => 'sometimes|required|string|max:255',
+            'name'       => ['sometimes', 'required', 'string', 'max:255', 'regex:/^[^<>]*$/'],
             'status'     => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
         if (isset($data['short_code'])) $data['short_code'] = strtoupper(trim($data['short_code']));
@@ -171,6 +185,14 @@ class ClmTncController extends Controller
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
+        $request->validate([
+            'status'     => 'nullable|in:active,inactive',
+            'regulatory' => ['nullable', Rule::in(ClmSegment::REG_VALUES)],
+            'segment_id' => 'nullable|integer|min:1',
+            'created_by' => 'nullable|integer|min:1',
+            'per_page'   => 'nullable|integer|min:1|max:200',
+            'page'       => 'nullable|integer|min:1',
+        ]);
         $query = ClmTncLibrary::query()
             ->where('scope', ClmTncLibrary::SCOPE_SEGMENT)
             ->orderBy('id', 'desc');
@@ -178,6 +200,15 @@ class ClmTncController extends Controller
 
         if (in_array($status = (string) $request->input('status', ''), ['active', 'inactive'], true)) {
             $query->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = ?", [$status]);
+        }
+        if ($request->filled('segment_id')) {
+            $query->whereJsonContains('segment_ids', (int) $request->input('segment_id'));
+        }
+        if ($request->filled('regulatory')) {
+            $query->whereRaw('LOWER(TRIM(regulatory)) = ?', [mb_strtolower(trim((string) $request->input('regulatory')))]);
+        }
+        if ($request->filled('created_by')) {
+            $query->where('created_by', (int) $request->input('created_by'));
         }
         if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
             $like = '%' . addcslashes($search, '%_\\') . '%';
@@ -199,6 +230,15 @@ class ClmTncController extends Controller
             $r->makeHidden('content');
         });
         $this->segmentsOfClient = $this->usageBySegments = [];
+        $names = $rows->flatMap(fn ($r) => \App\Support\SegmentGuard::names($r->segment))
+            ->map(fn ($n) => mb_strtolower(trim((string) $n)))->filter()->unique()->values()->all();
+        foreach ($rows->pluck('client_id')->unique() as $cid) {
+            $this->segmentsOfClient[(int) $cid] = $names
+                ? ClmSegment::where('client_id', $cid)
+                    ->whereRaw('LOWER(TRIM(name)) IN (' . implode(',', array_fill(0, count($names), '?')) . ')', $names)
+                    ->get(['id', 'name', 'regulatory_status'])
+                : collect();
+        }
         $usage = $this->proformaUsage($rows);
         $this->primeTncUsage($rows);
         foreach ($rows as $r) {
@@ -232,7 +272,37 @@ class ClmTncController extends Controller
             'status'     => ['sometimes', Rule::in(['active', 'inactive'])],
         ], ['content.max' => 'The terms are too long. Keep them under 256 KB.']);
 
+        $catExists = ClmDocumentCategory::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['category']))]);
+        MasterVisibility::applyReadScope($catExists, $user, null);
+        if (!$catExists->exists()) {
+            throw ValidationException::withMessages(['category' => 'Pick one of the document categories.']);
+        }
+        if (trim((string) ($data['segment'] ?? '')) !== '') {
+            $names = array_map(fn ($n) => mb_strtolower(trim((string) $n)), \App\Support\SegmentGuard::names($data['segment']));
+            $segs = ClmSegment::where('client_id', $user->client_id)
+                ->whereRaw('LOWER(TRIM(name)) IN (' . implode(',', array_fill(0, max(1, count($names)), '?')) . ')', $names ?: ['']);
+            if ((clone $segs)->doesntExist()) {
+                throw ValidationException::withMessages(['segment' => 'That segment was not found. Pick one from the list.']);
+            }
+            if (!empty($data['regulatory']) && (clone $segs)->where('regulatory_status', $data['regulatory'])->doesntExist()) {
+                throw ValidationException::withMessages(['regulatory' => 'The regulatory status does not match the segment.']);
+            }
+        }
+
         $data['party'] = '';
+
+        if (trim((string) ($data['segment'] ?? '')) === '') {
+            $general = ClmTncLibrary::where('client_id', $user->client_id)->where('scope', ClmTncLibrary::SCOPE_SEGMENT)
+                ->whereRaw('LOWER(TRIM(category)) = ?', [mb_strtolower(trim($data['category']))]);
+            if ($user->branch_id) { $general->where('branch_id', $user->branch_id); } else { $general->whereNull('branch_id'); }
+            if ($general->exists()) {
+                return response()->json([
+                    'status'  => false,
+                    'message' => 'A general entry already exists for this document category.',
+                    'errors'  => ['category' => ['This document category already has a general entry.']],
+                ], 422);
+            }
+        }
 
         if ($this->isNoteCategory($data['category'] ?? '')) {
             $data['segment'] = '';
@@ -614,7 +684,7 @@ class ClmTncController extends Controller
         }
 
         $known = ClmDocumentCategory::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['category']))]);
-        MasterVisibility::applyReadScope($known, $user, $branchId);
+        MasterVisibility::applyReadScope($known, $user, null);
         if (!$known->exists()) {
             return response()->json([
                 'status'  => false,

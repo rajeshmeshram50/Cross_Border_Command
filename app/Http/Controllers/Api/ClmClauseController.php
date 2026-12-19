@@ -440,7 +440,7 @@ class ClmClauseController extends Controller
                 'clause_type'   => trim($data['clause_type']),
                 'name'          => trim($data['name']),
                 'party'         => trim($data['party'] ?? ''),
-                'clause_status' => $data['clause_status'] ?: 'Active',   // null hit a NOT NULL column
+                'clause_status' => ($data['clause_status'] ?? null) ?: 'Active',   // null hit a NOT NULL column
                 'content'       => $data['content']       ?? null,
                 'created_by'    => $user->id,
                 'updated_by'    => $user->id,
