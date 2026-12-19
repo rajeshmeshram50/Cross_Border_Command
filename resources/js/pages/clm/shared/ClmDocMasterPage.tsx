@@ -368,8 +368,10 @@ function AuthListPopup({ cfg, doc, authorities, creatorName, onClose }: {
           </div>
         </Tooltip>
       ) },
-    { key: 'by', label: 'Created By', width: 150, align: 'left',
-      render: a => (creatorName(a) ? <span className="cdm-av__by">{MasterIcon.user()}{creatorName(a)}</span> : <span className="cdm-nil">—</span>) },
+    { key: 'by', label: 'Created By', width: 190, align: 'left',
+      render: a => (creatorName(a)
+        ? <Tooltip label={creatorName(a)}><span className="cdm-av__by">{MasterIcon.user()}<span>{creatorName(a)}</span></span></Tooltip>
+        : <span className="cdm-nil">—</span>) },
     { key: 'st', label: 'Status', width: 100,
       render: a => (a.status === 'inactive' ? <MkPill tone="grey" dot>Inactive</MkPill> : <MkPill tone="green" dot>Active</MkPill>) },
   ];
@@ -377,7 +379,7 @@ function AuthListPopup({ cfg, doc, authorities, creatorName, onClose }: {
     <MasterFormOverlay>
       <MasterFormBox className="cdm-av" aria-label={title}>
         <style>{`
-          .cdm-av { --mk-form-w: 860px; }
+          .cdm-av { --mk-form-w: 960px; }
           .mk-form.cdm-av > .mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; background: none; border: 26px solid rgba(255, 255, 255, .08); }
           .cdm-av .mk-pop-card { overflow: hidden; }
           .cdm-av .mk-tblwrap { overflow-x: hidden; }
@@ -387,7 +389,8 @@ function AuthListPopup({ cfg, doc, authorities, creatorName, onClose }: {
           .cdm-av .cdm-av__name :is(b, small) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
           .cdm-av .cdm-av__name b { font: 800 12.5px/1.25 var(--mk-font, 'DM Sans', sans-serif); color: #0c2c3a; }
           .cdm-av .cdm-av__name small { font: 500 11px/1.35 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; white-space: normal; }
-          .cdm-av .cdm-av__by { display: inline-flex; align-items: center; gap: 5px; font: 700 11.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #334155; }
+          .cdm-av .cdm-av__by { display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; font: 700 11.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #334155; }
+          .cdm-av .cdm-av__by > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
           .cdm-av .cdm-av__by svg { flex-shrink: 0; width: 12px; height: 12px; color: #0891b2; }
           .cdm-av .cdm-nil { font: 600 11.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #94a3b8; }
           [data-bs-theme="dark"] .cdm-av .cdm-av__name b { color: #f1f5f9; }
