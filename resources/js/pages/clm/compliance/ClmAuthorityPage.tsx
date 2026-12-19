@@ -140,6 +140,12 @@ export default function ClmAuthorityPage() {
           ? <Tooltip label={r.description} maxWidth={460}><span className="auth-desc">{r.description}</span></Tooltip>
           : <span className="auth-desc">{r.description}</span>)
         : '—') },
+    { key: 'act', label: 'Action', width: 130,
+      render: r => (
+        <MkActions>
+          <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => { setEditing(r); setModalOpen(true); }} />
+        </MkActions>
+      ) },
   ];
 
   return (
