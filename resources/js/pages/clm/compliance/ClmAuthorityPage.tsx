@@ -16,7 +16,7 @@ import { lazyPage } from '../../../utils/lazyPage';
 import { saveBlobResponse } from '../../../utils/downloadFile';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
-import { PER_PAGE, clmListLoad } from '../shared/clmShared';
+import { PER_PAGE, clmBlobProblem, clmListLoad } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import { CLM_AUTH_NAME_MAX as CLM_NAME_MAX, CLM_AUTH_DESC_MAX as CLM_DESC_MAX } from '../shared/clmCommon';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
@@ -146,8 +146,8 @@ export default function ClmAuthorityPage() {
       const res = await api.get<Blob>('/clm/authorities/export', { params: { ...(search ? { search } : {}), format: 'xlsx' }, responseType: 'blob' });
       const name = saveBlobResponse(res, 'CLM_Authorities.xlsx');
       toast.success('Export ready', `${name} has been downloaded.`);
-    } catch {
-      toast.error('Export failed', 'Could not export the authorities. Please try again.');
+    } catch (e) {
+      toast.error('Export failed', await clmBlobProblem(e, 'Could not export the authorities. Please try again.'));
     } finally {
       setExporting(false);
     }
