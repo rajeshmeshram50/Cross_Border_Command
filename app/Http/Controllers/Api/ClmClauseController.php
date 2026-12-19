@@ -207,9 +207,9 @@ class ClmClauseController extends Controller
 
         $rows = $perPage ? $query->forPage($page, $perPage)->get() : $query->get();
 
-        $used = $this->usedClauseNames((int) $user->client_id);
+        $used = $this->clauseUsageSet((int) $user->client_id);
         foreach ($rows as $row) {
-            $row->in_use = isset($used[mb_strtolower(trim((string) $row->name))]) ? 1 : 0;
+            $row->in_use = isset($used[mb_strtolower(e(trim((string) $row->name)))]) ? 1 : 0;
         }
 
         return response()->json([
@@ -220,31 +220,40 @@ class ClmClauseController extends Controller
         ]);
     }
 
-    private function usedClauseNames(int $clientId): array
+    /**
+     * Lowercased clause headings (<h3>) printed in the client's CTC contracts, agreement, T&C and
+     * trade-document templates. Built once per template change and cached: a fingerprint of each
+     * table (row count and latest update) is the cache key, so an edit gives a fresh set.
+     */
+    private function clauseUsageSet(int $clientId): array
     {
-        $build = function () use ($clientId): array {
-            $names = ClmClauseLibrary::where('client_id', $clientId)
-                ->whereNotNull('name')->pluck('name');
-
-            $items = [];
-            foreach ($names as $name) {
-                $needle = $this->clauseNeedle((string) $name);
-                if ($needle === '') continue;
-                $items[] = ['row' => (object) ['in_use' => 0, 'name' => (string) $name], 'needle' => $needle];
+        $sources = [
+            ['ctc_contracts', "coalesce(t.content, '') || ' ' || coalesce(t.versions::jsonb::text, '')"],
+            ['clm_agreement_library', "coalesce(t.content, '')"],
+            ['clm_tnc_library', "coalesce(t.content, '')"],
+            ['clm_trade_doc_library', "coalesce(t.content, '')"],
+        ];
+        $build = function () use ($clientId, $sources): array {
+            $set = [];
+            foreach ($sources as [$table, $text]) {
+                $heads = DB::select(
+                    "select distinct lower(m[1]) as h from {$table} t, regexp_matches({$text}, '<h3>([^<]*)</h3>', 'g') m where t.client_id = ?",
+                    [$clientId]
+                );
+                foreach ($heads as $r) $set[$r->h] = true;
             }
-            $this->scanCtcForClauses($clientId, $items);
-
-            $used = [];
-            foreach ($items as $it) {
-                if ($it['row']->in_use) $used[mb_strtolower(trim($it['row']->name))] = true;
-            }
-            return $used;
+            return $set;
         };
 
+        $parts = [];
+        foreach ($sources as [$table]) {
+            $f = DB::selectOne("select count(*) as c, max(updated_at) as u from {$table} where client_id = ?", [$clientId]);
+            $parts[] = $f->c . '|' . $f->u;
+        }
         try {
             return \Illuminate\Support\Facades\Cache::remember(
-                'clm:clause:used:v2:' . $clientId,
-                now()->addSeconds(60),
+                'clm:clause:usage:' . $clientId . ':' . md5(implode(';', $parts)),
+                now()->addDay(),
                 $build
             );
         } catch (\Throwable $e) {
@@ -252,48 +261,51 @@ class ClmClauseController extends Controller
         }
     }
 
+    /**
+     * Marks each item whose needle appears in a CTC contract (content and versions) or in a
+     * Clause Library-linked template. The match runs in SQL, so no content is loaded into PHP.
+     */
     private function scanCtcForClauses(int $clientId, array $items): void
     {
         $items = array_values(array_filter($items, fn($it) => ($it['needle'] ?? '') !== ''));
         if (!$items) return;
-        \App\Models\CtcContract::where('client_id', $clientId)
-            ->select('id', 'content', 'versions')
-            ->chunkById(25, function ($chunk) use ($items) {
-                foreach ($chunk as $c) {
-                    $hay = mb_strtolower((string) $c->content);
-                    foreach ((array) ($c->versions ?? []) as $v) {
-                        $hay .= "\n" . mb_strtolower((string) ($v['content'] ?? ''));
-                    }
-                    $allDone = true;
-                    foreach ($items as $it) {
-                        if ($it['row']->in_use) continue;
-                        if (mb_strpos($hay, $it['needle']) !== false) $it['row']->in_use = 1;
-                        else $allDone = false;
-                    }
-                    if ($allDone) return false;
-                }
-            });
 
         // The same Clause Library picker also inserts clauses into Agreement Library templates, T&C
         // entries and Trade Document drafts - a clause printed in any of them is in use too.
-        foreach (['clm_agreement_library', 'clm_tnc_library', 'clm_trade_doc_library'] as $table) {
-            $left = array_filter($items, fn($it) => !$it['row']->in_use);
+        $sources = [
+            ['ctc_contracts', "coalesce(content, '') || ' ' || coalesce(versions::jsonb::text, '')"],
+            ['clm_agreement_library', "coalesce(content, '')"],
+            ['clm_tnc_library', "coalesce(content, '')"],
+            ['clm_trade_doc_library', "coalesce(content, '')"],
+        ];
+        foreach ($sources as [$table, $text]) {
+            $left = array_values(array_filter($items, fn($it) => !$it['row']->in_use));
             if (!$left) return;
-            DB::table($table)->where('client_id', $clientId)->whereNotNull('content')
-                ->select('id', 'content')->orderBy('id')
-                ->chunk(50, function ($chunk) use ($left) {
-                    foreach ($chunk as $c) {
-                        $hay = mb_strtolower((string) $c->content);
-                        $allDone = true;
-                        foreach ($left as $it) {
-                            if ($it['row']->in_use) continue;
-                            if (mb_strpos($hay, $it['needle']) !== false) $it['row']->in_use = 1;
-                            else $allDone = false;
-                        }
-                        if ($allDone) return false;
-                    }
-                });
+            $found = $this->needlesFoundIn($table, $text, $clientId, array_map(fn($it) => $it['needle'], $left));
+            foreach ($left as $it) {
+                if (isset($found[$it['needle']])) $it['row']->in_use = 1;
+            }
         }
+    }
+
+    /** Which of the needles occur in the table's text for this client: one query, returns the matches only. */
+    private function needlesFoundIn(string $table, string $text, int $clientId, array $needles): array
+    {
+        $needles = array_values(array_unique($needles));
+        $literal = '{' . implode(',', array_map(
+            fn ($n) => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $n) . '"',
+            $needles
+        )) . '}';
+        // Lowercase each row once; the needles are then matched against that one copy.
+        $rows = DB::select(
+            "with h as materialized (select lower({$text}) as hay from {$table} t where t.client_id = ?)
+             select distinct n.needle from unnest(?::text[]) as n(needle)
+             join h on position(n.needle in h.hay) > 0",
+            [$clientId, $literal]
+        );
+        $found = [];
+        foreach ($rows as $r) $found[$r->needle] = true;
+        return $found;
     }
 
     private function clauseNeedle(string $name): string
