@@ -45,7 +45,10 @@ class ClmAgreementController extends Controller
         $branchFilter = $request->integer('branch_id') ?: null;
         $typeQuery = ClmAgreementType::query()->orderByDesc('id');
         MasterVisibility::applyReadScope($typeQuery, $user, $branchFilter);
-        $rows = $typeQuery->get();
+        $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
+        $page = max(1, (int) $request->input('page', 1));
+        $total = $perPage ? (clone $typeQuery)->count() : null;
+        $rows = $perPage ? $typeQuery->forPage($page, $perPage)->get() : $typeQuery->get();
 
         $usageQuery = ClmAgreementLibrary::query();
         MasterVisibility::applyReadScope($usageQuery, $user, $branchFilter);
@@ -58,7 +61,7 @@ class ClmAgreementController extends Controller
             return $row;
         });
 
-        return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count()]);
+        return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count(), 'total' => $total ?? $rows->count()]);
     }
 
     public function typesStore(Request $request)
@@ -205,7 +208,10 @@ class ClmAgreementController extends Controller
         $branchFilter = $request->integer('branch_id') ?: null;
         $libQuery = ClmAgreementLibrary::query()->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($libQuery, $user, $branchFilter);
-        $rows = $libQuery->get();
+        $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
+        $page = max(1, (int) $request->input('page', 1));
+        $total = $perPage ? (clone $libQuery)->count() : null;
+        $rows = $perPage ? $libQuery->forPage($page, $perPage)->get() : $libQuery->get();
 
         $signedIds = ClmSignatureRequest::signedDraftIds($user->client_id, ClmSignatureRequest::DOC_AGREEMENT);
         $usedIds   = ClmSignatureRequest::usedDraftIds($user->client_id, ClmSignatureRequest::DOC_AGREEMENT);
@@ -216,7 +222,7 @@ class ClmAgreementController extends Controller
             $r->makeHidden($hidden);
         });
 
-        return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count()]);
+        return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count(), 'total' => $total ?? $rows->count()]);
     }
 
     public function libraryForParty(Request $request, $party)

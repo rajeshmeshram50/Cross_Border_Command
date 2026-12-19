@@ -99,6 +99,9 @@ class ClmTradeLicenseController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'clm.trade_licenses', 'add')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context for this user'], 403);
 
         $data = $request->validate([
