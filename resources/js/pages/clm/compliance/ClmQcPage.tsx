@@ -41,6 +41,9 @@ type QcStatus = 'active' | 'inactive';
 type QcForm = Omit<Qc, 'id' | 'code' | 'status'>;
 type ListBody = { status: boolean; data: Qc[]; count?: number; total?: number; next_code?: string };
 
+const loadImport = () => import('./ImportBulkQcDocuments');
+const ImportBulkQcDocuments = lazyPage(loadImport);
+const warmImport = () => { void loadImport().catch(() => {}); };
 
 const QC_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" /><polyline points="8 12 11 15 16 9" /></svg>;
 const FLASK_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6" /><path d="M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3" /><line x1="7" y1="15" x2="17" y2="15" /></svg>;
@@ -104,6 +107,7 @@ export default function ClmQcPage() {
   const [editing, setEditing]       = useState<Qc | null>(null);
   const [modalOpen, setModalOpen]   = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  useEffect(() => { const t = window.setTimeout(warmImport, 1200); return () => window.clearTimeout(t); }, []);
   const [exporting, setExporting]   = useState(false);
 
   const authsReq = useRef<Promise<Authority[]> | null>(null);
@@ -251,6 +255,7 @@ export default function ClmQcPage() {
         title="Quality & Compliance Docs"
         subtitle="Manage QC certificates and compliance documents required for every contract."
         actions={<>
+          <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk QC Documents</MasterHeaderButton>
           <Tooltip label={count ? 'Download the QC documents in this list as Excel' : 'No QC documents to export'}>
             <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
               {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
@@ -312,6 +317,14 @@ export default function ClmQcPage() {
         />
       )}
 
+      {importOpen && (
+        <Suspense fallback={null}>
+          <ImportBulkQcDocuments
+            onClose={() => setImportOpen(false)}
+            onImported={() => reload()}
+          />
+        </Suspense>
+      )}
     </MasterPage>
   );
 }
