@@ -16,7 +16,7 @@ import { lazyPage } from '../../../utils/lazyPage';
 import { saveBlobResponse } from '../../../utils/downloadFile';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
-import { PER_PAGE, clmListLoad } from './clmShared';
+import { PER_PAGE, clmBlobProblem, clmListLoad } from './clmShared';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from './clmKitForm';
 import { AuthorityForm } from '../compliance/ClmAuthorityPage';
 
@@ -212,8 +212,8 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
       const res = await api.get<Blob>(`${cfg.endpoint}/export`, { params: { ...(search ? { search } : {}), format: 'xlsx' }, responseType: 'blob' });
       const name = saveBlobResponse(res, `${cfg.exportFile}.xlsx`);
       toast.success('Export ready', `${name} has been downloaded.`);
-    } catch {
-      toast.error('Export failed', `Could not export the ${cfg.nounPlural}. Please try again.`);
+    } catch (e) {
+      toast.error('Export failed', await clmBlobProblem(e, `Could not export the ${cfg.nounPlural}. Please try again.`));
     } finally {
       setExporting(false);
     }
