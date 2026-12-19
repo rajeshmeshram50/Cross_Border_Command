@@ -31,6 +31,9 @@ type Authority = {
 };
 type ListBody = { status: boolean; data: Authority[]; count: number; total?: number; next_code?: string };
 
+const loadImport = () => import('./ImportBulkAuthorities');
+const ImportBulkAuthorities = lazyPage(loadImport);
+const warmImport = () => { void loadImport().catch(() => {}); };
 
 const AUTH_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="6" /><path d="M15.48 12.89 17 22l-5-3-5 3 1.52-9.11" /></svg>;
 
@@ -63,6 +66,7 @@ export default function ClmAuthorityPage() {
   const [editing, setEditing]     = useState<Authority | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  useEffect(() => { const t = window.setTimeout(warmImport, 1200); return () => window.clearTimeout(t); }, []);
   const [exporting, setExporting] = useState(false);
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -197,6 +201,7 @@ export default function ClmAuthorityPage() {
         title="Authority Master"
         subtitle="Maintain certifying & issuing authorities referenced in contracts and documents."
         actions={<>
+          <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk Authorities</MasterHeaderButton>
           <Tooltip label={count ? 'Download the authorities in this list as Excel' : 'No authorities to export'}>
             <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
               {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
@@ -256,6 +261,14 @@ export default function ClmAuthorityPage() {
         />
       )}
 
+      {importOpen && (
+        <Suspense fallback={null}>
+          <ImportBulkAuthorities
+            onClose={() => setImportOpen(false)}
+            onImported={() => reload()}
+          />
+        </Suspense>
+      )}
     </MasterPage>
   );
 }
