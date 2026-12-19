@@ -23,6 +23,18 @@ const ICON_SEARCH = svg(<><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" 
 const ICON_X = MasterIcon.x(null, 2.6);
 
 /* ── Row ── */
+export function MasterToolbarTitle({ icon, title, sub, count }: { icon: ReactNode; title: string; sub?: string; count?: number | null }) {
+  return (
+    <div className="mk-tbtitle">
+      <span className="mk-tbtitle__ico" aria-hidden="true">{icon}</span>
+      <div className="mk-tbtitle__txt">
+        <b>{title}{count != null && <span className="mk-tbtitle__n">{count}</span>}</b>
+        {sub && <small>{sub}</small>}
+      </div>
+    </div>
+  );
+}
+
 export function MasterToolbar({ tabs, children, className }: { tabs?: ReactNode; children?: ReactNode; className?: string }) {
   return (
     <div className={cx('mk-toolbar', className)}>

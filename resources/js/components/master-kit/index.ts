@@ -4,7 +4,7 @@
  */
 export { MasterPage, MasterHeader, MasterHeaderButton, useMasterPageLock } from './MasterHeader';
 export type { MasterHeaderProps, MasterBrief, MasterStep } from './MasterHeader';
-export { MasterToolbar, MasterTabs, MasterSubTabs, MasterFilterButton, MasterSearch } from './MasterToolbar';
+export { MasterToolbar, MasterToolbarTitle, MasterTabs, MasterSubTabs, MasterFilterButton, MasterSearch } from './MasterToolbar';
 export type { MasterTab } from './MasterToolbar';
 export { MasterPanel, MasterTable, MasterScrollArea, MasterListEmpty, MasterListEmptyAction } from './MasterTable';
 export type { MasterColumn } from './MasterTable';
