@@ -333,6 +333,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::get   ('/clm/kyc-documents',      [ClmKycController::class, 'index']);
     Route::get   ('/clm/kyc-documents/filter-options', [\App\Http\Controllers\Api\ClmKycController::class, 'filterOptions']);
     Route::get   ('/clm/kyc-documents/import/template', [\App\Http\Controllers\Api\ClmKycController::class, 'importTemplate']);
+    Route::get   ('/clm/kyc-documents/export', [\App\Http\Controllers\Api\ClmKycController::class, 'export']);
     Route::post  ('/clm/kyc-documents',      [ClmKycController::class, 'store']);
     Route::post  ('/clm/kyc-documents/import', [ClmKycController::class, 'import']);
     Route::put   ('/clm/kyc-documents/{id}', [ClmKycController::class, 'update'])->whereNumber('id');
