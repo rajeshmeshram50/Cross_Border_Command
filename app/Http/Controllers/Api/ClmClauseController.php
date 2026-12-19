@@ -5,24 +5,78 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ClmClauseLibrary;
 use App\Models\ClmClauseType;
+use App\Support\ClmMasterAccess;
 use App\Support\MasterVisibility;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class ClmClauseController extends Controller
 {
+    private const MODULE = 'clm.clause_library';
+
+    /** Clause bodies are prose; 3 MB payloads were being accepted. */
+    private const CONTENT_MAX = 262144;
+
+    /** The only values clause_status may hold; it used to accept any 32 characters. */
+    private const CLAUSE_STATUSES = ['Active', 'Inactive', 'Draft', 'active', 'inactive', 'draft'];
+
+    /** 403 body when the user lacks the permission, or null when allowed. */
+    private function denied($user, string $action)
+    {
+        if ($msg = ClmMasterAccess::accessDenial($user, self::MODULE, $action)) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+        return null;
+    }
+
+    /* A route id arrives as a string; a non-numeric one reached the bigint column
+       and surfaced as a 500 rather than a 404. */
+    private function intId($id): int
+    {
+        if (!is_numeric($id) || (string) (int) $id !== (string) $id || (int) $id < 1) abort(404);
+        return (int) $id;
+    }
+
+    /** Sort keys both lists accept; anything else falls back to newest first. */
+    private const SORTS = [
+        'newest' => ['id', 'desc'],    'oldest'    => ['id', 'asc'],
+        'name_asc' => ['name', 'asc'], 'name_desc' => ['name', 'desc'],
+        'code_asc' => ['code', 'asc'], 'code_desc' => ['code', 'desc'],
+    ];
+
+    /** Applies sort, created_by and the created date range; id desc keeps paging stable. */
+    private function applyListOptions($query, Request $request): void
+    {
+        [$col, $dir] = self::SORTS[(string) $request->input('sort', '')] ?? self::SORTS['newest'];
+        $query->reorder($col, $dir);
+        if ($col !== 'id') $query->orderBy('id', 'desc');   // ties need a stable order across pages
+        if ($id = $request->integer('created_by')) $query->where('created_by', $id);
+        if ($from = $request->input('created_from')) $query->whereDate('created_at', '>=', $from);
+        if ($to   = $request->input('created_to'))   $query->whereDate('created_at', '<=', $to);
+    }
+
+    /** Page size, or null for "everything". Rejects a non-numeric or zero per_page. */
+    private function perPage(Request $request): ?int
+    {
+        if (!$request->filled('per_page')) return null;
+        $request->validate(['per_page' => 'integer|min:1|max:200']);
+        return (int) $request->input('per_page');
+    }
+
 
     public function typesIndex(Request $request)
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
         $branchFilter = $request->integer('branch_id') ?: null;
         $typeQuery = ClmClauseType::query()->with('creator:id,name')
-            ->orderBy('id', $request->filled('per_page') ? 'desc' : 'asc');
+            ->orderBy('id', 'desc');   // same order paged or not; it used to flip
         MasterVisibility::applyReadScope($typeQuery, $user, $branchFilter);
         if (in_array($request->input('status'), ['active', 'inactive'], true)) {
             $typeQuery->where('status', $request->input('status'));
@@ -32,7 +86,9 @@ class ClmClauseController extends Controller
             /* A literal % or _ in the box is a character to find, not a wildcard. */
             $like = '%' . addcslashes($search, '%_\\') . '%';
             $typeQuery->where(function ($w) use ($like) {
-                $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like);
+                $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like)
+                    ->orWhere('description', 'ilike', $like)
+                    ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
             });
         }
 
@@ -43,11 +99,10 @@ class ClmClauseController extends Controller
             $typeQuery->whereIn(DB::raw('LOWER(TRIM(name))'), $used ?: ['']);
         }
 
-        $perPage = $request->filled('per_page')
-            ? min(200, max(1, (int) $request->input('per_page')))
-            : null;
+        $this->applyListOptions($typeQuery, $request);
+        $perPage = $this->perPage($request);
         $page  = max(1, (int) $request->input('page', 1));
-        $total = $perPage ? (clone $typeQuery)->count() : null;
+        $total = $perPage ? (clone $typeQuery)->reorder()->count() : null;
 
         $rows = $perPage ? $typeQuery->forPage($page, $perPage)->get() : $typeQuery->get();
 
@@ -74,22 +129,25 @@ class ClmClauseController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
 
         $request->merge(['name' => trim((string) $request->input('name'))]);
         $data = $request->validate([
             'name'        => ['required', 'string', 'max:100'],
             'description' => 'nullable|string|max:500',
+            'status'      => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
 
-        $name = trim($data['name']);
-        $dupQuery = ClmClauseType::query()->whereRaw('LOWER(name) = ?', [mb_strtolower($name)]);
-        MasterVisibility::applyReadScope($dupQuery, $user, $user->branch_id ?: null);
-        if ($dupQuery->exists()) {
-            return response()->json(['status' => false, 'message' => 'A clause type with this name already exists.'], 409);
-        }
-
         $row = DB::transaction(function () use ($user, $data) {
+            DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
+            // Inside the lock: parallel creates of one name cannot all pass the check.
+            $dup = ClmClauseType::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['name']))]);
+            MasterVisibility::applyReadScope($dup, $user, $user->branch_id ?: null);
+            if ($dup->exists()) {
+                throw new HttpResponseException(response()->json(
+                    ['status' => false, 'message' => 'A clause type with this name already exists.'], 409));
+            }
             $code = $this->nextCode(ClmClauseType::class, $user->client_id, $user->branch_id, 'CLT');
             return ClmClauseType::create([
                 'client_id'   => $user->client_id,
@@ -97,6 +155,7 @@ class ClmClauseController extends Controller
                 'code'        => $code,
                 'name'        => trim($data['name']),
                 'description' => trim($data['description'] ?? ''),
+                'status'      => $data['status'] ?? 'active',
                 'created_by'  => $user->id,
                 'updated_by'  => $user->id,
             ]);
@@ -108,8 +167,9 @@ class ClmClauseController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $lookup = ClmClauseType::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        if ($stop = $this->denied($user, 'add')) return $stop;
+        $lookup = ClmClauseType::query()->whereKey($this->intId($id));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: ($user->branch_id ?: null));
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
@@ -122,9 +182,11 @@ class ClmClauseController extends Controller
             return response()->json(['status' => true, 'data' => $row->fresh()]);
         }
 
-        $inUse = ClmClauseLibrary::where('client_id', $user->client_id)
-            ->whereRaw('LOWER(clause_type) = ?', [mb_strtolower((string) $row->name)])
-            ->count();
+        /* Only a rename breaks the clauses that point at this type by name; a description
+           edit does not, so it is no longer refused along with it. */
+        $renaming = $request->has('name')
+            && mb_strtolower(trim((string) $request->input('name'))) !== mb_strtolower(trim((string) $row->name));
+        $inUse = $renaming ? $this->clauseTypeUseCount($user, $row) : 0;
         if ($inUse > 0) {
             return response()->json([
                 'status'  => false,
@@ -160,20 +222,39 @@ class ClmClauseController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $lookup = ClmClauseType::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        if ($stop = $this->denied($user, 'add')) return $stop;
+        $lookup = ClmClauseType::query()->whereKey($this->intId($id));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: ($user->branch_id ?: null));
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
+        /* Clauses point at the type by name, so removing it would orphan every one of them. */
+        if ($inUse = $this->clauseTypeUseCount($user, $row)) {
+            return response()->json([
+                'status'  => false,
+                'message' => "This clause type is used by {$inUse} clause" . ($inUse === 1 ? '' : 's')
+                    . " in the Clause Library, so it can't be deleted. Reassign "
+                    . ($inUse === 1 ? 'that clause' : 'those clauses') . ' first.',
+            ], 409);
+        }
         $row->delete();
         return response()->json(['status' => true, 'message' => 'Deleted']);
+    }
+
+    /** How many clauses in the caller's scope carry this type's name. */
+    private function clauseTypeUseCount($user, $type): int
+    {
+        $q = ClmClauseLibrary::query()->whereRaw('LOWER(TRIM(clause_type)) = ?', [mb_strtolower(trim((string) $type->name))]);
+        MasterVisibility::applyReadScope($q, $user, $user->branch_id ?: null);
+        return (int) $q->count();
     }
 
     public function libraryIndex(Request $request)
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
@@ -195,14 +276,15 @@ class ClmClauseController extends Controller
             $query->where(function ($w) use ($like) {
                 $w->where('name', 'ilike', $like)
                     ->orWhere('code', 'ilike', $like)
-                    ->orWhere('clause_type', 'ilike', $like);
+                    ->orWhere('clause_type', 'ilike', $like)
+                    ->orWhere('party', 'ilike', $like)
+                    ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
             });
         }
 
-        $perPage = $request->filled('per_page')
-            ? min(200, max(1, (int) $request->input('per_page')))
-            : null;
+        $perPage = $this->perPage($request);
         $page  = max(1, (int) $request->input('page', 1));
+        $this->applyListOptions($query, $request);
         $countQuery = clone $query;
 
         // One round trip: creator name as a subquery and the total as a window count on the page query.
@@ -223,6 +305,9 @@ class ClmClauseController extends Controller
             $row->setRelation('creator', $row->created_by ? $creator : null);
             $row->in_use = isset($used[mb_strtolower(e(trim((string) $row->name)))]) ? 1 : 0;
             $row->setRawAttributes(collect($row->getAttributes())->except(['creator_name', '__total'])->all(), true);
+            // The table never prints the clause body; it is fetched when a clause is opened.
+            $row->setAttribute('has_content', trim(strip_tags((string) $row->content)) !== '');
+            $row->makeHidden('content');
         }
 
         return response()->json([
@@ -326,6 +411,7 @@ class ClmClauseController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
 
         $request->merge(['name' => trim((string) $request->input('name'))]);
@@ -333,18 +419,19 @@ class ClmClauseController extends Controller
             'clause_type'   => 'required|string|max:255',
             'name'          => ['required', 'string', 'max:255'],
             'party'         => 'nullable|string|max:255',
-            'clause_status' => 'nullable|string|max:32',
-            'content'       => 'nullable|string',
-        ]);
-
-        $name = trim($data['name']);
-        $dupQuery = ClmClauseLibrary::query()->whereRaw('LOWER(name) = ?', [mb_strtolower($name)]);
-        MasterVisibility::applyReadScope($dupQuery, $user, $user->branch_id ?: null);
-        if ($dupQuery->exists()) {
-            return response()->json(['status' => false, 'message' => 'A clause with this name already exists.'], 409);
-        }
+            'clause_status' => ['nullable', Rule::in(self::CLAUSE_STATUSES)],
+            'content'       => 'nullable|string|max:' . self::CONTENT_MAX,
+            'status'        => ['sometimes', Rule::in(['active', 'inactive'])],
+        ], ['content.max' => 'The clause is too long. Keep it under 256 KB.']);
 
         $row = DB::transaction(function () use ($user, $data) {
+            DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
+            $dup = ClmClauseLibrary::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['name']))]);
+            MasterVisibility::applyReadScope($dup, $user, $user->branch_id ?: null);
+            if ($dup->exists()) {
+                throw new HttpResponseException(response()->json(
+                    ['status' => false, 'message' => 'A clause with this name already exists.'], 409));
+            }
             $code = $this->nextCode(ClmClauseLibrary::class, $user->client_id, $user->branch_id, 'CL');
             return ClmClauseLibrary::create([
                 'client_id'     => $user->client_id,
@@ -353,7 +440,7 @@ class ClmClauseController extends Controller
                 'clause_type'   => trim($data['clause_type']),
                 'name'          => trim($data['name']),
                 'party'         => trim($data['party'] ?? ''),
-                'clause_status' => $data['clause_status'] ?? 'Active',
+                'clause_status' => $data['clause_status'] ?: 'Active',   // null hit a NOT NULL column
                 'content'       => $data['content']       ?? null,
                 'created_by'    => $user->id,
                 'updated_by'    => $user->id,
@@ -366,8 +453,9 @@ class ClmClauseController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $lookup = ClmClauseLibrary::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        if ($stop = $this->denied($user, 'add')) return $stop;
+        $lookup = ClmClauseLibrary::query()->whereKey($this->intId($id));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: ($user->branch_id ?: null));
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
@@ -378,17 +466,18 @@ class ClmClauseController extends Controller
             'clause_type'   => 'sometimes|required|string|max:255',
             'name'          => ['sometimes', 'required', 'string', 'max:255'],
             'party'         => 'sometimes|nullable|string|max:255',
-            'clause_status' => 'nullable|string|max:32',
-            'content'       => 'nullable|string',
+            'clause_status' => ['nullable', Rule::in(self::CLAUSE_STATUSES)],
+            'content'       => 'nullable|string|max:' . self::CONTENT_MAX,
             'status'        => ['sometimes', Rule::in(['active', 'inactive'])],
-        ]);
+        ], ['content.max' => 'The clause is too long. Keep it under 256 KB.']);
+        if (array_key_exists('clause_status', $data) && $data['clause_status'] === null) unset($data['clause_status']);
 
         if (isset($data['name'])) {
-            $clash = ClmClauseLibrary::where('client_id', $user->client_id)
-                ->where('id', '!=', $row->id)
-                ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($data['name']))])
-                ->exists();
-            if ($clash) {
+            /* Same scope the create check uses; this one was client-wide and the two disagreed. */
+            $clashQuery = ClmClauseLibrary::query()->where('id', '!=', $row->id)
+                ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['name']))]);
+            MasterVisibility::applyReadScope($clashQuery, $user, $user->branch_id ?: null);
+            if ($clashQuery->exists()) {
                 return response()->json(['status' => false, 'message' => 'A clause with this name already exists.'], 409);
             }
         }
@@ -403,8 +492,9 @@ class ClmClauseController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $lookup = ClmClauseLibrary::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        if ($stop = $this->denied($user, 'add')) return $stop;
+        $lookup = ClmClauseLibrary::query()->whereKey($this->intId($id));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: ($user->branch_id ?: null));
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
