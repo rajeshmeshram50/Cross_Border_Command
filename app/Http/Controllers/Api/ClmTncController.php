@@ -11,6 +11,7 @@ use App\Support\MasterVisibility;
 use App\Support\SegmentGuard;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ClmTncController extends Controller
 {
@@ -62,6 +63,7 @@ class ClmTncController extends Controller
         $data = $request->validate([
             'short_code' => 'sometimes|required|string|max:12',
             'name'       => 'sometimes|required|string|max:255',
+            'status'     => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
         if (isset($data['short_code'])) $data['short_code'] = strtoupper(trim($data['short_code']));
         if (isset($data['name']))       $data['name']       = trim($data['name']);
@@ -93,7 +95,23 @@ class ClmTncController extends Controller
             ->where('scope', ClmTncLibrary::SCOPE_SEGMENT)
             ->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
-        $rows = $query->get();
+
+        if (in_array($status = (string) $request->input('status', ''), ['active', 'inactive'], true)) {
+            $query->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = ?", [$status]);
+        }
+        if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $query->where(function ($w) use ($like) {
+                $w->where('code', 'ilike', $like)->orWhere('category', 'ilike', $like)
+                    ->orWhere('segment', 'ilike', $like)->orWhere('regulatory', 'ilike', $like);
+            });
+        }
+
+        /* Paged only when the caller asks; without per_page the whole list still comes back,
+           so callers written against the old response keep working. */
+        $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
+        $total   = $perPage ? (clone $query)->reorder()->toBase()->count() : null;
+        $rows    = $perPage ? $query->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $query->get();
         $this->segmentsOfClient = $this->usageBySegments = [];
         $usage = $this->proformaUsage($rows);
         $this->primeTncUsage($rows);
@@ -106,7 +124,12 @@ class ClmTncController extends Controller
             $r->setAttribute('used_count', $count);
             $r->setAttribute('used_in', array_slice($codes, 0, 5));
         }
-        return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count()]);
+        return response()->json([
+            'status' => true,
+            'data'   => $rows,
+            'count'  => $rows->count(),
+            'total'  => $total ?? $rows->count(),
+        ]);
     }
 
     public function libraryStore(Request $request)
@@ -167,11 +190,19 @@ class ClmTncController extends Controller
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
+        // Disable / enable only: the entry keeps its segment and category, so skip the duplicate check.
+        if ($request->has('status') && !$request->hasAny(['segment', 'regulatory', 'category', 'content'])) {
+            $only = $request->validate(['status' => ['required', Rule::in(['active', 'inactive'])]]);
+            $row->update(['status' => $only['status'], 'updated_by' => $user->id]);
+            return response()->json(['status' => true, 'data' => $row->fresh()->makeHidden('content')]);
+        }
+
         $data = $request->validate([
             'segment'    => 'nullable|string|max:1024',
             'regulatory' => 'nullable|string|max:16',
             'category'   => 'sometimes|required|string|max:255',
             'content'    => 'nullable|string',
+            'status'     => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
         $data['updated_by'] = $user->id;
         $data['party'] = '';
@@ -416,6 +447,17 @@ class ClmTncController extends Controller
         $cats = ClmDocumentCategory::query()->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = 'active'");
         MasterVisibility::applyReadScope($cats, $user, $branchId);
 
+        /* The list is one line per document category, so the search and the page both
+           run on the category master; the global entry is joined on afterwards. */
+        if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $cats->where(fn ($w) => $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like));
+        }
+        $perPage  = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
+        $total    = $perPage ? (clone $cats)->reorder()->toBase()->count() : null;
+        $catsPage = $cats->orderBy('id');
+        if ($perPage) $catsPage->forPage(max(1, (int) $request->input('page', 1)), $perPage);
+
         $rows = ClmTncLibrary::query()->where('scope', ClmTncLibrary::SCOPE_GLOBAL);
         MasterVisibility::applyReadScope($rows, $user, $branchId);
         $own = $branchId ?: ($user->branch_id ? (int) $user->branch_id : null);
@@ -423,7 +465,7 @@ class ClmTncController extends Controller
             ->sortByDesc(fn ($r) => (int) ($own !== null && (int) $r->branch_id === $own))
             ->keyBy(fn ($r) => mb_strtolower(trim((string) $r->category)));
 
-        $data = $cats->orderBy('id')->get(['id', 'code', 'name'])->map(function ($c) use ($byCategory) {
+        $data = $catsPage->get(['id', 'code', 'name'])->map(function ($c) use ($byCategory) {
             $row = $byCategory->get(mb_strtolower(trim((string) $c->name)));
             return [
                 'category_id'   => (int) $c->id,
@@ -437,7 +479,12 @@ class ClmTncController extends Controller
             ];
         })->values();
 
-        return response()->json(['status' => true, 'data' => $data, 'count' => $data->count()]);
+        return response()->json([
+            'status' => true,
+            'data'   => $data,
+            'count'  => $data->count(),
+            'total'  => $total ?? $data->count(),
+        ]);
     }
 
     public function globalSave(Request $request)
@@ -479,6 +526,15 @@ class ClmTncController extends Controller
                 'status'  => false,
                 'message' => 'Pick one of the document categories — a global T&C belongs to a category.',
                 'errors'  => ['category' => ['Unknown document category.']],
+            ], 422);
+        }
+        /* The global list shows active categories only, so an entry filed under an inactive
+           one would save and then never appear. Same status test as globalIndex. */
+        if (!(clone $known)->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = 'active'")->exists()) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'This document category is inactive. Activate it first, or pick another one.',
+                'errors'  => ['category' => ['The document category is inactive.']],
             ], 422);
         }
 
