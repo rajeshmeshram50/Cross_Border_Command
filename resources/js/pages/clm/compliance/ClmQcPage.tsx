@@ -1,6 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import TableFooter from '../../../components/ui/TableFooter';
-import { ShimmerTable } from '../../../components/ui/Shimmer';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterToolbarTitle, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
@@ -11,6 +10,7 @@ import {
   type MasterColumn,
 } from '../../../components/master-kit';
 import { useSearchParams } from 'react-router-dom';
+import MasterBackButton from '../../../components/ui/MasterBackButton';
 import api from '../../../api';
 import Tooltip from '../../../components/ui/Tooltip';
 import { lazyPage } from '../../../utils/lazyPage';
@@ -19,7 +19,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { PER_PAGE, clmListLoad } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
-import { ClmKitFormStyles, ClmAutoCode, ClmCharCount } from '../shared/clmKitForm';
+import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
 import { AuthorityForm } from './ClmAuthorityPage';
 
 export type Qc = {
@@ -255,6 +255,7 @@ export default function ClmQcPage() {
         title="Quality & Compliance Docs"
         subtitle="Manage QC certificates and compliance documents required for every contract."
         actions={<>
+          <MasterBackButton />
           <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk QC Documents</MasterHeaderButton>
           <Tooltip label={count ? 'Download the QC documents in this list as Excel' : 'No QC documents to export'}>
             <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
@@ -278,7 +279,7 @@ export default function ClmQcPage() {
 
         <MasterScrollArea>
           {loading ? (
-            <ShimmerTable rows={Math.max(1, Math.min(rpp, rows.length || 8))} cols={columns.length} />
+            <ClmTableSkeleton columns={columns} rows={Math.max(1, Math.min(rpp, rows.length || 8))} />
           ) : rows.length === 0 ? (
             <MasterListEmpty icon={QC_ICO} title={search ? 'No QC documents match' : 'No QC documents yet'}>
               {search
