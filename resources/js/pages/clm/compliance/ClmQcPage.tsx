@@ -1,64 +1,143 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
-
-const QcModal = lazyPage(() => import('./ClmQcModal'));
-import TableFooter from "../../../components/ui/TableFooter";
+import TableFooter from '../../../components/ui/TableFooter';
+import { ShimmerTable } from '../../../components/ui/Shimmer';
+import {
+  MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterToolbarTitle, MasterSearch,
+  MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
+  MkSr, MkCode, MkEntity, MkLine, MkActions, MkAction, MkSwitch, MkSpin,
+  MasterFormOverlay, MasterFormBox, MasterFormBody, MasterPopupHeader, MasterPopupFooter, MasterPopupCard,
+  MasterPopupNote, MasterPopupButton, MasterFormGrid, MasterField, MasterInput, MasterTextarea, MasterPicker,
+  type MasterPickOption,
+  type MasterColumn,
+} from '../../../components/master-kit';
+import { useSearchParams } from 'react-router-dom';
 import api from '../../../api';
-import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
-import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, PER_PAGE, clmFittedRpp, clmListLoad, useAutoFitRows } from '../shared/clmShared';
-import { ClmPageHeader, ClmBrefBox, ClmSubHead, ICO } from '../shared/ClmPageShell';
 import Tooltip from '../../../components/ui/Tooltip';
-import AuthorityBadges from './AuthorityBadges';
-import DeleteConfirmModal from '../../../components/ui/DeleteConfirmModal';
-import { clip, ClmSkeletonRows, TruncCell, useScrollLock } from '../shared/clmCommon';
-import SearchClear from '../../../components/ui/SearchClear';
 import { lazyPage } from '../../../utils/lazyPage';
+import { saveBlobResponse } from '../../../utils/downloadFile';
+import { useToast } from '../../../contexts/ToastContext';
+import { useAuth } from '../../../contexts/AuthContext';
+import { PER_PAGE, clmListLoad } from '../shared/clmShared';
+import { ICO } from '../shared/ClmPageShell';
+import { ClmKitFormStyles, ClmAutoCode, ClmCharCount } from '../shared/clmKitForm';
+import { AuthorityForm } from './ClmAuthorityPage';
 
 export type Qc = {
   id: number; code: string; name: string; purpose: string; issued_by: string; issued_by_names?: string;
-  doc_type: 'cert'|'comp'; qa_params: string | null; min_criteria: string | null;
-  status: 'active'|'inactive';
+  doc_type: 'cert' | 'comp'; qa_params: string | null; min_criteria: string | null;
+  status: 'active' | 'inactive';
   in_use?: boolean; used_in?: string[];
+  created_at?: string | null;
+  created_by?: number | null;
+  creator?: { id: number; name: string } | null;
+  created_by_name?: string | null;
 };
-export type Authority = { id: number; code: string; name: string };
+export type Authority = {
+  id: number; code: string; name: string; status?: string; description?: string | null;
+  created_by?: number | null; creator?: { id: number; name: string } | null; created_by_name?: string | null;
+};
+
+type QcStatus = 'active' | 'inactive';
+type QcForm = Omit<Qc, 'id' | 'code' | 'status'>;
+type ListBody = { status: boolean; data: Qc[]; count?: number; total?: number; next_code?: string };
+
+
+const QC_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" /><polyline points="8 12 11 15 16 9" /></svg>;
+const FLASK_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3h6" /><path d="M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3" /><line x1="7" y1="15" x2="17" y2="15" /></svg>;
+const AUTH_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="6" /><path d="M15.48 12.89 17 22l-5-3-5 3 1.52-9.11" /></svg>;
+
+const QC_NAME_MAX = 255;
+const QC_PURPOSE_MAX = 255;
+const QC_TEXT_MAX = 256;
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fmtIdDate = (iso?: string | null) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${String(d.getDate()).padStart(2, '0')}-${MON[d.getMonth()]}-${d.getFullYear()}`;
+};
+const fmtDate = (iso?: string | null) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB');
+};
+const authList = (r: Qc) => String(r.issued_by_names ?? '').split(',').map(s => s.trim()).filter(Boolean);
+
+function QcAuthCell({ r }: { r: Qc }) {
+  const list = authList(r);
+  if (!list.length) return <span className="qc-nil">—</span>;
+  const first = list[0];
+  const firstShort = first.length > 16 ? `${first.slice(0, 16).trimEnd()}…` : first;
+  return (
+    <span className="qc-auths">
+      <Tooltip label={first}><span className="qc-auth">{AUTH_ICO}{firstShort}</span></Tooltip>
+      {list.length > 1 && (
+        <Tooltip label={list.slice(1).join(', ')}><span className="qc-amore">+{list.length - 1}</span></Tooltip>
+      )}
+    </span>
+  );
+}
+
+function QcText({ text }: { text?: string | null }) {
+  const s = String(text ?? '').trim();
+  if (!s) return <span className="qc-nil">—</span>;
+  return s.length > 70
+    ? <Tooltip label={s} maxWidth={420}><span className="qc-txt">{s}</span></Tooltip>
+    : <span className="qc-txt">{s}</span>;
+}
 
 export default function ClmQcPage() {
   const toast = useToast();
+  const { user: authUser } = useAuth();
+  const creatorOf = (r: Qc) => r.creator?.name || r.created_by_name
+    || (r.created_by != null && authUser && r.created_by === authUser.id ? authUser.name : '');
+
   const [rows, setRows]         = useState<Qc[]>([]);
   const [count, setCount]       = useState(0);
-  const [nextCode, setNextCode] = useState('');
+  const [nextCode, setNextCode] = useState('QC-001');
   const [auths, setAuths]       = useState<Authority[]>([]);
   const [loading, setLoading]   = useState(true);
-  const [booted, setBooted]     = useState(false);
-  useEffect(() => { if (!loading) setBooted(true); }, [loading]);
   const [search, setSearch]     = useState('');
   const [page, setPage]         = useState(1);
-  const [rpp, setRpp]           = useState(() => clmFittedRpp('/clm/qc-documents'));
-  const autoFitRef              = useRef(true);
+  const [rpp, setRpp]           = useState(PER_PAGE);
 
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [editing, setEditing]       = useState<Qc | null>(null);
+  const [modalOpen, setModalOpen]   = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [exporting, setExporting]   = useState(false);
+
+  const authsReq = useRef<Promise<Authority[]> | null>(null);
+  const ensureAuths = () => {
+    authsReq.current ??= api.get<{ status: boolean; data: Authority[] }>('/clm/authorities', { params: { next_code: 0 } })
+      .then(({ data }) => { const list = data.data ?? []; setAuths(list); return list; })
+      .catch(() => { authsReq.current = null; return [] as Authority[]; });
+    return authsReq.current;
+  };
+  const openForm = (row: Qc | null) => { void ensureAuths().then(() => { setEditing(row); setModalOpen(true); }); };
+  const openAdd = () => openForm(null);
+
+  const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
-    return () => clearTimeout(t);
-  }, [search]);
+    if (searchParams.get('add') !== '1') return;
+    openAdd();
+    const next = new URLSearchParams(searchParams); next.delete('add');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const reqRef = useRef(0);
-  const scrollRef               = useRef<HTMLDivElement | null>(null);
-  const [editing, setEditing]   = useState<Qc | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  useScrollLock(modalOpen);
-  const [pendingDelete, setPendingDelete] = useState<Qc | null>(null);
-  const [deleting, setDeleting] = useState(false);
-
   const reload = () => {
     const token = ++reqRef.current;
-    const apply = (data: { status: boolean; data: Qc[]; count?: number; total?: number; next_code?: string }) => {
+    const apply = (data: ListBody) => {
       if (token !== reqRef.current) return;
       setRows(data.data ?? []);
       setCount(Number(data.total ?? data.count ?? 0));
       if (data.next_code) setNextCode(data.next_code);
     };
-    const { hit, fresh } = clmListLoad<{ status: boolean; data: Qc[]; count?: number; total?: number; next_code?: string }>('/clm/qc-documents', { page, per_page: rpp, ...(debouncedSearch ? { search: debouncedSearch } : {}), ...(page > 1 || debouncedSearch ? { next_code: 0 } : {}) });
+    const { hit, fresh } = clmListLoad<ListBody>('/clm/qc-documents', {
+      page, per_page: rpp,
+      ...(search ? { search } : {}),
+      ...(page > 1 || search ? { next_code: 0 } : {}),
+    });
     if (hit) apply(hit);
     if (!fresh) { setLoading(false); return; }
     setLoading(!hit);
@@ -69,28 +148,17 @@ export default function ClmQcPage() {
   useEffect(() => {
     const t = setTimeout(() => { reload(); }, 60);
     return () => clearTimeout(t);
-  }, [page, rpp, debouncedSearch]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [page, rpp, search]);
 
-  useEffect(() => { setPage(1); }, [debouncedSearch, rpp]);
+  const [statusBusy, setStatusBusy] = useState<number | null>(null);
+  const [statusNow, setStatusNow] = useState<Record<number, QcStatus>>({});
+  useEffect(() => { setStatusNow({}); }, [rows]);
+  const statusOf = (r: Qc): QcStatus => statusNow[r.id] ?? (r.status === 'inactive' ? 'inactive' : 'active');
 
-  const authsReq = useRef<Promise<Authority[]> | null>(null);
-  const ensureAuths = () => {
-    authsReq.current ??= api.get<{ status: boolean; data: Authority[] }>('/clm/authorities', { params: { view: 'options' } })
-      .then(({ data }) => { const list = data.data ?? []; setAuths(list); return list; })
-      .catch(() => { authsReq.current = null; return [] as Authority[]; });
-    return authsReq.current;
-  };
-  const openModal = (row: typeof editing) => { void ensureAuths().then(() => { setEditing(row); setModalOpen(true); }); };
-
-  const start = (page - 1) * rpp;
-  /* booted, not !loading: during a search reload the last answer stays on screen (dimmed) instead of the table blanking and jumping. */ const isEmpty = booted && !loading && rows.length === 0;
-
-  const fillH = useAutoFitRows(scrollRef, autoFitRef, setRpp, [count], '/clm/qc-documents');
-
-  const onSave = async (form: Omit<Qc, 'id'|'code'|'status'>, id?: number) => {
+  const onSave = async (form: QcForm, id?: number) => {
     try {
-      if (id) { await api.put(`/clm/qc-documents/${id}`, form); toast.success('Updated', `${clip(form.name)} saved`); }
-      else    { await api.post('/clm/qc-documents', form);     toast.success('Added',   `${clip(form.name)} added`); }
+      if (id) { await api.put(`/clm/qc-documents/${id}`, form); toast.success('Updated', `${form.name} saved`); }
+      else    { await api.post('/clm/qc-documents', form);     toast.success('Added',   `${form.name} added`); }
       setModalOpen(false); setEditing(null); reload();
     } catch (e: any) {
       const status = e?.response?.status;
@@ -102,117 +170,84 @@ export default function ClmQcPage() {
       throw e;
     }
   };
-  const onDelete = async () => {
-    if (!pendingDelete || deleting) return;
-    setDeleting(true);
-    try { await api.delete(`/clm/qc-documents/${pendingDelete.id}`); toast.success('Deleted', `${clip(pendingDelete.name)} removed`); setPendingDelete(null); reload(); }
-    catch (e: any) { toast.error('Delete failed', e?.response?.data?.message ?? 'Could not delete'); }
-    finally { setDeleting(false); }
-  };
+
+
+  const start = (page - 1) * rpp;
+
+  const columns: MasterColumn<Qc>[] = [
+    { key: 'sr', label: 'Sr. No', width: 70, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'QC ID', width: 128, align: 'left',
+      render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="QC document created on" /> },
+    { key: 'name', label: 'QC Certificate Name', width: 250, align: 'left',
+      render: r => (
+        <MkEntity size="lg" icon={QC_ICO} title={r.name} maxChars={36}>
+          <MkLine teal icon={MasterIcon.user()}>Created by {creatorOf(r) || '—'}</MkLine>
+        </MkEntity>
+      ) },
+    { key: 'auth', label: 'Issuing Authority', width: 170, render: r => <QcAuthCell r={r} /> },
+    { key: 'purpose', label: 'Purpose', width: 220, align: 'left', render: r => <QcText text={r.purpose} /> },
+    { key: 'params', label: 'QA Testing Parameter', width: 220, align: 'left', render: r => <QcText text={r.qa_params} /> },
+    { key: 'crit', label: 'Minimum Acceptance Criteria', width: 220, align: 'left', render: r => <QcText text={r.min_criteria} /> },
+  ];
 
   return (
-    <div className="clm-root">
-      <style>{CLM_CSS}</style>
-      {loading && !booted && <ShimmerClmMaster cols={6} />}
+    <MasterPage className="qc-kit" busy={exporting}>
+      <style>{`
+        .qc-kit .mk-tbl td.is-left .mk-code { align-items: flex-start; }
+        .qc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
+        .qc-kit .qc-txt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font: 500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #334155; }
+        .qc-kit .qc-nil { font: 600 11.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #94a3b8; }
+        .qc-kit .qc-auths { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; }
+        .qc-kit .qc-auth { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfe9f1; font: 700 10.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); letter-spacing: .1px; color: #0e7490; white-space: nowrap; }
+        .qc-kit .qc-auth svg { width: 11px; height: 11px; }
+        .qc-kit .qc-amore { display: inline-flex; align-items: center; justify-content: center; height: 21px; min-width: 28px; padding: 0 8px; border-radius: 999px; border: 1px solid #bfe9f1; background: #ecfeff; font: 800 10px/1 var(--mk-font, 'DM Sans', sans-serif); letter-spacing: .2px; color: #0e7490; cursor: default; }
+        [data-bs-theme="dark"] .qc-kit .qc-txt { color: #cbd5e1; }
+        [data-bs-theme="dark"] .qc-kit :is(.qc-auth, .qc-amore) { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }
+      `}</style>
 
-      <ClmPageHeader
+      <MasterHeader
         icon={ICO.hQc}
-        title="Quality & Compliance Documents"
-        sub="Manage QC certificates, testing documents, and compliance verification records."
-        addLabel="Add QC Document"
-        onAdd={() => openModal(null)}
+        title="Quality & Compliance Docs"
+        subtitle="Manage QC certificates and compliance documents required for every contract."
+        actions={<>
+        </>}
       />
 
-      <ClmBrefBox
-        icon={ICO.bCheck}
-        label="Quality & Compliance Docs"
-        sub="Manage quality certificates, testing standards, and compliance document structures."
-        steps={[
-          { n: '01', title: 'Create QC Record',       desc: 'Add quality and compliance certificates.',           icon: ICO.check },
-          { n: '02', title: 'Define QC Purpose',      desc: 'Set testing and compliance objectives.',             icon: ICO.info },
-          { n: '03', title: 'Map Authority',          desc: 'Link QC documents with issuing authorities.',        icon: ICO.shield },
-          { n: '04', title: 'Configure QC Standards', desc: 'Define testing parameters and acceptance criteria.', icon: ICO.zap },
-        ]}
-      />
+      <MasterPanel>
+        <MasterToolbar tabs={<MasterToolbarTitle icon={QC_ICO} title="QC Document Details" sub="QC certificates, issuing authorities and the QA requirements contracts must meet" />}>
+        </MasterToolbar>
 
-      <div className="clm-page-card">
-        <div className="clm-tabs-bar" style={{ justifyContent: 'space-between' }}>
-          <ClmSubHead title="Quality & Compliance Documents" count={count}
-            sub="Quality certificates, testing standards and compliance verification records." />
-          <div className="clm-search clm-search-fixed">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-            <input autoComplete="off" type="text" placeholder="Search QC documents…" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
-            <SearchClear show={search} onClear={() => { setSearch(''); setPage(1); }} />
-          </div>
-        </div>
+        <MasterScrollArea>
+          {loading ? (
+            <ShimmerTable rows={Math.max(1, Math.min(rpp, rows.length || 8))} cols={columns.length} />
+          ) : rows.length === 0 ? (
+            <MasterListEmpty icon={QC_ICO} title={search ? 'No QC documents match' : 'No QC documents yet'}>
+              {search
+                ? <>Try a different search.</>
+                : <>Use <MasterListEmptyAction onClick={openAdd}>Add QC Document</MasterListEmptyAction> or Import Bulk QC Documents to create the first record.</>}
+            </MasterListEmpty>
+          ) : (
+            <MasterTable
+              columns={columns}
+              rows={rows}
+              rowKey={r => r.id}
+              rowClassName={r => (statusOf(r) === 'inactive' ? 'is-off' : undefined)}
+              empty=""
+            />
+          )}
+        </MasterScrollArea>
+        <TableFooter unit={count === 1 ? 'QC document' : 'QC documents'}
+          total={count}
+          page={page}
+          pageSize={rpp}
+          onPage={setPage}
+          onPageSize={(n) => { setRpp(n); setPage(1); }}
+          pageSizeOptions={[10, 25, 50]}
+          loading={loading && rows.length === 0}
+        />
+      </MasterPanel>
 
-        <div className="clm-tab-body has-data">
-            <div className={`clm-table-wrap clm-table-fill ${isEmpty ? 'clm-fill-empty' : ''}`} ref={scrollRef} style={{ minHeight: fillH, maxHeight: fillH }}>
-              <div className="clm-tscroll"><table className="clm-table">
-                <thead><tr>
-                  <th style={{ width: 52, textAlign: 'center' }}>SR. NO</th>
-                  <th style={{ width: 110, textAlign: 'center' }}>QC ID</th>
-                  <th>QC DOCUMENT NAME</th>
-                  <th>PURPOSE</th>
-                  <th style={{ width: 200, textAlign: 'left' }}>ISSUED BY</th>
-                  <th style={{ width: 90, textAlign: 'center' }}>ACTIONS</th>
-                </tr></thead>
-                <tbody>
-                  {loading && <ClmSkeletonRows rows={rpp} cols={6} />}
-                  {booted && !loading && rows.map((r, i) => (
-                    <tr key={r.id}>
-                      <td className="clm-td-num">{start + i + 1}</td>
-                      <td style={{ textAlign: 'center' }}><span className="clm-code-pill">{r.code}</span></td>
-                      {/* Cut at 40 characters, not left to the CSS ellipsis.
-                          The column is free-width, so on a wide screen it let a
-                          400-character name run most of the way across the row
-                          before the ellipsis ever bit. The cell keeps its CSS
-                          truncation as the narrow-window fallback, and the
-                          Tooltip around it still carries the full name. */}
-                      {/* Fills the column, then ellipsis - as DD (QA #52). */}
-                      <TruncCell value={r.name} />
-                      <TruncCell value={r.purpose} cellClass="clm-td-desc" />
-                      <td style={{ textAlign: 'left' }}>
-                        <AuthorityBadges value={r.issued_by_names} />
-                      </td>
-                      <td style={{ textAlign: 'center' }}>
-                        <div className="clm-actions">
-                          <Tooltip label="Edit"><button type="button" aria-label="Edit" className="clm-act clm-act-edit" onClick={() => openModal(r)}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg></button></Tooltip>
-                          <Tooltip label={r.in_use ? `In use by ${(r.used_in || []).join(', ')} — can't delete` : 'Delete'}><button type="button" aria-label="Delete" className="clm-act clm-act-del" aria-disabled={r.in_use || undefined} onClick={() => { if (r.in_use) return; setPendingDelete(r); }} style={r.in_use ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button></Tooltip>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table></div>
-              {isEmpty && (
-                <div className="clm-empty" style={{ flex: 1 }}>
-                  <div className="clm-empty-ico">{ICO.bCheck}</div>
-                  <div className="clm-empty-title">{debouncedSearch ? 'No matching QC documents' : 'No QC documents yet'}</div>
-                  <div className="clm-empty-sub">{debouncedSearch ? 'No results match the current search.' : 'Click + Add QC Document to create the first record.'}</div>
-                </div>
-              )}
-              {booted && (
-                <TableFooter total={count} page={page} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
-              )}
-            </div>
-        </div>
-      </div>
 
-      {modalOpen && (
-        <Suspense fallback={null}>
-          <QcModal existing={editing} authorities={auths} nextCode={nextCode} onClose={() => { setModalOpen(false); setEditing(null); }} onSave={(f) => onSave(f, editing?.id)} />
-        </Suspense>
-      )}
-      <DeleteConfirmModal
-        open={!!pendingDelete}
-        title="Delete QC Document"
-        itemName={pendingDelete ? `${pendingDelete.name} (${pendingDelete.code})` : undefined}
-        subMessage="This QC document will be permanently removed. The action cannot be undone."
-        loading={deleting}
-        onClose={() => setPendingDelete(null)}
-        onConfirm={onDelete}
-      />
-    </div>
+    </MasterPage>
   );
 }
