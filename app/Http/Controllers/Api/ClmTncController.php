@@ -14,11 +14,14 @@ use Illuminate\Support\Facades\DB;
 
 class ClmTncController extends Controller
 {
+    use \App\Http\Controllers\Concerns\FiltersClmMasterList;
+
     public function categoriesIndex(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
         $query = ClmTncCategory::query()->orderBy('id');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
+        $this->applyClmListParams($query, $request, ['code', 'name', 'short_code'], null);
         $rows = $query->get();
         return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count()]);
     }
@@ -60,6 +63,7 @@ class ClmTncController extends Controller
         }
 
         $data = $request->validate([
+            'status' => 'sometimes|in:active,inactive',
             'short_code' => 'sometimes|required|string|max:12',
             'name'       => 'sometimes|required|string|max:255',
         ]);
@@ -93,6 +97,10 @@ class ClmTncController extends Controller
             ->where('scope', ClmTncLibrary::SCOPE_SEGMENT)
             ->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
+        $this->applyClmListParams($query, $request, ['code', 'category'], null);
+        if ($request->integer('segment_id') > 0) {
+            $query->whereJsonContains('segment_ids', $request->integer('segment_id'));
+        }
         $rows = $query->get();
         $this->segmentsOfClient = $this->usageBySegments = [];
         $usage = $this->proformaUsage($rows);
@@ -168,6 +176,7 @@ class ClmTncController extends Controller
         }
 
         $data = $request->validate([
+            'status' => 'sometimes|in:active,inactive',
             'segment'    => 'nullable|string|max:1024',
             'regulatory' => 'nullable|string|max:16',
             'category'   => 'sometimes|required|string|max:255',
