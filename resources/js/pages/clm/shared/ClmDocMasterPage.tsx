@@ -439,7 +439,7 @@ function DocForm(props: {
       code: a.code,
       end: a.status === 'inactive' ? <MkPill tone="grey" dot>Inactive</MkPill> : <MkPill tone="green" dot>Active</MkPill>,
       meta: [
-        { text: a.description },
+        { text: a.description && a.description.length > 60 ? `${a.description.slice(0, 60).trimEnd()}…` : a.description },
         { icon: MasterIcon.user(), text: a.creator?.name || a.created_by_name || (a.created_by != null && authUser && a.created_by === authUser.id ? authUser.name : '') },
       ],
       status: { label: a.status === 'inactive' ? 'Inactive' : 'Active', ok: a.status !== 'inactive' },
