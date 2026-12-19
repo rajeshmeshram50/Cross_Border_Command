@@ -81,9 +81,67 @@ trait ClmImportSheet
         $request->merge(['rows' => $rows]);
         return null;
     }
+    /** Active authority names of the user's branch, for the sample-sheet dropdown. */
+    protected function clmBranchAuthorityNames($user): array
+    {
+        return \App\Models\ClmAuthority::query()
+            ->where('client_id', $user->client_id)
+            ->where('status', 'active')
+            ->where(function ($q) use ($user) {
+                $q->whereNull('branch_id');
+                if ($user->branch_id) $q->orWhere('branch_id', $user->branch_id);
+            })
+            ->orderBy('name')
+            ->limit(1000)
+            ->pluck('name')
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /** Template with an "Existing Records" tab: the branch's current entries, for reference. */
+    protected function clmTemplateWithExisting(array $spec, $user, string $modelClass, array $headers, \Closure $toRow)
+    {
+        $rows = $modelClass::query()
+            ->where('client_id', $user->client_id)
+            ->where(function ($q) use ($user, $modelClass) {
+                if ($modelClass === \App\Models\ClmAuthority::class) {
+                    $q->whereNull('branch_id');
+                    if ($user->branch_id) $q->orWhere('branch_id', $user->branch_id);
+                } elseif ($user->branch_id) {
+                    $q->where('branch_id', $user->branch_id);
+                } else {
+                    $q->whereNull('branch_id');
+                }
+            })
+            ->orderBy('code')
+            ->limit(1000)
+            ->get()
+            ->map($toRow)
+            ->values()
+            ->all();
+        $spec['extra'] = array_merge($spec['extra'] ?? [], [[
+            'sheet' => 'Existing Records', 'headers' => $headers, 'rows' => $rows, 'dropdowns' => [],
+        ]]);
+        return $this->clmImportTemplateResponse($spec);
+    }
+
+    /** Authority ids stored as "1,3" -> "FSSAI, BIS" for display. */
+    protected function clmAuthorityLabels($stored, array $map): string
+    {
+        return collect(explode(',', (string) $stored))
+            ->map(fn ($t) => trim($t))
+            ->filter()
+            ->map(fn ($t) => $map[(int) $t] ?? $t)
+            ->implode(', ');
+    }
+
     /** Export file: .xlsx (default) or .csv, same headers as the import sheet. */
     protected function clmExportFile(string $format, string $base, array $headers, array $rows)
     {
+        if (!in_array(strtolower($format), ['xlsx', 'csv'], true)) {
+            return response()->json(['status' => false, 'message' => 'format must be xlsx or csv.', 'errors' => ['format' => ['Use xlsx or csv.']]], 422);
+        }
         $stamp = now()->format('Ymd_His');
         if (strtolower($format) === 'csv') {
             $fh = fopen('php://temp', 'r+');

@@ -93,4 +93,62 @@ trait FiltersClmMasterList
 
         return ['total' => (clone $base)->count(), 'filters' => $filters];
     }
+    /** Search (q, or search), status, created_by, sort and dates, for the contract list APIs. */
+    protected function applyClmListParams(Builder $q, Request $request, array $searchCols, ?\Closure $extra = null): void
+    {
+        $term = trim((string) ($request->input('q') ?? $request->input('search', '')));
+        if ($term !== '' && ($searchCols || $extra)) {
+            $like = '%' . addcslashes($term, '%_\\') . '%';
+            $q->where(function ($w) use ($like, $searchCols, $extra) {
+                foreach ($searchCols as $col) {
+                    $w->orWhere($col, 'ilike', $like);
+                }
+                if ($extra) $extra($w, $like);
+            });
+        }
+        $this->filterClmStatus($q, $request);
+        $this->filterClmCreatedBy($q, $request);
+        $this->filterClmSortAndDates($q, $request);
+    }
+
+    /**
+     * sort=newest|oldest|name_asc|name_desc|code_asc|code_desc (default newest),
+     * created_from=Y-m-d, created_to=Y-m-d (inclusive).
+     */
+    protected function filterClmSortAndDates(Builder $q, Request $request): void
+    {
+        // Tables without a name or code column sort by their own text column.
+        $table = $q->getModel()->getTable();
+        $nameCol = ['clm_segment_rules' => 'rule_code', 'clm_agreement_library' => 'title', 'clm_tnc_library' => 'category'][$table] ?? 'name';
+        $codeCol = $table === 'clm_segment_rules' ? 'rule_code' : 'code';
+        $orders = [
+            'newest' => ['id', 'desc'], 'oldest' => ['id', 'asc'],
+            'name_asc' => [$nameCol, 'asc'], 'name_desc' => [$nameCol, 'desc'],
+            'code_asc' => [$codeCol, 'asc'], 'code_desc' => [$codeCol, 'desc'],
+        ];
+        $sort = (string) $request->input('sort', 'newest');
+        if (isset($orders[$sort]) && $sort !== 'newest') {
+            $q->reorder($orders[$sort][0], $orders[$sort][1]);
+        }
+        $from = (string) $request->input('created_from', '');
+        $to   = (string) $request->input('created_to', '');
+        if ($from !== '' && strtotime($from) !== false) {
+            $q->where('created_at', '>=', date('Y-m-d', strtotime($from)) . ' 00:00:00');
+        }
+        if ($to !== '' && strtotime($to) !== false) {
+            $q->where('created_at', '<=', date('Y-m-d', strtotime($to)) . ' 23:59:59');
+        }
+    }
+
+    /** Export rows: the same scope, search and filters as the list, without the list's extra work. */
+    protected function clmExportRows(Request $request, string $modelClass, array $searchCols, array $columns): array
+    {
+        $q = $modelClass::query();
+        \App\Support\MasterVisibility::applyReadScope($q, $request->user(), $request->integer('branch_id') ?: null);
+        $this->applyClmListParams($q, $request, $searchCols);
+        return $q->orderBy('id', 'desc')
+            ->get(array_values(array_unique(array_merge(['id'], $columns))))
+            ->map(fn ($r) => $r->toArray())
+            ->all();
+    }
 }

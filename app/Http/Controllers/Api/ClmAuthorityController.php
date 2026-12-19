@@ -28,14 +28,18 @@ class ClmAuthorityController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($msg = ClmMasterAccess::accessDenial($user, 'clm.authority', 'view')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
 
         $q = ClmAuthority::query()->with('creator:id,name')->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($q, $user, $request->integer('branch_id') ?: null);
         $this->filterClmStatus($q, $request);
         $this->filterClmCreatedBy($q, $request);
+        $this->filterClmSortAndDates($q, $request);
 
-        if ($search = trim((string) $request->input('search', ''))) {
-            $like = '%' . $search . '%';
+        if ($search = trim((string) ($request->input('q') ?? $request->input('search', ''))) ) {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
             $q->where(function ($w) use ($like) {
                 $w->where('name', 'ilike', $like)
                     ->orWhere('code', 'ilike', $like)
@@ -91,35 +95,36 @@ class ClmAuthorityController extends Controller
         ]);
     }
 
+    /** Next AUTH-### code for the client and branch: one query for the highest number in use. */
+    private function nextAuthorityCode(int $clientId, ?int $branchId): string
+    {
+        $max = (int) DB::table('clm_authorities')
+            ->where('client_id', $clientId)
+            ->when($branchId === null, fn ($w) => $w->whereNull('branch_id'), fn ($w) => $w->where('branch_id', $branchId))
+            ->whereRaw("code ~ '^AUTH-[0-9]+\$'")
+            ->selectRaw('coalesce(max(cast(substring(code from 6) as integer)), 0) as m')
+            ->value('m');
+        return sprintf('AUTH-%03d', $max + 1);
+    }
+
     private function nextCodePreview(int $clientId, ?int $branchId): string
     {
-        $query = ClmAuthority::where('client_id', $clientId);
-        $branchId === null ? $query->whereNull('branch_id') : $query->where('branch_id', $branchId);
-
-        $maxN  = 0;
-        $taken = [];
-        foreach ($query->pluck('code') as $c) {
-            if (preg_match('/^AUTH-(\d+)$/', (string) $c, $m) && (int) $m[1] > $maxN) $maxN = (int) $m[1];
-            $taken[(string) $c] = true;
-        }
-        $n = $maxN;
-        do {
-            $n++;
-            $code = sprintf('AUTH-%03d', $n);
-        } while (isset($taken[$code]));
-        return $code;
+        return $this->nextAuthorityCode($clientId, $branchId);
     }
 
     public function store(Request $request)
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($msg = ClmMasterAccess::accessDenial($user, 'clm.authority', 'add')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context for this user'], 403);
 
         $data = $request->validate([
             'name'        => 'required|string|max:255',
             'description' => 'required|string|max:500',
-            'status'      => ['nullable', Rule::in(ClmAuthority::STATUSES)],
+            'status'      => ['sometimes', Rule::in(ClmAuthority::STATUSES)],
         ]);
 
         $name = trim($data['name']);
@@ -151,6 +156,9 @@ class ClmAuthorityController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($msg = ClmMasterAccess::accessDenial($user, 'clm.authority', 'import')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context for this user'], 403);
 
         if ($early = $this->prepareImportRows($request, self::IMPORT_HEADERS)) return $early;
@@ -278,7 +286,9 @@ class ClmAuthorityController extends Controller
     public function importTemplate(Request $request)
     {
         if (!$request->user()) abort(401);
-        return $this->clmImportTemplateResponse(\App\Support\ClmImportTemplate::spec('authorities'));
+        return $this->clmTemplateWithExisting(\App\Support\ClmImportTemplate::spec('authorities'), $request->user(), \App\Models\ClmAuthority::class, ['Authority Code', 'Authority Name', 'Description', 'Status'], function ($r) {
+            return [$r->code, $r->name, $r->description, ucfirst((string) $r->status)];
+        });
     }
 
     /** Export the list (same filters and branch scope), as .xlsx or .csv. */
@@ -286,10 +296,13 @@ class ClmAuthorityController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($msg = ClmMasterAccess::accessDenial($user, 'clm.authority', 'view')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         $request->query->remove('per_page');
         $request->query->remove('page');
         $request->query->remove('view');
-        $rows = $this->index($request)->getData(true)['data'] ?? [];
+        $rows = $this->clmExportRows($request, ClmAuthority::class, ['code', 'name', 'description'], ['code', 'name', 'description', 'status']);
         $out = array_map(fn ($r) => [$r['code'], $r['name'], $r['description'], ucfirst((string) $r['status'])], $rows);
         return $this->clmExportFile((string) $request->input('format', 'xlsx'), 'CLM_Authorities', ['Authority Code', 'Authority Name', 'Description', 'Status'], $out);
     }
@@ -308,7 +321,7 @@ class ClmAuthorityController extends Controller
         $data = $request->validate([
             'name'        => 'sometimes|required|string|max:255',
             'description' => 'sometimes|required|string|max:500',
-            'status'      => ['nullable', Rule::in(ClmAuthority::STATUSES)],
+            'status'      => ['sometimes', Rule::in(ClmAuthority::STATUSES)],
         ]);
 
         if (isset($data['name']))        $data['name']        = trim($data['name']);
@@ -608,23 +621,6 @@ class ClmAuthorityController extends Controller
     private function nextCode(int $clientId, ?int $branchId): string
     {
         DB::table('clients')->where('id', $clientId)->lockForUpdate()->first();
-        $query = ClmAuthority::where('client_id', $clientId);
-        $branchId === null ? $query->whereNull('branch_id') : $query->where('branch_id', $branchId);
-        $codes = $query->pluck('code')->all();
-        $maxN = 0;
-        $taken = [];
-        foreach ($codes as $c) {
-            if (preg_match('/^AUTH-(\d+)$/', (string) $c, $m)) {
-                $n = (int) $m[1];
-                if ($n > $maxN) $maxN = $n;
-            }
-            $taken[(string) $c] = true;
-        }
-        $n = $maxN;
-        do {
-            $n++;
-            $code = sprintf('AUTH-%03d', $n);
-        } while (isset($taken[$code]));
-        return $code;
+        return $this->nextAuthorityCode($clientId, $branchId);
     }
 }

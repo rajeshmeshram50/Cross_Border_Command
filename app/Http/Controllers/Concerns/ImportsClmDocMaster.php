@@ -38,10 +38,10 @@ trait ImportsClmDocMaster
         $request->validate($this->importRowsRule(), $this->importRowsMessages());
         @set_time_limit(300);
 
-        $authByName = [];
-        foreach (ClmAuthority::where('client_id', $user->client_id)->get(['id', 'name']) as $a) {
-            $authByName[mb_strtolower(trim((string) $a->name))] = (string) $a->id;
-        }
+        $authScoped = ClmAuthority::scopedByName((int) $user->client_id, $user->branch_id);
+        $authByName = array_map(fn ($a) => $a['id'], $authScoped);
+        $authStatus = array_column($authScoped, 'status', 'id');
+        $warnings = [];
 
         $existing = $modelClass::query();
         MasterVisibility::applyReadScope($existing, $user, $user->branch_id ?: null);
@@ -84,6 +84,10 @@ trait ImportsClmDocMaster
             if ($unknown) { $fail('Unknown authority: ' . implode(', ', $unknown) . ' — use a name from the Authority Master'); continue; }
             if (!$ids)    { $fail('Authority is required'); continue; }
 
+            $inactive = array_keys(array_filter($ids, fn ($v, $id) => ($authStatus[$id] ?? 'active') === 'inactive', ARRAY_FILTER_USE_BOTH));
+            if ($inactive) {
+                $warnings[] = ['row' => $rowNo, 'name' => $name, 'message' => 'Authority is inactive: ' . implode(', ', ClmAuthority::inactiveNames(implode(',', $inactive), (int) $user->client_id))];
+            }
             if (isset($seen[$key($name)])) {
                 $fail("A {$label} named \"{$name}\" already exists");
                 continue;
@@ -169,6 +173,6 @@ trait ImportsClmDocMaster
             }
         }
 
-        return response()->json(['status' => true, 'imported' => $imported, 'failed' => $failed]);
+        return response()->json(['status' => true, 'imported' => $imported, 'failed' => $failed, 'warnings' => $warnings]);
     }
 }

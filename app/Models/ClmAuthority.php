@@ -43,7 +43,7 @@ class ClmAuthority extends Model
         $term = trim($term);
         if (!$clientId || $term === '') return [];
         return static::where('client_id', $clientId)
-            ->where('name', 'ilike', '%' . $term . '%')
+            ->where('name', 'ilike', '%' . addcslashes($term, '%_\\') . '%')
             ->pluck('id')->map(fn ($i) => (int) $i)->all();
     }
 
@@ -72,7 +72,7 @@ class ClmAuthority extends Model
         /* Resolve the matching authority ids once, then test the stored id lists by LIKE.
            The correlated EXISTS re-scanned every authority for every document row. */
         $ids = static::query()->where('client_id', $clientId)
-            ->where('name', 'ilike', '%' . $term . '%')
+            ->where('name', 'ilike', '%' . addcslashes($term, '%_\\') . '%')
             ->limit(self::MATCH_ID_CAP + 1)
             ->pluck('id')
             ->all();
@@ -89,7 +89,7 @@ class ClmAuthority extends Model
         $sub = static::query()
             ->selectRaw('1')
             ->where($a . '.client_id', $clientId)
-            ->where($a . '.name', 'ilike', '%' . $term . '%')
+            ->where($a . '.name', 'ilike', '%' . addcslashes($term, '%_\\') . '%')
             ->whereRaw(
                 $query->getQuery()->getGrammar()->wrap($col)
                 . " ~ ('(^|,[[:space:]]*)(' || " . $query->getQuery()->getGrammar()->wrap($a . '.id') . " || ')([[:space:]]*,|$)')"
@@ -133,7 +133,28 @@ class ClmAuthority extends Model
         return $out;
     }
 
-    public static function normalizeIds(?string $input, ?int $clientId): string
+    /** Authorities of the user's branch and client-level ones, by lower-case name: [name => ['id', 'status']]. */
+    public static function scopedByName(int $clientId, $branchId): array
+    {
+        $out = [];
+        foreach (static::where('client_id', $clientId)
+            ->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $branchId))
+            ->get(['id', 'name', 'status']) as $a) {
+            $out[mb_strtolower(trim((string) $a->name))] = ['id' => (string) $a->id, 'status' => (string) $a->status];
+        }
+        return $out;
+    }
+
+    /** Names of the inactive authorities among a comma-separated id list. */
+    public static function inactiveNames(string $ids, ?int $clientId): array
+    {
+        $list = array_values(array_filter(array_map('trim', explode(',', $ids)), fn ($t) => ctype_digit($t)));
+        if (!$list || !$clientId) return [];
+        return static::where('client_id', $clientId)->whereIn('id', $list)->where('status', 'inactive')
+            ->orderBy('name')->pluck('name')->all();
+    }
+
+    public static function normalizeIds(?string $input, ?int $clientId, $branchId = null): string
     {
         if ($input === null || trim($input) === '' || !$clientId) return '';
 
@@ -147,7 +168,9 @@ class ClmAuthority extends Model
         $names = array_values(array_filter($tokens, fn ($t) => !ctype_digit($t)));
 
         $byId = $byName = [];
-        $q = static::where('client_id', $clientId)->where(function ($w) use ($ids, $names) {
+        $q = static::where('client_id', $clientId)
+            ->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $branchId))
+            ->where(function ($w) use ($ids, $names) {
             if ($ids)   $w->orWhereIn('id', $ids);
             if ($names) {
                 $w->orWhereIn(

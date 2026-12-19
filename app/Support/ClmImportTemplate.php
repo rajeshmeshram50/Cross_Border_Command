@@ -31,7 +31,9 @@ class ClmImportTemplate
         $sheets = [];
         foreach (self::specs($authorityNames) as $spec) {
             $sheets[] = $spec;
-            foreach ($spec['extra'] ?? [] as $extra) $sheets[] = $extra;
+            foreach ($spec['extra'] ?? [] as $extra) {
+                if (!in_array($extra['sheet'], array_column($sheets, 'sheet'), true)) $sheets[] = $extra;
+            }
         }
         return $sheets;
     }
@@ -78,19 +80,22 @@ class ClmImportTemplate
                 'file' => 'CLM_KYC_Import_Template.xlsx', 'sheet' => 'KYC',
                 'headers' => ['KYC Document Name', 'Authority', 'Expiry', 'Status'],
                 'example' => ['Sample KYC Document', 'FSSAI', 'N/A', 'Active'],
-                'dropdowns' => ['Status' => self::STATUS],
+                'dropdowns' => ['Authority' => $listRef, 'Status' => self::STATUS],
+                'extra' => [$authoritySheet],
             ],
             'dd-documents' => [
                 'file' => 'CLM_DD_Import_Template.xlsx', 'sheet' => 'Due Diligence',
                 'headers' => ['DD Document Name', 'Authority', 'Expiry', 'Status'],
                 'example' => ['Sample DD Document', 'FSSAI', 'N/A', 'Active'],
-                'dropdowns' => ['Status' => self::STATUS],
+                'dropdowns' => ['Authority' => $listRef, 'Status' => self::STATUS],
+                'extra' => [$authoritySheet],
             ],
             'trade-licenses' => [
                 'file' => 'CLM_Trade_Licence_Import_Template.xlsx', 'sheet' => 'Trade Licences',
                 'headers' => ['Licence Name', 'Issuing Authority', 'Validity', 'Status'],
                 'example' => ['Sample Trade Licence', 'FSSAI', '31-03-2030', 'Active'],
-                'dropdowns' => ['Status' => self::STATUS],
+                'dropdowns' => ['Issuing Authority' => $listRef, 'Status' => self::STATUS],
+                'extra' => [$authoritySheet],
             ],
         ];
     }
@@ -163,7 +168,7 @@ class ClmImportTemplate
             $list = is_array($dropdowns[$header]) ? implode(',', $dropdowns[$header]) : $dropdowns[$header];
             $col = self::column($c);
             $validations .= '<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" '
-                . 'errorTitle="Invalid value" error="Pick a value from the list." '
+                . (is_array($dropdowns[$header]) ? 'errorTitle="Invalid value" error="Pick a value from the list." ' : 'errorStyle="warning" errorTitle="Check the authority" error="You can type several authorities separated by commas." ')
                 . 'sqref="' . $col . '2:' . $col . (self::ROW_LIMIT + 1) . '">'
                 . '<formula1>' . (is_array($dropdowns[$header]) ? '"' . htmlspecialchars($list, ENT_XML1) . '"' : htmlspecialchars($list, ENT_XML1)) . '</formula1></dataValidation>';
             $count++;

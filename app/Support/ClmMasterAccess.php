@@ -42,6 +42,22 @@ class ClmMasterAccess
             ->exists();
     }
 
+    /** View, add and import: admins pass; branch users and employees need the matching permission. */
+    public static function accessDenial(?User $user, string $moduleSlug, string $action): ?string
+    {
+        if (!$user) return 'Sign in to continue.';
+        if (in_array($user->user_type, ['super_admin', 'client_admin', 'client_user'], true)) return null;
+        $column = ['view' => 'can_view', 'add' => 'can_add', 'import' => 'can_import'][$action] ?? null;
+        $moduleId = self::moduleId($moduleSlug);
+        if ($column && $moduleId && Permission::query()
+            ->where('user_id', $user->id)->where('module_id', $moduleId)->where($column, true)->exists()) {
+            return null;
+        }
+        $verb = ['view' => 'view', 'add' => 'add', 'import' => 'import'][$action] ?? 'use';
+        return "You do not have permission to {$verb} " . self::moduleName($moduleSlug) . ' records. '
+             . 'Ask an administrator to grant it under Permissions.';
+    }
+
     private static array $moduleCache = [];
 
     private static function moduleId(string $slug): ?int
