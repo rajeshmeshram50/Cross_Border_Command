@@ -22,7 +22,7 @@ import '../../p2p/p2p-common.css';
 import '../../inventory-management/warehouse/warehouse-master.css';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
-import { usePagedList } from '../shared/clmShared';
+import { clmBlobProblem, usePagedList } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmSwitchBox, ClmTableSkeleton } from '../shared/clmKitForm';
 import ClmFilterPopup, { type ClmFilterGroup, type ClmFilterValue } from '../shared/ClmFilterPopup';
@@ -208,8 +208,8 @@ export default function ClmSegmentPage() {
       const res = await api.get<Blob>('/clm/segments/export', { params: { ...params, ...(search.trim() ? { search: search.trim() } : {}), format: 'xlsx' }, responseType: 'blob' });
       const name = saveBlobResponse(res, 'CLM_Segments.xlsx');
       toast.success('Export ready', `${name} has been downloaded.`);
-    } catch {
-      toast.error('Export failed', 'Could not export the segments. Please try again.');
+    } catch (e) {
+      toast.error('Export failed', await clmBlobProblem(e, 'Could not export the segments. Please try again.'));
     } finally {
       setExporting(false);
     }

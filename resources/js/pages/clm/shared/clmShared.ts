@@ -35,10 +35,23 @@ export function clmApiProblem(err: unknown, fallback = 'Please try again.'): str
   return fallback;
 }
 
+/** The reason of a failed file download: the server answers those with JSON inside the blob. */
+export async function clmBlobProblem(err: unknown, fallback: string): Promise<string> {
+  const res = (err as { response?: { status?: number; data?: unknown } })?.response;
+  if (res?.data instanceof Blob) {
+    try {
+      const d = JSON.parse(await res.data.text()) as { message?: string; errors?: Record<string, string[]> };
+      const first = d?.errors ? Object.values(d.errors)[0]?.[0] : undefined;
+      if (first || d?.message) return (first || d.message) as string;
+    } catch { /* not JSON: fall through to the status */ }
+  }
+  return clmApiProblem(err, fallback);
+}
+
 /** Import template download: a failure carries its reason to the import popup's toast. */
 export async function clmTemplateGuard<T>(run: () => Promise<T>): Promise<T> {
   try { return await run(); }
-  catch (e) { throw Object.assign(new Error('template'), { userMessage: clmApiProblem(e) }); }
+  catch (e) { throw Object.assign(new Error('template'), { userMessage: await clmBlobProblem(e, 'Please try again.') }); }
 }
 
 /** Import check step: a failed lookup shows its reason on the file instead of the raw request error. */

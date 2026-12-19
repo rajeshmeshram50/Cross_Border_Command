@@ -82,7 +82,8 @@ export default function ClmFilterPopup(props: {
     <MasterFormOverlay>
       <MasterFormBox className="clm-flt" aria-label={title} onClick={() => setOpenKey(null)}>
         <style>{CSS}</style>
-        <MasterPopupHeader form icon={FUNNEL} title={title} sub={sub} onClose={onClose} />
+        <MasterPopupHeader form icon={FUNNEL} title={title} sub={sub} onClose={onClose}
+          actions={<button type="button" className="mk-fx-clear-all" onClick={() => setDraft({})} disabled={!chips.length}>Clear All</button>} />
         <MasterFilterAppliedStrip
           chips={chips}
           drawerOpen
