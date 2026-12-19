@@ -13,9 +13,46 @@ use Illuminate\Http\Request;
 */
 trait FiltersClmMasterList
 {
+    /** Rejects bad list filters and paging with a 422, instead of ignoring them. */
+    protected function clmValidateList(Request $request): void
+    {
+        $request->validate([
+            'per_page' => 'nullable|integer|min:1|max:200',
+            'page' => 'nullable|integer|min:1',
+            'status' => 'nullable|in:active,inactive',
+            'created_by' => 'nullable|integer|min:1',
+            'created_from' => 'nullable|date_format:Y-m-d',
+            'created_to' => 'nullable|date_format:Y-m-d',
+            'branch_id' => 'nullable|integer|min:1',
+            'sort' => 'nullable|in:newest,oldest,name_asc,name_desc,code_asc,code_desc',
+            'regulatory_status' => 'nullable|in:highly,less',
+            'buyer_consignee' => 'nullable|in:allowed,not_allowed',
+            'doc_type' => 'nullable|in:cert,comp',
+            'tab' => 'nullable|in:all,high,low,highly,less',
+        ]);
+    }
+    /**
+     * Runs the duplicate check and the insert under a lock on the client row, so parallel creates
+     * cannot both pass the check. A unique-key violation becomes a 422 instead of a 500.
+     */
+    protected function clmCreateLocked(int $clientId, callable $check, callable $create)
+    {
+        try {
+            return \Illuminate\Support\Facades\DB::transaction(function () use ($clientId, $check, $create) {
+                \Illuminate\Support\Facades\DB::table('clients')->where('id', $clientId)->lockForUpdate()->first();
+                $blocked = $check();
+                return $blocked ?? $create();
+            });
+        } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+            $msg = 'This record already exists.';
+            return response()->json(['status' => false, 'message' => $msg, 'errors' => ['name' => [$msg]]], 422);
+        }
+    }
     /** Cached per client and CLM version: rebuilt after any CLM save, so reads stay warm. */
     protected function clmCached(string $key, int $clientId, callable $build)
     {
+        // Inside a transaction the value may belong to rows that will roll back, so it is not cached.
+        if (\Illuminate\Support\Facades\DB::transactionLevel() > 0) return $build();
         $cacheKey = "clm:" . $key . ":" . $clientId . ":v" . \App\Support\ClmClauseUsage::version($clientId);
         return \Illuminate\Support\Facades\Cache::remember($cacheKey, now()->addDay(), $build);
     }
@@ -160,6 +197,16 @@ trait FiltersClmMasterList
     }
 
     /** Export rows: the same scope, search and filters as the list, without the list's extra work. */
+    /** Export rows from the list query itself, so the export matches what the list shows. */
+    protected function clmExportFromQuery(Builder $q, array $columns): array
+    {
+        return $q->reorder()->orderBy('id', 'desc')
+            ->without('creator')
+            ->get(array_values(array_unique(array_merge(['id'], $columns))))
+            ->map(fn ($r) => $r->toArray())
+            ->all();
+    }
+
     protected function clmExportRows(Request $request, string $modelClass, array $searchCols, array $columns): array
     {
         $q = $modelClass::query();

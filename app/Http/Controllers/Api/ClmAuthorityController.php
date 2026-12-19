@@ -24,15 +24,9 @@ class ClmAuthorityController extends Controller
 
     use \App\Http\Controllers\Concerns\FiltersClmMasterList;
 
-    public function index(Request $request)
+    /** The list's scope, filters and search. The list and the export both use it. */
+    private function listQuery(Request $request, $user): \Illuminate\Database\Eloquent\Builder
     {
-        $user = $request->user();
-        if (!$user) abort(401);
-        $request->validate(['per_page' => 'nullable|integer|min:1']);
-        if ($msg = ClmMasterAccess::accessDenial($user, 'clm.authority', 'view')) {
-            return response()->json(['status' => false, 'message' => $msg], 403);
-        }
-
         $q = ClmAuthority::query()->with('creator:id,name')->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($q, $user, $request->integer('branch_id') ?: null);
         $this->filterClmStatus($q, $request);
@@ -49,6 +43,19 @@ class ClmAuthorityController extends Controller
             });
         }
 
+        return $q;
+    }
+
+    public function index(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $this->clmValidateList($request);
+        if ($msg = ClmMasterAccess::accessDenial($user, 'clm.authority', 'view')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+
+        $q = $this->listQuery($request, $user);
         if ($request->input('view') === 'options') {
             return response()->json([
                 'status' => true,
@@ -59,7 +66,7 @@ class ClmAuthorityController extends Controller
 
         $perPage = $request->filled('per_page')
             ? min(200, max(1, (int) $request->input('per_page')))
-            : null;
+            : 10;
         $page  = max(1, (int) $request->input('page', 1));
         $total = null;
         if ($perPage) {
@@ -119,33 +126,35 @@ class ClmAuthorityController extends Controller
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context for this user'], 403);
 
         $data = $request->validate([
-            'name'        => 'required|string|max:255',
-            'description' => 'required|string|max:500',
+            'name'        => ['required', 'string', 'max:255', 'regex:/^[^<>]*$/'],
+            'description' => ['required', 'string', 'max:500', 'regex:/^[^<>]*$/'],
             'status'      => ['sometimes', Rule::in(ClmAuthority::STATUSES)],
-        ]);
+        ], ['name.regex' => 'The name cannot contain < or >.', 'description.regex' => 'The description cannot contain < or >.']);
 
         $name = trim($data['name']);
-        $dupe = $this->clmNameScope(ClmAuthority::class, (int) $user->client_id, $user->branch_id ?: null)
-            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
-        if ($dupe->exists()) {
-            throw ValidationException::withMessages([
-                'name' => "An authority named \"{$name}\" already exists.",
-            ]);
-        }
+        $row = $this->clmCreateLocked((int) $user->client_id,
+            function () use ($user, $name) {
+                $dupe = $this->clmNameScope(ClmAuthority::class, (int) $user->client_id, $user->branch_id ?: null)
+                    ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
+                if ($dupe->exists()) {
+                    throw ValidationException::withMessages(['name' => "An authority named \"{$name}\" already exists."]);
+                }
+                return null;
+            },
+            function () use ($user, $data, $name) {
+                return ClmAuthority::create([
+                    'client_id'   => $user->client_id,
+                    'branch_id'   => $user->branch_id,
+                    'code'        => $this->nextCode($user->client_id, $user->branch_id),
+                    'name'        => $name,
+                    'description' => trim($data['description']),
+                    'status'      => $data['status'] ?? ClmAuthority::STATUS_ACTIVE,
+                    'created_by'  => $user->id,
+                    'updated_by'  => $user->id,
+                ]);
+            });
 
-        $row = DB::transaction(function () use ($user, $data, $name) {
-            return ClmAuthority::create([
-                'client_id'   => $user->client_id,
-                'branch_id'   => $user->branch_id,
-                'code'        => $this->nextCode($user->client_id, $user->branch_id),
-                'name'        => $name,
-                'description' => trim($data['description']),
-                'status'      => $data['status'] ?? ClmAuthority::STATUS_ACTIVE,
-                'created_by'  => $user->id,
-                'updated_by'  => $user->id,
-            ]);
-        });
-
+        if ($row instanceof \Illuminate\Http\JsonResponse) return $row;
         return response()->json(['status' => true, 'data' => $row], 201);
     }
 
@@ -163,7 +172,10 @@ class ClmAuthorityController extends Controller
         $request->validate($this->importRowsRule(), $this->importRowsMessages());
         @set_time_limit(300);
 
-        $existing = $this->clmNameScope(ClmAuthority::class, (int) $user->client_id, $user->branch_id ?: null);
+        // Only the names in this file are checked, not every row of the master.
+        $fileNames = collect(array_values($this->normaliseImportRows($request->input('rows'), self::IMPORT_HEADERS)))
+            ->map(fn ($r) => mb_strtolower(trim((string) (is_array($r) ? ($r['name'] ?? '') : ''))))->unique()->filter()->values()->all();
+        $existing = $this->clmNameScope(ClmAuthority::class, (int) $user->client_id, $user->branch_id ?: null)->whereIn(DB::raw('LOWER(TRIM(name))'), $fileNames);
         $seen = [];
         $key = fn($n) => mb_strtolower(trim((string) $n));
         foreach ($existing->get(['name']) as $e) $seen[$key($e->name)] = true;
@@ -304,7 +316,7 @@ class ClmAuthorityController extends Controller
         $request->query->remove('per_page');
         $request->query->remove('page');
         $request->query->remove('view');
-        $rows = $this->clmExportRows($request, ClmAuthority::class, ['code', 'name', 'description'], ['code', 'name', 'description', 'status']);
+        $rows = $this->clmExportFromQuery($this->listQuery($request, $user), ['code', 'name', 'description', 'status']);
         $out = array_map(fn ($r) => [$r['code'], $r['name'], $r['description'], ucfirst((string) $r['status'])], $rows);
         return $this->clmExportFile((string) $request->input('format', 'xlsx'), 'CLM_Authorities', ['Authority Code', 'Authority Name', 'Description', 'Status'], $out);
     }
@@ -314,15 +326,15 @@ class ClmAuthorityController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $lookup = ClmAuthority::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = ClmMasterAccess::denial($user, $row, 'edit', 'clm.authority')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
         $data = $request->validate([
-            'name'        => 'sometimes|required|string|max:255',
-            'description' => 'sometimes|required|string|max:500',
+            'name'        => 'sometimes|required|string|max:255|regex:/^[^<>]*$/',
+            'description' => 'sometimes|required|string|max:500|regex:/^[^<>]*$/',
             'status'      => ['sometimes', Rule::in(ClmAuthority::STATUSES)],
         ]);
 
@@ -343,6 +355,7 @@ class ClmAuthorityController extends Controller
         }
 
         $oldName = $row->name;
+        $wasStatus = $row->status;
         $data['updated_by'] = $user->id;
 
         DB::transaction(function () use ($row, $data, $oldName) {
@@ -352,7 +365,26 @@ class ClmAuthorityController extends Controller
             }
         });
 
-        return response()->json(['status' => true, 'data' => $row->fresh()]);
+        $resp = ['status' => true, 'data' => $row->fresh()];
+        if (($data['status'] ?? null) === 'inactive' && $wasStatus !== 'inactive') {
+            $used = $this->authorityUseCount((int) $row->client_id, (int) $row->id);
+            if ($used > 0) {
+                $resp['warnings'] = ["This authority is used by {$used} document(s) (QC, KYC, DD or Trade Licence). They keep it, but new saves can no longer select it."];
+            }
+        }
+        return response()->json($resp);
+    }
+
+    /** How many QC, KYC, DD and Trade Licence rows reference the authority id. */
+    private function authorityUseCount(int $clientId, int $id): int
+    {
+        $needle = '%,' . $id . ',%';
+        $n = 0;
+        foreach ([['clm_qc_documents', 'issued_by'], ['clm_kyc_documents', 'authority'], ['clm_dd_documents', 'authority'], ['clm_trade_licenses', 'authority']] as [$table, $col]) {
+            $n += DB::table($table)->where('client_id', $clientId)
+                ->whereRaw("(',' || replace({$col}, ' ', '') || ',') like ?", [$needle])->count();
+        }
+        return $n;
     }
 
     public function destroy(Request $request, $id)
@@ -360,7 +392,7 @@ class ClmAuthorityController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $lookup = ClmAuthority::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = ClmMasterAccess::denial($user, $row, 'delete', 'clm.authority')) {
             return response()->json(['status' => false, 'message' => $msg], 403);

@@ -65,15 +65,9 @@ class ClmSegmentController extends Controller
         return $column === null ? $cols !== [] : isset($cols[$column]);
     }
 
-    public function index(Request $request)
+    /** The list's scope, filters and search. The list and the export both use it. */
+    private function listQuery(Request $request, $user): \Illuminate\Database\Eloquent\Builder
     {
-        $user = $request->user();
-        if (!$user) abort(401);
-        $request->validate(['per_page' => 'nullable|integer|min:1']);
-        if ($msg = ClmMasterAccess::accessDenial($user, 'clm.segment', 'view')) {
-            return response()->json(['status' => false, 'message' => $msg], 403);
-        }
-
         $q = ClmSegment::query()->with('creator:id,name')->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($q, $user, $request->integer('branch_id') ?: null);
         $this->filterClmStatus($q, $request);
@@ -110,6 +104,19 @@ class ClmSegmentController extends Controller
             });
         }
 
+        return $q;
+    }
+
+    public function index(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $this->clmValidateList($request);
+        if ($msg = ClmMasterAccess::accessDenial($user, 'clm.segment', 'view')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+
+        $q = $this->listQuery($request, $user);
         $cq = (clone $q)->reorder()->toBase()->selectRaw(
             'COUNT(*) AS total_all,
              COUNT(*) FILTER (WHERE regulatory_status = ?) AS total_highly,
@@ -129,7 +136,7 @@ class ClmSegmentController extends Controller
             $q->where('regulatory_status', $reg);
         }
 
-        $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
+        $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : 10;
         $total   = $perPage ? ($reg !== null && in_array($reg, ClmSegment::REG_VALUES, true) ? $counts[$reg === ClmSegment::REG_HIGHLY ? 'highly' : 'less'] : $counts['all']) : null;
         $rows    = $perPage ? $q->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $q->get();
 
@@ -338,40 +345,35 @@ class ClmSegmentController extends Controller
         }
 
         $data = $request->validate([
-            'name'              => 'required|string|max:255',
+            'name'              => 'required|string|max:255|regex:/^[^<>]*$/',
             'regulatory_status' => ['required', Rule::in(ClmSegment::REG_VALUES)],
             'buyer_consignee'   => ['required', Rule::in(ClmSegment::BC_VALUES)],
             'status'            => ['sometimes', Rule::in(ClmSegment::STATUSES)],
         ]);
 
         $name = trim($data['name']);
-        if ($this->duplicateExists((int) $user->client_id, $user->branch_id ?: null, $name)) {
-            $msg = $this->duplicateMessage($name, $data['regulatory_status']);
-            return response()->json([
-                'status'  => false,
-                'message' => $msg,
-                'errors'  => ['name' => [$msg]],
-            ], 422);
-        }
-
-        try {
-            $row = DB::transaction(function () use ($user, $data) {
-            return ClmSegment::create([
-                'client_id'         => $user->client_id,
-                'branch_id'         => $user->branch_id,
-                'code'              => $this->nextCode($user->client_id, $user->branch_id),
-                'name'              => trim($data['name']),
-                'regulatory_status' => $data['regulatory_status'],
-                'buyer_consignee'   => $data['buyer_consignee'],
-                'status'            => $data['status'] ?? ClmSegment::STATUS_ACTIVE,
-                'created_by'        => $user->id,
-                'updated_by'        => $user->id,
-            ]);
+        $row = $this->clmCreateLocked((int) $user->client_id,
+            function () use ($user, $name, $data) {
+                if ($this->duplicateExists((int) $user->client_id, $user->branch_id ?: null, $name)) {
+                    $msg = $this->duplicateMessage($name, $data['regulatory_status']);
+                    return response()->json(['status' => false, 'message' => $msg, 'errors' => ['name' => [$msg]]], 422);
+                }
+                return null;
+            },
+            function () use ($user, $data) {
+                return ClmSegment::create([
+                    'client_id'         => $user->client_id,
+                    'branch_id'         => $user->branch_id,
+                    'code'              => $this->nextCode($user->client_id, $user->branch_id),
+                    'name'              => trim($data['name']),
+                    'regulatory_status' => $data['regulatory_status'],
+                    'buyer_consignee'   => $data['buyer_consignee'],
+                    'status'            => $data['status'] ?? ClmSegment::STATUS_ACTIVE,
+                    'created_by'        => $user->id,
+                    'updated_by'        => $user->id,
+                ]);
             });
-        } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
-            return response()->json(['status' => false, 'message' => 'A segment with this name already exists.', 'errors' => ['name' => ['A segment with this name already exists.']]], 422);
-        }
-
+        if ($row instanceof \Illuminate\Http\JsonResponse) return $row;
         MasterBundleCache::bump();
 
         return response()->json(['status' => true, 'data' => $row], 201);
@@ -392,10 +394,13 @@ class ClmSegmentController extends Controller
         $request->validate($this->importRowsRule(), $this->importRowsMessages());
         @set_time_limit(300);
 
-        $existing = $this->clmNameScope(ClmSegment::class, (int) $user->client_id, $user->branch_id ?: null);
+        // Only the names in this file are checked, not every row of the master.
+        $fileNames = collect(array_values($this->normaliseImportRows($request->input('rows'), self::IMPORT_HEADERS)))
+            ->map(fn ($r) => mb_strtolower(trim((string) (is_array($r) ? ($r['name'] ?? '') : ''))))->unique()->filter()->values()->all();
+        $existing = $this->clmNameScope(ClmSegment::class, (int) $user->client_id, $user->branch_id ?: null)->whereIn(DB::raw('LOWER(TRIM(name))'), $fileNames);
         $seen = [];
         $key  = fn ($name) => mb_strtolower(trim((string) $name));
-        foreach ($existing->get(['name', 'regulatory_status']) as $e) $seen[$key($e->name)] = true;
+        foreach ($existing->get(['name']) as $e) $seen[$key($e->name)] = true;
 
         $regMap = ['high' => ClmSegment::REG_HIGHLY, 'highly' => ClmSegment::REG_HIGHLY, 'high regulatory' => ClmSegment::REG_HIGHLY,
                    'low' => ClmSegment::REG_LESS, 'less' => ClmSegment::REG_LESS, 'low regulatory' => ClmSegment::REG_LESS];
@@ -544,7 +549,7 @@ class ClmSegmentController extends Controller
         }
         $request->query->remove('per_page');
         $request->query->remove('page');
-        $rows = $this->index($request)->getData(true)['data'] ?? [];
+        $rows = $this->clmExportFromQuery($this->listQuery($request, $user), ['code', 'name', 'regulatory_status', 'buyer_consignee', 'status']);
         $reg = ['highly' => 'High Regulatory', 'less' => 'Low Regulatory'];
         $bc  = ['allowed' => 'Allowed', 'not_allowed' => 'Not Allowed'];
         $out = array_map(fn ($r) => [
@@ -559,14 +564,14 @@ class ClmSegmentController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $lookup = ClmSegment::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = ClmMasterAccess::denial($user, $row, 'edit', 'clm.segment')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
         $data = $request->validate([
-            'name'              => 'sometimes|required|string|max:255',
+            'name'              => 'sometimes|required|string|max:255|regex:/^[^<>]*$/',
             'regulatory_status' => ['sometimes', 'required', Rule::in(ClmSegment::REG_VALUES)],
             'buyer_consignee'   => ['sometimes', 'required', Rule::in(ClmSegment::BC_VALUES)],
             'status'            => ['sometimes', Rule::in(ClmSegment::STATUSES)],
@@ -713,7 +718,7 @@ class ClmSegmentController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $lookup = ClmSegment::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = ClmMasterAccess::denial($user, $row, 'delete', 'clm.segment')) {
             return response()->json(['status' => false, 'message' => $msg], 403);

@@ -32,15 +32,9 @@ class ClmQcController extends Controller
 
     use \App\Http\Controllers\Concerns\ChecksClmDocUsage;
 
-    public function index(Request $request)
+    /** The list's scope, filters and search. The list and the export both use it. */
+    private function listQuery(Request $request, $user): \Illuminate\Database\Eloquent\Builder
     {
-        $user = $request->user();
-        if (!$user) abort(401);
-        $request->validate(['per_page' => 'nullable|integer|min:1']);
-        if ($msg = ClmMasterAccess::accessDenial($user, 'clm.quality_docs', 'view')) {
-            return response()->json(['status' => false, 'message' => $msg], 403);
-        }
-
         $q = ClmQcDocument::query()->with('creator:id,name')->orderByDesc('id');
         MasterVisibility::applyReadScope($q, $user, $request->integer('branch_id') ?: null);
         $this->filterClmStatus($q, $request);
@@ -60,17 +54,30 @@ class ClmQcController extends Controller
             });
         }
 
+        return $q;
+    }
+
+    public function index(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $this->clmValidateList($request);
+        if ($msg = ClmMasterAccess::accessDenial($user, 'clm.quality_docs', 'view')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+
+        $q = $this->listQuery($request, $user);
         $countsBase = clone $q;
         $counts = (object) $this->clmCached('qc:counts:' . md5(json_encode($this->clmListParams($request))), (int) $user->client_id, fn () => (array) (clone $countsBase)->selectRaw(
             'COUNT(*) AS all_c,'
             . ' COUNT(*) FILTER (WHERE doc_type = ?) AS cert_c,'
             . ' COUNT(*) FILTER (WHERE doc_type = ?) AS comp_c',
             [ClmQcDocument::TYPE_CERT, ClmQcDocument::TYPE_COMP]
-        )->reorder()->first());
+        )->reorder()->toBase()->first());
 
         $perPage = $request->filled('per_page')
             ? min(200, max(1, (int) $request->input('per_page')))
-            : null;
+            : 10;
         $page  = max(1, (int) $request->input('page', 1));
         $total = (int) ($counts->all_c ?? 0);
 
@@ -144,45 +151,44 @@ class ClmQcController extends Controller
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context for this user'], 403);
 
         $data = $request->validate([
-            'name'         => 'required|string|max:255',
-            'purpose'      => 'required|string|max:500',
+            'name'         => ['required', 'string', 'max:255', 'regex:/^[^<>]*$/'],
+            'purpose'      => ['required', 'string', 'max:500', 'regex:/^[^<>]*$/'],
             'issued_by'    => 'required|string|max:255',
             'doc_type'     => ['sometimes', Rule::in(ClmQcDocument::TYPES)],
-            'qa_params'    => 'nullable|string|max:256',
+            'qa_params'    => ['nullable', 'string', 'max:256', 'regex:/^[^<>]*$/'],
             'min_criteria' => 'nullable|string|max:256',
             'status'       => ['sometimes', Rule::in(ClmQcDocument::STATUSES)],
-        ]);
+        ], ['name.regex' => 'The name cannot contain < or >.', 'purpose.regex' => 'The purpose cannot contain < or >.', 'qa_params.regex' => 'The QA parameters cannot contain < or >.']);
 
         $name = trim($data['name']);
-        $dupe = $this->clmNameScope(ClmQcDocument::class, (int) $user->client_id, $user->branch_id ?: null)
-            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
-        if ($dupe->exists()) {
-            $msg = "A QC document named \"{$name}\" already exists. Pick a different name.";
-            return response()->json([
-                'status'  => false,
-                'message' => $msg,
-                'errors'  => ['name' => [$msg]],
-            ], 422);
-        }
-
-        $data['issued_by'] = $this->checkIssuedBy((string) ($data['issued_by'] ?? ''), $user);
-
-        $row = DB::transaction(function () use ($user, $data) {
-            return ClmQcDocument::create([
-                'client_id'    => $user->client_id,
-                'branch_id'    => $user->branch_id,
-                'code'         => $this->nextCode($user->client_id, $user->branch_id),
-                'name'         => trim($data['name']),
-                'purpose'      => trim($data['purpose']),
-                'issued_by'    => $data['issued_by'],
-                'doc_type'     => $data['doc_type'] ?? ClmQcDocument::TYPE_CERT,
-                'qa_params'    => $data['qa_params']    ?? null,
-                'min_criteria' => $data['min_criteria'] ?? null,
-                'status'       => $data['status'] ?? ClmQcDocument::STATUS_ACTIVE,
-                'created_by'   => $user->id,
-                'updated_by'   => $user->id,
-            ]);
-        });
+        $row = $this->clmCreateLocked((int) $user->client_id,
+            function () use ($user, $name) {
+                $dupe = $this->clmNameScope(ClmQcDocument::class, (int) $user->client_id, $user->branch_id ?: null)
+                    ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
+                if ($dupe->exists()) {
+                    $msg = "A QC document named \"{$name}\" already exists. Pick a different name.";
+                    return response()->json(['status' => false, 'message' => $msg, 'errors' => ['name' => [$msg]]], 422);
+                }
+                return null;
+            },
+            function () use ($user, $data, $name) {
+                $issuedBy = $this->checkIssuedBy((string) ($data['issued_by'] ?? ''), $user);
+                return ClmQcDocument::create([
+                    'client_id'    => $user->client_id,
+                    'branch_id'    => $user->branch_id,
+                    'code'         => $this->nextCode($user->client_id, $user->branch_id),
+                    'name'         => $name,
+                    'purpose'      => trim($data['purpose']),
+                    'issued_by'    => $issuedBy,
+                    'doc_type'     => $data['doc_type'] ?? ClmQcDocument::TYPE_CERT,
+                    'qa_params'    => $data['qa_params']    ?? null,
+                    'min_criteria' => $data['min_criteria'] ?? null,
+                    'status'       => $data['status'] ?? ClmQcDocument::STATUS_ACTIVE,
+                    'created_by'   => $user->id,
+                    'updated_by'   => $user->id,
+                ]);
+            });
+        if ($row instanceof \Illuminate\Http\JsonResponse) return $row;
 
         return response()->json(['status' => true, 'data' => $row], 201);
     }
@@ -202,7 +208,10 @@ class ClmQcController extends Controller
         $request->validate($this->importRowsRule(), $this->importRowsMessages());
         @set_time_limit(300);
 
-        $existing = $this->clmNameScope(ClmQcDocument::class, (int) $user->client_id, $user->branch_id ?: null);
+        // Only the names in this file are checked, not every row of the master.
+        $fileNames = collect(array_values($this->normaliseImportRows($request->input('rows'), self::IMPORT_HEADERS)))
+            ->map(fn ($r) => mb_strtolower(trim((string) (is_array($r) ? ($r['name'] ?? '') : ''))))->unique()->filter()->values()->all();
+        $existing = $this->clmNameScope(ClmQcDocument::class, (int) $user->client_id, $user->branch_id ?: null)->whereIn(DB::raw('LOWER(TRIM(name))'), $fileNames);
         $seen = [];
         $key  = fn ($n) => mb_strtolower(trim((string) $n));
         foreach ($existing->get(['name']) as $e) $seen[$key($e->name)] = true;
@@ -215,14 +224,31 @@ class ClmQcController extends Controller
         $warnings = [];
         $valid    = [];
 
+        // Preload the scoped authorities once: the per-row lookup was one query per row.
+        $authRows = ClmAuthority::where('client_id', $user->client_id)
+            ->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $user->branch_id ?: 0))
+            ->get(['id', 'name', 'status']);
+        $authById = []; $authByName = [];
+        foreach ($authRows as $a) { $authById[(string) $a->id] = $a; $authByName[mb_strtolower(trim((string) $a->name))] = $a; }
+        $resolveAuth = function (?string $raw) use ($authById, $authByName): array {
+            $hits = [];
+            foreach (array_filter(array_map('trim', explode(',', (string) $raw)), fn ($t) => $t !== '') as $tok) {
+                $a = (ctype_digit($tok) ? ($authById[$tok] ?? null) : null) ?? $authByName[mb_strtolower($tok)] ?? null;
+                if ($a) $hits[(string) $a->id] = $a;
+            }
+            return $hits;
+        };
+
         foreach (array_values($this->normaliseImportRows($request->input('rows'), self::IMPORT_HEADERS)) as $i => $r) {
             $get   = fn ($k) => is_array($r) ? trim((string) ($r[$k] ?? '')) : '';
             $rowNo = (int) (is_array($r) && isset($r['row']) ? $r['row'] : $i + 2);
             $name  = $get('name');
             $purp  = $get('purpose');
             $type  = $get('doc_type') === '' ? ClmQcDocument::TYPE_CERT : ($typeMap[mb_strtolower($get('doc_type'))] ?? null);
-            $auth  = ClmAuthority::normalizeIds($get('issued_by') ?: null, $user->client_id, $user->branch_id);
-            if ($auth !== '' && ($inactiveNow = ClmAuthority::inactiveNames($auth, (int) $user->client_id))) {
+            $authHits = $resolveAuth($get('issued_by') ?: null);
+            $auth = implode(', ', array_keys($authHits));
+            $inactiveNow = array_values(array_map(fn ($a) => $a->name, array_filter($authHits, fn ($a) => $a->status === 'inactive')));
+            if ($auth !== '' && $inactiveNow) {
                 $warnings[] = ['row' => (int) (is_array($r) && isset($r['row']) ? $r['row'] : $i + 2), 'name' => $name, 'message' => 'Authority is inactive: ' . implode(', ', $inactiveNow)];
             }
 
@@ -349,7 +375,7 @@ class ClmQcController extends Controller
         }
         $request->query->remove('per_page');
         $request->query->remove('page');
-        $rows = $this->clmExportRows($request, ClmQcDocument::class, ['code', 'name', 'purpose'], ['code', 'name', 'purpose', 'issued_by', 'doc_type', 'qa_params', 'min_criteria', 'status']);
+        $rows = $this->clmExportFromQuery($this->listQuery($request, $user), ['code', 'name', 'purpose', 'issued_by', 'doc_type', 'qa_params', 'min_criteria', 'status']);
         $authMap = ClmAuthority::where('client_id', $request->user()->client_id)->pluck('name', 'id')->all();
         $type = ['cert' => 'Certificate', 'comp' => 'Compliance'];
         $out = array_map(fn ($r) => [
@@ -385,15 +411,15 @@ class ClmQcController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $lookup = ClmQcDocument::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = ClmMasterAccess::denial($user, $row, 'edit', 'clm.quality_docs')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
         $data = $request->validate([
-            'name'         => 'sometimes|required|string|max:255',
-            'purpose'      => 'sometimes|required|string|max:500',
+            'name'         => 'sometimes|required|string|max:255|regex:/^[^<>]*$/',
+            'purpose'      => 'sometimes|required|string|max:500|regex:/^[^<>]*$/',
             'issued_by'    => 'sometimes|required|string|max:255',
             'doc_type'     => ['sometimes', Rule::in(ClmQcDocument::TYPES)],
             'qa_params'    => 'nullable|string|max:256',
@@ -403,7 +429,11 @@ class ClmQcController extends Controller
 
         foreach (['name','purpose'] as $k) if (isset($data[$k])) $data[$k] = trim($data[$k]);
         if (isset($data['issued_by'])) {
-            $data['issued_by'] = $this->checkIssuedBy((string) $data['issued_by'], $user);
+            // Unchanged authorities are kept as they are, so an authority set Inactive later does not block the edit.
+            $same = ClmAuthority::canonicalIds(ClmAuthority::normalizeIds((string) $data['issued_by'], $user->client_id, $user->branch_id))
+                === ClmAuthority::canonicalIds((string) $row->issued_by);
+            if (!$same) $data['issued_by'] = $this->checkIssuedBy((string) $data['issued_by'], $user);
+            else unset($data['issued_by']);
         }
 
         if (isset($data['name']) && strcasecmp($data['name'], (string) $row->name) !== 0) {
@@ -440,7 +470,7 @@ class ClmQcController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $lookup = ClmQcDocument::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = ClmMasterAccess::denial($user, $row, 'delete', 'clm.quality_docs')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
