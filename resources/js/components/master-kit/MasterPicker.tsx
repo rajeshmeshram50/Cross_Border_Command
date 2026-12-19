@@ -70,7 +70,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, hideCount, groupIcon }: {
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -99,6 +99,10 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   single?: boolean;
   /** Code pills in the dropdown rows use the light outlined style instead of the filled one. */
   softCode?: boolean;
+  /** Leaves the number out of the list heading. */
+  hideCount?: boolean;
+  /** Icon before the list heading. */
+  groupIcon?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -230,7 +234,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
             {list.length ? (
               <>
                 <div className="mk-pick__gh">
-                  {groupTitle}<span className="mk-pick__gh-n">{onSearch && total != null ? total : list.length}</span>
+                  {groupIcon != null && <span className="mk-pick__gh-ic">{groupIcon}</span>}
+                  {groupTitle}{!hideCount && <span className="mk-pick__gh-n">{onSearch && total != null ? total : list.length}</span>}
                   {!single && <button type="button" className="mk-pick__all" onClick={toggleAll}>{allOn ? 'Deselect all' : 'Select all'}</button>}
                 </div>
                 {list.map(o => {

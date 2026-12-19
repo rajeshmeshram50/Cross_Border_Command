@@ -512,10 +512,12 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                           setErrors(p => ({ ...p, segment: '' }));
                         }}
                         single={regulatory === 'highly'}
-                        placeholder={regulatory === 'highly' ? 'Select segment' : 'Select segments'}
+                        placeholder={regulatory === 'highly' ? 'Select high regulatory segment' : 'Select low regulatory segments'}
                         groupTitle={regulatory === 'highly' ? 'High Regulatory segments · Segment Master' : 'Low Regulatory segments · Segment Master'}
                         menuMinWidth={560}
                         softCode
+                        hideCount
+                        groupIcon={TNW_IC.shield}
                         searchPlaceholder="Search segment name or code"
                         chipIcon={TNW_IC.grid}
                         showCount={regulatory !== 'highly'}
