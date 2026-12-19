@@ -353,6 +353,13 @@ export default function ClmTncPage() {
         <MasterToolbar
           tabs={<MasterTabs<TabKey> ariaLabel="Terms and Conditions" value={tab} onChange={(k) => { setTab(k); setPage(1); setSearch(''); }} tabs={tabs} />}
         >
+          <MasterSearch
+            key={tab}
+            name="tnc-list-search"
+            value={search}
+            onSearch={(v) => { setSearch(v.trim()); setPage(1); }}
+            placeholder={placeholder}
+          />
         </MasterToolbar>
 
         {tab !== 'cat' && (
