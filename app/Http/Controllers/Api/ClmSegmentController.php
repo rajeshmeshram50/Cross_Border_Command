@@ -247,13 +247,12 @@ class ClmSegmentController extends Controller
         return $map;
     }
 
-    private function duplicateExists($user, string $name, string $regulatoryStatus, ?int $exceptId = null): bool
+    private function duplicateExists(int $clientId, ?int $branchId, string $name, ?int $exceptId = null): bool
     {
-        $q = ClmSegment::query()
+        return $this->clmNameScope(ClmSegment::class, $clientId, $branchId)
             ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($name))])
-            ->when($exceptId, fn ($w) => $w->where('id', '!=', $exceptId));
-        MasterVisibility::applyReadScope($q, $user, $user->branch_id ?: null);
-        return $q->exists();
+            ->when($exceptId, fn ($w) => $w->where('id', '!=', $exceptId))
+            ->exists();
     }
 
     private function duplicateMessage(string $name, string $regulatoryStatus): string
@@ -316,7 +315,7 @@ class ClmSegmentController extends Controller
         ]);
 
         $name = trim($data['name']);
-        if ($this->duplicateExists($user, $name, $data['regulatory_status'])) {
+        if ($this->duplicateExists((int) $user->client_id, $user->branch_id ?: null, $name)) {
             $msg = $this->duplicateMessage($name, $data['regulatory_status']);
             return response()->json([
                 'status'  => false,
@@ -363,8 +362,7 @@ class ClmSegmentController extends Controller
         $request->validate($this->importRowsRule(), $this->importRowsMessages());
         @set_time_limit(300);
 
-        $existing = ClmSegment::query();
-        MasterVisibility::applyReadScope($existing, $user, $user->branch_id ?: null);
+        $existing = $this->clmNameScope(ClmSegment::class, (int) $user->client_id, $user->branch_id ?: null);
         $seen = [];
         $key  = fn ($name) => mb_strtolower(trim((string) $name));
         foreach ($existing->get(['name', 'regulatory_status']) as $e) $seen[$key($e->name)] = true;
@@ -578,7 +576,7 @@ class ClmSegmentController extends Controller
         if (isset($data['name']) || isset($data['regulatory_status'])) {
         $finalName = $data['name'] ?? (string) $row->name;
             $finalReg  = $data['regulatory_status'] ?? (string) $row->regulatory_status;
-            if ($this->duplicateExists($user, $finalName, $finalReg, (int) $row->id)) {
+            if ($this->duplicateExists((int) $row->client_id, $row->branch_id ?: null, $finalName, (int) $row->id)) {
                 $msg = $this->duplicateMessage($finalName, $finalReg);
                 return response()->json([
                     'status'  => false,

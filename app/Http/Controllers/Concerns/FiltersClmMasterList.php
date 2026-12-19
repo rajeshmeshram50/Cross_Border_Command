@@ -13,6 +13,19 @@ use Illuminate\Http\Request;
 */
 trait FiltersClmMasterList
 {
+    /**
+     * Rows that can clash with a name in this scope. A client-level row (branch NULL) clashes
+     * with every branch; a branch row clashes with its own branch and client-level only.
+     */
+    protected function clmNameScope(string $modelClass, int $clientId, ?int $branchId): Builder
+    {
+        $q = $modelClass::query()->where('client_id', $clientId);
+        if ($branchId !== null) {
+            $q->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $branchId));
+        }
+        return $q;
+    }
+
     /** status=active|inactive (the Disable / Enable state). */
     protected function filterClmStatus(Builder $q, Request $request): void
     {

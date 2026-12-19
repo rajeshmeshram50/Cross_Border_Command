@@ -158,8 +158,8 @@ class ClmQcController extends Controller
         ]);
 
         $name = trim($data['name']);
-        $dupe = ClmQcDocument::query()->whereRaw('LOWER(name) = ?', [mb_strtolower($name)]);
-        MasterVisibility::applyReadScope($dupe, $user, $user->branch_id ?: null);
+        $dupe = $this->clmNameScope(ClmQcDocument::class, (int) $user->client_id, $user->branch_id ?: null)
+            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
         if ($dupe->exists()) {
             $msg = "A QC document named \"{$name}\" already exists. Pick a different name.";
             return response()->json([
@@ -209,8 +209,7 @@ class ClmQcController extends Controller
         $request->validate($this->importRowsRule(), $this->importRowsMessages());
         @set_time_limit(300);
 
-        $existing = ClmQcDocument::query();
-        MasterVisibility::applyReadScope($existing, $user, $user->branch_id ?: null);
+        $existing = $this->clmNameScope(ClmQcDocument::class, (int) $user->client_id, $user->branch_id ?: null);
         $seen = [];
         $key  = fn ($n) => mb_strtolower(trim((string) $n));
         foreach ($existing->get(['name']) as $e) $seen[$key($e->name)] = true;
@@ -391,9 +390,9 @@ class ClmQcController extends Controller
         }
 
         if (isset($data['name'])) {
-            $clash = ClmQcDocument::query()->where('id', '!=', $row->id)
-                ->whereRaw('LOWER(name) = ?', [mb_strtolower($data['name'])]);
-            MasterVisibility::applyReadScope($clash, $user, $user->branch_id ?: null);
+            $clash = $this->clmNameScope(ClmQcDocument::class, (int) $row->client_id, $row->branch_id ?: null)
+                ->where('id', '!=', $row->id)
+                ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($data['name'])]);
             if ($clash->exists()) {
                 $msg = "Another QC document named \"{$data['name']}\" already exists. Pick a different name.";
                 return response()->json([

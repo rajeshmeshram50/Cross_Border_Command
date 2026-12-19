@@ -128,8 +128,8 @@ class ClmAuthorityController extends Controller
         ]);
 
         $name = trim($data['name']);
-        $dupe = ClmAuthority::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
-        MasterVisibility::applyReadScope($dupe, $user, $user->branch_id ?: null);
+        $dupe = $this->clmNameScope(ClmAuthority::class, (int) $user->client_id, $user->branch_id ?: null)
+            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
         if ($dupe->exists()) {
             throw ValidationException::withMessages([
                 'name' => "An authority named \"{$name}\" already exists.",
@@ -166,8 +166,7 @@ class ClmAuthorityController extends Controller
         $request->validate($this->importRowsRule(), $this->importRowsMessages());
         @set_time_limit(300);
 
-        $existing = ClmAuthority::query();
-        MasterVisibility::applyReadScope($existing, $user, $user->branch_id ?: null);
+        $existing = $this->clmNameScope(ClmAuthority::class, (int) $user->client_id, $user->branch_id ?: null);
         $seen = [];
         $key = fn($n) => mb_strtolower(trim((string) $n));
         foreach ($existing->get(['name']) as $e) $seen[$key($e->name)] = true;
@@ -329,10 +328,10 @@ class ClmAuthorityController extends Controller
 
         if (isset($data['name'])) {
             $newName = trim((string) $data['name']);
-            $clash = ClmAuthority::query()->where('id', '!=', $row->id)
-                ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($newName)]);
-            MasterVisibility::applyReadScope($clash, $user, $user->branch_id ?: null);
-            $clash = $clash->exists();
+            $clash = $this->clmNameScope(ClmAuthority::class, (int) $row->client_id, $row->branch_id ?: null)
+                ->where('id', '!=', $row->id)
+                ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($newName)])
+                ->exists();
             if ($clash) {
                 throw ValidationException::withMessages([
                     'name' => "Another authority named \"{$newName}\" already exists.",
