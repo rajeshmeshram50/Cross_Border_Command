@@ -282,3 +282,10 @@
 .mk-pick__done > svg { width: 11px; height: 11px; }
 [data-bs-theme="dark"] .mk-pick__ft { background: rgba(255, 255, 255, .03); border-top-color: var(--mk-d-line); color: #94a3b8; }
 [data-bs-theme="dark"] .mk-pick__ft-n > b, [data-bs-theme="dark"] .mk-pick__ft-clr { color: #67e8f9; }
+.mk-pick__menu.is-flat .mk-pick__search { height: 38px; border: 1.5px solid #cdeef5; border-radius: 11px; background: #fff; }
+.mk-pick__menu.is-flat .mk-pick__search:focus-within { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34, 211, 238, .14); }
+.mk-pick__menu.is-flat .mk-pick__search input { font-weight: 600; font-size: 12.5px; color: #0f172a; }
+.mk-pick__menu.is-flat .mk-pick__search input::placeholder { color: #94a3b8; font-weight: 500; }
+[data-bs-theme="dark"] .mk-pick__menu.is-flat .mk-pick__search { background: var(--mk-d-field); border-color: var(--mk-d-field-line); }
+[data-bs-theme="dark"] .mk-pick__menu.is-flat .mk-pick__search:focus-within { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }
+[data-bs-theme="dark"] .mk-pick__menu.is-flat .mk-pick__search input { color: #e2e8f0; }
