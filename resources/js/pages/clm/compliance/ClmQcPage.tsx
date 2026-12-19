@@ -17,7 +17,7 @@ import { lazyPage } from '../../../utils/lazyPage';
 import { saveBlobResponse } from '../../../utils/downloadFile';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
-import { PER_PAGE, clmApiProblem, clmListLoad } from '../shared/clmShared';
+import { PER_PAGE, clmApiProblem, clmBlobProblem, clmListLoad } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
 import { AuthorityForm } from './ClmAuthorityPage';
@@ -201,8 +201,8 @@ export default function ClmQcPage() {
       const res = await api.get<Blob>('/clm/qc-documents/export', { params: { ...(search ? { search } : {}), format: 'xlsx' }, responseType: 'blob' });
       const name = saveBlobResponse(res, 'CLM_QC_Documents.xlsx');
       toast.success('Export ready', `${name} has been downloaded.`);
-    } catch {
-      toast.error('Export failed', 'Could not export the QC documents. Please try again.');
+    } catch (e) {
+      toast.error('Export failed', await clmBlobProblem(e, 'Could not export the QC documents. Please try again.'));
     } finally {
       setExporting(false);
     }
