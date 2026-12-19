@@ -61,6 +61,9 @@ type Authority = {
 type DocStatus = 'active' | 'inactive';
 type ListBody = { status: boolean; data: Doc[]; count?: number; total?: number; next_code?: string };
 
+const loadImport = () => import('./ClmDocMasterImport');
+const ClmDocMasterImport = lazyPage(loadImport);
+const warmImport = () => { void loadImport().catch(() => {}); };
 
 const AUTH_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="6" /><path d="M15.48 12.89 17 22l-5-3-5 3 1.52-9.11" /></svg>;
 const NAME_MAX = 255;
@@ -118,6 +121,7 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
   const [modalOpen, setModalOpen]   = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [exporting, setExporting]   = useState(false);
+  useEffect(() => { const t = window.setTimeout(warmImport, 1200); return () => window.clearTimeout(t); }, []);
 
   const authsReq = useRef<Promise<Authority[]> | null>(null);
   const ensureAuths = () => {
@@ -263,6 +267,7 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
         subtitle={cfg.subtitle}
         actions={<>
           <MasterBackButton />
+          <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk {cfg.NounPlural}</MasterHeaderButton>
           <Tooltip label={count ? `Download the ${cfg.nounPlural} in this list as Excel` : `No ${cfg.nounPlural} to export`}>
             <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
               {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
@@ -335,6 +340,11 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
         />
       )}
 
+      {importOpen && (
+        <Suspense fallback={null}>
+          <ClmDocMasterImport cfg={cfg} onClose={() => setImportOpen(false)} onImported={() => reload()} />
+        </Suspense>
+      )}
     </MasterPage>
   );
 }

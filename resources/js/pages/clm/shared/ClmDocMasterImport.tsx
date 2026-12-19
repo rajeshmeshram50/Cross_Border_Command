@@ -1,0 +1,206 @@
+import { useMemo, useState } from 'react';
+import api from '../../../api';
+import Tooltip from '../../../components/ui/Tooltip';
+import { MkPill } from '../../../components/master-kit';
+import { saveBlobResponse } from '../../../utils/downloadFile';
+import type { ImportCol } from '../../p2p/p2p-master-management/import-kit/importColumns';
+import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/importPreview';
+import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
+import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
+import type { ClmDocMasterConfig } from './ClmDocMasterPage';
+
+type Auth = { id: number; code: string; name: string; status?: string };
+type SheetRow = Record<string, string>;
+type CheckedRow = { line: number; v: SheetRow; issues: string[]; ok: boolean; authNames: string };
+type ImportAnswer = { imported?: { row: number }[]; failed?: { row: number; reason: string }[] };
+
+const LISTS: Record<string, string[]> = { status: ['Active', 'Inactive'] };
+const TEXT_COLS = new Set(['name', 'auth']);
+const MAX_ROWS = 500;
+const NAME_MAX = 255;
+const DOC_ICON = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>';
+
+const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+const normHead = (s: unknown) => String(s ?? '').replace(/\*\s*$/, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const serverMessage = (e: unknown) => {
+  const d = (e as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response?.data;
+  const first = d?.errors ? Object.values(d.errors)[0]?.[0] : undefined;
+  return first || d?.message || 'Please try again.';
+};
+
+export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: ClmDocMasterConfig; onClose: () => void; onImported: () => void }) {
+  const [rows, setRows] = useState<CheckedRow[] | null>(null);
+
+  const cols: ImportCol[] = useMemo(() => [
+    { k: 'name', h: cfg.nameLabel, req: true, t: 'text', w: 40, s: 'doc', n: `Unique in this master (max ${NAME_MAX}).` },
+    { k: 'auth', h: 'Issuing Authorities', req: true, t: 'text', w: 44, s: 'doc', multi: true, n: 'Authority name or code from the Authority Master. Separate several with commas.' },
+    { k: 'status', h: cfg.statusLabel, req: false, l: 'status', w: 16, s: 'doc', n: 'Active or Inactive. Blank = Active.' },
+  ], [cfg]);
+  const headKey = useMemo(() => {
+    const m: Record<string, string> = { name: 'name', issuingauthority: 'auth', issuingauthorities: 'auth', authority: 'auth', authorities: 'auth', status: 'status' };
+    cols.forEach(c => { m[normHead(c.h)] = c.k; });
+    return m;
+  }, [cols]);
+  const sample = { name: cfg.sample.name, auth: cfg.sample.auth, status: 'Active' };
+  const sections = { doc: { name: cfg.cardTitle, icon: DOC_ICON } };
+
+  const readRows = async (f: File) => {
+    const XLSX = await import('xlsx');
+    let wb;
+    try { wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); }
+    catch { throw new Error('The file could not be read. Use the downloaded template.'); }
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    if (!ws) throw new Error('The file has no sheets.');
+    const firstRow = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']).s.r : 0;
+    const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: false, defval: '' });
+    const hi = aoa.findIndex(r => r.some(c => headKey[normHead(c)] === 'name'));
+    if (hi < 0) throw new Error(`Required column(s) missing: ${cfg.nameLabel}, Issuing Authorities. Use the downloaded template.`);
+    const keys = aoa[hi].map(c => headKey[normHead(c)]);
+    if (!keys.includes('auth')) throw new Error('Required column missing: Issuing Authorities. Use the downloaded template.');
+    const out: Array<{ line: number; v: SheetRow }> = [];
+    for (let i = hi + 1; i < aoa.length; i++) {
+      const r = aoa[i];
+      if (!r.some(c => String(c).trim())) continue;
+      const v: SheetRow = {};
+      keys.forEach((k, j) => { if (k) v[k] = String(r[j] ?? '').trim(); });
+      out.push({ line: firstRow + i + 1, v });
+    }
+    if (!out.length) throw new Error(`The file has no ${cfg.noun} rows. Fill the first sheet from row 2.`);
+    if (out.length > MAX_ROWS) throw new Error(`The file has ${out.length} rows. Import up to ${MAX_ROWS} ${cfg.nounPlural} at a time.`);
+    return out;
+  };
+
+  const checkRow = (line: number, v: SheetRow, auths: Auth[], existing: Set<string>, seen: Map<string, number>): CheckedRow => {
+    const issues: string[] = [];
+    const name = (v.name ?? '').trim().replace(/\s+/g, ' ');
+    if (!name) issues.push(`${cfg.nameLabel} is required.`);
+    else if (name.length > NAME_MAX) issues.push(`${cfg.nameLabel} must be ${NAME_MAX} characters or fewer.`);
+
+    const names: string[] = [];
+    const raw = (v.auth ?? '').trim();
+    if (!raw) issues.push('Issuing Authorities is required.');
+    else {
+      for (const tok of raw.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean)) {
+        const hit = auths.find(a => norm(a.name) === norm(tok) || norm(a.code ?? '') === norm(tok));
+        if (!hit) issues.push(`Authority "${tok}" is not in the Authority Master.`);
+        else if (hit.status === 'inactive') issues.push(`Authority "${tok}" is inactive.`);
+        else if (!names.includes(hit.name)) names.push(hit.name);
+      }
+    }
+
+    const st = norm(v.status ?? '');
+    if (st && st !== 'active' && st !== 'inactive') issues.push(`${cfg.statusLabel} "${v.status}" is not valid — use Active or Inactive.`);
+
+    if (name && name.length <= NAME_MAX) {
+      const key = norm(name);
+      if (existing.has(key)) issues.push(`${cfg.Noun} "${name}" already exists.`);
+      else if (seen.has(key)) issues.push(`Duplicate of row ${seen.get(key)}.`);
+      else seen.set(key, line);
+    }
+    return { line, v: { ...v, name }, issues, ok: !issues.length, authNames: names.join(', ') };
+  };
+
+  const reviewCell = (k: string, val: string | null | undefined) => {
+    const s = String(val ?? '').trim();
+    if (k === 'status') {
+      return /^inactive$/i.test(s) ? <MkPill tone="grey" dot>Inactive</MkPill>
+        : !s || /^active$/i.test(s) ? <MkPill tone="green" dot>Active</MkPill> : <ImportTag>{s}</ImportTag>;
+    }
+    if (!s) return '—';
+    if (k === 'name') {
+      return (
+        <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+          <Tooltip label={s} maxWidth={420}><b className="ibp-cell">{s}</b></Tooltip>
+          <small style={{ font: "500 10.5px/1.2 'DM Sans', sans-serif", color: '#7b97a2' }}>{cfg.codeLabel.replace(/ Code$/, ' code')} generated on import</small>
+        </span>
+      );
+    }
+    return <Tooltip label={s} maxWidth={420}><span className="ibp-cell">{s}</span></Tooltip>;
+  };
+
+  const counts = useMemo(() => {
+    if (!rows) return null;
+    const invalid = rows.filter(r => r.issues.length).length;
+    return { total: rows.length, valid: rows.length - invalid, invalid };
+  }, [rows]);
+
+  const flow = useImportFlow({
+    noun: cfg.noun,
+    counts,
+    downloadTemplate: async () => {
+      const res = await api.get<Blob>(`${cfg.endpoint}/import/template`, { responseType: 'blob' });
+      saveBlobResponse(res, `${cfg.exportFile}_Import_Template.xlsx`);
+      return `${cols.length} columns, with the authority list and status as dropdowns`;
+    },
+    check: async (f, ctx) => {
+      const read = await readRows(f);
+      ctx.serverStage();
+      const [authRes, docRes] = await Promise.all([
+        api.get<{ data?: Auth[] }>('/clm/authorities', { params: { view: 'options' } }),
+        api.get<{ data?: Array<{ name: string }> }>(cfg.endpoint, { params: { next_code: 0 } }),
+      ]);
+      const auths = authRes.data?.data ?? [];
+      const existing = new Set((docRes.data?.data ?? []).map(d => norm(d.name ?? '')));
+      const seen = new Map<string, number>();
+      const checked = read.map(r => checkRow(r.line, r.v, auths, existing, seen));
+      if (ctx.isCurrent()) setRows(checked);
+    },
+    resetRows: () => setRows(null),
+    runImport: async () => {
+      const valid = (rows ?? []).filter(r => r.ok);
+      let data: ImportAnswer | undefined;
+      try {
+        data = (await api.post<ImportAnswer>(`${cfg.endpoint}/import`, {
+          rows: valid.map(r => ({ row: r.line, name: r.v.name, authority: r.authNames, status: r.v.status || 'Active' })),
+        })).data;
+      } catch (e) {
+        throw Object.assign(new Error('failed'), { serverMessage: serverMessage(e) });
+      }
+      const imported = data?.imported?.length ?? 0;
+      const failed = new Map((data?.failed ?? []).map(f => [f.row, f.reason]));
+      if (failed.size) {
+        setRows(cur => cur?.map(r => (failed.has(r.line) ? { ...r, ok: false, issues: [failed.get(r.line)!] } : r)) ?? cur);
+      }
+      if (!imported) throw Object.assign(new Error('none'), { failedCount: failed.size });
+      return { imported, message: failed.size ? `${failed.size} row(s) were refused by the server and skipped.` : undefined };
+    },
+    importFailed: e => {
+      const x = e as { failedCount?: number; serverMessage?: string };
+      return { message: x.serverMessage ?? (x.failedCount ? 'Every row was refused by the server — see the review table.' : 'Please try again.') };
+    },
+    importedNote: 'Codes were generated automatically.',
+    errorReport: () => ({
+      blob: csvBlob([
+        ['Row', ...cols.map(c => c.h), 'Errors'],
+        ...(rows ?? []).filter(r => r.issues.length).map(r => [r.line, ...cols.map(c => r.v[c.k] ?? ''), r.issues.join('; ')]),
+      ]),
+      name: `${cfg.exportFile}_Import_Errors.csv`,
+    }),
+    onImported,
+    onClose,
+  });
+
+  const reviewTable = useMemo(() => (rows && rows.length > 0 ? (
+    <ImportReviewTable rows={rows} cols={cols} fill leftCols={TEXT_COLS} rowKey={r => r.line} srHint={r => `Excel row ${r.line}`}
+      cell={(r, k) => reviewCell(k, r.v[k])} />
+  ) : undefined), [rows, cols]);
+  const preview = useMemo(
+    () => <TemplatePreview cols={cols} lists={LISTS} sample={sample} sections={sections} sheet={cfg.NounPlural} dataHint={`${cols.length} columns · 1 example record — try the dropdowns`} />,
+    [cols],
+  );
+
+  return (
+    <ImportBulkPopup
+      {...flow.popup}
+      title={`Import Bulk ${cfg.NounPlural}`}
+      sub={`Add many ${cfg.nounPlural} at once — codes are generated automatically and every row is checked before import.`}
+      noun={cfg.noun}
+      step1Title="Step 1 · Download Excel Template"
+      step1Sub={`Download the template, fill one ${cfg.noun} per row following the columns below, then upload it in Step 2`}
+      preview={preview}
+      step2Sub={`Upload the filled template · every row is checked with the same rules as the Add ${cfg.Noun} form and rows with errors are skipped`}
+      table={reviewTable}
+    />
+  );
+}
