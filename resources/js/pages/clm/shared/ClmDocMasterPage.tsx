@@ -432,8 +432,9 @@ function DocForm(props: {
     .map(a => ({
       value: String(a.id),
       title: a.name,
-      initials: (a.name.match(/[A-Za-z0-9]+/g) ?? []).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?',
+      icon: AUTH_ICO,
       code: a.code,
+      end: a.status === 'inactive' ? <MkPill tone="grey" dot>Inactive</MkPill> : <MkPill tone="green" dot>Active</MkPill>,
       meta: [
         { text: a.description },
         { icon: MasterIcon.user(), text: a.creator?.name || a.created_by_name || (a.created_by != null && authUser && a.created_by === authUser.id ? authUser.name : '') },
@@ -520,12 +521,17 @@ function DocForm(props: {
                   selected={picked}
                   onChange={(v) => { setPicked(v); setErrors(p => ({ ...p, auth: '' })); }}
                   placeholder="Select Authorities"
-                  groupTitle="Active authorities · Authority Master"
+                  groupTitle="Active authorities · pick one or more"
+                  groupIcon={AUTH_ICO}
+                  hideCount
+                  flat
+                  footer
                   searchPlaceholder="Search authority name, full name or code"
                   disabled={saving}
                   chipIcon={AUTH_ICO}
                   showCount
                   snug
+                  softCode
                   noun="authority"
                 />
               </MasterField>
