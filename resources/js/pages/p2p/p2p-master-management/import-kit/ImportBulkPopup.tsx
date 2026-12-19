@@ -8,7 +8,8 @@ import './import-bulk.css';
 /* Shared Import Bulk popup used by every module's bulk import: Step 1 (template), Step 2 (upload & review).
    Each module passes its own texts, template preview, review table and actions. */
 
-export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const many = (one: string) => (/[^aeiou]y$/i.test(one) ? `${one.slice(0, -1)}ies` : `${one}s`);
+export const plural = (n: number, one: string) => `${n} ${n === 1 ? one : many(one)}`;
 
 /** First value as a cyan tag, the rest as a grey "+N" with the full list on hover. */
 export function ImportTags({ values }: { values: string[] }) {
@@ -133,7 +134,7 @@ const reviewColPx = (c: ImportCol) => Math.max(110, Math.round(c.w * 7), Math.ro
 
 /** Every checked row of the file: Sr No, the module's columns, then Status (Valid / its issues).
  *  The module passes only what differs: its columns, which of them are left-aligned, and how a cell reads. */
-export function ImportReviewTable<R extends { issues: string[] }>({ rows, cols, leftCols, rowKey, srHint, cell }: {
+export function ImportReviewTable<R extends { issues: string[] }>({ rows, cols, leftCols, rowKey, srHint, cell, fill }: {
   rows: R[];
   cols: ImportCol[];
   /** Column keys shown left-aligned (text); the rest are centred. */
@@ -142,12 +143,14 @@ export function ImportReviewTable<R extends { issues: string[] }>({ rows, cols, 
   /** Hover text on the Sr No (where the row is in the file). */
   srHint: (r: R) => string;
   cell: (r: R, key: string) => ReactNode;
+  /** Stretch to the popup's width; the space left over is shared between the columns in proportion to their widths. */
+  fill?: boolean;
 }) {
   const width = REVIEW_SR_W + cols.reduce((t, c) => t + reviewColPx(c), 0) + REVIEW_STATUS_W;
   const align = (k: string) => (leftCols.has(k) ? undefined : 'c');
   return (
     <div className="ibp-tw ibp-tw--wide">
-      <table className="ibp-rtbl ibp-rtbl--wide" style={{ width }}>
+      <table className="ibp-rtbl ibp-rtbl--wide" style={fill ? { width: '100%', minWidth: width } : { width }}>
         <colgroup>
           <col style={{ width: REVIEW_SR_W }} />
           {cols.map(c => <col key={c.k} style={{ width: reviewColPx(c) }} />)}
@@ -250,7 +253,7 @@ export default function ImportBulkPopup(p: ImportBulkPopupProps) {
       footer={<>
         <MasterPopupButton onClick={p.onClose} disabled={p.locked}>Cancel</MasterPopupButton>
         <MasterPopupButton primary disabled={p.importDisabled} title={importTitle} onClick={p.onImport} busy={p.importing}>
-          <Svg d={ICO.up} /><span>{p.importing ? 'Importing…' : p.valid ? `Import ${plural(p.valid, Noun)}` : `Import ${Noun}s`}</span>
+          <Svg d={ICO.up} /><span>{p.importing ? 'Importing…' : p.valid ? `Import ${plural(p.valid, Noun)}` : `Import ${many(Noun)}`}</span>
         </MasterPopupButton>
       </>}>
       {p.top}
@@ -301,7 +304,7 @@ export default function ImportBulkPopup(p: ImportBulkPopupProps) {
             onDrop={e => { e.preventDefault(); setOver(false); pickList(e.dataTransfer.files); }}>
             <span className="ibp-dic"><Svg d={ICO.up} size={22} /></span>
             <div className="ibp-dt">Drag &amp; drop {p.dropWhat ?? 'the filled template'} here or <u>browse</u></div>
-            <div className="ibp-ds">Excel (.xlsx) or CSV · up to 5 MB · up to 500 {p.noun}s</div>
+            <div className="ibp-ds">Excel (.xlsx) or CSV · up to 5 MB · up to 500 {many(p.noun)}</div>
           </div>
         )}
 

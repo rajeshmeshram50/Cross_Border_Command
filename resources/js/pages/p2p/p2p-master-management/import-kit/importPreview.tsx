@@ -27,6 +27,8 @@ const isLeft = (c: ImportCol) => !c.l && (!c.t || c.t === 'text' || c.t === 'url
 const colWidth = (c: ImportCol) => Math.max(120, Math.min(260, c.w * 7.2));
 
 type PreviewProps = {
+  /** Text beside the tabs on the data tab; default says to scroll sideways. */
+  dataHint?: string;
   cols: ImportCol[];
   /** Dropdown values per list key (Instructions sheet). */
   lists: Record<string, string[]>;
@@ -49,7 +51,7 @@ type PreviewProps = {
 const plain = (_c: ImportCol, v: string) => v;
 
 /** Step 1 preview: the data sheet (section bands, header, one example row) and the Instructions sheet. */
-export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal = plain, left: leftOf = isLeft, width = colWidth, listShown = Infinity }: PreviewProps) {
+export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal = plain, left: leftOf = isLeft, width = colWidth, listShown = Infinity, dataHint }: PreviewProps) {
   const [tab, setTab] = useState<'data' | 'ins'>('data');
 
   // Consecutive columns of one section share a band.
@@ -60,7 +62,7 @@ export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal 
   }, [cols]);
 
   const hint = tab === 'data'
-    ? `Scroll sideways to see all ${cols.length} columns · 1 example record`
+    ? (dataHint ?? `Scroll sideways to see all ${cols.length} columns · 1 example record`)
     : 'What each column means, whether it is required and the values it accepts';
 
   return (

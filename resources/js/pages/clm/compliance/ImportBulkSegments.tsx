@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import api from '../../../api';
 import Tooltip from '../../../components/ui/Tooltip';
+import { MkPill } from '../../../components/master-kit';
 import { saveBlobResponse } from '../../../utils/downloadFile';
 import type { ImportCol } from '../../p2p/p2p-master-management/import-kit/importColumns';
 import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/importPreview';
@@ -15,7 +16,7 @@ const COLS: ImportCol[] = [
   { k: 'name', h: 'Segment Name', req: true, t: 'text', w: 40, s: 'seg', n: "Unique per regulatory status. Letters, numbers, spaces and . , - ( ) & / ' % only (max 255)." },
   { k: 'reg', h: 'Regulatory Status', req: true, l: 'reg', w: 22, s: 'seg', n: 'High Regulatory or Low Regulatory.' },
   { k: 'bc', h: 'Customer ≠ Consignee', req: false, l: 'bc', w: 22, s: 'seg', n: 'Allowed or Not Allowed. Blank = Not Allowed.' },
-  { k: 'status', h: 'Status', req: false, l: 'status', w: 16, s: 'seg', n: 'Active or Inactive. Blank = Active.' },
+  { k: 'status', h: 'Segment Status', req: false, l: 'status', w: 16, s: 'seg', n: 'Active or Inactive. Blank = Active.' },
 ];
 const LISTS: Record<string, string[]> = {
   reg: ['High Regulatory', 'Low Regulatory'],
@@ -41,7 +42,7 @@ const ALIASES: Record<'reg' | 'bc' | 'status', Record<string, string>> = {
 
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 const normHead = (s: unknown) => String(s ?? '').toLowerCase().replace(/≠|!=|<>/g, 'ne').replace(/[^a-z0-9]/g, '');
-const HEAD_KEY: Record<string, string> = { ...Object.fromEntries(COLS.map(c => [normHead(c.h), c.k])), segmentstatus: 'status' };
+const HEAD_KEY: Record<string, string> = { ...Object.fromEntries(COLS.map(c => [normHead(c.h), c.k])), status: 'status' };
 
 type SheetRow = Record<string, string>;
 type CheckedRow = {
@@ -110,14 +111,22 @@ function checkRow(line: number, v: SheetRow, existing: Set<string>, seen: Map<st
 
 function reviewCell(k: string, val: string | null | undefined) {
   const s = String(val ?? '').trim();
-  if (k === 'bc' && !s) return <ImportTag>Not Allowed</ImportTag>;
-  if (k === 'status' && !s) return <ImportTag tone="cyan">Active</ImportTag>;
+  if (k === 'bc' && !s) return <MkPill tone="grey" dot>Not Allowed</MkPill>;
+  if (k === 'status' && !s) return <MkPill tone="green" dot>Active</MkPill>;
   if (!s) return '—';
   switch (k) {
-    case 'name': return <Tooltip label={s} maxWidth={420}><b className="ibp-cell">{s}</b></Tooltip>;
-    case 'reg': return /^(high|highly)/i.test(s) ? <ImportTag tone="amber">{s}</ImportTag> : <ImportTag>{s}</ImportTag>;
-    case 'bc': return /^(allowed|yes|y)$/i.test(s) ? <ImportTag tone="cyan">{s}</ImportTag> : <ImportTag>{s}</ImportTag>;
-    case 'status': return /^inactive$/i.test(s) ? <ImportTag>{s}</ImportTag> : <ImportTag tone="cyan">{s}</ImportTag>;
+    case 'name': return (
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+        <Tooltip label={s} maxWidth={420}><b className="ibp-cell">{s}</b></Tooltip>
+        <small style={{ font: "500 10.5px/1.2 'DM Sans', sans-serif", color: '#7b97a2' }}>Segment ID generated on import</small>
+      </span>
+    );
+    case 'reg': return /^(high|highly)/i.test(s) ? <MkPill tone="red" dot>High Regulatory</MkPill>
+      : /^(low|less)/i.test(s) ? <MkPill tone="green" dot>Low Regulatory</MkPill> : <ImportTag>{s}</ImportTag>;
+    case 'bc': return /^(allowed|yes|y)$/i.test(s) ? <MkPill tone="cyan" dot>Allowed</MkPill>
+      : /^(not allowed|not_allowed|no|n)$/i.test(s) ? <MkPill tone="grey" dot>Not Allowed</MkPill> : <ImportTag>{s}</ImportTag>;
+    case 'status': return /^inactive$/i.test(s) ? <MkPill tone="grey" dot>Inactive</MkPill>
+      : /^active$/i.test(s) ? <MkPill tone="green" dot>Active</MkPill> : <ImportTag>{s}</ImportTag>;
     default: return s;
   }
 }
@@ -183,7 +192,7 @@ export default function ImportBulkSegments({ onClose, onImported }: { onClose: (
     importedNote: 'Codes were generated automatically.',
     errorReport: () => ({
       blob: csvBlob([
-        ['Row', 'Segment Name', 'Regulatory Status', 'Customer ≠ Consignee', 'Status', 'Errors'],
+        ['Row', 'Segment Name', 'Regulatory Status', 'Customer ≠ Consignee', 'Segment Status', 'Errors'],
         ...(rows ?? []).filter(r => r.issues.length).map(r => [r.line, r.v.name ?? '', r.v.reg ?? '', r.v.bc ?? '', r.v.status ?? '', r.issues.join('; ')]),
       ]),
       name: 'Segment_Import_Errors.csv',
@@ -193,11 +202,11 @@ export default function ImportBulkSegments({ onClose, onImported }: { onClose: (
   });
 
   const reviewTable = useMemo(() => (rows && rows.length > 0 ? (
-    <ImportReviewTable rows={rows} cols={COLS} leftCols={TEXT_COLS} rowKey={r => r.line} srHint={r => `Excel row ${r.line}`}
+    <ImportReviewTable rows={rows} cols={COLS} fill leftCols={TEXT_COLS} rowKey={r => r.line} srHint={r => `Excel row ${r.line}`}
       cell={(r, k) => reviewCell(k, r.v[k])} />
   ) : undefined), [rows]);
   const preview = useMemo(
-    () => <TemplatePreview cols={COLS} lists={LISTS} sample={SAMPLE} sections={SECTIONS} sheet="Segments" />,
+    () => <TemplatePreview cols={COLS} lists={LISTS} sample={SAMPLE} sections={SECTIONS} sheet="Segments" dataHint={`${COLS.length} columns · 1 example record — try the dropdowns`} />,
     [],
   );
 
