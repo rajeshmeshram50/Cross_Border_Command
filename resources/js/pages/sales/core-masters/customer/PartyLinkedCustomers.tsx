@@ -1,5 +1,6 @@
 /* Consignee mode of the Customer / Consignee form: linked-customer picker, Linked Customers and Same as Customer popups. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import api from '../../../../api';
 import {
   MasterChoice, MasterChoices, type MasterColumn, MasterField, TableFooter, type MasterPickOption, MasterPicker, MasterPopup,
   MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupEmpty, MasterPopupInfo, MasterPopupInfoItem, MasterPopupNote,
@@ -70,6 +71,28 @@ function useCustomerSearch(search: CustomerSearch, origin: Origin, exclude: numb
   return { setQ, rows, total, loading };
 }
 
+type SameAsSource = { code: string; name: string };
+
+function useSameAsSources(ids: number[]) {
+  const cache = useRef(new Map<number, SameAsSource[]>());
+  const [, setTick] = useState(0);
+  const missing = ids.filter(id => !cache.current.has(id)).sort((a, b) => a - b).join(',');
+  useEffect(() => {
+    if (!missing) return;
+    const want = missing.split(',').map(Number);
+    let alive = true;
+    api.get('/consignees', { params: { same_as_customer: 'yes', customer_ids: want, per_page: 200 } })
+      .then(r => {
+        want.forEach(id => cache.current.set(id, []));
+        for (const c of r.data?.data ?? []) cache.current.get(Number(c.customer_id))?.push({ code: String(c.id ?? ''), name: String(c.company ?? '') });
+        if (alive) setTick(t => t + 1);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [missing]);
+  return (id: number) => cache.current.get(id) ?? [];
+}
+
 /* Multi-select of same-origin customers. With primaryTag the first pick is tagged "Primary". */
 function CustomerMultiPick({ results, total, onSearch, value, onChange, origin, loading, primaryTag = true }: {
   results: LinkCust[]; total: number | null; onSearch: (q: string) => void;
@@ -79,9 +102,16 @@ function CustomerMultiPick({ results, total, onSearch, value, onChange, origin, 
   /* The picks stay listed (and shown as chips) even when the current search no longer returns them. */
   const options = [...value, ...results.filter(c => !value.some(v => v.db_id === c.db_id))];
   const byId = new Map(options.map(c => [String(c.db_id), c]));
+  const sourcesOf = useSameAsSources(options.filter(c => c.sameAsCount > 0).map(c => c.db_id));
+  const usedTag = (c: LinkCust): MasterPickOption['tag'] => {
+    const src = sourcesOf(c.db_id);
+    return src.length
+      ? { label: `Used for Consignee – ${src[0].code}${src.length > 1 ? ` +${src.length - 1}` : ''}`, tone: 'amber', icon: lcIc(LC_I.copy, 10), title: `Already used as the Same as Customer source for ${src.map(s => `${s.code} ${s.name}`.trim()).join(', ')} — can only be linked` }
+      : { label: 'Used for Consignee', tone: 'amber', icon: lcIc(LC_I.copy, 10), title: 'Already the Same as Customer source of another consignee — can only be linked' };
+  };
   const opts = options.map(c => lcOption(c,
     primaryTag && value[0]?.db_id === c.db_id ? { label: 'Primary', icon: MasterIcon.check(10), title: 'The first customer picked is the primary' }
-      : c.sameAsCount > 0 ? { label: 'Used for Consignee', tone: 'amber', icon: lcIc(LC_I.copy, 10), title: 'Already the Same as Customer source of another consignee — can only be linked' }
+      : c.sameAsCount > 0 ? usedTag(c)
         : undefined));
   return (
     <MasterPicker
