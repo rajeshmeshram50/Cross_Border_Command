@@ -7,7 +7,8 @@ import type { ImportCol } from '../../p2p/p2p-master-management/import-kit/impor
 import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/importPreview';
 import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
-import { CLM_DESC_MAX, CLM_NAME_MAX } from '../shared/clmCommon';
+import { CLM_AUTH_DESC_MAX as CLM_DESC_MAX, CLM_AUTH_NAME_MAX as CLM_NAME_MAX } from '../shared/clmCommon';
+import { clmCheckGuard, clmImportInChunks, clmTemplateGuard } from '../shared/clmShared';
 
 const COLS: ImportCol[] = [
   { k: 'name', h: 'Authority Name', req: true, t: 'text', w: 34, s: 'auth', n: `Short name of the certifying or issuing authority, e.g. FSSAI — must not already exist in Authority Master. Max ${CLM_NAME_MAX} characters.` },
@@ -95,11 +96,6 @@ function reviewCell(k: string, val: string | null | undefined) {
   return <Tooltip label={s} maxWidth={420}><span className="ibp-cell">{s}</span></Tooltip>;
 }
 
-type ImportAnswer = {
-  imported?: { row: number }[];
-  failed?: { row: number; reason: string }[];
-};
-
 export default function ImportBulkAuthorities({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
   const [rows, setRows] = useState<CheckedRow[] | null>(null);
 
@@ -112,15 +108,15 @@ export default function ImportBulkAuthorities({ onClose, onImported }: { onClose
   const flow = useImportFlow({
     noun: 'authority',
     counts,
-    downloadTemplate: async () => {
+    downloadTemplate: () => clmTemplateGuard(async () => {
       const res = await api.get<Blob>('/clm/authorities/import/template', { responseType: 'blob' });
       saveBlobResponse(res, 'CLM_Authority_Import_Template.xlsx');
       return `${COLS.length} columns, with the allowed values as dropdowns`;
-    },
+    }),
     check: async (f, ctx) => {
       const read = await readRows(f);
       ctx.serverStage();
-      const { data } = await api.get<{ data?: Array<{ name: string }> }>('/clm/authorities', { params: { view: 'options' } });
+      const { data } = await clmCheckGuard(api.get<{ data?: Array<{ name: string }> }>('/clm/authorities', { params: { view: 'options' } }));
       const existing = new Set((data?.data ?? []).map(a => norm(a.name ?? '')));
       const seen = new Map<string, number>();
       const checked = read.map(r => checkRow(r.line, r.v, existing, seen));
@@ -129,18 +125,23 @@ export default function ImportBulkAuthorities({ onClose, onImported }: { onClose
     resetRows: () => setRows(null),
     runImport: async () => {
       const valid = (rows ?? []).filter(r => r.ok);
-      const { data } = await api.post<ImportAnswer>('/clm/authorities/import', {
-        rows: valid.map(r => ({ row: r.line, name: r.v.name, description: r.v.desc, status: r.v.status || 'Active' })),
-      });
-      const imported = data?.imported?.length ?? 0;
-      const failed = new Map((data?.failed ?? []).map(f => [f.row, f.reason]));
-      if (failed.size) {
-        setRows(cur => cur?.map(r => (failed.has(r.line) ? { ...r, ok: false, issues: [failed.get(r.line)!] } : r)) ?? cur);
+      const { imported, failed } = await clmImportInChunks('/clm/authorities/import', valid.map(r => ({ row: r.line, name: r.v.name, description: r.v.desc, status: r.v.status || 'Active' })));
+      const mark = (r: CheckedRow): CheckedRow => (failed.has(r.line) ? { ...r, ok: false, issues: [failed.get(r.line)!] } : r);
+      if (!imported) {
+        if (failed.size) setRows(cur => cur?.map(mark) ?? cur);
+        throw Object.assign(new Error('none'), { failedCount: failed.size });
       }
-      if (!imported) throw Object.assign(new Error('none'), { failedCount: failed.size });
-      return { imported, message: failed.size ? `${failed.size} row(s) were refused by the server and skipped.` : undefined };
+      if (failed.size) setRows(cur => cur?.map(mark).filter(r => r.issues.length) ?? cur);
+      return {
+        imported,
+        message: failed.size ? `${failed.size} row(s) were refused by the server. They stay in the review table — download the error report.` : undefined,
+        keepOpen: failed.size > 0,
+      };
     },
-    importFailed: e => ({ message: (e as { failedCount?: number }).failedCount ? 'Every row was refused by the server — see the review table.' : 'Please try again.' }),
+    importFailed: e => {
+      const x = e as { failedCount?: number; serverMessage?: string };
+      return { message: x.serverMessage ?? (x.failedCount ? 'Every row was refused by the server — see the review table.' : 'Please try again.') };
+    },
     importedNote: 'Codes were generated automatically.',
     errorReport: () => ({
       blob: csvBlob([
