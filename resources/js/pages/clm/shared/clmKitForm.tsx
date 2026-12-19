@@ -32,6 +32,12 @@ const CSS = `
   [data-bs-theme="dark"] .clm-kf-tg__st { color: #cbd5e1; }
   [data-bs-theme="dark"] .clm-kf-tg.is-on .clm-kf-tg__st { color: #67e8f9; }
   [data-bs-theme="dark"] .clm-kf-sw { background: #334155; }
+
+.master-select-menu.clm-tick-menu .master-select-list { scrollbar-gutter: auto; padding: 6px; }
+.master-select-menu.clm-tick-menu .master-select-item:last-child { margin-bottom: 0; }
+.master-select-menu.clm-tick-menu .master-select-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.master-select-menu.clm-tick-menu .master-select-item.active::after { content: ''; flex-shrink: 0; width: 16px; height: 16px; border-radius: 50%; background: linear-gradient(135deg,#22d3ee,#0891b2) border-box; -webkit-mask: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E"), linear-gradient(135deg,#22d3ee,#0891b2); background-size: 10px 10px, cover; background-position: center; background-repeat: no-repeat; }
+.mk-form:is(.seg-form, .auth-form, .qc-form, .cdm-form) > .mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; background: none; border: 26px solid rgba(255, 255, 255, .08); }
 `;
 
 export function ClmKitFormStyles() {

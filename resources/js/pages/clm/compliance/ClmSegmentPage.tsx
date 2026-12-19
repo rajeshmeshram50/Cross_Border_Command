@@ -569,6 +569,8 @@ export function SegmentModal(props: {
                 disabled={inUse}
                 placeholder="Select regulatory status"
                 options={[{ value: 'highly', label: 'High Regulatory' }, { value: 'less', label: 'Low Regulatory' }]}
+                searchable={false}
+                menuClassName="clm-tick-menu"
                 onChange={(v) => { setReg(v as Reg); setErrors(p => ({ ...p, reg: '' })); }}
               />
             </MasterField>
