@@ -190,7 +190,6 @@ export default function ClmAuthorityPage() {
   return (
     <MasterPage className="auth-kit" busy={exporting}>
       <style>{`
-        .auth-kit .mk-tbl td.is-left .mk-code { align-items: flex-start; }
         .auth-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
         .auth-kit .auth-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; color: #475569; }
         [data-bs-theme="dark"] .auth-kit .auth-desc { color: #cbd5e1; }
