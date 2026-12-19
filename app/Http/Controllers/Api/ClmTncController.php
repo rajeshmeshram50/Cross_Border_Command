@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ClmSegment;
-use App\Models\ClmTncCategory;
+use App\Models\ClmDocumentCategory;
 use App\Models\ClmTncLibrary;
 use App\Models\Product;
 use App\Support\MasterVisibility;
@@ -17,7 +17,7 @@ class ClmTncController extends Controller
     public function categoriesIndex(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $query = ClmTncCategory::query()->orderBy('id');
+        $query = ClmDocumentCategory::query()->orderBy('id');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
         $rows = $query->get();
         return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count()]);
@@ -35,8 +35,8 @@ class ClmTncController extends Controller
 
         $row = DB::transaction(function () use ($user, $data) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
-            $code = $this->nextCode(ClmTncCategory::class, $user->client_id, $user->branch_id, 'DC-');
-            return ClmTncCategory::create([
+            $code = $this->nextCode(ClmDocumentCategory::class, $user->client_id, $user->branch_id, 'DC-');
+            return ClmDocumentCategory::create([
                 'client_id'  => $user->client_id,
                 'branch_id'  => $user->branch_id,
                 'code'       => $code,
@@ -52,7 +52,7 @@ class ClmTncController extends Controller
     public function categoriesUpdate(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmTncCategory::query()->whereKey($id);
+        $lookup = ClmDocumentCategory::query()->whereKey($id);
         MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
@@ -73,7 +73,7 @@ class ClmTncController extends Controller
     public function categoriesDestroy(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmTncCategory::query()->whereKey($id);
+        $lookup = ClmDocumentCategory::query()->whereKey($id);
         MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
@@ -413,7 +413,7 @@ class ClmTncController extends Controller
 
         $branchId = $request->integer('branch_id') ?: null;
 
-        $cats = ClmTncCategory::query()->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = 'active'");
+        $cats = ClmDocumentCategory::query()->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = 'active'");
         MasterVisibility::applyReadScope($cats, $user, $branchId);
 
         $rows = ClmTncLibrary::query()->where('scope', ClmTncLibrary::SCOPE_GLOBAL);
@@ -472,7 +472,7 @@ class ClmTncController extends Controller
             return response()->json(['status' => true, 'data' => $row->makeHidden('content')]);
         }
 
-        $known = ClmTncCategory::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['category']))]);
+        $known = ClmDocumentCategory::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['category']))]);
         MasterVisibility::applyReadScope($known, $user, $branchId);
         if (!$known->exists()) {
             return response()->json([

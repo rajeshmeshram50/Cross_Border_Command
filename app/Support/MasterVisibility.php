@@ -101,6 +101,7 @@ class MasterVisibility
             \App\Models\ClmAgreementLibrary::class,  \App\Models\ClmAgreementType::class,
             \App\Models\ClmClauseLibrary::class,     \App\Models\ClmClauseType::class,
             \App\Models\ClmTncLibrary::class,        \App\Models\ClmTncCategory::class,
+            \App\Models\ClmDocumentCategory::class,
             \App\Models\ClmSegmentRule::class,
         ];
         foreach ($clmMasters as $cls) {
