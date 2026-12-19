@@ -215,6 +215,12 @@ export default function ClmQcPage() {
 
       <MasterPanel>
         <MasterToolbar tabs={<MasterToolbarTitle icon={QC_ICO} title="QC Document Details" sub="QC certificates, issuing authorities and the QA requirements contracts must meet" />}>
+          <MasterSearch
+            name="qc-list-search"
+            value={search}
+            onSearch={(v) => { setSearch(v.trim()); setPage(1); }}
+            placeholder="Search by QC ID, certificate name, authority, purpose or QA parameters..."
+          />
         </MasterToolbar>
 
         <MasterScrollArea>
