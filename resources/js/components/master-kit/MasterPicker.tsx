@@ -15,6 +15,9 @@ export type MasterPickOption = {
   initials?: string;
   /** Shown in the avatar instead of the initials. */
   icon?: ReactNode;
+  /** Sub-heading the row is listed under; rows of one group must follow each other. */
+  group?: string;
+  groupIcon?: ReactNode;
   code?: string;
   /** Pill after the code; amber = warning. */
   tag?: { label: string; icon?: ReactNode; title?: string; tone?: 'amber' };
@@ -70,7 +73,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, hideCount, groupIcon }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, hideCount, groupIcon }: {
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -99,6 +102,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   single?: boolean;
   /** Code pills in the dropdown rows use the light outlined style instead of the filled one. */
   softCode?: boolean;
+  /** Rows without their own outline; the picked row is tinted and ends with a round tick. */
+  flat?: boolean;
   /** Leaves the number out of the list heading. */
   hideCount?: boolean;
   /** Icon before the list heading. */
@@ -225,7 +230,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
       )}
 
       {open && createPortal(
-        <div ref={menuRef} className="mk-pick__menu" style={pos} role="listbox" aria-multiselectable={!single}>
+        <div ref={menuRef} className={cx('mk-pick__menu', flat && 'is-flat')} style={pos} role="listbox" aria-multiselectable={!single}>
           <label className="mk-pick__search">
             {SEARCH}
             <input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} placeholder={searchPlaceholder ?? 'Search…'} autoComplete="off" />
@@ -233,20 +238,29 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
           <div className="mk-pick__list" style={{ maxHeight: listH }}>
             {list.length ? (
               <>
-                <div className="mk-pick__gh">
+                <div className={cx('mk-pick__gh', groupIcon != null && 'is-tight')}>
                   {groupIcon != null && <span className="mk-pick__gh-ic">{groupIcon}</span>}
                   {groupTitle}{!hideCount && <span className="mk-pick__gh-n">{onSearch && total != null ? total : list.length}</span>}
                   {!single && <button type="button" className="mk-pick__all" onClick={toggleAll}>{allOn ? 'Deselect all' : 'Select all'}</button>}
                 </div>
-                {list.map(o => {
+                {list.map((o, i) => {
                   const on = selected.includes(o.value);
+                  const head = o.group && o.group !== list[i - 1]?.group ? (
+                    <div className="mk-pick__sub">
+                      {o.groupIcon}{o.group}<span className="mk-pick__sub-n">{list.filter(x => x.group === o.group).length}</span>
+                    </div>
+                  ) : null;
                   return (
-                    <button key={o.value} type="button" role="option" aria-selected={on} className={cx('mk-pick__opt', on && 'is-on')} onClick={() => toggle(o.value)}>
+                    <Fragment key={o.value}>
+                    {head}
+                    <button type="button" role="option" aria-selected={on} className={cx('mk-pick__opt', on && 'is-on')} onClick={() => toggle(o.value)}>
                       {!single && <span className="mk-pick__box">{CHECK}</span>}
                       <span className={cx('mk-pick__av mk-pick__av--lg', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>
                       <span className="mk-pick__b"><Title o={o} softCode={softCode} /><Meta o={o} /></span>
                       {o.end != null && <span className="mk-pick__end">{o.end}</span>}
+                      {flat && on && <span className="mk-pick__tick">{CHECK}</span>}
                     </button>
+                    </Fragment>
                   );
                 })}
                 {onSearch && total != null && total > list.length && (

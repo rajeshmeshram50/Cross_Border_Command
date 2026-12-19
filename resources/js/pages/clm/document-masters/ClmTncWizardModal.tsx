@@ -262,7 +262,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
       if (regulatory === 'highly') {
         if (!segment.trim()) next.segment = 'Select a segment';
       } else {
-        if (segmentsMulti.size === 0) next.segment = 'Select at least one segment';
+        if (segmentsMulti.size === 0) next.segment = 'Select a segment';
       }
       if (!next.segment) {
         const clash = Array.from(picked).filter(s => takenSegs.has(s.toLowerCase()));
@@ -387,10 +387,17 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
   const categoryLocked = isGlobal && !!existing;
   const isEdit = isGlobal ? !!existing : !!editingId;
   const typedCats = docType ? cats.filter(c => docTypeOfCat(c.name) === docType) : [];
-  const catOptions = [
+  const catOptions: { value: string; label: string; code?: string }[] = [
     ...typedCats.map(c => ({ value: c.name, label: c.name, code: c.code })),
     ...(category && !typedCats.find(c => c.name === category) ? [{ value: category, label: category }] : []),
   ];
+  const catPickOptions: MasterPickOption[] = catOptions
+    .map(o => ({ o, kind: catKindOf(o.value) }))
+    .sort((a, b) => CAT_KINDS.indexOf(a.kind) - CAT_KINDS.indexOf(b.kind))
+    .map(({ o, kind }) => {
+      const icon = kind === 'Purchase Order' ? TNW_IC.cart : TNW_IC.doc;
+      return { value: o.value, title: o.label, code: o.code, icon, group: kind, groupIcon: icon, meta: [{ text: `${kind} · ${docTypeOfCat(o.value)}` }] };
+    });
   const tncCount = (name: string) => {
     const key = name.trim().toLowerCase();
     return library.filter(row => (row.segment ?? '').split(',').some(x => x.trim().toLowerCase() === key)).length;
@@ -466,14 +473,22 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                   </MasterField>
                   <MasterField label="Document Category" required fieldKey="category" error={errors.category}
                     badge={docType ? `${catOptions.length} available` : undefined}>
-                    <MasterSelectField
+                    <MasterPicker
                       key={`tnw-cat-${cats.length}-${docType}`}
-                      value={category}
-                      invalid={!!errors.category}
+                      options={catPickOptions}
+                      selected={category ? [category] : []}
+                      onChange={(v) => { setCategory(v[0] ?? ''); setErrors(p => ({ ...p, category: '' })); }}
+                      single
                       disabled={categoryLocked || !docType}
-                      placeholder={docType ? 'Select document category' : 'Select document type first'}
-                      options={catOptions}
-                      onChange={(v) => { setCategory(v); setErrors(p => ({ ...p, category: '' })); }}
+                      placeholder={docType ? `Select ${docType.toLowerCase()} document category` : 'Select document type first'}
+                      groupTitle={`${docType || 'Document'} document categories · Document Categories Master`}
+                      groupIcon={TNW_IC.home}
+                      menuMinWidth={460}
+                      softCode
+                      flat
+                      hideCount
+                      searchPlaceholder="Search category name or code"
+                      noun="category"
                     />
                   </MasterField>
                 </MasterFormGrid>
@@ -511,16 +526,16 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                           else setSegmentsMulti(new Set(v));
                           setErrors(p => ({ ...p, segment: '' }));
                         }}
-                        single={regulatory === 'highly'}
-                        placeholder={regulatory === 'highly' ? 'Select high regulatory segment' : 'Select low regulatory segments'}
+                        single
+                        placeholder={regulatory === 'highly' ? 'Select high regulatory segment' : 'Select low regulatory segment'}
                         groupTitle={regulatory === 'highly' ? 'High Regulatory segments · Segment Master' : 'Low Regulatory segments · Segment Master'}
                         menuMinWidth={560}
                         softCode
+                        flat
                         hideCount
                         groupIcon={TNW_IC.shield}
                         searchPlaceholder="Search segment name or code"
                         chipIcon={TNW_IC.grid}
-                        showCount={regulatory !== 'highly'}
                         noun="segment"
                       />
                     </MasterField>
@@ -641,6 +656,11 @@ function tncTextToHtml(text: string): string | null {
 }
 type DocType = 'Domestic' | 'International';
 const docTypeOfCat = (name: string): DocType => (/^\s*international\b/i.test(name) ? 'International' : 'Domestic');
+const CAT_KINDS = ['Proforma Invoice', 'Purchase Order', 'Debit / Credit Note', 'Invoice', 'Other Documents'];
+const catKindOf = (name: string): string => (/proforma/i.test(name) ? 'Proforma Invoice'
+  : /\bPO\b|purchase order/i.test(name) ? 'Purchase Order'
+  : /\bnote\b/i.test(name) ? 'Debit / Credit Note'
+  : /invoice/i.test(name) ? 'Invoice' : 'Other Documents');
 const tnwIco = (children: React.ReactNode) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
@@ -648,6 +668,8 @@ const TNW_IC = {
   list: tnwIco(<><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></>),
   grid: tnwIco(<><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>),
   doc: tnwIco(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></>),
+  home: tnwIco(<><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></>),
+  cart: tnwIco(<><circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" /><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" /></>),
   shield: tnwIco(<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />),
 };
 const TNW_KIT_CSS = `
