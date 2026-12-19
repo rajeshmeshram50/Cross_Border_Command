@@ -222,6 +222,7 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
         subtitle={cfg.subtitle}
         actions={<>
           <MasterBackButton />
+          <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add {cfg.Noun}</MasterHeaderButton>
         </>}
       />
 
@@ -265,6 +266,17 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
         />
       </MasterPanel>
 
+      {modalOpen && (
+        <DocForm
+          cfg={cfg}
+          existing={editing}
+          authorities={auths}
+          nextCode={nextCode}
+          onAuthorityAdded={(a) => setAuths(p => [...p, a])}
+          onClose={() => { setModalOpen(false); setEditing(null); }}
+          onSave={(form) => onSave(form, editing?.id)}
+        />
+      )}
 
       {authView && (
         <AuthListPopup
@@ -336,6 +348,145 @@ function AuthListPopup({ cfg, doc, authorities, creatorName, onClose }: {
           <MasterPopupButton primary onClick={onClose}>Close</MasterPopupButton>
         </MasterPopupFooter>
       </MasterFormBox>
+    </MasterFormOverlay>
+  );
+}
+
+function DocForm(props: {
+  cfg: ClmDocMasterConfig; existing: Doc | null; authorities: Authority[]; nextCode: string;
+  onAuthorityAdded: (a: Authority) => void;
+  onClose: () => void; onSave: (f: { name: string; authority: string }) => Promise<void>;
+}) {
+  const { cfg, existing, authorities, nextCode, onAuthorityAdded, onClose, onSave } = props;
+  const toast = useToast();
+  const { user: authUser } = useAuth();
+  const isEdit = !!existing;
+  const [name, setName]       = useState(existing?.name ?? '');
+  const [picked, setPicked]   = useState<string[]>(() => {
+    const names = splitList(existing?.authority_names);
+    return splitList(existing?.authority).map((tok, i) => { const hit = findAuth(authorities, tok, names[i]); return hit ? String(hit.id) : tok; });
+  });
+  const [errors, setErrors]   = useState<Record<string, string>>({});
+  const [saving, setSaving]   = useState(false);
+  const [authAdd, setAuthAdd] = useState<{ nextCode: string } | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const authOptions: MasterPickOption[] = authorities
+    .filter(a => a.status !== 'inactive' || picked.includes(String(a.id)))
+    .map(a => ({
+      value: String(a.id),
+      title: a.name,
+      initials: (a.name.match(/[A-Za-z0-9]+/g) ?? []).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?',
+      code: a.code,
+      meta: [
+        { text: a.description },
+        { icon: MasterIcon.user(), text: a.creator?.name || a.created_by_name || (a.created_by != null && authUser && a.created_by === authUser.id ? authUser.name : '') },
+      ],
+      status: { label: a.status === 'inactive' ? 'Inactive' : 'Active', ok: a.status !== 'inactive' },
+    }))
+    .sort((x, y) => Number(picked.includes(y.value)) - Number(picked.includes(x.value)));
+
+  const openAuthAdd = async () => {
+    if (authLoading) return;
+    setAuthLoading(true);
+    let code = '';
+    try {
+      const { data } = await api.get<{ next_code?: string }>('/clm/authorities', { params: { page: 1, per_page: 1 } });
+      code = data.next_code ?? '';
+    } catch { code = ''; }
+    setAuthLoading(false);
+    setAuthAdd({ nextCode: code });
+  };
+  const saveAuthority = async (f: { name: string; description: string }) => {
+    try {
+      const r = await api.post<{ status: boolean; data: Authority }>('/clm/authorities', f);
+      const created = r.data.data;
+      onAuthorityAdded(created);
+      setPicked(p => [...p, String(created.id)]);
+      setErrors(p => ({ ...p, auth: '' }));
+      setAuthAdd(null);
+      toast.success('Added', `${created.name} added`);
+    } catch (e: any) {
+      const err = e?.response?.data?.errors as Record<string, string[]> | undefined;
+      if (!(e?.response?.status === 422 && err && Object.keys(err).length)) {
+        toast.error('Save failed', e?.response?.data?.message ?? 'Could not add authority');
+      }
+      throw e;
+    }
+  };
+
+  const handleSave = async () => {
+    if (saving) return;
+    const next: Record<string, string> = {};
+    if (!name.trim()) next.name = `Enter the ${cfg.nameLabel.toLowerCase()}`;
+    if (!picked.length) next.auth = 'Select at least one issuing authority';
+    setErrors(next);
+    if (Object.keys(next).length) return;
+    setSaving(true);
+    try { await onSave({ name: name.trim(), authority: picked.join(', ') }); }
+    catch (e: any) {
+      const apiErrors = e?.response?.data?.errors as Record<string, string[] | string> | undefined;
+      if (apiErrors) {
+        const keyMap: Record<string, string> = { authority: 'auth' };
+        setErrors(p => ({ ...p, ...Object.fromEntries(Object.entries(apiErrors).map(([k, v]) => [keyMap[k] ?? k, Array.isArray(v) ? v[0] : String(v)])) }));
+      }
+    } finally { setSaving(false); }
+  };
+
+  const title = isEdit ? `Edit ${cfg.Noun} · ${existing!.code}` : `Add ${cfg.Noun}`;
+  return (
+    <MasterFormOverlay>
+      <MasterFormBox className="cdm-form" aria-label={title}>
+        <ClmKitFormStyles />
+        <style>{'.cdm-form { --mk-form-w: 860px; }'}</style>
+        <MasterPopupHeader form icon={cfg.icon} title={title} sub={isEdit ? cfg.formEditSub : cfg.formAddSub} onClose={onClose} busy={saving} />
+        <MasterFormBody inert={saving || undefined}>
+          <MasterPopupCard icon={cfg.icon} title={cfg.cardTitle} sub={cfg.cardSub}>
+            <MasterFormGrid cols={2}>
+              <MasterField label={cfg.codeLabel}>
+                <ClmAutoCode label={cfg.codeLabel} value={isEdit ? existing!.code : nextCode} />
+              </MasterField>
+              <MasterField label={cfg.nameLabel} required fieldKey="name" error={errors.name}
+                extra={<ClmCharCount len={name.length} max={NAME_MAX} />}>
+                <MasterInput
+                  placeholder={cfg.namePlaceholder}
+                  maxLength={NAME_MAX}
+                  value={name}
+                  autoFocus
+                  tone={errors.name ? 'error' : undefined}
+                  onChange={e => { setName(e.target.value); setErrors(p => ({ ...p, name: '' })); }}
+                />
+              </MasterField>
+              <MasterField label={cfg.authFieldLabel} required fieldKey="auth" error={errors.auth} className="mk-span-full"
+                onAdd={() => void openAuthAdd()} addTitle="Add a new authority" addLoading={authLoading}>
+                <MasterPicker
+                  options={authOptions}
+                  selected={picked}
+                  onChange={(v) => { setPicked(v); setErrors(p => ({ ...p, auth: '' })); }}
+                  placeholder="Select Authorities"
+                  groupTitle="Active authorities · Authority Master"
+                  searchPlaceholder="Search authority name, full name or code"
+                  disabled={saving}
+                  chipIcon={AUTH_ICO}
+                  showCount
+                  noun="authority"
+                />
+              </MasterField>
+            </MasterFormGrid>
+          </MasterPopupCard>
+        </MasterFormBody>
+        <MasterPopupFooter busy={saving} start={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are generated and locked</MasterPopupNote>}>
+          <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+          <MasterPopupButton primary busy={saving} onClick={() => void handleSave()}>
+            {!saving && MasterIcon.check(14, 2.6)}
+            {saving ? (isEdit ? 'Updating…' : 'Saving…') : (isEdit ? `Update ${cfg.Noun}` : `Save ${cfg.Noun}`)}
+          </MasterPopupButton>
+        </MasterPopupFooter>
+      </MasterFormBox>
+
+      {authAdd && (
+        <AuthorityForm existing={null} nextCode={authAdd.nextCode} onClose={() => setAuthAdd(null)} onSave={saveAuthority} />
+      )}
     </MasterFormOverlay>
   );
 }
