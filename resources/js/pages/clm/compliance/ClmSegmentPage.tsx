@@ -322,7 +322,6 @@ export default function ClmSegmentPage() {
     <MasterPage className="seg-kit" busy={exporting}>
       <style>{`
         :is(.seg-kit, .ibp-rtbl) .mk-pill.is-red > i { box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
-        .seg-kit .mk-tbl td.is-left .mk-code { align-items: flex-start; }
         .seg-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
       `}</style>
 
