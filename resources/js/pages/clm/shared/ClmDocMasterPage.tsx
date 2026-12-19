@@ -362,7 +362,7 @@ function AuthListPopup({ cfg, doc, authorities, creatorName, onClose }: {
     { key: 'code', label: 'Authority ID', width: 110, render: a => <MkCode code={a.code} /> },
     { key: 'name', label: 'Authority', width: 300, align: 'left',
       render: a => (
-        <Tooltip label={a.description ? `${a.name} — ${a.description}` : a.name} maxWidth={460} disabled={(a.description ?? '').length <= 100}>
+        <Tooltip label={a.description ? `${a.name} — ${a.description}` : a.name} maxWidth={460} disabled={a.name.length <= 70 && (a.description ?? '').length <= 100}>
           <div className="cdm-av__name">
             <b>{a.name}</b>
             {a.description && <small>{a.description}</small>}
@@ -385,7 +385,7 @@ function AuthListPopup({ cfg, doc, authorities, creatorName, onClose }: {
           .cdm-av table { width: 100%; min-width: 0 !important; }
           .cdm-av .cdm-av__n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-left: 8px; padding: 0 6px; border-radius: 999px; background: linear-gradient(135deg,#22d3ee,#0891b2); color: #fff; font: 800 10.5px/1 var(--mk-font, 'DM Sans', sans-serif); letter-spacing: 0; }
           .cdm-av .cdm-av__name { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-          .cdm-av .cdm-av__name small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
+          .cdm-av .cdm-av__name :is(b, small) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
           .cdm-av .cdm-av__name b { font: 800 12.5px/1.25 var(--mk-font, 'DM Sans', sans-serif); color: #0c2c3a; }
           .cdm-av .cdm-av__name small { font: 500 11px/1.35 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; white-space: normal; }
           .cdm-av .cdm-av__by { display: inline-flex; align-items: center; gap: 5px; font: 700 11.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #334155; }
