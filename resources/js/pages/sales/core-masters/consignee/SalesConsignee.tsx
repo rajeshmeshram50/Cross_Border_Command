@@ -207,7 +207,7 @@ export default function SalesConsignee() {
   }
 
   /* The columns both lists share come from PartyListKit; this page adds Consignee Origin, Linked Customers and Action. */
-  const col = partyColumns<Row>({ noun: 'Consignee', icon: sv(P.truck, 15), start: st, widths: { seg: 125, flag: 140, loc: 210 }, onMore: (row, kind) => setListPop({ row, kind }) });
+  const col = partyColumns<Row>({ noun: 'Consignee', icon: sv(P.truck, 15), start: st, widths: { seg: 112, flag: 108, loc: 204 }, onMore: (row, kind) => setListPop({ row, kind }) });
   const columns: MasterColumn<Row>[] = [
     col.sr, col.code, col.name,
     {
@@ -234,14 +234,14 @@ export default function SalesConsignee() {
     },
     col.seg, col.flag, col.loc, col.contact, col.comp,
     {
-      key: 'linked', label: 'Linked Customers', width: 105,
+      key: 'linked', label: 'Linked Customers', width: 86,
       render: r => (
         <MkCount value={r.linked.length} onClick={() => setMappedTarget(r.c)}
           label={r.linked.length ? `${r.linked.length} customer${r.linked.length === 1 ? '' : 's'} linked — click to view` : 'No customers linked'} />
       ),
     },
     {
-      key: 'act', label: 'Action', width: 234,
+      key: 'act', label: 'Action', width: 252,
       render: r => (
         <MkActions>
           {canEdit && <MkAction icon={MasterIcon.edit(14)} label="Edit Consignee" onClick={() => { setEditing(r.c); setAddOpen(true); }} />}

@@ -198,20 +198,20 @@ export default function SalesCustomers() {
   }
 
   /* The columns both lists share come from PartyListKit; this page adds Risk Level, Mapped Consignees and Action. */
-  const col = partyColumns<Row>({ noun: 'Customer', icon: MasterIcon.building(15, 2.2), start: st, widths: { seg: 115, flag: 160, loc: 245 }, onMore: (row, kind) => setListPop({ row, kind }) });
+  const col = partyColumns<Row>({ noun: 'Customer', icon: MasterIcon.building(15, 2.2), start: st, widths: { seg: 112, flag: 108, loc: 204 }, onMore: (row, kind) => setListPop({ row, kind }) });
   const columns: MasterColumn<Row>[] = [
     col.sr, col.code, col.name, col.seg, col.flag,
-    { key: 'risk', label: 'Risk Level', width: 105, render: r => (r.risk ? <MkPill tone={RISK_TONE[r.risk] ?? 'green'} dot>{r.risk} Risk</MkPill> : <MkDash />) },
+    { key: 'risk', label: 'Risk Level', width: 110, render: r => (r.risk ? <MkPill tone={RISK_TONE[r.risk] ?? 'green'} dot>{r.risk} Risk</MkPill> : <MkDash />) },
     col.loc, col.contact, col.comp,
     {
-      key: 'cons', label: 'Mapped Consignees', width: 105,
+      key: 'cons', label: 'Mapped Consignees', width: 90,
       render: r => (
         <MkCount value={r.consignees} onClick={() => openMap(r.c)}
           label={r.consignees ? `${r.consignees} consignee${r.consignees === 1 ? '' : 's'} mapped — click to view` : 'No consignees mapped'} />
       ),
     },
     {
-      key: 'act', label: 'Action', width: 234,
+      key: 'act', label: 'Action', width: 252,
       render: r => (
         <MkActions>
           {canEdit && <MkAction icon={MasterIcon.edit(14)} label="Edit Customer" onClick={() => openEdit(r.c)} />}

@@ -336,11 +336,11 @@ export function partyColumns<R extends PartyListRow>(o: {
     sr: { key: 'sr', label: 'Sr. No', width: 46, render: (_, i) => <MkSr n={o.start + i + 1} /> },
     code: { key: 'code', label: `${o.noun} Code`, width: 88, render: r => <MkCode code={r.code} date={dmy(r.created)} dateTitle={`${o.noun} created on`} /> },
     name: {
-      key: 'name', label: o.noun, width: 205, align: 'left', indent: true,
+      key: 'name', label: o.noun, width: 179, align: 'left', indent: true,
       render: r => (
-        <MkEntity icon={o.icon} title={r.name} maxChars={20}>
+        <MkEntity icon={o.icon} title={r.name} maxChars={17}>
           {r.category && <MkPill tone="teal" dot type title={r.category}>{r.category}</MkPill>}
-          {(r.state || r.country) && <MkLine teal icon={MasterIcon.mapPin(11)}>{[r.state, r.country].filter(Boolean).join(', ')}</MkLine>}
+          {(r.state || r.country) && <MkLine teal icon={MasterIcon.mapPin(11)}><span className="mk-clip"><MkClip text={[r.state, r.country].filter(Boolean).join(', ')} max={11} /></span></MkLine>}
         </MkEntity>
       ),
     },
@@ -363,28 +363,28 @@ export function partyColumns<R extends PartyListRow>(o: {
     loc: {
       key: 'loc', label: 'Location', width: o.widths.loc, align: 'left',
       render: r => (r.intl ? (
-        <MkPlace icon={sv(P.globe, 15)} title={r.country || '—'} maxChars={15} extra={r.iso ? <MkBadge title="Country code">{r.iso}</MkBadge> : undefined}>
-          <MkLine icon={MasterIcon.mapPin(11)}>{r.state ? <MkClip text={r.state} max={14} /> : '—'}<MkLineSep /><em>ZIP</em>{r.zip ? <MkClip text={r.zip} max={10} /> : '—'}</MkLine>
+        <MkPlace icon={sv(P.globe, 15)} title={r.country || '—'} maxChars={11} extra={r.iso ? <MkBadge title="Country code">{r.iso}</MkBadge> : undefined}>
+          <MkLine icon={MasterIcon.mapPin(11)}>{r.state ? <MkClip text={r.state} max={8} /> : '—'}<MkLineSep /><em>ZIP</em>{r.zip ? <MkClip text={r.zip} max={6} /> : '—'}</MkLine>
         </MkPlace>
       ) : (
-        <MkLoc place={r.state || '—'} region={r.country || 'India'} sub={r.gst ? `GST ${r.gst}` : undefined} none="No GST state code" maxChars={15} />
+        <MkLoc place={r.state || '—'} region={r.country || 'India'} sub={r.gst ? `GST ${r.gst}` : undefined} none="No GST state code" maxChars={11} />
       )),
     },
     contact: {
-      key: 'contact', label: 'Contact Person', width: 160, align: 'left',
+      key: 'contact', label: 'Contact Person', width: 142, align: 'left',
       render: r => {
         if (!r.contact && !r.phone && !r.email) return <MkDash />;
         const extra = Math.max(0, r.contacts.length - 1);
         return (
-          <MkPerson title={r.contact || '—'} maxChars={20} extra={extra > 0 ? <MkBadge tone="teal" title={`View all ${extra + 1} contacts`} onClick={() => o.onMore(r, 'contact')}>+{extra}</MkBadge> : undefined}>
+          <MkPerson title={r.contact || '—'} maxChars={14} extra={extra > 0 ? <MkBadge tone="teal" title={`View all ${extra + 1} contacts`} onClick={() => o.onMore(r, 'contact')}>+{extra}</MkBadge> : undefined}>
             {r.phone && (r.wa
               ? <MkLine whatsapp icon={WA_GLYPH} title="WhatsApp enabled">{r.phone}</MkLine>
               : <MkLine icon={sv(P.phone, 11)}>{r.phone}</MkLine>)}
-            {r.email && <MkLine icon={MasterIcon.mail()}><a {...mailComposeLink(r.email)}><MkClip text={r.email} max={20} /></a></MkLine>}
+            {r.email && <MkLine icon={MasterIcon.mail()}><a {...mailComposeLink(r.email)}><MkClip text={r.email} max={15} /></a></MkLine>}
           </MkPerson>
         );
       },
     },
-    comp: { key: 'comp', label: 'Compliant Status', width: 120, render: r => <MkPill tone={r.compliant === 'Compliant' ? 'green' : 'red'} dot>{r.compliant}</MkPill> },
+    comp: { key: 'comp', label: 'Compliant Status', width: 104, render: r => <MkPill tone={r.compliant === 'Compliant' ? 'green' : 'red'} dot>{r.compliant}</MkPill> },
   };
 }
