@@ -519,7 +519,7 @@ export function SegmentModal(props: {
       `${what} is locked because this segment is in use${existing?.used_in?.length ? ` by ${existing.used_in.join(', ')}` : ''} — ${why}.`;
     const ccOn = bc === 'allowed';
     const flipCc = () => { setBc(ccOn ? 'not_allowed' : 'allowed'); setErrors(p => ({ ...p, bc: '' })); };
-    const title = isEdit ? 'Edit Segment' : 'Add Segment';
+    const title = isEdit ? `Edit Segment · ${existing!.code}` : 'Add Segment';
     return (
       <MasterFormOverlay>
         <MasterFormBox className="seg-form" aria-label={title}>
@@ -528,7 +528,7 @@ export function SegmentModal(props: {
         <MasterPopupHeader form
           icon={MasterIcon.grid(null)}
           title={title}
-          sub={isEdit ? `Update the contract structure of ${existing!.code}` : 'Create a segment-wise contract structure for CLM agreements'}
+          sub={isEdit ? 'Update the segment name, regulatory status or party rule' : 'Create a segment-wise contract structure for CLM agreements'}
           onClose={onClose}
           busy={saving}
         />
