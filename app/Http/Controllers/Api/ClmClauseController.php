@@ -8,6 +8,7 @@ use App\Models\ClmClauseType;
 use App\Support\MasterVisibility;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ClmClauseController extends Controller
 {
@@ -23,8 +24,11 @@ class ClmClauseController extends Controller
         $typeQuery = ClmClauseType::query()
             ->orderBy('id', $request->filled('per_page') ? 'desc' : 'asc');
         MasterVisibility::applyReadScope($typeQuery, $user, $branchFilter);
+        if (in_array($request->input('status'), ['active', 'inactive'], true)) {
+            $typeQuery->where('status', $request->input('status'));
+        }
 
-        if ($search = trim((string) $request->input('search', ''))) {
+        if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
             /* A literal % or _ in the box is a character to find, not a wildcard. */
             $like = '%' . addcslashes($search, '%_\\') . '%';
             $typeQuery->where(function ($w) use ($like) {
@@ -111,6 +115,13 @@ class ClmClauseController extends Controller
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
+        // Disable / enable only: a status change does not rename or relink the type, so it is allowed while in use.
+        if ($request->has('status') && !$request->hasAny(['name', 'description'])) {
+            $data = $request->validate(['status' => ['required', Rule::in(['active', 'inactive'])]]);
+            $row->update(['status' => $data['status'], 'updated_by' => $user->id]);
+            return response()->json(['status' => true, 'data' => $row->fresh()]);
+        }
+
         $inUse = ClmClauseLibrary::where('client_id', $user->client_id)
             ->whereRaw('LOWER(clause_type) = ?', [mb_strtolower((string) $row->name)])
             ->count();
@@ -125,6 +136,7 @@ class ClmClauseController extends Controller
         $data = $request->validate([
             'name'        => ['sometimes', 'required', 'string', 'max:100'],
             'description' => 'sometimes|nullable|string|max:500',
+            'status'      => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
         if (isset($data['name']))        $data['name']        = trim($data['name']);
         if (array_key_exists('description', $data)) $data['description'] = trim((string) $data['description']);
@@ -173,8 +185,11 @@ class ClmClauseController extends Controller
         if ($type = trim((string) $request->input('clause_type', ''))) {
             $query->where('clause_type', $type);
         }
+        if (in_array($request->input('status'), ['active', 'inactive'], true)) {
+            $query->where('status', $request->input('status'));
+        }
 
-        if ($search = trim((string) $request->input('search', ''))) {
+        if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
             /* A literal % or _ in the box is a character to find, not a wildcard. */
             $like = '%' . addcslashes($search, '%_\\') . '%';
             $query->where(function ($w) use ($like) {
@@ -345,6 +360,7 @@ class ClmClauseController extends Controller
             'party'         => 'sometimes|nullable|string|max:255',
             'clause_status' => 'nullable|string|max:32',
             'content'       => 'nullable|string',
+            'status'        => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
 
         if (isset($data['name'])) {
