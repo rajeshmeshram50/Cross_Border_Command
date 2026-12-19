@@ -135,6 +135,19 @@ export default function ClmAuthorityPage() {
     }
   };
 
+  const exportList = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const res = await api.get<Blob>('/clm/authorities/export', { params: { ...(search ? { search } : {}), format: 'xlsx' }, responseType: 'blob' });
+      const name = saveBlobResponse(res, 'CLM_Authorities.xlsx');
+      toast.success('Export ready', `${name} has been downloaded.`);
+    } catch {
+      toast.error('Export failed', 'Could not export the authorities. Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const openAdd = () => { setEditing(null); setModalOpen(true); };
   const start = (page - 1) * rpp;
@@ -184,6 +197,12 @@ export default function ClmAuthorityPage() {
         title="Authority Master"
         subtitle="Maintain certifying & issuing authorities referenced in contracts and documents."
         actions={<>
+          <Tooltip label={count ? 'Download the authorities in this list as Excel' : 'No authorities to export'}>
+            <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
+              {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
+              {exporting ? 'Exporting…' : 'Export Authorities'}
+            </MasterHeaderButton>
+          </Tooltip>
           <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add Authority</MasterHeaderButton>
         </>}
       />
