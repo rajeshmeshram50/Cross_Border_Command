@@ -103,6 +103,21 @@ export default function ClmAuthorityPage() {
   const [statusNow, setStatusNow] = useState<Record<number, AuthStatus>>({});
   useEffect(() => { setStatusNow({}); }, [rows]);
   const statusOf = (r: Authority): AuthStatus => statusNow[r.id] ?? (r.status === 'inactive' ? 'inactive' : 'active');
+  const toggleStatus = async (r: Authority) => {
+    if (statusBusy != null) return;
+    const next: AuthStatus = statusOf(r) === 'active' ? 'inactive' : 'active';
+    setStatusBusy(r.id);
+    try {
+      await api.put(`/clm/authorities/${r.id}`, { status: next });
+      setStatusNow(m => ({ ...m, [r.id]: next }));
+      toast.success(`Authority ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, r.name);
+      reload();
+    } catch (e: any) {
+      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, e?.response?.data?.message ?? 'Please try again.');
+    } finally {
+      setStatusBusy(null);
+    }
+  };
 
   const onSave = async (form: { name: string; description: string }, id?: number) => {
     try {
@@ -144,6 +159,13 @@ export default function ClmAuthorityPage() {
       render: r => (
         <MkActions>
           <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => { setEditing(r); setModalOpen(true); }} />
+          <MkSwitch
+            on={statusOf(r) === 'active'}
+            busy={statusBusy === r.id}
+            disabled={statusBusy != null}
+            onClick={() => void toggleStatus(r)}
+            label={statusOf(r) === 'active' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+          />
         </MkActions>
       ) },
   ];
