@@ -197,16 +197,25 @@ trait FiltersClmMasterList
     }
 
     /** Export rows: the same scope, search and filters as the list, without the list's extra work. */
+    /** Largest export in one file. Bigger exports ask for narrower filters instead of running out of memory. */
+    protected function clmExportLimit(): int
+    {
+        return 50000;
+    }
+
     /** Export rows from the list query itself, so the export matches what the list shows. */
     protected function clmExportFromQuery(Builder $q, array $columns): array
     {
-        return $q->reorder()->orderBy('id', 'desc')
-            ->without('creator')
-            ->get(array_values(array_unique(array_merge(['id'], $columns))))
-            ->map(fn ($r) => $r->toArray())
+        $base = $q->reorder()->orderBy('id', 'desc')->without('creator')->toBase();
+        if ((clone $base)->count() > $this->clmExportLimit()) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'export' => ['This export has more than ' . number_format($this->clmExportLimit()) . ' rows. Narrow the filters and try again.'],
+            ]);
+        }
+        return $base->get(array_values(array_unique(array_merge(['id'], $columns))))
+            ->map(fn ($r) => (array) $r)
             ->all();
     }
-
     protected function clmExportRows(Request $request, string $modelClass, array $searchCols, array $columns): array
     {
         $q = $modelClass::query();

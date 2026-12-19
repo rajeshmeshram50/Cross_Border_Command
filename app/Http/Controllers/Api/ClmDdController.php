@@ -25,15 +25,9 @@ class ClmDdController extends Controller
         return $this->importClmDocRows($request, ClmDdDocument::class, 'DD', 'expiry', 'due-diligence document');
     }
 
-    public function index(Request $request)
+    /** The list's scope, filters and search. The list and the export both use it. */
+    private function listQuery(Request $request, $user): \Illuminate\Database\Eloquent\Builder
     {
-        $user = $request->user();
-        if (!$user) abort(401);
-        $request->validate(['per_page' => 'nullable|integer|min:1']);
-        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'clm.due_diligence', 'view')) {
-            return response()->json(['status' => false, 'message' => $msg], 403);
-        }
-
         $q = ClmDdDocument::query()->with('creator:id,name')->orderByDesc('id');
         MasterVisibility::applyReadScope($q, $user, $request->integer('branch_id') ?: null);
         $this->filterClmStatus($q, $request);
@@ -51,9 +45,22 @@ class ClmDdController extends Controller
             });
         }
 
+        return $q;
+    }
+
+    public function index(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $this->clmValidateList($request);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'clm.due_diligence', 'view')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+
+        $q = $this->listQuery($request, $user);
         $perPage = $request->filled('per_page')
             ? min(200, max(1, (int) $request->input('per_page')))
-            : null;
+            : 10;
         $page  = max(1, (int) $request->input('page', 1));
         $total = null;
         if ($perPage) {
@@ -95,40 +102,41 @@ class ClmDdController extends Controller
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context for this user'], 403);
 
         $data = $request->validate([
-            'name'      => 'required|string|max:255',
+            'name'      => 'required|string|max:255|regex:/^[^<>]*$/',
             'authority' => 'required|string|max:2000',
             'expiry'    => 'nullable|string|max:32',
             'status'    => ['nullable', Rule::in(ClmDdDocument::STATUSES)],
         ]);
 
         $name = trim($data['name']);
-        $dupe = ClmDdDocument::query()->whereRaw('LOWER(name) = ?', [mb_strtolower($name)]);
-        MasterVisibility::applyReadScope($dupe, $user, $user->branch_id ?: null);
-        if ($dupe->exists()) {
-            throw ValidationException::withMessages([
-                'name' => "A due-diligence document named \"{$name}\" already exists.",
-            ]);
-        }
-
-        $data['authority'] = ClmAuthority::normalizeIds($data['authority'] ?? null, $user->client_id, $user->branch_id);
-        if ($data['authority'] === '') {
-            throw ValidationException::withMessages(['authority' => 'Select at least one valid authority.']);
-        }
-
-        $row = DB::transaction(function () use ($user, $data) {
-            return ClmDdDocument::create([
-                'client_id'  => $user->client_id,
-                'branch_id'  => $user->branch_id,
-                'code'       => $this->nextCode($user->client_id, $user->branch_id),
-                'name'       => trim($data['name']),
-                'authority'  => $data['authority'],
-                'expiry'     => $data['expiry'] ?? 'N/A',
-                'status'     => $data['status'] ?? ClmDdDocument::STATUS_ACTIVE,
-                'created_by' => $user->id,
-                'updated_by' => $user->id,
-            ]);
-        });
-
+        $row = $this->clmCreateLocked((int) $user->client_id,
+            function () use ($user, $name) {
+                $dupe = $this->clmNameScope(ClmDdDocument::class, (int) $user->client_id, $user->branch_id ?: null)
+                    ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
+                if ($dupe->exists()) {
+                    $msg = "A due-diligence document named \"{$name}\" already exists.";
+                    return response()->json(['status' => false, 'message' => $msg, 'errors' => ['name' => [$msg]]], 422);
+                }
+                return null;
+            },
+            function () use ($user, $data, $name) {
+                $authority = ClmAuthority::normalizeIds($data['authority'] ?? null, $user->client_id, $user->branch_id);
+                if ($authority === '') {
+                    throw ValidationException::withMessages(['authority' => 'Select at least one valid authority.']);
+                }
+                return ClmDdDocument::create([
+                    'client_id'  => $user->client_id,
+                    'branch_id'  => $user->branch_id,
+                    'code'       => $this->nextCode($user->client_id, $user->branch_id),
+                    'name'       => $name,
+                    'authority'  => $authority,
+                    'expiry'    => $data['expiry'] ?? 'N/A',
+                    'status'     => $data['status'] ?? ClmDdDocument::STATUS_ACTIVE,
+                    'created_by' => $user->id,
+                    'updated_by' => $user->id,
+                ]);
+            });
+        if ($row instanceof \Illuminate\Http\JsonResponse) return $row;
         return response()->json(['status' => true, 'data' => $row], 201);
     }
 
@@ -168,7 +176,7 @@ class ClmDdController extends Controller
         }
         $request->query->remove('per_page');
         $request->query->remove('page');
-        $rows = $this->clmExportRows($request, ClmDdDocument::class, ['code', 'name'], ['code', 'name', 'authority', 'expiry', 'status']);
+        $rows = $this->clmExportFromQuery($this->listQuery($request, $user), ['code', 'name', 'authority', 'expiry', 'status']);
         $authMap = \App\Models\ClmAuthority::where('client_id', $user->client_id)->pluck('name', 'id')->all();
         $out = array_map(fn ($r) => [
             $r['code'], $r['name'], $this->clmAuthorityLabels($r['authority'] ?? '', $authMap), $r['expiry'], ucfirst((string) $r['status']),
@@ -181,14 +189,14 @@ class ClmDdController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $lookup = ClmDdDocument::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = ClmMasterAccess::denial($user, $row, 'edit', 'clm.due_diligence')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
         $data = $request->validate([
-            'name'      => 'sometimes|required|string|max:255',
+            'name'      => 'sometimes|required|string|max:255|regex:/^[^<>]*$/',
             'authority' => 'sometimes|required|string|max:2000',
             'expiry'    => 'nullable|string|max:32',
             'status'    => ['nullable', Rule::in(ClmDdDocument::STATUSES)],
@@ -225,7 +233,7 @@ class ClmDdController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $lookup = ClmDdDocument::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = ClmMasterAccess::denial($user, $row, 'delete', 'clm.due_diligence')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
