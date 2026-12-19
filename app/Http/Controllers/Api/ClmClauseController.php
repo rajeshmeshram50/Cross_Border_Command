@@ -21,7 +21,7 @@ class ClmClauseController extends Controller
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
         $branchFilter = $request->integer('branch_id') ?: null;
-        $typeQuery = ClmClauseType::query()
+        $typeQuery = ClmClauseType::query()->with('creator:id,name')
             ->orderBy('id', $request->filled('per_page') ? 'desc' : 'asc');
         MasterVisibility::applyReadScope($typeQuery, $user, $branchFilter);
         if (in_array($request->input('status'), ['active', 'inactive'], true)) {
@@ -179,7 +179,7 @@ class ClmClauseController extends Controller
         }
         @ini_set('memory_limit', '512M');
 
-        $query = ClmClauseLibrary::query()->orderBy('id', 'desc');
+        $query = ClmClauseLibrary::query()->with('creator:id,name')->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
 
         if ($type = trim((string) $request->input('clause_type', ''))) {

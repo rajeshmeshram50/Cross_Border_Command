@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ClmClauseLibrary extends Model
 {
+    use \App\Models\Concerns\HasClmCreator;
+
     protected $table = 'clm_clause_library';
 
     protected $fillable = [

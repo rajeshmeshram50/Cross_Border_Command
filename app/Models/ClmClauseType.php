@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ClmClauseType extends Model
 {
+    use \App\Models\Concerns\HasClmCreator;
+
     protected $fillable = [
         'client_id', 'branch_id', 'code', 'name', 'description', 'status',
         'created_by', 'updated_by',
