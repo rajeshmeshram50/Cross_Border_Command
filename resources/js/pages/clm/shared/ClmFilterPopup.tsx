@@ -162,6 +162,7 @@ export default function ClmFilterPopup(props: {
 
 const CSS = `
 .clm-flt { --mk-form-w: 880px; }
+.mk-form.clm-flt > .mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; background: none; border: 26px solid rgba(255, 255, 255, .08); }
 .clm-flt__hint { display: flex; align-items: center; gap: 7px; padding: 9px 18px; border-bottom: 1px solid #e6f3f7; background: #fff; font: 600 11.5px/1.3 var(--mk-font, 'DM Sans', sans-serif); color: #475569; }
 .clm-flt__hint svg { width: 13px; height: 13px; color: #0891b2; flex-shrink: 0; }
 .clm-flt__box { padding: 8px; border: 1px solid #dcebf0; border-radius: 12px; background: linear-gradient(180deg,#f8fcfd,#f3f9fb); }

@@ -151,7 +151,7 @@ export default function ClmSegmentPage() {
 
   const bcFilter = JSON.stringify(filters);
   const hasFilters = Object.keys(filters).length > 0;
-  const nFilters = Object.keys(filters).length + (tab !== 'all' ? 1 : 0);
+  const nFilters = Object.keys(filters).length;
   const params = {
     ...(tab !== 'all' ? { regulatory_status: tab } : {}),
     ...segFilterParams(filters),
@@ -165,7 +165,7 @@ export default function ClmSegmentPage() {
     const { regulatory_status: reg, ...rest } = draft;
     const { data } = await api.get<{ total?: number }>('/clm/segments', {
       params: {
-        ...(reg ? { regulatory_status: reg } : {}),
+        ...(reg ? { regulatory_status: reg } : tab !== 'all' ? { regulatory_status: tab } : {}),
         ...segFilterParams(rest),
         ...(search.trim() ? { search: search.trim() } : {}),
         page: 1, per_page: 1, lite: 1,
@@ -175,7 +175,7 @@ export default function ClmSegmentPage() {
   };
   const applyFilters = (draft: ClmFilterValue) => {
     const { regulatory_status: reg, ...rest } = draft;
-    setTab(reg === 'highly' || reg === 'less' ? reg : 'all');
+    if (reg === 'highly' || reg === 'less') setTab(reg);
     setFilters(rest);
     setPage(1);
   };
@@ -438,7 +438,7 @@ export default function ClmSegmentPage() {
           groups={SEG_FILTER_GROUPS}
           quickIcons={SEG_QUICK_ICONS}
           optionLabels={{ 'buyer_consignee:allowed': 'Allowed', 'buyer_consignee:not_allowed': 'Not Allowed' }}
-          applied={{ ...filters, ...(tab !== 'all' ? { regulatory_status: tab } : {}) }}
+          applied={filters}
           countFor={countFor}
           onApply={applyFilters}
           onClose={() => setDrawerOpen(false)}
