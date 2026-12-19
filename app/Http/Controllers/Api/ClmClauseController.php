@@ -25,7 +25,8 @@ class ClmClauseController extends Controller
         MasterVisibility::applyReadScope($typeQuery, $user, $branchFilter);
 
         if ($search = trim((string) $request->input('search', ''))) {
-            $like = '%' . $search . '%';
+            /* A literal % or _ in the box is a character to find, not a wildcard. */
+            $like = '%' . addcslashes($search, '%_\\') . '%';
             $typeQuery->where(function ($w) use ($like) {
                 $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like);
             });
@@ -174,7 +175,8 @@ class ClmClauseController extends Controller
         }
 
         if ($search = trim((string) $request->input('search', ''))) {
-            $like = '%' . $search . '%';
+            /* A literal % or _ in the box is a character to find, not a wildcard. */
+            $like = '%' . addcslashes($search, '%_\\') . '%';
             $query->where(function ($w) use ($like) {
                 $w->where('name', 'ilike', $like)
                     ->orWhere('code', 'ilike', $like)
