@@ -273,3 +273,4 @@
 [data-bs-theme="dark"] .mk-pick__menu.is-flat .mk-pick__opt { background: transparent; border-color: transparent; }
 [data-bs-theme="dark"] .mk-pick__menu.is-flat .mk-pick__opt:hover:not(.is-on) { background: rgba(255, 255, 255, .04); border-color: transparent; }
 [data-bs-theme="dark"] .mk-pick__menu.is-flat .mk-pick__opt.is-on { background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .45); box-shadow: none; }
+.mk-pick__search.is-snug { margin-bottom: 8px; }

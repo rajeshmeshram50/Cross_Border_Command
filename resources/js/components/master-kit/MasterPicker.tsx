@@ -73,7 +73,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, hideCount, groupIcon }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, snug, hideCount, groupIcon }: {
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -104,6 +104,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   softCode?: boolean;
   /** Rows without their own outline; the picked row is tinted and ends with a round tick. */
   flat?: boolean;
+  /** 8px between the search box and the list heading instead of the roomier default. */
+  snug?: boolean;
   /** Leaves the number out of the list heading. */
   hideCount?: boolean;
   /** Icon before the list heading. */
@@ -231,14 +233,14 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
 
       {open && createPortal(
         <div ref={menuRef} className={cx('mk-pick__menu', flat && 'is-flat')} style={pos} role="listbox" aria-multiselectable={!single}>
-          <label className="mk-pick__search">
+          <label className={cx('mk-pick__search', snug && 'is-snug')}>
             {SEARCH}
             <input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} placeholder={searchPlaceholder ?? 'Search…'} autoComplete="off" />
           </label>
           <div className="mk-pick__list" style={{ maxHeight: listH }}>
             {list.length ? (
               <>
-                <div className={cx('mk-pick__gh', groupIcon != null && 'is-tight')}>
+                <div className={cx('mk-pick__gh', (groupIcon != null || snug) && 'is-tight')}>
                   {groupIcon != null && <span className="mk-pick__gh-ic">{groupIcon}</span>}
                   {groupTitle}{!hideCount && <span className="mk-pick__gh-n">{onSearch && total != null ? total : list.length}</span>}
                   {!single && <button type="button" className="mk-pick__all" onClick={toggleAll}>{allOn ? 'Deselect all' : 'Select all'}</button>}

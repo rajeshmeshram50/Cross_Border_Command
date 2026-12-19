@@ -525,6 +525,7 @@ function DocForm(props: {
                   disabled={saving}
                   chipIcon={AUTH_ICO}
                   showCount
+                  snug
                   noun="authority"
                 />
               </MasterField>
