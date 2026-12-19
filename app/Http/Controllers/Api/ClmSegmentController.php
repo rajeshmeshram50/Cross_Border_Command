@@ -512,7 +512,7 @@ class ClmSegmentController extends Controller
         }
         $base = ClmSegment::query();
         MasterVisibility::applyReadScope($base, $user, $request->integer('branch_id') ?: null);
-        $resp = ['status' => true] + $this->clmFilterOptions($base, ['regulatory_status' => ['highly' => 'High Regulatory', 'less' => 'Low Regulatory'], 'buyer_consignee' => ['allowed' => 'Customer ≠ Consignee allowed', 'not_allowed' => 'Not allowed']], null, (int) $user->client_id);
+        $resp = ['status' => true] + $this->clmCached('opt:seg:' . $user->id . ':' . (int) $request->integer('branch_id'), (int) $user->client_id, fn () => $this->clmFilterOptions($base, ['regulatory_status' => ['highly' => 'High Regulatory', 'less' => 'Low Regulatory'], 'buyer_consignee' => ['allowed' => 'Customer ≠ Consignee allowed', 'not_allowed' => 'Not allowed']], null, (int) $user->client_id));
         $resp['quick_filters'] = [
             ['key' => 'regulatory_status', 'value' => 'highly', 'label' => 'High Regulatory', 'description' => 'High regulatory segments'],
             ['key' => 'regulatory_status', 'value' => 'less', 'label' => 'Low Regulatory', 'description' => 'Low regulatory segments'],

@@ -60,12 +60,13 @@ class ClmQcController extends Controller
             });
         }
 
-        $counts = (clone $q)->selectRaw(
+        $countsBase = clone $q;
+        $counts = (object) $this->clmCached('qc:counts:' . md5(json_encode($this->clmListParams($request))), (int) $user->client_id, fn () => (array) (clone $countsBase)->selectRaw(
             'COUNT(*) AS all_c,'
             . ' COUNT(*) FILTER (WHERE doc_type = ?) AS cert_c,'
             . ' COUNT(*) FILTER (WHERE doc_type = ?) AS comp_c',
             [ClmQcDocument::TYPE_CERT, ClmQcDocument::TYPE_COMP]
-        )->reorder()->first();
+        )->reorder()->first());
 
         $perPage = $request->filled('per_page')
             ? min(200, max(1, (int) $request->input('per_page')))
@@ -102,15 +103,7 @@ class ClmQcController extends Controller
     {
         $build = fn (): array => $this->buildUsageSets($clientId);
 
-        try {
-            return \Illuminate\Support\Facades\Cache::remember(
-                'clm:qc:usage:v1:' . $clientId,
-                now()->addSeconds(60),
-                $build
-            );
-        } catch (\Throwable $e) {
-            return $build();
-        }
+        return $this->clmCached('qc:usage', $clientId, $build);
     }
 
     private function buildUsageSets(int $clientId): array
@@ -328,7 +321,7 @@ class ClmQcController extends Controller
         }
         $base = ClmQcDocument::query();
         MasterVisibility::applyReadScope($base, $user, $request->integer('branch_id') ?: null);
-        return response()->json(['status' => true] + $this->clmFilterOptions($base, ['doc_type' => ['cert' => 'Certificate', 'comp' => 'Compliance']], 'issued_by', (int) $user->client_id));
+        return response()->json(['status' => true] + $this->clmCached('opt:qc:' . $user->id . ':' . (int) $request->integer('branch_id'), (int) $user->client_id, fn () => $this->clmFilterOptions($base, ['doc_type' => ['cert' => 'Certificate', 'comp' => 'Compliance']], 'issued_by', (int) $user->client_id)));
     }
 
     /** Excel sample sheet for this master's import (headers and one example row). */

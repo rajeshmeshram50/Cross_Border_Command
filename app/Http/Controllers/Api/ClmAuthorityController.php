@@ -63,14 +63,9 @@ class ClmAuthorityController extends Controller
         $page  = max(1, (int) $request->input('page', 1));
         $total = null;
         if ($perPage) {
-            $rows = (clone $q)->select('clm_authorities.*')
-                ->selectRaw('COUNT(*) OVER() AS __total')
-                ->forPage($page, $perPage)
-                ->get();
-            $total = $rows->isNotEmpty()
-                ? (int) $rows->first()->__total
-                : ($page > 1 ? (clone $q)->count() : 0);
-            $rows->each(fn ($r) => $r->offsetUnset('__total'));
+            $rows = (clone $q)->select('clm_authorities.*')->forPage($page, $perPage)->get();
+            $countBase = clone $q;
+            $total = (int) $this->clmCached('auth:total:' . md5(json_encode($this->clmListParams($request))), (int) $user->client_id, fn () => (clone $countBase)->reorder()->count());
         } else {
             $rows = $q->get();
         }
@@ -283,7 +278,7 @@ class ClmAuthorityController extends Controller
         }
         $base = ClmAuthority::query();
         MasterVisibility::applyReadScope($base, $user, $request->integer('branch_id') ?: null);
-        return response()->json(['status' => true] + $this->clmFilterOptions($base, [], null, (int) $user->client_id));
+        return response()->json(['status' => true] + $this->clmCached('opt:auth:' . $user->id . ':' . (int) $request->integer('branch_id'), (int) $user->client_id, fn () => $this->clmFilterOptions($base, [], null, (int) $user->client_id)));
     }
 
     /** Excel sample sheet for this master's import (headers and one example row). */
@@ -513,15 +508,7 @@ class ClmAuthorityController extends Controller
             'codes' => $this->usedCodeSet($clientId),
         ];
 
-        try {
-            return \Illuminate\Support\Facades\Cache::remember(
-                'clm:auth:usage:v2:' . $clientId,
-                now()->addSeconds(60),
-                $build
-            );
-        } catch (\Throwable $e) {
-            return $build();
-        }
+        return $this->clmCached('auth:usage', $clientId, $build);
     }
 
     private function schemaHas(string $table, string $column): bool

@@ -13,6 +13,18 @@ use Illuminate\Http\Request;
 */
 trait FiltersClmMasterList
 {
+    /** Cached per client and CLM version: rebuilt after any CLM save, so reads stay warm. */
+    protected function clmCached(string $key, int $clientId, callable $build)
+    {
+        $cacheKey = "clm:" . $key . ":" . $clientId . ":v" . \App\Support\ClmClauseUsage::version($clientId);
+        return \Illuminate\Support\Facades\Cache::remember($cacheKey, now()->addDay(), $build);
+    }
+
+    /** The request values that change a list result, for cache keys. */
+    protected function clmListParams(Request $request): array
+    {
+        return $request->only(["q", "search", "status", "created_by", "created_from", "created_to", "branch_id", "regulatory_status", "buyer_consignee", "doc_type", "authority", "tab"]);
+    }
     /**
      * Rows that can clash with a name in this scope. A client-level row (branch NULL) clashes
      * with every branch; a branch row clashes with its own branch and client-level only.

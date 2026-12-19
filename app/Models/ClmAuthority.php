@@ -57,10 +57,9 @@ class ClmAuthority extends Model
     }
 
     /**
-     * OR-match rows whose comma-separated $column holds the id of an authority
-     * whose name contains $term. Same result as idsMatchingName() followed by
-     * scopeStoredIdsIn(), but as an EXISTS inside the caller's own query, so a
-     * search costs no separate lookup round trip.
+     * OR-match rows whose comma-separated $column holds the id of an authority whose name
+     * contains $term. The matching ids are found once, then one array-overlap test per row
+     * decides the match, so the cost does not grow with how many authorities match.
      */
     public static function orWhereStoredNameMatches($query, string $column, ?int $clientId, string $term)
     {
@@ -69,32 +68,15 @@ class ClmAuthority extends Model
         $col = method_exists($query, 'qualifyColumn') ? $query->qualifyColumn($column) : $column;
         $grammar = $query->getQuery()->getGrammar();
 
-        /* Resolve the matching authority ids once, then test the stored id lists by LIKE.
-           The correlated EXISTS re-scanned every authority for every document row. */
-        $ids = static::query()->where('client_id', $clientId)
-            ->where('name', 'ilike', '%' . addcslashes($term, '%_\\') . '%')
-            ->limit(self::MATCH_ID_CAP + 1)
-            ->pluck('id')
-            ->all();
-        if (count($ids) <= self::MATCH_ID_CAP) {
-            if (!$ids) return $query;
-            return $query->orWhere(function ($w) use ($grammar, $col, $ids) {
-                foreach ($ids as $id) {
-                    $w->orWhereRaw("(',' || replace({$grammar->wrap($col)}, ' ', '') || ',') like ?", ['%,' . (int) $id . ',%']);
-                }
-            });
-        }
-
-        $a = (new static)->getTable();
-        $sub = static::query()
-            ->selectRaw('1')
-            ->where($a . '.client_id', $clientId)
-            ->where($a . '.name', 'ilike', '%' . addcslashes($term, '%_\\') . '%')
-            ->whereRaw(
-                $query->getQuery()->getGrammar()->wrap($col)
-                . " ~ ('(^|,[[:space:]]*)(' || " . $query->getQuery()->getGrammar()->wrap($a . '.id') . " || ')([[:space:]]*,|$)')"
-            );
-        return $query->orWhereExists($sub->toBase());
+        // The matching documents are found once as a set (a hash join on the authority ids),
+        // so the cost follows the number of rows, not the number of matching authorities.
+        $table = (new static)->getTable();
+        $outer = $query->getModel()->getTable();
+        return $query->orWhereRaw(
+            "{$outer}.id in (select d.id from {$outer} d cross join lateral unnest(string_to_array(replace(d.{$column}, ' ', ''), ',')) as tok"
+            . " join {$table} a on a.id::text = tok where a.client_id = ? and a.name ilike ?)",
+            [$clientId, '%' . addcslashes($term, '%_\\') . '%']
+        );
     }
 
     public static function idsReferencedIn(iterable $storedValues): array
