@@ -1,4 +1,5 @@
-import { MasterAutoInput } from '../../../components/master-kit';
+import { MasterAutoInput, MasterTable, type MasterColumn } from '../../../components/master-kit';
+import { Shimmer } from '../../../components/ui/Shimmer';
 
 const CSS = `
   .clm-kf-cnt { margin-left: auto; font: 700 10px/1 'DM Sans', sans-serif; color: #94a3b8; letter-spacing: 0; text-transform: none; }
@@ -68,6 +69,36 @@ export function ClmSwitchBox({ on, onLabel, offLabel, ariaLabel, onChange }: {
     >
       <span className="clm-kf-sw" aria-hidden="true"><span /></span>
       <span className="clm-kf-tg__st">{on ? onLabel : offLabel}</span>
+    </div>
+  );
+}
+
+const SK_PILL = new Set(['reg', 'bc', 'auth', 'seg', 'st', 'status']);
+const SK_ENTITY = new Set(['name', 'cat']);
+const skRow = { display: 'flex', alignItems: 'center', gap: 10 } as const;
+const skCol = { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 } as const;
+
+function skCell(key: string, i: number) {
+  if (key === 'sr') return <Shimmer width={26} height={26} radius={8} />;
+  if (key === 'code') return <span style={skCol}><Shimmer width={78} height={22} radius={7} /><Shimmer width={62} height={8} radius={4} /></span>;
+  if (SK_ENTITY.has(key)) {
+    return (
+      <span style={skRow}>
+        <Shimmer width={36} height={36} radius={11} />
+        <span style={skCol}><Shimmer width={[190, 150, 220, 170][i % 4]} height={12} radius={4} /><Shimmer width={130} height={9} radius={4} /></span>
+      </span>
+    );
+  }
+  if (SK_PILL.has(key)) return <span style={{ display: 'inline-flex' }}><Shimmer width={[112, 96, 104][i % 3]} height={24} radius={12} /></span>;
+  if (key === 'act') return <span style={{ ...skRow, justifyContent: 'center', gap: 8 }}><Shimmer width={40} height={40} radius={10} /><Shimmer width={40} height={22} radius={11} /></span>;
+  return <span style={{ ...skCol, width: '100%' }}><Shimmer width={['92%', '80%', '86%'][i % 3]} height={10} radius={4} /><Shimmer width={['60%', '46%', '70%'][i % 3]} height={10} radius={4} /></span>;
+}
+
+export function ClmTableSkeleton<R>({ columns, rows = 8 }: { columns: MasterColumn<R>[]; rows?: number }) {
+  const cols: MasterColumn<number>[] = columns.map(c => ({ key: c.key, label: c.label, width: c.width, align: c.align, indent: c.indent, render: (_n, i) => skCell(c.key, i) }));
+  return (
+    <div aria-busy="true" aria-label="Loading">
+      <MasterTable columns={cols} rows={Array.from({ length: Math.max(1, rows) }, (_, i) => i)} rowKey={n => n} empty="" />
     </div>
   );
 }

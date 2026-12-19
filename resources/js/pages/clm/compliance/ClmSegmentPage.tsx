@@ -12,7 +12,7 @@ import {
 import { lazyPage } from '../../../utils/lazyPage';
 import { saveBlobResponse } from '../../../utils/downloadFile';
 import { createPortal } from 'react-dom';
-import { ShimmerTable } from '../../../components/ui/Shimmer';
+import MasterBackButton from '../../../components/ui/MasterBackButton';
 import api from '../../../api';
 import { useSearchParams } from 'react-router-dom';
 import { Modal } from 'reactstrap';
@@ -24,7 +24,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { usePagedList } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
-import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmSwitchBox } from '../shared/clmKitForm';
+import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmSwitchBox, ClmTableSkeleton } from '../shared/clmKitForm';
 import ClmFilterPopup, { type ClmFilterGroup, type ClmFilterValue } from '../shared/ClmFilterPopup';
 import Tooltip from '../../../components/ui/Tooltip';
 import { MasterSelect } from '../../../components/ui/MasterSelect';
@@ -321,6 +321,7 @@ export default function ClmSegmentPage() {
   return (
     <MasterPage className="seg-kit" busy={exporting}>
       <style>{`
+        :is(.seg-kit, .ibp-rtbl) .mk-pill.is-red > i { box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
         .seg-kit .mk-tbl td.is-left .mk-code { align-items: flex-start; }
         .seg-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
       `}</style>
@@ -330,6 +331,7 @@ export default function ClmSegmentPage() {
         title="Segment Master"
         subtitle="Define segment-wise contract structures used across CLM agreements."
         actions={<>
+          <MasterBackButton />
           <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk Segments</MasterHeaderButton>
           <Tooltip label={total ? 'Download the segments in this list as Excel' : 'No segments to export'}>
             <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !total} aria-busy={exporting || undefined}>
@@ -363,7 +365,7 @@ export default function ClmSegmentPage() {
 
         <MasterScrollArea>
           {firstLoad ? (
-            <ShimmerTable rows={Math.max(1, Math.min(rpp, rows.length || 8))} cols={columns.length} />
+            <ClmTableSkeleton columns={columns} rows={Math.max(1, Math.min(rpp, rows.length || 8))} />
           ) : isEmpty ? (
             <MasterListEmpty icon={MasterIcon.layers()}
               title={narrowed ? 'No matching segments' : tab === 'highly' ? 'No high regulatory segments yet' : tab === 'less' ? 'No low regulatory segments yet' : 'No segments yet'}>

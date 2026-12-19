@@ -19,6 +19,8 @@ const CSS = `
 [data-bs-theme="dark"] .mc-back-btn { background: linear-gradient(135deg, #0e7490, #0891b2); border-color: transparent; color: #ecfeff; box-shadow: none; }
 [data-bs-theme="dark"] .mc-back-btn:hover { background: linear-gradient(135deg, #0e7490, #0891b2); color: #fff; filter: brightness(1.08); box-shadow: 0 6px 16px -6px rgba(8, 145, 178, .6); }
 @media (max-width: 640px) { .mc-back-btn { margin-left: 0; } }
+[data-bs-theme="dark"] .mk-strip__right .mc-back-btn { border-color: transparent; color: #fff; background: linear-gradient(135deg, #0b4f63, #0e7490 55%, #0891b2); box-shadow: 0 8px 20px -12px rgba(8, 145, 178, .6), inset 0 1px 0 rgba(255, 255, 255, .14); filter: none; }
+[data-bs-theme="dark"] .mk-strip__right .mc-back-btn:hover { background: linear-gradient(135deg, #0e7490, #0891b2); box-shadow: 0 10px 22px -10px rgba(8, 145, 178, .7), inset 0 1px 0 rgba(255, 255, 255, .18); filter: none; }
 `;
 
 export default function MasterBackButton() {
