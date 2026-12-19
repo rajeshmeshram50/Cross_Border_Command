@@ -181,9 +181,10 @@ export default function ClmTncPage() {
   const openGlob = (r: GlobalTnc | null) => { setGlobAdding(!r); setGlobEdit(r); setGlobOpen(true); };
   const closeGlob = () => { setGlobOpen(false); setGlobEdit(null); setGlobAdding(false); };
   const pickable = useMemo(
-    () => (globAdding ? cats.filter(c => pending.some(p => p.category === c.name)) : cats.filter(c => c.name === globEdit?.category)),
+    () => (globAdding ? cats.filter(c => c.status !== 'inactive' && pending.some(p => p.category === c.name)) : cats.filter(c => c.name === globEdit?.category)),
     [cats, pending, globAdding, globEdit],
   );
+  const activeCats = useMemo(() => cats.filter(c => c.status !== 'inactive'), [cats]);
   const segOpts = useMemo(
     () => segs.filter(s => s.name).map(s => ({ name: s.name, regulatory_status: s.regulatory_status, code: s.code, buyer_consignee: s.buyer_consignee, status: s.status })),
     [segs],
@@ -216,10 +217,11 @@ export default function ClmTncPage() {
       const res = await api.put<{ data?: { status?: string | null } }>(`/clm/tnc-categories/${r.id}`, { status: next });
       const saved = res.data?.data?.status ?? 'active';
       if (saved !== next) {
-        toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, 'The server did not save the status for document categories yet.');
+        toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, 'The status was not saved. Please try again.');
         return;
       }
       setCats(list => list.map(x => (x.id === r.id ? { ...x, status: next } : x)));
+      loadGlob();
       toast.success(`Document Category ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, r.name);
     } catch (e: any) {
       toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, e?.response?.data?.message ?? 'Please try again.');
@@ -236,7 +238,7 @@ export default function ClmTncPage() {
       const res = await api.put<{ data?: { status?: string | null } }>(`/clm/tnc-library/${r.id}`, { status: next });
       const saved = res.data?.data?.status ?? 'active';
       if (saved !== next) {
-        toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, 'The server did not save the status for segment wise T&C yet.');
+        toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, 'The status was not saved. Please try again.');
         return;
       }
       setLib(list => list.map(x => (x.id === r.id ? { ...x, status: next } : x)));
@@ -478,7 +480,7 @@ export default function ClmTncPage() {
       <ClmTncWizardModal
         open={libOpen}
         existing={libEdit}
-        cats={cats}
+        cats={activeCats}
         segments={segOpts}
         library={lib}
         nextCode={libEdit?.code ?? nextTncCode}

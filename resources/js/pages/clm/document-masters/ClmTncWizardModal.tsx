@@ -327,6 +327,8 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
           mapped.segment = mapped.category;
           delete mapped.category;
           setStep(1);
+        } else if (mapped.category) {
+          setStep(1);
         }
         setErrors(mapped);
       }
