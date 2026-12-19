@@ -223,11 +223,12 @@ class ClmTncController extends Controller
         $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
         $total   = $perPage ? (clone $query)->reorder()->toBase()->count() : null;
         $rows    = $perPage ? $query->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $query->get();
-        /* The table never prints the terms, and sending them cost megabytes a page.
-           has_content keeps the written / pending badge working. */
-        $rows->each(function ($r) {
+        /* The edit wizard reads the terms straight off the list row and there is no
+           single-row route, so content ships by default. Pass lite=1 to leave it out. */
+        $lite = $request->boolean('lite');
+        $rows->each(function ($r) use ($lite) {
             $r->setAttribute('has_content', trim(strip_tags((string) $r->content)) !== '');
-            $r->makeHidden('content');
+            if ($lite) $r->makeHidden('content');
         });
         $this->segmentsOfClient = $this->usageBySegments = [];
         $names = $rows->flatMap(fn ($r) => \App\Support\SegmentGuard::names($r->segment))

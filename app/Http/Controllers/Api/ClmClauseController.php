@@ -284,6 +284,7 @@ class ClmClauseController extends Controller
 
         $perPage = $this->perPage($request);
         $page  = max(1, (int) $request->input('page', 1));
+        $lite  = $request->boolean('lite');
         $this->applyListOptions($query, $request);
         $countQuery = clone $query;
 
@@ -305,9 +306,10 @@ class ClmClauseController extends Controller
             $row->setRelation('creator', $row->created_by ? $creator : null);
             $row->in_use = isset($used[mb_strtolower(e(trim((string) $row->name)))]) ? 1 : 0;
             $row->setRawAttributes(collect($row->getAttributes())->except(['creator_name', '__total'])->all(), true);
-            // The table never prints the clause body; it is fetched when a clause is opened.
+            /* The edit modal reads the body straight off the list row and there is no
+               single-row route, so content ships by default. Pass lite=1 to leave it out. */
             $row->setAttribute('has_content', trim(strip_tags((string) $row->content)) !== '');
-            $row->makeHidden('content');
+            if ($lite) $row->makeHidden('content');
         }
 
         return response()->json([
