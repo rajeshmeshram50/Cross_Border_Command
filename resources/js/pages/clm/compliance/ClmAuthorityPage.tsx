@@ -18,7 +18,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { PER_PAGE, clmListLoad } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
-import { CLM_NAME_MAX, CLM_DESC_MAX } from '../shared/clmCommon';
+import { CLM_AUTH_NAME_MAX as CLM_NAME_MAX, CLM_AUTH_DESC_MAX as CLM_DESC_MAX } from '../shared/clmCommon';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
 
 type AuthStatus = 'active' | 'inactive';
