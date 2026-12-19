@@ -186,6 +186,19 @@ export default function ClmQcPage() {
     }
   };
 
+  const exportList = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const res = await api.get<Blob>('/clm/qc-documents/export', { params: { ...(search ? { search } : {}), format: 'xlsx' }, responseType: 'blob' });
+      const name = saveBlobResponse(res, 'CLM_QC_Documents.xlsx');
+      toast.success('Export ready', `${name} has been downloaded.`);
+    } catch {
+      toast.error('Export failed', 'Could not export the QC documents. Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const start = (page - 1) * rpp;
 
@@ -238,6 +251,12 @@ export default function ClmQcPage() {
         title="Quality & Compliance Docs"
         subtitle="Manage QC certificates and compliance documents required for every contract."
         actions={<>
+          <Tooltip label={count ? 'Download the QC documents in this list as Excel' : 'No QC documents to export'}>
+            <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
+              {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
+              {exporting ? 'Exporting…' : 'Export QC Documents'}
+            </MasterHeaderButton>
+          </Tooltip>
           <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add QC Document</MasterHeaderButton>
         </>}
       />
