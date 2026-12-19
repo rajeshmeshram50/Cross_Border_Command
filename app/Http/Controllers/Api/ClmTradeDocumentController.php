@@ -20,6 +20,8 @@ use PhpOffice\PhpWord\PhpWord;
 
 class ClmTradeDocumentController extends Controller
 {
+    use \App\Http\Controllers\Concerns\FiltersClmMasterList;
+
     use HandlesDocxHtmlRoundtrip;
 
     public function namesIndex(Request $request)
@@ -31,9 +33,10 @@ class ClmTradeDocumentController extends Controller
         $branchFilter = $request->integer('branch_id') ?: null;
         $nameQuery = ClmTradeDocName::query()->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($nameQuery, $user, $branchFilter);
+        $this->applyClmListParams($nameQuery, $request, ['code', 'name'], null);
 
         if ($search = trim((string) $request->input('search', ''))) {
-            $like = '%' . $search . '%';
+            $like = '%' . addcslashes($search, '%_\\') . '%';
             $nameQuery->where(function ($w) use ($like) {
                 $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like);
             });
@@ -111,6 +114,12 @@ class ClmTradeDocumentController extends Controller
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
+        if ($request->has('status') && !$request->has('name')) {
+            // Disable / enable only: the name is unchanged, so the draft lock does not apply.
+            $data = $request->validate(['status' => 'required|in:active,inactive']);
+            $row->update(['status' => $data['status'], 'updated_by' => $user->id]);
+            return response()->json(['status' => true, 'data' => $row->fresh()]);
+        }
 
         $usedBy = ClmTradeDocLibrary::where('client_id', $user->client_id)
             ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim((string) $row->name))])
@@ -123,7 +132,7 @@ class ClmTradeDocumentController extends Controller
             ], 409);
         }
 
-        $data = $request->validate(['name' => 'required|string|max:255']);
+        $data = $request->validate(['name' => 'sometimes|required|string|max:255', 'status' => 'sometimes|in:active,inactive']);
         $name = trim($data['name']);
 
         $dupe = ClmTradeDocName::query()
@@ -175,6 +184,7 @@ class ClmTradeDocumentController extends Controller
         $branchFilter = $request->integer('branch_id') ?: null;
         $libQuery = ClmTradeDocLibrary::query()->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($libQuery, $user, $branchFilter);
+        $this->applyClmListParams($libQuery, $request, ['code', 'name', 'title'], null);
 
         if ($request->input('view') === 'list') {
             $libQuery->select([
@@ -186,7 +196,7 @@ class ClmTradeDocumentController extends Controller
         }
 
         if ($search = trim((string) $request->input('search', ''))) {
-            $like = '%' . $search . '%';
+            $like = '%' . addcslashes($search, '%_\\') . '%';
             $libQuery->where(function ($w) use ($like) {
                 $w->where('name', 'ilike', $like)
                   ->orWhere('code', 'ilike', $like)
@@ -280,6 +290,7 @@ class ClmTradeDocumentController extends Controller
         }
 
         $data = $request->validate([
+            'status' => 'sometimes|in:active,inactive',
             'name'      => 'sometimes|required|string|max:255',
             'title'     => 'sometimes|required|string|max:255',
             'doc_type'  => 'sometimes|required|string|max:64',
