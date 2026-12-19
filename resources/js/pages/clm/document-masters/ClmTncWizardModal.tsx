@@ -84,7 +84,9 @@ export type Lib = {
   segment: string;
   regulatory?: 'highly' | 'less' | null;
   category: string;
-  content: string | null;
+  content?: string | null;
+  /** The list no longer sends the terms; this says whether the row has any. */
+  has_content?: boolean;
 };
 export type SegOpt = { name: string; regulatory_status: 'highly' | 'less'; code?: string; buyer_consignee?: string | null; status?: string | null };
 type Reg = 'highly' | 'less';
@@ -284,7 +286,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
       return;
     }
     const plainContent = text.trim();
-    if (!plainContent) {
+    if (!plainContent && !keepSaved) {
       setErrors(p => ({ ...p, content: 'Terms and Conditions content is required' }));
       toast.error('Content required', 'Enter the Terms and Conditions content before saving.');
       return;
@@ -294,12 +296,12 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
     const segmentCsv = (isNoteDoc || isGlobal)
       ? ''
       : (regulatory === 'highly' ? segment.trim() : Array.from(segmentsMulti).join(','));
-    const payload = {
+    const payload: { segment: string; regulatory: Reg | ''; category: string; content?: string | null } = {
       segment: segmentCsv,
       regulatory: ((isNoteDoc || isGlobal) ? '' : regulatory) as Reg | '',
       category: category.trim(),
-      content: text === initialText.current && content?.trim() ? content : tncTextToHtml(text),
     };
+    if (plainContent || !keepSaved) payload.content = text === initialText.current && content?.trim() ? content : tncTextToHtml(text);
     try {
       if (isGlobal) {
         await api.put('/clm/tnc-global', { category: payload.category, content: payload.content });
@@ -385,6 +387,8 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
   if (!open) return null;
 
   const categoryLocked = isGlobal && !!existing;
+  /* Segment wise rows arrive without their terms. With nothing typed, the save leaves the stored terms as they are. */
+  const keepSaved = !isGlobal && !!existing && existing.content == null && !!existing.has_content;
   const isEdit = isGlobal ? !!existing : !!editingId;
   const typedCats = docType ? cats.filter(c => docTypeOfCat(c.name) === docType) : [];
   const catOptions: { value: string; label: string; code?: string }[] = [
@@ -589,6 +593,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                 onChange={e => { setText(e.target.value); if (e.target.value.trim()) setErrors(p => (p.content ? { ...p, content: '' } : p)); }}
               />
               {errors.content && <div className="tnw-err" style={{ marginTop: 8 }}>{errors.content}</div>}
+              {keepSaved && <MasterFieldNote>The saved terms of this entry are not loaded here. Leave the box empty to keep them as they are, or type the full terms to replace them.</MasterFieldNote>}
             </MasterPopupCard>
             </>
           )}

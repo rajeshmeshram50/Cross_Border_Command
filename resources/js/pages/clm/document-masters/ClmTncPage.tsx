@@ -5,7 +5,7 @@ import Tooltip from '../../../components/ui/Tooltip';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSubTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkActions, MkAction, MkSwitch,
+  MkSr, MkCode, MkEntity, MkLine, MkPill, MkActions, MkAction, MkSwitch,
   type MasterColumn,
 } from '../../../components/master-kit';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
@@ -35,7 +35,7 @@ type Stamp = {
 };
 type Cat = { id: number; code: string; name: string; status?: string | null } & Stamp;
 type Lib = {
-  id: number; code: string; segment: string; regulatory?: 'highly' | 'less' | null; category: string; content: string | null;
+  id: number; code: string; segment: string; regulatory?: 'highly' | 'less' | null; category: string; content?: string | null; has_content?: boolean;
   in_use?: boolean; used_count?: number; used_in?: string[];
   status?: string | null;
 } & Stamp;
@@ -79,8 +79,9 @@ function tncPreviewText(html: string | null | undefined): string {
   return out;
 }
 
-function TextCell({ html }: { html: string | null }) {
-  const plain = tncPreviewText(html);
+function TextCell({ html, written }: { html?: string | null; written?: boolean }) {
+  if (html == null && written) return <MkPill tone="green" dot>Terms written</MkPill>;
+  const plain = tncPreviewText(html ?? null);
   if (!plain) return <span className="tnc-nil">Not written yet</span>;
   return (
     <Tooltip label={plain.length > 700 ? `${plain.slice(0, 700)}…` : plain} maxWidth={460}>
@@ -268,7 +269,7 @@ export default function ClmTncPage() {
   const libOfType = useMemo(() => lib.filter(r => docTypeOf(r.category) === sub), [lib, sub]);
   const globOfType = useMemo(() => written.filter(r => docTypeOf(r.category) === sub), [written, sub]);
   const libRows = useMemo(() => (!q ? libOfType : libOfType.filter(r =>
-    `${r.code} ${r.category} ${r.segment} ${r.regulatory === 'less' ? 'low regulatory' : 'high regulatory'} ${tncPreviewText(r.content).slice(0, 2000)}`.toLowerCase().includes(q))), [libOfType, q]);
+    `${r.code} ${r.category} ${r.segment} ${r.regulatory === 'less' ? 'low regulatory' : 'high regulatory'} ${tncPreviewText(r.content ?? null).slice(0, 2000)}`.toLowerCase().includes(q))), [libOfType, q]);
   const globRows = useMemo(() => (!q ? globOfType : globOfType.filter(r =>
     `${r.code ?? ''} ${r.category} ${tncPreviewText(r.content).slice(0, 2000)}`.toLowerCase().includes(q))), [globOfType, q]);
   const inTab = tab === 'seg' ? lib : written;
@@ -303,7 +304,7 @@ export default function ClmTncPage() {
         </MkEntity>
       ) },
     { key: 'seg', label: 'Segment', width: 330, align: 'left', render: r => <SegCell r={r} segs={segByName} /> },
-    { key: 'txt', label: 'Terms & Conditions', width: 420, align: 'left', render: r => <TextCell html={r.content} /> },
+    { key: 'txt', label: 'Terms & Conditions', width: 420, align: 'left', render: r => <TextCell html={r.content} written={r.has_content} /> },
     { key: 'act', label: 'Action', width: 130,
       render: r => (
         <MkActions>
