@@ -75,6 +75,8 @@ return new class extends Migration
 
         foreach ($this->foreignKeys as $table => $fks) {
             foreach ($fks as [$col, $ref, $action]) {
+                // Some databases predate a column; skip its key rather than fail the migration.
+                if (!$this->hasColumn($table, $col)) continue;
                 $name = "{$table}_{$col}_foreign";
                 // Clear orphans first so the constraint can be added (set null where the column allows it).
                 if ($action === 'set null') {
@@ -127,5 +129,13 @@ return new class extends Migration
     private function hasConstraint(string $name): bool
     {
         return DB::selectOne('select 1 from pg_constraint where conname = ?', [$name]) !== null;
+    }
+
+    private function hasColumn(string $table, string $column): bool
+    {
+        return DB::selectOne(
+            'select 1 from information_schema.columns where table_schema = current_schema() and table_name = ? and column_name = ?',
+            [$table, $column]
+        ) !== null;
     }
 };
