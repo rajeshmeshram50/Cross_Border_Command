@@ -8,6 +8,7 @@ use App\Support\MasterBundleCache;
 use App\Support\ClmMasterAccess;
 use App\Support\MasterVisibility;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
@@ -40,13 +41,19 @@ class ClmSegmentController extends Controller
         if ($map === null) {
             $map = [];
             try {
-                $rows = DB::table('information_schema.columns')
-                    ->whereRaw('table_schema = current_schema()')
-                    ->whereIn('table_name', self::USAGE_TABLES)
-                    ->get(['table_name', 'column_name']);
-                foreach ($rows as $r) {
-                    $map[$r->table_name][$r->column_name] = 1;
-                }
+                /* The catalog lookup costs ~30ms a request; this shape only changes on migrate.
+                   Run cache:clear after a migration that touches the usage tables. */
+                $map = Cache::remember('clm:segments:usage-columns', now()->addHours(6), function () {
+                    $out = [];
+                    $rows = DB::table('information_schema.columns')
+                        ->whereRaw('table_schema = current_schema()')
+                        ->whereIn('table_name', self::USAGE_TABLES)
+                        ->get(['table_name', 'column_name']);
+                    foreach ($rows as $r) {
+                        $out[$r->table_name][$r->column_name] = 1;
+                    }
+                    return $out;
+                });
             } catch (\Throwable $e) {
                 $map = [];
             }
@@ -103,13 +110,20 @@ class ClmSegmentController extends Controller
             });
         }
 
-        $c = (clone $q)->reorder()->toBase()->selectRaw(
+        $cq = (clone $q)->reorder()->toBase()->selectRaw(
             'COUNT(*) AS total_all,
              COUNT(*) FILTER (WHERE regulatory_status = ?) AS total_highly,
              COUNT(*) FILTER (WHERE regulatory_status = ?) AS total_less',
             [ClmSegment::REG_HIGHLY, ClmSegment::REG_LESS]
-        )->first();
-        $counts = ['all' => (int) $c->total_all, 'highly' => (int) $c->total_highly, 'less' => (int) $c->total_less];
+        );
+        /* The tab chips aggregate the whole scope, which costs far more than the page itself.
+           Keyed by the count SQL, so any filter change misses; any master write bumps the version. */
+        $countKey = MasterBundleCache::scopeKey('clm:segments:counts', $user, $request->integer('branch_id') ?: null)
+            . ':' . md5($cq->toSql() . '|' . json_encode($cq->getBindings()));
+        $counts = MasterBundleCache::remember($countKey, now()->addMinutes(5), function () use ($cq) {
+            $c = $cq->first();
+            return ['all' => (int) $c->total_all, 'highly' => (int) $c->total_highly, 'less' => (int) $c->total_less];
+        });
 
         if (in_array($reg = $request->input('regulatory_status'), ClmSegment::REG_VALUES, true)) {
             $q->where('regulatory_status', $reg);
@@ -188,6 +202,11 @@ class ClmSegmentController extends Controller
             if (!$this->schemaHas($table) || !$this->schemaHas($table, 'segment_ids')) continue;
             $q = DB::table($table)->whereNotNull('segment_ids');
             if ($softDeletes) $q->whereNull('deleted_at');
+            /* Another tenant's row can never label this page's segments, so leave it in the DB
+               instead of decoding its segment_ids in PHP. */
+            if ($this->schemaHas($table, 'client_id')) {
+                $q->where(fn ($w) => $w->whereNull('client_id')->orWhere('client_id', $cid));
+            }
             $parts[] = $q->select($sel($table, 'segment_ids'));
             $meta[$table] = $label;
         }
