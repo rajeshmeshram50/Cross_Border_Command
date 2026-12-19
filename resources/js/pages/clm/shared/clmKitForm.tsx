@@ -10,6 +10,8 @@ const CSS = `
     transition: border-color .15s, background .15s; user-select: none;
   }
   .clm-kf-tg:hover { border-color: #a5e6f1; background: #fff; }
+  .clm-kf-tg.is-locked { cursor: not-allowed; opacity: .6; }
+  .clm-kf-tg.is-locked:hover { border-color: inherit; background: inherit; }
   .clm-kf-tg:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
   .clm-kf-tg.is-on { border-style: solid; border-color: #bfe9f1; background: linear-gradient(135deg,#ecfeff,#f0fdfa); }
   .clm-kf-tg__st { font: 700 12px/1 'DM Sans', sans-serif; color: #64748b; }
@@ -53,17 +55,18 @@ export function ClmCharCount({ len, max }: { len: number; max: number }) {
   return <span className={`clm-kf-cnt${len >= max ? ' is-full' : ''}`}>{len}/{max}</span>;
 }
 
-export function ClmSwitchBox({ on, onLabel, offLabel, ariaLabel, onChange }: {
-  on: boolean; onLabel: string; offLabel: string; ariaLabel: string; onChange: (next: boolean) => void;
+export function ClmSwitchBox({ on, onLabel, offLabel, ariaLabel, onChange, disabled }: {
+  on: boolean; onLabel: string; offLabel: string; ariaLabel: string; onChange: (next: boolean) => void; disabled?: boolean;
 }) {
-  const flip = () => onChange(!on);
+  const flip = () => { if (!disabled) onChange(!on); };
   return (
     <div
-      className={`clm-kf-tg${on ? ' is-on' : ''}`}
+      className={`clm-kf-tg${on ? ' is-on' : ''}${disabled ? ' is-locked' : ''}`}
       role="switch"
       aria-checked={on}
+      aria-disabled={disabled || undefined}
       aria-label={ariaLabel}
-      tabIndex={0}
+      tabIndex={disabled ? -1 : 0}
       onClick={flip}
       onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); } }}
     >

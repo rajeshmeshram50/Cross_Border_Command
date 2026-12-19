@@ -58,7 +58,7 @@ const SEG_QUICK_ICONS: Record<string, React.ReactNode> = {
   'status:inactive': fxIco(<><path d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line x1="12" y1="2" x2="12" y2="12" /></>),
 };
 const segFilterParams = (f: ClmFilterValue): Record<string, string | number> => ({
-  ...(f.buyer_consignee ? { buyer_consignee: f.buyer_consignee === 'allowed' ? 'allowed' : 'not' } : {}),
+  ...(f.buyer_consignee ? { buyer_consignee: f.buyer_consignee === 'allowed' ? 'allowed' : 'not_allowed' } : {}),
   ...(f.status ? { status: f.status } : {}),
   ...(f.created_by ? { created_by: Number(f.created_by) } : {}),
 });
@@ -162,7 +162,7 @@ export default function ClmSegmentPage() {
     const { regulatory_status: reg, ...rest } = draft;
     const { data } = await api.get<{ total?: number }>('/clm/segments', {
       params: {
-        ...(reg ? { regulatory_status: reg } : tab !== 'all' ? { regulatory_status: tab } : {}),
+        ...(reg ? { regulatory_status: reg } : {}),
         ...segFilterParams(rest),
         ...(search.trim() ? { search: search.trim() } : {}),
         page: 1, per_page: 1, lite: 1,
@@ -172,7 +172,7 @@ export default function ClmSegmentPage() {
   };
   const applyFilters = (draft: ClmFilterValue) => {
     const { regulatory_status: reg, ...rest } = draft;
-    if (reg === 'highly' || reg === 'less') setTab(reg);
+    setTab(reg === 'highly' || reg === 'less' ? reg : 'all');
     setFilters(rest);
     setPage(1);
   };
@@ -236,9 +236,9 @@ export default function ClmSegmentPage() {
   const isEmpty    = !firstLoad && rows.length === 0;
   const start      = (page - 1) * rpp;
 
-  const topCodesRef = useRef<{ code: string }[]>([]);
+  const [topCodes, setTopCodes] = useState<{ code: string }[]>([]);
   useEffect(() => {
-    if (page === 1 && tab === 'all' && !hasFilters && !search.trim() && rows.length) topCodesRef.current = rows;
+    if (page === 1 && tab === 'all' && !hasFilters && !search.trim() && rows.length) setTopCodes(rows);
   }, [page, tab, bcFilter, search, rows]);
 
   useEffect(() => {
@@ -279,6 +279,8 @@ export default function ClmSegmentPage() {
       if (err?.name?.[0]) {
         return { ok: false, fieldErrors: { name: err.name[0] } };
       }
+      if (err?.buyer_consignee?.[0]) return { ok: false, fieldErrors: { bc: err.buyer_consignee[0] } };
+      if (err?.regulatory_status?.[0]) return { ok: false, fieldErrors: { reg: err.regulatory_status[0] } };
       return { ok: false };
     }
   };
@@ -397,7 +399,7 @@ export default function ClmSegmentPage() {
         <SegmentModal
           kit
           existing={editing}
-          nextCode={nextSegmentCode(topCodesRef.current)}
+          nextCode={topCodes.length ? nextSegmentCode(topCodes) : ''}
           existingSegments={rows.filter(r => r.id !== editing?.id)}
           onClose={() => { setModalOpen(false); setEditing(null); }}
           onSave={(form) => onSave(form, editing?.id)}
@@ -414,7 +416,7 @@ export default function ClmSegmentPage() {
           groups={SEG_FILTER_GROUPS}
           quickIcons={SEG_QUICK_ICONS}
           optionLabels={{ 'buyer_consignee:allowed': 'Allowed', 'buyer_consignee:not_allowed': 'Not Allowed' }}
-          applied={filters}
+          applied={tab !== 'all' ? { ...filters, regulatory_status: tab } : filters}
           countFor={countFor}
           onApply={applyFilters}
           onClose={() => setDrawerOpen(false)}
@@ -467,8 +469,8 @@ export function SegmentModal(props: {
     }
     else {
       const lower = trimmed.toLowerCase();
-      if (reg && existingSegments.some(s => s.name.trim().toLowerCase() === lower && s.regulatory_status === reg)) {
-        next.name = `"${clipName(trimmed)}" already exists as ${kit ? (reg === 'highly' ? 'High Regulatory' : 'Low Regulatory') : (reg === 'highly' ? 'Highly Regulated' : 'Less Regulated')}. Pick a different name or regulatory status.`;
+      if (existingSegments.some(s => s.name.trim().toLowerCase() === lower)) {
+        next.name = `"${clipName(trimmed)}" already exists. Each segment name can be used once.`;
       }
     }
     if (!reg) next.reg = 'Regulatory status is required';
@@ -494,7 +496,7 @@ export function SegmentModal(props: {
     const lockNote = (what: string, why: string) =>
       `${what} is locked because this segment is in use${existing?.used_in?.length ? ` by ${existing.used_in.join(', ')}` : ''} — ${why}.`;
     const ccOn = bc === 'allowed';
-    const flipCc = () => { setBc(ccOn ? 'not_allowed' : 'allowed'); setErrors(p => ({ ...p, bc: '' })); };
+    const flipCc = () => { if (inUse) return; setBc(ccOn ? 'not_allowed' : 'allowed'); setErrors(p => ({ ...p, bc: '' })); };
     const title = isEdit ? `Edit Segment · ${existing!.code}` : 'Add Segment';
     return (
       <MasterFormOverlay>
@@ -513,7 +515,7 @@ export function SegmentModal(props: {
         <MasterPopupCard icon={MasterIcon.grid()} title="Segment Details" sub="Code is generated automatically — name the segment">
           <MasterFormGrid cols={2}>
             <MasterField label="Segment Code">
-              <ClmAutoCode label="Segment code" value={isEdit ? existing!.code : nextCode} />
+              <ClmAutoCode label="Segment code" value={isEdit ? existing!.code : (nextCode || 'Generated on save')} />
             </MasterField>
             <MasterField label="Segment Name" required fieldKey="name" error={errors.name}
               extra={!inUse ? <ClmCharCount len={name.length} max={255} /> : undefined}>
@@ -551,10 +553,10 @@ export function SegmentModal(props: {
               />
             </MasterField>
             <MasterField label="Customer ≠ Consignee" fieldKey="bc" error={errors.bc}>
-              <ClmSwitchBox on={ccOn} onLabel="Allowed" offLabel="Not Allowed" ariaLabel="Customer ≠ Consignee" onChange={() => flipCc()} />
+              <ClmSwitchBox on={ccOn} disabled={inUse} onLabel="Allowed" offLabel="Not Allowed" ariaLabel="Customer ≠ Consignee" onChange={() => flipCc()} />
             </MasterField>
           </MasterFormGrid>
-          {inUse && <MasterFieldNote>{lockNote('Regulatory status', 're-classifying would break those records')}</MasterFieldNote>}
+          {inUse && <MasterFieldNote>{lockNote('Regulatory status and Customer ≠ Consignee', 'changing them would break those records')}</MasterFieldNote>}
         </MasterPopupCard>
         </MasterFormBody>
         <MasterPopupFooter busy={saving} start={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are generated and locked</MasterPopupNote>}>
