@@ -30,6 +30,8 @@ use PhpOffice\PhpWord\PhpWord;
 
 class ClmAgreementController extends Controller
 {
+    use \App\Http\Controllers\Concerns\FiltersClmMasterList;
+
     use HandlesDocxHtmlRoundtrip;
 
     private const DOCX_MAX_KB = 1024;
@@ -45,6 +47,7 @@ class ClmAgreementController extends Controller
         $branchFilter = $request->integer('branch_id') ?: null;
         $typeQuery = ClmAgreementType::query()->orderByDesc('id');
         MasterVisibility::applyReadScope($typeQuery, $user, $branchFilter);
+        $this->applyClmListParams($typeQuery, $request, ['code', 'name'], null);
         $rows = $typeQuery->get();
 
         $usageQuery = ClmAgreementLibrary::query();
@@ -118,6 +121,7 @@ class ClmAgreementController extends Controller
         }
 
         $data = $request->validate([
+            'status' => 'sometimes|in:active,inactive',
             'name'        => 'sometimes|required|string|max:255',
             'description' => 'sometimes|required|string|max:500',
         ]);
@@ -198,6 +202,7 @@ class ClmAgreementController extends Controller
         $branchFilter = $request->integer('branch_id') ?: null;
         $libQuery = ClmAgreementLibrary::query()->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($libQuery, $user, $branchFilter);
+        $this->applyClmListParams($libQuery, $request, ['code', 'title'], null);
         $rows = $libQuery->get();
 
         $signedIds = ClmSignatureRequest::signedDraftIds($user->client_id, ClmSignatureRequest::DOC_AGREEMENT);
@@ -318,6 +323,7 @@ class ClmAgreementController extends Controller
         }
 
         $data = $request->validate([
+            'status' => 'sometimes|in:active,inactive',
             'agreement_type' => 'sometimes|required|string|max:255',
             'title'          => 'sometimes|required|string|max:255',
             'purpose'        => 'nullable|string|max:1000',
