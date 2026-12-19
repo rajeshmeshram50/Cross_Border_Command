@@ -363,7 +363,7 @@
 .mk-fx-ph { flex: 1; min-width: 0; overflow: hidden; font-size: 12px; font-weight: 500; color: #94a3b8; white-space: nowrap; text-overflow: ellipsis; }
 .mk-fx-tags { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
 .mk-fx-tagv { display: inline-flex; align-items: center; box-sizing: border-box; height: 22px; min-width: 0; max-width: 100%; overflow: hidden; padding: 0 8px; border: 1px solid #bfeaf2; border-radius: 6px; background: #ecfeff; color: #0e7490; font-size: 11px; font-weight: 800; line-height: 1; white-space: nowrap; text-overflow: ellipsis; }
-.mk-fx-more { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 22px; min-width: 26px; padding: 0 7px; border: 1px solid #0e7490; border-radius: 6px; background: #0e7490; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 1; }
+.mk-fx-more { flex-shrink: 0; display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 6px; background: #0891b2; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 1; }
 .mk-fx-chev { flex-shrink: 0; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 7px; background: #ecfeff; color: #0891b2; transition: transform .2s, background .15s; }
 .mk-fx-dd.is-open .mk-fx-chev { transform: rotate(180deg); background: #ecfeff; color: #0891b2; }
 [data-bs-theme="dark"] .mk-fx-dd.is-open .mk-fx-chev { background: rgba(8, 145, 178, .18); color: #67e8f9; }
