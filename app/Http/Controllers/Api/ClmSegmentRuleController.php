@@ -26,15 +26,62 @@ class ClmSegmentRuleController extends Controller
         }
         $query = ClmSegmentRule::query()->orderByDesc('id');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
-        $rows = $query->get();
+
+        if (in_array($status = (string) $request->input('status', ''), ['active', 'inactive'], true)) {
+            $query->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = ?", [$status]);
+        }
+        if (in_array($docType = (string) $request->input('document_type', ''), ClmSegmentRule::DOC_TYPE_VALUES, true)) {
+            $query->where('document_type', $docType);
+        }
+        if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            /* doc_selections is searched as text so a document code still finds its rule
+               even though the list no longer carries the selections. */
+            $query->where(function ($w) use ($like) {
+                $w->where('segment_code', 'ilike', $like)->orWhere('rule_code', 'ilike', $like)
+                    ->orWhere('document_type', 'ilike', $like)
+                    ->orWhereRaw('CAST(doc_selections AS TEXT) ilike ?', [$like])
+                    ->orWhereRaw('CAST(auths_json AS TEXT) ilike ?', [$like]);
+            });
+        }
+
+        $c = (clone $query)->reorder()->toBase()->selectRaw(
+            'COUNT(*) AS total_all,
+             COUNT(*) FILTER (WHERE regulatory_status = ?) AS total_highly,
+             COUNT(*) FILTER (WHERE regulatory_status = ?) AS total_less',
+            [ClmSegmentRule::REG_HIGHLY, ClmSegmentRule::REG_LESS]
+        )->first();
+        $counts = ['all' => (int) $c->total_all, 'highly' => (int) $c->total_highly, 'less' => (int) $c->total_less];
+
+        if (in_array($reg = (string) $request->input('regulatory_status', ''), ClmSegmentRule::REG_VALUES, true)) {
+            $query->where('regulatory_status', $reg);
+        }
+
+        $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
+        $total   = $perPage
+            ? ($reg !== '' && in_array($reg, ClmSegmentRule::REG_VALUES, true)
+                ? $counts[$reg === ClmSegmentRule::REG_HIGHLY ? 'highly' : 'less'] : $counts['all'])
+            : null;
+        $rows = $perPage ? $query->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $query->get();
+
+        /* The list prints how many documents are picked per category, not which ones.
+           doc_selections is ~half of each row, so it is dropped once the caller is paged. */
+        $lite = $perPage !== null || $request->boolean('lite');
+        $rows->each(function ($r) use ($lite) {
+            $sel = is_array($r->doc_selections) ? $r->doc_selections : [];
+            $r->setAttribute('doc_counts', array_map(
+                fn ($docs) => is_array($docs) ? count(array_filter($docs)) : 0,
+                $sel,
+            ));
+            if ($lite) $r->makeHidden('doc_selections');
+        });
+
         return response()->json([
             'status' => true,
             'data'   => $rows,
-            'counts' => [
-                'all'    => $rows->count(),
-                'highly' => $rows->where('regulatory_status', ClmSegmentRule::REG_HIGHLY)->count(),
-                'less'   => $rows->where('regulatory_status', ClmSegmentRule::REG_LESS)->count(),
-            ],
+            'count'  => $rows->count(),
+            'total'  => $total ?? $rows->count(),
+            'counts' => $counts,
         ]);
     }
 
