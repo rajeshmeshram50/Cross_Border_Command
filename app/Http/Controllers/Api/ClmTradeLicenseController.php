@@ -29,6 +29,10 @@ class ClmTradeLicenseController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        $request->validate(['per_page' => 'nullable|integer|min:1']);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'clm.trade_licenses', 'view')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
 
         $q = ClmTradeLicense::query()->with('creator:id,name')->orderByDesc('id');
         MasterVisibility::applyReadScope($q, $user, $request->integer('branch_id') ?: null);
@@ -41,7 +45,8 @@ class ClmTradeLicenseController extends Controller
             $like = '%' . addcslashes($search, '%_\\') . '%';
             $clientId = (int) $user->client_id;
             $q->where(function ($w) use ($like, $search, $clientId) {
-                $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like);
+                $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like)
+                    ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
                 ClmAuthority::orWhereStoredNameMatches($w, 'authority', $clientId, $search);
             });
         }
@@ -136,6 +141,9 @@ class ClmTradeLicenseController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'clm.trade_licenses', 'view')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         $base = ClmTradeLicense::query();
         MasterVisibility::applyReadScope($base, $user, $request->integer('branch_id') ?: null);
         return response()->json(['status' => true] + $this->clmFilterOptions($base, [], 'authority', (int) $user->client_id));
@@ -145,6 +153,9 @@ class ClmTradeLicenseController extends Controller
     public function importTemplate(Request $request)
     {
         if (!$request->user()) abort(401);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($request->user(), 'clm.trade_licenses', 'import')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         $names = $this->clmBranchAuthorityNames($request->user());
         $authMap = \App\Models\ClmAuthority::where('client_id', $request->user()->client_id)->pluck('name', 'id')->all();
         return $this->clmTemplateWithExisting(\App\Support\ClmImportTemplate::spec('trade-licenses', $names), $request->user(), \App\Models\ClmTradeLicense::class, ['Licence Code', 'Licence Name', 'Issuing Authority', 'Validity', 'Status'], function ($r) use ($authMap) {

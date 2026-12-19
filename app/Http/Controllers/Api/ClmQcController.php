@@ -36,6 +36,7 @@ class ClmQcController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        $request->validate(['per_page' => 'nullable|integer|min:1']);
         if ($msg = ClmMasterAccess::accessDenial($user, 'clm.quality_docs', 'view')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
@@ -52,7 +53,9 @@ class ClmQcController extends Controller
             $like = '%' . addcslashes($search, '%_\\') . '%';
             $clientId = (int) $user->client_id;
             $q->where(function ($w) use ($like, $search, $clientId) {
-                $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like)->orWhere('purpose', 'ilike', $like);
+                $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like)->orWhere('purpose', 'ilike', $like)
+                    ->orWhere('qa_params', 'ilike', $like)
+                    ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
                 ClmAuthority::orWhereStoredNameMatches($w, 'issued_by', $clientId, $search);
             });
         }
@@ -169,10 +172,7 @@ class ClmQcController extends Controller
             ], 422);
         }
 
-        $data['issued_by'] = ClmAuthority::normalizeIds($data['issued_by'] ?? null, $user->client_id, $user->branch_id);
-        if ($data['issued_by'] === '') {
-            throw ValidationException::withMessages(['issued_by' => 'Select a valid authority.']);
-        }
+        $data['issued_by'] = $this->checkIssuedBy((string) ($data['issued_by'] ?? ''), $user);
 
         $row = DB::transaction(function () use ($user, $data) {
             return ClmQcDocument::create([
@@ -260,7 +260,7 @@ class ClmQcController extends Controller
 
         if ($request->boolean('dry_run')) {
 
-            return response()->json(['status' => true, 'dry_run' => true, 'summary' => ['rows' => count($request->input('rows', [])), 'valid' => count($valid), 'invalid' => count($failed)], 'failed' => $failed, 'preview' => array_slice($valid, 0, 20)]);
+            return response()->json(['status' => true, 'dry_run' => true, 'summary' => ['rows' => count($request->input('rows', [])), 'valid' => count($valid), 'invalid' => count($failed)], 'warnings' => $warnings, 'failed' => $failed, 'preview' => array_slice($valid, 0, 20)]);
 
         }
 
@@ -323,6 +323,9 @@ class ClmQcController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'clm.quality_docs', 'view')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         $base = ClmQcDocument::query();
         MasterVisibility::applyReadScope($base, $user, $request->integer('branch_id') ?: null);
         return response()->json(['status' => true] + $this->clmFilterOptions($base, ['doc_type' => ['cert' => 'Certificate', 'comp' => 'Compliance']], 'issued_by', (int) $user->client_id));
@@ -333,6 +336,9 @@ class ClmQcController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'clm.quality_docs', 'import')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         $names = $this->clmBranchAuthorityNames($user);
         $authMap = \App\Models\ClmAuthority::where('client_id', $user->client_id)->pluck('name', 'id')->all();
         return $this->clmTemplateWithExisting(\App\Support\ClmImportTemplate::spec('qc-documents', $names), $user, \App\Models\ClmQcDocument::class, ['QC Code', 'QC Certificate Name', 'Purpose', 'Issued By (Authority)', 'Document Type', 'Status'], function ($r) use ($authMap) {
@@ -360,6 +366,27 @@ class ClmQcController extends Controller
         return $this->clmExportFile((string) $request->input('format', 'xlsx'), 'CLM_QC_Documents', ['QC Code', 'QC Certificate Name', 'Purpose', 'Issued By (Authority)', 'Document Type', 'QA Testing Parameters', 'Minimum Acceptance Criteria', 'Status'], $out);
     }
 
+    /** Rejects unknown or inactive authorities instead of saving only the valid ones. */
+    private function checkIssuedBy(string $raw, $user): string
+    {
+        $unknown = [];
+        foreach (array_filter(array_map('trim', explode(',', $raw)), fn ($t) => $t !== '') as $tok) {
+            if (ClmAuthority::normalizeIds($tok, $user->client_id, $user->branch_id) === '') $unknown[] = $tok;
+        }
+        if ($unknown) {
+            throw ValidationException::withMessages(['issued_by' => 'Authority not found: ' . implode(', ', $unknown)]);
+        }
+        $ids = ClmAuthority::normalizeIds($raw, $user->client_id, $user->branch_id);
+        if ($ids === '') {
+            throw ValidationException::withMessages(['issued_by' => 'Select a valid authority.']);
+        }
+        $inactive = ClmAuthority::inactiveNames($ids, (int) $user->client_id);
+        if ($inactive) {
+            throw ValidationException::withMessages(['issued_by' => 'Authority is inactive: ' . implode(', ', $inactive)]);
+        }
+        return $ids;
+    }
+
     public function update(Request $request, $id)
     {
         $user = $request->user();
@@ -383,9 +410,15 @@ class ClmQcController extends Controller
 
         foreach (['name','purpose'] as $k) if (isset($data[$k])) $data[$k] = trim($data[$k]);
         if (isset($data['issued_by'])) {
-            $data['issued_by'] = ClmAuthority::normalizeIds($data['issued_by'], $user->client_id, $user->branch_id);
-            if ($data['issued_by'] === '') {
-                throw ValidationException::withMessages(['issued_by' => 'Select a valid authority.']);
+            $data['issued_by'] = $this->checkIssuedBy((string) $data['issued_by'], $user);
+        }
+
+        if (isset($data['name']) && strcasecmp($data['name'], (string) $row->name) !== 0) {
+            // Product QC records link to a QC document by name, so a rename would break them.
+            $usedIn = $this->qcUsageLabels($this->usageSets((int) $user->client_id), $row);
+            if ($usedIn) {
+                $msg = 'This QC document is in use by ' . implode(', ', $usedIn) . '. Its name cannot be changed.';
+                return response()->json(['status' => false, 'message' => $msg, 'errors' => ['name' => [$msg]]], 409);
             }
         }
 

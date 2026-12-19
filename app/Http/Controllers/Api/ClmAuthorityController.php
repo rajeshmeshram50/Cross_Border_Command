@@ -28,6 +28,7 @@ class ClmAuthorityController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        $request->validate(['per_page' => 'nullable|integer|min:1']);
         if ($msg = ClmMasterAccess::accessDenial($user, 'clm.authority', 'view')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
@@ -43,7 +44,8 @@ class ClmAuthorityController extends Controller
             $q->where(function ($w) use ($like) {
                 $w->where('name', 'ilike', $like)
                     ->orWhere('code', 'ilike', $like)
-                    ->orWhere('description', 'ilike', $like);
+                    ->orWhere('description', 'ilike', $like)
+                    ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
             });
         }
 
@@ -276,6 +278,9 @@ class ClmAuthorityController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'clm.authority', 'view')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         $base = ClmAuthority::query();
         MasterVisibility::applyReadScope($base, $user, $request->integer('branch_id') ?: null);
         return response()->json(['status' => true] + $this->clmFilterOptions($base, [], null, (int) $user->client_id));
@@ -285,6 +290,9 @@ class ClmAuthorityController extends Controller
     public function importTemplate(Request $request)
     {
         if (!$request->user()) abort(401);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($request->user(), 'clm.authority', 'import')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         return $this->clmTemplateWithExisting(\App\Support\ClmImportTemplate::spec('authorities'), $request->user(), \App\Models\ClmAuthority::class, ['Authority Code', 'Authority Name', 'Description', 'Status'], function ($r) {
             return [$r->code, $r->name, $r->description, ucfirst((string) $r->status)];
         });

@@ -62,6 +62,7 @@ class ClmSegmentController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        $request->validate(['per_page' => 'nullable|integer|min:1']);
         if ($msg = ClmMasterAccess::accessDenial($user, 'clm.segment', 'view')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
@@ -88,7 +89,9 @@ class ClmSegmentController extends Controller
         }
         if ($search = trim((string) ($request->input('q') ?? $request->input('search', ''))) ) {
             $like = '%' . addcslashes($search, '%_\\') . '%';
-            $q->where(fn ($w) => $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like));
+            $q->where(fn ($w) => $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like)
+                ->orWhere('regulatory_status', 'ilike', $like)
+                ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like)));
         }
 
         $c = (clone $q)->reorder()->toBase()->selectRaw(
@@ -257,7 +260,6 @@ class ClmSegmentController extends Controller
 
     private function duplicateMessage(string $name, string $regulatoryStatus): string
     {
-        $label = $regulatoryStatus === ClmSegment::REG_HIGHLY ? 'Highly Regulated' : 'Less Regulated';
         return "\"{$name}\" already exists. Each segment name can be used once.";
     }
 
@@ -477,6 +479,9 @@ class ClmSegmentController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'clm.segment', 'view')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         $base = ClmSegment::query();
         MasterVisibility::applyReadScope($base, $user, $request->integer('branch_id') ?: null);
         $resp = ['status' => true] + $this->clmFilterOptions($base, ['regulatory_status' => ['highly' => 'High Regulatory', 'less' => 'Low Regulatory'], 'buyer_consignee' => ['allowed' => 'Customer ≠ Consignee allowed', 'not_allowed' => 'Not allowed']], null, (int) $user->client_id);
@@ -495,6 +500,9 @@ class ClmSegmentController extends Controller
     public function importTemplate(Request $request)
     {
         if (!$request->user()) abort(401);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($request->user(), 'clm.segment', 'import')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         return $this->clmTemplateWithExisting(\App\Support\ClmImportTemplate::spec('segments'), $request->user(), \App\Models\ClmSegment::class, ['Segment Code', 'Segment Name', 'Regulatory Status', 'Customer ≠ Consignee', 'Status'], function ($r) {
             return [$r->code, $r->name, $r->regulatory_status === 'highly' ? 'High Regulatory' : 'Low Regulatory', $r->buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed', ucfirst((string) $r->status)];
         });
@@ -589,11 +597,12 @@ class ClmSegmentController extends Controller
         $oldName = (string) $row->name;
 
         $data['updated_by'] = $user->id;
-        DB::transaction(fn () => $row->update($data));
-
-        if (isset($data['name']) && $oldName !== '' && strcasecmp($oldName, (string) $row->name) !== 0) {
-            $this->cascadeSegmentRename((int) $row->id, $row->client_id, $oldName, (string) $row->name);
-        }
+        DB::transaction(function () use ($row, $data, $oldName) {
+            $row->update($data);
+            if (isset($data['name']) && $oldName !== '' && strcasecmp($oldName, (string) $row->name) !== 0) {
+                $this->cascadeSegmentRename((int) $row->id, $row->client_id, $oldName, (string) $row->name);
+            }
+        });
 
         MasterBundleCache::bump();
 
