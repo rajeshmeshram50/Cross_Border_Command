@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ClmDdDocument extends Model
 {
+    use \App\Models\Concerns\HasClmCreator;
+
     use BelongsToTenant;
     public const STATUS_ACTIVE   = 'active';
     public const STATUS_INACTIVE = 'inactive';

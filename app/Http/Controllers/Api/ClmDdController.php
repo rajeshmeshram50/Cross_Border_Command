@@ -15,6 +15,8 @@ use App\Support\ClmDocCode;
 
 class ClmDdController extends Controller
 {
+    use \App\Http\Controllers\Concerns\FiltersClmMasterList;
+
     use \App\Http\Controllers\Concerns\ChecksClmDocUsage;
     use \App\Http\Controllers\Concerns\ImportsClmDocMaster;
 
@@ -28,11 +30,15 @@ class ClmDdController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
-        $q = ClmDdDocument::query()->orderByDesc('id');
+        $q = ClmDdDocument::query()->with('creator:id,name')->orderByDesc('id');
         MasterVisibility::applyReadScope($q, $user, $request->integer('branch_id') ?: null);
+        $this->filterClmStatus($q, $request);
+        $this->filterClmCreatedBy($q, $request);
+        $this->filterClmSortAndDates($q, $request);
+        $this->filterClmAuthority($q, $request, 'authority');
 
-        if ($search = trim((string) $request->input('search', ''))) {
-            $like = '%' . $search . '%';
+        if ($search = trim((string) ($request->input('q') ?? $request->input('search', ''))) ) {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
             $clientId = (int) $user->client_id;
             $q->where(function ($w) use ($like, $search, $clientId) {
                 $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like);
@@ -99,7 +105,7 @@ class ClmDdController extends Controller
             ]);
         }
 
-        $data['authority'] = ClmAuthority::normalizeIds($data['authority'] ?? null, $user->client_id);
+        $data['authority'] = ClmAuthority::normalizeIds($data['authority'] ?? null, $user->client_id, $user->branch_id);
         if ($data['authority'] === '') {
             throw ValidationException::withMessages(['authority' => 'Select at least one valid authority.']);
         }
@@ -119,6 +125,44 @@ class ClmDdController extends Controller
         });
 
         return response()->json(['status' => true, 'data' => $row], 201);
+    }
+
+    /** One reply with every filter in the popup and its count, over the list's scope. */
+    public function filterOptions(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $base = ClmDdDocument::query();
+        MasterVisibility::applyReadScope($base, $user, $request->integer('branch_id') ?: null);
+        return response()->json(['status' => true] + $this->clmFilterOptions($base, [], 'authority', (int) $user->client_id));
+    }
+
+    /** Excel sample sheet for this master's import (headers and one example row). */
+    public function importTemplate(Request $request)
+    {
+        if (!$request->user()) abort(401);
+        $names = $this->clmBranchAuthorityNames($request->user());
+        $authMap = \App\Models\ClmAuthority::where('client_id', $request->user()->client_id)->pluck('name', 'id')->all();
+        return $this->clmTemplateWithExisting(\App\Support\ClmImportTemplate::spec('dd-documents', $names), $request->user(), \App\Models\ClmDdDocument::class, ['DD Code', 'DD Document Name', 'Authority', 'Expiry', 'Status'], function ($r) use ($authMap) {
+            return [$r->code, $r->name, $this->clmAuthorityLabels($r->authority, $authMap), $r->expiry, ucfirst((string) $r->status)];
+        });
+    }
+
+    public function export(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'clm.due_diligence', 'view')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+        $request->query->remove('per_page');
+        $request->query->remove('page');
+        $rows = $this->clmExportRows($request, ClmDdDocument::class, ['code', 'name'], ['code', 'name', 'authority', 'expiry', 'status']);
+        $authMap = \App\Models\ClmAuthority::where('client_id', $user->client_id)->pluck('name', 'id')->all();
+        $out = array_map(fn ($r) => [
+            $r['code'], $r['name'], $this->clmAuthorityLabels($r['authority'] ?? '', $authMap), $r['expiry'], ucfirst((string) $r['status']),
+        ], $rows);
+        return $this->clmExportFile((string) $request->input('format', 'xlsx'), 'CLM_DD_Documents', ['DD Code', 'DD Document Name', 'Authority', 'Expiry', 'Status'], $out);
     }
 
     public function update(Request $request, $id)
@@ -141,7 +185,7 @@ class ClmDdController extends Controller
 
         if (isset($data['name'])) $data['name'] = trim($data['name']);
         if (isset($data['authority'])) {
-            $data['authority'] = ClmAuthority::normalizeIds($data['authority'], $user->client_id);
+            $data['authority'] = ClmAuthority::normalizeIds($data['authority'], $user->client_id, $user->branch_id);
             if ($data['authority'] === '') {
                 throw ValidationException::withMessages(['authority' => 'Select at least one valid authority.']);
             }

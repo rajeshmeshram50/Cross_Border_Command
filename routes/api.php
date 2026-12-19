@@ -342,6 +342,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::get   ('/clm/dd-documents',      [ClmDdController::class, 'index']);
     Route::get   ('/clm/dd-documents/filter-options', [\App\Http\Controllers\Api\ClmDdController::class, 'filterOptions']);
     Route::get   ('/clm/dd-documents/import/template', [\App\Http\Controllers\Api\ClmDdController::class, 'importTemplate']);
+    Route::get   ('/clm/dd-documents/export', [\App\Http\Controllers\Api\ClmDdController::class, 'export']);
     Route::post  ('/clm/dd-documents',      [ClmDdController::class, 'store']);
     Route::post  ('/clm/dd-documents/import', [ClmDdController::class, 'import']);
     Route::put   ('/clm/dd-documents/{id}', [ClmDdController::class, 'update'])->whereNumber('id');
