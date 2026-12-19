@@ -44,7 +44,7 @@ type GlobalTnc = {
   id: number | null; code: string | null; content: string | null;
   status: string; updated_at: string | null;
 };
-type Seg = { id: number; code: string; name: string; regulatory_status: 'highly' | 'less'; buyer_consignee?: string | null };
+type Seg = { id: number; code: string; name: string; regulatory_status: 'highly' | 'less'; buyer_consignee?: string | null; status?: string | null };
 type TabKey = 'seg' | 'glob' | 'cat';
 type DocType = 'Domestic' | 'International';
 const docTypeOf = (category: string): DocType => (/^\s*international\b/i.test(category) ? 'International' : 'Domestic');
@@ -185,7 +185,7 @@ export default function ClmTncPage() {
     [cats, pending, globAdding, globEdit],
   );
   const segOpts = useMemo(
-    () => segs.filter(s => s.name).map(s => ({ name: s.name, regulatory_status: s.regulatory_status, code: s.code, buyer_consignee: s.buyer_consignee })),
+    () => segs.filter(s => s.name).map(s => ({ name: s.name, regulatory_status: s.regulatory_status, code: s.code, buyer_consignee: s.buyer_consignee, status: s.status })),
     [segs],
   );
   const nextTncCode = useMemo(() => {

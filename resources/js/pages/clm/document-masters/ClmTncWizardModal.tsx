@@ -86,7 +86,7 @@ export type Lib = {
   category: string;
   content: string | null;
 };
-export type SegOpt = { name: string; regulatory_status: 'highly' | 'less'; code?: string; buyer_consignee?: string | null };
+export type SegOpt = { name: string; regulatory_status: 'highly' | 'less'; code?: string; buyer_consignee?: string | null; status?: string | null };
 type Reg = 'highly' | 'less';
 
 const NOTE_DOC_NAMES = new Set(['debit note', 'credit note']);
@@ -532,6 +532,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
             <MasterPrevSummary open={prevOpen} onToggle={() => setPrevOpen(o => !o)} done={1}>
               <MasterPrevStage num={1} title={isGlobal ? 'Document Details' : 'Segment & Regulatory'}>
                 <MasterPrevGroup title={isGlobal ? 'Document Details' : 'Segment & Regulatory Details'}>
+                  {isGlobal && <MasterPrevCell label="T&C ID" value={headerCode} />}
                   <MasterPrevCell label="Document Type" value={docType} />
                   <MasterPrevCell label="Document Category" value={category} />
                   {!isGlobal && !isNoteDoc && (() => {
@@ -543,11 +544,13 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                         <MasterPrevCell label={names.length > 1 ? 'Segment Names' : 'Segment Name'} value={names.join(', ')} />
                         <MasterPrevCell label="Segment Code" value={names.map(n => segments.find(x => x.name === n)?.code).filter(Boolean).join(', ')} />
                         <MasterPrevCell label="Customer ≠ Consignee" value={first ? (first.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed') : ''} />
+                        <MasterPrevCell label="Segment Status" value={first ? (first.status === 'inactive' ? 'Inactive' : 'Active') : ''} />
                       </>
                     );
                   })()}
-                  {isGlobal && <MasterPrevCell label="Applies To" value="All segments" />}
-                  <MasterPrevCell label="T&C Reference" value={headerCode || `New ${noun}`} />
+                  {isGlobal
+                    ? <MasterPrevCell label="Scope" value="Global — all segments" />
+                    : <MasterPrevCell label="T&C Reference" value={isEdit && headerCode ? headerCode : `New ${noun}`} />}
                 </MasterPrevGroup>
               </MasterPrevStage>
             </MasterPrevSummary>
@@ -555,10 +558,10 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
               sub="Paste or type the complete T&C — numbering and line breaks are kept as entered"
               actions={<>
                 <span className="tnw-kit__cnt"><i /><b>{tncWords(text).toLocaleString('en-IN')}</b> words</span>
-                <span className={`tnw-kit__cnt${text.length >= TNC_PLAIN_MAX ? ' is-full' : ''}`}><i /><b>{text.length.toLocaleString('en-IN')}</b> / {TNC_PLAIN_MAX.toLocaleString('en-IN')} characters</span>
+                <span className={`tnw-kit__cnt${text.length > TNC_PLAIN_MAX * 0.9 ? ' is-near' : ''}`}><i /><b>{text.length.toLocaleString('en-IN')}</b> / {TNC_PLAIN_MAX.toLocaleString('en-IN')} characters</span>
               </>}>
               <MasterTextarea
-                className="tnw-kit__ta"
+                className={`tnw-kit__ta${errors.content ? ' is-err' : ''}`}
                 value={text}
                 maxLength={TNC_PLAIN_MAX}
                 autoFocus
@@ -644,12 +647,20 @@ const TNW_IC = {
 };
 const TNW_KIT_CSS = `
 .tnw-kit { --mk-form-w: 1160px; position: relative; }
-.tnw-kit .tnw-kit__ta { width: 100%; height: max(320px, calc(100dvh - 470px)); min-height: 240px; padding: 14px 16px; resize: vertical; line-height: 1.7; font-size: 13px; }
-.tnw-kit .tnw-kit__cnt { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border: 1px solid #bfe9f1; border-radius: 999px; background: #ecfeff; font: 600 10.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
+.tnw-kit .tnw-kit__ta { display: block; width: 100%; box-sizing: border-box; height: max(300px, calc(100vh - 454px)); min-height: 220px; padding: 14px 16px; resize: vertical; font: 500 13px/1.7 var(--mk-font, 'DM Sans', sans-serif); color: #1e293b; white-space: pre-wrap; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #67d8ea #eef8fb; }
+.tnw-kit .tnw-kit__ta::placeholder { white-space: pre-wrap; }
+.tnw-kit .tnw-kit__ta::-webkit-scrollbar { width: 8px; }
+.tnw-kit .tnw-kit__ta::-webkit-scrollbar-track { background: #eef8fb; border-radius: 8px; }
+.tnw-kit .tnw-kit__ta::-webkit-scrollbar-thumb { background: linear-gradient(180deg, #22d3ee, #0891b2); border-radius: 8px; }
+.tnw-kit .tnw-kit__ta.is-err { border-color: #fca5a5; }
+[data-bs-theme="dark"] .tnw-kit .tnw-kit__ta { color: #e2e8f0; scrollbar-color: #0891b2 rgba(255,255,255,.06); }
+[data-bs-theme="dark"] .tnw-kit .tnw-kit__ta::-webkit-scrollbar-track { background: rgba(255,255,255,.06); }
+.tnw-kit .tnw-kit__cnt { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 9px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; font: 600 11px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
 .tnw-kit .tnw-kit__cnt i { width: 6px; height: 6px; border-radius: 50%; background: #06b6d4; box-shadow: 0 0 0 3px rgba(6,182,212,.18); }
 .tnw-kit .tnw-kit__cnt b { font-weight: 800; }
-.tnw-kit .tnw-kit__cnt.is-full { border-color: #fecaca; background: #fef2f2; color: #dc2626; }
-.tnw-kit .tnw-kit__cnt.is-full i { background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,.18); }
+.tnw-kit .tnw-kit__cnt.is-near { border-color: #fde68a; background: #fffbeb; color: #b45309; }
+.tnw-kit .tnw-kit__cnt.is-near i { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.18); }
+[data-bs-theme="dark"] .tnw-kit .tnw-kit__cnt.is-near { background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.35); color: #fcd34d; }
 [data-bs-theme="dark"] .tnw-kit .tnw-kit__cnt { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }
 .mk-form.tnw-kit > .mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; background: none; border: 26px solid rgba(255, 255, 255, .08); }
 `;
