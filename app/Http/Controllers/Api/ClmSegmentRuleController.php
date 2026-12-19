@@ -18,8 +18,6 @@ use Illuminate\Validation\Rule;
 
 class ClmSegmentRuleController extends Controller
 {
-    use \App\Http\Controllers\Concerns\FiltersClmMasterList;
-
     public function index(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
@@ -28,10 +26,6 @@ class ClmSegmentRuleController extends Controller
         }
         $query = ClmSegmentRule::query()->orderByDesc('id');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
-        $this->applyClmListParams($query, $request, [], fn ($w, $like) => $w->orWhereIn('segment_id', \App\Models\ClmSegment::query()->where('name', 'ilike', $like)->select('id')));
-        if (in_array($request->input('regulatory_status'), ClmSegmentRule::REG_VALUES, true)) {
-            $query->where('regulatory_status', $request->input('regulatory_status'));
-        }
         $rows = $query->get();
         return response()->json([
             'status' => true,
@@ -184,11 +178,6 @@ class ClmSegmentRuleController extends Controller
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
-        }
-        if ($request->has('status') && !$request->has('doc_selections')) {
-            // Disable / enable only: the rule itself is unchanged.
-            $row->update(['status' => $request->input('status'), 'updated_by' => $user->id]);
-            return response()->json(['status' => true, 'data' => $row->fresh()]);
         }
         $data = $this->validatePayload($request);
         if ($bad = $this->segmentStatusMismatch($user, $data)) return $bad;
@@ -348,7 +337,6 @@ class ClmSegmentRuleController extends Controller
             'document_type'     => ['required', Rule::in(ClmSegmentRule::DOC_TYPE_VALUES)],
             'auths'             => 'nullable|array',
             'auths.*'           => 'string',
-            'status'                      => 'sometimes|in:active,inactive',
             'doc_selections'              => 'required|array',
             'doc_selections.kyc'          => 'nullable|array',
             'doc_selections.dd'           => 'nullable|array',
