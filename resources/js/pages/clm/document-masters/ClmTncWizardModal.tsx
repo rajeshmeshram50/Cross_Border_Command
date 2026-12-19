@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  MasterFormOverlay, MasterFormBox, MasterFormBody, MasterPopupHeader, MasterPopupFooter, MasterPopupCard, MasterPopupNote,
+  MasterPopupButton, MasterFormGrid, MasterField, MasterFieldNote, MasterSelectField, MasterTextarea, MasterPicker, MasterStages, MasterIcon, MkPill,
+  MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell,
+  type MasterPickOption, type MasterStageItem,
+} from '../../../components/master-kit';
+import { ClmKitFormStyles, ClmAutoCode } from '../shared/clmKitForm';
 import { useEditor, EditorContent, Editor } from '@tiptap/react';
 import { Extension } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
@@ -79,7 +86,7 @@ export type Lib = {
   category: string;
   content: string | null;
 };
-export type SegOpt = { name: string; regulatory_status: 'highly' | 'less'; code?: string };
+export type SegOpt = { name: string; regulatory_status: 'highly' | 'less'; code?: string; buyer_consignee?: string | null };
 type Reg = 'highly' | 'less';
 
 const NOTE_DOC_NAMES = new Set(['debit note', 'credit note']);
@@ -108,7 +115,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
   const isGlobal = scope === 'global';
   const toast = useToast();
   useSelectionLock(open);
-  useScrollLock(open, '.tnw-overlay');
+  useScrollLock(open, '.tnw-kit');
   const editingId = existing?.id ?? null;
 
   const [step, setStep] = useState<1 | 2>(1);
@@ -122,8 +129,17 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
   const [segmentsMulti, setSegmentsMulti] = useState<Set<string>>(new Set());
   const [localSegs, setLocalSegs] = useState<{ name: string; tier: Reg }[]>([]);
   const [category, setCategory] = useState('');
+  const [docType, setDocType] = useState<DocType | ''>('');
+  const [prevOpen, setPrevOpen] = useState(false);
+  const changeDocType = (next: DocType) => {
+    setDocType(next);
+    if (category && docTypeOfCat(category) !== next) setCategory('');
+    setErrors(p => ({ ...p, docType: '', category: '' }));
+  };
 
   const [content, setContent] = useState('');
+  const [text, setText] = useState('');
+  const initialText = useRef('');
   const [clauseOpen, setClauseOpen] = useState(false);
   const [editorFs, setEditorFs] = useState(false);
   const [signatureOpen, setSignatureOpen] = useState(false);
@@ -131,19 +147,6 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const editor = useEditor({
-    extensions: ctcExtensions({
-      onLimit: (attempted, max) => toast.error(
-        'Content limit reached',
-        `That paste would take this Terms and Conditions to ${attempted.toLocaleString()} characters — the limit is ${max.toLocaleString()}. Past it the PDF and Word exports of whatever hosts it stop working, so it was not added.`,
-      ),
-    }),
-    content: '<p></p>',
-    onUpdate({ editor }) {
-      setContent(editor.getHTML());
-      if (editor.getText().trim()) setErrors(p => (p.content ? { ...p, content: '' } : p));
-    },
-  });
 
   const [quickAddCatOpen,     setQuickAddCatOpen]     = useState(false);
   const [quickAddSegmentOpen, setQuickAddSegmentOpen] = useState(false);
@@ -162,18 +165,21 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
       setSegment(reg === 'highly' ? (segList[0] ?? '') : '');
       setSegmentsMulti(reg === 'less' ? new Set(segList) : new Set());
       setCategory(existing.category ?? '');
+      setDocType(existing.category ? docTypeOfCat(existing.category) : '');
       setContent(existing.content ?? '');
     } else {
       setRegulatory('highly');
       setSegment('');
       setSegmentsMulti(new Set());
       setCategory('');
+      setDocType('');
       setContent('');
     }
-    if (editor) {
-      editor.commands.setContent(existing?.content || '<p></p>', { emitUpdate: false });
-    }
-  }, [open, existing, editor]);
+    setPrevOpen(false);
+    const plain = tncHtmlToText(existing?.content);
+    initialText.current = plain;
+    setText(plain);
+  }, [open, existing]);
 
   useEffect(() => { setCats(initialCats); }, [initialCats]);
 
@@ -186,8 +192,8 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
 
   const headerCode = useMemo(() => {
     if (existing?.code) return existing.code;
-    return isGlobal ? '' : nextCode;
-  }, [existing, nextCode, isGlobal]);
+    return nextCode;
+  }, [existing, nextCode]);
 
   const tierSegmentNames = useMemo(() => {
     const set = new Set<string>();
@@ -246,8 +252,9 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
 
   const validateStep1 = () => {
     const next: Record<string, string> = {};
+    if (!docType) next.docType = 'Select the document type';
     if (!category.trim()) {
-      next.category = 'Terms and Conditions document name is required';
+      next.category = 'Select the document category';
       setErrors(next);
       return false;
     }
@@ -276,9 +283,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
       setStep(1);
       return;
     }
-    const plainContent = (editor?.getText() ?? content.replace(/<[^>]*>/g, ''))
-      .replace(/\s+/g, ' ')
-      .trim();
+    const plainContent = text.trim();
     if (!plainContent) {
       setErrors(p => ({ ...p, content: 'Terms and Conditions content is required' }));
       toast.error('Content required', 'Enter the Terms and Conditions content before saving.');
@@ -293,7 +298,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
       segment: segmentCsv,
       regulatory: ((isNoteDoc || isGlobal) ? '' : regulatory) as Reg | '',
       category: category.trim(),
-      content: content?.trim() ? content : null,
+      content: text === initialText.current && content?.trim() ? content : tncTextToHtml(text),
     };
     try {
       if (isGlobal) {
@@ -378,39 +383,45 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
   if (!open) return null;
 
   const categoryLocked = isGlobal && !!existing;
+  const isEdit = isGlobal ? !!existing : !!editingId;
+  const typedCats = docType ? cats.filter(c => docTypeOfCat(c.name) === docType) : [];
+  const catOptions = [
+    ...typedCats.map(c => ({ value: c.name, label: c.name, code: c.code })),
+    ...(category && !typedCats.find(c => c.name === category) ? [{ value: category, label: category }] : []),
+  ];
+  const tncCount = (name: string) => {
+    const key = name.trim().toLowerCase();
+    return library.filter(row => (row.segment ?? '').split(',').some(x => x.trim().toLowerCase() === key)).length;
+  };
+  const segPickOptions: MasterPickOption[] = segmentOptions.map(o => {
+    const seg = segments.find(x => x.name === o.value);
+    const n = tncCount(o.value);
+    return {
+      value: o.value,
+      title: o.label,
+      code: seg?.code,
+      end: regulatory === 'highly' ? <MkPill tone="red" dot>High Regulatory</MkPill> : <MkPill tone="green" dot>Low Regulatory</MkPill>,
+      meta: [
+        { text: seg ? `Customer ≠ Consignee: ${seg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}` : null },
+        { text: n ? `${n} T&C record${n > 1 ? 's' : ''}` : 'No T&C record yet' },
+      ],
+    };
+  });
+  const noun = isGlobal ? 'Global T&C' : 'Segment wise T&C';
+  const title = isEdit ? `Edit ${noun}${headerCode ? ` · ${headerCode}` : ''}` : `Add ${noun}`;
+  const step1Sub = isGlobal ? 'T&C ID, document type & category' : 'Document type, category, regulatory status & segment';
+  const step2Sub = isGlobal ? 'Write the global terms & conditions' : 'Write the terms & conditions for this segment';
+  const stages: MasterStageItem[] = [
+    { title: isGlobal ? 'Document Details' : 'Segment & Regulatory', sub: step1Sub, icon: TNW_IC.grid },
+    { title: 'Terms & Conditions', sub: 'Full T&C text — up to 1,50,000 characters', icon: TNW_IC.list },
+  ];
 
-  const documentNameField = (
-    <div className="tnw-field">
-      <label className="tnw-label">Terms and Conditions Document Name <span className="tnw-req">*</span></label>
-      <MasterSelect
-        key={`tnw-cat-${cats.length}`}
-        value={category}
-        invalid={!!errors.category}
-        disabled={categoryLocked}
-        placeholder="— Select Category —"
-        options={[
-          ...cats.map(c => ({ value: c.name, label: c.name })),
-          ...(category && !cats.find(c => c.name === category) ? [{ value: category, label: category }] : []),
-        ]}
-        onChange={(v) => { setCategory(v); setErrors(p => ({ ...p, category: '' })); }}
-      />
-      <div className="tnw-hint">
-        {categoryLocked
-          ? 'The document category identifies this entry, so it cannot be changed here.'
-          : 'One Terms and Conditions per document · title auto-derived from name'}
-      </div>
-      {errors.category && <div className="tnw-err">{errors.category}</div>}
-    </div>
-  );
-
-  return createPortal(
-    <div
-      className="tnw-overlay"
-      role="dialog"
-      aria-modal="true"
-    >
-      <style>{TNW_CSS}</style>
-      <div className={`tnw-shell${editorFs ? ' is-fullscreen' : ''}${(step === 2 || isGlobal) ? ' is-editor' : ''}`}>
+  return (
+    <MasterFormOverlay>
+      <MasterFormBox className="tnw-kit" aria-label={title}>
+        <style>{TNW_CSS}</style>
+        <style>{TNW_KIT_CSS}</style>
+        <ClmKitFormStyles />
         {saving && (
           <div className="tnw-importing" role="status" aria-live="polite">
             <span className="tnw-importing__ring" />
@@ -420,357 +431,228 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
             </span>
           </div>
         )}
-        {importing && (
-          <div className="tnw-importing" role="status" aria-live="polite"
-            title="Reading the document — click to dismiss if it does not finish"
-            onClick={() => setImporting(false)}>
-            <span className="tnw-importing__ring" />
-            <span className="tnw-importing__t">Reading the Word document…</span>
-            <span className="tnw-importing__s">Converting it and loading the content into the editor</span>
-          </div>
-        )}
-        <div className="tnw-head">
-          <div className="tnw-head-left">
-            <div className="tnw-head-ico">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-              </svg>
-            </div>
-            <div className="tnw-head-text">
-              <div className="tnw-head-eyebrow">{isGlobal ? 'Terms and Conditions GLOBAL' : 'Terms and Conditions LIBRARY'}</div>
-              <div className="tnw-head-title">{isGlobal ? (existing ? 'Edit Global Terms and Conditions' : 'Add Global Terms and Conditions') : (editingId ? 'Edit Terms and Conditions' : 'Add New Terms and Conditions')}</div>
-              <div className="tnw-head-sub">{isGlobal ? (category ? `${category} · printed on every document of this category.` : 'One entry per document category · printed on every document of that category.') : 'Create reusable Terms & Conditions content.'}</div>
-            </div>
-          </div>
-          <div className="tnw-head-right">
-            {headerCode && (
-              <div className="tnw-id-chip">
-                <div className="tnw-id-chip-label">Terms and Conditions ID</div>
-                <div className="tnw-id-chip-val">{headerCode}</div>
-              </div>
-            )}
-            <button type="button" className="tnw-close" onClick={onClose} aria-label="Close" disabled={saving}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
-        </div>
 
-        {!isGlobal && <div className="tnw-stepper">
-          <div className="tnw-stepper-row">
-            {STEPS.map((s, idx) => {
-              const active   = s.key === step;
-              const complete = s.key < step;
-              return (
-                <div key={s.key} className={`tnw-step ${active ? 'is-active' : ''} ${complete ? 'is-complete' : ''}`}>
-                  <div className="tnw-step-num">
-                    {complete
-                      ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3"><polyline points="20 6 9 17 4 12" /></svg>
-                      : <span>{s.key}</span>}
-                  </div>
-                  <div className="tnw-step-text">
-                    <div className="tnw-step-label">{s.label}</div>
-                    <div className="tnw-step-sub">{s.sub}</div>
-                  </div>
-                  {idx < STEPS.length - 1 && <div className={`tnw-step-line ${complete ? 'is-complete' : ''}`} />}
-                </div>
-              );
-            })}
-          </div>
-          <div className="tnw-stepper-progress">
-            <div className="tnw-stepper-label">Step {step} of {STEPS.length}</div>
-          </div>
-        </div>}
+        <MasterPopupHeader form
+          icon={TNW_IC.list}
+          title={title}
+          sub={`Step ${step} of 2 · ${step === 1 ? step1Sub : step2Sub}`}
+          onClose={onClose}
+          busy={saving}
+        />
+        <MasterStages steps={stages} current={step} reached={2} onGoto={(n) => { if (n === 1) goBack(); else goNext(); }} />
 
-        <div className={`tnw-body${(step === 2 || isGlobal) ? ' is-editor' : ''}`}>
-          {isGlobal ? (
-            <div className="tnw-step-body">
-              {documentNameField}
-              <TncEditor
-                editor={editor}
-                fullScreen={editorFs}
-                onToggleFullScreen={() => setEditorFs(v => !v)}
-                onUploadWord={() => fileInputRef.current?.click()}
-                onOpenClauseLibrary={() => { setClauseOpen(o => !o); setSignatureOpen(false); }}
-                clauseOpen={clauseOpen}
-                onInsertPlaceholder={() => editor?.chain().focus().insertContent('{{PLACEHOLDER}}').run()}
-                onCloseClauseLibrary={() => setClauseOpen(false)}
-                onOpenSignature={() => { setSignatureOpen(o => !o); setClauseOpen(false); }}
-                signatureOpen={signatureOpen}
-                onCloseSignature={() => setSignatureOpen(false)}
-                onOpenDrawSignature={() => { setDrawSigOpen(true); setSignatureOpen(false); }}
-              />
-              {errors.content && <div className="tnw-err">{errors.content}</div>}
-            </div>
-          ) : step === 1 ? (
-            <div className="tnw-step-body">
-              {!isNoteDoc && (
-              <div className="tnw-field">
-                <label className="tnw-label">Regulatory Type <span className="tnw-req">*</span></label>
-                <div className="tnw-reg-grid">
-                  <button
-                    type="button"
-                    className={`tnw-reg-card tnw-reg-high ${regulatory === 'highly' ? 'is-on' : ''}`}
-                    onClick={() => changeRegulatory('highly')}
-                  >
-                    <span className="tnw-reg-radio" />
-                    <span className="tnw-reg-text">
-                      <span className="tnw-reg-title">High Regulatory</span>
-                      <span className="tnw-reg-sub">Requires specific segment &amp; compliance review</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`tnw-reg-card tnw-reg-less ${regulatory === 'less' ? 'is-on' : ''}`}
-                    onClick={() => changeRegulatory('less')}
-                  >
-                    <span className="tnw-reg-radio" />
-                    <span className="tnw-reg-text">
-                      <span className="tnw-reg-title">Less Regulatory</span>
-                      <span className="tnw-reg-sub">Applicable to all standard segments by default</span>
-                    </span>
-                  </button>
-                </div>
-              </div>
-              )}
+        <MasterFormBody inert={saving || undefined}>
+          {step === 1 ? (
+            <>
+              <MasterPopupCard icon={TNW_IC.doc} title="Document Details" sub="T&C ID is generated automatically — choose the document type and category">
+                <MasterFormGrid cols={3}>
+                  <MasterField label="T&C ID">
+                    <ClmAutoCode label="T&C ID" value={headerCode || 'Generated on save'} />
+                  </MasterField>
+                  <MasterField label="Document Type" required fieldKey="docType" error={errors.docType}>
+                    <MasterSelectField
+                      value={docType}
+                      invalid={!!errors.docType}
+                      disabled={categoryLocked}
+                      placeholder="Select document type"
+                      searchable={false}
+                      menuClassName="clm-tick-menu"
+                      options={[{ value: 'Domestic', label: 'Domestic' }, { value: 'International', label: 'International' }]}
+                      onChange={(v) => changeDocType(v as DocType)}
+                    />
+                  </MasterField>
+                  <MasterField label="Document Category" required fieldKey="category" error={errors.category}
+                    badge={docType ? `${catOptions.length} available` : undefined}>
+                    <MasterSelectField
+                      key={`tnw-cat-${cats.length}-${docType}`}
+                      value={category}
+                      invalid={!!errors.category}
+                      disabled={categoryLocked || !docType}
+                      placeholder={docType ? 'Select document category' : 'Select document type first'}
+                      options={catOptions}
+                      onChange={(v) => { setCategory(v); setErrors(p => ({ ...p, category: '' })); }}
+                    />
+                  </MasterField>
+                </MasterFormGrid>
+                {categoryLocked && <MasterFieldNote>The document category identifies this entry, so it cannot be changed here.</MasterFieldNote>}
+              </MasterPopupCard>
 
-              {isNoteDoc ? (
-                <>
-                  {documentNameField}
-                  <div className="tnw-note-banner">
-                    <span className="tnw-note-banner-ico" aria-hidden>
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
-                    </span>
-                    <span>
-                      <strong>{category}</strong> needs no segment setup — click <strong>Save &amp; Next</strong> to write its Terms &amp; Conditions content.
-                    </span>
-                  </div>
-                </>
+              {!isGlobal && (isNoteDoc ? (
+                <MasterPopupCard icon={TNW_IC.shield} title="Regulatory & Segment" sub="Not needed for this document">
+                  <MasterFieldNote>
+                    <strong>{category}</strong> needs no segment setup — click <strong>Save &amp; Next</strong> to write its Terms &amp; Conditions content.
+                  </MasterFieldNote>
+                </MasterPopupCard>
               ) : (
-                <>
-                  <div className="tnw-grid-2">
-                    {documentNameField}
-                    <div className="tnw-field">
-                  <label className="tnw-label">
-                    Segment <span className="tnw-req">*</span>
-                    <span className="tnw-label-tag">{regulatory === 'highly' ? 'pick one' : 'pick one or more'}</span>
-                  </label>
-                  {regulatory === 'highly' ? (
-                    <>
-                      <div className="tnw-inline-add">
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <MasterSelect
-                            key={`tnw-seg-${segmentOptions.length}`}
-                            value={segment}
-                            invalid={!!errors.segment}
-                            placeholder="— Select Segment —"
-                            options={segmentOptions}
-                            onChange={(v) => { setSegment(v); setErrors(p => ({ ...p, segment: '' })); }}
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          className="tnw-add-mini"
-                          title="Add new segment"
-                          onClick={() => setQuickAddSegmentOpen(true)}
-                        >
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                        </button>
-                      </div>
-                      <div className="tnw-hint">
-                        One segment for highly-regulated Terms and Conditions
-                        {hiddenTaken > 0 && <> · {hiddenTaken} already {hiddenTaken === 1 ? 'has' : 'have'} a "{category.trim()}" T&amp;C and {hiddenTaken === 1 ? 'is' : 'are'} not listed</>}
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="tnw-inline-add">
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <MasterMultiSelect
-                            menuClassName="clm-mms-menu"
-                            values={Array.from(segmentsMulti)}
-                            invalid={!!errors.segment}
-                            placeholder="— Select Segments —"
-                            options={segmentOptions}
-                            /* One chip, then "+N" with the rest in a popover
-                               (each still removable) - the field stays one row.
-                               Every pick used to add a chip and the field grew
-                               into a scrolling box. Same as the Issuing
-                               Authorities field on KYC / DD / TL. */
-                            overflowAfter={1}
-                            overflowTitle="Segments"
-                            onChange={(next) => { setSegmentsMulti(new Set(next)); setErrors(p => ({ ...p, segment: '' })); }}
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          className="tnw-add-mini"
-                          title="Add new segment"
-                          onClick={() => setQuickAddSegmentOpen(true)}
-                        >
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                        </button>
-                      </div>
-                      <div className="tnw-hint">
-                        Pick one or more segments this Terms and Conditions applies to
-                        {hiddenTaken > 0 && <> · {hiddenTaken} already {hiddenTaken === 1 ? 'has' : 'have'} a "{category.trim()}" T&amp;C and {hiddenTaken === 1 ? 'is' : 'are'} not listed</>}
-                      </div>
-                    </>
-                  )}
-                  {errors.segment && <div className="tnw-err">{errors.segment}</div>}
-                    </div>
-                  </div>
-
-                </>
-              )}
-            </div>
+                <MasterPopupCard icon={TNW_IC.shield} title="Regulatory & Segment" sub="Segments are filtered by the selected regulatory status">
+                  <MasterFormGrid cols={2}>
+                    <MasterField label="Regulatory Status" required>
+                      <MasterSelectField
+                        value={regulatory}
+                        placeholder="Select regulatory status"
+                        searchable={false}
+                        menuClassName="clm-tick-menu"
+                        options={[{ value: 'highly', label: 'High Regulatory' }, { value: 'less', label: 'Low Regulatory' }]}
+                        onChange={(v) => { if (v === 'highly' || v === 'less') changeRegulatory(v); }}
+                      />
+                    </MasterField>
+                    <MasterField label="Segment" required fieldKey="segment" error={errors.segment}
+                      badge={`${segPickOptions.length} available`}
+                      onAdd={() => setQuickAddSegmentOpen(true)} addTitle="Add a new segment">
+                      <MasterPicker
+                        key={`tnw-seg-${regulatory}`}
+                        options={segPickOptions}
+                        selected={regulatory === 'highly' ? (segment ? [segment] : []) : Array.from(segmentsMulti)}
+                        onChange={(v) => {
+                          if (regulatory === 'highly') setSegment(v[0] ?? '');
+                          else setSegmentsMulti(new Set(v));
+                          setErrors(p => ({ ...p, segment: '' }));
+                        }}
+                        single={regulatory === 'highly'}
+                        placeholder={regulatory === 'highly' ? 'Select segment' : 'Select segments'}
+                        groupTitle={regulatory === 'highly' ? 'High Regulatory segments · Segment Master' : 'Low Regulatory segments · Segment Master'}
+                        menuMinWidth={560}
+                        softCode
+                        searchPlaceholder="Search segment name or code"
+                        chipIcon={TNW_IC.grid}
+                        showCount={regulatory !== 'highly'}
+                        noun="segment"
+                      />
+                    </MasterField>
+                  </MasterFormGrid>
+                  <MasterFieldNote>
+                    {regulatory === 'highly' ? 'One segment for a High Regulatory T&C.' : 'Pick one or more segments this T&C applies to.'}
+                    {hiddenTaken > 0 && <> {hiddenTaken} already {hiddenTaken === 1 ? 'has' : 'have'} a "{category.trim()}" T&amp;C and {hiddenTaken === 1 ? 'is' : 'are'} not listed.</>}
+                  </MasterFieldNote>
+                </MasterPopupCard>
+              ))}
+            </>
           ) : (
-            <div className="tnw-step-body">
-              <TncEditor
-                editor={editor}
-                fullScreen={editorFs}
-                onToggleFullScreen={() => setEditorFs(v => !v)}
-                onUploadWord={() => fileInputRef.current?.click()}
-                onOpenClauseLibrary={() => { setClauseOpen(o => !o); setSignatureOpen(false); }}
-                clauseOpen={clauseOpen}
-                onInsertPlaceholder={() => editor?.chain().focus().insertContent('{{PLACEHOLDER}}').run()}
-                onCloseClauseLibrary={() => setClauseOpen(false)}
-                onOpenSignature={() => { setSignatureOpen(o => !o); setClauseOpen(false); }}
-                signatureOpen={signatureOpen}
-                onCloseSignature={() => setSignatureOpen(false)}
-                onOpenDrawSignature={() => { setDrawSigOpen(true); setSignatureOpen(false); setClauseOpen(false); }}
+            <>
+            <MasterPrevSummary open={prevOpen} onToggle={() => setPrevOpen(o => !o)} done={1}>
+              <MasterPrevStage num={1} title={isGlobal ? 'Document Details' : 'Segment & Regulatory'}>
+                <MasterPrevGroup title={isGlobal ? 'Document Details' : 'Segment & Regulatory Details'}>
+                  <MasterPrevCell label="Document Type" value={docType} />
+                  <MasterPrevCell label="Document Category" value={category} />
+                  {!isGlobal && !isNoteDoc && (() => {
+                    const names = regulatory === 'highly' ? (segment ? [segment] : []) : Array.from(segmentsMulti);
+                    const first = segments.find(x => x.name === names[0]);
+                    return (
+                      <>
+                        <MasterPrevCell label="Regulatory Status" value={regulatory === 'highly' ? 'High Regulatory' : 'Low Regulatory'} />
+                        <MasterPrevCell label={names.length > 1 ? 'Segment Names' : 'Segment Name'} value={names.join(', ')} />
+                        <MasterPrevCell label="Segment Code" value={names.map(n => segments.find(x => x.name === n)?.code).filter(Boolean).join(', ')} />
+                        <MasterPrevCell label="Customer ≠ Consignee" value={first ? (first.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed') : ''} />
+                      </>
+                    );
+                  })()}
+                  {isGlobal && <MasterPrevCell label="Applies To" value="All segments" />}
+                  <MasterPrevCell label="T&C Reference" value={headerCode || `New ${noun}`} />
+                </MasterPrevGroup>
+              </MasterPrevStage>
+            </MasterPrevSummary>
+            <MasterPopupCard icon={TNW_IC.list} title="Terms & Conditions"
+              sub="Paste or type the complete T&C — numbering and line breaks are kept as entered"
+              actions={<>
+                <span className="tnw-kit__cnt"><i /><b>{tncWords(text).toLocaleString('en-IN')}</b> words</span>
+                <span className={`tnw-kit__cnt${text.length >= TNC_PLAIN_MAX ? ' is-full' : ''}`}><i /><b>{text.length.toLocaleString('en-IN')}</b> / {TNC_PLAIN_MAX.toLocaleString('en-IN')} characters</span>
+              </>}>
+              <MasterTextarea
+                className="tnw-kit__ta"
+                value={text}
+                maxLength={TNC_PLAIN_MAX}
+                autoFocus
+                placeholder={'e.g.\n1. Definitions — In this agreement, the following terms shall have the meanings set out below…\n2. Payment Terms — Payment shall be made within 30 days from the date of invoice…\n3. Governing Law — These terms shall be governed by the laws of India…'}
+                onChange={e => { setText(e.target.value); if (e.target.value.trim()) setErrors(p => (p.content ? { ...p, content: '' } : p)); }}
               />
               {errors.content && <div className="tnw-err" style={{ marginTop: 8 }}>{errors.content}</div>}
-              {drawSigOpen && (
-                <SignaturePad
-                  onClose={() => setDrawSigOpen(false)}
-                  onInsert={(dataUrl, signerName) => {
-                    const safeName = (signerName ?? '').trim();
-                    const html =
-                      '<p>&nbsp;</p>' +
-                      `<p><img src="${dataUrl}" alt="Signature" style="max-height:90px;display:block"/></p>` +
-                      (safeName
-                        ? `<p style="margin:0;font-size:12.5px"><strong>${safeName.replace(/[<>&]/g, '')}</strong></p>`
-                        : '') +
-                      `<p style="margin:0;font-size:12px;color:#475569">Signed on ${new Date().toLocaleDateString()}</p>`;
-                    editor?.chain().focus().insertContent(html).run();
-                    setDrawSigOpen(false);
-                  }}
-                />
-              )}
-            </div>
+            </MasterPopupCard>
+            </>
           )}
-        </div>
+        </MasterFormBody>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-          style={{ display: 'none' }}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (!file || !editor) return;
-            e.target.value = '';
-            const lower = file.name.toLowerCase();
-            if (!lower.endsWith('.docx') && !lower.endsWith('.doc')) {
-              toast.error('Unsupported file', 'Please upload a Word document (.doc or .docx).');
-              return;
-            }
-            const fd = new FormData();
-            fd.append('docx', file);
-            setImporting(true);
-            api.post<{ status: boolean; html: string }>('/clm/docx-to-html', fd, {
-              headers: { 'Content-Type': 'multipart/form-data' },
-            })
-              .then(({ data }) => {
-                const html = (data?.html ?? '').trim();
-                if (!html) { toast.warning('Nothing to import', 'The document appears to be empty.'); return; }
-                const existing = contentTextLength(editor);
-                const total = existing + htmlTextLength(html);
-                if (total > TNC_MAX_CHARS) {
-                  toast.error(
-                    'Document too long',
-                    `${file.name} would take this Terms and Conditions to ${total.toLocaleString()} characters — the limit is ${TNC_MAX_CHARS.toLocaleString()}. Shorten it or split it into separate Terms and Conditions.`,
-                  );
-                  return;
-                }
-                /* Into an EMPTY editor, replace rather than insert. The two do
-                   the same thing when there is nothing to append to, but
-                   insertContent has to parse the document into a slice, map it
-                   onto the existing one and run the result through the plugin
-                   stack as an update, where setContent swaps the document
-                   wholesale and skips the update event. On an import this is
-                   the whole document either way, and importing into a blank
-                   editor is the normal case — a new Terms and Conditions starts empty.
-                   The agreement and trade-document wizards already take the
-                   setContent path; this is why Word import on Terms and Conditions measured
-                   roughly three times theirs. Appending to a Terms and Conditions that already
-                   has text still goes the old way. */
-                if (existing === 0) {
-                  editor.commands.setContent(html, { emitUpdate: true });
-                } else {
-                  editor.chain().focus().insertContent(html).run();
-                }
-                toast.success('Imported', `${file.name} loaded into the editor.`);
-              })
-              .catch((err: any) => toast.error('Import failed', err?.response?.data?.message ?? 'Could not read this Word document.'))
-              .finally(() => setImporting(false));
-          }}
+
+        <MasterPopupFooter busy={saving} start={<MasterPopupNote icon={MasterIcon.info()}>{step === 1 ? 'T&C ID is generated automatically' : 'Up to 1,50,000 characters · line breaks are kept'}</MasterPopupNote>}>
+          {step === 2 && <MasterPopupButton onClick={goBack}>{MasterIcon.chevronLeft(13, 2.4)}Previous</MasterPopupButton>}
+          <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+          {step === 1 ? (
+            <MasterPopupButton primary onClick={goNext}>Save &amp; Next{MasterIcon.chevronRight(13, 2.4)}</MasterPopupButton>
+          ) : (
+            <MasterPopupButton primary busy={saving} onClick={() => void handleSave()}>
+              {!saving && MasterIcon.check(14, 2.6)}
+              {saving ? (isEdit ? 'Updating…' : 'Saving…') : (isEdit ? `Update ${noun}` : `Submit ${noun}`)}
+            </MasterPopupButton>
+          )}
+        </MasterPopupFooter>
+      </MasterFormBox>
+
+      {quickAddCatOpen && (
+        <SimpleNameModal
+          title="Add New Document Category"
+          placeholder="e.g. International – Proforma Invoice"
+          code={`DC-${String(cats.length + 1).padStart(3, '0')}`}
+          isEdit={false}
+          initial=""
+          onClose={() => setQuickAddCatOpen(false)}
+          onSave={(newName) => onAddNewCategory(newName)}
         />
-
-        <div className="tnw-foot">
-          <div className="tnw-foot-left">
-            {step === 2 && !isGlobal && (
-              <button type="button" className="tnw-btn tnw-btn-back" onClick={goBack} disabled={saving}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-                Back to Basic Details
-              </button>
-            )}
-          </div>
-          <div className="tnw-foot-right">
-            <button type="button" className="tnw-btn tnw-btn-cancel" onClick={onClose} disabled={saving}>
-              Cancel
-            </button>
-            {step === 1 && !isGlobal ? (
-              <button type="button" className="tnw-btn tnw-btn-primary" onClick={goNext} disabled={saving}>
-                Save &amp; Next
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
-              </button>
-            ) : (
-              <button type="button" className="tnw-btn tnw-btn-primary" onClick={() => void handleSave()} disabled={saving}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>
-                {saving ? 'Saving…' : 'Save Terms and Conditions'}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {quickAddCatOpen && (
-          <SimpleNameModal
-            title="Add New Document Category"
-            placeholder="e.g. International – Proforma Invoice"
-            code={`DC-${String(cats.length + 1).padStart(3, '0')}`}
-            isEdit={false}
-            initial=""
-            onClose={() => setQuickAddCatOpen(false)}
-            onSave={(newName) => onAddNewCategory(newName)}
-          />
-        )}
-        {quickAddSegmentOpen && (
-          <SegmentModal
-            existing={null}
-            nextCode={nextSegmentCode(segments.map(s => ({ code: s.code ?? '' })))}
-            existingSegments={[...segments, ...localSegs.map(s => ({ name: s.name, regulatory_status: s.tier }))]}
-            onClose={() => setQuickAddSegmentOpen(false)}
-            onSave={onCreateSegment}
-          />
-        )}
-      </div>
-    </div>,
-    document.body,
+      )}
+      {quickAddSegmentOpen && (
+        <SegmentModal
+          kit
+          existing={null}
+          nextCode={nextSegmentCode(segments.map(s => ({ code: s.code ?? '' })))}
+          existingSegments={[...segments, ...localSegs.map(s => ({ name: s.name, regulatory_status: s.tier }))]}
+          onClose={() => setQuickAddSegmentOpen(false)}
+          onSave={onCreateSegment}
+        />
+      )}
+    </MasterFormOverlay>
   );
 }
+
+const TNC_PLAIN_MAX = 150000;
+const tncWords = (t: string) => (t.trim() ? t.trim().split(/\s+/).length : 0);
+function tncHtmlToText(html: string | null | undefined): string {
+  const src = String(html ?? '');
+  if (!src.trim()) return '';
+  if (!/<[a-z!/]/i.test(src)) return src;
+  const el = document.createElement('div');
+  el.innerHTML = src;
+  el.querySelectorAll('ol').forEach(ol => Array.from(ol.children).forEach((li, i) => { if (li.tagName === 'LI') li.insertAdjacentText('afterbegin', `${i + 1}. `); }));
+  el.querySelectorAll('ul > li').forEach(li => li.insertAdjacentText('afterbegin', '• '));
+  el.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+  el.querySelectorAll('p, div, li, h1, h2, h3, h4, h5, h6, tr, blockquote').forEach(b => b.append('\n'));
+  return (el.textContent ?? '').replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+function tncTextToHtml(text: string): string | null {
+  const t = text.replace(/\r\n?/g, '\n').trim();
+  if (!t) return null;
+  const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return t.split('\n').map(line => (line.trim() ? `<p>${esc(line)}</p>` : '<p></p>')).join('');
+}
+type DocType = 'Domestic' | 'International';
+const docTypeOfCat = (name: string): DocType => (/^\s*international\b/i.test(name) ? 'International' : 'Domestic');
+const tnwIco = (children: React.ReactNode) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const TNW_IC = {
+  list: tnwIco(<><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></>),
+  grid: tnwIco(<><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>),
+  doc: tnwIco(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></>),
+  shield: tnwIco(<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />),
+};
+const TNW_KIT_CSS = `
+.tnw-kit { --mk-form-w: 1160px; position: relative; }
+.tnw-kit .tnw-kit__ta { width: 100%; height: max(320px, calc(100dvh - 470px)); min-height: 240px; padding: 14px 16px; resize: vertical; line-height: 1.7; font-size: 13px; }
+.tnw-kit .tnw-kit__cnt { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border: 1px solid #bfe9f1; border-radius: 999px; background: #ecfeff; font: 600 10.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
+.tnw-kit .tnw-kit__cnt i { width: 6px; height: 6px; border-radius: 50%; background: #06b6d4; box-shadow: 0 0 0 3px rgba(6,182,212,.18); }
+.tnw-kit .tnw-kit__cnt b { font-weight: 800; }
+.tnw-kit .tnw-kit__cnt.is-full { border-color: #fecaca; background: #fef2f2; color: #dc2626; }
+.tnw-kit .tnw-kit__cnt.is-full i { background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,.18); }
+[data-bs-theme="dark"] .tnw-kit .tnw-kit__cnt { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }
+.mk-form.tnw-kit > .mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; background: none; border: 26px solid rgba(255, 255, 255, .08); }
+`;
 
 function TncEditor({
   editor,

@@ -21,6 +21,8 @@ export type MasterPickOption = {
   status?: { label: string; ok: boolean };
   /** Extra words the search should match. */
   keywords?: string;
+  /** Shown at the right end of the row in the dropdown (e.g. a status pill). */
+  end?: ReactNode;
 };
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
@@ -66,7 +68,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode }: {
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -93,6 +95,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   showCount?: boolean;
   /** One pick only: choosing a row replaces the pick and closes the menu. */
   single?: boolean;
+  /** Code pills in the dropdown rows use the light outlined style instead of the filled one. */
+  softCode?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -167,6 +171,12 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
         <span className="mk-pick__val">
           {!picked.length
             ? <span className="mk-pick__ph">{loading && !options.length ? 'Loading…' : placeholder}</span>
+            : single ? (
+              <span className="mk-pick__one" title={picked[0].title}>
+                <b>{picked[0].title}</b>
+                {picked[0].code && <span className="mk-pick__code is-soft">{picked[0].code}</span>}
+              </span>
+            )
             : <>
               {picked.slice(0, CHIPS_SHOWN).map(o => (
                 <span key={o.value} className={cx('mk-pick__chip', !!chipIcon && 'is-ico')} title={o.title}>
@@ -225,9 +235,10 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                   const on = selected.includes(o.value);
                   return (
                     <button key={o.value} type="button" role="option" aria-selected={on} className={cx('mk-pick__opt', on && 'is-on')} onClick={() => toggle(o.value)}>
-                      <span className="mk-pick__box">{CHECK}</span>
+                      {!single && <span className="mk-pick__box">{CHECK}</span>}
                       <span className="mk-pick__av mk-pick__av--lg">{initialsOf(o)}</span>
-                      <span className="mk-pick__b"><Title o={o} /><Meta o={o} /></span>
+                      <span className="mk-pick__b"><Title o={o} softCode={softCode} /><Meta o={o} /></span>
+                      {o.end != null && <span className="mk-pick__end">{o.end}</span>}
                     </button>
                   );
                 })}

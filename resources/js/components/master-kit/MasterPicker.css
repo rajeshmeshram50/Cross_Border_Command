@@ -248,3 +248,8 @@
 [data-bs-theme="dark"] .mk-pick__cnt { background: linear-gradient(135deg, #0e7490, #0891b2); box-shadow: none; }
 .mk-pick__val:has(.mk-pick__chip.is-ico) .mk-pick__more { height: auto; padding: 0; background: none; box-shadow: none; font-size: 10.5px; font-weight: 800; letter-spacing: 0; color: #0891b2; }
 [data-bs-theme="dark"] .mk-pick__val:has(.mk-pick__chip.is-ico) .mk-pick__more { background: none; box-shadow: none; color: #67e8f9; }
+.mk-pick__end { flex-shrink: 0; margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.mk-pick__one { min-width: 0; display: inline-flex; align-items: center; gap: 8px; }
+.mk-pick__one > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 800; color: #0c2c3a; }
+.mk-pick__one > .mk-pick__code { flex-shrink: 0; }
+[data-bs-theme="dark"] .mk-pick__one > b { color: #f1f5f9; }
