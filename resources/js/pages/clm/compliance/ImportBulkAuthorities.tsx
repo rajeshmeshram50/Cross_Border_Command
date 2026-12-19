@@ -23,7 +23,6 @@ const SECTIONS = {
   },
 };
 const TEXT_COLS = new Set(['name', 'desc']);
-const MAX_ROWS = 500;
 
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 const normHead = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -54,7 +53,6 @@ async function readRows(f: File): Promise<Array<{ line: number; v: SheetRow }>> 
     out.push({ line: firstRow + i + 1, v });
   }
   if (!out.length) throw new Error('The file has no authority rows. Fill the "Authorities" sheet from row 2.');
-  if (out.length > MAX_ROWS) throw new Error(`The file has ${out.length} rows. Import up to ${MAX_ROWS} authorities at a time.`);
   return out;
 }
 
@@ -166,6 +164,7 @@ export default function ImportBulkAuthorities({ onClose, onImported }: { onClose
 
   return (
     <ImportBulkPopup
+      dropNote="Excel (.xlsx) or CSV · up to 5 MB"
       {...flow.popup}
       title="Import Bulk Authorities"
       sub="Add many certifying & issuing authorities to the Authority Master at once — Authority IDs are generated automatically and every row is checked before import."
