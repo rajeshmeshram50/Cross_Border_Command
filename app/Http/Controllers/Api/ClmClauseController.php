@@ -54,6 +54,7 @@ class ClmClauseController extends Controller
             ->pluck('c', 't');
         $rows->each(function ($row) use ($usage) {
             $row->in_use = (int) ($usage[mb_strtolower((string) $row->name)] ?? 0);
+            $row->in_use_label = $row->in_use > 0 ? 'Yes' : 'No';
         });
 
         return response()->json([
