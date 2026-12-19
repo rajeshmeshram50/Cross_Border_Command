@@ -89,9 +89,18 @@ class ClmSegmentController extends Controller
         }
         if ($search = trim((string) ($request->input('q') ?? $request->input('search', ''))) ) {
             $like = '%' . addcslashes($search, '%_\\') . '%';
-            $q->where(fn ($w) => $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like)
-                ->orWhere('regulatory_status', 'ilike', $like)
-                ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like)));
+            /* The column holds highly / less; the screen shows High / Low Regulatory.
+               Match the labels too, or "low regulatory" finds nothing. */
+            $regHits = array_keys(array_filter(
+                ClmSegment::REG_LABELS,
+                fn ($label) => stripos($label, $search) !== false,
+            ));
+            $q->where(function ($w) use ($like, $regHits) {
+                $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like)
+                    ->orWhere('regulatory_status', 'ilike', $like)
+                    ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
+                if ($regHits) $w->orWhereIn('regulatory_status', $regHits);
+            });
         }
 
         $c = (clone $q)->reorder()->toBase()->selectRaw(
