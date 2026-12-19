@@ -6,13 +6,13 @@ import { saveBlobResponse } from '../../../utils/downloadFile';
 import type { ImportCol } from '../../p2p/p2p-master-management/import-kit/importColumns';
 import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/importPreview';
 import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
+import { clmCheckGuard, clmImportInChunks, clmTemplateGuard } from './clmShared';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
 import type { ClmDocMasterConfig } from './ClmDocMasterPage';
 
 type Auth = { id: number; code: string; name: string; status?: string };
 type SheetRow = Record<string, string>;
 type CheckedRow = { line: number; v: SheetRow; issues: string[]; ok: boolean; authNames: string };
-type ImportAnswer = { imported?: { row: number }[]; failed?: { row: number; reason: string }[] };
 
 const LISTS: Record<string, string[]> = { status: ['Active', 'Inactive'] };
 const TEXT_COLS = new Set(['name', 'auth']);
@@ -21,12 +21,6 @@ const DOC_ICON = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2
 
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 const normHead = (s: unknown) => String(s ?? '').replace(/\*\s*$/, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-
-const serverMessage = (e: unknown) => {
-  const d = (e as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response?.data;
-  const first = d?.errors ? Object.values(d.errors)[0]?.[0] : undefined;
-  return first || d?.message || 'Please try again.';
-};
 
 export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: ClmDocMasterConfig; onClose: () => void; onImported: () => void }) {
   const [rows, setRows] = useState<CheckedRow[] | null>(null);
@@ -126,18 +120,18 @@ export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: 
   const flow = useImportFlow({
     noun: cfg.noun,
     counts,
-    downloadTemplate: async () => {
+    downloadTemplate: () => clmTemplateGuard(async () => {
       const res = await api.get<Blob>(`${cfg.endpoint}/import/template`, { responseType: 'blob' });
       saveBlobResponse(res, `${cfg.exportFile}_Import_Template.xlsx`);
       return `${cols.length} columns, with the authority list and status as dropdowns`;
-    },
+    }),
     check: async (f, ctx) => {
       const read = await readRows(f);
       ctx.serverStage();
-      const [authRes, docRes] = await Promise.all([
+      const [authRes, docRes] = await clmCheckGuard(Promise.all([
         api.get<{ data?: Auth[] }>('/clm/authorities', { params: { view: 'options' } }),
         api.get<{ data?: Array<{ name: string }> }>(cfg.endpoint, { params: { next_code: 0 } }),
-      ]);
+      ]));
       const auths = authRes.data?.data ?? [];
       const existing = new Set((docRes.data?.data ?? []).map(d => norm(d.name ?? '')));
       const seen = new Map<string, number>();
@@ -147,21 +141,18 @@ export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: 
     resetRows: () => setRows(null),
     runImport: async () => {
       const valid = (rows ?? []).filter(r => r.ok);
-      let data: ImportAnswer | undefined;
-      try {
-        data = (await api.post<ImportAnswer>(`${cfg.endpoint}/import`, {
-          rows: valid.map(r => ({ row: r.line, name: r.v.name, authority: r.authNames, status: r.v.status || 'Active' })),
-        })).data;
-      } catch (e) {
-        throw Object.assign(new Error('failed'), { serverMessage: serverMessage(e) });
+      const { imported, failed } = await clmImportInChunks(`${cfg.endpoint}/import`, valid.map(r => ({ row: r.line, name: r.v.name, authority: r.authNames, status: r.v.status || 'Active' })));
+      const mark = (r: CheckedRow): CheckedRow => (failed.has(r.line) ? { ...r, ok: false, issues: [failed.get(r.line)!] } : r);
+      if (!imported) {
+        if (failed.size) setRows(cur => cur?.map(mark) ?? cur);
+        throw Object.assign(new Error('none'), { failedCount: failed.size });
       }
-      const imported = data?.imported?.length ?? 0;
-      const failed = new Map((data?.failed ?? []).map(f => [f.row, f.reason]));
-      if (failed.size) {
-        setRows(cur => cur?.map(r => (failed.has(r.line) ? { ...r, ok: false, issues: [failed.get(r.line)!] } : r)) ?? cur);
-      }
-      if (!imported) throw Object.assign(new Error('none'), { failedCount: failed.size });
-      return { imported, message: failed.size ? `${failed.size} row(s) were refused by the server and skipped.` : undefined };
+      if (failed.size) setRows(cur => cur?.map(mark).filter(r => r.issues.length) ?? cur);
+      return {
+        imported,
+        message: failed.size ? `${failed.size} row(s) were refused by the server. They stay in the review table — download the error report.` : undefined,
+        keepOpen: failed.size > 0,
+      };
     },
     importFailed: e => {
       const x = e as { failedCount?: number; serverMessage?: string };
