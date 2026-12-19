@@ -199,6 +199,12 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
         </MkEntity>
       ) },
     { key: 'auth', label: 'Issuing Authority', width: 320, align: 'left', render: r => <AuthCell names={splitList(r.authority_names)} onMore={() => openAuthView(r)} /> },
+    { key: 'act', label: 'Action', width: 130,
+      render: r => (
+        <MkActions>
+          <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => openForm(r)} />
+        </MkActions>
+      ) },
   ];
 
   return (
