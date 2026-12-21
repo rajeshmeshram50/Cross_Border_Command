@@ -1,0 +1,3 @@
+.clp-tbl.is-shim tbody tr { pointer-events: none; }
+.clp-tbl .clp-shim { margin: 0 auto; }
+.clp-tbl td.is-left .clp-shim { margin: 0; }
