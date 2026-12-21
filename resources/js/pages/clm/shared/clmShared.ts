@@ -23,7 +23,6 @@ import { useToast } from '../../../contexts/ToastContext';
  * Anything else keeps the server's own words where there are any, so the next
  * report names the cause instead of the symptom.
  */
-/** What to tell the user about a failed CLM request: the server's reason, else one that fits the failure. */
 export function clmApiProblem(err: unknown, fallback = 'Please try again.'): string {
   const res = (err as { response?: { status?: number; data?: unknown } })?.response;
   const d = res?.data && typeof res.data === 'object' && !(res.data instanceof Blob)
@@ -35,7 +34,6 @@ export function clmApiProblem(err: unknown, fallback = 'Please try again.'): str
   return fallback;
 }
 
-/** The reason of a failed file download: the server answers those with JSON inside the blob. */
 export async function clmBlobProblem(err: unknown, fallback: string): Promise<string> {
   const res = (err as { response?: { status?: number; data?: unknown } })?.response;
   if (res?.data instanceof Blob) {
@@ -43,36 +41,46 @@ export async function clmBlobProblem(err: unknown, fallback: string): Promise<st
       const d = JSON.parse(await res.data.text()) as { message?: string; errors?: Record<string, string[]> };
       const first = d?.errors ? Object.values(d.errors)[0]?.[0] : undefined;
       if (first || d?.message) return (first || d.message) as string;
-    } catch { /* not JSON: fall through to the status */ }
+    } catch {  }
   }
   return clmApiProblem(err, fallback);
 }
 
-/** Import template download: a failure carries its reason to the import popup's toast. */
 export async function clmTemplateGuard<T>(run: () => Promise<T>): Promise<T> {
   try { return await run(); }
   catch (e) { throw Object.assign(new Error('template'), { userMessage: await clmBlobProblem(e, 'Please try again.') }); }
 }
 
-/** Import check step: a failed lookup shows its reason on the file instead of the raw request error. */
 export async function clmCheckGuard<T>(run: Promise<T>): Promise<T> {
   try { return await run; }
   catch (e) { throw new Error(clmApiProblem(e, 'The file could not be checked. Please try again.')); }
 }
 
-/** Rows the server accepts in one import request. */
+export const CLM_ALL_MAX = 5000;
+export async function clmFetchAll<T>(url: string, params: Record<string, unknown> = {}): Promise<T[]> {
+  const size = 200;
+  const page = (n: number) => api.get<{ data?: T[]; total?: number }>(url, { params: { ...params, per_page: size, page: n } });
+  const first = (await page(1)).data;
+  const rows = [...(first?.data ?? [])];
+  const pages = Math.min(Math.ceil(Number(first?.total ?? rows.length) / size), CLM_ALL_MAX / size);
+  for (let n = 2; n <= pages; n += 4) {
+    const batch = await Promise.all(Array.from({ length: Math.min(4, pages - n + 1) }, (_, i) => page(n + i)));
+    for (const b of batch) rows.push(...(b.data?.data ?? []));
+  }
+  return rows;
+}
+
 export const CLM_IMPORT_CHUNK = 1000;
 
-/** Posts import rows in requests of CLM_IMPORT_CHUNK. A request that fails outright stops the run:
-    its rows and the ones not sent yet come back as failed with the reason. When the very first
-    request fails nothing was imported, so it throws with serverMessage. */
-export async function clmImportInChunks<T extends { row: number }>(url: string, rows: T[]): Promise<{ imported: number; failed: Map<number, string> }> {
+export async function clmImportInChunks<T extends { row: number }>(url: string, rows: T[]): Promise<{ imported: number; failed: Map<number, string>; warnings: string[] }> {
   let imported = 0;
   const failed = new Map<number, string>();
+  const warnings: string[] = [];
   for (let i = 0; i < rows.length; i += CLM_IMPORT_CHUNK) {
     const part = rows.slice(i, i + CLM_IMPORT_CHUNK);
     try {
-      const { data } = await api.post<{ imported?: { row: number }[]; failed?: { row: number; reason: string }[] }>(url, { rows: part });
+      const { data } = await api.post<{ imported?: { row: number }[]; failed?: { row: number; reason: string }[]; warnings?: { row?: number; name?: string; message?: string }[] }>(url, { rows: part });
+      for (const w of data?.warnings ?? []) if (w?.message) warnings.push(`Row ${w.row ?? '?'}: ${w.message}`);
       imported += data?.imported?.length ?? 0;
       for (const f of data?.failed ?? []) failed.set(f.row, f.reason);
     } catch (e) {
@@ -82,8 +90,12 @@ export async function clmImportInChunks<T extends { row: number }>(url: string, 
       break;
     }
   }
-  return { imported, failed };
+  return { imported, failed, warnings };
 }
+
+export const clmImportWarning = (warnings: string[]): string | undefined => (warnings.length
+  ? `${warnings.length} imported row(s) have a warning. ${warnings[0]}${warnings.length > 1 ? ` (+${warnings.length - 1} more)` : ''}`
+  : undefined);
 
 export function loadFailed(
   toast: { error: (title: string, message?: string) => void },
