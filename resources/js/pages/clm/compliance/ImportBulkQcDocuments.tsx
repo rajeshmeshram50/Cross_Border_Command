@@ -72,10 +72,12 @@ function checkRow(line: number, v: SheetRow, auths: Auth[], existing: Set<string
   const name = (v.name ?? '').trim().replace(/\s+/g, ' ');
   if (!name) issues.push('QC Certificate Name is required.');
   else if (name.length > 255) issues.push('QC Certificate Name must be 255 characters or fewer.');
+  else if (/[<>]/.test(name)) issues.push('QC Certificate Name cannot contain < or >.');
 
   const purpose = (v.purpose ?? '').trim();
   if (!purpose) issues.push('Purpose is required.');
   else if (purpose.length > 500) issues.push('Purpose must be 500 characters or fewer.');
+  else if (/[<>]/.test(purpose)) issues.push('Purpose cannot contain < or >.');
 
   const tyRaw = norm(v.type ?? '');
   let docType: 'cert' | 'comp' = 'cert';
@@ -84,6 +86,7 @@ function checkRow(line: number, v: SheetRow, auths: Auth[], existing: Set<string
 
   const params = (v.params ?? '').trim();
   if (params.length > 256) issues.push('QA Testing Parameters must be 256 characters or fewer.');
+  else if (/[<>]/.test(params)) issues.push('QA Testing Parameters cannot contain < or >.');
   const crit = (v.crit ?? '').trim();
   if (crit.length > 256) issues.push('Minimum Acceptance Criteria must be 256 characters or fewer.');
 

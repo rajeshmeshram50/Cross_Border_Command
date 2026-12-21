@@ -27,8 +27,7 @@ export type Lib = {
 export type SegOpt = { name: string; regulatory_status: 'highly' | 'less'; code?: string; buyer_consignee?: string | null; status?: string | null };
 type Reg = 'highly' | 'less';
 
-const NOTE_DOC_NAMES = new Set(['debit note', 'credit note']);
-const isNoteDocName = (name: string) => NOTE_DOC_NAMES.has(name.trim().toLowerCase());
+const isNoteDocName = (name: string) => /\b(debit|credit)\s+note\b/i.test(name);
 
 interface Props {
   open: boolean;
