@@ -1,43 +1,24 @@
-import { forwardRef, memo, useCallback, useEffect, useRef, useState } from 'react';
-import TableFooter from "../../../components/ui/TableFooter";
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import api from '../../../api';
-import { ShimmerClmMaster, ShimmerTableRows } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, loadFailed, usePagedList, useAutoFitRows } from '../shared/clmShared';
+import { loadFailed, usePagedList } from '../shared/clmShared';
+import { Shimmer } from '../../../components/ui/Shimmer';
+import MasterBackButton from '../../../components/ui/MasterBackButton';
+import Tooltip from '../../../components/ui/Tooltip';
+import {
+  MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
+  MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterIcon,
+  MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterFormGrid, MasterField, MasterInput,
+  MasterTextarea, MasterSelectField, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell,
+  MkSr, MkCode, MkEntity, MkClip, MkLine, MkTag, MkPill, MkSwitch, MkActions, MkAction,
+  type MasterColumn, type MasterStageItem,
+} from '../../../components/master-kit';
+import './clause-library.css';
+import '../shared/clm-wizard.css';
 
-/* Named once so the list and its row-fitting agree on the key the fitted page
-   size is remembered under — a mismatch would quietly cost the extra fetch
-   the memory exists to avoid. */
 const CLAUSE_TYPES_URL   = '/clm/clause-types';
 const CLAUSE_LIBRARY_URL = '/clm/clause-library';
-import { ClmPageHeader, ClmBrefBox, ClmSubHead, ICO } from '../shared/ClmPageShell';
-import { DeleteConf, TruncCell } from '../shared/clmCommon';
-import { MasterSelect } from '../../../components/ui/MasterSelect';
-import Tooltip from '../../../components/ui/Tooltip';
-import SearchClear from '../../../components/ui/SearchClear';
 
-/* Locks <body> scroll while a modal is mounted, so the page behind the
- * overlay can't scroll-chain. Captures the prior overflow and restores it on
- * unmount — nesting-safe (a nested modal restores to the parent's 'hidden'
- * while the parent is still open, then the parent restores the original). */
-function useBodyScrollLock() {
-  useEffect(() => {
-    const prevBody = document.body.style.overflow;
-    const prevHtml = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevBody;
-      document.documentElement.style.overflow = prevHtml;
-    };
-  }, []);
-}
-
-/* Next sequential code preview (e.g. CLT-007 / CL-005). Mirrors the backend's
- * allocator exactly — max numeric suffix + 1, then skip any already-taken code
- * — instead of `count + 1`, which showed a DUPLICATE of an existing code once
- * a middle row had been deleted (e.g. previewed CLT-006 but saved CLT-007). */
 function nextSeqCode(codes: string[], prefix: string): string {
   const taken = new Set(codes);
   const re = new RegExp(`^${prefix}-(\\d+)$`);
@@ -51,811 +32,618 @@ function nextSeqCode(codes: string[], prefix: string): string {
   return code;
 }
 
-/* Central CLM → Clause Library Master (two tabs: Types + Library). */
-
-/* Capitalize the first character as the user types so clause/document titles
- * always start with a capital letter (looks professional). Only touches index
- * 0 — the rest of the text is left exactly as typed. */
 const capitalizeFirst = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
-type ClType = { id: number; code: string; name: string; description: string; in_use?: number };
-type ClLib = { id: number; code: string; clause_type: string; name: string; party: string; clause_status: string; content: string | null; in_use?: number };
+type Creator = { creator?: { name?: string | null } | null; created_by_name?: string };
+type ClType = Creator & {
+  id: number; code: string; name: string; in_use?: number;
+  status?: string; created_at?: string;
+};
+type ClLib = Creator & {
+  id: number; code: string; clause_type: string; name: string; party: string; clause_status: string; content: string | null;
+  status?: string; created_at?: string; has_content?: boolean; content_preview?: string | null;
+};
+type ClauseSave = Pick<ClLib, 'clause_type' | 'name' | 'party' | 'clause_status'> & { content?: string };
+type RowStatus = 'active' | 'inactive';
+const creatorOf = (r: Creator) => r.creator?.name || r.created_by_name || undefined;
+const shownCode = (code: string) => code.replace(/^CLT-/i, 'CT-').replace(/^CL-/i, 'CLS-');
+const storedSearch = (q: string) => q.replace(/\bCLS(?=-|\d|$)/gi, 'CL').replace(/\bCT(?=-\d|\d)/gi, 'CLT').replace(/\bCT-$/i, 'CLT-');
+type Tab = 'types' | 'lib';
+type FormState = { kind: 'type'; row: ClType | null } | { kind: 'lib'; row: ClLib | null } | null;
+
+const svg = (children: ReactNode) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const ICON = {
+  clause: svg(<><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /><line x1="9" y1="7" x2="16" y2="7" /><line x1="9" y1="11" x2="14" y2="11" /></>),
+  type: svg(<><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>),
+  user: svg(<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>),
+  filePlus: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="12" x2="12" y2="18" /><line x1="9" y1="15" x2="15" y2="15" /></svg>,
+  lines: svg(<><line x1="4" y1="6" x2="20" y2="6" /><line x1="4" y1="10" x2="20" y2="10" /><line x1="4" y1="14" x2="16" y2="14" /><line x1="4" y1="18" x2="12" y2="18" /></>),
+};
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const shortDate = (iso?: string) => {
+  if (!iso) return undefined;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return undefined;
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+};
+
+const htmlText = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '';
+
+const previewText = (html: string | null) =>
+  htmlText(String(html ?? '').slice(0, 4000).replace(/<(br|\/p|\/div|\/li|\/h[1-6])>/gi, ' ')).replace(/\s+/g, ' ').trim();
+
+const AutoInput = ({ value }: { value: string }) => (
+  <div className="cll-auto">
+    <MasterInput readOnlyLook value={value} />
+    <span className="cll-auto__tag">AUTO</span>
+  </div>
+);
+
+const CreatedBy = ({ name }: { name?: string }) => (
+  <MkLine teal icon={ICON.user}>Created by {name ? <MkClip text={name} max={24} /> : '—'}</MkLine>
+);
 
 export default function ClmClauseLibraryPage() {
   const toast = useToast();
-  const [tab, setTab]       = useState<'type'|'lib'>('type');
-  /* The full type list, kept ONLY to populate the Clause Library form's type
-     picker. The two LISTS are no longer fetched here — each pane asks the
-     server for its own page (see TypesPane / LibraryPane), because pulling 500
-     rows per tab to show ten was ~450 KB and 275 ms on every visit. A picker
-     genuinely needs every option, so this one stays unpaged. */
-  const [types, setTypes]   = useState<ClType[]>([]);
-  const [paneBooted, setPaneBooted] = useState(false);
-  const onPaneBooted = useCallback(() => setPaneBooted(true), []);
-  /* The full type list only feeds the Library tab's picker, so it loads the
-     first time that tab is opened. */
-  const [typesWanted, setTypesWanted] = useState(false);
-  useEffect(() => { if (tab === 'lib') setTypesWanted(true); }, [tab]);
-  /* Bumped after any save/delete. The panes watch it and refetch their current
-     page — the parent no longer holds their rows, so it cannot hand them down. */
+  const [tab, setTab] = useState<Tab>('lib');
+  const [types, setTypes] = useState<ClType[]>([]);
+  const [typesLoaded, setTypesLoaded] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const reload = () => setReloadKey(k => k + 1);
+  const reload = useCallback(() => setReloadKey(k => k + 1), []);
+  const [form, setForm] = useState<FormState>(null);
+  const clauseCodes = useRef<string[]>([]);
+  const keepClauseCodes = useCallback((codes: string[]) => { clauseCodes.current = codes; }, []);
 
   useEffect(() => {
-    if (!typesWanted) return;
-    api.get<{ status: boolean; data: ClType[] }>('/clm/clause-types')
-      .then(t => setTypes(t.data.data ?? []))
-      .catch((e) => loadFailed(toast, 'clause types', e));
-  }, [reloadKey, typesWanted]); // eslint-disable-line react-hooks/exhaustive-deps
+    api.get<{ data: ClType[] }>(CLAUSE_TYPES_URL)
+      .then(r => { setTypes(r.data.data ?? []); setTypesLoaded(true); })
+      .catch(e => loadFailed(toast, 'clause types', e));
+  }, [reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* Each pane owns its own fetch, so switching tabs is just a tab change —
-     the incoming pane shows its own skeleton while its first page lands. */
-  const switchTab = (next: 'type' | 'lib') => { if (next !== tab) setTab(next); };
+  const typeByName = useMemo(() => new Map(types.map(t => [t.name.trim().toLowerCase(), t])), [types]);
+  const clauseCount = useMemo(() => types.reduce((n, t) => n + (t.in_use ?? 0), 0), [types]);
 
-  const pillSwitcher = (
-    <div className="clm-pill-group">
-      <button className={`clm-pill ${tab === 'type' ? 'active' : ''}`} onClick={() => switchTab('type')}>
-        <span className="clm-pill-ico"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span>
-        Clause Types
-      </button>
-      <button className={`clm-pill ${tab === 'lib' ? 'active' : ''}`} onClick={() => switchTab('lib')}>
-        <span className="clm-pill-ico"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
-        Clause Library
-      </button>
-    </div>
-  );
-
-  return (
-    <div className="clm-root">
-      <style>{CLM_CSS}</style>
-      {!paneBooted && <ShimmerClmMaster cols={4} twoTab />}
-
-      <ClmPageHeader
-        icon={ICO.hCl}
-        title="Clause Library Master"
-        sub="Manage reusable legal clauses for CLM agreement generation workflows."
-        rightSlot={pillSwitcher}
-      />
-
-      <ClmBrefBox
-        icon={ICO.bCl}
-        label="Clause Library"
-        sub="Manage reusable legal clauses and clause types for CLM agreement workflows."
-        steps={[
-          { n: '01', title: 'Create Clause Type',     desc: 'Define clause categories like Core Legal, Financial, Risk.', icon: ICO.grid },
-          { n: '02', title: 'Draft Clause',           desc: 'Author reusable clause text with placeholders.',             icon: ICO.edit },
-          { n: '03', title: 'Set Applicable Party',   desc: 'Define customer, consignee, and supplier applicability.',        icon: ICO.users },
-          { n: '04', title: 'Insert Placeholders',    desc: 'Embed dynamic placeholders in clause content.',              icon: ICO.zap },
-          { n: '05', title: 'Use in Agreements',      desc: 'Insert clauses in CLM agreement drafts automatically.',      icon: ICO.check },
-        ]}
-      />
-
-      {tab === 'type'
-        ? <TypesPane reloadKey={reloadKey} reload={reload} onBooted={onPaneBooted} />
-        : <LibraryPane types={types} reloadKey={reloadKey} reload={reload} onBooted={onPaneBooted} />}
-    </div>
-  );
-}
-
-
-function TypesPane({ reloadKey, reload, onBooted }: { reloadKey: number; reload: () => void; onBooted: () => void }) {
-  const toast = useToast();
-  const { rows, total, loading, booted, search, setSearch, page, setPage, rpp, setRpp } =
-    usePagedList<ClType>(CLAUSE_TYPES_URL, reloadKey);
-  useEffect(() => { if (booted) onBooted(); }, [booted, onBooted]);
-  const [editing, setEditing] = useState<ClType | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<ClType | null>(null);
-
-  /* `rows` IS the page — sorted, searched and sliced by the endpoint. The
-     client-side sort/filter/paginate that used to live here would now be
-     re-filtering ten already-filtered rows. */
-  const slice     = rows;
-  /* usePagedList reports one `loading`. Split it by whether there is anything
-     on screen: a first load has no rows, so it gets the skeleton; a refetch
-     still shows the previous page, so it is dimmed rather than blanked —
-     blanking it would make a page change look like the list emptied. */
-  /* Skeleton rows on every load (search, page, after a save or delete), not a half-faded table. */ const firstLoad  = loading;
-  const isEmpty   = booted && !loading && rows.length === 0;
-  const start     = (page - 1) * rpp;
-  const safePage  = page;
-  const autoFitRef = useRef(true);
-  const scrollRef  = useRef<HTMLDivElement | null>(null);
-  const fillH      = useAutoFitRows(scrollRef, autoFitRef, setRpp, [total], CLAUSE_TYPES_URL);
-
-  /* Highest code seen on page 1, kept for the Add modal's code preview.
-     The list is ordered newest-first, so page 1 carries the highest code —
-     but on page 5 the rows in hand are old ones and the preview would suggest
-     a code that already exists. Captured once and held.
-     It is only a preview either way: onSave sends {name, description} and the
-     server allocates the real code under a row lock. */
-  const topCodeRef = useRef<string[]>([]);
-  useEffect(() => {
-    if (page === 1 && rows.length) topCodeRef.current = rows.map(r => r.code);
-  }, [page, rows]);
-
-  const onSave = async (form: { name: string; description: string }, id?: number) => {
+  const [statusNow, setStatusNow] = useState<Record<string, RowStatus>>({});
+  const [statusBusy, setStatusBusy] = useState<string | null>(null);
+  const statusOf = (kind: 'type' | 'lib', r: { id: number; status?: string }): RowStatus =>
+    statusNow[`${kind}:${r.id}`] ?? ((r.status ?? 'active').toLowerCase() === 'inactive' ? 'inactive' : 'active');
+  const toggleStatus = async (kind: 'type' | 'lib', r: { id: number; code: string; status?: string }) => {
+    const key = `${kind}:${r.id}`;
+    if (statusBusy) return;
+    const next: RowStatus = statusOf(kind, r) === 'active' ? 'inactive' : 'active';
+    const noun = kind === 'type' ? 'Clause type' : 'Clause';
+    setStatusBusy(key);
     try {
-      if (id) await api.put(`/clm/clause-types/${id}`, form);
-      else    await api.post('/clm/clause-types', form);
-      toast.success(id ? 'Updated' : 'Added', form.name);
-      setModalOpen(false); setEditing(null); reload();
+      await api.put(`${kind === 'type' ? CLAUSE_TYPES_URL : CLAUSE_LIBRARY_URL}/${r.id}`, { status: next });
+      setStatusNow(m => ({ ...m, [key]: next }));
+      toast.success(`${noun} ${shownCode(r.code)} ${next === 'active' ? 'activated' : 'deactivated'}`);
+      reload();
     } catch (e: any) {
-      // The Clause Type modal surfaces field-level messages (duplicate name,
-      // 422) inline below the input. Only fall back to a toast when there's no
-      // such message to show there, so validation errors aren't shown twice
-      // (CBC-446).
+      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${shownCode(r.code)}`, e?.response?.data?.message ?? 'Please try again.');
+    } finally {
+      setStatusBusy(null);
+    }
+  };
+
+  const writeType = async (name: string, id?: number) => {
+    try {
+      if (id) await api.put(`${CLAUSE_TYPES_URL}/${id}`, { name, description: '' });
+      else    await api.post(CLAUSE_TYPES_URL, { name, description: '' });
+      toast.success(id ? 'Clause type updated' : 'Clause type created', name);
+      reload();
+    } catch (e: any) {
       const inlineMsg = e?.response?.data?.errors?.name?.[0] ?? e?.response?.data?.message;
-      if (!inlineMsg) toast.error('Save failed', 'Could not save');
-      throw e;   // let the modal surface field-level (422) errors below the field
+      if (!inlineMsg) toast.error('Save failed', 'Could not save the clause type');
+      throw e;
     }
   };
-  const onDelete = async () => {
-    if (!pendingDelete) return;
-    try { await api.delete(`/clm/clause-types/${pendingDelete.id}`); toast.success('Deleted', pendingDelete.name); setPendingDelete(null); reload(); }
-    catch (e: any) { toast.error('Delete failed', e?.response?.data?.message ?? 'Could not delete'); }
+
+  const saveType = async (name: string, id?: number) => {
+    await writeType(name, id);
+    setForm(null);
+    if (!id) setTab('types');
   };
 
-  return (
-    <div className="clm-page-card">
-      <div className="clm-tabs-bar" style={{ justifyContent: 'space-between' }}>
-        <ClmSubHead title="Clause Types" count={total}
-          sub="The groups reusable legal clauses are filed under." />
-        <div className="clm-search clm-search-grow">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          <input autoComplete="off" type="text" placeholder="Search clause types…" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
-          <SearchClear show={search} onClear={() => { setSearch(''); setPage(1); }} />
-        </div>
-        <button className="clm-add-btn" onClick={() => { setEditing(null); setModalOpen(true); }}>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Add Clause Type
-        </button>
-      </div>
-
-      <div className="clm-tab-body has-data">
-          <div className={`clm-table-wrap clm-table-fill ${isEmpty ? 'clm-fill-empty' : ''}`} ref={scrollRef} style={{ minHeight: fillH, maxHeight: fillH }}>
-            {/* Dim the rows, not the pager — the pager is how you leave a page
-                you are already waiting on, so it stays solid and clickable. */}
-            <div className="clm-tscroll"><table className="clm-table">
-              <thead><tr>
-                {/* Shares, not pixels — the Segment Master pattern. With three
-                    pixel-width columns and one free one, the name column
-                    absorbed every spare pixel on the page: on a wide screen it
-                    ran past 1500px, which left the row as two clumps with a
-                    void between them and ACTIONS pinned in the far corner.
-                    Shares spread the slack across all five instead. */}
-                <th style={{ width: '6%', textAlign: 'center' }}>SR. NO</th>
-                <th style={{ width: '13%', textAlign: 'center' }}>TYPE ID</th>
-                <th style={{ width: '46%' }}>CLAUSE TYPE NAME</th>
-                {/* in_use is computed server-side and already decides whether
-                    the row can be edited or deleted. It was reachable only by
-                    hovering a disabled button, so the one real fact this table
-                    had left was invisible — and the row had nothing to fill its
-                    middle with. (description is not an option: the form drops
-                    it, so it is empty on every row.) */}
-                <th style={{ width: '15%', textAlign: 'center' }}>CLAUSES</th>
-                <th style={{ width: '20%', textAlign: 'center' }}>ACTIONS</th>
-              </tr></thead>
-              <tbody>
-                {firstLoad && <ShimmerTableRows rows={rpp} cols={5} cellClassName="clm-skel-cell" keyPrefix="clm-type-shim" />}
-                {!firstLoad && rows.map((r, i) => (
-                  <tr key={r.id}>
-                    <td className="clm-td-num">{start + i + 1}</td>
-                    <td style={{ textAlign: 'center' }}><span className="clm-code-pill">{r.code}</span></td>
-                    {/* Fills the column, then ellipsis with the full name in a
-                        tooltip - as the DD document name does (QA #49). A flat
-                        30-character cut left most of a 46% column empty. */}
-                    <TruncCell value={r.name} />
-                    <td style={{ textAlign: 'center' }}>
-                      <Tooltip label={(r.in_use ?? 0) > 0 ? `Used by ${r.in_use} clause${r.in_use === 1 ? '' : 's'} in the Clause Library` : 'Not used by any clause yet'}>
-                        <span className={`clm-use-count${(r.in_use ?? 0) > 0 ? ' is-used' : ''}`}>{r.in_use ?? 0}</span>
-                      </Tooltip>
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <div className="clm-actions">
-                        {(() => {
-                          // A clause type used in the Clause Library can't be edited —
-                          // the library references it by name, so renaming would orphan
-                          // those clauses. Disable the edit button and explain why.
-                          const used = (r.in_use ?? 0) > 0;
-                          return (
-                            <Tooltip label={used ? `Used by ${r.in_use} clause${r.in_use === 1 ? '' : 's'} in the Clause Library — can't edit. Remove or reassign ${r.in_use === 1 ? 'that clause' : 'those clauses'} first.` : 'Edit'}>
-                              <button
-                                className="clm-act clm-act-edit"
-                                disabled={used}
-                                style={used ? { opacity: .4, cursor: 'not-allowed' } : undefined}
-                                onClick={() => { if (used) return; setEditing(r); setModalOpen(true); }}
-                              ><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg></button>
-                            </Tooltip>
-                          );
-                        })()}
-                        {(() => {
-                          // Same rule as edit: a clause type referenced by the Clause
-                          // Library can't be deleted — it would orphan those clauses.
-                          const used = (r.in_use ?? 0) > 0;
-                          return (
-                            <Tooltip label={used ? `Used by ${r.in_use} clause${r.in_use === 1 ? '' : 's'} in the Clause Library — can't delete. Remove or reassign ${r.in_use === 1 ? 'that clause' : 'those clauses'} first.` : 'Delete'}>
-                              <button
-                                className="clm-act clm-act-del"
-                                aria-label="Delete"
-                                disabled={used}
-                                style={used ? { opacity: .4, cursor: 'not-allowed' } : undefined}
-                                onClick={() => { if (used) return; setPendingDelete(r); }}
-                              ><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
-                            </Tooltip>
-                          );
-                        })()}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>
-            {isEmpty && (
-              <div className="clm-empty" style={{ flex: 1 }}>
-                <div className="clm-empty-ico">{ICO.bCl}</div>
-                {/* Search now runs on the server, so an empty page is far more
-                    often "nothing matched" than "nothing exists" — saying the
-                    wrong one on a 200-row master reads as data loss. */}
-                <div className="clm-empty-title">{search ? 'No matching clause types' : 'No clause types yet'}</div>
-                <div className="clm-empty-sub">
-                  {search ? 'No results match the current search.' : 'Click + Add Clause Type to create the first record.'}
-                </div>
-              </div>
-            )}
-            {/* Shown when empty too (QA #47): the footer is part of the card, and without it an empty list was a bare box with nothing at the bottom. */}
-            {booted && (
-              <TableFooter total={total} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
-            )}
-          </div>
-      </div>
-
-      {modalOpen && <ClauseTypeModal title={editing ? 'Edit Clause Type' : 'Add Clause Type'} code={editing?.code ?? nextSeqCode(topCodeRef.current, 'CLT')} isEdit={!!editing} initialName={editing?.name ?? ''} onClose={() => { setModalOpen(false); setEditing(null); }} onSave={(name) => onSave({ name, description: '' }, editing?.id)} />}
-      {pendingDelete && createPortal(<DeleteConf title="Delete clause type?" sub={`${pendingDelete.name} (${pendingDelete.code}) will be removed.`} onCancel={() => setPendingDelete(null)} onConfirm={onDelete} />, document.body)}
-    </div>
-  );
-}
-
-function LibraryPane({ types, reloadKey, reload, onBooted }: { types: ClType[]; reloadKey: number; reload: () => void; onBooted: () => void }) {
-  const toast = useToast();
-  const { rows, total, loading, booted, search, setSearch, page, setPage, rpp, setRpp } =
-    usePagedList<ClLib>(CLAUSE_LIBRARY_URL, reloadKey);
-  useEffect(() => { if (booted) onBooted(); }, [booted, onBooted]);
-  const [editing, setEditing] = useState<ClLib | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<ClLib | null>(null);
-
-  /* `rows` IS the page — the endpoint sorts, searches and slices. */
-  const slice      = rows;
-  // See the note in TypesPane — one `loading` split by what is already on screen.
-  /* Skeleton rows on every load (search, page, after a save or delete), not a half-faded table. */ const firstLoad  = loading;
-  const isEmpty    = booted && !loading && rows.length === 0;
-  const start      = (page - 1) * rpp;
-  const safePage   = page;
-  const autoFitRef = useRef(true);
-  const scrollRef  = useRef<HTMLDivElement | null>(null);
-  const fillH      = useAutoFitRows(scrollRef, autoFitRef, setRpp, [total], CLAUSE_LIBRARY_URL);
-
-  /* Code preview for the Add modal — page 1 carries the highest codes because
-     the list is newest-first. See the note in TypesPane. */
-  const topCodeRef = useRef<string[]>([]);
-  useEffect(() => {
-    if (page === 1 && rows.length) topCodeRef.current = rows.map(r => r.code);
-  }, [page, rows]);
-
-  // Auto-fit lives in useAutoFitRows() above — both tabs share it so they
-  // cannot drift apart on the row height or the floor.
-
-  const onSave = async (form: Omit<ClLib, 'id'|'code'>, id?: number) => {
+  const saveClause = async (f: ClauseSave, id?: number) => {
     try {
-      if (id) await api.put(`/clm/clause-library/${id}`, form);
-      else    await api.post('/clm/clause-library', form);
-      toast.success(id ? 'Updated' : 'Added', form.name);
-      setModalOpen(false); setEditing(null); reload();
+      if (id) await api.put(`${CLAUSE_LIBRARY_URL}/${id}`, f);
+      else    await api.post(CLAUSE_LIBRARY_URL, f);
+      toast.success(id ? 'Clause updated' : 'Clause created', f.name);
+      setForm(null);
+      if (!id) setTab('lib');
+      reload();
     } catch (e: any) {
-      toast.error('Save failed', e?.response?.data?.message ?? 'Could not save');
-      throw e;   // let the modal surface field-level (422) errors inline
-    }
-  };
-  const onDelete = async () => {
-    if (!pendingDelete) return;
-    try { await api.delete(`/clm/clause-library/${pendingDelete.id}`); toast.success('Deleted', pendingDelete.name); setPendingDelete(null); reload(); }
-    catch (e: any) {
-      toast.error('Delete failed', e?.response?.data?.message ?? 'Could not delete');
-      // 409 = it became used since the list loaded: close the popup and refresh so the lock shows.
-      if (e?.response?.status === 409) { setPendingDelete(null); reload(); }
+      const status = e?.response?.status;
+      if (status !== 409 && status !== 422) toast.error('Save failed', e?.response?.data?.message ?? 'Could not save');
+      throw e;
     }
   };
 
-  const typeBadge = (t: string) => {
-    const m: Record<string, string> = {
-      'Core Legal': 'clm-badge-teal', 'Commercial': 'clm-badge-emerald', 'Financial': 'clm-badge-amber',
-      'Risk': 'clm-badge-red', 'Regulatory': 'clm-badge-violet', 'Operational': 'clm-badge-emerald',
-      'IP & Confidentiality': 'clm-badge-pink', 'Dispute & Arbitration': 'clm-badge-orange',
-    };
-    return m[t] ?? 'clm-badge-slate';
-  };
+  const tabs = (
+    <MasterTabs<Tab>
+      ariaLabel="Clause Library"
+      value={tab}
+      onChange={setTab}
+      tabs={[
+        { key: 'types', label: 'Clause Types', icon: ICON.type, count: typesLoaded ? types.length : null },
+        { key: 'lib', label: 'Clause Library', icon: ICON.clause, count: typesLoaded ? clauseCount : null },
+      ]}
+    />
+  );
+
+  const typeColumns = (start: number): MasterColumn<ClType>[] => [
+    { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Clause Type ID', width: 140, render: r => <MkCode code={shownCode(r.code)} date={shortDate(r.created_at)} /> },
+    {
+      key: 'type', label: 'Clause Type', width: 850, align: 'left', indent: true,
+      render: r => (
+        <MkEntity size="lg" icon={ICON.type} title={r.name} maxChars={60}
+          extra={<MkPill tone="cyan" dot>{plural(r.in_use ?? 0, 'clause')}</MkPill>}>
+          <CreatedBy name={creatorOf(r)} />
+        </MkEntity>
+      ),
+    },
+    {
+      key: 'act', label: 'Action', width: 126,
+      render: r => {
+        const used = (r.in_use ?? 0) > 0;
+        return (
+          <MkActions>
+            <MkAction
+              icon={MasterIcon.edit(null)}
+              label={used ? `Used by ${plural(r.in_use ?? 0, 'clause')} — can't edit` : 'Edit Clause Type'}
+              onClick={() => used
+                ? toast.warning('Clause type in use', `Used by ${plural(r.in_use ?? 0, 'clause')} in the Clause Library. Remove or reassign them first.`)
+                : setForm({ kind: 'type', row: r })}
+            />
+            <MkSwitch on={statusOf('type', r) === 'active'} label={statusOf('type', r) === 'active' ? 'Active' : 'Inactive'}
+              busy={statusBusy === `type:${r.id}`} onClick={() => toggleStatus('type', r)} />
+          </MkActions>
+        );
+      },
+    },
+  ];
+
+  const clauseColumns = (start: number): MasterColumn<ClLib>[] => [
+    { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Clause ID', width: 116, render: r => <MkCode code={shownCode(r.code)} date={shortDate(r.created_at)} /> },
+    {
+      key: 'name', label: 'Clause Name', width: 290, align: 'left', indent: true,
+      render: r => (
+        <MkEntity size="lg" icon={ICON.clause} title={r.name || 'Untitled clause'} maxChars={32}>
+          <CreatedBy name={creatorOf(r)} />
+        </MkEntity>
+      ),
+    },
+    {
+      key: 'type', label: 'Clause Type', width: 250, align: 'left', indent: true,
+      render: r => {
+        const t = typeByName.get(r.clause_type.trim().toLowerCase());
+        return (
+          <MkEntity size="lg" icon={ICON.type} title={r.clause_type} maxChars={22} extra={t && <MkTag>{shownCode(t.code)}</MkTag>}>
+            <MkLine icon={ICON.clause}>{plural(t?.in_use ?? 0, 'clause')} in this type</MkLine>
+          </MkEntity>
+        );
+      },
+    },
+    {
+      key: 'content', label: 'Clause Content', width: 380, align: 'left',
+      render: r => {
+        const text = previewText(r.content ?? r.content_preview ?? null);
+        return text
+          ? <Tooltip label={text.length > 600 ? `${text.slice(0, 600)}…` : text}><div className="cll-preview">{text}</div></Tooltip>
+          : <span className="cll-none">{r.has_content ? 'Content saved' : 'No content yet'}</span>;
+      },
+    },
+    {
+      key: 'act', label: 'Action', width: 148,
+      render: r => (
+        <MkActions>
+          <MkAction icon={MasterIcon.edit(null)} label="Edit Clause" onClick={() => setForm({ kind: 'lib', row: r })} />
+          <MkSwitch on={statusOf('lib', r) === 'active'} label={statusOf('lib', r) === 'active' ? 'Active' : 'Inactive'}
+            busy={statusBusy === `lib:${r.id}`} onClick={() => toggleStatus('lib', r)} />
+        </MkActions>
+      ),
+    },
+  ];
 
   return (
-    <div className="clm-page-card">
-      <div className="clm-tabs-bar" style={{ justifyContent: 'space-between' }}>
-        <ClmSubHead title="Clause Library" count={total}
-          sub="Reusable legal clauses that agreement generation draws from." />
-        <div className="clm-search clm-search-grow">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          <input autoComplete="off" type="text" placeholder="Search clause library…" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
-          <SearchClear show={search} onClear={() => { setSearch(''); setPage(1); }} />
-        </div>
-        <button className="clm-add-btn" onClick={() => { setEditing(null); setModalOpen(true); }}>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Add Clause
-        </button>
-      </div>
+    <MasterPage>
+      <MasterHeader
+        icon={ICON.clause}
+        title="Clause Library"
+        subtitle="Store reusable legal clauses with versions to draft agreements faster and consistently."
+        actions={<>
+          <MasterBackButton />
+          <MasterHeaderButton onClick={() => setForm({ kind: 'type', row: null })}>{ICON.filePlus}Add Clause Type</MasterHeaderButton>
+          <MasterHeaderButton onClick={() => setForm({ kind: 'lib', row: null })}>{MasterIcon.plus(13, 2.8)}Add Clauses</MasterHeaderButton>
+        </>}
+      />
 
-      <div className="clm-tab-body has-data">
-          <div className={`clm-table-wrap clm-table-fill ${isEmpty ? 'clm-fill-empty' : ''}`} ref={scrollRef} style={{ minHeight: fillH, maxHeight: fillH }}>
-            {/* Dim the rows, not the pager — the pager is how you leave a page
-                you are already waiting on, so it stays solid and clickable. */}
-            <div className="clm-tscroll"><table className="clm-table">
-              <thead><tr>
-                <th style={{ width: 52, textAlign: 'center' }}>SR. NO</th>
-                <th style={{ width: 110, textAlign: 'center' }}>CLAUSE ID</th>
-                <th style={{ width: 170, textAlign: 'center' }}>CLAUSE TYPE</th>
-                <th>CLAUSE NAME</th>
-                <th style={{ width: 90, textAlign: 'center' }}>ACTIONS</th>
-              </tr></thead>
-              <tbody>
-                {firstLoad && <ShimmerTableRows rows={rpp} cols={5} cellClassName="clm-skel-cell" keyPrefix="clm-lib-shim" />}
-                {!firstLoad && rows.map((r, i) => (
-                  <tr key={r.id}>
-                    <td className="clm-td-num">{start + i + 1}</td>
-                    <td style={{ textAlign: 'center' }}><span className="clm-code-pill">{r.code}</span></td>
-                    {/* The badge stops at the column's edge with an ellipsis. A
-                        30-character cut made it wider than its 170px column, so it
-                        ran under the Clause Name beside it. */}
-                    <td style={{ textAlign: 'center' }}>
-                      <Tooltip label={r.clause_type} disabled={r.clause_type.length <= 22}>
-                        <span className={`clm-badge ${typeBadge(r.clause_type)}`} style={{ display: 'inline-block', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{r.clause_type}</span>
-                      </Tooltip>
-                    </td>
-                    {/* Fills the column, then ellipsis (QA #50) - see Clause Types. */}
-                    <TruncCell value={r.name} />
-                    <td style={{ textAlign: 'center' }}>
-                      <div className="clm-actions">
-                        <Tooltip label="Edit"><button className="clm-act clm-act-edit" aria-label="Edit" onClick={() => { setEditing(r); setModalOpen(true); }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg></button></Tooltip>
-                        {(() => {
-                          // A clause inserted into a CTC agreement, Agreement Library, T&C or Trade Document
-                          // can't be deleted (best-effort match, see libraryIndex). Guard mirrors clause types.
-                          const used = (r.in_use ?? 0) > 0;
-                          return (
-                            <Tooltip label={used ? "Used in a CTC agreement, Agreement Library, Terms and Conditions or Trade Document — can't delete." : 'Delete'}>
-                              <button className="clm-act clm-act-del" aria-label="Delete" disabled={used} style={used ? { opacity: .4, cursor: 'not-allowed' } : undefined} onClick={() => { if (used) return; setPendingDelete(r); }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
-                            </Tooltip>
-                          );
-                        })()}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>
-            {isEmpty && (
-              <div className="clm-empty" style={{ flex: 1 }}>
-                <div className="clm-empty-ico">{ICO.bCl}</div>
-                <div className="clm-empty-title">{search ? 'No matching clauses' : 'No clauses yet'}</div>
-                <div className="clm-empty-sub">
-                  {search ? 'No results match the current search.' : 'Click + Add Clause to create the first record.'}
-                </div>
-              </div>
-            )}
-            {/* Shown when empty too (QA #47): the footer is part of the card, and without it an empty list was a bare box with nothing at the bottom. */}
-            {booted && (
-              <TableFooter total={total} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
-            )}
-          </div>
-      </div>
+      {tab === 'types' ? (
+        <ClausePane<ClType>
+          key="types"
+          endpoint={CLAUSE_TYPES_URL}
+          reloadKey={reloadKey}
+          tabs={tabs}
+          columns={typeColumns}
+          isOff={r => statusOf('type', r) === 'inactive'}
+          searchName="clause-type-search"
+          placeholder="Search by clause type ID or clause type..."
+          unit={['clause type', 'clause types']}
+          emptyIcon={ICON.type}
+          addLabel="Add Clause Type"
+          onAdd={() => setForm({ kind: 'type', row: null })}
+        />
+      ) : (
+        <ClausePane<ClLib>
+          key="lib"
+          endpoint={CLAUSE_LIBRARY_URL}
+          reloadKey={reloadKey}
+          tabs={tabs}
+          columns={clauseColumns}
+          isOff={r => statusOf('lib', r) === 'inactive'}
+          searchName="clause-library-search"
+          placeholder="Search by clause ID, clause name, clause type or content..."
+          unit={['clause', 'clauses']}
+          emptyIcon={ICON.clause}
+          addLabel="Add Clauses"
+          onAdd={() => setForm({ kind: 'lib', row: null })}
+          onFirstPage={keepClauseCodes}
+        />
+      )}
 
-      {modalOpen && <ClauseLibModal existing={editing} types={types} nextCode={nextSeqCode(topCodeRef.current, 'CL')} onTypeCreated={reload} onClose={() => { setModalOpen(false); setEditing(null); }} onSave={(f) => onSave(f, editing?.id)} />}
-      {pendingDelete && createPortal(<DeleteConf title="Delete clause?" sub={`${pendingDelete.name} (${pendingDelete.code}) will be removed.`} onCancel={() => setPendingDelete(null)} onConfirm={onDelete} />, document.body)}
-    </div>
+      {form?.kind === 'type' && (
+        <ClauseTypeModal
+          existing={form.row}
+          code={shownCode(form.row?.code ?? nextSeqCode(types.map(t => t.code), 'CLT'))}
+          types={types}
+          onClose={() => setForm(null)}
+          onSave={name => saveType(name, form.row?.id)}
+        />
+      )}
+      {form?.kind === 'lib' && (
+        <ClauseLibModal
+          existing={form.row}
+          types={types}
+          nextCode={shownCode(nextSeqCode(clauseCodes.current, 'CL'))}
+          onCreateType={name => writeType(name)}
+          onClose={() => setForm(null)}
+          onSave={f => saveClause(f, form.row?.id)}
+        />
+      )}
+    </MasterPage>
   );
 }
 
-/* Memoized contenteditable rich editor for the clause modal — same
- * pattern as the T&C editor (React.memo isolates the DOM from parent
- * re-renders so manual innerHTML mutations are never wiped). */
-const ClauseRichEditor = memo(forwardRef<HTMLDivElement, { initialHTML: string; onInput?: () => void }>(
-  function ClauseRichEditor({ initialHTML, onInput }, ref) {
-    const inited = useRef(false);
-    return (
-      <div
-        ref={(node) => {
-          if (typeof ref === 'function') ref(node);
-          else if (ref) (ref as { current: HTMLDivElement | null }).current = node;
-          if (node && !inited.current) {
-            node.innerHTML = initialHTML;
-            inited.current = true;
-          }
-        }}
-        className="clm-editor-body"
-        contentEditable
-        suppressContentEditableWarning
-        onInput={onInput}
-        data-placeholder="Write the clause text here…"
-      />
-    );
-  }
-));
-
-function ClauseLibModal(props: {
-  existing:        ClLib | null;
-  types:           ClType[];
-  nextCode:        string;
-  onTypeCreated:   () => void | Promise<void>;
-  onClose:         () => void;
-  onSave:          (f: Omit<ClLib, 'id'|'code'>) => void;
+function ClausePane<R extends { id: number; code: string }>({
+  endpoint, reloadKey, tabs, columns, isOff, searchName, placeholder, unit, emptyIcon, addLabel, onAdd, onFirstPage,
+}: {
+  endpoint: string;
+  reloadKey: number;
+  tabs: ReactNode;
+  columns: (start: number) => MasterColumn<R>[];
+  isOff: (row: R) => boolean;
+  searchName: string;
+  placeholder: string;
+  unit: [string, string];
+  emptyIcon: ReactNode;
+  addLabel: string;
+  onAdd: () => void;
+  onFirstPage?: (codes: string[]) => void;
 }) {
-  const { existing, types, nextCode, onTypeCreated, onClose, onSave } = props;
-  const toast = useToast();
-  const isEdit = !!existing;
-  useBodyScrollLock();
+  const { rows, total, booted, replacing, search, setSearch, page, setPage, rpp, setRpp } = usePagedList<R>(endpoint, reloadKey);
+  const [box, setBox] = useState(search);
 
-  /* Form fields. Per the design brief, party + status are dropped from
-   * the visible form — we still send them in the payload (defaults) so
-   * the backend contract stays compatible. */
+  useEffect(() => {
+    if (page === 1 && rows.length) onFirstPage?.(rows.map(r => r.code));
+  }, [page, rows, onFirstPage]);
+
+  const start = (page - 1) * rpp;
+  const cols = columns(start);
+  const shimmer = !booted || replacing;
+  const shimCols: MasterColumn<number>[] = cols.map(({ key, label, width, align, indent }) => ({
+    key, label, width, align, indent,
+    render: () => <Shimmer width={align === 'left' ? '80%' : '60%'} height={12} className="cll-shim" />,
+  }));
+
+  return (
+    <MasterPanel>
+      <MasterToolbar tabs={tabs}>
+        <MasterSearch name={searchName} value={box} onSearch={v => { setBox(v); setSearch(storedSearch(v)); }} placeholder={placeholder} />
+      </MasterToolbar>
+
+      <MasterScrollArea>
+        {shimmer ? (
+          <MasterTable columns={shimCols} rows={Array.from({ length: rpp }, (_, i) => i)} rowKey={i => i} className="cll-tbl is-shim" empty="" />
+        ) : rows.length === 0 ? (
+          <MasterListEmpty icon={emptyIcon} title={search ? `No ${unit[1]} match` : `No ${unit[1]} yet`}>
+            {search
+              ? 'Try a different search.'
+              : <>Use <MasterListEmptyAction onClick={onAdd}>{addLabel}</MasterListEmptyAction> to create the first one.</>}
+          </MasterListEmpty>
+        ) : (
+          <MasterTable columns={cols} rows={rows} rowKey={r => r.id} rowClassName={r => (isOff(r) ? 'is-off' : undefined)} className="cll-tbl" empty="" />
+        )}
+      </MasterScrollArea>
+
+      <TableFooter
+        unit={total === 1 ? unit[0] : unit[1]}
+        total={total}
+        page={page}
+        pageSize={rpp}
+        onPage={setPage}
+        onPageSize={n => { setRpp(n); setPage(1); }}
+        loading={!booted}
+      />
+    </MasterPanel>
+  );
+}
+
+const CLAUSE_MAX = 150000;
+const CLAUSE_NEAR = 135000;
+const CLAUSE_PLACEHOLDER = 'e.g.\n1. Each party shall keep confidential all information received from the other party…\n2. This obligation shall survive termination for a period of three (3) years…\n3. The receiving party may disclose information if required by law…';
+
+const CLAUSE_KEEP_PLACEHOLDER = 'Leave this empty to keep the saved clause text.\nType the full clause here only to replace it.';
+
+const WIZARD_STEPS: MasterStageItem[] = [
+  { title: 'Clause Details', sub: 'Clause ID, clause type & clause name', icon: ICON.clause },
+  { title: 'Clause Content', sub: 'Full clause text — up to 1,50,000 characters', icon: ICON.lines },
+];
+
+const inr = (n: number) => n.toLocaleString('en-IN');
+
+const htmlToText = (html: string | null) => (html
+  ? htmlText(html.replace(/\r?\n/g, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, '\n'))
+    .replace(/\u00a0/g, ' ').replace(/\n+$/, '')
+  : '');
+
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+const textToHtml = (text: string) => text.split('\n').map(l => (l.trim() ? `<p>${escapeHtml(l)}</p>` : '<p><br></p>')).join('');
+
+type ClauseErrors = { type?: string; name?: string; content?: string };
+
+function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSave }: {
+  existing: ClLib | null;
+  types: ClType[];
+  nextCode: string;
+  onCreateType: (name: string) => Promise<void>;
+  onClose: () => void;
+  onSave: (f: ClauseSave) => Promise<void>;
+}) {
+  const toast = useToast();
+  const initialText = useMemo(() => htmlToText(existing?.content ?? null), [existing]);
+  const textUnloaded = !!existing && existing.content == null;
+  const [step, setStep] = useState<1 | 2>(1);
   const [type, setType] = useState(existing?.clause_type ?? '');
   const [name, setName] = useState(existing?.name ?? '');
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [text, setText] = useState(initialText);
+  const [errors, setErrors] = useState<ClauseErrors>({});
   const [saving, setSaving] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [typeAdd, setTypeAdd] = useState(false);
+  const [prevOpen, setPrevOpen] = useState(true);
+  const code = shownCode(existing?.code ?? nextCode);
 
-  /* Inner type-add modal toggle. */
-  const [showTypeAdd, setShowTypeAdd] = useState(false);
+  const typeOptions = useMemo(() => {
+    const active = types.filter(t => (t.status ?? 'active').toLowerCase() !== 'inactive');
+    const opts = active.map(t => ({ value: t.name, label: t.name }));
+    if (type && !active.some(t => t.name === type)) opts.push({ value: type, label: type });
+    return opts;
+  }, [types, type]);
 
-  /* Rich text editor — DOM owns the content, read on save. */
-  const editorRef     = useRef<HTMLDivElement | null>(null);
-  const initialContent = existing?.content ?? '';
+  const words = useMemo(() => (text.trim() ? text.trim().split(/\s+/).length : 0), [text]);
 
-  /* Last caret position inside the editor.
-   *
-   * `document.execCommand` acts on the CURRENT selection. Clicking a toolbar
-   * control moves focus out of the contentEditable and collapses that
-   * selection, so by the time the handler ran there was nothing to format —
-   * which is why the entire strip did nothing. Calling focus() first was not
-   * enough: it restores focus but not the range the user had highlighted.
-   *
-   * Two halves, the same pair ClmRichTextToolbar uses:
-   *  - the bar suppresses mousedown, so a BUTTON never takes focus and the
-   *    selection is still live when execCommand runs;
-   *  - the two native <select>s must take focus to open their dropdown, so
-   *    they are exempt from that and their range is restored from here
-   *    instead. */
-  const savedRange = useRef<Range | null>(null);
-  useEffect(() => {
-    const remember = () => {
-      const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0) return;
-      const r = sel.getRangeAt(0);
-      if (editorRef.current?.contains(r.commonAncestorContainer)) savedRange.current = r.cloneRange();
+  const clear = (k: keyof ClauseErrors) => setErrors(p => (p[k] ? { ...p, [k]: undefined } : p));
+
+  const goNext = async () => {
+    if (checking) return;
+    const next: ClauseErrors = {
+      type: type ? undefined : 'Select a clause type',
+      name: name.trim() ? undefined : 'Enter a clause name',
     };
-    document.addEventListener('selectionchange', remember);
-    return () => document.removeEventListener('selectionchange', remember);
-  }, []);
-
-  /* Put the caret back where the user left it, then run `cmds`.
-   *
-   * Shared by fmt() and clearFormatting(): both need the original range live
-   * before execCommand fires, and clearFormatting needs to issue SEVERAL
-   * commands against that one range — restoring per command would re-apply
-   * the stale saved range on top of what the previous command just changed. */
-  const withSelection = (cmds: () => void) => {
-    const el = editorRef.current;
-    if (!el) return;
-    el.focus();
-    const sel = window.getSelection();
-    // Only reinstate when focus actually left the editor (the <select> path) —
-    // overwriting a live selection would drop a range the user just made.
-    if (savedRange.current && sel && !el.contains(sel.anchorNode)) {
-      sel.removeAllRanges();
-      sel.addRange(savedRange.current);
+    setErrors(next);
+    if (next.type || next.name) return;
+    const key = name.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (existing && key === existing.name.trim().toLowerCase()) { setStep(2); return; }
+    setChecking(true);
+    try {
+      const { data } = await api.get<{ data?: { id: number; name: string }[] }>(CLAUSE_LIBRARY_URL, { params: { q: name.trim(), per_page: 50 } });
+      const taken = (data.data ?? []).some(r => r.id !== existing?.id && r.name.trim().toLowerCase() === key);
+      if (taken) { setErrors({ name: 'A clause with this name already exists.' }); return; }
+      setStep(2);
+    } catch {
+      setStep(2);
+    } finally {
+      setChecking(false);
     }
-    cmds();
-    // Typing is not the only way content appears — formatting counts too, so
-    // clear a standing "content required" error the same way onInput does.
-    setErrors(p => (p.content ? { ...p, content: '' } : p));
   };
 
-  const fmt = (cmd: string, val?: string) =>
-    withSelection(() => { document.execCommand(cmd, false, val); });
-
-  /* Clear formatting.
-   *
-   * `removeFormat` alone is not enough — it strips INLINE marks only (bold,
-   * italic, colour, font size). Headings, quotes, lists and links are block
-   * or anchor level and survive it untouched, so a plain removeFormat button
-   * appears to do nothing on exactly the content people reach for it with.
-   *
-   * So: drop any list the selection sits in (toggling the command off is the
-   * only way execCommand unwraps an <ul>/<ol>), strip inline marks, remove
-   * anchors, then force the block back to a plain <p> to undo headings and
-   * blockquotes. Order matters — formatBlock last, or the list toggle would
-   * re-wrap the paragraph it just produced. */
-  const clearFormatting = () => withSelection(() => {
-    if (document.queryCommandState('insertUnorderedList')) document.execCommand('insertUnorderedList');
-    if (document.queryCommandState('insertOrderedList'))   document.execCommand('insertOrderedList');
-    document.execCommand('removeFormat');
-    document.execCommand('unlink');
-    document.execCommand('formatBlock', false, '<p>');
-  });
-
-  const handleSave = async () => {
-    const next: Record<string, string> = {};
-    if (!type.trim()) next.type = 'Clause type is required';
-    if (!name.trim()) next.name = 'Clause name is required';
-    else if (name.trim().length > 255) next.name = 'Name must not be greater than 255 characters';
-    // Reject a blank editor — strip tags / non-breaking spaces so an empty
-    // <p>, <br>, or whitespace-only body doesn't count as content.
-    const contentText = (editorRef.current?.textContent ?? '').replace(/ /g, ' ').trim();
-    if (!contentText) next.content = 'Clause content is required';
-    setErrors(next);
-    if (Object.keys(next).length) return;
+  const submit = async () => {
+    if (!text.trim() && !textUnloaded) { setErrors({ content: 'Enter the clause content' }); return; }
+    const cleanName = name.trim().replace(/\s+/g, ' ');
+    const textChanged = textUnloaded ? !!text.trim() : text !== initialText;
+    if (existing && !textChanged && cleanName === existing.name && type === existing.clause_type) {
+      toast.info('Nothing changed', 'Update a field to save the clause');
+      return;
+    }
     setSaving(true);
     try {
-      const content = editorRef.current?.innerHTML?.trim() || null;
-      await Promise.resolve(onSave({
-        clause_type: type.trim(),
-        name: name.trim(),
+      await onSave({
+        clause_type: type,
+        name: cleanName,
         party: existing?.party ?? '',
         clause_status: existing?.clause_status ?? 'Active',
-        content: content === '<br>' ? null : content,
-      }));
+        ...(existing && !textChanged ? {} : { content: textToHtml(text) }),
+      });
     } catch (e: any) {
-      const apiErrors = e?.response?.data?.errors;
-      if (apiErrors) setErrors(p => ({ ...p, ...Object.fromEntries(Object.entries(apiErrors).map(([k, v]: [string, any]) => [k, Array.isArray(v) ? v[0] : String(v)])) }));
-    } finally { setSaving(false); }
+      const apiErrors = e?.response?.data?.errors ?? {};
+      const dupName = e?.response?.status === 409 ? e.response.data?.message : undefined;
+      const next: ClauseErrors = { type: apiErrors.clause_type?.[0], name: apiErrors.name?.[0] ?? dupName, content: apiErrors.content?.[0] };
+      setErrors(next);
+      if (next.type || next.name) setStep(1);
+    } finally {
+      setSaving(false);
+    }
   };
 
-  return createPortal((
+  const status = !existing ? 'New Clause' : (existing.status ?? 'active').toLowerCase() === 'inactive' ? 'Inactive' : 'Active';
+
+  return (
     <>
-    <div className="clm-modal-bd">
-      <div className="clm-modal clm-modal-xwide">
-        {/* Blocks the whole card while the save is in flight — the clause type,
-            name and rich-text body stayed editable mid-request, so edits made
-            after submitting were never sent and the stored clause no longer
-            matched the form. Same guard the other CLM masters already use
-            (ClmKycPage, ClmSegmentPage, ClmAuthorityPage …); the buttons keep
-            their own `disabled` as the real lock. */}
-        {saving && <div className="clm-saving-veil" aria-hidden />}
-        {/* ── HEADER ── */}
-        <div className="clm-modal-head">
-          <div className="clm-modal-head-left">
-            <div className="clm-modal-head-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
-            <div>
-              <div className="clm-modal-head-eyebrow">Clause Library</div>
-              <div className="clm-modal-head-title">{isEdit ? 'Edit Clause' : 'Add New Clause'}</div>
-              <div className="clm-modal-head-sub">Define a reusable clause for CLM workflows.</div>
-            </div>
-          </div>
-          <div className="clm-modal-head-right">
-            <div className="clm-modal-id-badge">
-              <div className="clm-modal-id-label">Clause ID</div>
-              <div className="clm-modal-id-val">{isEdit ? existing!.code : nextCode}</div>
-            </div>
-            {/* Locked too — dismissing mid-save leaves the user unsure whether
-                the clause was stored, and a retry then creates a duplicate. */}
-            <button className="clm-modal-close" onClick={onClose} disabled={saving} aria-label="Close">✕</button>
-          </div>
-        </div>
+      <MasterPopup size="form" width={1180} icon={ICON.clause} className="cll-wiz"
+        title={existing ? `Edit Clause · ${code}` : 'Add Clause'}
+        sub={step === 1 ? 'Step 1 of 2 · Clause ID, clause type & clause name' : 'Step 2 of 2 · Write the clause content'}
+        busy={saving}
+        onClose={onClose}
+        footerStart={<MasterPopupNote icon={MasterIcon.info()}>{step === 1 ? 'Clause ID is generated automatically' : 'Up to 1,50,000 characters · line breaks are kept'}</MasterPopupNote>}
+        footer={step === 1 ? (
+          <>
+            <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+            <MasterPopupButton primary busy={checking} onClick={() => void goNext()}>Save &amp; Next{MasterIcon.chevronRight()}</MasterPopupButton>
+          </>
+        ) : (
+          <>
+            <MasterPopupButton onClick={() => setStep(1)}>{MasterIcon.chevronLeft()}Previous</MasterPopupButton>
+            <MasterPopupButton primary busy={saving} onClick={() => void submit()}>{MasterIcon.check()}{existing ? 'Update Clause' : 'Submit Clause'}</MasterPopupButton>
+          </>
+        )}>
+        <MasterStages className="clm-stages" steps={WIZARD_STEPS} current={step} reached={existing ? 2 : step} onGoto={n => (n === 1 ? setStep(1) : void goNext())} />
 
-        {/* ── BODY ── */}
-        <div className="clm-modal-body">
-          {/* Top row — Type + Name */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 14 }}>
-            <div className="clm-field">
-              <label className="clm-field-label">Clause Type <span className="clm-req">*</span></label>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <MasterSelect
-                    value={type}
-                    invalid={!!errors.type}
-                    placeholder="— Select Clause Type —"
-                    options={[
-                      ...types.map(t => ({ value: t.name, label: `${t.code} - ${t.name}`, selectedLabel: t.name, fullLabel: `${t.code} - ${t.name}` })),
-                      ...(type && !types.find(t => t.name === type) ? [{ value: type, label: type }] : []),
-                    ]}
-                    onChange={(v) => { setType(v); setErrors(p => ({ ...p, type: '' })); }}
-                  />
-                </div>
-                <button type="button" className="clm-inline-add" title="Add new clause type" onClick={() => setShowTypeAdd(true)}>+</button>
-              </div>
-              {errors.type && <div className="clm-err">{errors.type}</div>}
-            </div>
-            <div className="clm-field">
-              <label className="clm-field-label">Clause Name <span className="clm-req">*</span></label>
-              <input
-                className={`clm-input ${errors.name ? 'clm-input-err' : ''}`}
-                placeholder="e.g. Force Majeure, Payment Terms — 30 Days"
-                maxLength={255}
-                value={name}
-                onChange={e => { setName(capitalizeFirst(e.target.value)); setErrors(p => ({ ...p, name: '' })); }}
-              />
-              {errors.name && <div className="clm-err">{errors.name}</div>}
-            </div>
-          </div>
+        {step === 1 ? (
+          <MasterPopupCard icon={ICON.clause} title="Clause Details" sub="Clause ID is generated automatically — pick the clause type and name the clause">
+            <MasterFormGrid cols={3}>
+              <MasterField label="Clause ID">
+                <AutoInput value={code} />
+              </MasterField>
+              <MasterField label="Clause Type" error={errors.type} onAdd={() => setTypeAdd(true)} addTitle="Add new clause type">
+                <MasterSelectField value={type} invalid={!!errors.type} placeholder="Select clause type" options={typeOptions}
+                  searchable={typeOptions.length > 7} fitWidth
+                  onChange={v => { setType(v); clear('type'); }} />
+              </MasterField>
+              <MasterField label="Clause Name" error={errors.name}>
+                <MasterInput autoFocus={!existing} maxLength={150} value={name} placeholder="e.g. Mutual Confidentiality — 3 Years"
+                  onChange={e => { setName(capitalizeFirst(e.target.value)); clear('name'); }}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void goNext(); } }} />
+              </MasterField>
+            </MasterFormGrid>
+          </MasterPopupCard>
+        ) : (
+          <>
+            <MasterPrevSummary open={prevOpen} onToggle={() => setPrevOpen(o => !o)} done={1}>
+              <MasterPrevStage num={1} title="Clause Details">
+                <MasterPrevGroup title="Clause Details">
+                  <MasterPrevCell label="Clause ID" value={code} />
+                  <MasterPrevCell label="Clause Type" value={type} />
+                  <MasterPrevCell label="Clause Name" value={name.trim()} />
+                  <MasterPrevCell label="Clause Status" value={status} />
+                </MasterPrevGroup>
+              </MasterPrevStage>
+            </MasterPrevSummary>
 
-          {/* Rich text editor — no Upload Word / Placeholder buttons
-              per the design brief (clauses are simpler than T&Cs). */}
-          <div className="clm-editor-card">
-            <div className="clm-editor-head">
-              <div className="clm-editor-head-left">
-                <div className="clm-editor-head-ico"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></div>
-                <span className="clm-editor-head-label">Clause Content</span>
-              </div>
-            </div>
-            {/* Simplified toolbar — only the buttons shown in the design:
-                font size, paragraph style, B/I/U/S, align L/C, lists,
-                undo/redo, clear formatting. */}
-            {/* Suppressed on the bar, not per button, so dividers and padding
-                are covered too. <select> is exempt — a native dropdown cannot
-                open without focus; fmt() restores its range instead. */}
-            <div className="clm-editor-toolbar" onMouseDown={e => { if (!(e.target as HTMLElement).closest('select')) e.preventDefault(); }}>
-              <select className="clm-editor-tb-sel" defaultValue="3" onChange={e => { fmt('fontSize', e.target.value); e.target.value = '3'; }} title="Font size">
-                <option value="1">8</option><option value="2">10</option><option value="3">12</option><option value="4">14</option><option value="5">18</option><option value="6">24</option><option value="7">32</option>
-              </select>
-              <select className="clm-editor-tb-sel" defaultValue="p" onChange={e => { fmt('formatBlock', e.target.value); e.target.value = 'p'; }} title="Paragraph style">
-                <option value="p">Paragraph</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option><option value="h4">Heading 4</option><option value="blockquote">Quote</option>
-              </select>
-              <span className="clm-editor-tb-divider" />
-              <button type="button" className="clm-editor-tb-btn b" title="Bold" onClick={() => fmt('bold')}>B</button>
-              <button type="button" className="clm-editor-tb-btn i" title="Italic" onClick={() => fmt('italic')}>I</button>
-              <button type="button" className="clm-editor-tb-btn u" title="Underline" onClick={() => fmt('underline')}>U</button>
-              <button type="button" className="clm-editor-tb-btn s" title="Strikethrough" onClick={() => fmt('strikeThrough')}>S</button>
-              <span className="clm-editor-tb-divider" />
-              <button type="button" className="clm-editor-tb-btn" title="Align left" onClick={() => fmt('justifyLeft')}><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg></button>
-              <button type="button" className="clm-editor-tb-btn" title="Align center" onClick={() => fmt('justifyCenter')}><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg></button>
-              <span className="clm-editor-tb-divider" />
-              <button type="button" className="clm-editor-tb-btn" title="Bullet list" onClick={() => fmt('insertUnorderedList')} style={{ fontSize: 15 }}>•≡</button>
-              <button type="button" className="clm-editor-tb-btn" title="Numbered list" onClick={() => fmt('insertOrderedList')} style={{ fontWeight: 700 }}>1≡</button>
-              <span className="clm-editor-tb-divider" />
-              <button type="button" className="clm-editor-tb-btn" title="Undo" onClick={() => fmt('undo')}><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg></button>
-              <button type="button" className="clm-editor-tb-btn" title="Redo" onClick={() => fmt('redo')}><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg></button>
-              <span className="clm-editor-tb-divider" />
-              {/* Clear formatting. Filled icon (the standard "format clear" T
-                  with a strike) rather than the stroked outlines above — it is
-                  the glyph users recognise for this action, and a stroked
-                  version of it is unreadable at 12px. */}
-              <button type="button" className="clm-editor-tb-btn" title="Clear formatting" onClick={clearFormatting}><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.27 5 2 6.27l6.97 6.97L6.5 19h3l1.57-3.66L16.73 21 18 19.73 3.55 5.27 3.27 5ZM6 5v.18L8.82 8h2.4l-.72 1.68 2.1 2.1L14.21 8H20V5H6Z"/></svg></button>
-            </div>
-            <ClauseRichEditor ref={editorRef} initialHTML={initialContent} onInput={() => setErrors(p => (p.content ? { ...p, content: '' } : p))} />
-            <div className="clm-editor-foot">
-              <div className="clm-editor-foot-hint">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#0891b2" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: .5 }}><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                Placeholders auto-fill on clause insertion
-              </div>
-              <span className="clm-editor-foot-ph">{'{{PLACEHOLDER}}'}</span>
-            </div>
-          </div>
-          {errors.content && <div className="clm-err" style={{ marginTop: 6 }}>{errors.content}</div>}
-        </div>
+            <MasterPopupCard icon={ICON.lines} title="Clause Content" invalid={!!errors.content}
+              sub="Paste or type the complete clause — numbering and line breaks are kept as entered"
+              actions={<>
+                <MkPill tone="cyan" dot>{inr(words)} {words === 1 ? 'word' : 'words'}</MkPill>
+                <MkPill tone={text.length > CLAUSE_NEAR ? 'amber' : 'cyan'} dot>{inr(text.length)} / {inr(CLAUSE_MAX)} characters</MkPill>
+              </>}>
+              <MasterField label="" error={errors.content}>
+                <MasterTextarea className="cll-ta" aria-label="Clause content" autoFocus maxLength={CLAUSE_MAX} spellCheck
+                  value={text} placeholder={textUnloaded ? CLAUSE_KEEP_PLACEHOLDER : CLAUSE_PLACEHOLDER}
+                  onChange={e => { setText(e.target.value); clear('content'); }} />
+              </MasterField>
+            </MasterPopupCard>
+          </>
+        )}
+      </MasterPopup>
 
-        {/* ── FOOTER ── */}
-        <div className="clm-modal-foot">
-          <button className="clm-btn-cancel" onClick={onClose} disabled={saving}>Cancel</button>
-          <button className="clm-btn-save" onClick={() => void handleSave()} disabled={saving}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-            {saving ? 'Saving…' : (isEdit ? 'Update Clause' : 'Save Clause')}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    {showTypeAdd && (
-      <ClauseTypeModal
-        title="Add Clause Type"
-        code={`CLT-${String(types.length + 1).padStart(3, '0')}`}
-        isEdit={false}
-        initialName=""
-        onClose={() => setShowTypeAdd(false)}
-        onSave={async (newName) => {
-          try {
-            await api.post('/clm/clause-types', { name: newName, description: '' });
-            toast.success('Added', newName);
-            await Promise.resolve(onTypeCreated());
+      {typeAdd && (
+        <ClauseTypeModal
+          existing={null}
+          code={shownCode(nextSeqCode(types.map(t => t.code), 'CLT'))}
+          types={types}
+          onClose={() => setTypeAdd(false)}
+          onSave={async newName => {
+            await onCreateType(newName);
             setType(newName);
-            setErrors(p => ({ ...p, type: '' }));
-            setShowTypeAdd(false);
-          } catch (e: any) {
-            // Only toast when there's no field-level message; the Clause Type
-            // modal shows those inline below the input (CBC-446 — no duplicate).
-            const inlineMsg = e?.response?.data?.errors?.name?.[0] ?? e?.response?.data?.message;
-            if (!inlineMsg) toast.error('Save failed', 'Could not save clause type');
-            throw e;   // let the Clause Type modal surface the error below its field
-          }
-        }}
-      />
-    )}
+            clear('type');
+            setTypeAdd(false);
+          }}
+        />
+      )}
     </>
-  ), document.body);
+  );
 }
 
-/* Clause Type modal — single name field, replaces the previous
- * SimpleDescModal usage (description is dropped from the form and
- * always saved as empty string to keep the backend contract). */
-function ClauseTypeModal(props: {
-  title: string;
+function ClauseTypeModal({ existing, code, types, onClose, onSave }: {
+  existing: ClType | null;
   code: string;
-  isEdit: boolean;
-  initialName: string;
+  types: ClType[];
   onClose: () => void;
-  onSave: (name: string) => void;
+  onSave: (name: string) => Promise<void>;
 }) {
-  const { title, code, isEdit, onClose, onSave } = props;
-  useBodyScrollLock();
-  const [name, setName] = useState(props.initialName);
-  const [err,  setErr]  = useState('');
+  const [name, setName] = useState(existing?.name ?? '');
+  const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const handle = async () => {
-    const v = name.trim();
-    if (!v) { setErr('Clause type name is required'); return; }
-    if (v.length > 255) { setErr('Name must not be greater than 255 characters'); return; }
+  const save = async () => {
+    const value = name.trim().replace(/\s+/g, ' ');
+    if (!value) { setErr('Enter a clause type'); return; }
+    const key = value.toLowerCase();
+    if (types.some(t => t.id !== existing?.id && t.name.trim().toLowerCase() === key)) {
+      setErr('This clause type already exists');
+      return;
+    }
     setSaving(true);
-    try { await Promise.resolve(onSave(v)); }
-    catch (e: any) {
+    try {
+      await onSave(value);
+    } catch (e: any) {
       const apiErr = e?.response?.data?.errors?.name?.[0] ?? e?.response?.data?.message;
       if (apiErr) setErr(apiErr);
+    } finally {
+      setSaving(false);
     }
-    finally { setSaving(false); }
   };
 
-  return createPortal((
-    <div className="clm-modal-bd">
-      <div className="clm-modal">
-        {/* Same in-flight blocker as the Clause modal above. */}
-        {saving && <div className="clm-saving-veil" aria-hidden />}
-        <div className="clm-modal-head">
-          <div className="clm-modal-head-left">
-            <div className="clm-modal-head-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
-            <div>
-              <div className="clm-modal-head-title">{title}</div>
-              <div className="clm-modal-head-sub">Define a clause type for the Clause Library.</div>
-            </div>
-          </div>
-          <button className="clm-modal-close" onClick={onClose} disabled={saving} aria-label="Close">✕</button>
-        </div>
-        <div className="clm-modal-body">
-          <div className="clm-autocode">
-            <div className="clm-autocode-ico"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
-            <div className="clm-autocode-text">
-              <div className="clm-autocode-label">Auto Generated</div>
-              <div className="clm-autocode-val">{code}</div>
-            </div>
-          </div>
-          <div className="clm-field">
-            <label className="clm-field-label">Clause Type Name <span className="clm-req">*</span></label>
-            <input
-              className={`clm-input ${err ? 'clm-input-err' : ''}`}
-              /* Adding, yes — the field is empty and typing is the only thing
-                 to do. Editing, no: the field already holds a name, and a
-                 caret dropped into it makes an existing record look like it is
-                 mid-edit before the reader has even read it (QA #19). */
-              autoFocus={!isEdit}
+  return (
+    <MasterPopup
+      size="form"
+      width={760}
+      icon={ICON.type}
+      title={existing ? `Edit Clause Type · ${code}` : 'Add Clause Type'}
+      sub={existing ? 'Update the clause type name' : 'Define a clause type used to group reusable legal clauses'}
+      busy={saving}
+      onClose={onClose}
+      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are generated and locked</MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary busy={saving} onClick={() => void save()}>
+          {MasterIcon.check()}{existing ? 'Update Clause Type' : 'Save Clause Type'}
+        </MasterPopupButton>
+      </>}
+    >
+      <MasterPopupCard icon={ICON.type} title="Clause Type Details" sub="ID is generated automatically — name the clause type">
+        <MasterFormGrid cols={2}>
+          <MasterField label="Clause Type ID">
+            <AutoInput value={code} />
+          </MasterField>
+          <MasterField label="Clause Type" required error={err}>
+            <MasterInput
+              autoFocus={!existing}
               maxLength={100}
               value={name}
+              placeholder="e.g. Confidentiality, Indemnity, Force Majeure"
               onChange={e => { setName(capitalizeFirst(e.target.value)); setErr(''); }}
-              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handle(); } }}
-              placeholder="e.g. Core Legal, Financial, Risk"
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }}
             />
-            {err && <div className="clm-err">{err}</div>}
-          </div>
-        </div>
-        <div className="clm-modal-foot">
-          <button className="clm-btn-cancel" onClick={onClose} disabled={saving}>Cancel</button>
-          <button className="clm-btn-save" onClick={() => void handle()} disabled={saving}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-            {saving ? 'Saving…' : (isEdit ? 'Update Type' : 'Save Type')}
-          </button>
-        </div>
-      </div>
-    </div>
-  ), document.body);
+          </MasterField>
+        </MasterFormGrid>
+      </MasterPopupCard>
+    </MasterPopup>
+  );
 }
