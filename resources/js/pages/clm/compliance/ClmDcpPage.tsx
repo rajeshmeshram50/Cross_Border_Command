@@ -13,7 +13,7 @@ import MasterBackButton from '../../../components/ui/MasterBackButton';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
-  MkSr, MkEntity, MkTag, MkLine, MkPill, MkStack, MkCount, MkActions, MkAction, MkSwitch,
+  MkSr, MkEntity, MkTag, MkLine, MkPill, MkStack, MkCount, MkActions, MkAction,
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupInfo, MasterRequiredMark, MasterStages,
   MasterFormGrid, MasterField, MasterSelectField, MasterSubTabs, MasterPopupSearch, MasterPopupCount,
   MasterPopupTableBox, MasterPopupEmpty, MasterPicker, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MkCodeChip, MkClip,
@@ -37,12 +37,12 @@ type SegRule = {
   auths_json: string[] | null;
   doc_selections?: DocSelections;
   doc_counts?: Partial<Record<keyof DocSelections, number>>;
+  mandatory_counts?: Partial<Record<keyof DocSelections, number>>;
   mandatory_count: number; optional_count: number;
   segment_name?: string | null;
   segment_buyer_consignee?: 'allowed' | 'not_allowed' | null;
   status?: string | null;
 };
-type RuleStatus = 'active' | 'inactive';
 type RegCounts = { all: number; highly: number; less: number };
 type RulePage = { status: boolean; data: SegRule[]; total: number; counts: RegCounts; type_counts?: Partial<Record<DocType, RegCounts>> };
 const NO_COUNTS: RegCounts = { all: 0, highly: 0, less: 0 };
@@ -84,11 +84,11 @@ type RuleFieldErrors = { seg?: string; reg?: string; conflict?: boolean };
 const docCountOf = (r: SegRule, key: keyof DocSelections) =>
   r.doc_counts?.[key] ?? Object.keys(r.doc_selections?.[key] ?? {}).length;
 
-function DocCount({ n }: { n: number }) {
+function DocCount({ n, mandatory }: { n: number; mandatory: number }) {
   return (
     <MkStack>
       <MkCount value={n} label={plural(n, 'document')} />
-      <MkLine>{n ? 'Selected' : 'None'}</MkLine>
+      <MkLine>{n ? `${mandatory} mandatory` : 'None'}</MkLine>
     </MkStack>
   );
 }
@@ -192,25 +192,6 @@ export default function ClmDcpPage() {
 
   const openAdd = () => { setEditing(null); setModalOpen(true); };
 
-  const [statusBusy, setStatusBusy] = useState<number | null>(null);
-  const statusOf = (r: SegRule): RuleStatus => (r.status === 'inactive' ? 'inactive' : 'active');
-  const toggleStatus = async (r: SegRule) => {
-    if (statusBusy != null) return;
-    const next: RuleStatus = statusOf(r) === 'active' ? 'inactive' : 'active';
-    setStatusBusy(r.id);
-    try {
-      await api.put(`/clm/segment-rules/${r.id}`, { status: next });
-      setRows(list => list.map(x => (x.id === r.id ? { ...x, status: next } : x)));
-      bustAllMasterBundles();
-      toast.success(`Segment rule ${r.rule_code} ${next === 'active' ? 'activated' : 'deactivated'}`, r.segment_name || r.segment_code);
-      reload();
-    } catch (e: any) {
-      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.rule_code}`, e?.response?.data?.message ?? 'Please try again.');
-    } finally {
-      setStatusBusy(null);
-    }
-  };
-
   const columns: MasterColumn<SegRule>[] = [
     { key: 'sr', label: 'Sr. No', width: 72, render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'seg', label: 'Segment', width: 340, grow: true, align: 'left',
@@ -232,21 +213,12 @@ export default function ClmDcpPage() {
         : <MkPill tone="green" dot>Low Regulatory</MkPill> },
     ...LIST_CATS.map(({ key, width }): MasterColumn<SegRule> => ({
       key, label: CAT_LABELS[key], width,
-      render: r => <DocCount n={docCountOf(r, key)} />,
+      render: r => <DocCount n={docCountOf(r, key)} mandatory={r.mandatory_counts?.[key] ?? 0} />,
     })),
-    { key: 'act', label: 'Action', width: 130,
+    { key: 'act', label: 'Action', width: 96,
       render: r => (
         <MkActions>
           {canEdit && <MkAction icon={MasterIcon.edit()} label="Edit Segment Rule" onClick={() => { setEditing(r); setModalOpen(true); }} />}
-          {canEdit && (
-            <MkSwitch
-              on={statusOf(r) === 'active'}
-              busy={statusBusy === r.id}
-              disabled={statusBusy != null}
-              onClick={() => void toggleStatus(r)}
-              label={statusOf(r) === 'active' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
-            />
-          )}
         </MkActions>
       ) },
   ];
@@ -318,7 +290,7 @@ export default function ClmDcpPage() {
                 : <>Use <MasterListEmptyAction onClick={openAdd}>Add Segment Rule</MasterListEmptyAction> to create the first rule.</>}
             </MasterListEmpty>
           ) : (
-            <MasterTable columns={columns} rows={rows} rowKey={r => r.id || `seg-${r.segment_code}`} rowClassName={r => (statusOf(r) === 'inactive' ? 'is-off' : undefined)} empty="" />
+            <MasterTable columns={columns} rows={rows} rowKey={r => r.id || `seg-${r.segment_code}`} empty="" />
           )}
         </MasterScrollArea>
         <TableFooter unit={total === 1 ? 'segment rule' : 'segment rules'}
