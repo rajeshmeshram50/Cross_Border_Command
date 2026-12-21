@@ -1,3 +1,4 @@
+import { useClmPermissions } from '../shared/useClmPermissions';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import TableFooter from "../../../components/ui/TableFooter";
 import {
@@ -191,6 +192,11 @@ export default function ClmSegmentPage() {
   const [importOpen, setImportOpen] = useState(false);
   useEffect(() => { const t = window.setTimeout(warmImport, 1200); return () => window.clearTimeout(t); }, []);
   const [exporting, setExporting] = useState(false);
+  const perm = useClmPermissions();
+  const canAdd = perm.can('clm.segment', 'add');
+  const canEdit = perm.can('clm.segment', 'edit');
+  const canImport = perm.can('clm.segment', 'import');
+  const canExport = perm.can('clm.segment', 'export');
   const exportList = async () => {
     if (exporting) return;
     setExporting(true);
@@ -298,14 +304,16 @@ export default function ClmSegmentPage() {
     { key: 'act', label: 'Actions', width: 130,
       render: r => (
         <MkActions>
-          <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => { setEditing(r); setModalOpen(true); }} />
-          <MkSwitch
-            on={statusOf(r) === 'active'}
-            busy={statusBusy === r.id}
-            disabled={statusBusy != null}
-            onClick={() => void toggleStatus(r)}
-            label={statusOf(r) === 'active' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
-          />
+          {canEdit && <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => { setEditing(r); setModalOpen(true); }} />}
+          {canEdit && (
+            <MkSwitch
+              on={statusOf(r) === 'active'}
+              busy={statusBusy === r.id}
+              disabled={statusBusy != null}
+              onClick={() => void toggleStatus(r)}
+              label={statusOf(r) === 'active' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+            />
+          )}
         </MkActions>
       ) },
   ];
@@ -323,14 +331,16 @@ export default function ClmSegmentPage() {
         subtitle="Define segment-wise contract structures used across CLM agreements."
         actions={<>
           <MasterBackButton />
-          <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk Segments</MasterHeaderButton>
-          <Tooltip label={total ? 'Download the segments in this list as Excel' : 'No segments to export'}>
-            <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !total} aria-busy={exporting || undefined}>
-              {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
-              {exporting ? 'Exporting…' : 'Export Segments'}
-            </MasterHeaderButton>
-          </Tooltip>
-          <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add Segment</MasterHeaderButton>
+          {canImport && <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk Segments</MasterHeaderButton>}
+          {canExport && (
+  <Tooltip label={total ? 'Download the segments in this list as Excel' : 'No segments to export'}>
+              <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !total} aria-busy={exporting || undefined}>
+                {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
+                {exporting ? 'Exporting…' : 'Export Segments'}
+              </MasterHeaderButton>
+            </Tooltip>
+          )}
+          {canAdd && <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add Segment</MasterHeaderButton>}
         </>}
       />
 

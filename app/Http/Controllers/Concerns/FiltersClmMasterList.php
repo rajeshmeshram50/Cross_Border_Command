@@ -213,7 +213,8 @@ trait FiltersClmMasterList
         $base = $q->reorder()->orderBy('id', 'desc')->without('creator')->toBase();
         if ((clone $base)->count() > $this->clmExportLimit()) {
             throw \Illuminate\Validation\ValidationException::withMessages([
-                'export' => ['This export has more than ' . number_format($this->clmExportLimit()) . ' rows. Narrow the filters and try again.'],
+                'export' => ['This export has more than ' . number_format($this->clmExportLimit()) . ' rows, the most one file can hold. '
+                    . 'Filter by branch, status or date range, then export each part.'],
             ]);
         }
         return $base->get(array_values(array_unique(array_merge(['id'], $columns))))

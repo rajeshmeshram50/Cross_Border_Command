@@ -1,3 +1,4 @@
+import { useClmPermissions } from '../shared/useClmPermissions';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import TableFooter from '../../../components/ui/TableFooter';
 import {
@@ -104,6 +105,11 @@ export default function ClmQcPage() {
   const [importOpen, setImportOpen] = useState(false);
   useEffect(() => { const t = window.setTimeout(warmImport, 1200); return () => window.clearTimeout(t); }, []);
   const [exporting, setExporting]   = useState(false);
+  const perm = useClmPermissions();
+  const canAdd = perm.can('clm.quality_docs', 'add');
+  const canEdit = perm.can('clm.quality_docs', 'edit');
+  const canImport = perm.can('clm.quality_docs', 'import');
+  const canExport = perm.can('clm.quality_docs', 'export');
 
   const authsReq = useRef<Promise<Authority[]> | null>(null);
   const ensureAuths = () => {
@@ -222,14 +228,16 @@ export default function ClmQcPage() {
     { key: 'act', label: 'Action', width: 130,
       render: r => (
         <MkActions>
-          <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => openForm(r)} />
-          <MkSwitch
-            on={statusOf(r) === 'active'}
-            busy={statusBusy === r.id}
-            disabled={statusBusy != null}
-            onClick={() => void toggleStatus(r)}
-            label={statusOf(r) === 'active' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
-          />
+          {canEdit && <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => openForm(r)} />}
+          {canEdit && (
+            <MkSwitch
+              on={statusOf(r) === 'active'}
+              busy={statusBusy === r.id}
+              disabled={statusBusy != null}
+              onClick={() => void toggleStatus(r)}
+              label={statusOf(r) === 'active' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+            />
+          )}
         </MkActions>
       ) },
   ];
@@ -254,14 +262,16 @@ export default function ClmQcPage() {
         subtitle="Manage QC certificates and compliance documents required for every contract."
         actions={<>
           <MasterBackButton />
-          <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk QC Documents</MasterHeaderButton>
-          <Tooltip label={count ? 'Download the QC documents in this list as Excel' : 'No QC documents to export'}>
-            <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
-              {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
-              {exporting ? 'Exporting…' : 'Export QC Documents'}
-            </MasterHeaderButton>
-          </Tooltip>
-          <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add QC Document</MasterHeaderButton>
+          {canImport && <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk QC Documents</MasterHeaderButton>}
+          {canExport && (
+  <Tooltip label={count ? 'Download the QC documents in this list as Excel' : 'No QC documents to export'}>
+              <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
+                {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
+                {exporting ? 'Exporting…' : 'Export QC Documents'}
+              </MasterHeaderButton>
+            </Tooltip>
+          )}
+          {canAdd && <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add QC Document</MasterHeaderButton>}
         </>}
       />
 

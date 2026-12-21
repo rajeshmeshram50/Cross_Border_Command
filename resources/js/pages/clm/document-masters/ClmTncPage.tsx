@@ -254,7 +254,8 @@ export default function ClmTncPage() {
     const next = r.status === 'inactive' ? 'active' : 'inactive';
     setStatusBusy(r.category_id);
     try {
-      await api.put('/clm/tnc-global', { category: r.category, content: r.content, status: next });
+      // Status only: the server keeps the existing text when content is not sent.
+      await api.put('/clm/tnc-global', { category: r.category, status: next });
       setGlob(list => list.map(g => (g.category_id === r.category_id ? { ...g, status: next } : g)));
       toast.success(`T&C ${r.code ?? ''} ${next === 'active' ? 'activated' : 'deactivated'}`, r.category);
     } catch (e: any) {

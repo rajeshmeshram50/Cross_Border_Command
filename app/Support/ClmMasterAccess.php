@@ -43,6 +43,23 @@ class ClmMasterAccess
     }
 
     /** View, add and import: admins pass; branch users and employees need the matching permission. */
+    /** What the user may do in one CLM module, so the page hides buttons the API would refuse. */
+    public static function allowedActions(?User $user, string $moduleSlug): array
+    {
+        $keys = ['view', 'add', 'import', 'export', 'edit', 'delete'];
+        if (!$user) return array_fill_keys($keys, false);
+        if (in_array($user->user_type, ['super_admin', 'client_admin', 'client_user'], true)) {
+            return array_fill_keys($keys, true);
+        }
+        $moduleId = self::moduleId($moduleSlug);
+        $p = $moduleId ? Permission::query()->where('user_id', $user->id)->where('module_id', $moduleId)->first() : null;
+        if (!$p) return array_fill_keys($keys, false);
+        return [
+            'view' => (bool) $p->can_view, 'add' => (bool) $p->can_add, 'import' => (bool) $p->can_import,
+            'export' => (bool) $p->can_export, 'edit' => (bool) $p->can_edit, 'delete' => (bool) $p->can_delete,
+        ];
+    }
+
     public static function accessDenial(?User $user, string $moduleSlug, string $action): ?string
     {
         if (!$user) return 'Sign in to continue.';

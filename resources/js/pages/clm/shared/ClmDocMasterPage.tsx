@@ -43,6 +43,8 @@ export type ClmDocMasterConfig = {
   NounPlural: string;
   formAddSub: string;
   formEditSub: string;
+  /** Permission module slug, e.g. clm.kyc: the page gates its buttons on it. */
+  module: string;
   cardTitle: string;
   cardSub: string;
   exportFile: string;
@@ -59,6 +61,7 @@ type Authority = ClmAuthority;
 type DocStatus = 'active' | 'inactive';
 type ListBody = { status: boolean; data: Doc[]; count?: number; total?: number; next_code?: string };
 
+import { useClmPermissions } from './useClmPermissions';
 const loadImport = () => import('./ClmDocMasterImport');
 const ClmDocMasterImport = lazyPage(loadImport);
 const warmImport = () => { void loadImport().catch(() => {}); };
@@ -106,6 +109,11 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
   const [modalOpen, setModalOpen]   = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [exporting, setExporting]   = useState(false);
+  const perm = useClmPermissions();
+  const canAdd = perm.can(cfg.module, 'add');
+  const canEdit = perm.can(cfg.module, 'edit');
+  const canImport = perm.can(cfg.module, 'import');
+  const canExport = perm.can(cfg.module, 'export');
   useEffect(() => { const t = window.setTimeout(warmImport, 1200); return () => window.clearTimeout(t); }, []);
 
   const authsReq = useRef<Promise<Authority[]> | null>(null);
@@ -219,14 +227,16 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
     { key: 'act', label: 'Action', width: 130,
       render: r => (
         <MkActions>
-          <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => openForm(r)} />
-          <MkSwitch
-            on={statusOf(r) === 'active'}
-            busy={statusBusy === r.id}
-            disabled={statusBusy != null}
-            onClick={() => void toggleStatus(r)}
-            label={statusOf(r) === 'active' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
-          />
+          {canEdit && <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => openForm(r)} />}
+          {canEdit && (
+            <MkSwitch
+              on={statusOf(r) === 'active'}
+              busy={statusBusy === r.id}
+              disabled={statusBusy != null}
+              onClick={() => void toggleStatus(r)}
+              label={statusOf(r) === 'active' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+            />
+          )}
         </MkActions>
       ) },
   ];
@@ -251,14 +261,16 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
         subtitle={cfg.subtitle}
         actions={<>
           <MasterBackButton />
-          <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk {cfg.NounPlural}</MasterHeaderButton>
-          <Tooltip label={count ? `Download the ${cfg.nounPlural} in this list as Excel` : `No ${cfg.nounPlural} to export`}>
-            <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
-              {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
-              {exporting ? 'Exporting…' : `Export ${cfg.NounPlural}`}
-            </MasterHeaderButton>
-          </Tooltip>
-          <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add {cfg.Noun}</MasterHeaderButton>
+          {canImport && <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk {cfg.NounPlural}</MasterHeaderButton>}
+          {canExport && (
+            <Tooltip label={count ? `Download the ${cfg.nounPlural} in this list as Excel` : `No ${cfg.nounPlural} to export`}>
+              <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
+                {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
+                {exporting ? 'Exporting…' : `Export ${cfg.NounPlural}`}
+              </MasterHeaderButton>
+            </Tooltip>
+          )}
+          {canAdd && <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add {cfg.Noun}</MasterHeaderButton>}
         </>}
       />
 

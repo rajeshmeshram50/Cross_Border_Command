@@ -27,6 +27,7 @@ const CFG: ClmDocMasterConfig = {
   Noun: 'Trade License',
   NounPlural: 'Trade Licenses',
   formAddSub: 'Register a trade license and the authorities that issue it',
+  module: 'clm.trade_licenses',
   formEditSub: 'Update the licence name or its issuing authorities',
   cardTitle: 'Trade License Details',
   cardSub: 'Code is generated automatically — name the licence and pick one or more issuing authorities',

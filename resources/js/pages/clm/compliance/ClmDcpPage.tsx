@@ -1,3 +1,4 @@
+import { useClmPermissions } from '../shared/useClmPermissions';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import TableFooter from "../../../components/ui/TableFooter";
@@ -132,6 +133,9 @@ export default function ClmDcpPage() {
   const [popData, setPopData] = useState<{ rules: SegRule[]; authorities: ClmAuthority[] } | null>(null);
   const [editing, setEditing] = useState<SegRule | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const perm = useClmPermissions();
+  const canAdd = perm.can('clm.segment', 'add');
+  const canEdit = perm.can('clm.segment', 'edit');
   const location = useLocation();
   const navigate = useNavigate();
   const [prefillSegmentCode, setPrefillSegmentCode] = useState<string | null>(null);
@@ -247,7 +251,7 @@ export default function ClmDcpPage() {
     { key: 'act', label: 'Action', width: 96,
       render: r => (
         <MkActions>
-          <MkAction icon={MasterIcon.edit()} label="Edit Segment Rule" onClick={() => { setEditing(r); setModalOpen(true); }} />
+          {canEdit && <MkAction icon={MasterIcon.edit()} label="Edit Segment Rule" onClick={() => { setEditing(r); setModalOpen(true); }} />}
         </MkActions>
       ) },
   ];
@@ -280,7 +284,7 @@ export default function ClmDcpPage() {
         subtitle="Where all CLM masters converge — map documents, authorities, T&C and clauses to every contract execution."
         actions={<>
           <MasterBackButton />
-          <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.8)}Add Segment Rule</MasterHeaderButton>
+          {canAdd && <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.8)}Add Segment Rule</MasterHeaderButton>}
         </>}
       />
 
