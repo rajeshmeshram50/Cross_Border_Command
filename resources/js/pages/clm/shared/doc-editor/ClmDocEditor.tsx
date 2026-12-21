@@ -4,7 +4,8 @@ import type { Editor } from '@tiptap/react';
 import { MasterIcon, MkSpin } from '../../../../components/master-kit';
 import { DEFAULT_PAGE_SETUP, clmPageSize, useClmDocChrome, type ClmDocActions } from './ClmDocChrome';
 import ClmDocRuler, { type ClmDocRulerProps } from './ClmDocRuler';
-import { ctcRepaginate, setCtcSheet } from '../../operations/CtcRichEditor';
+import { CTC_PAGINATED_EVENT, ctcRepaginate, setCtcSheet } from '../../operations/CtcRichEditor';
+import { hfOnPage } from '../../../hrms/doc-templates/HeaderFooterPanel';
 import './clm-doc-editor.css';
 
 export type ClmDocChip = {
@@ -70,6 +71,7 @@ const cloneBand = (src: HTMLElement | null, into: HTMLElement) => {
   });
   copy.querySelectorAll('[contenteditable]').forEach(el => el.setAttribute('contenteditable', 'false'));
   copy.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+  copy.removeAttribute('data-hf-off');
   copy.removeAttribute('title');
   copy.setAttribute('aria-hidden', 'true');
   const base = src.parentElement ? getComputedStyle(src.parentElement) : null;
@@ -77,6 +79,17 @@ const cloneBand = (src: HTMLElement | null, into: HTMLElement) => {
   into.appendChild(copy);
   into.title = src.title;
   into.ondblclick = () => src.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+};
+
+const scopeOf = (el: HTMLElement | null) => ({ pages: el?.dataset.hfPages, custom_pages: el?.dataset.hfCustom });
+
+const onPage = (el: HTMLElement | null, page: number) => !!el && hfOnPage(scopeOf(el), page);
+
+const scrollerOf = (el: HTMLElement) => {
+  for (let n = el.parentElement; n; n = n.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(n).overflowY)) return n;
+  }
+  return null;
 };
 
 const lockScroll = () => {
@@ -153,14 +166,39 @@ export default function ClmDocEditor({
       head, foot,
       stamp: String(stamp),
       paint: (band, page, total) => {
-        cloneBand(foot, band.foot);
-        cloneBand(head, band.head);
+        if (onPage(foot, page)) cloneBand(foot, band.foot);
+        if (onPage(head, page + 1)) cloneBand(head, band.head);
         band.foot.querySelectorAll('.tpl-page-num').forEach(el => { el.textContent = pageLabel.current?.(page, total) ?? String(page); });
       },
     });
+    const scroller = shell ? scrollerOf(shell) : null;
+    let liveFrame = 0;
+    let margin = '';
+    const live = () => {
+      cancelAnimationFrame(liveFrame);
+      liveFrame = requestAnimationFrame(() => {
+        if (editor.isDestroyed) return;
+        const gaps = Array.from(canvas.querySelectorAll<HTMLElement>('.ctcte-sg-gap')).map(g => g.getBoundingClientRect().top);
+        const total = gaps.length + 1;
+        const hr = head?.getBoundingClientRect();
+        const fr = foot?.getBoundingClientRect();
+        const topPage = hr ? 1 + gaps.filter(t => t < hr.bottom).length : 1;
+        const bottomPage = fr ? 1 + gaps.filter(t => t < fr.top).length : total;
+        head?.toggleAttribute('data-hf-off', !onPage(head, topPage));
+        foot?.toggleAttribute('data-hf-off', !onPage(foot, bottomPage));
+        const label = pageLabel.current?.(bottomPage, total) ?? String(bottomPage);
+        foot?.querySelectorAll('.tpl-page-num').forEach(el => { if (el.textContent !== label) el.textContent = label; });
+        const next = `${Math.round((hr?.height ?? 0) + 8)}/${Math.round((fr?.height ?? 0) + 8)}`;
+        if (next !== margin) {
+          margin = next;
+          editor.view.setProps({ scrollMargin: { top: Math.round((hr?.height ?? 0) + 8), bottom: Math.round((fr?.height ?? 0) + 8), left: 5, right: 5 } });
+        }
+        mo.takeRecords();
+      });
+    };
     const refresh = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => { stamp += 1; register(); ctcRepaginate(editor); });
+      frame = requestAnimationFrame(() => { stamp += 1; register(); ctcRepaginate(editor); live(); });
     };
     register();
     ctcRepaginate(editor);
@@ -168,12 +206,26 @@ export default function ClmDocEditor({
     [head, foot].forEach(el => el && mo.observe(el, { subtree: true, childList: true, characterData: true, attributes: true }));
     const ro = new ResizeObserver(() => ctcRepaginate(editor));
     ro.observe(editor.view.dom);
+    const dom = editor.view.dom;
+    scroller?.addEventListener('scroll', live, { passive: true });
+    dom.addEventListener(CTC_PAGINATED_EVENT, live);
+    window.addEventListener('resize', live);
+    live();
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(liveFrame);
       mo.disconnect();
       ro.disconnect();
+      scroller?.removeEventListener('scroll', live);
+      dom.removeEventListener(CTC_PAGINATED_EVENT, live);
+      window.removeEventListener('resize', live);
+      head?.removeAttribute('data-hf-off');
+      foot?.removeAttribute('data-hf-off');
       setCtcSheet(canvas, null);
-      ctcRepaginate(editor);
+      if (!editor.isDestroyed) {
+        if (margin) editor.view.setProps({ scrollMargin: 5 });
+        ctcRepaginate(editor);
+      }
     };
   }, [editor, paged, sheet.h]);
 

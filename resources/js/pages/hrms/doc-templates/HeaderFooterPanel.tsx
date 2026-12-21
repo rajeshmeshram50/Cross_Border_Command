@@ -26,9 +26,37 @@ export interface HeaderConfig {
   show_logo: boolean;
   show_title: boolean;
   logo_height?: number;         // px — clamped 24-200, width auto-scales (legacy rows: undefined → 62)
+  pages?: HfPageScope;
+  custom_pages?: string;
 }
 
 export type PageNumberFormat = 'N' | 'Page N' | 'Page N of M' | 'N / M';
+export type HfPageScope = 'all' | 'first' | 'custom';
+
+export const HF_CUSTOM_PAGES_MAX = 60;
+const HF_PAGE_LIMIT = 2000;
+
+export function parseHfPages(str: string | null | undefined): number[] {
+  const out = new Set<number>();
+  const text = (str || '').replace(/\s*-\s*/g, '-');
+  for (const part of text.split(/[\s,]+/)) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!m) continue;
+    let a = Number(m[1]);
+    let b = m[2] === undefined ? a : Number(m[2]);
+    if (a > b) [a, b] = [b, a];
+    a = Math.max(1, a);
+    b = Math.min(HF_PAGE_LIMIT, b);
+    for (let p = a; p <= b; p++) out.add(p);
+  }
+  return [...out].sort((x, y) => x - y);
+}
+
+export function hfOnPage(cfg: { pages?: HfPageScope | string | null; custom_pages?: string | null }, page: number): boolean {
+  if (cfg.pages === 'first') return page === 1;
+  if (cfg.pages === 'custom') return parseHfPages(cfg.custom_pages).includes(page);
+  return true;
+}
 
 export interface FooterConfig {
   text: string;
@@ -38,6 +66,8 @@ export interface FooterConfig {
   show_page_number: boolean;
   page_number_align: FooterAlign;   // independent from `align` so number + text can sit in different cells
   page_number_format: PageNumberFormat;
+  pages?: HfPageScope;
+  custom_pages?: string;
 }
 
 // Default positions match the old "space-between" layout — logo on the left,
@@ -119,6 +149,7 @@ export default function HeaderFooterPanel({
   pageColor,
   hfRequest,
   pageTotal,
+  pageScope = false,
   children,
 }: {
   header: HeaderConfig;
@@ -169,6 +200,7 @@ export default function HeaderFooterPanel({
   pageColor?: string;
   hfRequest?: { zone: 'header' | 'footer'; n: number };
   pageTotal?: number;
+  pageScope?: boolean;
   children: ReactNode;
 }) {
   const [openZone, setOpenZone] = useState<'header' | 'footer' | null>(null);
@@ -552,6 +584,8 @@ export default function HeaderFooterPanel({
       <div
         ref={headerRef}
         className="tpl-page-header"
+        data-hf-pages={pageScope ? header.pages || 'all' : undefined}
+        data-hf-custom={pageScope ? header.custom_pages || '' : undefined}
         onClick={(e) => {
           // Only open the settings popover when the click landed on the
           // empty header backdrop — not on the title/subtitle (which is
@@ -705,6 +739,7 @@ export default function HeaderFooterPanel({
             onClose={() => setOpenZone(null)}
             onChooseLogo={() => fileRef.current?.click()}
             uploading={uploadingLogo}
+            pageScope={pageScope}
           />
         </HfSkin.Provider>
       )}
@@ -728,6 +763,8 @@ export default function HeaderFooterPanel({
       <div
         ref={footerRef}
         className="tpl-page-footer"
+        data-hf-pages={pageScope ? footer.pages || 'all' : undefined}
+        data-hf-custom={pageScope ? footer.custom_pages || '' : undefined}
         onClick={() => !readOnly && !pageChrome && setOpenZone(openZone === 'footer' ? null : 'footer')}
         onDoubleClick={pageChrome && hfMode !== 'footer' ? () => enterHf('footer') : undefined}
         title={readOnly ? '' : pageChrome ? (hfMode === 'footer' ? '' : 'Double-click to edit the footer') : 'Click to edit footer'}
@@ -794,6 +831,7 @@ export default function HeaderFooterPanel({
             footer={footer}
             setFooter={setFooter}
             onClose={() => setOpenZone(null)}
+            pageScope={pageScope}
           />
         </HfSkin.Provider>
       )}
@@ -807,13 +845,14 @@ export default function HeaderFooterPanel({
 
 /* ── Header editor (popover) ───────────────────────────────────────────────── */
 function HeaderEditor({
-  header, setHeader, onClose, onChooseLogo, uploading = false,
+  header, setHeader, onClose, onChooseLogo, uploading = false, pageScope = false,
 }: {
   header: HeaderConfig;
   setHeader: (next: HeaderConfig) => void;
   onClose: () => void;
   onChooseLogo: () => void;
   uploading?: boolean;
+  pageScope?: boolean;
 }) {
   // While the logo image is uploading, block every other control (and closing)
   // so no action can fire mid-upload — only the Uploading… spinner stays.
@@ -928,6 +967,7 @@ function HeaderEditor({
             <ToggleChip on={header.show_title} setOn={(v) => setHeader({ ...header, show_title: v })} label="Title" />
           </div>
         </div>
+        {pageScope && <PageScopeField cfg={header} onChange={(pages, custom_pages) => setHeader({ ...header, pages, custom_pages })} />}
       </div>
       <HfFoot onClick={guardedClose} disabled={uploading}
         style={uploading ? { opacity: 0.55, cursor: 'wait' } : undefined}
@@ -938,11 +978,12 @@ function HeaderEditor({
 
 /* ── Footer editor (popover) ───────────────────────────────────────────────── */
 function FooterEditor({
-  footer, setFooter, onClose,
+  footer, setFooter, onClose, pageScope = false,
 }: {
   footer: FooterConfig;
   setFooter: (next: FooterConfig) => void;
   onClose: () => void;
+  pageScope?: boolean;
 }) {
   const clm = useContext(HfSkin);
   return (
@@ -1020,9 +1061,55 @@ function FooterEditor({
             </div>
           </>
         )}
+        {pageScope && <PageScopeField cfg={footer} onChange={(pages, custom_pages) => setFooter({ ...footer, pages, custom_pages })} />}
       </div>
       <HfFoot onClick={onClose} />
     </PopoverFrame>
+  );
+}
+
+const PAGE_SCOPES: { value: HfPageScope; label: string }[] = [
+  { value: 'all', label: 'All Pages' },
+  { value: 'first', label: 'First Page Only' },
+  { value: 'custom', label: 'Custom Pages' },
+];
+
+function PageScopeField({ cfg, onChange }: {
+  cfg: { pages?: HfPageScope; custom_pages?: string };
+  onChange: (pages: HfPageScope, custom: string) => void;
+}) {
+  const clm = useContext(HfSkin);
+  const scope = cfg.pages || 'all';
+  const custom = cfg.custom_pages || '';
+  const list = parseHfPages(custom);
+  const shown = list.length > 12 ? `${list.slice(0, 12).join(', ')} …` : list.join(', ');
+  return (
+    <div className={clm ? 'col-12 hfc-div' : 'tpl-popover-divider col-12'} style={clm ? undefined : { marginTop: 4, paddingTop: 10, borderTop: '1px dashed #e5e7eb' }}>
+      <HfLabel>Show On</HfLabel>
+      <div className={clm ? 'hfc-segs' : 'd-flex gap-1 flex-wrap'}>
+        {PAGE_SCOPES.map(o => (
+          <HfChip key={o.value} on={scope === o.value} onClick={() => onChange(o.value, custom)}>{o.label}</HfChip>
+        ))}
+      </div>
+      {scope === 'custom' && (
+        <div className="mt-2">
+          <div className="d-flex align-items-center justify-content-between mb-1">
+            <HfLabel mb={0}>Page Numbers</HfLabel>
+            <HfCount over={custom.length >= HF_CUSTOM_PAGES_MAX}>{custom.length}/{HF_CUSTOM_PAGES_MAX}</HfCount>
+          </div>
+          <input type="text" value={custom} maxLength={HF_CUSTOM_PAGES_MAX} inputMode="numeric"
+            onChange={e => onChange('custom', e.target.value.replace(/[^\d,\s-]/g, '').slice(0, HF_CUSTOM_PAGES_MAX))}
+            placeholder="e.g. 1, 3-5, 8" className={clm ? 'mk-input' : 'tpl-popover-input'} style={clm ? undefined : inputStyle} />
+          {list.length
+            ? <HfHint mt>Shown on pages {shown}</HfHint>
+            : (
+              <div className={clm ? 'mk-f__note hfc-warn' : 'tpl-popover-warn'} style={clm ? undefined : { fontSize: 10.5, color: '#b45309', marginTop: 4 }}>
+                <i className={clm ? 'ri-information-line' : 'ri-information-line me-1'} />Enter page numbers like 1, 3-5, 8
+              </div>
+            )}
+        </div>
+      )}
+    </div>
   );
 }
 

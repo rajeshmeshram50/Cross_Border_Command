@@ -332,12 +332,13 @@
 .cde .tpl-page-shell.is-page [data-pf-sheet] > .ProseMirror { min-height: 0; padding-bottom: calc(40px + var(--pf-tail, 0px)); }
 .cde .ctcte-sheetgap { position: relative; display: flex; flex-direction: column; box-sizing: border-box; user-select: none; cursor: default; }
 .cde .ctcte-pagegap-row.is-sheet > td { position: relative; overflow: visible; }
-.cde .ctcte-pagegap-row.is-sheet .ctcte-sheetgap { position: absolute; top: 0; }
+.cde .ctcte-pagegap-row.is-sheet .ctcte-sheetgap { position: absolute; top: 0; bottom: 0; }
 .cde .ctcte-sg-fill { flex: 1 1 auto; min-height: 0; }
 .cde .ctcte-sg-foot, .cde .ctcte-sg-head, .cde .ctcte-sg-top { flex: 0 0 auto; overflow: hidden; }
 .cde .ctcte-sg-foot > *, .cde .ctcte-sg-head > * { pointer-events: none; }
 .cde .ctcte-pageview .ProseMirror :is(.ctcte-sheetgap, .ctcte-sheetgap div) { margin: 0; line-height: inherit; }
 .cde .ctcte-pageview .ProseMirror .ctcte-sheetgap .ctcte-sg-gap { margin: 0 -1px; }
+.cde .ctcte-pageview .ProseMirror .ctcte-sheetgap + * { margin-top: 0; }
 .cde .ctcte-sg-gap { flex: 0 0 auto; box-sizing: border-box; background: #eef0f6; border-top: 1px solid #dde9ee; border-bottom: 1px solid #dde9ee; box-shadow: inset 0 10px 14px -14px rgba(8,47,73,.55), inset 0 -6px 8px -8px rgba(15,23,42,.18); }
 [data-bs-theme="dark"] .cde .ctcte-sg-gap { background: #100c1c; border-color: #2a3140; box-shadow: inset 0 10px 14px -14px rgba(0,0,0,.8); }
 .cde-canvas.is-ro .ProseMirror { caret-color: transparent; }
@@ -350,6 +351,10 @@
 .cde .tpl-page-shell.is-hfe-footer .tpl-page-header { opacity: .45; transition: opacity .15s; }
 .cde .tpl-page-shell.is-hfe-header .tpl-page-header { border-bottom: 1px dashed #22b8cf; }
 .cde .tpl-page-shell.is-hfe-footer .tpl-page-footer { border-top: 1px dashed #22b8cf; }
+.cde .tpl-page-shell.is-page > .tpl-page-header { position: sticky !important; top: 0; z-index: 30; }
+.cde .tpl-page-shell.is-page > .tpl-page-footer { position: sticky !important; bottom: 0; z-index: 30; }
+.cde .tpl-page-shell.is-page:not(.is-hfe-header) > .tpl-page-header[data-hf-off] > :not(.tpl-hf-hint),
+.cde .tpl-page-shell.is-page:not(.is-hfe-footer) > .tpl-page-footer[data-hf-off] > :not(.tpl-hf-hint) { visibility: hidden; }
 .cde .tpl-hf-bar { position: absolute; left: 14px; z-index: 3; display: flex; align-items: center; gap: 8px; font: 600 10.5px/1 "DM Sans", sans-serif; white-space: nowrap; }
 .cde .tpl-hf-bar--h { bottom: -12px; }
 .cde .tpl-hf-bar--f { top: -12px; }

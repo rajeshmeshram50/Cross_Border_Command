@@ -437,65 +437,75 @@ trait HandlesDocxHtmlRoundtrip
             return preg_match('/^[0-9a-fA-F]{6}$/', $c) ? strtoupper($c) : $fallback;
         };
 
+        $anyFirst = \App\Support\HfPages::firstOnly($headerCfg) || \App\Support\HfPages::firstOnly($footerCfg);
+        $bandTypes = static function (bool $firstOnly) use ($anyFirst): array {
+            if ($firstOnly) return [\PhpOffice\PhpWord\Element\Header::FIRST];
+            return $anyFirst
+                ? [\PhpOffice\PhpWord\Element\Header::AUTO, \PhpOffice\PhpWord\Element\Header::FIRST]
+                : [\PhpOffice\PhpWord\Element\Header::AUTO];
+        };
+
         $showLogo  = $headerCfg['show_logo']  ?? true;
         $showTitle = $headerCfg['show_title'] ?? true;
         if ($showLogo || $showTitle) {
-            $header = $section->addHeader();
-            $hAlign = $align($headerCfg['align'] ?? 'right', 'right');
-            $logoX = $headerCfg['logo_pos']['x'] ?? null;
-            if (is_numeric($logoX)) {
-                $logoX = max(0, min(100, (float) $logoX));
-                $logoAlign = $logoX < 34 ? 'left' : ($logoX > 66 ? 'right' : 'center');
-            } else {
-                $logoAlign = $align($headerCfg['logo_align'] ?? null, 'left');
-            }
-
-            $title = trim((string) ($headerCfg['title'] ?? ''));
-            $sub   = trim((string) ($headerCfg['subtitle'] ?? ''));
-            $color = $hex($headerCfg['text_color'] ?? null, '111827');
-            $hasLogo = $showLogo && $logoAbsPath && is_file($logoAbsPath);
-            $hasText = $showTitle && ($title !== '' || $sub !== '');
-
-            if ($hasLogo && $hasText) {
-                $usable = 11906 - (2 * 1440);
-                $t = $header->addTable([
-                    'borderSize' => 0, 'cellMargin' => 0,
-                    'unit'   => \PhpOffice\PhpWord\SimpleType\TblWidth::TWIP,
-                    'width'  => $usable,
-                    'layout' => \PhpOffice\PhpWord\Style\Table::LAYOUT_FIXED,
-                ]);
-                $r = $t->addRow();
-                $logoW     = (int) round($usable * 0.40);
-                $logoCell  = $r->addCell($logoW, ['valign' => 'center', 'noWrap' => false]);
-                $titleCell = $r->addCell($usable - $logoW, ['valign' => 'center', 'noWrap' => false]);
-                try {
-                    $logoCell->addImage($logoAbsPath, \App\Services\HrTemplateDocxRenderer::logoFitStyle(
-                        $logoAbsPath,
-                        (int) ($headerCfg['logo_height'] ?? 62),
-                        $logoW,
-                    ) + ['alignment' => $logoAlign]);
-                } catch (\Throwable $e) { }
-                if ($title !== '') {
-                    $titleCell->addText(htmlspecialchars($title, ENT_QUOTES), ['bold' => true, 'size' => 12, 'color' => $color], ['alignment' => $hAlign]);
+            foreach ($bandTypes(\App\Support\HfPages::firstOnly($headerCfg)) as $type) {
+                $header = $section->addHeader($type);
+                $hAlign = $align($headerCfg['align'] ?? 'right', 'right');
+                $logoX = $headerCfg['logo_pos']['x'] ?? null;
+                if (is_numeric($logoX)) {
+                    $logoX = max(0, min(100, (float) $logoX));
+                    $logoAlign = $logoX < 34 ? 'left' : ($logoX > 66 ? 'right' : 'center');
+                } else {
+                    $logoAlign = $align($headerCfg['logo_align'] ?? null, 'left');
                 }
-                if ($sub !== '') {
-                    $titleCell->addText(htmlspecialchars($sub, ENT_QUOTES), ['size' => 9, 'color' => '888888'], ['alignment' => $hAlign]);
-                }
-            } else {
-                if ($hasLogo) {
+
+                $title = trim((string) ($headerCfg['title'] ?? ''));
+                $sub   = trim((string) ($headerCfg['subtitle'] ?? ''));
+                $color = $hex($headerCfg['text_color'] ?? null, '111827');
+                $hasLogo = $showLogo && $logoAbsPath && is_file($logoAbsPath);
+                $hasText = $showTitle && ($title !== '' || $sub !== '');
+
+                if ($hasLogo && $hasText) {
+                    $usable = 11906 - (2 * 1440);
+                    $t = $header->addTable([
+                        'borderSize' => 0, 'cellMargin' => 0,
+                        'unit'   => \PhpOffice\PhpWord\SimpleType\TblWidth::TWIP,
+                        'width'  => $usable,
+                        'layout' => \PhpOffice\PhpWord\Style\Table::LAYOUT_FIXED,
+                    ]);
+                    $r = $t->addRow();
+                    $logoW     = (int) round($usable * 0.40);
+                    $logoCell  = $r->addCell($logoW, ['valign' => 'center', 'noWrap' => false]);
+                    $titleCell = $r->addCell($usable - $logoW, ['valign' => 'center', 'noWrap' => false]);
                     try {
-                        $header->addImage($logoAbsPath, [
-                            'height'    => (int) ($headerCfg['logo_height'] ?? 62),
-                            'alignment' => $logoAlign,
-                        ]);
+                        $logoCell->addImage($logoAbsPath, \App\Services\HrTemplateDocxRenderer::logoFitStyle(
+                            $logoAbsPath,
+                            (int) ($headerCfg['logo_height'] ?? 62),
+                            $logoW,
+                        ) + ['alignment' => $logoAlign]);
                     } catch (\Throwable $e) { }
-                }
-                if ($hasText) {
                     if ($title !== '') {
-                        $header->addText(htmlspecialchars($title, ENT_QUOTES), ['bold' => true, 'size' => 12, 'color' => $color], ['alignment' => $hAlign]);
+                        $titleCell->addText(htmlspecialchars($title, ENT_QUOTES), ['bold' => true, 'size' => 12, 'color' => $color], ['alignment' => $hAlign]);
                     }
                     if ($sub !== '') {
-                        $header->addText(htmlspecialchars($sub, ENT_QUOTES), ['size' => 9, 'color' => '888888'], ['alignment' => $hAlign]);
+                        $titleCell->addText(htmlspecialchars($sub, ENT_QUOTES), ['size' => 9, 'color' => '888888'], ['alignment' => $hAlign]);
+                    }
+                } else {
+                    if ($hasLogo) {
+                        try {
+                            $header->addImage($logoAbsPath, [
+                                'height'    => (int) ($headerCfg['logo_height'] ?? 62),
+                                'alignment' => $logoAlign,
+                            ]);
+                        } catch (\Throwable $e) { }
+                    }
+                    if ($hasText) {
+                        if ($title !== '') {
+                            $header->addText(htmlspecialchars($title, ENT_QUOTES), ['bold' => true, 'size' => 12, 'color' => $color], ['alignment' => $hAlign]);
+                        }
+                        if ($sub !== '') {
+                            $header->addText(htmlspecialchars($sub, ENT_QUOTES), ['size' => 9, 'color' => '888888'], ['alignment' => $hAlign]);
+                        }
                     }
                 }
             }
@@ -504,13 +514,15 @@ trait HandlesDocxHtmlRoundtrip
         $footerText = trim((string) ($footerCfg['text'] ?? ''));
         $showPage   = $footerCfg['show_page_number'] ?? true;
         if ($footerText !== '' || $showPage) {
-            $footer = $section->addFooter();
             $fColor = $hex($footerCfg['text_color'] ?? null, '6B7280');
-            if ($footerText !== '') {
-                $footer->addText(htmlspecialchars($footerText, ENT_QUOTES), ['size' => 9, 'color' => $fColor], ['alignment' => $align($footerCfg['align'] ?? 'center', 'center')]);
-            }
-            if ($showPage) {
-                $footer->addPreserveText('Page {PAGE} of {NUMPAGES}', ['size' => 9, 'color' => $fColor], ['alignment' => $align($footerCfg['page_number_align'] ?? 'right', 'right')]);
+            foreach ($bandTypes(\App\Support\HfPages::firstOnly($footerCfg)) as $type) {
+                $footer = $section->addFooter($type);
+                if ($footerText !== '') {
+                    $footer->addText(htmlspecialchars($footerText, ENT_QUOTES), ['size' => 9, 'color' => $fColor], ['alignment' => $align($footerCfg['align'] ?? 'center', 'center')]);
+                }
+                if ($showPage) {
+                    $footer->addPreserveText('Page {PAGE} of {NUMPAGES}', ['size' => 9, 'color' => $fColor], ['alignment' => $align($footerCfg['page_number_align'] ?? 'right', 'right')]);
+                }
             }
         }
     }

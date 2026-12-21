@@ -49,6 +49,30 @@
   $pageNumberAlign = (string) ($fcfg['page_number_align'] ?? 'right');
   $pageNumberFormat = (string) ($fcfg['page_number_format'] ?? 'Page N of M');
 
+  $headerScope = \App\Support\HfPages::scope($hcfg);
+  $footerScope = \App\Support\HfPages::scope($fcfg);
+  $headerPages = \App\Support\HfPages::pages($hcfg);
+  $footerPages = \App\Support\HfPages::pages($fcfg);
+  $headerFixed = in_array($headerScope, ['all', 'custom'], true);
+  $footerScoped = in_array($footerScope, ['first', 'custom'], true);
+  $headerReserve = 0;
+  if ($headerFixed) {
+    $titleCellW = (794 - $marginL - $marginR - 28) * (($logoOnLeft ? 100 - $splitPct : $splitPct) / 100);
+    $wrapLines = function (string $text, float $charW) use ($titleCellW): int {
+      $perLine = max(1, (int) floor($titleCellW / $charW));
+      $lines = 0;
+      foreach (preg_split('/\r\n|\r|\n/', $text) as $line) {
+        $lines += max(1, (int) ceil(mb_strlen($line) / $perLine));
+      }
+      return $lines;
+    };
+    $titleBlock = $headerShowTitle
+      ? $wrapLines($headerTitle, 10.0) * 21 + ($headerSubtitle !== '' ? $wrapLines($headerSubtitle, 6.6) * 16 : 0) + 4
+      : 0;
+    $logoBlock = ($headerShowLogo && !empty($headerLogoBase64)) ? max(24, min(200, $headerLogoHeight)) : 0;
+    $headerReserve = max($logoBlock, $titleBlock) + 20 + 12;
+  }
+
   if (!empty($processedHtml) && preg_match('/[\x{2190}-\x{21FF}\x{2500}-\x{25FF}]/u', $processedHtml)) {
     $processedHtml = preg_replace_callback('/>([^<]+)</u', function ($m) {
       $text = preg_replace(
@@ -141,7 +165,7 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
   <style>
     @page {
       margin-bottom: 22px;
-      margin-top: 25px;
+      margin-top: {{ 25 + $headerReserve }}px;
       margin-left:
         {{ $marginL }}
         px;
@@ -222,6 +246,16 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
     .page-header table {
       border-collapse: collapse;
     }
+@if ($headerFixed)
+
+    .page-header.is-fixed {
+      position: fixed;
+      top: -{{ $headerReserve }}px;
+      left: 0;
+      right: 0;
+      margin: 0;
+    }
+@endif
 
     .page-header td {
       vertical-align: middle;
@@ -468,9 +502,7 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
 </head>
 
 <body>
-
-  <div class="content-wrapper main-content first-page-fix">
-    <div class="page-header">
+@php ob_start(); @endphp
       <table>
         <tr>
           @if ($logoOnLeft)
@@ -510,7 +542,17 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
           @endif
         </tr>
       </table>
+@php $headerTable = ob_get_clean(); @endphp
+  @if ($headerFixed)
+    <div class="page-header is-fixed">{!! $headerTable !!}</div>
+  @endif
+
+  <div class="content-wrapper main-content first-page-fix">
+    @unless ($headerFixed)
+    <div class="page-header">
+{!! $headerTable !!}
     </div>
+    @endunless
 
     <div class="document-section">
       <div class="document-content">
@@ -528,6 +570,14 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
         $pageWidth   = $pdf->get_width();
         $pageHeight  = $pdf->get_height();
         $sideMargin  = 28;
+@if ($headerScope === 'custom')
+        $hdrPages = array({{ implode(', ', $headerPages) }});
+        $hdrH = {{ round((25 + $headerReserve - 12) * 0.75 + 2, 2) }};
+        $pdf->page_script(function ($pageNumber, $pageCount, $canvas) use ($hdrPages, $hdrH) {
+          if (in_array($pageNumber, $hdrPages, true)) return;
+          $canvas->filled_rectangle(0, 0, $canvas->get_width(), $hdrH, array(1, 1, 1));
+        });
+@endif
 
         $fb = ltrim("{{ $footerBg }}", "#");
         if (strlen($fb) === 3) { $fb = $fb[0].$fb[0].$fb[1].$fb[1].$fb[2].$fb[2]; }
@@ -535,6 +585,49 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
         $bandR = round(hexdec(substr($fb,0,2))/255, 4);
         $bandG = round(hexdec(substr($fb,2,2))/255, 4);
         $bandB = round(hexdec(substr($fb,4,2))/255, 4);
+@if ($footerScoped)
+        $ftPages = array({{ implode(', ', $footerPages) }});
+        $bandColor = array($bandR, $bandG, $bandB);
+        $y = $pdf->get_height() - 28;
+        $footerText  = "{!! addslashes($footerText) !!}";
+        $footerAlign = "{{ $footerAlign }}";
+        $fx = null;
+        if ($footerText !== "") {
+          $tw = $fontMetrics->getTextWidth($footerText, $font, $size);
+          if ($footerAlign === "left")        $fx = $sideMargin;
+          elseif ($footerAlign === "right")   $fx = $pageWidth - $tw - $sideMargin;
+          else                                $fx = ($pageWidth - $tw) / 2;
+        }
+        $pnText = null;
+        $px = 0;
+        @if ($showPageNumber)
+          $pnAlign  = "{{ $pageNumberAlign }}";
+          $pnFormat = "{{ $pageNumberFormat }}";
+          $pnText = $pnFormat === "N"           ? "{PAGE_NUM}"
+                  : ($pnFormat === "Page N"     ? "Page {PAGE_NUM}"
+                  : ($pnFormat === "N / M"      ? "{PAGE_NUM} / {PAGE_COUNT}"
+                  :                                "Page {PAGE_NUM} of {PAGE_COUNT}"));
+          $pnSample = str_replace(array("{PAGE_NUM}", "{PAGE_COUNT}"), array("1", "1"), $pnText);
+          $pnw = $fontMetrics->getTextWidth($pnSample, $font, $size);
+          if ($pnAlign === "left")        $px = $sideMargin;
+          elseif ($pnAlign === "right")   $px = $pageWidth - $pnw - $sideMargin;
+          else                            $px = ($pageWidth - $pnw) / 2;
+          if ($pnAlign === $footerAlign && $footerText !== "") {
+            if ($pnAlign === "center") $px = ($pageWidth - $pnw) / 2 + ($fontMetrics->getTextWidth($footerText, $font, $size) / 2) + 12;
+            elseif ($pnAlign === "left") $px = $sideMargin + $fontMetrics->getTextWidth($footerText, $font, $size) + 12;
+            else $px = $pageWidth - $pnw - $sideMargin - $fontMetrics->getTextWidth($footerText, $font, $size) - 12;
+          }
+        @endif
+        $pdf->page_script(function ($pageNumber, $pageCount, $canvas) use ($ftPages, $bandColor, $y, $fx, $footerText, $pnText, $px, $font, $size, $color) {
+          if (!in_array($pageNumber, $ftPages, true)) return;
+          $w = $canvas->get_width();
+          $h = $canvas->get_height();
+          $canvas->filled_rectangle(0, $h - 48, $w, 48, $bandColor);
+          $canvas->line(0, $h - 48, $w, $h - 48, array(0.90, 0.91, 0.93), 0.75);
+          if ($fx !== null) $canvas->text($fx, $y, $footerText, $font, $size, $color);
+          if ($pnText !== null) $canvas->text($px, $y, str_replace(array("{PAGE_NUM}", "{PAGE_COUNT}"), array($pageNumber, $pageCount), $pnText), $font, $size, $color);
+        });
+@else
         $pdf->page_script(
           '$bandH = 48; $w = $pdf->get_width(); $h = $pdf->get_height();'
           . '$pdf->filled_rectangle(0, $h - $bandH, $w, $bandH, array(' . $bandR . ', ' . $bandG . ', ' . $bandB . '));'
@@ -575,6 +668,7 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
 
           $pdf->page_text($px, $y, $pnText, $font, $size, $color);
         @endif
+@endif
       }
     </script>
 </body>

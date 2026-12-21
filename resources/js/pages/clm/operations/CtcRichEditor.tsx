@@ -191,6 +191,7 @@ const PageFlow = Extension.create({
             const pageH = sheet ? body : PAGE_H;
             const firstH = sheet ? body : FIRST_H;
             const extra = sheet ? padBottom - tail + fh + sheet.gap + hh + padTop : PAGE_GAP;
+            const floor = sheet ? -(padBottom - tail) : 0;
 
             const rowsOf = (el: HTMLElement): HTMLElement[] | null => {
               const table = (el.tagName === 'TABLE' ? el : el.querySelector('table')) as HTMLElement | null;
@@ -276,10 +277,9 @@ const PageFlow = Extension.create({
             const bounds: Bound[] = [];
             let cap = firstH;
 
-            for (const u of units) {
-              const margin = (side: 'marginTop' | 'marginBottom') => (sheet ? parseFloat(getComputedStyle(u.el)[side]) || 0 : 0);
+            units.forEach((u, ui) => {
               if (u.brk) {
-                const bottom = u.top + u.height + margin('marginBottom');
+                const bottom = u.top + u.height + (sheet ? parseFloat(getComputedStyle(u.el).marginBottom) || 0 : 0);
                 const fill = Math.round(cap - bottom);
                 const room = Math.max(0, fill);
                 const shown = sheet ? room : Math.min(room, MANUAL_TAIL_MAX);
@@ -287,25 +287,28 @@ const PageFlow = Extension.create({
                               h: shown + extra, row: false, cols: 0, silent: !sheet, left: u.left,
                               line: u.phys + u.height + shown });
                 cap = sheet ? bottom + pageH : bottom + room + pageH;
-                continue;
+                return;
               }
 
-              if (u.height <= pageH && u.top + u.height > cap && (!sheet || u.top > cap - pageH)) {
-                const lead = margin('marginTop');
-                const fill = Math.round(cap - u.top + lead);
-                const room = Math.max(0, fill);
+              const nxt = units[ui + 1];
+              const span = sheet && nxt && !nxt.brk && /^H[1-6]$/.test(u.el.tagName) ? nxt.top + nxt.height - u.top : u.height;
+              const need = span <= pageH ? span : u.height;
+
+              if (u.height <= pageH && u.top + need > cap && (!sheet || u.top > cap - pageH)) {
+                const fill = Math.round(cap - u.top);
+                const room = Math.max(floor, fill);
                 const line = u.phys + room;
                 bounds.push(u.row || sheet
                   ? { kind: 'band', at: u.pos, key: `pg${u.pos}`, h: room + extra, row: u.row, cols: u.cols, line, left: u.left }
                   : { kind: 'pad', from: u.pos, to: u.pos + u.size, fill: room, line });
-                cap = u.top - lead + pageH;
+                cap = u.top + pageH;
               }
 
               while (u.top + u.height > cap) {
                 bounds.push({ kind: 'mark', line: u.phys + (cap - u.top) });
                 cap += pageH;
               }
-            }
+            });
 
             const lastEl = [...kids].reverse().find(el => !isOurs(el));
             const end = lastEl
@@ -355,6 +358,7 @@ const PageFlow = Extension.create({
                   cell.colSpan = Math.max(1, b.cols);
                   cell.style.height = `${b.h}px`;
                   band.style.marginLeft = '';
+                  band.style.height = '';
                   band.style.left = `${-b.left}px`;
                   cell.appendChild(band);
                   row.appendChild(cell);

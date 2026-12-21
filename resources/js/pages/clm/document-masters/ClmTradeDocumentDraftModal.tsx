@@ -283,8 +283,8 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
           .find((t): t is string => !!t && t.length <= FOOTER_TEXT_MAX) ?? client.slice(0, FOOTER_TEXT_MAX)
       : DEFAULT_FOOTER.text;
     return {
-      header: { ...DEFAULT_HEADER, logo_path: headerLogoPath, logo_url: headerLogoUrl, title: headerTitle },
-      footer: { ...DEFAULT_FOOTER, text: footerLine },
+      header: { ...DEFAULT_HEADER, logo_path: headerLogoPath, logo_url: headerLogoUrl, title: headerTitle, pages: 'all' as const },
+      footer: { ...DEFAULT_FOOTER, text: footerLine, pages: 'all' as const },
     };
   }, [user?.branch_logo, user?.client_logo, user?.branch_name, user?.client_name]);
   const [headerConfig, setHeaderConfig] = useState<HeaderConfig>(brandedDefaults.header);
@@ -896,6 +896,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
             hfRequest={hfRequest}
             pageTotal={pageTotal}
             pageChrome
+            pageScope
             skin="clm"
           >
             <div className="tdw-editor">
