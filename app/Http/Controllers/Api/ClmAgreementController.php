@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\FiltersClmMasterList;
 use App\Http\Controllers\Concerns\HandlesDocxHtmlRoundtrip;
 use App\Models\ClmAgreementLibrary;
 use App\Models\ClmAgreementType;
@@ -31,33 +32,208 @@ use PhpOffice\PhpWord\PhpWord;
 class ClmAgreementController extends Controller
 {
     use HandlesDocxHtmlRoundtrip;
+    use FiltersClmMasterList;
+
+    private const MODULE = 'clm.agreements';
 
     private const DOCX_MAX_KB = 1024;
 
     private const RENDER_MAX_CHARS = 1000000;
 
+    /** The only agr_status values the master recognises; it used to take any 32 characters. */
+    private const AGR_STATUSES = ['Active', 'Inactive', 'Draft'];
+
+    /** An unpaged list past this many rows is refused, so a large tenant cannot exhaust memory. */
+    private const UNPAGED_MAX = 5000;
+
+    /* Columns a list row needs. content / header_config / footer_config are never among
+       them - they are ~8 KB a row and the list renders none of it; /{id} serves them. */
+    private const LIST_COLUMNS = [
+        'id', 'client_id', 'branch_id', 'code', 'agreement_type', 'title', 'purpose',
+        'party', 'regulatory', 'signing', 'segment', 'agr_status',
+        'docx_path', 'docx_original_name',
+        'status', 'created_by', 'updated_by', 'created_at', 'updated_at',
+    ];
+
+    /** 403 body when the user lacks the permission, or null when allowed. */
+    private function denied($user, string $action)
+    {
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, self::MODULE, $action)) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+        return null;
+    }
+
+    /* A route id arrives as a string; a non-numeric or out-of-range one reached the
+       bigint column and surfaced as a 500 rather than a 404. */
+    private function intId($id): int
+    {
+        if (!is_numeric($id) || (string) (int) $id !== (string) $id
+            || (int) $id < 1 || (int) $id > PHP_INT_MAX) abort(404);
+        return (int) $id;
+    }
+
+    /* Single-row lookups for a write. No branch filter: the id already names the row, and
+       a client admin who carries a branch_id was getting a 404 on rows outside it.
+       Who may actually change it stays with hierarchicalDenial below. */
+    private function findForWrite(string $modelClass, $user, $id)
+    {
+        $q = $modelClass::query()->whereKey($this->intId($id));
+        MasterVisibility::applyReadScope($q, $user, null);
+        return $q->firstOrFail();
+    }
+
+    /** Page size, or null for "everything". Rejects a non-numeric or zero per_page. */
+    private function perPage(Request $request): ?int
+    {
+        if (!$request->filled('per_page')) return null;
+        $request->validate(['per_page' => 'integer|min:1|max:200']);
+        return (int) $request->input('per_page');
+    }
+
+    /* CLM_LIST_VIEW_STANDARD.md documents sort_by / sort_dir / date_from / date_to;
+       the shared filter trait reads sort / created_from / created_to. Map one onto the
+       other so both spellings work. */
+    private function normaliseListAliases(Request $request): void
+    {
+        if ($request->filled('date_from') && !$request->filled('created_from')) {
+            $request->merge(['created_from' => $request->input('date_from')]);
+        }
+        if ($request->filled('date_to') && !$request->filled('created_to')) {
+            $request->merge(['created_to' => $request->input('date_to')]);
+        }
+        if ($request->filled('sort_by') && !$request->filled('sort')) {
+            $dir = strtolower((string) $request->input('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+            $map = [
+                'name'       => 'name_' . $dir,
+                'title'      => 'name_' . $dir,
+                'code'       => 'code_' . $dir,
+                'created_at' => $dir === 'asc' ? 'oldest' : 'newest',
+                'id'         => $dir === 'asc' ? 'oldest' : 'newest',
+            ];
+            if ($s = $map[(string) $request->input('sort_by')] ?? null) $request->merge(['sort' => $s]);
+        }
+    }
+
+    /** Refuses an unpaged read of a table too large to serialise, naming the way out. */
+    private function unpagedTooLarge($countQuery)
+    {
+        $n = (clone $countQuery)->reorder()->toBase()->count();
+        if ($n <= self::UNPAGED_MAX) return null;
+        return response()->json([
+            'status'  => false,
+            'message' => 'This list has ' . number_format($n) . ' rows, more than the '
+                . number_format(self::UNPAGED_MAX) . ' one response can carry. '
+                . 'Ask for a page with per_page and page, or narrow it with a filter.',
+            'total'   => $n,
+        ], 422);
+    }
+
+    /** Names and titles are printed as-is on PDFs, so markup in them is rejected. */
+    private function hasMarkup(?string $v): bool
+    {
+        $v = (string) $v;
+        return $v !== strip_tags($v) || preg_match('/[<>]/', $v) === 1;
+    }
+
+    /** The body is prose; a 3 MB payload used to be accepted. */
+    private function contentOverLimit(array $data, int $storedLen = 0)
+    {
+        if (!array_key_exists('content', $data) || $data['content'] === null) return null;
+        $len = $this->htmlTextLength($data['content']);
+        if ($len <= $this->renderLimitWithMargin(self::RENDER_MAX_CHARS)) return null;
+        if ($len <= $storedLen) return null;   // an existing oversized row stays saveable
+
+        return response()->json([
+            'status'  => false,
+            'message' => 'This agreement is ' . number_format($len) . ' characters. The limit is '
+                . number_format(self::RENDER_MAX_CHARS) . ' characters — past it the PDF '
+                . 'and Word exports stop working. Shorten it, or split it into smaller agreements.',
+            'errors'  => ['content' => ['Over the ' . number_format(self::RENDER_MAX_CHARS) . '-character limit.']],
+        ], 422);
+    }
+
+    /* Every name in "Foods, Oil" must resolve to a segment of this client, or the row
+       would sit in the library matching nothing. */
+    private function unknownSegments($user, ?string $csv, ?int $branchId): array
+    {
+        $tokens = \App\Support\LibrarySegments::tokens($csv);
+        if (!$tokens) return [];
+        $found = \App\Support\LibrarySegments::idsFor((int) $user->client_id, $csv, $branchId);
+        return count($found) >= count($tokens) ? [] : $tokens;
+    }
+
+    /** Shared store / update checks: markup, an unknown type and an unknown segment. */
+    private function rejectLibraryPayload($user, array $data, ?int $branchId)
+    {
+        if (isset($data['title']) && $this->hasMarkup($data['title'])) {
+            $msg = 'The title cannot contain HTML or < > characters.';
+            return response()->json(['status' => false, 'message' => $msg, 'errors' => ['title' => [$msg]]], 422);
+        }
+        if (isset($data['agreement_type'])) {
+            $q = ClmAgreementType::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['agreement_type']))]);
+            MasterVisibility::applyReadScope($q, $user, $branchId);
+            if (!$q->exists()) {
+                $msg = 'There is no agreement type named "' . trim($data['agreement_type']) . '". Add it under Agreement Type first.';
+                return response()->json(['status' => false, 'message' => $msg, 'errors' => ['agreement_type' => [$msg]]], 422);
+            }
+        }
+        if (isset($data['segment']) && $bad = $this->unknownSegments($user, $data['segment'], $branchId)) {
+            $msg = 'This segment is not in the Segment master: ' . implode(', ', $bad) . '.';
+            return response()->json(['status' => false, 'message' => $msg, 'errors' => ['segment' => [$msg]]], 422);
+        }
+        return null;
+    }
+
+    /** Two agreements of the same type may not share a title inside one scope. */
+    private function duplicateTitle($user, string $title, string $type, $exceptId = null): bool
+    {
+        $q = ClmAgreementLibrary::query()
+            ->whereRaw('LOWER(TRIM(title)) = ?', [mb_strtolower(trim($title))])
+            ->whereRaw('LOWER(TRIM(agreement_type)) = ?', [mb_strtolower(trim($type))]);
+        if ($exceptId) $q->whereKeyNot($exceptId);
+        MasterVisibility::applyReadScope($q, $user, $user->branch_id ?: null);
+        return $q->exists();
+    }
+
+    private function duplicateTitleResponse(string $title)
+    {
+        $msg = "An agreement titled \"{$title}\" already exists for this type. Pick a different title.";
+        return response()->json(['status' => false, 'message' => $msg, 'errors' => ['title' => [$msg]]], 422);
+    }
+
     public function typesIndex(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
+        $this->normaliseListAliases($request);
+        $this->clmValidateList($request);
+
         $branchFilter = $request->integer('branch_id') ?: null;
         $typeQuery = ClmAgreementType::query()->orderByDesc('id');
         MasterVisibility::applyReadScope($typeQuery, $user, $branchFilter);
-        $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
-        $page = max(1, (int) $request->input('page', 1));
-        $total = $perPage ? (clone $typeQuery)->count() : null;
+        $this->applyClmListParams($typeQuery, $request, ['name', 'code', 'description']);
+
+        $perPage = $this->perPage($request);
+        $page    = max(1, (int) $request->input('page', 1));
+        if (!$perPage && ($stop = $this->unpagedTooLarge($typeQuery))) return $stop;
+        $total = $perPage ? (clone $typeQuery)->reorder()->toBase()->count() : null;
         $rows = $perPage ? $typeQuery->forPage($page, $perPage)->get() : $typeQuery->get();
 
-        $usageQuery = ClmAgreementLibrary::query();
-        MasterVisibility::applyReadScope($usageQuery, $user, $branchFilter);
-        $usedCounts = $usageQuery
-            ->selectRaw('LOWER(agreement_type) as t, COUNT(*) as c')
-            ->groupBy('t')
-            ->pluck('c', 't');
+        /* One GROUP BY over the whole library per call was ~850 ms; it only changes
+           when an agreement is saved, which is what the CLM version counter tracks. */
+        $usedCounts = $this->clmCached('agt-usage:b' . ($branchFilter ?: 0), (int) $user->client_id,
+            function () use ($user, $branchFilter) {
+                $q = ClmAgreementLibrary::query();
+                MasterVisibility::applyReadScope($q, $user, $branchFilter);
+                return $q->selectRaw('LOWER(agreement_type) as t, COUNT(*) as c')
+                    ->groupBy('t')->pluck('c', 't')->all();
+            });
         $rows->transform(function ($row) use ($usedCounts) {
-            $row->in_use = (int) ($usedCounts[mb_strtolower($row->name)] ?? 0);
+            $row->in_use = (int) ($usedCounts[mb_strtolower((string) $row->name)] ?? 0);
             return $row;
         });
 
@@ -67,6 +243,7 @@ class ClmAgreementController extends Controller
     public function typesStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
 
         $data = $request->validate([
@@ -75,6 +252,10 @@ class ClmAgreementController extends Controller
         ]);
 
         $name = trim($data['name']);
+        if ($this->hasMarkup($name)) {
+            $msg = 'The name cannot contain HTML or < > characters.';
+            return response()->json(['status' => false, 'message' => $msg, 'errors' => ['name' => [$msg]]], 422);
+        }
         $dupQuery = ClmAgreementType::query()->whereRaw('LOWER(name) = ?', [mb_strtolower($name)]);
         MasterVisibility::applyReadScope($dupQuery, $user, $user->branch_id ?: null);
         if ($dupQuery->exists()) {
@@ -86,6 +267,10 @@ class ClmAgreementController extends Controller
 
         $row = DB::transaction(function () use ($user, $data, $name) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
+            // Re-checked under the lock: two parallel creates both cleared the check above.
+            $again = ClmAgreementType::query()->whereRaw('LOWER(name) = ?', [mb_strtolower($name)]);
+            MasterVisibility::applyReadScope($again, $user, $user->branch_id ?: null);
+            if ($again->exists()) return null;
             $code = $this->nextCode(ClmAgreementType::class, $user->client_id, $user->branch_id, 'AT-');
             return ClmAgreementType::create([
                 'client_id'   => $user->client_id,
@@ -97,15 +282,20 @@ class ClmAgreementController extends Controller
                 'updated_by'  => $user->id,
             ]);
         });
+        if (!$row) {
+            return response()->json([
+                'status'  => false,
+                'message' => "An agreement type named \"{$name}\" already exists. Pick a different name.",
+            ], 409);
+        }
         return response()->json(['status' => true, 'data' => $row], 201);
     }
 
     public function typesUpdate(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmAgreementType::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
-        $row = $lookup->firstOrFail();
+        if ($stop = $this->denied($user, 'edit')) return $stop;
+        $row = $this->findForWrite(ClmAgreementType::class, $user, $id);
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
@@ -134,6 +324,11 @@ class ClmAgreementController extends Controller
         if (isset($data['name']))        $data['name']        = trim($data['name']);
         if (isset($data['description'])) $data['description'] = trim($data['description']);
 
+        if (isset($data['name']) && $this->hasMarkup($data['name'])) {
+            $msg = 'The name cannot contain HTML or < > characters.';
+            return response()->json(['status' => false, 'message' => $msg, 'errors' => ['name' => [$msg]]], 422);
+        }
+
         if (isset($data['name'])) {
             $clash = ClmAgreementType::where('client_id', $user->client_id)
                 ->where('id', '!=', $row->id)
@@ -155,9 +350,8 @@ class ClmAgreementController extends Controller
     public function typesDestroy(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmAgreementType::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
-        $row = $lookup->firstOrFail();
+        if ($stop = $this->denied($user, 'delete')) return $stop;
+        $row = $this->findForWrite(ClmAgreementType::class, $user, $id);
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
@@ -176,50 +370,70 @@ class ClmAgreementController extends Controller
         return response()->json(['status' => true, 'message' => 'Deleted']);
     }
 
+    /* Highest suffix in one aggregate. This used to pluck every code in the scope while
+       holding the client lock, so each create read the whole table. */
     private function nextCode(string $modelClass, int $clientId, ?int $branchId, string $prefix): string
     {
-        $query = $modelClass::where('client_id', $clientId);
-        $branchId === null ? $query->whereNull('branch_id') : $query->where('branch_id', $branchId);
-        $codes = $query->pluck('code')->all();
-        $maxN  = 0;
-        $taken = [];
-        $re    = '/^' . preg_quote($prefix, '/') . '(\d+)$/';
-        foreach ($codes as $c) {
-            if (preg_match($re, (string) $c, $m)) {
-                $n = (int) $m[1];
-                if ($n > $maxN) $maxN = $n;
-            }
-            $taken[(string) $c] = true;
-        }
+        $base = fn () => tap($modelClass::where('client_id', $clientId), function ($q) use ($branchId) {
+            $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
+        });
+
+        $len  = strlen($prefix) + 1;
+        $maxN = (int) $base()
+            ->where('code', 'like', $prefix . '%')
+            ->whereRaw("SUBSTRING(code FROM {$len}) ~ '^[0-9]+\$'")
+            ->max(DB::raw("CAST(SUBSTRING(code FROM {$len}) AS BIGINT)"));
+
+        // A gap left by a deleted row can still collide, so step past anything taken.
         $n = $maxN;
         do {
             $n++;
             $code = sprintf('%s%03d', $prefix, $n);
-        } while (isset($taken[$code]));
+        } while ($base()->where('code', $code)->exists());
         return $code;
     }
 
     public function libraryIndex(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
+        $this->normaliseListAliases($request);
+        $this->clmValidateList($request);
+        $request->validate([
+            'regulatory' => ['nullable', Rule::in(ClmAgreementLibrary::REG_VALUES)],
+            'agr_status' => ['nullable', Rule::in(self::AGR_STATUSES)],
+            'signing'    => 'nullable|boolean',
+        ]);
+
         $branchFilter = $request->integer('branch_id') ?: null;
-        $libQuery = ClmAgreementLibrary::query()->orderBy('id', 'desc');
+        /* Never select content / header_config / footer_config: at ~8 KB a row they turned
+           the whole library into a 30 MB reply. /{id} has them. */
+        $libQuery = ClmAgreementLibrary::query()->select(self::LIST_COLUMNS)->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($libQuery, $user, $branchFilter);
-        $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
-        $page = max(1, (int) $request->input('page', 1));
-        $total = $perPage ? (clone $libQuery)->count() : null;
+
+        if ($t = trim((string) $request->input('agreement_type', ''))) $libQuery->where('agreement_type', $t);
+        if ($r = $request->input('regulatory'))  $libQuery->where('regulatory', $r);
+        if ($a = $request->input('agr_status'))  $libQuery->where('agr_status', $a);
+        if ($request->filled('signing'))         $libQuery->where('signing', $request->boolean('signing'));
+        if ($seg = trim((string) $request->input('segment', ''))) {
+            $libQuery->where('segment', 'ilike', '%' . addcslashes($seg, '%_\\') . '%');
+        }
+        $this->applyClmListParams($libQuery, $request, ['title', 'code', 'agreement_type', 'party', 'segment']);
+
+        $perPage = $this->perPage($request);
+        $page    = max(1, (int) $request->input('page', 1));
+        if (!$perPage && ($stop = $this->unpagedTooLarge($libQuery))) return $stop;
+        $total = $perPage ? (clone $libQuery)->reorder()->toBase()->count() : null;
         $rows = $perPage ? $libQuery->forPage($page, $perPage)->get() : $libQuery->get();
 
         $signedIds = ClmSignatureRequest::signedDraftIds($user->client_id, ClmSignatureRequest::DOC_AGREEMENT);
         $usedIds   = ClmSignatureRequest::usedDraftIds($user->client_id, ClmSignatureRequest::DOC_AGREEMENT);
-        $hidden    = $request->input('view') === 'list' ? ['content', 'header_config', 'footer_config'] : ['content'];
-        $rows->each(function ($r) use ($signedIds, $usedIds, $hidden) {
+        $rows->each(function ($r) use ($signedIds, $usedIds) {
             $r->setAttribute('is_signed', in_array((int) $r->id, $signedIds, true));
             $r->setAttribute('in_use', in_array((int) $r->id, $usedIds, true));
-            $r->makeHidden($hidden);
         });
 
         return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count(), 'total' => $total ?? $rows->count()]);
@@ -228,11 +442,14 @@ class ClmAgreementController extends Controller
     public function libraryForParty(Request $request, $party)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
 
-        $q = ClmAgreementLibrary::query()->orderBy('id', 'desc');
+        /* Always list columns only. This fed a picker and was shipping every row's drafted
+           body - 29.8 MB - which the picker never reads. */
+        $q = ClmAgreementLibrary::query()->select(self::LIST_COLUMNS)->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($q, $user, $request->integer('branch_id') ?: null);
         $key = strtolower(trim((string) $party));
 
@@ -255,7 +472,12 @@ class ClmAgreementController extends Controller
             $q->where('party', 'like', '%' . $party . '%');
         }
 
-        $rows = $q->get()->each->makeHidden('content');
+        // Only agreements that are switched on can be attached to a party.
+        if (!$request->boolean('include_inactive')) $q->where('status', 'active');
+
+        $perPage = $this->perPage($request);
+        if (!$perPage && ($stop = $this->unpagedTooLarge($q))) return $stop;
+        $rows = $perPage ? $q->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $q->get();
 
         return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count()]);
     }
@@ -263,7 +485,8 @@ class ClmAgreementController extends Controller
     public function libraryShow(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmAgreementLibrary::query()->whereKey($id);
+        if ($stop = $this->denied($user, 'view')) return $stop;
+        $lookup = ClmAgreementLibrary::query()->whereKey($this->intId($id));
         MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
 
         return response()->json(['status' => true, 'data' => $lookup->firstOrFail()]);
@@ -272,6 +495,7 @@ class ClmAgreementController extends Controller
     public function libraryStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
 
         $data = $request->validate([
@@ -279,17 +503,23 @@ class ClmAgreementController extends Controller
             'title'          => 'required|string|max:255',
             'purpose'        => 'nullable|string|max:1000',
             'party'          => 'required|string|max:255',
-            'regulatory'     => ['nullable', Rule::in(ClmAgreementLibrary::REG_VALUES)],
-            'signing'        => 'nullable|boolean',
+            // These three columns are NOT NULL with defaults; a literal null used to be a 500.
+            'regulatory'     => ['sometimes', Rule::in(ClmAgreementLibrary::REG_VALUES)],
+            'signing'        => 'sometimes|boolean',
             'segment'        => 'nullable|string|max:1024',
-            'agr_status'     => 'nullable|string|max:32',
+            'agr_status'     => ['sometimes', Rule::in(self::AGR_STATUSES)],
             'content'        => 'nullable|string',
             'header_config'  => 'nullable|array',
             'footer_config'  => 'nullable|array',
         ]);
 
+        if ($bad = $this->rejectLibraryPayload($user, $data, $user->branch_id ?: null)) return $bad;
+        if ($over = $this->contentOverLimit($data)) return $over;
+
         $row = DB::transaction(function () use ($user, $data) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
+            // Re-checked under the lock: two parallel creates both cleared the check before.
+            if ($this->duplicateTitle($user, $data['title'], $data['agreement_type'])) return null;
             $code = $this->nextCode(ClmAgreementLibrary::class, $user->client_id, $user->branch_id, 'A-');
             return ClmAgreementLibrary::create([
                 'client_id'      => $user->client_id,
@@ -310,15 +540,15 @@ class ClmAgreementController extends Controller
                 'updated_by'     => $user->id,
             ]);
         });
+        if (!$row) return $this->duplicateTitleResponse($data['title']);
         return response()->json(['status' => true, 'data' => $row->makeHidden('content')], 201);
     }
 
     public function libraryUpdate(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmAgreementLibrary::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
-        $row = $lookup->firstOrFail();
+        if ($stop = $this->denied($user, 'edit')) return $stop;
+        $row = $this->findForWrite(ClmAgreementLibrary::class, $user, $id);
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
@@ -342,14 +572,24 @@ class ClmAgreementController extends Controller
             'title'          => 'sometimes|required|string|max:255',
             'purpose'        => 'nullable|string|max:1000',
             'party'          => 'sometimes|required|string|max:255',
-            'regulatory'     => ['nullable', Rule::in(ClmAgreementLibrary::REG_VALUES)],
-            'signing'        => 'nullable|boolean',
+            // Not nullable: these columns are NOT NULL, so a literal null was a 500.
+            'regulatory'     => ['sometimes', 'required', Rule::in(ClmAgreementLibrary::REG_VALUES)],
+            'signing'        => 'sometimes|required|boolean',
             'segment'        => 'nullable|string|max:1024',
-            'agr_status'     => 'nullable|string|max:32',
+            'agr_status'     => ['sometimes', 'required', Rule::in(self::AGR_STATUSES)],
             'content'        => 'nullable|string',
             'header_config'  => 'nullable|array',
             'footer_config'  => 'nullable|array',
         ]);
+
+        if ($bad = $this->rejectLibraryPayload($user, $data, $row->branch_id)) return $bad;
+        if (isset($data['title']) || isset($data['agreement_type'])) {
+            $title = $data['title'] ?? (string) $row->title;
+            $type  = $data['agreement_type'] ?? (string) $row->agreement_type;
+            if ($this->duplicateTitle($user, $title, $type, $row->id)) return $this->duplicateTitleResponse($title);
+        }
+        if ($over = $this->contentOverLimit($data, $this->htmlTextLength($row->content))) return $over;
+
         $data['updated_by'] = $user->id;
         if (array_key_exists('content', $data) && $data['content'] !== null && $data['content'] !== $row->content) {
             if ($row->docx_path) {
@@ -383,9 +623,8 @@ class ClmAgreementController extends Controller
     public function libraryDestroy(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmAgreementLibrary::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
-        $row = $lookup->firstOrFail();
+        if ($stop = $this->denied($user, 'delete')) return $stop;
+        $row = $this->findForWrite(ClmAgreementLibrary::class, $user, $id);
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
@@ -693,10 +932,13 @@ class ClmAgreementController extends Controller
      * segment id when the row has ids, else by name/code as before; the row's
      * regulatory must equal the segment's (App\Support\LibrarySegments).
      */
+    /* `status` is the Disable / Enable switch, `agr_status` the workflow state. Only
+       agr_status was checked here, so a disabled row was still offered and sent. */
     private function libraryRowsForSegment($query, int $cid, $seg, string $statusCol, string $statusVal)
     {
         return \App\Support\LibrarySegments::scopeForSegment($query->where('client_id', $cid), $seg)
             ->where($statusCol, $statusVal)
+            ->where('status', 'active')
             ->orderBy('id')
             ->get();
     }
@@ -906,11 +1148,19 @@ class ClmAgreementController extends Controller
     public function uploadDocx(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmAgreementLibrary::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
-        $row = $lookup->firstOrFail();
+        if ($stop = $this->denied($user, 'edit')) return $stop;
+        $row = $this->findForWrite(ClmAgreementLibrary::class, $user, $id);
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+
+        /* The same guard libraryUpdate applies. Without it an upload replaced the body of
+           an agreement that had already gone out for signature. */
+        if (ClmSignatureRequest::hasUsedDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_AGREEMENT)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'This agreement is In-use, so its content can no longer be replaced.',
+            ], 422);
         }
 
         $request->validate(['docx' => ['required', 'file', 'max:' . self::DOCX_MAX_KB]]);
