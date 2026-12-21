@@ -46,6 +46,7 @@ class ClmSegmentRuleController extends Controller
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'counts' => ['all' => 0, 'highly' => 0, 'less' => 0]]);
         }
+        $request->validate(['status' => 'nullable|in:active,inactive', 'page' => 'nullable|integer|min:1']);
         $query = ClmSegmentRule::query()->orderByDesc('id');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
 

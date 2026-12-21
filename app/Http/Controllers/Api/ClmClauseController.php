@@ -57,6 +57,24 @@ class ClmClauseController extends Controller
         if ($to   = $request->input('created_to'))   $query->whereDate('created_at', '<=', $to);
     }
 
+    /** Rejects a bad status, page or sort instead of silently ignoring it. */
+    private function validateListParams(Request $request): void
+    {
+        $request->validate([
+            'status' => 'nullable|in:active,inactive',
+            'page'   => 'nullable|integer|min:1',
+            'sort'   => ['nullable', Rule::in(array_keys(self::SORTS))],
+        ]);
+    }
+
+    /** A clause must point at a clause type that exists for this client, matched by name. */
+    private function clauseTypeExists($user, string $name): bool
+    {
+        $q = ClmClauseType::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($name))]);
+        MasterVisibility::applyReadScope($q, $user, $user->branch_id ?: null);
+        return $q->exists();
+    }
+
     /** Page size, or null for "everything". Rejects a non-numeric or zero per_page. */
     private function perPage(Request $request): ?int
     {
@@ -74,6 +92,7 @@ class ClmClauseController extends Controller
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
+        $this->validateListParams($request);
         $branchFilter = $request->integer('branch_id') ?: null;
         $typeQuery = ClmClauseType::query()->with('creator:id,name')
             ->orderBy('id', 'desc');   // same order paged or not; it used to flip
@@ -134,7 +153,7 @@ class ClmClauseController extends Controller
 
         $request->merge(['name' => trim((string) $request->input('name'))]);
         $data = $request->validate([
-            'name'        => ['required', 'string', 'max:100'],
+            'name'        => ['required', 'string', 'max:100', 'regex:/^[^<>]*$/'],
             'description' => 'nullable|string|max:500',
             'status'      => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
@@ -196,7 +215,7 @@ class ClmClauseController extends Controller
 
         if ($request->has('name')) $request->merge(['name' => trim((string) $request->input('name'))]);
         $data = $request->validate([
-            'name'        => ['sometimes', 'required', 'string', 'max:100'],
+            'name'        => ['sometimes', 'required', 'string', 'max:100', 'regex:/^[^<>]*$/'],
             'description' => 'sometimes|nullable|string|max:500',
             'status'      => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
@@ -259,6 +278,7 @@ class ClmClauseController extends Controller
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
         @ini_set('memory_limit', '512M');
+        $this->validateListParams($request);
 
         $query = ClmClauseLibrary::query()->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
@@ -419,12 +439,16 @@ class ClmClauseController extends Controller
         $request->merge(['name' => trim((string) $request->input('name'))]);
         $data = $request->validate([
             'clause_type'   => 'required|string|max:255',
-            'name'          => ['required', 'string', 'max:255'],
+            'name'          => ['required', 'string', 'max:255', 'regex:/^[^<>]*$/'],
             'party'         => 'nullable|string|max:255',
             'clause_status' => ['nullable', Rule::in(self::CLAUSE_STATUSES)],
             'content'       => 'nullable|string|max:' . self::CONTENT_MAX,
             'status'        => ['sometimes', Rule::in(['active', 'inactive'])],
         ], ['content.max' => 'The clause is too long. Keep it under 256 KB.']);
+        if (!$this->clauseTypeExists($user, $data['clause_type'])) {
+            return response()->json(['status' => false, 'message' => 'Pick one of the clause types.',
+                'errors' => ['clause_type' => ['That clause type was not found.']]], 422);
+        }
 
         $row = DB::transaction(function () use ($user, $data) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
@@ -466,7 +490,7 @@ class ClmClauseController extends Controller
         if ($request->has('name')) $request->merge(['name' => trim((string) $request->input('name'))]);
         $data = $request->validate([
             'clause_type'   => 'sometimes|required|string|max:255',
-            'name'          => ['sometimes', 'required', 'string', 'max:255'],
+            'name'          => ['sometimes', 'required', 'string', 'max:255', 'regex:/^[^<>]*$/'],
             'party'         => 'sometimes|nullable|string|max:255',
             'clause_status' => ['nullable', Rule::in(self::CLAUSE_STATUSES)],
             'content'       => 'nullable|string|max:' . self::CONTENT_MAX,
@@ -474,6 +498,10 @@ class ClmClauseController extends Controller
         ], ['content.max' => 'The clause is too long. Keep it under 256 KB.']);
         if (array_key_exists('clause_status', $data) && $data['clause_status'] === null) unset($data['clause_status']);
 
+        if (isset($data['clause_type']) && !$this->clauseTypeExists($user, $data['clause_type'])) {
+            return response()->json(['status' => false, 'message' => 'Pick one of the clause types.',
+                'errors' => ['clause_type' => ['That clause type was not found.']]], 422);
+        }
         if (isset($data['name'])) {
             /* Same scope the create check uses; this one was client-wide and the two disagreed. */
             $clashQuery = ClmClauseLibrary::query()->where('id', '!=', $row->id)
