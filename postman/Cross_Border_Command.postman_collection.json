@@ -7602,6 +7602,48 @@
               "path": [
                 "clm",
                 "clause-types"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "indem",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "active",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "name_asc",
+                  "disabled": true
+                },
+                {
+                  "key": "created_by",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_to",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "per_page",
+                  "value": "10",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                }
               ]
             }
           }
@@ -7684,6 +7726,48 @@
           }
         },
         {
+          "name": "PUT Clause Types: Disable / Enable",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/clm/clause-types/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clm",
+                "clause-types",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"inactive\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "DELETE Clause Types: Delete",
           "request": {
             "method": "DELETE",
@@ -7730,6 +7814,53 @@
               "path": [
                 "clm",
                 "clause-library"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "indem",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "active",
+                  "disabled": true
+                },
+                {
+                  "key": "clause_type",
+                  "value": "Indemnity",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "name_asc",
+                  "disabled": true
+                },
+                {
+                  "key": "created_by",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_to",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "per_page",
+                  "value": "10",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                }
               ]
             }
           }
@@ -7760,7 +7891,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Standard Indemnity\",\n  \"clause_type_id\": 1,\n  \"content\": \"<p>...</p>\"\n}",
+              "raw": "{\n  \"name\": \"Standard Indemnity\",\n  \"clause_type\": \"Indemnity\",\n  \"party\": \"customer\",\n  \"content\": \"<p>...</p>\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7802,7 +7933,49 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Standard Indemnity\",\n  \"content\": \"<p>...</p>\"\n}",
+              "raw": "{\n  \"name\": \"Standard Indemnity\",\n  \"clause_type\": \"Indemnity\",\n  \"content\": \"<p>...</p>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PUT Clause Library: Disable / Enable",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/clm/clause-library/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clm",
+                "clause-library",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"inactive\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7894,6 +8067,43 @@
           }
         },
         {
+          "name": "GET Segment Rules: For Segments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/clm/segment-rules/for-segments?segment_ids=1,2&document_type=domestic",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clm",
+                "segment-rules",
+                "for-segments"
+              ],
+              "query": [
+                {
+                  "key": "segment_ids",
+                  "value": "1,2"
+                },
+                {
+                  "key": "document_type",
+                  "value": "domestic"
+                }
+              ]
+            }
+          }
+        },
+        {
           "name": "GET Segment Rules: List",
           "request": {
             "method": "GET",
@@ -7911,6 +8121,38 @@
               "path": [
                 "clm",
                 "segment-rules"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "tobacco",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "active",
+                  "disabled": true
+                },
+                {
+                  "key": "document_type",
+                  "value": "domestic",
+                  "disabled": true
+                },
+                {
+                  "key": "regulatory_status",
+                  "value": "highly",
+                  "disabled": true
+                },
+                {
+                  "key": "per_page",
+                  "value": "10",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                }
               ]
             }
           }
@@ -7941,7 +8183,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"segment_id\": 1,\n  \"party_type\": \"customer\",\n  \"document_ids\": [\n    1,\n    2\n  ]\n}",
+              "raw": "{\n  \"segment_code\": \"SEG-CODE\",\n  \"regulatory_status\": \"less\",\n  \"document_type\": \"domestic\",\n  \"auths\": [],\n  \"doc_selections\": {\n    \"kyc\": {\n      \"1\": \"M\"\n    },\n    \"dd\": {},\n    \"tl\": {},\n    \"qc\": {}\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7983,7 +8225,49 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"document_ids\": [\n    1,\n    2,\n    3\n  ]\n}",
+              "raw": "{\n  \"segment_code\": \"SEG-CODE\",\n  \"regulatory_status\": \"less\",\n  \"document_type\": \"domestic\",\n  \"auths\": [],\n  \"doc_selections\": {\n    \"kyc\": {\n      \"1\": \"M\",\n      \"2\": \"O\"\n    },\n    \"dd\": {},\n    \"tl\": {},\n    \"qc\": {}\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PUT Segment Rules: Disable / Enable",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/clm/segment-rules/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clm",
+                "segment-rules",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"inactive\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
