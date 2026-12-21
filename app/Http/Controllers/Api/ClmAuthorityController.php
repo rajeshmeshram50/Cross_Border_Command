@@ -72,7 +72,7 @@ class ClmAuthorityController extends Controller
         if ($perPage) {
             $rows = (clone $q)->select('clm_authorities.*')->forPage($page, $perPage)->get();
             $countBase = clone $q;
-            $total = (int) $this->clmCached('auth:total:' . md5(json_encode($this->clmListParams($request))), (int) $user->client_id, fn () => (clone $countBase)->reorder()->count());
+            $total = (int) $this->clmCached('auth:total:' . $user->id . ':' . (int) $request->integer('branch_id') . ':' . md5(json_encode($this->clmListParams($request))), (int) $user->client_id, fn () => (clone $countBase)->reorder()->count());
         } else {
             $rows = $q->get();
         }
@@ -106,7 +106,7 @@ class ClmAuthorityController extends Controller
             ->where('client_id', $clientId)
             ->when($branchId === null, fn ($w) => $w->whereNull('branch_id'), fn ($w) => $w->where('branch_id', $branchId))
             ->whereRaw("code ~ '^AUTH-[0-9]+\$'")
-            ->selectRaw('coalesce(max(cast(substring(code from 6) as integer)), 0) as m')
+            ->selectRaw('coalesce(max(cast(substring(code from 6) as bigint)), 0) as m')
             ->value('m');
         return sprintf('AUTH-%03d', $max + 1);
     }

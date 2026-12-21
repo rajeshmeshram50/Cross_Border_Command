@@ -69,6 +69,14 @@ class ClmTncController extends Controller
         ], 403);
     }
 
+    /** Client-level rows (no branch) are the client admin's; branch users change only their own branch. */
+    private function clientLevelDenial($user, $row)
+    {
+        if (($row->branch_id ?? null) !== null) return null;
+        if (in_array($user->user_type ?? null, ['super_admin', 'client_admin', 'client_user'], true)) return null;
+        return response()->json(['status' => false, 'message' => 'Client-level entries can only be changed by the client admin.'], 403);
+    }
+
     public function categoriesIndex(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
@@ -121,6 +129,7 @@ class ClmTncController extends Controller
                 'code'       => $code,
                 'short_code' => strtoupper(trim($data['short_code'])),
                 'name'       => trim($data['name']),
+                'status'     => $data['status'] ?? 'active',
                 'created_by' => $user->id,
                 'updated_by' => $user->id,
             ]);
@@ -131,13 +140,15 @@ class ClmTncController extends Controller
     public function categoriesUpdate(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        if ($stop = $this->denied($user, 'add')) return $stop;
+        if ($stop = $this->denied($user, 'edit')) return $stop;
         $lookup = ClmDocumentCategory::query()->whereKey($this->intId($id));
         MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
+        if ($stop = $this->sharedRowDenial($user, $row, 'changed')) return $stop;
+        if ($stop = $this->clientLevelDenial($user, $row)) return $stop;
         /* Only the rename is refused on a shared row. The Active / Inactive switch stays
            open, or no one but a super admin could work the 29 shared categories at all. */
         if ($request->hasAny(['name', 'short_code'])
@@ -166,7 +177,7 @@ class ClmTncController extends Controller
     public function categoriesDestroy(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        if ($stop = $this->denied($user, 'add')) return $stop;
+        if ($stop = $this->denied($user, 'delete')) return $stop;
         $lookup = ClmDocumentCategory::query()->whereKey($this->intId($id));
         MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
@@ -174,6 +185,7 @@ class ClmTncController extends Controller
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
         if ($stop = $this->sharedRowDenial($user, $row, 'deleted')) return $stop;
+        if ($stop = $this->clientLevelDenial($user, $row)) return $stop;
         $row->delete();
         return response()->json(['status' => true, 'message' => 'Deleted']);
     }
@@ -318,7 +330,8 @@ class ClmTncController extends Controller
             ], 422);
         }
 
-        $row = DB::transaction(function () use ($user, $data) {
+        $regulatory = $data['regulatory'] ?? ($this->segmentRegulatory($user, $data['segment'] ?? null) ?? 'highly');
+        $row = DB::transaction(function () use ($user, $data, $regulatory) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
             $code = $this->nextCode(ClmTncLibrary::class, $user->client_id, $user->branch_id, 'TNC-');
             return ClmTncLibrary::create([
@@ -326,8 +339,9 @@ class ClmTncController extends Controller
                 'branch_id'  => $user->branch_id,
                 'code'       => $code,
                 'segment'    => $data['segment'] ?? 'General',
-                'segment_ids' => $this->segmentIdsFor($user->client_id, $user->branch_id, $data['segment'] ?? '', $data['regulatory'] ?? 'highly'),
-                'regulatory' => $data['regulatory'] ?? 'highly',
+                'segment_ids' => $this->segmentIdsFor($user->client_id, $user->branch_id, $data['segment'] ?? '', $regulatory),
+                'regulatory' => $regulatory,
+                'status'     => $data['status'] ?? 'active',
                 'category'   => trim($data['category']),
                 'scope'      => ClmTncLibrary::SCOPE_SEGMENT,
                 'party'      => trim((string) ($data['party'] ?? '')),
@@ -342,7 +356,7 @@ class ClmTncController extends Controller
     public function libraryUpdate(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        if ($stop = $this->denied($user, 'add')) return $stop;
+        if ($stop = $this->denied($user, 'edit')) return $stop;
         /* Segment-wise rows only: a global entry is edited through PUT /clm/tnc-global. */
         $lookup = ClmTncLibrary::query()->whereKey($this->intId($id))->where('scope', ClmTncLibrary::SCOPE_SEGMENT);
         MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
@@ -350,6 +364,7 @@ class ClmTncController extends Controller
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
+        if ($stop = $this->clientLevelDenial($user, $row)) return $stop;
 
         // Disable / enable only: the entry keeps its segment and category, so skip the duplicate check.
         if ($request->has('status') && !$request->hasAny(['segment', 'regulatory', 'category', 'content'])) {
@@ -385,6 +400,16 @@ class ClmTncController extends Controller
         $data['segment_ids'] = $this->segmentIdsFor($row->client_id, $row->branch_id, $effSegment, $effRegulatory);
         $row->update($data);
         return response()->json(['status' => true, 'data' => $row->fresh()->makeHidden('content')]);
+    }
+
+    /** Regulatory status of the first named segment, so a Low segment is not saved as High. */
+    private function segmentRegulatory($user, ?string $segment): ?string
+    {
+        $name = trim((string) explode(',', (string) $segment)[0]);
+        if ($name === '') return null;
+        return ClmSegment::query()->where('client_id', $user->client_id)
+            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)])
+            ->value('regulatory_status');
     }
 
     private function segmentIdsFor(?int $clientId, ?int $branchId, ?string $segmentCsv, ?string $regulatory): ?array
@@ -432,7 +457,7 @@ class ClmTncController extends Controller
     public function libraryDestroy(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        if ($stop = $this->denied($user, 'add')) return $stop;
+        if ($stop = $this->denied($user, 'delete')) return $stop;
         /* Segment-wise rows only: a global entry is edited through PUT /clm/tnc-global. */
         $lookup = ClmTncLibrary::query()->whereKey($this->intId($id))->where('scope', ClmTncLibrary::SCOPE_SEGMENT);
         MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
@@ -440,6 +465,7 @@ class ClmTncController extends Controller
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
+        if ($stop = $this->clientLevelDenial($user, $row)) return $stop;
 
         $this->segmentsOfClient = $this->usageBySegments = [];
         $used = $this->tncInUse($row);
@@ -626,7 +652,7 @@ class ClmTncController extends Controller
         MasterVisibility::applyReadScope($rows, $user, $branchId);
         $own = $branchId ?: ($user->branch_id ? (int) $user->branch_id : null);
         $byCategory = $rows->get()
-            ->sortByDesc(fn ($r) => (int) ($own !== null && (int) $r->branch_id === $own))
+            ->sortBy(fn ($r) => (int) ($own !== null && (int) $r->branch_id === $own))
             ->keyBy(fn ($r) => mb_strtolower(trim((string) $r->category)));
 
         $data = $catsPage->get(['id', 'code', 'name'])->map(function ($c) use ($byCategory) {
@@ -676,11 +702,13 @@ class ClmTncController extends Controller
             if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
                 return response()->json(['status' => false, 'message' => $msg], 403);
             }
-            $row->update([
-                'content'    => $data['content'] ?? null,
+            // A status-only save must keep the existing text, so content is written only when sent.
+            $update = [
                 'status'     => $data['status'] ?? $row->status ?? 'active',
                 'updated_by' => $user->id,
-            ]);
+            ];
+            if (array_key_exists('content', $data)) $update['content'] = $data['content'];
+            $row->update($update);
             return response()->json(['status' => true, 'data' => $row->makeHidden('content')]);
         }
 

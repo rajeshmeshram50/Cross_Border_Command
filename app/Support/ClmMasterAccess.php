@@ -47,13 +47,13 @@ class ClmMasterAccess
     {
         if (!$user) return 'Sign in to continue.';
         if (in_array($user->user_type, ['super_admin', 'client_admin', 'client_user'], true)) return null;
-        $column = ['view' => 'can_view', 'add' => 'can_add', 'import' => 'can_import'][$action] ?? null;
+        $column = ['view' => 'can_view', 'add' => 'can_add', 'import' => 'can_import', 'edit' => 'can_edit', 'delete' => 'can_delete'][$action] ?? null;
         $moduleId = self::moduleId($moduleSlug);
         if ($column && $moduleId && Permission::query()
             ->where('user_id', $user->id)->where('module_id', $moduleId)->where($column, true)->exists()) {
             return null;
         }
-        $verb = ['view' => 'view', 'add' => 'add', 'import' => 'import'][$action] ?? 'use';
+        $verb = ['view' => 'view', 'add' => 'add', 'import' => 'import', 'edit' => 'edit', 'delete' => 'delete'][$action] ?? 'use';
         return "You do not have permission to {$verb} " . self::moduleName($moduleSlug) . ' records. '
              . 'Ask an administrator to grant it under Permissions.';
     }

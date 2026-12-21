@@ -143,7 +143,7 @@ const nameMapIsFresh = () => !!nameMap && nameMapAt > 0 && Date.now() - nameMapA
 function fetchNameMap(): Promise<NameMap> {
   if (nameMapInFlight) return nameMapInFlight;
   const owner = nameMapOwnerKey();
-  nameMapInFlight = api.get<{ data?: { name?: string; regulatory_status?: string }[] }>('/clm/segments', { params: { branch_id: 0, lite: 1 } })
+  nameMapInFlight = api.get<{ data?: { name?: string; regulatory_status?: string }[] }>('/clm/segments', { params: { lite: 1 } })
     .then(res => {
       const m: NameMap = new Map();
       for (const s of res.data?.data ?? []) {

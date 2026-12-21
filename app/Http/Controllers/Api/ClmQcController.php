@@ -68,7 +68,7 @@ class ClmQcController extends Controller
 
         $q = $this->listQuery($request, $user);
         $countsBase = clone $q;
-        $counts = (object) $this->clmCached('qc:counts:' . md5(json_encode($this->clmListParams($request))), (int) $user->client_id, fn () => (array) (clone $countsBase)->selectRaw(
+        $counts = (object) $this->clmCached('qc:counts:' . $user->id . ':' . (int) $request->integer('branch_id') . ':' . md5(json_encode($this->clmListParams($request))), (int) $user->client_id, fn () => (array) (clone $countsBase)->selectRaw(
             'COUNT(*) AS all_c,'
             . ' COUNT(*) FILTER (WHERE doc_type = ?) AS cert_c,'
             . ' COUNT(*) FILTER (WHERE doc_type = ?) AS comp_c',
@@ -438,7 +438,7 @@ class ClmQcController extends Controller
 
         if (isset($data['name']) && strcasecmp($data['name'], (string) $row->name) !== 0) {
             // Product QC records link to a QC document by name, so a rename would break them.
-            $usedIn = $this->qcUsageLabels($this->usageSets((int) $user->client_id), $row);
+            $usedIn = $this->qcUsageLabels($this->buildUsageSets((int) $user->client_id), $row);
             if ($usedIn) {
                 $msg = 'This QC document is in use by ' . implode(', ', $usedIn) . '. Its name cannot be changed.';
                 return response()->json(['status' => false, 'message' => $msg, 'errors' => ['name' => [$msg]]], 409);
@@ -460,7 +460,15 @@ class ClmQcController extends Controller
         }
 
         $data['updated_by'] = $user->id;
-        $row->update($data);
+        try {
+            $row->update($data);
+        } catch (\Illuminate\Database\QueryException $e) {
+            // A concurrent rename hit the unique name index; answer 409 instead of a 500.
+            if ((string) $e->getCode() === '23505') {
+                return response()->json(['status' => false, 'message' => 'Another QC document with this name was saved at the same time. Refresh and try again.'], 409);
+            }
+            throw $e;
+        }
 
         return response()->json(['status' => true, 'data' => $row->fresh()]);
     }
@@ -476,7 +484,7 @@ class ClmQcController extends Controller
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
-        $usedIn = $this->qcUsageLabels($this->usageSets((int) $user->client_id), $row);
+        $usedIn = $this->qcUsageLabels($this->buildUsageSets((int) $user->client_id), $row);
         if (!empty($usedIn)) {
             return response()->json([
                 'status'  => false,

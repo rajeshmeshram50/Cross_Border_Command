@@ -117,6 +117,13 @@ class ClmSegmentController extends Controller
         }
 
         $q = $this->listQuery($request, $user);
+        // Pickers (lite=1, no per_page, or view=options) need every row, not the 10-row page.
+        if ($request->input('view') === 'options' || ($request->boolean('lite') && !$request->filled('per_page'))) {
+            return response()->json([
+                'status' => true,
+                'data'   => $q->toBase()->get(['id', 'code', 'name', 'regulatory_status', 'status']),
+            ]);
+        }
         $cq = (clone $q)->reorder()->toBase()->selectRaw(
             'COUNT(*) AS total_all,
              COUNT(*) FILTER (WHERE regulatory_status = ?) AS total_highly,

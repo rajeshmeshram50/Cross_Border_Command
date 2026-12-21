@@ -455,7 +455,7 @@ function SegmentRuleModal(props: {
   const [authList, setAuthList] = useState<ClmAuthority[]>([]);
   const authReq = useRef<Promise<void> | null>(null);
   const openAuthView = (d: DocItem) => {
-    authReq.current ??= api.get<{ data: ClmAuthority[] }>('/clm/authorities', { params: { next_code: 0 } })
+    authReq.current ??= api.get<{ data: ClmAuthority[] }>('/clm/authorities', { params: { view: 'options' } })
       .then(({ data }) => setAuthList(data.data ?? []))
       .catch(() => { authReq.current = null; });
     void authReq.current.then(() => setAuthView(d));
