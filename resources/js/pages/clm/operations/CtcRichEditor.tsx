@@ -3,6 +3,7 @@ import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import { Extension, Node } from '@tiptap/core';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import type { Node as PMNode } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
 import { TextStyle, FontSize, FontFamily, Color, BackgroundColor } from '@tiptap/extension-text-style';
@@ -12,10 +13,12 @@ import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { TableHeader } from '@tiptap/extension-table-header';
+import Image from '@tiptap/extension-image';
+import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 const INDENT_STEP = 28;
-const INDENT_MAX = 10;
+export const INDENT_MAX = 10;
 
 const PAGE_H   = 964;
 const HEAD_H   = 94;
@@ -27,6 +30,91 @@ const PAGINATE_MAX_BLOCKS = 12000;
 
 export const CTC_PAGINATED_EVENT = 'ctc-paginated';
 export const CTC_PAGINATING_EVENT = 'ctc-paginating';
+
+export type CtcSheet = {
+  pageHeight: number;
+  gap: number;
+  head: HTMLElement | null;
+  foot: HTMLElement | null;
+  stamp: string;
+  paint?: (band: { head: HTMLElement; foot: HTMLElement }, page: number, total: number) => void;
+};
+
+const sheets = new WeakMap<HTMLElement, CtcSheet>();
+const pageCounts = new WeakMap<object, number>();
+const LIST_NODES = new Set(['bulletList', 'orderedList', 'taskList']);
+
+export function setCtcSheet(container: HTMLElement, sheet: CtcSheet | null) {
+  if (sheet) sheets.set(container, sheet); else sheets.delete(container);
+}
+
+const sheetOf = (dom: HTMLElement): CtcSheet | null => {
+  for (let el = dom.parentElement; el; el = el.parentElement) {
+    const s = sheets.get(el);
+    if (s) return s;
+  }
+  return null;
+};
+
+export function ctcRepaginate(editor: Editor | null) {
+  if (!editor || editor.isDestroyed) return;
+  const view = editor.view;
+  view.dispatch(view.state.tr.setMeta('ctcRepaginate', true).setMeta('addToHistory', false));
+}
+
+export function ctcPageCount(editor: Editor | null): number | null {
+  if (!editor || editor.isDestroyed) return null;
+  return pageCounts.get(editor.view) ?? null;
+}
+
+export function useCtcPageCount(editor: Editor | null): number {
+  const [pages, setPages] = useState(1);
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const dom = editor.view.dom as HTMLElement;
+    const on = (e: Event) => { const n = (e as CustomEvent).detail?.pages; if (n) setPages(n); };
+    dom.addEventListener(CTC_PAGINATING_EVENT, on);
+    dom.addEventListener(CTC_PAGINATED_EVENT, on);
+    return () => {
+      dom.removeEventListener(CTC_PAGINATING_EVENT, on);
+      dom.removeEventListener(CTC_PAGINATED_EVENT, on);
+    };
+  }, [editor]);
+  return pages;
+}
+
+const offsetIn = (el: HTMLElement, root: HTMLElement) => {
+  let top = 0;
+  let left = 0;
+  for (let n: HTMLElement | null = el; n && n !== root; n = n.offsetParent as HTMLElement | null) {
+    top += n.offsetTop;
+    left += n.offsetLeft;
+  }
+  return { top, left };
+};
+
+const sheetBand = (s: CtcSheet, h: number, width: number, left: number, page: number, total: number, dims: { hh: number; fh: number; pt: number }) => {
+  const band = document.createElement('div');
+  band.className = 'ctcte-sheetgap';
+  band.contentEditable = 'false';
+  band.style.height = `${h}px`;
+  band.style.width = `${width}px`;
+  band.style.marginLeft = `${-left}px`;
+  const part = (cls: string, px?: number) => {
+    const el = document.createElement('div');
+    el.className = cls;
+    if (px !== undefined) el.style.height = `${px}px`;
+    band.appendChild(el);
+    return el;
+  };
+  part('ctcte-sg-fill');
+  const foot = part('ctcte-sg-foot', dims.fh);
+  part('ctcte-sg-gap', s.gap);
+  const head = part('ctcte-sg-head', dims.hh);
+  part('ctcte-sg-top', dims.pt);
+  s.paint?.({ head, foot }, page, total);
+  return band;
+};
 
 export function waitForPagination(
   editor: Editor | null,
@@ -69,16 +157,20 @@ const PageFlow = Extension.create({
           let retries = 0;
           const MEASURE_RETRIES = 240;
 
+          let pages = 1;
+
           const measure = () => {
             const dom = view.dom as HTMLElement;
-            const settled = () => dom.dispatchEvent(new CustomEvent(CTC_PAGINATED_EVENT));
+            const settled = () => dom.dispatchEvent(new CustomEvent(CTC_PAGINATED_EVENT, { detail: { pages } }));
             if (!dom.isConnected || !dom.closest('.ctcte-pageview')) return;
             if (view.state.doc.childCount > PAGINATE_MAX_BLOCKS) { settled(); return; }
 
             const kids = Array.from(dom.children) as HTMLElement[];
+            const sheet = sheetOf(dom);
 
-            const isOurs = (el: HTMLElement) =>
-              el.classList.contains('ctcte-pagegap') || el.classList.contains('ctcte-spanmarks');
+            const isGap = (el: HTMLElement) =>
+              el.classList.contains('ctcte-pagegap') || el.classList.contains('ctcte-sheetgap');
+            const isOurs = (el: HTMLElement) => isGap(el) || el.classList.contains('ctcte-spanmarks');
 
             let blocks = 0;
             for (const child of kids) if (!isOurs(child)) blocks += 1;
@@ -89,7 +181,16 @@ const PageFlow = Extension.create({
             }
             retries = 0;
 
-            const padTop = parseFloat(getComputedStyle(dom).paddingTop) || 0;
+            const domCss = getComputedStyle(dom);
+            const padTop = parseFloat(domCss.paddingTop) || 0;
+            const padBottom = parseFloat(domCss.paddingBottom) || 0;
+            const tail = parseFloat(dom.parentElement?.style.getPropertyValue('--pf-tail') ?? '') || 0;
+            const hh = sheet?.head?.offsetHeight ?? 0;
+            const fh = sheet?.foot?.offsetHeight ?? 0;
+            const body = sheet ? Math.max(120, sheet.pageHeight - hh - fh - padTop - (padBottom - tail)) : 0;
+            const pageH = sheet ? body : PAGE_H;
+            const firstH = sheet ? body : FIRST_H;
+            const extra = sheet ? padBottom - tail + fh + sheet.gap + hh + padTop : PAGE_GAP;
 
             const rowsOf = (el: HTMLElement): HTMLElement[] | null => {
               const table = (el.tagName === 'TABLE' ? el : el.querySelector('table')) as HTMLElement | null;
@@ -109,17 +210,33 @@ const PageFlow = Extension.create({
             const docKids: { node: any; pos: number }[] = [];
             view.state.doc.forEach((node, offset) => docKids.push({ node, pos: offset }));
 
-            type Unit = { top: number; height: number; phys: number; pos: number; size: number; row: boolean; cols: number; brk: boolean };
+            type Unit = { top: number; height: number; phys: number; pos: number; size: number; row: boolean; cols: number; brk: boolean; left: number; el: HTMLElement };
             const units: Unit[] = [];
             let gapAcc = 0;
             let di = 0;
             for (const child of kids) {
               if (child.classList.contains('ctcte-spanmarks')) continue;
-              if (child.classList.contains('ctcte-pagegap')) { gapAcc += child.offsetHeight; continue; }
+              if (isGap(child)) { gapAcc += child.offsetHeight; continue; }
               const own = child.classList.contains('ctcte-pgtop')
                 ? (parseFloat(getComputedStyle(child).paddingTop) || 0) : 0;
               const dk = docKids[di++];
               if (!dk) break;
+
+              if (sheet && LIST_NODES.has(dk.node.type.name)) {
+                const parts = Array.from(child.children) as HTMLElement[];
+                if (parts.filter(el => el.tagName === 'LI').length === dk.node.childCount && dk.node.childCount > 1) {
+                  let ip = dk.pos + 1;
+                  let ii = 0;
+                  for (const el of parts) {
+                    if (isGap(el)) { gapAcc += el.offsetHeight; continue; }
+                    if (el.tagName !== 'LI') continue;
+                    const at = offsetIn(el, dom);
+                    units.push({ top: at.top - padTop - gapAcc, height: el.offsetHeight, phys: at.top, pos: ip, size: 0, row: false, cols: 0, brk: false, left: at.left, el });
+                    ip += dk.node.child(ii++).nodeSize;
+                  }
+                  continue;
+                }
+              }
 
               const rows = dk.node.type.name === 'table' ? rowsOf(child) : null;
               const content = rows?.filter(r => !r.classList.contains('ctcte-pagegap-row'));
@@ -127,7 +244,7 @@ const PageFlow = Extension.create({
                 units.push({
                   top: child.offsetTop - padTop - gapAcc, height: child.offsetHeight - own,
                   phys: child.offsetTop, pos: dk.pos, size: dk.node.nodeSize, row: false, cols: 0,
-                  brk: dk.node.type.name === 'pageBreak',
+                  brk: dk.node.type.name === 'pageBreak', left: child.offsetLeft, el: child,
                 });
                 gapAcc += own;
                 continue;
@@ -140,7 +257,8 @@ const PageFlow = Extension.create({
                 if (ri >= dk.node.childCount) break;
                 const cols = (Array.from(tr.children) as HTMLTableCellElement[])
                   .reduce((n, c) => n + (c.colSpan || 1), 0);
-                units.push({ top: tr.offsetTop - padTop - gapAcc, height: tr.offsetHeight, phys: tr.offsetTop, pos: rp, size: 0, row: true, cols, brk: false });
+                const at = sheet ? offsetIn(tr, dom) : { top: tr.offsetTop, left: 0 };
+                units.push({ top: at.top - padTop - gapAcc, height: tr.offsetHeight, phys: at.top, pos: rp, size: 0, row: true, cols, brk: false, left: at.left, el: tr });
                 rp += dk.node.child(ri++).nodeSize;
               }
             }
@@ -153,39 +271,51 @@ const PageFlow = Extension.create({
 
             type Bound =
               | { kind: 'pad'; from: number; to: number; fill: number; line: number }
-              | { kind: 'band'; at: number; key: string; h: number; row: boolean; cols: number; line: number; silent?: boolean }
+              | { kind: 'band'; at: number; key: string; h: number; row: boolean; cols: number; line: number; left: number; silent?: boolean }
               | { kind: 'mark'; line: number };
             const bounds: Bound[] = [];
-            let cap = FIRST_H;
+            let cap = firstH;
 
             for (const u of units) {
+              const margin = (side: 'marginTop' | 'marginBottom') => (sheet ? parseFloat(getComputedStyle(u.el)[side]) || 0 : 0);
               if (u.brk) {
-                const bottom = u.top + u.height;
+                const bottom = u.top + u.height + margin('marginBottom');
                 const fill = Math.round(cap - bottom);
                 const room = Math.max(0, fill);
-                const shown = Math.min(room, MANUAL_TAIL_MAX);
+                const shown = sheet ? room : Math.min(room, MANUAL_TAIL_MAX);
                 bounds.push({ kind: 'band', at: u.pos + u.size, key: `pb${u.pos}`,
-                              h: shown + PAGE_GAP, row: false, cols: 0, silent: true,
+                              h: shown + extra, row: false, cols: 0, silent: !sheet, left: u.left,
                               line: u.phys + u.height + shown });
-                cap = bottom + room + PAGE_H;
+                cap = sheet ? bottom + pageH : bottom + room + pageH;
                 continue;
               }
 
-              if (u.height <= PAGE_H && u.top + u.height > cap) {
-                const fill = Math.round(cap - u.top);
+              if (u.height <= pageH && u.top + u.height > cap && (!sheet || u.top > cap - pageH)) {
+                const lead = margin('marginTop');
+                const fill = Math.round(cap - u.top + lead);
                 const room = Math.max(0, fill);
                 const line = u.phys + room;
-                bounds.push(u.row
-                  ? { kind: 'band', at: u.pos, key: `pg${u.pos}`, h: room + PAGE_GAP, row: true, cols: u.cols, line }
+                bounds.push(u.row || sheet
+                  ? { kind: 'band', at: u.pos, key: `pg${u.pos}`, h: room + extra, row: u.row, cols: u.cols, line, left: u.left }
                   : { kind: 'pad', from: u.pos, to: u.pos + u.size, fill: room, line });
-                cap = u.top + PAGE_H;
+                cap = u.top - lead + pageH;
               }
 
               while (u.top + u.height > cap) {
                 bounds.push({ kind: 'mark', line: u.phys + (cap - u.top) });
-                cap += PAGE_H;
+                cap += pageH;
               }
             }
+
+            const lastEl = [...kids].reverse().find(el => !isOurs(el));
+            const end = lastEl
+              ? lastEl.offsetTop + lastEl.offsetHeight + (sheet ? parseFloat(getComputedStyle(lastEl).marginBottom) || 0 : 0) - padTop - gapAcc
+              : 0;
+            const nextTail = sheet ? Math.max(0, Math.round(cap - end)) : 0;
+            const host = dom.parentElement;
+            if (host) host.toggleAttribute('data-pf-sheet', !!sheet);
+            if (host && sheet && Math.abs(nextTail - tail) > 1) host.style.setProperty('--pf-tail', `${nextTail}px`);
+            if (host && !sheet && tail) host.style.removeProperty('--pf-tail');
 
             const decos: Decoration[] = [];
             const sigParts: string[] = [];
@@ -209,6 +339,29 @@ const PageFlow = Extension.create({
                 return;
               }
               if (b.kind !== 'band') return;
+              if (sheet) {
+                const total = bounds.length + 1;
+                const dims = { hh, fh, pt: padTop };
+                const width = dom.offsetWidth;
+                const key = `${b.key}#${from}/${total}:${b.h}:${Math.round(b.left)}:${width}:${hh}:${fh}:${sheet.stamp}`;
+                sigParts.push(key);
+                decos.push(Decoration.widget(b.at, () => {
+                  const band = sheetBand(sheet, b.h, width, b.left, from, total, dims);
+                  if (!b.row) return band;
+                  const row = document.createElement('tr');
+                  row.className = 'ctcte-pagegap-row is-sheet';
+                  row.contentEditable = 'false';
+                  const cell = document.createElement('td');
+                  cell.colSpan = Math.max(1, b.cols);
+                  cell.style.height = `${b.h}px`;
+                  band.style.marginLeft = '';
+                  band.style.left = `${-b.left}px`;
+                  cell.appendChild(band);
+                  row.appendChild(cell);
+                  return row;
+                }, { side: -1, key, ignoreSelection: true, stopEvent: () => true }));
+                return;
+              }
               sigParts.push(`${b.key}:${b.h}:${from}`);
               decos.push(Decoration.widget(b.at, () => {
                 if (!b.row) {
@@ -233,7 +386,7 @@ const PageFlow = Extension.create({
               }, { side: -1, key: `${b.key}#${from}` }));
             });
 
-            if (marks.length) {
+            if (marks.length && !sheet) {
               const marksSig = marks.map(m => `${Math.round(m.top)}/${m.page}/${m.sheet ? 1 : 0}`).join('.');
               sigParts.push('m' + marksSig);
               decos.push(Decoration.widget(0, () => {
@@ -252,10 +405,13 @@ const PageFlow = Extension.create({
               }, { side: -1, key: 'spans:' + marksSig }));
             }
 
+            pages = bounds.length + 1;
+            pageCounts.set(view, pages);
+            if (sheet) sigParts.push(`s${sheet.stamp}:${sheet.pageHeight}:${sheet.gap}`);
             const sig = sigParts.join(',');
             if (sig === signature) { settled(); return; }
             signature = sig;
-            dom.dispatchEvent(new CustomEvent(CTC_PAGINATING_EVENT, { detail: { pages: bounds.length + 1 } }));
+            dom.dispatchEvent(new CustomEvent(CTC_PAGINATING_EVENT, { detail: { pages } }));
             const tr = view.state.tr
               .setMeta(pageFlowKey, DecorationSet.create(view.state.doc, decos))
               .setMeta('addToHistory', false);
@@ -349,7 +505,19 @@ export const TNC_FONT_FAMILIES: { label: string; value: string }[] = [
 const FONT_SIZES = ['8', '9', '10', '11', '12', '14', '16', '18', '20', '24', '28', '36'];
 
 const TBL_BORDER = '1px solid #94A3B8';
-function buildTableHTML(rows: number, cols: number): string {
+export function ctcInsertTable(editor: Editor, rows: number, cols: number) {
+  const start = editor.state.selection.from;
+  editor.chain().focus().insertContent(buildTableHTML(rows, cols)).run();
+  let cell = -1;
+  editor.state.doc.nodesBetween(start, editor.state.doc.content.size, (node, pos) => {
+    if (cell >= 0) return false;
+    if (pos >= start && (node.type.name === 'tableHeader' || node.type.name === 'tableCell')) { cell = pos; return false; }
+    return true;
+  });
+  if (cell >= 0) editor.chain().focus().setTextSelection(cell + 2).run();
+}
+
+export function buildTableHTML(rows: number, cols: number): string {
   const th = `<th style="border:${TBL_BORDER};padding:6px 8px;background:#EEF2F7;vertical-align:top;text-align:left"><p></p></th>`;
   const td = `<td style="border:${TBL_BORDER};padding:6px 8px;vertical-align:top"><p></p></td>`;
   const head = `<tr>${th.repeat(cols)}</tr>`;
@@ -357,14 +525,14 @@ function buildTableHTML(rows: number, cols: number): string {
   return `<table style="width:100%;table-layout:fixed;border-collapse:collapse"><tbody>${head}${body}</tbody></table><p></p>`;
 }
 
-const ROW_HEIGHTS: { label: string; value: string | null }[] = [
+export const ROW_HEIGHTS: { label: string; value: string | null }[] = [
   { label: 'Auto (fit text)', value: null },
   { label: 'Short',  value: '28px' },
   { label: 'Medium', value: '40px' },
   { label: 'Tall',   value: '56px' },
 ];
 
-function withRowHeight(style: string | null | undefined, height: string | null): string | null {
+export function withRowHeight(style: string | null | undefined, height: string | null): string | null {
   const kept = String(style || '')
     .split(';')
     .map(d => d.trim())
@@ -373,9 +541,9 @@ function withRowHeight(style: string | null | undefined, height: string | null):
   return kept.length ? kept.join('; ') : null;
 }
 
-type BorderSpec = 'all' | 'bottom' | 'none';
+export type BorderSpec = 'all' | 'bottom' | 'none';
 
-function withBorders(style: string | null | undefined, spec: BorderSpec): string | null {
+export function withBorders(style: string | null | undefined, spec: BorderSpec): string | null {
   const kept = String(style || '')
     .split(';')
     .map(d => d.trim())
@@ -385,8 +553,8 @@ function withBorders(style: string | null | undefined, spec: BorderSpec): string
   return kept.length ? kept.join('; ') : null;
 }
 
-const LINE_HEIGHTS = ['1', '1.15', '1.5', '2', '2.5', '3'];
-const PARA_SPACE = '13px';
+export const LINE_HEIGHTS = ['1', '1.15', '1.5', '2', '2.5', '3'];
+export const PARA_SPACE = '13px';
 
 const LineHeight = Extension.create({
   name: 'lineHeight',
@@ -522,14 +690,14 @@ const LegalList = Extension.create({
   },
 });
 
-const findKey = new PluginKey('findReplace');
+export const findKey = new PluginKey('findReplace');
 
-type FindMatch = { from: number; to: number };
-type FindState = { term: string; matchCase: boolean; matches: FindMatch[]; index: number };
+export type FindMatch = { from: number; to: number };
+export type FindState = { term: string; matchCase: boolean; matches: FindMatch[]; index: number };
 
 const isWordChar = (c: string | undefined): boolean => !!c && /[A-Za-z0-9_]/.test(c);
 
-function collectMatches(doc: any, term: string, matchCase: boolean): FindMatch[] {
+export function collectMatches(doc: any, term: string, matchCase: boolean): FindMatch[] {
   const out: FindMatch[] = [];
   if (!term) return out;
   const needle = matchCase ? term : term.toLowerCase();
@@ -706,6 +874,64 @@ const SelectionShadow = Extension.create({
   },
 });
 
+const TOKEN_RE = /\{\{\s*[\w.]+\s*\}\}/g;
+const tokenChipsKey = new PluginKey<DecorationSet>('ctcTokenChips');
+
+const blockTokenDecos = (block: PMNode, start: number): Decoration[] => {
+  const text = block.textBetween(0, block.content.size, undefined, '\ufffc');
+  const out: Decoration[] = [];
+  for (const m of text.matchAll(TOKEN_RE)) {
+    const from = start + (m.index ?? 0);
+    out.push(Decoration.inline(from, from + m[0].length, { class: 'ctcte-tok' }));
+  }
+  return out;
+};
+
+const tokenDecosIn = (doc: PMNode, from: number, to: number) => {
+  const decos: Decoration[] = [];
+  const blocks: [number, number][] = [];
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return true;
+    blocks.push([pos + 1, pos + node.nodeSize - 1]);
+    if (node.textContent.includes('{{')) decos.push(...blockTokenDecos(node, pos + 1));
+    return false;
+  });
+  return { decos, blocks };
+};
+
+const TokenChips = Extension.create({
+  name: 'ctcTokenChips',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<DecorationSet>({
+        key: tokenChipsKey,
+        state: {
+          init: (_cfg, state) => DecorationSet.create(state.doc, tokenDecosIn(state.doc, 0, state.doc.content.size).decos),
+          apply(tr, set) {
+            if (!tr.docChanged) return set;
+            let next = set.map(tr.mapping, tr.doc);
+            const size = tr.doc.content.size;
+            tr.mapping.maps.forEach((map, i) => {
+              const rest = tr.mapping.slice(i + 1);
+              map.forEach((_a, _b, s, e) => {
+                const from = Math.max(0, rest.map(s, -1) - 1);
+                const to = Math.min(size, rest.map(e, 1) + 1);
+                const { decos, blocks } = tokenDecosIn(tr.doc, from, to);
+                blocks.forEach(([bs, be]) => { next = next.remove(next.find(bs, be)); });
+                if (decos.length) next = next.add(tr.doc, decos);
+              });
+            });
+            return next;
+          },
+        },
+        props: {
+          decorations: state => tokenChipsKey.getState(state),
+        },
+      }),
+    ];
+  },
+});
+
 export const limitTextLen = (editor: Editor | null | undefined): number => {
   if (!editor) return 0;
   const len = contentTextLength(editor);
@@ -781,6 +1007,79 @@ const ContentLimit = Extension.create<ContentLimitOptions>({
 
 const LIST_TYPES = new Set(['bulletList', 'orderedList']);
 
+const MSO_LIST = /mso-list:\s*l(\d+)\s+level(\d+)/i;
+const MSO_IGNORE = '[style*="mso-list:Ignore" i], [style*="mso-list: Ignore" i]';
+
+const romanValue = (r: string) => {
+  const v: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
+  const t = r.toLowerCase();
+  let n = 0;
+  for (let i = 0; i < t.length; i++) n += v[t[i]] < (v[t[i + 1]] ?? 0) ? -v[t[i]] : v[t[i]];
+  return n;
+};
+
+function wordMarkerKind(marker: string): { ordered: boolean; type?: string; start: number } {
+  const t = marker.replace(/\u00a0/g, ' ').trim().replace(/^\(/, '').replace(/[.)]+$/, '');
+  if (/^(\d+\.)*\d+$/.test(t)) return { ordered: true, start: parseInt(t.split('.').pop() || '1', 10) };
+  if (/^(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii)$/i.test(t) && t !== 'v' && t !== 'x' && t !== 'V' && t !== 'X') {
+    return { ordered: true, type: t === t.toUpperCase() ? 'I' : 'i', start: romanValue(t) };
+  }
+  if (/^[a-z]$/.test(t)) return { ordered: true, type: 'a', start: t.charCodeAt(0) - 96 };
+  if (/^[A-Z]$/.test(t)) return { ordered: true, type: 'A', start: t.charCodeAt(0) - 64 };
+  return { ordered: false, start: 1 };
+}
+
+export function wordListsToHtml(html: string): string {
+  if (!/mso-list/i.test(html)) return html;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const isItem = (el: Element | null): el is HTMLElement =>
+    !!el && el.tagName === 'P' && MSO_LIST.test(el.getAttribute('style') || '');
+  const done = new Set<Element>();
+  for (const first of [...doc.body.querySelectorAll('p')].filter(isItem)) {
+    if (done.has(first)) continue;
+    const run: HTMLElement[] = [];
+    for (let el: Element | null = first; isItem(el); el = el.nextElementSibling) { run.push(el); done.add(el); }
+    const roots: HTMLElement[] = [];
+    const stack: { level: number; id: string; list: HTMLElement; li?: HTMLElement }[] = [];
+    for (const p of run) {
+      const m = MSO_LIST.exec(p.getAttribute('style') || '');
+      const id = m?.[1] ?? '0';
+      const level = Number(m?.[2] ?? 1);
+      const marker = [...p.querySelectorAll(MSO_IGNORE)].map(n => n.textContent || '').join('');
+      p.querySelectorAll(MSO_IGNORE).forEach(n => n.remove());
+      const kind = wordMarkerKind(marker);
+      const tag = kind.ordered ? 'OL' : 'UL';
+      while (stack.length && stack[stack.length - 1].level > level) stack.pop();
+      let top = stack[stack.length - 1];
+      if (top && top.level === level && (top.list.tagName !== tag || top.id !== id)) { stack.pop(); top = stack[stack.length - 1]; }
+      if (!top || top.level < level) {
+        const list = doc.createElement(tag.toLowerCase());
+        if (kind.type) list.setAttribute('type', kind.type);
+        if (kind.ordered && kind.start > 1) list.setAttribute('start', String(kind.start));
+        if (top?.li) top.li.appendChild(list); else roots.push(list);
+        top = { level, id, list };
+        stack.push(top);
+      }
+      const li = doc.createElement('li');
+      const para = doc.createElement('p');
+      para.innerHTML = p.innerHTML.replace(/^(\s|&nbsp;)+/, '');
+      li.appendChild(para);
+      top.list.appendChild(li);
+      top.li = li;
+    }
+    roots.forEach(r => first.before(r));
+    run.forEach(p => p.remove());
+  }
+  return doc.body.innerHTML;
+}
+
+const WordListPaste = Extension.create({
+  name: 'wordListPaste',
+  addProseMirrorPlugins() {
+    return [new Plugin({ key: new PluginKey('wordListPaste'), props: { transformPastedHTML: wordListsToHtml } })];
+  },
+});
+
 const PasteOutOfList = Extension.create({
   name: 'pasteOutOfList',
   addProseMirrorPlugins() {
@@ -832,8 +1131,48 @@ const PasteOutOfList = Extension.create({
   },
 });
 
+export const DOC_STYLES: Record<'title' | 'subtitle', string> = {
+  title: 'font-size: 26px; line-height: 1.15; margin: 0 0 6px',
+  subtitle: 'font-size: 15px; line-height: 1.3; color: #666666; margin: 0 0 12px',
+};
+
+const DocStyle = Extension.create({
+  name: 'docStyle',
+  addGlobalAttributes() {
+    return [{
+      types: ['paragraph'],
+      attributes: {
+        docStyle: {
+          default: null,
+          parseHTML: (el: HTMLElement) => {
+            const v = el.getAttribute('data-doc-style');
+            return v === 'title' || v === 'subtitle' ? v : null;
+          },
+          renderHTML: (a: { docStyle?: 'title' | 'subtitle' | null }) =>
+            a.docStyle ? { 'data-doc-style': a.docStyle, style: DOC_STYLES[a.docStyle] } : {},
+        },
+      },
+    }];
+  },
+});
+
+const DocImage = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      style: {
+        default: 'width: 50%',
+        parseHTML: (el: HTMLElement) => el.getAttribute('style'),
+        renderHTML: (a: { style?: string | null }) => (a.style ? { style: a.style } : {}),
+      },
+    };
+  },
+}).configure({ allowBase64: true });
+
 export function ctcExtensions(opts?: {
   onLimit?: (attempted: number, max: number) => void;
+  tokenChips?: boolean;
+  docKit?: boolean;
 }) {
   return [
     ContentLimit.configure({ max: CONTENT_MAX_CHARS, onExceed: opts?.onLimit }),
@@ -869,6 +1208,8 @@ export function ctcExtensions(opts?: {
     PageFlow,
     LinkTitle,
     SelectionShadow,
+    ...(opts?.tokenChips ? [TokenChips] : []),
+    ...(opts?.docKit ? [DocStyle, DocImage, TaskList, TaskItem.configure({ nested: true }), WordListPaste] : []),
   ];
 }
 
@@ -877,20 +1218,23 @@ export function useCtcEditor(opts: {
   onChange: (html: string, textLen: number) => void;
   editable?: boolean;
   onLimit?: (attempted: number, max: number) => void;
+  tokenChips?: boolean;
+  docKit?: boolean;
 }): CtcEditor {
-  const { value, onChange, editable = true, onLimit } = opts;
+  const { value, onChange, editable = true, onLimit, tokenChips, docKit } = opts;
   const lastSyncedRef = useRef<string>(value);
+  const emittedRef = useRef<string>(value);
   const syncTimer = useRef<number | null>(null);
 
   const editor = useEditor({
     editable,
-    extensions: ctcExtensions({ onLimit }),
+    extensions: ctcExtensions({ onLimit, tokenChips, docKit }),
     content: repairBrokenLinkHrefs(value) || '<p></p>',
     onUpdate({ editor }) {
       const html = editor.getHTML();
       lastSyncedRef.current = html;
       if (syncTimer.current) window.clearTimeout(syncTimer.current);
-      syncTimer.current = window.setTimeout(() => onChange(html, limitTextLen(editor)), 250);
+      syncTimer.current = window.setTimeout(() => { emittedRef.current = html; onChange(html, limitTextLen(editor)); }, 250);
     },
   });
 
@@ -898,7 +1242,7 @@ export function useCtcEditor(opts: {
   useEffect(() => { editor?.setEditable(editable); }, [editable, editor]);
 
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || value === emittedRef.current) return;
     if (value !== lastSyncedRef.current && value !== editor.getHTML()) {
       lastSyncedRef.current = value;
       editor.commands.setContent(repairBrokenLinkHrefs(value) || '<p></p>', { emitUpdate: false });
@@ -915,6 +1259,7 @@ export function useCtcEditor(opts: {
       editor.commands.setContent(repaired || '<p></p>', { emitUpdate: false });
       const seeded = editor.getHTML() || repaired || '<p></p>';
       lastSyncedRef.current = seeded;
+      emittedRef.current = seeded;
       const len = contentTextLength(editor);
       const limit = (editor.storage as unknown as Record<string, { textLen?: number }>).contentLimit;
       if (limit) limit.textLen = len;
@@ -940,7 +1285,8 @@ function CtcMarginRuler({ margins, onChange }: { margins: CtcMargins; onChange: 
     const move = (e: PointerEvent) => {
       const bar = barRef.current;
       if (!bar) return;
-      const x = e.clientX - bar.getBoundingClientRect().left;
+      const zoom = (bar as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom || 1;
+      const x = (e.clientX - bar.getBoundingClientRect().left) / zoom;
       const raw = drag === 'left' ? x : SHEET_W - x;
       const v = Math.round(Math.max(MARGIN_MIN, Math.min(MARGIN_MAX, raw)));
       onChange(drag === 'left' ? { ...margins, left: v } : { ...margins, right: v });
@@ -1034,6 +1380,118 @@ function AnchoredPop({ anchor, width, onClose, children }: {
     </div>,
     document.body,
   );
+}
+
+export function ctcOuterOrderedList(editor: Editor): { pos: number; node: any } | null {
+  const $from = editor.state.selection.$from;
+  let found: { pos: number; node: any } | null = null;
+  for (let d = 1; d <= $from.depth; d++) {
+    const n = $from.node(d);
+    if (n.type.name === 'orderedList' && !found) found = { pos: $from.before(d), node: n };
+  }
+  return found;
+}
+export function ctcToggleLegalList(editor: Editor) {
+  if (!editor.isActive('orderedList')) {
+    editor.chain().focus().toggleOrderedList().updateAttributes('orderedList', { legal: '1' }).run();
+    return;
+  }
+  const outer = ctcOuterOrderedList(editor);
+  if (!outer) return;
+  editor.view.dispatch(
+    editor.state.tr.setNodeMarkup(outer.pos, undefined, {
+      ...outer.node.attrs,
+      legal: outer.node.attrs.legal ? null : '1',
+    }),
+  );
+  editor.commands.focus();
+}
+
+export function ctcApplyBorders(editor: Editor, spec: BorderSpec, scope: 'table' | 'row') {
+  const { state, view } = editor;
+  const $from = state.selection.$from;
+  let target: { node: any; pos: number } | null = null;
+  for (let d = $from.depth; d > 0; d--) {
+    const n = $from.node(d);
+    if (n.type.name === (scope === 'row' ? 'tableRow' : 'table')) {
+      target = { node: n, pos: $from.before(d) };
+      break;
+    }
+  }
+  if (!target) return;
+
+  const tr = state.tr;
+  const visitRow = (row: any, rowPos: number) => {
+    row.forEach((cell: any, cellOff: number) => {
+      const next = withBorders(cell.attrs.style, spec);
+      if (next === (cell.attrs.style ?? null)) return;
+      tr.setNodeMarkup(rowPos + 1 + cellOff, undefined, { ...cell.attrs, style: next });
+    });
+  };
+  if (scope === 'row') visitRow(target.node, target.pos);
+  else target.node.forEach((row: any, rowOff: number) => visitRow(row, target!.pos + 1 + rowOff));
+
+  if (tr.docChanged) view.dispatch(tr);
+  editor.commands.focus();
+}
+
+export function ctcDressNewCells(editor: Editor) {
+  const { state, view } = editor;
+  const $from = state.selection.$from;
+  let table: { node: any; pos: number } | null = null;
+  for (let d = $from.depth; d > 0; d--) {
+    const n = $from.node(d);
+    if (n.type.name === 'table') { table = { node: n, pos: $from.before(d) }; break; }
+  }
+  if (!table) return;
+
+  const byKind: Record<string, string> = {};
+  const byColumn: Record<string, string> = {};
+  table.node.forEach((row: any) => {
+    row.forEach((cell: any, _off: number, i: number) => {
+      const style = cell.attrs.style;
+      if (!style) return;
+      if (!byKind[cell.type.name]) byKind[cell.type.name] = style;
+      const col = cell.type.name + ':' + i;
+      if (!byColumn[col]) byColumn[col] = style;
+    });
+  });
+
+  const tr = state.tr;
+  table.node.forEach((row: any, rowOff: number) => {
+    const rowPos = table!.pos + 1 + rowOff;
+    const inRow: Record<string, string> = {};
+    row.forEach((cell: any) => {
+      if (cell.attrs.style && !inRow[cell.type.name]) inRow[cell.type.name] = cell.attrs.style;
+    });
+    row.forEach((cell: any, cellOff: number, i: number) => {
+      if (cell.attrs.style) return;
+      const kind = cell.type.name;
+      const model = inRow[kind] ?? byColumn[kind + ':' + i] ?? byKind[kind];
+      if (!model) return;
+      tr.setNodeMarkup(rowPos + 1 + cellOff, undefined, { ...cell.attrs, style: model });
+    });
+  });
+  if (tr.docChanged) view.dispatch(tr);
+}
+
+export function ctcChangeIndent(editor: Editor, delta: number) {
+  if (editor.isActive('listItem')) {
+    const c = editor.chain().focus();
+    (delta > 0 ? c.sinkListItem('listItem') : c.liftListItem('listItem')).run();
+    return;
+  }
+  const { state, view } = editor;
+  const { from, to } = state.selection;
+  const tr = state.tr;
+  let changed = false;
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (node.type.name !== 'paragraph' && node.type.name !== 'heading') return;
+    const cur = (node.attrs.indent as number) || 0;
+    const next = Math.max(0, Math.min(INDENT_MAX, cur + delta));
+    if (next !== cur) { tr.setNodeMarkup(pos, undefined, { ...node.attrs, indent: next }); changed = true; }
+  });
+  if (changed) { view.dispatch(tr); editor.commands.focus(); }
 }
 
 export function CtcToolbar({ editor, dark, hidePageBreak, hideColor, fonts = FONT_FAMILIES }: {
@@ -1155,31 +1613,8 @@ export function CtcToolbar({ editor, dark, hidePageBreak, hideColor, fonts = FON
   const curFontFamily = String(editor.getAttributes('textStyle').fontFamily || fonts[0].value);
   const inTable = editor.isActive('table');
 
-  const outerOrderedList = (): { pos: number; node: any } | null => {
-    const $from = editor.state.selection.$from;
-    let found: { pos: number; node: any } | null = null;
-    for (let d = 1; d <= $from.depth; d++) {
-      const n = $from.node(d);
-      if (n.type.name === 'orderedList' && !found) found = { pos: $from.before(d), node: n };
-    }
-    return found;
-  };
-  const legalListOn = !!outerOrderedList()?.node.attrs.legal;
-  const toggleLegalList = () => {
-    if (!editor.isActive('orderedList')) {
-      editor.chain().focus().toggleOrderedList().updateAttributes('orderedList', { legal: '1' }).run();
-      return;
-    }
-    const outer = outerOrderedList();
-    if (!outer) return;
-    editor.view.dispatch(
-      editor.state.tr.setNodeMarkup(outer.pos, undefined, {
-        ...outer.node.attrs,
-        legal: outer.node.attrs.legal ? null : '1',
-      }),
-    );
-    editor.commands.focus();
-  };
+  const legalListOn = !!ctcOuterOrderedList(editor)?.node.attrs.legal;
+  const toggleLegalList = () => ctcToggleLegalList(editor);
 
   useEffect(() => {
     if (!editor || findOpen) return;
@@ -1255,73 +1690,8 @@ export function CtcToolbar({ editor, dark, hidePageBreak, hideColor, fonts = FON
     editor.view.dispatch(tr);
   };
 
-  const applyBorders = (spec: BorderSpec, scope: 'table' | 'row') => {
-    const { state, view } = editor;
-    const $from = state.selection.$from;
-    let target: { node: any; pos: number } | null = null;
-    for (let d = $from.depth; d > 0; d--) {
-      const n = $from.node(d);
-      if (n.type.name === (scope === 'row' ? 'tableRow' : 'table')) {
-        target = { node: n, pos: $from.before(d) };
-        break;
-      }
-    }
-    if (!target) return;
-
-    const tr = state.tr;
-    const visitRow = (row: any, rowPos: number) => {
-      row.forEach((cell: any, cellOff: number) => {
-        const next = withBorders(cell.attrs.style, spec);
-        if (next === (cell.attrs.style ?? null)) return;
-        tr.setNodeMarkup(rowPos + 1 + cellOff, undefined, { ...cell.attrs, style: next });
-      });
-    };
-    if (scope === 'row') visitRow(target.node, target.pos);
-    else target.node.forEach((row: any, rowOff: number) => visitRow(row, target!.pos + 1 + rowOff));
-
-    if (tr.docChanged) view.dispatch(tr);
-    editor.commands.focus();
-  };
-
-  const dressNewCells = () => {
-    const { state, view } = editor;
-    const $from = state.selection.$from;
-    let table: { node: any; pos: number } | null = null;
-    for (let d = $from.depth; d > 0; d--) {
-      const n = $from.node(d);
-      if (n.type.name === 'table') { table = { node: n, pos: $from.before(d) }; break; }
-    }
-    if (!table) return;
-
-    const byKind: Record<string, string> = {};
-    const byColumn: Record<string, string> = {};
-    table.node.forEach((row: any) => {
-      row.forEach((cell: any, _off: number, i: number) => {
-        const style = cell.attrs.style;
-        if (!style) return;
-        if (!byKind[cell.type.name]) byKind[cell.type.name] = style;
-        const col = cell.type.name + ':' + i;
-        if (!byColumn[col]) byColumn[col] = style;
-      });
-    });
-
-    const tr = state.tr;
-    table.node.forEach((row: any, rowOff: number) => {
-      const rowPos = table!.pos + 1 + rowOff;
-      const inRow: Record<string, string> = {};
-      row.forEach((cell: any) => {
-        if (cell.attrs.style && !inRow[cell.type.name]) inRow[cell.type.name] = cell.attrs.style;
-      });
-      row.forEach((cell: any, cellOff: number, i: number) => {
-        if (cell.attrs.style) return;
-        const kind = cell.type.name;
-        const model = inRow[kind] ?? byColumn[kind + ':' + i] ?? byKind[kind];
-        if (!model) return;
-        tr.setNodeMarkup(rowPos + 1 + cellOff, undefined, { ...cell.attrs, style: model });
-      });
-    });
-    if (tr.docChanged) view.dispatch(tr);
-  };
+  const applyBorders = (spec: BorderSpec, scope: 'table' | 'row') => ctcApplyBorders(editor, spec, scope);
+  const dressNewCells = () => ctcDressNewCells(editor);
   const blockAttrs = Object.keys(editor.getAttributes('heading')).length
     ? editor.getAttributes('heading')
     : editor.getAttributes('paragraph');
@@ -1329,24 +1699,7 @@ export function CtcToolbar({ editor, dark, hidePageBreak, hideColor, fonts = FON
   const hasSpaceBefore = !!blockAttrs.spaceBefore;
   const hasSpaceAfter  = !!blockAttrs.spaceAfter;
 
-  const changeIndent = (delta: number) => {
-    if (editor.isActive('listItem')) {
-      const c = editor.chain().focus();
-      (delta > 0 ? c.sinkListItem('listItem') : c.liftListItem('listItem')).run();
-      return;
-    }
-    const { state, view } = editor;
-    const { from, to } = state.selection;
-    const tr = state.tr;
-    let changed = false;
-    state.doc.nodesBetween(from, to, (node, pos) => {
-      if (node.type.name !== 'paragraph' && node.type.name !== 'heading') return;
-      const cur = (node.attrs.indent as number) || 0;
-      const next = Math.max(0, Math.min(INDENT_MAX, cur + delta));
-      if (next !== cur) { tr.setNodeMarkup(pos, undefined, { ...node.attrs, indent: next }); changed = true; }
-    });
-    if (changed) { view.dispatch(tr); editor.commands.focus(); }
-  };
+  const changeIndent = (delta: number) => ctcChangeIndent(editor, delta);
 
   return (
     <div className={`ctcte-toolbar ${dark ? 'ctcte-dark' : ''}`}>
@@ -1565,7 +1918,7 @@ export function CtcToolbar({ editor, dark, hidePageBreak, hideColor, fonts = FON
                   key={label}
                   type="button"
                   className="ctcte-spcitem"
-                  onClick={() => { editor.chain().focus().insertContent(buildTableHTML(rows, cols)).run(); setTableOpen(false); }}
+                  onClick={() => { ctcInsertTable(editor, rows, cols); setTableOpen(false); }}
                 >
                   <span className="ctcte-spctick" />Insert Table ({label})
                 </button>

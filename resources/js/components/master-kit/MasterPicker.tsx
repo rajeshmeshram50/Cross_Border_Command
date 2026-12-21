@@ -79,7 +79,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon }: {
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -106,6 +106,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   showCount?: boolean;
   /** One pick only: choosing a row replaces the pick and closes the menu. */
   single?: boolean;
+  /** Single pick: the picked option's icon is shown in a teal tile before its title. */
+  showIcon?: boolean;
   /** Code pills in the dropdown rows use the light outlined style instead of the filled one. */
   softCode?: boolean;
   /** Rows without their own outline; the picked row is tinted and ends with a round tick. */
@@ -215,7 +217,17 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
-    const onMove = (e: Event) => { if (!menuRef.current?.contains(e.target as Node)) place(); };
+    const onMove = (e: Event) => {
+      const t = e.target;
+      if (menuRef.current?.contains(t as Node)) return;
+      const trig = trigRef.current;
+      if (trig && t instanceof Element && t.contains(trig)) {
+        const box = t.getBoundingClientRect();
+        const r = trig.getBoundingClientRect();
+        if (r.top < box.top || r.bottom > box.bottom) { setOpen(false); return; }
+      }
+      place();
+    };
     document.addEventListener('mousedown', onDown, true);
     document.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', place);
@@ -238,6 +250,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
             ? <span className="mk-pick__ph">{loading && !options.length ? 'Loading…' : placeholder}</span>
             : single ? (
               <span className="mk-pick__one" title={picked[0].title}>
+                {showIcon && picked[0].icon && <span className="mk-pick__one-ic">{picked[0].icon}</span>}
                 <b>{picked[0].title}</b>
                 {picked[0].code && <span className="mk-pick__code is-soft">{picked[0].code}</span>}
               </span>
