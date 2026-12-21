@@ -145,9 +145,13 @@ class ClmSegmentRuleController extends Controller
 
         if ($request->filled('per_page')) $request->validate(['per_page' => 'integer|min:1|max:200']);
         $perPage = $request->filled('per_page') ? min(200, (int) $request->input('per_page')) : null;
+        // The pre-filter counts cannot see the Customer ≠ Consignee filter, so count the filtered query itself.
+        $ccFiltered = in_array($cc, ['allowed', 'not_allowed'], true);
         $total   = $perPage
-            ? ($reg !== '' && in_array($reg, ClmSegmentRule::REG_VALUES, true)
-                ? $counts[$reg === ClmSegmentRule::REG_HIGHLY ? 'highly' : 'less'] : $counts['all'])
+            ? ($ccFiltered
+                ? (int) (clone $query)->reorder()->toBase()->count()
+                : ($reg !== '' && in_array($reg, ClmSegmentRule::REG_VALUES, true)
+                    ? $counts[$reg === ClmSegmentRule::REG_HIGHLY ? 'highly' : 'less'] : $counts['all']))
             : null;
         // Segment name and Customer ≠ Consignee come from the segment row, so no per-row lookup is needed.
         $query->select('clm_segment_rules.*')->addSelect([
