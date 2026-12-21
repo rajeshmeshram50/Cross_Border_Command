@@ -235,13 +235,14 @@ function MultiField(props: {
   const menuRef = useRef<HTMLDivElement>(null);
   const [alignRight, setAlignRight] = useState(false);
   const [upBottom, setUpBottom] = useState<number | null>(null);
+  const [maxH, setMaxH] = useState<number | null>(null);
   const onCloseRef = useRef(props.onClose);
   onCloseRef.current = props.onClose;
   useLayoutEffect(() => {
-    if (!props.open) { setAlignRight(false); setUpBottom(null); return; }
+    if (!props.open) { setAlignRight(false); setUpBottom(null); setMaxH(null); return; }
     const m = menuRef.current;
     if (!m) return;
-    const body = m.closest('.mk-fx-body');
+    const body = m.closest('.mk-fx-body, .mk-form-bd');
     const box = body?.getBoundingClientRect();
     const menu = m.getBoundingClientRect();
     if (box && menu.right > box.right - 8) setAlignRight(true);
@@ -250,12 +251,19 @@ function MultiField(props: {
     const fieldBox = trig?.getBoundingClientRect();
     const up = !!(box && fieldBox && dd && trig && menu.bottom > box.bottom - 8 && fieldBox.top - box.top > box.bottom - fieldBox.bottom);
     setUpBottom(up && dd && trig ? dd.offsetHeight - trig.offsetTop + 6 : null);
+    const room = up && box && fieldBox ? Math.floor(fieldBox.top - box.top - 14) : 0;
+    setMaxH(up && room < menu.height ? Math.max(room, 160) : null);
     if (!up) m.scrollIntoView({ block: 'nearest' });
     if (!body) return;
-    const settled = body.scrollTop;
+    let settled = 0;
     const onScroll = () => { if (Math.abs(body.scrollTop - settled) > 2) onCloseRef.current(); };
-    body.addEventListener('scroll', onScroll, { passive: true });
-    return () => body.removeEventListener('scroll', onScroll);
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => {
+        settled = body.scrollTop;
+        body.addEventListener('scroll', onScroll, { passive: true });
+      });
+    });
+    return () => { cancelAnimationFrame(raf); body.removeEventListener('scroll', onScroll); };
   }, [props.open]);
 
   const needle = q.trim().toLowerCase();
@@ -289,6 +297,7 @@ function MultiField(props: {
           style={{
             ...(field.menuMinWidth ? { width: `max(100%, ${field.menuMinWidth}px)` } : {}),
             ...(upBottom != null ? { bottom: upBottom } : {}),
+            ...(maxH != null ? { maxHeight: maxH } : {}),
           }}
         >
           {!field.noSearch && (field.alwaysSearch || field.options.length > 5) && (

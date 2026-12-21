@@ -88,6 +88,8 @@ export type MasterColumn<R> = {
   label: ReactNode;
   /** Column width in px. */
   width: number;
+  /** Takes all the spare width (at least `width`); the other columns keep their px. */
+  grow?: boolean;
   /** Default 'center'. */
   align?: 'left' | 'center';
   /** Indent the header to line up with text after an entity icon. */
@@ -145,7 +147,7 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
     <div ref={wrapRef} className={cx('mk-tblwrap', refetching && 'is-refetching', (capped || scrolls) && 'is-capped', className)}>
       <table className="mk-tbl" style={{ minWidth }}>
         <colgroup>
-          {columns.map(c => <col key={c.key} style={{ width: c.width }} />)}
+          {columns.map(c => <col key={c.key} style={c.grow ? undefined : { width: c.width }} />)}
         </colgroup>
         <thead>
           <tr>
