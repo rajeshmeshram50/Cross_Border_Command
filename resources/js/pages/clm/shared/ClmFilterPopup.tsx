@@ -13,7 +13,7 @@ export type ClmFilterGroup = {
   fields: { key: string; label: string; placeholder: string; single?: boolean; search?: boolean; menuMinWidth?: number }[];
 };
 type Opt = { value: string | number; label: string; count?: number; seg?: { code?: string; reg?: 'hi' | 'lo' } };
-type Quick = { key: string; value: string; label: string; description: string; count: number };
+type Quick = { key: string; value: string; label: string; description: string; count?: number };
 export type ClmFilterOptions = { total?: number; filters?: Record<string, Opt[]>; quick_filters?: Quick[] };
 type OptionsBody = ClmFilterOptions;
 
@@ -37,6 +37,8 @@ type ClmFilterPopupBase = {
   width?: number;
   chipGroups?: Record<string, string>;
   optionLabels?: Record<string, string>;
+  quickCounts?: boolean;
+  countInButton?: boolean;
   onClose: () => void;
 };
 type ClmFilterPopupProps = ClmFilterPopupBase & (
@@ -45,7 +47,7 @@ type ClmFilterPopupProps = ClmFilterPopupBase & (
 );
 
 export default function ClmFilterPopup(props: ClmFilterPopupProps) {
-  const { title, sub, noun, nounPlural, optionsEndpoint, groups, quickIcons, quickCount = 4, fieldColumns = 2, width, chipGroups, optionLabels, onClose } = props;
+  const { title, sub, noun, nounPlural, optionsEndpoint, groups, quickIcons, quickCount = 4, fieldColumns = 2, width, chipGroups, optionLabels, quickCounts, countInButton, onClose } = props;
   const [draft, setDraft] = useState<MasterFilterValue>(() => props.multi
     ? Object.fromEntries(Object.entries(props.applied).filter(([, v]) => v?.length).map(([k, v]) => [k, [...v]]))
     : Object.fromEntries(Object.entries(props.applied).filter(([, v]) => v).map(([k, v]) => [k, [v]])));
@@ -133,6 +135,7 @@ export default function ClmFilterPopup(props: ClmFilterPopupProps) {
                       onClick={() => setKey(q.key, on ? [] : [q.value])}>
                       <span className="clm-flt__qt-ico">{quickIcons?.[`${q.key}:${q.value}`] ?? BOLT}</span>
                       <span className="clm-flt__qt-t"><b>{q.label}</b><small>{q.description}</small></span>
+                      {quickCounts && q.count != null && <span className="clm-flt__qt-n">{q.count}</span>}
                       <span className="clm-flt__qt-ck">{MasterIcon.check(10, 2.1)}</span>
                     </button>
                   );
@@ -172,7 +175,7 @@ export default function ClmFilterPopup(props: ClmFilterPopupProps) {
         )}>
           <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
           <MasterPopupButton primary onClick={() => { applyDraft(); onClose(); }}>
-            {MasterIcon.check(14, 2.6)}Show Results
+            {MasterIcon.check(14, 2.6)}Show Results{countInButton && match != null ? ` (${match})` : ''}
           </MasterPopupButton>
         </MasterPopupFooter>
       </MasterFormBox>
@@ -210,14 +213,16 @@ const CSS = `
 .clm-flt__qt-ck { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 50%; background: #0891b2; color: #fff; opacity: 0; }
 .clm-flt__qt.is-on .clm-flt__qt-ck { opacity: 1; }
 .clm-flt__m { color: #0e7490; font-weight: 800; }
+.clm-flt__qt-n { flex-shrink: 0; min-width: 26px; height: 22px; padding: 0 7px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #cdeef4; border-radius: 999px; background: #ecfeff; font-size: 10.5px; font-weight: 800; color: #0e7490; }
+.clm-flt__qt.is-on .clm-flt__qt-n { border-color: #fff; background: #fff; }
 @media (max-width: 640px) { .clm-flt__quick { grid-template-columns: 1fr; } }
 [data-bs-theme="dark"] .clm-flt__hint { background: transparent; border-bottom-color: rgba(255,255,255,.07); color: #cbd5e1; }
 [data-bs-theme="dark"] .clm-flt__qt:not(.is-on) { background: var(--mk-d-field, #0f1e26); border-color: var(--mk-d-field-line, rgba(255,255,255,.1)); }
 [data-bs-theme="dark"] .clm-flt__qt:not(.is-on):not(.is-skel):hover { background: var(--mk-d-field-hover, #13252e); border-color: rgba(34,211,238,.4); }
 [data-bs-theme="dark"] .clm-flt__qt-t b { color: #e2e8f0; }
 [data-bs-theme="dark"] .clm-flt__qt:not(.is-on) .clm-flt__qt-t small { color: #8fb1bf; }
-[data-bs-theme="dark"] .clm-flt__qt-ico { background: rgba(34,211,238,.14); border-color: rgba(34,211,238,.35); color: #67e8f9; }
+[data-bs-theme="dark"] :is(.clm-flt__qt-ico, .clm-flt__qt-n) { background: rgba(34,211,238,.14); border-color: rgba(34,211,238,.35); color: #67e8f9; }
 [data-bs-theme="dark"] .clm-flt__qt.is-on { background: linear-gradient(135deg, #0b4f63, var(--mk-teal-700, #0e7490) 55%, var(--mk-teal-600, #0891b2)) border-box; box-shadow: 0 10px 22px -12px rgba(0,0,0,.6); }
-[data-bs-theme="dark"] .clm-flt__qt.is-on .clm-flt__qt-ico { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.4); color: #fff; }
+[data-bs-theme="dark"] .clm-flt__qt.is-on :is(.clm-flt__qt-ico, .clm-flt__qt-n) { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.4); color: #fff; }
 [data-bs-theme="dark"] .clm-flt__qt-ck { border-color: var(--mk-d-card, #09141a); }
 `;

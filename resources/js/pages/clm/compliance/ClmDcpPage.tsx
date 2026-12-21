@@ -44,7 +44,8 @@ type SegRule = {
   status?: string | null;
 };
 type RegCounts = { all: number; highly: number; less: number };
-type RulePage = { status: boolean; data: SegRule[]; total: number; counts: RegCounts; type_counts?: Partial<Record<DocType, RegCounts>> };
+type CcCounts = { allowed: number; not_allowed: number };
+type RulePage = { status: boolean; data: SegRule[]; total: number; counts: RegCounts; type_counts?: Partial<Record<DocType, RegCounts>>; cc_counts?: CcCounts };
 const NO_COUNTS: RegCounts = { all: 0, highly: 0, less: 0 };
 const SEG_PICK_PAGE = 20;
 const fetchSegmentByCode = (code: string) =>
@@ -71,15 +72,20 @@ const FX_SHIELD = fxIco(<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
 const DCP_FILTER_GROUPS: ClmFilterGroup[] = [
   { key: 'rule', title: 'Segment, Regulation & Party Rule', icon: FX_SHIELD, counted: true, fields: [
     { key: 'reg', label: 'Regulatory Status', placeholder: 'Select regulatory status' },
-    { key: 'status', label: 'Rule Status', placeholder: 'Select rule status' },
+    { key: 'seg', label: 'Segment', placeholder: 'Select segment', single: true, search: true, menuMinWidth: 440 },
+    { key: 'cc', label: 'Customer ≠ Consignee', placeholder: 'Select customer ≠ consignee' },
   ] },
 ];
 const DCP_QUICK_ICONS: Record<string, ReactNode> = {
   'type:domestic': fxIco(<><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></>),
   'type:international': fxIco(<><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></>),
+  'cc:allowed': fxIco(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><polyline points="17 11 19 13 23 9" /></>),
+  'cc:not_allowed': fxIco(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="18" y1="8" x2="23" y2="13" /><line x1="23" y1="8" x2="18" y2="13" /></>),
 };
 const DCP_FILTER_LABELS: Record<string, string> = { 'type:domestic': 'Domestic', 'type:international': 'International' };
-const DCP_FILTER_KEYS = ['reg', 'status'];
+const DCP_FILTER_KEYS = ['reg', 'seg', 'cc'];
+const one = (v?: string[]) => (v?.length === 1 ? v[0] : undefined);
+const filterParams = (f: MasterFilterValue) => ({ regulatory_status: one(f.reg), segment_code: one(f.seg), buyer_consignee: one(f.cc) });
 type RuleFieldErrors = { seg?: string; reg?: string; conflict?: boolean };
 const docCountOf = (r: SegRule, key: keyof DocSelections) =>
   r.doc_counts?.[key] ?? Object.keys(r.doc_selections?.[key] ?? {}).length;
@@ -135,14 +141,22 @@ export default function ClmDcpPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key]);
   const reload = () => setListVer(v => v + 1);
-  const regParam = dcpFilters.reg?.length === 1 ? dcpFilters.reg[0] : undefined;
-  const statusParam = dcpFilters.status?.length === 1 ? dcpFilters.status[0] : undefined;
+  const [ccCounts, setCcCounts] = useState<CcCounts | null>(null);
+  const [segOpts, setSegOpts] = useState<Segment[] | null>(null);
+  useEffect(() => {
+    if (!filterOpen || segOpts) return;
+    api.get<{ data: Segment[] }>('/clm/segments', { params: { lite: 1, per_page: 200 } })
+      .then(({ data }) => setSegOpts(data.data ?? []))
+      .catch(() => setSegOpts([]));
+  }, [filterOpen, segOpts]);
+  const listFilters = filterParams(dcpFilters);
+  const filterKey = JSON.stringify(listFilters);
 
   useEffect(() => {
     const req = ++listReq.current;
     setLoading(true);
     api.get<RulePage>('/clm/segment-rules', {
-      params: { per_page: rpp, page, document_type: tab, q: search || undefined, regulatory_status: regParam, status: statusParam },
+      params: { per_page: rpp, page, document_type: tab, q: search || undefined, ...listFilters },
     }).then(({ data }) => {
       if (req !== listReq.current) return;
       const n = data.total ?? 0;
@@ -151,9 +165,10 @@ export default function ClmDcpPage() {
       setRows(data.data ?? []);
       setTotal(n);
       setTypeTotals({ domestic: data.type_counts?.domestic ?? NO_COUNTS, international: data.type_counts?.international ?? NO_COUNTS });
+      setCcCounts(data.cc_counts ?? null);
     }).catch(() => { if (req === listReq.current) toast.error('Load failed', 'Could not load segment rules'); })
       .finally(() => { if (req === listReq.current) setLoading(false); });
-  }, [tab, page, rpp, search, regParam, statusParam, listVer]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tab, page, rpp, search, filterKey, listVer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -170,19 +185,21 @@ export default function ClmDcpPage() {
 
   const formReady = modalOpen && !!authorities && (!editing || editFull?.id === editing.id);
   const regOf = (r: SegRule) => r.regulatory_status;
-  const countIn = (c: RegCounts, regs?: string[]) => (regs?.length === 1 ? c[regs[0] as 'highly' | 'less'] ?? 0 : c.all);
 
   const filterOptions = useMemo((): ClmFilterOptions => ({
     total: typeTotals.domestic.all + typeTotals.international.all,
     filters: {
       reg: [{ value: 'highly', label: 'High Regulatory' }, { value: 'less', label: 'Low Regulatory' }],
-      status: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }],
+      seg: (segOpts ?? []).map(sg => ({ value: sg.code, label: sg.name, seg: { code: sg.code, reg: sg.regulatory_status === 'highly' ? 'hi' : 'lo' } })),
+      cc: [{ value: 'allowed', label: 'Allowed' }, { value: 'not_allowed', label: 'Not Allowed' }],
     },
     quick_filters: [
       { key: 'type', value: 'domestic', label: 'Domestic Document Type', description: 'Rules for contracts inside India', count: typeTotals.domestic.all },
       { key: 'type', value: 'international', label: 'International Document Type', description: 'Rules for cross-border contracts', count: typeTotals.international.all },
+      { key: 'cc', value: 'allowed', label: 'Customer ≠ Consignee: Allowed', description: 'Consignee can differ from the customer', count: ccCounts?.allowed },
+      { key: 'cc', value: 'not_allowed', label: 'Customer ≠ Consignee: Not Allowed', description: 'Customer must be the consignee', count: ccCounts?.not_allowed },
     ],
-  }), [typeTotals]);
+  }), [typeTotals, segOpts, ccCounts]);
 
   const dcpCount = DCP_FILTER_KEYS.reduce((t, k) => t + (dcpFilters[k]?.length ?? 0), 0);
   const narrowed = !!search || dcpCount > 0;
@@ -328,8 +345,12 @@ export default function ClmDcpPage() {
           quickIcons={DCP_QUICK_ICONS}
           chipGroups={{ type: 'Document Type' }}
           optionLabels={DCP_FILTER_LABELS}
+          quickCounts
+          countInButton
           applied={{ ...dcpFilters, type: [tab] }}
-          countFor={(d) => (d.type?.length ? d.type : TABS.map(t => t.key)).reduce((n, t) => n + countIn(typeTotals[t as DocType], d.reg), 0)}
+          countFor={(d) => api.get<RulePage>('/clm/segment-rules', {
+            params: { per_page: 1, document_type: one(d.type), q: search || undefined, ...filterParams(d) },
+          }).then(({ data }) => data.total ?? 0)}
           onApply={(d) => {
             const t = d.type ?? [];
             setDcpFilters(Object.fromEntries(DCP_FILTER_KEYS.filter(k => d[k]?.length).map(k => [k, d[k]])));
