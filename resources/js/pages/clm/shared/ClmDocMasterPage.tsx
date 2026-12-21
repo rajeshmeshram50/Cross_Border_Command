@@ -16,7 +16,7 @@ import { lazyPage } from '../../../utils/lazyPage';
 import { saveBlobResponse } from '../../../utils/downloadFile';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
-import { PER_PAGE, clmBlobProblem, clmListLoad } from './clmShared';
+import { PER_PAGE, clmBlobProblem, clmFetchAll, clmListLoad } from './clmShared';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from './clmKitForm';
 import { AuthorityForm } from '../compliance/ClmAuthorityPage';
 import ClmAuthListPopup, { AUTH_ICO, findAuth, splitList, type ClmAuthority } from './ClmAuthListPopup';
@@ -70,11 +70,6 @@ const fmtIdDate = (iso?: string | null) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : `${String(d.getDate()).padStart(2, '0')}-${MON[d.getMonth()]}-${d.getFullYear()}`;
 };
-const fmtDate = (iso?: string | null) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB');
-};
 
 function AuthCell({ names, onMore }: { names: string[]; onMore: () => void }) {
   if (!names.length) return <span className="cdm-nil">—</span>;
@@ -115,8 +110,8 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
 
   const authsReq = useRef<Promise<Authority[]> | null>(null);
   const ensureAuths = () => {
-    authsReq.current ??= api.get<{ status: boolean; data: Authority[] }>('/clm/authorities', { params: { next_code: 0 } })
-      .then(({ data }) => { const list = data.data ?? []; setAuths(list); return list; })
+    authsReq.current ??= clmFetchAll<Authority>('/clm/authorities', { next_code: 0 })
+      .then((list) => { setAuths(list); return list; })
       .catch(() => { authsReq.current = null; return [] as Authority[]; });
     return authsReq.current;
   };
@@ -464,6 +459,7 @@ function DocForm(props: {
                   showCount
                   snug
                   softCode
+                  pageSize={50}
                   noun="authority"
                 />
               </MasterField>

@@ -79,7 +79,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize }: {
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -126,6 +126,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   rows?: number;
   /** Extra class on the dropdown menu, which is rendered outside the form. */
   menuClassName?: string;
+  /** The list shows this many rows first and adds as many again each time it is scrolled to its end. */
+  pageSize?: number;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -141,6 +143,11 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   const list = needle && !onSearch
     ? options.filter(o => [o.title, o.code, o.tag?.label, o.keywords, ...(o.meta ?? []).map(m => m.text)].join(' ').toLowerCase().includes(needle))
     : options;
+  const [shown, setShown] = useState(pageSize ?? 0);
+  useEffect(() => { setShown(pageSize ?? 0); }, [q, open, pageSize]);
+  useEffect(() => { if (pageSize && act >= shown) setShown(act + pageSize); }, [act, shown, pageSize]);
+  const visible = pageSize ? list.slice(0, shown) : list;
+  const more = !!pageSize && shown < list.length;
   const allOn = list.length > 0 && list.every(o => selected.includes(o.value));
   const toggle = (v: string) => {
     if (single) { onChange(selected.length === 1 && selected[0] === v ? [] : [v]); setOpen(false); return; }
@@ -282,7 +289,11 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
             {SEARCH}
             <input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} onKeyDown={onSearchKey} placeholder={searchPlaceholder ?? 'Search…'} autoComplete="off" />
           </label>
-          <div className="mk-pick__list" style={{ maxHeight: listH }}>
+          <div className="mk-pick__list" style={{ maxHeight: listH }}
+            onScroll={more ? (e) => {
+              const el = e.currentTarget;
+              if (el.scrollHeight - el.scrollTop - el.clientHeight < 48) setShown(n => n + (pageSize ?? 0));
+            } : undefined}>
             {list.length ? (
               <>
                 <div className={cx('mk-pick__gh', (groupIcon != null || snug) && 'is-tight')}>
@@ -290,9 +301,9 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                   {groupTitle}{!hideCount && <span className="mk-pick__gh-n">{onSearch && total != null ? total : list.length}</span>}
                   {!single && !footer && <button type="button" className="mk-pick__all" onClick={toggleAll}>{allOn ? 'Deselect all' : 'Select all'}</button>}
                 </div>
-                {list.map((o, i) => {
+                {visible.map((o, i) => {
                   const on = selected.includes(o.value);
-                  const head = o.group && o.group !== list[i - 1]?.group ? (
+                  const head = o.group && o.group !== visible[i - 1]?.group ? (
                     <div className="mk-pick__sub">
                       {o.groupIcon}{o.group}<span className="mk-pick__sub-n">{list.filter(x => x.group === o.group).length}</span>
                     </div>
@@ -312,6 +323,11 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                     </Fragment>
                   );
                 })}
+                {more && (
+                  <button type="button" className="mk-pick__more" onClick={() => setShown(n => n + (pageSize ?? 0))} aria-live="polite">
+                    Showing {visible.length} of {list.length} · scroll for more
+                  </button>
+                )}
                 {onSearch && total != null && total > list.length && (
                   <div className="mk-pick__none">Showing {list.length} of {total} · type to narrow the list</div>
                 )}

@@ -299,3 +299,7 @@
 [data-bs-theme="dark"] .mk-pick__opt.is-act:not(.is-on) { border-color: rgba(34, 211, 238, .4); background: rgba(34, 211, 238, .06); }
 [data-bs-theme="dark"] .mk-pick__keys { border-top-color: var(--mk-d-line); background: rgba(255, 255, 255, .02); color: #94a3b8; }
 [data-bs-theme="dark"] .mk-pick__keys b { color: #67e8f9; }
+.mk-pick__more { display: block; width: 100%; margin: 2px 0 4px; padding: 9px 8px; border: 0; background: none; cursor: pointer; text-align: center; font: 600 11px/1.2 var(--mk-font); color: #6a869c; }
+.mk-pick__more:hover { color: #0891b2; }
+[data-bs-theme="dark"] .mk-pick__more { color: #94a3b8; }
+[data-bs-theme="dark"] .mk-pick__more:hover { color: #67e8f9; }

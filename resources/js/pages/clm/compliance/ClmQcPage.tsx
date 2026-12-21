@@ -17,7 +17,7 @@ import { lazyPage } from '../../../utils/lazyPage';
 import { saveBlobResponse } from '../../../utils/downloadFile';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
-import { PER_PAGE, clmApiProblem, clmBlobProblem, clmListLoad } from '../shared/clmShared';
+import { PER_PAGE, clmApiProblem, clmBlobProblem, clmFetchAll, clmListLoad } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
 import { AuthorityForm } from './ClmAuthorityPage';
@@ -58,11 +58,6 @@ const fmtIdDate = (iso?: string | null) => {
   if (!iso) return '';
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : `${String(d.getDate()).padStart(2, '0')}-${MON[d.getMonth()]}-${d.getFullYear()}`;
-};
-const fmtDate = (iso?: string | null) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB');
 };
 const authList = (r: Qc) => String(r.issued_by_names ?? '').split(',').map(s => s.trim()).filter(Boolean);
 
@@ -112,8 +107,8 @@ export default function ClmQcPage() {
 
   const authsReq = useRef<Promise<Authority[]> | null>(null);
   const ensureAuths = () => {
-    authsReq.current ??= api.get<{ status: boolean; data: Authority[] }>('/clm/authorities', { params: { next_code: 0 } })
-      .then(({ data }) => { const list = data.data ?? []; setAuths(list); return list; })
+    authsReq.current ??= clmFetchAll<Authority>('/clm/authorities', { next_code: 0 })
+      .then((list) => { setAuths(list); return list; })
       .catch((e) => { authsReq.current = null; throw e; });
     return authsReq.current;
   };
@@ -356,11 +351,11 @@ function QcKitForm(props: {
   const [linked, setLinked] = useState<Record<string, number>>({});
   useEffect(() => {
     let alive = true;
-    api.get<{ data?: Array<{ issued_by?: string | null }> }>('/clm/qc-documents', { params: { next_code: 0 } })
-      .then(({ data }) => {
+    clmFetchAll<{ issued_by?: string | null }>('/clm/qc-documents', { next_code: 0 })
+      .then((docs) => {
         if (!alive) return;
         const m: Record<string, number> = {};
-        for (const d of data?.data ?? []) {
+        for (const d of docs) {
           for (const id of String(d.issued_by ?? '').split(',').map(x => x.trim()).filter(Boolean)) m[id] = (m[id] ?? 0) + 1;
         }
         setLinked(m);
@@ -487,6 +482,7 @@ function QcKitForm(props: {
                   noun="authority"
                   menuMinWidth={620}
                   single
+                  pageSize={50}
                   chipIcon={AUTH_ICO}
                 />
               </MasterField>
