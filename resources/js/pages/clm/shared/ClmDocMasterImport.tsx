@@ -68,6 +68,7 @@ export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: 
     const name = (v.name ?? '').trim().replace(/\s+/g, ' ');
     if (!name) issues.push(`${cfg.nameLabel} is required.`);
     else if (name.length > NAME_MAX) issues.push(`${cfg.nameLabel} must be ${NAME_MAX} characters or fewer.`);
+    else if (/[<>]/.test(name)) issues.push(`${cfg.nameLabel} cannot contain < or >.`);
 
     const names: string[] = [];
     const raw = (v.auth ?? '').trim();
