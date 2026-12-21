@@ -124,6 +124,25 @@ class ClmSegmentRuleController extends Controller
             $query->where('regulatory_status', $reg);
         }
 
+        // Customer ≠ Consignee: the tile counts ignore their own filter; the list applies it.
+        $ccBase = clone $query;
+        if (in_array($cc = (string) $request->input('buyer_consignee', ''), ['allowed', 'not_allowed'], true)) {
+            $query->whereRaw('segment_id IN (SELECT id FROM clm_segments WHERE buyer_consignee = ?)', [$cc]);
+        }
+        $ccKey = MasterBundleCache::scopeKey('clm:segment-rules:cc-counts', $user, $request->integer('branch_id') ?: null)
+            . ':' . md5($ccBase->toSql() . '|' . json_encode($ccBase->getBindings()));
+        $ccCounts = MasterBundleCache::remember($ccKey, now()->addMinutes(5), function () use ($ccBase) {
+            $out = ['allowed' => 0, 'not_allowed' => 0];
+            $ccExpr = '(SELECT s.buyer_consignee FROM clm_segments s WHERE s.id = clm_segment_rules.segment_id)';
+            $grouped = (clone $ccBase)->reorder()->toBase()
+                ->selectRaw("{$ccExpr} AS cc, COUNT(*) AS n")
+                ->groupByRaw($ccExpr)->get();
+            foreach ($grouped as $g) {
+                if (isset($out[$g->cc])) $out[$g->cc] += (int) $g->n;
+            }
+            return $out;
+        });
+
         if ($request->filled('per_page')) $request->validate(['per_page' => 'integer|min:1|max:200']);
         $perPage = $request->filled('per_page') ? min(200, (int) $request->input('per_page')) : null;
         $total   = $perPage
@@ -163,6 +182,7 @@ class ClmSegmentRuleController extends Controller
             'total'  => $total ?? $rows->count(),
             'counts' => $counts,
             'type_counts' => $typeCounts,
+            'cc_counts' => $ccCounts,
         ]);
     }
 
