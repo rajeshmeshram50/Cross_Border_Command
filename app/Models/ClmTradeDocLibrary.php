@@ -15,8 +15,11 @@ class ClmTradeDocLibrary extends Model
     public const REG_LESS   = 'less';
     public const REG_VALUES = [self::REG_HIGHLY, self::REG_LESS];
 
+    /** Domestic / International sub-tabs. */
+    public const SCOPE_VALUES = ['domestic', 'international'];
+
     protected $fillable = [
-        'client_id', 'branch_id', 'code', 'name', 'title', 'doc_type', 'purpose',
+        'client_id', 'branch_id', 'code', 'name', 'title', 'doc_type', 'document_scope', 'purpose',
         'party', 'regulatory', 'segment', 'segment_ids', 'file_path', 'content', 'docx_path', 'docx_original_name',
         'header_config', 'footer_config',
         'status', 'created_by', 'updated_by',
@@ -37,4 +40,5 @@ class ClmTradeDocLibrary extends Model
     }
 
     public function client(): BelongsTo { return $this->belongsTo(Client::class); }
+    public function creator(): BelongsTo { return $this->belongsTo(\App\Models\User::class, 'created_by'); }
 }

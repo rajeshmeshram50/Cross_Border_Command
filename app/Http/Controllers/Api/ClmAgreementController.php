@@ -17,6 +17,7 @@ use App\Models\ProformaInvoice;
 use App\Models\Quotation;
 use App\Models\Product;
 use App\Models\SegmentDocUpload;
+use App\Support\ClmPartyLabels;
 use App\Support\MasterVisibility;
 use App\Support\SupplierPartyToken;
 use Illuminate\Http\Request;
@@ -49,7 +50,7 @@ class ClmAgreementController extends Controller
     /* Columns a list row needs. content / header_config / footer_config are never among
        them - they are ~8 KB a row and the list renders none of it; /{id} serves them. */
     private const LIST_COLUMNS = [
-        'id', 'client_id', 'branch_id', 'code', 'agreement_type', 'title', 'purpose',
+        'id', 'client_id', 'branch_id', 'code', 'agreement_type', 'document_scope', 'title', 'purpose',
         'party', 'regulatory', 'signing', 'segment', 'agr_status',
         'docx_path', 'docx_original_name',
         'status', 'created_by', 'updated_by', 'created_at', 'updated_at',
@@ -96,6 +97,14 @@ class ClmAgreementController extends Controller
        other so both spellings work. */
     private function normaliseListAliases(Request $request): void
     {
+        /* The Domestic / International sub-tabs were sent as doc_type before the scope had
+           a field of its own, so that spelling still selects the sub-tab. */
+        if ($request->filled('doc_type') && !$request->filled('document_scope')
+            && in_array(strtolower((string) $request->input('doc_type')), ClmAgreementLibrary::SCOPE_VALUES, true)) {
+            $request->merge(['document_scope' => strtolower((string) $request->input('doc_type'))]);
+            $request->request->remove('doc_type');
+            $request->query->remove('doc_type');
+        }
         if ($request->filled('date_from') && !$request->filled('created_from')) {
             $request->merge(['created_from' => $request->input('date_from')]);
         }
@@ -163,7 +172,10 @@ class ClmAgreementController extends Controller
         return count($found) >= count($tokens) ? [] : $tokens;
     }
 
-    /** Shared store / update checks: markup, an unknown type and an unknown segment. */
+    /* Shared store / update checks: markup, an unknown type and an unknown segment.
+       $branchId is null on every call: the type and segment masters are client-wide, and
+       scoping these checks to the caller's branch refused every agreement on a branch that
+       owns no master rows. Who may write the row is settled by hierarchicalDenial. */
     private function rejectLibraryPayload($user, array $data, ?int $branchId)
     {
         if (isset($data['title']) && $this->hasMarkup($data['title'])) {
@@ -213,7 +225,7 @@ class ClmAgreementController extends Controller
         $this->clmValidateList($request);
 
         $branchFilter = $request->integer('branch_id') ?: null;
-        $typeQuery = ClmAgreementType::query()->orderByDesc('id');
+        $typeQuery = ClmAgreementType::query()->with('creator:id,name')->orderByDesc('id');
         MasterVisibility::applyReadScope($typeQuery, $user, $branchFilter);
         $this->applyClmListParams($typeQuery, $request, ['name', 'code', 'description']);
 
@@ -234,6 +246,8 @@ class ClmAgreementController extends Controller
             });
         $rows->transform(function ($row) use ($usedCounts) {
             $row->in_use = (int) ($usedCounts[mb_strtolower((string) $row->name)] ?? 0);
+            // The list shows "Created by" as a name; created_by alone left it as a dash.
+            $row->setAttribute('created_by_name', $row->creator?->name);
             return $row;
         });
 
@@ -406,12 +420,14 @@ class ClmAgreementController extends Controller
             'regulatory' => ['nullable', Rule::in(ClmAgreementLibrary::REG_VALUES)],
             'agr_status' => ['nullable', Rule::in(self::AGR_STATUSES)],
             'signing'    => 'nullable|boolean',
+            'document_scope' => ['nullable', Rule::in(ClmAgreementLibrary::SCOPE_VALUES)],
         ]);
 
         $branchFilter = $request->integer('branch_id') ?: null;
         /* Never select content / header_config / footer_config: at ~8 KB a row they turned
            the whole library into a 30 MB reply. /{id} has them. */
-        $libQuery = ClmAgreementLibrary::query()->select(self::LIST_COLUMNS)->orderBy('id', 'desc');
+        $libQuery = ClmAgreementLibrary::query()->select(self::LIST_COLUMNS)
+            ->with('creator:id,name')->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($libQuery, $user, $branchFilter);
 
         if ($t = trim((string) $request->input('agreement_type', ''))) $libQuery->where('agreement_type', $t);
@@ -421,7 +437,22 @@ class ClmAgreementController extends Controller
         if ($seg = trim((string) $request->input('segment', ''))) {
             $libQuery->where('segment', 'ilike', '%' . addcslashes($seg, '%_\\') . '%');
         }
-        $this->applyClmListParams($libQuery, $request, ['title', 'code', 'agreement_type', 'party', 'segment']);
+        $this->applyClmListParams($libQuery, $request, ['title', 'code', 'agreement_type', 'party', 'segment'],
+            // "Customer" and "Trackable Services" are labels; the column holds Buyer and Supplier-Trackable.
+            function ($w, $like) use ($request) {
+                foreach (ClmPartyLabels::storedValuesMatching((string) ($request->input('q') ?? $request->input('search', ''))) as $v) {
+                    $w->orWhere('party', 'ilike', '%' . addcslashes($v, '%_\\') . '%');
+                }
+            });
+
+        /* Counted with every filter and the search on, but before the sub-tab filter, so each
+           tab keeps its own number while the other tab is open. */
+        $counts = (clone $libQuery)->reorder()->toBase()
+            ->select('document_scope', DB::raw('COUNT(*) as c'))
+            ->groupBy('document_scope')->pluck('c', 'document_scope');
+        $scopeCounts = ['domestic' => (int) $counts->get('domestic', 0), 'international' => (int) $counts->get('international', 0)];
+
+        if ($scope = $request->input('document_scope')) $libQuery->where('document_scope', $scope);
 
         $perPage = $this->perPage($request);
         $page    = max(1, (int) $request->input('page', 1));
@@ -434,9 +465,12 @@ class ClmAgreementController extends Controller
         $rows->each(function ($r) use ($signedIds, $usedIds) {
             $r->setAttribute('is_signed', in_array((int) $r->id, $signedIds, true));
             $r->setAttribute('in_use', in_array((int) $r->id, $usedIds, true));
+            // The list shows the author as a name; created_by alone left it as a dash.
+            $r->setAttribute('created_by_name', $r->creator?->name);
         });
 
-        return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count(), 'total' => $total ?? $rows->count()]);
+        return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count(),
+            'total' => $total ?? $rows->count(), 'scope_counts' => $scopeCounts]);
     }
 
     public function libraryForParty(Request $request, $party)
@@ -486,10 +520,12 @@ class ClmAgreementController extends Controller
     {
         $user = $request->user(); if (!$user) abort(401);
         if ($stop = $this->denied($user, 'view')) return $stop;
-        $lookup = ClmAgreementLibrary::query()->whereKey($this->intId($id));
+        $lookup = ClmAgreementLibrary::query()->with('creator:id,name')->whereKey($this->intId($id));
         MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
 
-        return response()->json(['status' => true, 'data' => $lookup->firstOrFail()]);
+        $row = $lookup->firstOrFail();
+        $row->setAttribute('created_by_name', $row->creator?->name);
+        return response()->json(['status' => true, 'data' => $row]);
     }
 
     public function libraryStore(Request $request)
@@ -500,6 +536,7 @@ class ClmAgreementController extends Controller
 
         $data = $request->validate([
             'agreement_type' => 'required|string|max:255',
+            'document_scope' => ['sometimes', 'required', Rule::in(ClmAgreementLibrary::SCOPE_VALUES)],
             'title'          => 'required|string|max:255',
             'purpose'        => 'nullable|string|max:1000',
             'party'          => 'required|string|max:255',
@@ -513,7 +550,7 @@ class ClmAgreementController extends Controller
             'footer_config'  => 'nullable|array',
         ]);
 
-        if ($bad = $this->rejectLibraryPayload($user, $data, $user->branch_id ?: null)) return $bad;
+        if ($bad = $this->rejectLibraryPayload($user, $data, null)) return $bad;
         if ($over = $this->contentOverLimit($data)) return $over;
 
         $row = DB::transaction(function () use ($user, $data) {
@@ -526,6 +563,8 @@ class ClmAgreementController extends Controller
                 'branch_id'      => $user->branch_id,
                 'code'           => $code,
                 'agreement_type' => trim($data['agreement_type']),
+                // Spelled out so the created row answers with its scope, not a null the column defaults away.
+                'document_scope' => $data['document_scope'] ?? 'domestic',
                 'title'          => trim($data['title']),
                 'purpose'        => isset($data['purpose']) ? trim($data['purpose']) : null,
                 'party'          => trim($data['party']),
@@ -569,6 +608,7 @@ class ClmAgreementController extends Controller
 
         $data = $request->validate([
             'agreement_type' => 'sometimes|required|string|max:255',
+            'document_scope' => ['sometimes', 'required', Rule::in(ClmAgreementLibrary::SCOPE_VALUES)],
             'title'          => 'sometimes|required|string|max:255',
             'purpose'        => 'nullable|string|max:1000',
             'party'          => 'sometimes|required|string|max:255',
@@ -582,7 +622,7 @@ class ClmAgreementController extends Controller
             'footer_config'  => 'nullable|array',
         ]);
 
-        if ($bad = $this->rejectLibraryPayload($user, $data, $row->branch_id)) return $bad;
+        if ($bad = $this->rejectLibraryPayload($user, $data, null)) return $bad;
         if (isset($data['title']) || isset($data['agreement_type'])) {
             $title = $data['title'] ?? (string) $row->title;
             $type  = $data['agreement_type'] ?? (string) $row->agreement_type;
