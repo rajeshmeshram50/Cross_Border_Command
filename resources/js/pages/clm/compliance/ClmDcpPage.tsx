@@ -37,9 +37,11 @@ type SegRule = {
   doc_selections?: DocSelections;
   doc_counts?: Partial<Record<keyof DocSelections, number>>;
   mandatory_count: number; optional_count: number;
+  segment_name?: string | null;
+  segment_buyer_consignee?: 'allowed' | 'not_allowed' | null;
 };
 type RegCounts = { all: number; highly: number; less: number };
-type RulePage = { status: boolean; data: SegRule[]; total: number; counts: RegCounts };
+type RulePage = { status: boolean; data: SegRule[]; total: number; counts: RegCounts; type_counts?: Partial<Record<DocType, RegCounts>> };
 const NO_COUNTS: RegCounts = { all: 0, highly: 0, less: 0 };
 const SEG_PICK_PAGE = 20;
 const fetchSegmentByCode = (code: string) =>
@@ -119,8 +121,6 @@ export default function ClmDcpPage() {
   const [loading, setLoading] = useState(true);
   const [listVer, setListVer] = useState(0);
   const [typeTotals, setTypeTotals] = useState<Record<DocType, RegCounts>>({ domestic: NO_COUNTS, international: NO_COUNTS });
-  const [segInfo, setSegInfo] = useState<Map<string, Segment>>(() => new Map());
-  const segAsked = useRef(new Set<string>());
   const listReq = useRef(0);
   const [tab, setTab]         = useState<DocType>('domestic');
   const [search, setSearch]   = useState('');
@@ -129,7 +129,8 @@ export default function ClmDcpPage() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [dcpFilters, setDcpFilters] = useState<MasterFilterValue>({});
 
-  const [popData, setPopData] = useState<{ rules: SegRule[]; authorities: ClmAuthority[] } | null>(null);
+  const [authorities, setAuthorities] = useState<ClmAuthority[] | null>(null);
+  const [editFull, setEditFull] = useState<SegRule | null>(null);
   const [editing, setEditing] = useState<SegRule | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const location = useLocation();
@@ -150,7 +151,7 @@ export default function ClmDcpPage() {
     setModalOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key]);
-  const reload = () => { setListVer(v => v + 1); setPopData(null); };
+  const reload = () => setListVer(v => v + 1);
   const regParam = dcpFilters.reg?.length === 1 ? dcpFilters.reg[0] : undefined;
 
   useEffect(() => {
@@ -165,41 +166,26 @@ export default function ClmDcpPage() {
       if (page > last) { setPage(last); return; }
       setRows(data.data ?? []);
       setTotal(n);
+      setTypeTotals({ domestic: data.type_counts?.domestic ?? NO_COUNTS, international: data.type_counts?.international ?? NO_COUNTS });
     }).catch(() => { if (req === listReq.current) toast.error('Load failed', 'Could not load segment rules'); })
       .finally(() => { if (req === listReq.current) setLoading(false); });
   }, [tab, page, rpp, search, regParam, listVer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    Promise.all(TABS.map(t => api.get<RulePage>('/clm/segment-rules', { params: { per_page: 1, document_type: t.key } })))
-      .then(res => setTypeTotals({ domestic: res[0].data.counts ?? NO_COUNTS, international: res[1].data.counts ?? NO_COUNTS }))
-      .catch(() => {});
-  }, [listVer]);
-
-  useEffect(() => {
-    const missing = Array.from(new Set(rows.map(r => r.segment_code))).filter(c => c && !segAsked.current.has(c));
-    if (!missing.length) return;
-    missing.forEach(c => segAsked.current.add(c));
-    Promise.all(missing.map(code =>
-      fetchSegmentByCode(code).catch(() => { segAsked.current.delete(code); return undefined; }),
-    )).then(found => setSegInfo(prev => {
-      const next = new Map(prev);
-      found.forEach(s => { if (s) next.set(s.code, s); });
-      return next;
-    }));
-  }, [rows]);
-
-  useEffect(() => {
-    if (!modalOpen || popData) return;
+    if (!modalOpen) return;
     let live = true;
     Promise.all([
-      api.get<{ status: boolean; data: SegRule[] }>('/clm/segment-rules'),
-      api.get<{ status: boolean; data: ClmAuthority[] }>('/clm/authorities', { params: { view: 'options' } }),
-    ]).then(([r, a]) => { if (live) setPopData({ rules: r.data.data ?? [], authorities: a.data.data ?? [] }); })
-      .catch(() => { if (live) { toast.error('Load failed', 'Could not load the segment rule form'); setModalOpen(false); } });
-    return () => { live = false; };
-  }, [modalOpen, popData]); // eslint-disable-line react-hooks/exhaustive-deps
+      authorities
+        ? Promise.resolve(authorities)
+        : api.get<{ data: ClmAuthority[] }>('/clm/authorities', { params: { view: 'options' } }).then(({ data }) => data.data ?? []),
+      editing ? api.get<{ data: SegRule }>(`/clm/segment-rules/${editing.id}`).then(({ data }) => data.data) : Promise.resolve(null),
+    ]).then(([a, rule]) => { if (live) { setAuthorities(a); setEditFull(rule); } })
+      .catch(() => { if (live) { toast.error('Load failed', 'Could not load the segment rule form'); setModalOpen(false); setEditing(null); } });
+    return () => { live = false; setEditFull(null); };
+  }, [modalOpen, editing]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const regOf = (r: SegRule) => segInfo.get(r.segment_code)?.regulatory_status ?? r.regulatory_status;
+  const formReady = modalOpen && !!authorities && (!editing || editFull?.id === editing.id);
+  const regOf = (r: SegRule) => r.regulatory_status;
   const countIn = (c: RegCounts, regs?: string[]) => (regs?.length === 1 ? c[regs[0] as 'highly' | 'less'] ?? 0 : c.all);
 
   const filterOptions = useMemo((): ClmFilterOptions => ({
@@ -225,13 +211,13 @@ export default function ClmDcpPage() {
     { key: 'sr', label: 'Sr. No', width: 72, render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'seg', label: 'Segment', width: 340, grow: true, align: 'left',
       render: r => {
-        const seg = segInfo.get(r.segment_code);
-        const allowed = seg?.buyer_consignee === 'allowed';
+        const cc = r.segment_buyer_consignee;
+        const allowed = cc === 'allowed';
         return (
-          <MkEntity size="lg" icon={SR_ICON.grid} title={seg?.name ?? r.segment_code} maxChars={20} extra={<MkTag>{r.segment_code}</MkTag>}>
+          <MkEntity size="lg" icon={SR_ICON.grid} title={r.segment_name || r.segment_code} maxChars={20} extra={<MkTag>{r.segment_code}</MkTag>}>
             <MkLine kv>
               <em>Customer ≠ Consignee:</em>
-              <b className={allowed ? 'dcpl-cc is-ok' : 'dcpl-cc'}>{seg ? (allowed ? 'Allowed' : 'Not Allowed') : '—'}</b>
+              <b className={allowed ? 'dcpl-cc is-ok' : 'dcpl-cc'}>{cc ? (allowed ? 'Allowed' : 'Not Allowed') : '—'}</b>
             </MkLine>
           </MkEntity>
         );
@@ -300,7 +286,7 @@ export default function ClmDcpPage() {
             name="dcp-list-search"
             value={search}
             onSearch={(v) => { setSearch(v); setPage(1); }}
-            placeholder="Search by segment ID, rule ID or document ID..."
+            placeholder="Search by segment, segment ID, rule ID or document ID..."
           />
         </MasterToolbar>
 
@@ -329,12 +315,11 @@ export default function ClmDcpPage() {
         />
       </MasterPanel>
 
-      {modalOpen && popData && (
+      {formReady && authorities && (
         <SegmentRuleModal
           prefillSegmentCode={prefillSegmentCode}
-          existing={editing ? (popData.rules.find(r => r.id === editing.id) ?? editing) : null}
-          existingRules={popData.rules}
-          authorities={popData.authorities}
+          existing={editing ? editFull : null}
+          authorities={authorities}
           onClose={() => { setModalOpen(false); setEditing(null); setPrefillSegmentCode(null); }}
           onSave={(form, ruleId) => onSave(form, ruleId ?? editing?.id)}
         />
@@ -412,12 +397,12 @@ const SR_DOC_TYPES = [{ value: 'domestic', label: 'Domestic' }, { value: 'intern
 const SR_REGS = [{ value: 'highly', label: 'High Regulatory' }, { value: 'less', label: 'Low Regulatory' }];
 
 function SegmentRuleModal(props: {
-  existing: SegRule | null; existingRules: SegRule[]; authorities: ClmAuthority[];
+  existing: SegRule | null; authorities: ClmAuthority[];
   onClose: () => void;
   onSave: (f: { segment_code: string; regulatory_status: 'highly'|'less'; document_type: DocType; auths: string[]; doc_selections: DocSelections }, ruleId?: number) => Promise<RuleFieldErrors | void>;
   prefillSegmentCode?: string | null;
 }) {
-  const { existing, existingRules, authorities, onClose, onSave, prefillSegmentCode } = props;
+  const { existing, authorities, onClose, onSave, prefillSegmentCode } = props;
   const toast = useToast();
   const [stage, setStage]     = useState<1 | 2>(1);
   const [reg, setReg]         = useState<'highly'|'less'|null>(existing?.regulatory_status ?? null);
@@ -442,9 +427,19 @@ function SegmentRuleModal(props: {
   useSelectionLock();
 
 
+  const [segRulesAll, setSegRulesAll] = useState<SegRule[]>([]);
+  useEffect(() => {
+    if (!segCode) { setSegRulesAll([]); return; }
+    let live = true;
+    api.get<{ data: SegRule[] }>('/clm/segment-rules', { params: { segment_code: segCode } })
+      .then(({ data }) => { if (live) setSegRulesAll(data.data ?? []); })
+      .catch(() => { if (live) setSegRulesAll([]); });
+    return () => { live = false; };
+  }, [segCode]);
+  const segRules = useMemo(() => segRulesAll.filter(r => r.id !== existing?.id), [segRulesAll, existing?.id]);
   const matchedRule = useMemo(
-    () => existingRules.find(r => r.id !== existing?.id && r.segment_code === segCode && r.document_type === docType) ?? null,
-    [existingRules, segCode, existing?.id, docType]
+    () => segRules.find(r => r.segment_code === segCode && r.document_type === docType) ?? null,
+    [segRules, segCode, docType]
   );
   const isEdit = !!existing || !!matchedRule;
 
@@ -473,7 +468,7 @@ function SegmentRuleModal(props: {
     setSegLoading(true);
     const t = window.setTimeout(() => {
       api.get<{ data: Segment[]; total: number }>('/clm/segments', {
-        params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, lite: 1 },
+        params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, lite: 1, exclude_ruled_for: docType ?? undefined },
       }).then(({ data }) => {
         if (req !== segReq.current) return;
         setSegOpts(data.data ?? []);
@@ -483,23 +478,16 @@ function SegmentRuleModal(props: {
         .finally(() => { if (req === segReq.current) setSegLoading(false); });
     }, segQ ? 300 : 0);
     return () => window.clearTimeout(t);
-  }, [reg, segQ]);
+  }, [reg, segQ, docType]);
 
-  const ruledCodes = useMemo(
-    () => new Set(existingRules.filter(r => r.id !== existing?.id && r.document_type === docType).map(r => r.segment_code)),
-    [existingRules, existing?.id, docType]
-  );
-  const ruledForReg = useMemo(
-    () => existingRules.filter(r => r.id !== existing?.id && r.document_type === docType && r.regulatory_status === reg).length,
-    [existingRules, existing?.id, docType, reg]
-  );
-  const segAvailable = Math.max(0, segRegTotal - ruledForReg);
-  const segMore = segOpts.length < segTotal ? (segQ.trim() ? segTotal : segAvailable) : null;
+  const ownExcluded = !!existing && docType === existing.document_type && reg === existing.regulatory_status;
+  const segAvailable = segRegTotal + (ownExcluded ? 1 : 0);
+  const segMore = segOpts.length < segTotal ? segTotal : null;
   const segments = useMemo(() => {
-    const list = segOpts.filter(s => s.regulatory_status === reg && !ruledCodes.has(s.code));
+    const list = segOpts.filter(s => s.regulatory_status === reg);
     return selSeg && selSeg.code === segCode && selSeg.regulatory_status === reg && !list.some(s => s.code === selSeg.code)
       ? [selSeg, ...list] : list;
-  }, [segOpts, reg, ruledCodes, selSeg, segCode]);
+  }, [segOpts, reg, selSeg, segCode]);
 
 
   const [errors, setErrors] = useState<{ type?: string; reg?: string; seg?: string }>({});
@@ -543,7 +531,7 @@ function SegmentRuleModal(props: {
     if (hit) { setDocRes({ key: docKey, ...hit }); return; }
     const cat = activeCat, q = docQuery, key = docKey;
     api.get<{ data: DocItem[]; total: number }>(CAT_URL[cat], {
-      params: { per_page: SR_DOC_PAGE, page: docPage, q: q || undefined, sort: 'oldest' },
+      params: { per_page: SR_DOC_PAGE, page: docPage, q: q || undefined, sort: 'oldest', lite: 1 },
     }).then(({ data }) => {
       const res = { rows: data.data ?? [], total: data.total ?? 0 };
       docCache.current.set(key, res);
@@ -567,7 +555,6 @@ function SegmentRuleModal(props: {
   const allSel  = pagedDocs.length > 0 && pagedDocs.every(({ d }) => !!docSel[activeCat]?.[d.code]);
   const someSel = pagedDocs.some(({ d }) => !!docSel[activeCat]?.[d.code]);
   const cat = SR_CATS.find(c => c.key === activeCat) ?? SR_CATS[0];
-  const segRules = existingRules.filter(r => r.segment_code === segCode && r.id !== existing?.id);
 
   type DocRow = (typeof pagedDocs)[number];
   const docColumns: MasterColumn<DocRow>[] = [
@@ -667,8 +654,7 @@ function SegmentRuleModal(props: {
                     onChange={v => {
                       const t = v as DocType;
                       setDocType(t);
-                      const ruledForType = new Set(existingRules.filter(r => r.id !== existing?.id && r.document_type === t).map(r => r.segment_code));
-                      if (ruledForType.has(segCode)) setSegCode('');
+                      if (segRules.some(r => r.document_type === t)) setSegCode('');
                       clearErr('type');
                     }} />
                 </MasterField>
@@ -717,7 +703,7 @@ function SegmentRuleModal(props: {
                   <MasterPrevCell label="Segment Status" value={selSeg ? ((selSeg.status ?? 'active').toLowerCase() === 'inactive' ? 'Inactive' : 'Active') : ''} />
                   <MasterPrevCell label="Rule Reference" value={ruleCode ?? 'New Segment Rule'} />
                   <MasterPrevCell label="Available Segments"
-                    value={`${segRegTotal} ${regLabel.toLowerCase()} segments`} />
+                    value={`${segAvailable} ${regLabel.toLowerCase()} segments`} />
                   <MasterPrevCell label="Existing Rules for this Segment" full empty="None yet"
                     value={segRules.map(r => `${SR_DOC_TYPES.find(t => t.value === r.document_type)?.label ?? '—'} — ${r.rule_code}`).join(', ')} />
                 </MasterPrevGroup>
