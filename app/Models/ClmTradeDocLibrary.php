@@ -11,6 +11,10 @@ class ClmTradeDocLibrary extends Model
     use BelongsToTenant;
     protected $table = 'clm_trade_doc_library';
 
+    public const REG_HIGHLY = 'highly';
+    public const REG_LESS   = 'less';
+    public const REG_VALUES = [self::REG_HIGHLY, self::REG_LESS];
+
     protected $fillable = [
         'client_id', 'branch_id', 'code', 'name', 'title', 'doc_type', 'purpose',
         'party', 'regulatory', 'segment', 'segment_ids', 'file_path', 'content', 'docx_path', 'docx_original_name',
