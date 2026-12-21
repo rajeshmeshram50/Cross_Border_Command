@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
-import { loadFailed, usePagedList } from '../shared/clmShared';
+import { loadFailed, plural, usePagedList } from '../shared/clmShared';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import Tooltip from '../../../components/ui/Tooltip';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterIcon,
-  MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterFormGrid, MasterField, MasterInput,
+  MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterFormGrid, MasterField, MasterInput, MasterAutoInput,
   MasterTextarea, MasterSelectField, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell,
   MkSr, MkCode, MkEntity, MkClip, MkLine, MkTag, MkPill, MkSwitch, MkActions, MkAction,
   type MasterColumn, type MasterStageItem,
@@ -57,12 +57,9 @@ const svg = (children: ReactNode) => (
 const ICON = {
   clause: svg(<><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /><line x1="9" y1="7" x2="16" y2="7" /><line x1="9" y1="11" x2="14" y2="11" /></>),
   type: svg(<><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>),
-  user: svg(<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>),
   filePlus: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="12" x2="12" y2="18" /><line x1="9" y1="15" x2="15" y2="15" /></svg>,
   lines: svg(<><line x1="4" y1="6" x2="20" y2="6" /><line x1="4" y1="10" x2="20" y2="10" /><line x1="4" y1="14" x2="16" y2="14" /><line x1="4" y1="18" x2="12" y2="18" /></>),
 };
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const shortDate = (iso?: string) => {
   if (!iso) return undefined;
@@ -76,15 +73,8 @@ const htmlText = (html: string) => new DOMParser().parseFromString(html, 'text/h
 const previewText = (html: string | null) =>
   htmlText(String(html ?? '').slice(0, 4000).replace(/<(br|\/p|\/div|\/li|\/h[1-6])>/gi, ' ')).replace(/\s+/g, ' ').trim();
 
-const AutoInput = ({ value }: { value: string }) => (
-  <div className="cll-auto">
-    <MasterInput readOnlyLook value={value} />
-    <span className="cll-auto__tag">AUTO</span>
-  </div>
-);
-
 const CreatedBy = ({ name }: { name?: string }) => (
-  <MkLine teal icon={ICON.user}>Created by {name ? <MkClip text={name} max={24} /> : '—'}</MkLine>
+  <MkLine teal icon={MasterIcon.user()}>Created by {name ? <MkClip text={name} max={24} /> : '—'}</MkLine>
 );
 
 export default function ClmClauseLibraryPage() {
@@ -519,7 +509,7 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
           <MasterPopupCard icon={ICON.clause} title="Clause Details" sub="Clause ID is generated automatically — pick the clause type and name the clause">
             <MasterFormGrid cols={3}>
               <MasterField label="Clause ID">
-                <AutoInput value={code} />
+                <MasterAutoInput value={code} label="Clause ID" />
               </MasterField>
               <MasterField label="Clause Type" error={errors.type} onAdd={() => setTypeAdd(true)} addTitle="Add new clause type">
                 <MasterSelectField value={type} invalid={!!errors.type} placeholder="Select clause type" options={typeOptions}
@@ -630,7 +620,7 @@ function ClauseTypeModal({ existing, code, types, onClose, onSave }: {
       <MasterPopupCard icon={ICON.type} title="Clause Type Details" sub="ID is generated automatically — name the clause type">
         <MasterFormGrid cols={2}>
           <MasterField label="Clause Type ID">
-            <AutoInput value={code} />
+            <MasterAutoInput value={code} label="Clause Type ID" />
           </MasterField>
           <MasterField label="Clause Type" required error={err}>
             <MasterInput

@@ -16,32 +16,6 @@
 }
 .cll-none { font-size: 12px; font-weight: 500; color: #94a3b8; }
 
-.cll-auto { position: relative; }
-.cll-auto .mk-input.mk-input--ro {
-  padding-right: 58px;
-  border-color: #bfe9f1;
-  background: linear-gradient(135deg, #ecfeff, #f0fdfa);
-  color: #0c4a5e;
-  font: 700 12.5px/1.2 'DM Sans', sans-serif;
-  letter-spacing: normal;
-}
-.cll-auto__tag {
-  position: absolute;
-  top: 50%;
-  right: 9px;
-  transform: translateY(-50%);
-  padding: 3px 7px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #22d3ee, #0891b2);
-  box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5);
-  color: #fff;
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: .1em;
-  pointer-events: none;
-}
-[data-bs-theme="dark"] .cll-auto .mk-input.mk-input--ro { border-color: rgba(34, 211, 238, .25); background: rgba(34, 211, 238, .08); color: #67e8f9; }
-
 .cll-wiz .mk-stage__ico { border: 0; }
 .cll-wiz .mk-f__label:empty { display: none; }
 .cll-wiz textarea.cll-ta {

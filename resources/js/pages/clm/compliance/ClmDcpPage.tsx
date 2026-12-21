@@ -7,7 +7,7 @@ import { ShimmerTable } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
 import { useSelectionLock } from '../../../hooks/useSelectionLock';
 import { bustAllMasterBundles } from '../../../utils/bustMasterBundles';
-import { CLM_CSS, PER_PAGE } from '../shared/clmShared';
+import { CLM_CSS, PER_PAGE, plural } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import {
@@ -101,7 +101,6 @@ const DCP_QUICK_ICONS: Record<string, ReactNode> = {
 const DCP_FILTER_LABELS: Record<string, string> = { 'type:domestic': 'Domestic', 'type:international': 'International' };
 const DCP_FILTER_KEYS = ['reg'];
 type RuleFieldErrors = { seg?: string; reg?: string };
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const docCountOf = (r: SegRule, key: keyof DocSelections) =>
   r.doc_counts?.[key] ?? Object.keys(r.doc_selections?.[key] ?? {}).length;
 

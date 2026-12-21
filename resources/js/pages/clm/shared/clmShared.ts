@@ -2311,6 +2311,8 @@ body:has(:is(.clm-modal-bd, .clm-conf-bd, .tnw-overlay, .tdw-overlay, .dr-overla
 
 export const PER_PAGE = 10;
 
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 const CLM_LIST_TTL_MS = 60 * 1000;
 const clmListCache = new Map<string, { data: any; ts: number }>();
 const clmListInflight = new Map<string, Promise<any>>();
