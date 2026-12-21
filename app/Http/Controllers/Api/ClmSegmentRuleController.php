@@ -13,6 +13,7 @@ use App\Models\ClmTradeLicense;
 use App\Support\MasterBundleCache;
 use App\Support\ClmMasterAccess;
 use App\Support\MasterVisibility;
+use App\Support\SegmentGuard;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -306,7 +307,7 @@ class ClmSegmentRuleController extends Controller
                 'rule_code'         => $code,
                 'regulatory_status' => $data['regulatory_status'],
                 'document_type'     => $data['document_type'],
-                'auths_json'        => $data['auths'] ?? [],
+                'auths_json'        => $this->authoritiesFromSelections($user->client_id, $user->branch_id ?: null, $data['doc_selections']),
                 'doc_selections'    => $data['doc_selections'],
                 'mandatory_count'   => $mand,
                 'optional_count'    => $opt,
@@ -363,7 +364,7 @@ class ClmSegmentRuleController extends Controller
             'segment_id'        => $this->resolveSegmentId($user, $data['segment_code']),
             'regulatory_status' => $data['regulatory_status'],
             'document_type'     => $data['document_type'],
-            'auths_json'        => $data['auths'] ?? [],
+            'auths_json'        => $this->authoritiesFromSelections($user->client_id, $user->branch_id ?: null, $data['doc_selections']),
             'doc_selections'    => $data['doc_selections'],
             'mandatory_count'   => $mand,
             'optional_count'    => $opt,
@@ -509,6 +510,24 @@ class ClmSegmentRuleController extends Controller
         ]);
         unset($data['doc_selections']['td']);
         return $data;
+    }
+
+    /** Authority codes the selected documents issue, so auths_json never comes from the client. */
+    private function authoritiesFromSelections(int $cid, ?int $branchId, array $sel): array
+    {
+        $sources = ['kyc' => [ClmKycDocument::class, 'authority'], 'dd' => [ClmDdDocument::class, 'authority'],
+                    'tl' => [ClmTradeLicense::class, 'authority'], 'qc' => [ClmQcDocument::class, 'issued_by']];
+        $ids = [];
+        foreach ($sources as $cat => [$cls, $col]) {
+            $codes = array_keys($sel[$cat] ?? []);
+            if (!$codes) continue;
+            $values = SegmentGuard::branchCatalogue($cls::query(), $cid, $codes, $branchId)->pluck($col);
+            $ids = array_merge($ids, ClmAuthority::idsReferencedIn($values));
+        }
+        $ids = array_values(array_unique(array_filter($ids, fn ($t) => ctype_digit((string) $t))));
+        if (!$ids) return [];
+        return ClmAuthority::query()->where('client_id', $cid)->whereIn('id', $ids)
+            ->orderBy('code')->pluck('code')->filter()->values()->all();
     }
 
     private function countSelections(array $sel): array
