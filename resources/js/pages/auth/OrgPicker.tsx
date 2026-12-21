@@ -9,9 +9,10 @@ interface OrgPickerProps {
   continueLabel?: string;
   onSelect: (org: LoginOrg) => Promise<void>;
   onCancel: () => void;
+  logoSrc?: string;
 }
 
-export default function OrgPicker({ organizations, message, continueLabel = 'Continue', onSelect, onCancel }: OrgPickerProps) {
+export default function OrgPicker({ organizations, message, continueLabel = 'Continue', onSelect, onCancel, logoSrc = '/images/kryptone/logo.png' }: OrgPickerProps) {
   const [choice, setChoice] = useState(0);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const busy = busyKey !== null;
@@ -33,8 +34,7 @@ export default function OrgPicker({ organizations, message, continueLabel = 'Con
     >
       <section className="kx-orgpick__popup" onClick={e => e.stopPropagation()}>
         <header className="kx-orgpick__brand">
-          <KxMark />
-          <span className="kx-orgpick__word">KRYPTONE</span>
+          <img className="kx-orgpick__logo" src={logoSrc} alt="KRYPTONE.AI" draggable={false} />
         </header>
 
         <div className="kx-orgpick__body">
@@ -114,21 +114,6 @@ export default function OrgPicker({ organizations, message, continueLabel = 'Con
       </section>
     </div>,
     document.body
-  );
-}
-
-function KxMark() {
-  return (
-    <svg className="kx-orgpick__mark" viewBox="0 0 48 48" aria-hidden>
-      <defs>
-        <linearGradient id="kxBrandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#42ddff" />
-          <stop offset="50%" stopColor="#238bff" />
-          <stop offset="100%" stopColor="#793ef0" />
-        </linearGradient>
-      </defs>
-      <path d="M5 10 Q5 4 11 4 H18 V21 L33 5 Q35 3 39 4 H46 L27 25 L46 44 H34 L18 29 V39 Q18 44 12 44 H11 Q5 44 5 38 Z" fill="url(#kxBrandGrad)" />
-    </svg>
   );
 }
 

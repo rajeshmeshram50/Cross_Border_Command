@@ -1024,9 +1024,8 @@
 }
 
 /* Brand lockup */
-.kx-orgpick__brand { height: 63px; display: flex; align-items: flex-start; justify-content: center; gap: 9px; }
-.kx-orgpick__mark { width: 42px; height: 42px; object-fit: contain; }
-.kx-orgpick__word { font-size: 28px; font-weight: 700; letter-spacing: .4px; line-height: 42px; }
+.kx-orgpick__brand { height: 63px; display: flex; align-items: flex-start; justify-content: center; }
+.kx-orgpick__logo { height: 44px; width: auto; display: block; }
 
 .kx-orgpick__body {
   display: grid; grid-template-columns: 212px minmax(0, 1fr);
@@ -1187,7 +1186,7 @@
   .kx-orgpick { padding: 14px; }
   .kx-orgpick__popup { padding: 16px; border-radius: 20px; max-height: calc(100dvh - 28px); }
   .kx-orgpick__brand { height: 57px; }
-  .kx-orgpick__word { font-size: 24px; }
+  .kx-orgpick__logo { height: 38px; }
   .kx-orgpick__body { grid-template-columns: 1fr; min-height: auto; padding: 14px; }
   .kx-orgpick__aside { display: none; }
   .kx-orgpick__main { padding-left: 0; }
