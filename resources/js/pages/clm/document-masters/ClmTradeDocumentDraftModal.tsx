@@ -142,6 +142,9 @@ const SUPPLIER_META: Record<string, { title: string; desc: string; icon: ReactNo
   'Supplier-Outsourcing': { title: 'Outsourcing Services Supplier', desc: 'Manpower & outsourced operations', icon: svg(17, <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><polyline points="16 11 18 13 22 9" /></>, 2) },
 };
 
+const SUPPLIER_BLOCKED = new Set(['Supplier-FFD / Transporter']);
+const SUPPLIER_PICKABLE = PARTY_SUPPLIER.filter(p => !SUPPLIER_BLOCKED.has(p.value)).map(p => p.value);
+
 const TITLE_MIN = 3;
 const TITLE_MAX = 150;
 const PURPOSE_MIN = 3;
@@ -510,11 +513,10 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   };
 
   const toggleAllSuppliers = () => {
-    const enabled = PARTY_SUPPLIER.map(p => p.value);
     setParties(prev => {
-      const allOn = enabled.every(v => prev.has(v));
+      const allOn = SUPPLIER_PICKABLE.every(v => prev.has(v));
       const next = new Set([...prev].filter(v => !v.startsWith('Supplier')));
-      if (!allOn) enabled.forEach(v => next.add(v));
+      if (!allOn) SUPPLIER_PICKABLE.forEach(v => next.add(v));
       return next;
     });
     clearErr('party');
@@ -748,7 +750,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   const regLabel = regulatory === 'highly' ? 'High Regulatory' : 'Low Regulatory';
   const custPick = custSideOf(parties);
   const supCount = PARTY_SUPPLIER.filter(p => parties.has(p.value)).length;
-  const supAllOn = supCount === PARTY_SUPPLIER.length;
+  const supAllOn = SUPPLIER_PICKABLE.every(v => parties.has(v));
   const hasContent = textLength > 0;
   const typeOptions = [
     ...names
@@ -1047,7 +1049,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
                   <header className="tdwz-sec__hd">
                     <span className="tdwz-sec__ic">{WZ_ICON.box}</span>
                     <span className="tdwz-sec__tx"><b>Supplier</b><small>Every supplier category this document applies to — pick any</small></span>
-                    <span className={`tdwz-pill${supCount ? ' is-on' : ''}`}>{supCount} of {PARTY_SUPPLIER.length} selected</span>
+                    <span className={`tdwz-pill${supCount ? ' is-on' : ''}`}>{supCount} of {SUPPLIER_PICKABLE.length} selected</span>
                     <button type="button" className="tdwz-all" disabled={!!custPick} onClick={toggleAllSuppliers}>{supAllOn ? 'Clear all' : 'Select all'}</button>
                   </header>
                   {custPick && <div className="tdwz-lock">{WZ_ICON.lock}Customer side is selected — clear the customer selection to choose suppliers.</div>}
@@ -1055,9 +1057,11 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
                     {PARTY_SUPPLIER.map(p => {
                       const meta = SUPPLIER_META[p.value];
                       const on = parties.has(p.value);
-                      const off = !!custPick;
+                      const blocked = SUPPLIER_BLOCKED.has(p.value) && !on;
+                      const off = !!custPick || blocked;
                       return (
                         <button key={p.value} type="button" role="checkbox" aria-checked={on} disabled={off}
+                          title={blocked && !custPick ? 'Not available for trade documents' : undefined}
                           className={`tdwz-card tdwz-card--s${on ? ' is-on' : ''}${off ? ' is-dis' : ''}`} onClick={() => toggleParty(p.value)}>
                           <span className="tdwz-card__ic">{meta?.icon ?? WZ_ICON.box}</span>
                           <span className="tdwz-card__tx"><b>{meta?.title ?? p.label}</b><small>{meta?.desc ?? ''}</small></span>
