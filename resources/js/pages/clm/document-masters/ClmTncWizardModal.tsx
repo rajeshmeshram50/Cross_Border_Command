@@ -508,7 +508,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
 
         <MasterPopupFooter busy={saving} start={<MasterPopupNote icon={MasterIcon.info()}>{step === 1 ? 'T&C ID is generated automatically' : 'Up to 1,50,000 characters · line breaks are kept'}</MasterPopupNote>}>
           {step === 2 && <MasterPopupButton onClick={goBack}>{MasterIcon.chevronLeft(13, 2.4)}Previous</MasterPopupButton>}
-          <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+          {step === 1 && <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>}
           {step === 1 ? (
             <MasterPopupButton primary onClick={goNext}>Save &amp; Next{MasterIcon.chevronRight(13, 2.4)}</MasterPopupButton>
           ) : (
