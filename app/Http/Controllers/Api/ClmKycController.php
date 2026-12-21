@@ -122,9 +122,11 @@ class ClmKycController extends Controller
         ]);
 
         $name = trim($data['name']);
+
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         $row = $this->clmCreateLocked((int) $user->client_id,
             function () use ($user, $name) {
-                $dupe = $this->clmNameScope(ClmKycDocument::class, (int) $user->client_id, $user->branch_id ?: null)
+                $dupe = $this->clmNameScope(ClmKycDocument::class, (int) $user->client_id, $saveBranch)
                     ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
                 if ($dupe->exists()) {
                     $msg = "A KYC document named \"{$name}\" already exists.";
@@ -139,8 +141,8 @@ class ClmKycController extends Controller
                 }
                 return ClmKycDocument::create([
                     'client_id'  => $user->client_id,
-                    'branch_id'  => $user->branch_id,
-                    'code'       => $this->nextCode($user->client_id, $user->branch_id),
+                    'branch_id'  => $saveBranch,
+                    'code'       => $this->nextCode($user->client_id, $saveBranch),
                     'name'       => $name,
                     'authority'  => $authority,
                     'expiry'    => $data['expiry'] ?? 'N/A',

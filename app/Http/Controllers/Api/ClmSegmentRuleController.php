@@ -366,7 +366,7 @@ class ClmSegmentRuleController extends Controller
     public function update(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        if ($stop = $this->denied($user, 'add')) return $stop;
+        if ($stop = $this->denied($user, 'edit')) return $stop;
         $lookup = ClmSegmentRule::query()->whereKey($this->intId($id));
         MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: ($user->branch_id ?: null));
         $row = $lookup->firstOrFail();
@@ -430,7 +430,7 @@ class ClmSegmentRuleController extends Controller
     public function destroy(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        if ($stop = $this->denied($user, 'add')) return $stop;
+        if ($stop = $this->denied($user, 'delete')) return $stop;
         $lookup = ClmSegmentRule::query()->whereKey($this->intId($id));
         MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: ($user->branch_id ?: null));
         $row = $lookup->firstOrFail();

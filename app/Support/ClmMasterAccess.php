@@ -43,6 +43,18 @@ class ClmMasterAccess
     }
 
     /** View, add and import: admins pass; branch users and employees need the matching permission. */
+    /** Branch a new record is saved under: an admin's switcher branch when it is their client's, else the user's own. */
+    public static function saveBranchId($request, ?User $user): ?int
+    {
+        $requested = $request->integer('branch_id') ?: null;
+        if ($requested && $user && in_array($user->user_type, ['super_admin', 'client_admin'], true)) {
+            $query = \App\Models\Branch::query()->whereKey($requested);
+            if ($user->user_type !== 'super_admin') $query->where('client_id', $user->client_id);
+            if ($query->exists()) return $requested;
+        }
+        return $user?->branch_id ?: null;
+    }
+
     /** What the user may do in one CLM module, so the page hides buttons the API would refuse. */
     public static function allowedActions(?User $user, string $moduleSlug): array
     {

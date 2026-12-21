@@ -120,9 +120,11 @@ class ClmTradeLicenseController extends Controller
         ]);
 
         $name = trim($data['name']);
+
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         $row = $this->clmCreateLocked((int) $user->client_id,
             function () use ($user, $name) {
-                $dupe = $this->clmNameScope(ClmTradeLicense::class, (int) $user->client_id, $user->branch_id ?: null)
+                $dupe = $this->clmNameScope(ClmTradeLicense::class, (int) $user->client_id, $saveBranch)
                     ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
                 if ($dupe->exists()) {
                     $msg = "A trade licence named \"{$name}\" already exists.";
@@ -137,8 +139,8 @@ class ClmTradeLicenseController extends Controller
                 }
                 return ClmTradeLicense::create([
                     'client_id'  => $user->client_id,
-                    'branch_id'  => $user->branch_id,
-                    'code'       => $this->nextCode($user->client_id, $user->branch_id),
+                    'branch_id'  => $saveBranch,
+                    'code'       => $this->nextCode($user->client_id, $saveBranch),
                     'name'       => $name,
                     'authority'  => $authority,
                     'validity'    => $data['validity'] ?? 'N/A',
