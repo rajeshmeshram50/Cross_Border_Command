@@ -129,10 +129,14 @@ function reviewCell(k: string, val: string | null | undefined) {
         <small style={{ font: "500 10.5px/1.2 'DM Sans', sans-serif", color: '#7b97a2' }}>QC code generated on import</small>
       </span>
     );
-    case 'auth': return <ImportTag tone="cyan">{s}</ImportTag>;
+    case 'auth': return (
+      <Tooltip label={s} maxWidth={420}>
+        <span style={{ display: 'inline-flex', minWidth: 0, maxWidth: '100%' }}><ImportTag tone="cyan">{s}</ImportTag></span>
+      </Tooltip>
+    );
     case 'type': return <ImportTag>{s}</ImportTag>;
     case 'purpose': return (
-      <Tooltip label={s} maxWidth={460} disabled={s.length <= 70}>
+      <Tooltip label={s} maxWidth={460}>
         <span style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', whiteSpace: 'normal', overflowWrap: 'anywhere', lineHeight: 1.45 }}>{s}</span>
       </Tooltip>
     );
