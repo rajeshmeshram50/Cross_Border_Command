@@ -7,7 +7,6 @@ import Tooltip from '../../../../components/ui/Tooltip';
 import SearchClear from '../../../../components/ui/SearchClear';
 import '../../../../components/ui/DataTable.css';
 import '../../../p2p/p2p-master-management/supplier-management/supplier-management.css';
-import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import { LEAD_ACK_CSS, LEAD_ACK_CSS_TEAL } from './leadAckStyles';
 import '../../../p2p/p2p-common.css';
 import LeadAckReasonModal, { LEAD_ACK_TYPE_LABELS, type OppType, type LeadAckReason as Reason } from './LeadAckReasonModal';
@@ -100,7 +99,7 @@ export default function SalesLeadAckMaster({ variant = 'violet' }: { variant?: '
   const canView   = isSuperAdmin || !!perm?.can_view;
   const canAdd    = isSuperAdmin || !!perm?.can_add;
   const canEdit   = isSuperAdmin || !!perm?.can_edit;
-  const canDelete = isSuperAdmin || !!perm?.can_delete;
+  const canToggle = canEdit || isSuperAdmin || !!perm?.can_delete;
 
   // Data
   const [data, setData] = useState<GroupedReasons>({ qualified: [], disqualified: [], clarity_pending: [] });
@@ -169,10 +168,7 @@ export default function SalesLeadAckMaster({ variant = 'violet' }: { variant?: '
   const [modalOpen, setModalOpen]   = useState(false);
   const [editingRow, setEditingRow] = useState<Reason | null>(null);
 
-  // Mark-inactive confirmation. Routes the trash button through
-  // DeleteConfirmModal so a stray click can't silently disable a reason.
-  const [inactivateTarget, setInactivateTarget] = useState<Reason | null>(null);
-  const [inactivating, setInactivating]         = useState(false);
+  const [togglingIds, setTogglingIds] = useState<Set<number>>(new Set());
 
   // Inject Google Fonts (DM Sans) once on mount.
   useEffect(() => {
@@ -256,31 +252,21 @@ export default function SalesLeadAckMaster({ variant = 'violet' }: { variant?: '
     }
   };
 
-  /* Trash button now opens a confirmation modal first. The actual
-   * PUT (status → inactive) runs in confirmInactivate so the user
-   * has a clear "Cancel" path before flipping a reason out of view. */
-  const requestInactivate = (row: Reason) => {
-    if (!canDelete) return;
-    if (row.status === 'inactive') return;
-    setInactivateTarget(row);
-  };
-
-  const confirmInactivate = async () => {
-    const row = inactivateTarget;
-    if (!row) return;
-    setInactivating(true);
+  const toggleStatus = async (row: Reason) => {
+    if (!canToggle || togglingIds.has(row.id)) return;
+    const next = row.status === 'active' ? 'inactive' : 'active';
+    setTogglingIds(prev => new Set(prev).add(row.id));
     try {
-      const res = await api.put(`/sales/lead-ack-reasons/${row.id}`, { status: 'inactive' }, { params: branchParam() });
+      const res = await api.put(`/sales/lead-ack-reasons/${row.id}`, { status: next }, { params: branchParam() });
       setData(prev => ({
         ...prev,
         [row.opportunity_type]: prev[row.opportunity_type].map(r => r.id === row.id ? res.data : r),
       }));
-      toast.info('Marked as Inactive', row.reason);
-      setInactivateTarget(null);
+      toast.success(next === 'active' ? 'Activated' : 'Deactivated', row.reason);
     } catch (err: any) {
-      toast.error('Update failed', err?.response?.data?.message || 'Could not mark inactive');
+      toast.error('Update failed', err?.response?.data?.message || 'Could not change the status');
     } finally {
-      setInactivating(false);
+      setTogglingIds(prev => { const n = new Set(prev); n.delete(row.id); return n; });
     }
   };
 
@@ -496,19 +482,27 @@ export default function SalesLeadAckMaster({ variant = 'violet' }: { variant?: '
                           </button>
                         </Tooltip>
                       )}
-                      {canDelete && (
-                        <Tooltip label={r.status === 'inactive' ? 'Already inactive' : 'Mark inactive'} themed>
-                          <button
-                            type="button"
-                            aria-label={r.status === 'inactive' ? 'Already inactive' : 'Mark inactive'}
-                            aria-disabled={r.status === 'inactive'}
-                            className="smc-act smc-act-del"
-                            onClick={() => requestInactivate(r)}
-                          >
-                            <i className="ri-delete-bin-6-line fs-14" />
-                          </button>
-                        </Tooltip>
-                      )}
+                      {(() => {
+                        const on = r.status === 'active';
+                        const busy = togglingIds.has(r.id);
+                        const tip = !canToggle ? (on ? 'Active' : 'Inactive')
+                                  : on ? 'Active — click to deactivate' : 'Inactive — click to activate';
+                        return (
+                          <Tooltip label={tip} themed>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={on}
+                              aria-label={`Status: ${on ? 'Active' : 'Inactive'}`}
+                              className={`lam-sw${on ? ' is-on' : ''}${busy ? ' is-busy' : ''}`}
+                              disabled={!canToggle || busy}
+                              onClick={() => toggleStatus(r)}
+                            >
+                              <span className="lam-sw__knob" />
+                            </button>
+                          </Tooltip>
+                        );
+                      })()}
                     </div>
                   </td>
                 </tr>
@@ -529,23 +523,6 @@ export default function SalesLeadAckMaster({ variant = 'violet' }: { variant?: '
         onClose={() => { setModalOpen(false); setEditingRow(null); }}
         onSaved={onReasonSaved}
         variant={variant}
-      />
-
-      {/* ── Mark Inactive confirmation — reuses the project's
-          destructive-confirmation modal so the styling and dark-mode
-          coverage stay consistent with Delete flows elsewhere. ── */}
-      <DeleteConfirmModal
-        open={!!inactivateTarget}
-        title="Mark Reason Inactive"
-        itemName={inactivateTarget?.reason}
-        subMessage="This reason will be hidden from the active dropdowns across the sales pipeline. You can re-activate it later from the edit screen."
-        actionVerb="Mark inactive"
-        confirmLabel="Mark Inactive"
-        confirmingLabel="Marking…"
-        confirmIcon="ri-archive-line"
-        loading={inactivating}
-        onClose={() => { if (!inactivating) setInactivateTarget(null); }}
-        onConfirm={confirmInactivate}
       />
     </div>
   );

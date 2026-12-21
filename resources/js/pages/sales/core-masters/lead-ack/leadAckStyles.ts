@@ -827,6 +827,39 @@ export const LEAD_ACK_CSS = `
 [data-bs-theme="dark"] .lam-table .smc-act.smc-act-edit { color: #fff; border-color: transparent; background: linear-gradient(140deg, #a78bfa 0%, #7c3aed 55%, #6d28d9 100%); }
 [data-bs-theme="dark"] .lam-table .smc-act.smc-act-del { color: #c4b5fd; background: rgba(139,92,246,.10); border-color: rgba(167,139,250,.30); box-shadow: none; }
 [data-bs-theme="dark"] .lam-table .smc-act.smc-act-del:hover:not([aria-disabled="true"]) { color: #fff; background: #7c3aed; border-color: #7c3aed; }
+
+.lam-table .lam-actions { align-items: center; }
+.lam-sw {
+  position: relative; flex-shrink: 0;
+  width: 42px; height: 24px; padding: 0;
+  border: 0; border-radius: 999px; cursor: pointer;
+  background: linear-gradient(180deg, #e2e8f0, #cbd5e1);
+  box-shadow: inset 0 1px 3px rgba(15, 23, 42, .18);
+  transition: background .2s;
+}
+.lam-sw__knob {
+  position: absolute; top: 3px; left: 3px;
+  display: flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: linear-gradient(180deg, #fff, #f1f5f9);
+  box-shadow: 0 2px 4px rgba(15, 23, 42, .25);
+  transition: transform .2s;
+}
+.lam-sw__knob::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; }
+.lam-sw.is-on {
+  background: linear-gradient(135deg, #a78bfa, #7c3aed 60%, #6d28d9);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .15), 0 0 0 3px rgba(167,139,250, .18);
+}
+.lam-sw.is-on .lam-sw__knob { transform: translateX(18px); }
+.lam-sw.is-on .lam-sw__knob::after { background: #7c3aed; }
+.lam-sw:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; }
+.lam-sw:disabled { cursor: not-allowed; opacity: .6; }
+.lam-sw.is-busy { cursor: progress; opacity: .7; }
+[data-bs-theme="dark"] .lam-sw:not(.is-on) {
+  background: linear-gradient(180deg, #3b4a5f, #202c3c);
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, .45), inset 0 1px 3px rgba(0, 0, 0, .45);
+}
+[data-bs-theme="dark"] .lam-sw:not(.is-on) .lam-sw__knob::after { background: #64748b; }
 `;
 
 const TEAL_MAP: [RegExp, string][] = [

@@ -232,10 +232,10 @@ function MasterPageInner({
     view:   isSuperAdmin || !!modulePerm?.can_view,
     add:    !cfg.lockedFixed && (isSuperAdmin || !!modulePerm?.can_add),
     edit:   isSuperAdmin || !!modulePerm?.can_edit,
-    delete: !cfg.noDelete && (isSuperAdmin || !!modulePerm?.can_delete),
+    delete: false,
     export: isSuperAdmin || !!modulePerm?.can_export,
     import: isSuperAdmin || !!modulePerm?.can_import,
-  }), [isSuperAdmin, modulePerm?.can_view, modulePerm?.can_add, modulePerm?.can_edit, modulePerm?.can_delete, modulePerm?.can_export, modulePerm?.can_import, cfg.lockedFixed, cfg.noDelete]);
+  }), [isSuperAdmin, modulePerm?.can_view, modulePerm?.can_add, modulePerm?.can_edit, modulePerm?.can_export, modulePerm?.can_import, cfg.lockedFixed]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
