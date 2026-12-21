@@ -96,16 +96,21 @@ class MasterVisibility
             return null;
         }
 
+        /* Shared seeded rows (no client at all) are policed by each controller's own
+           sharedRowDenial, which runs after this and keeps the Active / Inactive switch
+           open. A row that belongs to a client falls through to the tier check below, so
+           a branch user or employee cannot touch what the client level created. */
         $clmMasters = [
             \App\Models\ClmTradeDocLibrary::class,   \App\Models\ClmTradeDocName::class,
             \App\Models\ClmAgreementLibrary::class,  \App\Models\ClmAgreementType::class,
-            \App\Models\ClmClauseLibrary::class,     \App\Models\ClmClauseType::class,
             \App\Models\ClmTncLibrary::class,        \App\Models\ClmTncCategory::class,
             \App\Models\ClmDocumentCategory::class,
-            \App\Models\ClmSegmentRule::class,
         ];
         foreach ($clmMasters as $cls) {
-            if ($row instanceof $cls) return null;
+            if ($row instanceof $cls) {
+                if (!($row->client_id ?? null)) return null;
+                break;
+            }
         }
 
         $isOwnRow = isset($row->created_by) && $row->created_by
