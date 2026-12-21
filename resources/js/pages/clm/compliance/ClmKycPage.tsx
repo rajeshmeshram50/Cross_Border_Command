@@ -1,15 +1,15 @@
 import ClmDocMasterPage, { type ClmDocMasterConfig } from '../shared/ClmDocMasterPage';
-import { ICO } from '../shared/ClmPageShell';
 
 export type Kyc = { id: number; code: string; name: string; authority: string; authority_names?: string; status: 'active'|'inactive'; in_use?: boolean; used_in?: string[] };
 export type Authority = { id: number; code: string; name: string };
 
 const ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="12" cy="11" r="3" /><path d="M7 18a5 5 0 0 1 10 0" /></svg>;
+const HEAD_ICON = <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="12" cy="11" r="3" /><path d="M7 18a5 5 0 0 1 10 0" /></svg>;
 
 const CFG: ClmDocMasterConfig = {
   key: 'kyc',
   endpoint: '/clm/kyc-documents',
-  headerIcon: ICO.hKyc,
+  headerIcon: HEAD_ICON,
   icon: ICON,
   title: 'KYC Master',
   subtitle: 'Capture and verify customer & vendor KYC records before contracting.',

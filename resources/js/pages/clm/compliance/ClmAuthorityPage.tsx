@@ -18,7 +18,6 @@ import { saveBlobResponse } from '../../../utils/downloadFile';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { PER_PAGE, clmBlobProblem, clmListLoad } from '../shared/clmShared';
-import { ICO } from '../shared/ClmPageShell';
 import { CLM_AUTH_NAME_MAX as CLM_NAME_MAX, CLM_AUTH_DESC_MAX as CLM_DESC_MAX } from '../shared/clmCommon';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
 
@@ -37,6 +36,7 @@ const ImportBulkAuthorities = lazyPage(loadImport);
 const warmImport = () => { void loadImport().catch(() => {}); };
 
 const AUTH_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="6" /><path d="M15.48 12.89 17 22l-5-3-5 3 1.52-9.11" /></svg>;
+const AUTH_HEAD_ICO = <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="6" /><path d="M15.48 12.89 17 22l-5-3-5 3 1.52-9.11" /></svg>;
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fmtIdDate = (iso?: string | null) => {
@@ -199,7 +199,7 @@ export default function ClmAuthorityPage() {
       `}</style>
 
       <MasterHeader
-        icon={ICO.hAuth}
+        icon={AUTH_HEAD_ICO}
         title="Authority Master"
         subtitle="Maintain certifying & issuing authorities referenced in contracts and documents."
         actions={<>
