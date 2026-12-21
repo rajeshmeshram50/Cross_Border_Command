@@ -490,6 +490,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                       groupIcon={TNW_IC.home}
                       menuMinWidth={460}
                       softCode
+                      pageSize={50}
                       flat
                       hideCount
                       searchPlaceholder="Search category name or code"
@@ -536,6 +537,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                         groupTitle={regulatory === 'highly' ? 'High Regulatory segments · Segment Master' : 'Low Regulatory segments · Segment Master'}
                         menuMinWidth={560}
                         softCode
+                        pageSize={50}
                         flat
                         hideCount
                         groupIcon={TNW_IC.shield}
@@ -628,7 +630,6 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
       )}
       {quickAddSegmentOpen && (
         <SegmentModal
-          kit
           existing={null}
           nextCode={nextSegmentCode(segments.map(s => ({ code: s.code ?? '' })))}
           existingSegments={[...segments, ...localSegs.map(s => ({ name: s.name, regulatory_status: s.tier }))]}
