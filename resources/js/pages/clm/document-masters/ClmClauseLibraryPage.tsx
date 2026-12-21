@@ -95,7 +95,15 @@ export default function ClmClauseLibraryPage() {
   }, [reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const typeByName = useMemo(() => new Map(types.map(t => [t.name.trim().toLowerCase(), t])), [types]);
-  const clauseCount = useMemo(() => types.reduce((n, t) => n + (t.in_use ?? 0), 0), [types]);
+  const [counts, setCounts] = useState<Record<Tab, { base: number | null; now: number | null }>>({
+    types: { base: null, now: null }, lib: { base: null, now: null },
+  });
+  const reportTotal = useCallback((k: Tab, total: number, searching: boolean) => {
+    setCounts(c => ({ ...c, [k]: { base: searching ? c[k].base : total, now: total } }));
+  }, []);
+  const reportTypes = useCallback((n: number, q: boolean) => reportTotal('types', n, q), [reportTotal]);
+  const reportLib = useCallback((n: number, q: boolean) => reportTotal('lib', n, q), [reportTotal]);
+  const countFor = (k: Tab) => (k === tab ? counts[k].now : counts[k].base) ?? (k === 'types' && typesLoaded ? types.length : null);
 
   const [statusNow, setStatusNow] = useState<Record<string, RowStatus>>({});
   const [statusBusy, setStatusBusy] = useState<string | null>(null);
@@ -121,8 +129,8 @@ export default function ClmClauseLibraryPage() {
 
   const writeType = async (name: string, id?: number) => {
     try {
-      if (id) await api.put(`${CLAUSE_TYPES_URL}/${id}`, { name, description: '' });
-      else    await api.post(CLAUSE_TYPES_URL, { name, description: '' });
+      if (id) await api.put(`${CLAUSE_TYPES_URL}/${id}`, { name });
+      else    await api.post(CLAUSE_TYPES_URL, { name });
       toast.success(id ? 'Clause type updated' : 'Clause type created', name);
       reload();
     } catch (e: any) {
@@ -159,8 +167,8 @@ export default function ClmClauseLibraryPage() {
       value={tab}
       onChange={setTab}
       tabs={[
-        { key: 'types', label: 'Clause Types', icon: ICON.type, count: typesLoaded ? types.length : null },
-        { key: 'lib', label: 'Clause Library', icon: ICON.clause, count: typesLoaded ? clauseCount : null },
+        { key: 'types', label: 'Clause Types', icon: ICON.type, count: countFor('types') },
+        { key: 'lib', label: 'Clause Library', icon: ICON.clause, count: countFor('lib') },
       ]}
     />
   );
@@ -268,6 +276,7 @@ export default function ClmClauseLibraryPage() {
           emptyIcon={ICON.type}
           addLabel="Add Clause Type"
           onAdd={() => setForm({ kind: 'type', row: null })}
+          onTotal={reportTypes}
         />
       ) : (
         <ClausePane<ClLib>
@@ -284,6 +293,7 @@ export default function ClmClauseLibraryPage() {
           addLabel="Add Clauses"
           onAdd={() => setForm({ kind: 'lib', row: null })}
           onFirstPage={keepClauseCodes}
+          onTotal={reportLib}
         />
       )}
 
@@ -311,7 +321,7 @@ export default function ClmClauseLibraryPage() {
 }
 
 function ClausePane<R extends { id: number; code: string }>({
-  endpoint, reloadKey, tabs, columns, isOff, searchName, placeholder, unit, emptyIcon, addLabel, onAdd, onFirstPage,
+  endpoint, reloadKey, tabs, columns, isOff, searchName, placeholder, unit, emptyIcon, addLabel, onAdd, onFirstPage, onTotal,
 }: {
   endpoint: string;
   reloadKey: number;
@@ -325,6 +335,7 @@ function ClausePane<R extends { id: number; code: string }>({
   addLabel: string;
   onAdd: () => void;
   onFirstPage?: (codes: string[]) => void;
+  onTotal?: (total: number, searching: boolean) => void;
 }) {
   const { rows, total, booted, replacing, search, setSearch, page, setPage, rpp, setRpp } = usePagedList<R>(endpoint, reloadKey);
   const [box, setBox] = useState(search);
@@ -332,6 +343,10 @@ function ClausePane<R extends { id: number; code: string }>({
   useEffect(() => {
     if (page === 1 && rows.length) onFirstPage?.(rows.map(r => r.code));
   }, [page, rows, onFirstPage]);
+
+  useEffect(() => {
+    if (booted && !replacing) onTotal?.(total, !!search);
+  }, [booted, replacing, total, search, onTotal]);
 
   const start = (page - 1) * rpp;
   const cols = columns(start);
@@ -376,6 +391,7 @@ function ClausePane<R extends { id: number; code: string }>({
 
 const CLAUSE_MAX = 150000;
 const CLAUSE_NEAR = 135000;
+const CLAUSE_HTML_MAX = 262144;
 const CLAUSE_PLACEHOLDER = 'e.g.\n1. Each party shall keep confidential all information received from the other party…\n2. This obligation shall survive termination for a period of three (3) years…\n3. The receiving party may disclose information if required by law…';
 
 const CLAUSE_KEEP_PLACEHOLDER = 'Leave this empty to keep the saved clause text.\nType the full clause here only to replace it.';
@@ -458,6 +474,10 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
     if (!text.trim() && !textUnloaded) { setErrors({ content: 'Enter the clause content' }); return; }
     const cleanName = name.trim().replace(/\s+/g, ' ');
     const textChanged = textUnloaded ? !!text.trim() : text !== initialText;
+    if (textChanged && textToHtml(text).length > CLAUSE_HTML_MAX) {
+      setErrors({ content: 'The clause is too long once saved with its line breaks. Shorten it or join some short lines.' });
+      return;
+    }
     if (existing && !textChanged && cleanName === existing.name && type === existing.clause_type) {
       toast.info('Nothing changed', 'Update a field to save the clause');
       return;
@@ -517,7 +537,7 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
                   onChange={v => { setType(v); clear('type'); }} />
               </MasterField>
               <MasterField label="Clause Name" error={errors.name}>
-                <MasterInput autoFocus={!existing} maxLength={150} value={name} placeholder="e.g. Mutual Confidentiality — 3 Years"
+                <MasterInput autoFocus={!existing} maxLength={255} value={name} placeholder="e.g. Mutual Confidentiality — 3 Years"
                   onChange={e => { setName(capitalizeFirst(e.target.value)); clear('name'); }}
                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void goNext(); } }} />
               </MasterField>
