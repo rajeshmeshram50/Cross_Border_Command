@@ -148,6 +148,11 @@ class ClmSegmentRuleController extends Controller
                 fn ($docs) => is_array($docs) ? count(array_filter($docs)) : 0,
                 $sel,
             ));
+            // Mandatory ('M') picks per category; doc_counts above still counts every pick.
+            $r->setAttribute('mandatory_counts', array_map(
+                fn ($docs) => is_array($docs) ? count(array_filter($docs, fn ($v) => $v === 'M')) : 0,
+                $sel,
+            ));
             if ($lite) $r->makeHidden('doc_selections');
         });
 
