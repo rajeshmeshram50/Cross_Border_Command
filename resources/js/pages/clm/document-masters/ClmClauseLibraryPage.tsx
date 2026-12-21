@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
-import { loadFailed, plural, usePagedList } from '../shared/clmShared';
+import { loadFailed, plural, usePagedList, clmDate } from '../shared/clmShared';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import Tooltip from '../../../components/ui/Tooltip';
@@ -59,13 +59,6 @@ const ICON = {
   type: svg(<><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>),
   filePlus: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="12" x2="12" y2="18" /><line x1="9" y1="15" x2="15" y2="15" /></svg>,
   lines: svg(<><line x1="4" y1="6" x2="20" y2="6" /><line x1="4" y1="10" x2="20" y2="10" /><line x1="4" y1="14" x2="16" y2="14" /><line x1="4" y1="18" x2="12" y2="18" /></>),
-};
-
-const shortDate = (iso?: string) => {
-  if (!iso) return undefined;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return undefined;
-  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
 };
 
 const htmlText = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '';
@@ -175,7 +168,7 @@ export default function ClmClauseLibraryPage() {
 
   const typeColumns = (start: number): MasterColumn<ClType>[] => [
     { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Clause Type ID', width: 140, render: r => <MkCode code={shownCode(r.code)} date={shortDate(r.created_at)} /> },
+    { key: 'code', label: 'Clause Type ID', width: 140, render: r => <MkCode code={shownCode(r.code)} date={clmDate(r.created_at)} /> },
     {
       key: 'type', label: 'Clause Type', width: 850, align: 'left', indent: true,
       render: r => (
@@ -208,7 +201,7 @@ export default function ClmClauseLibraryPage() {
 
   const clauseColumns = (start: number): MasterColumn<ClLib>[] => [
     { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Clause ID', width: 116, render: r => <MkCode code={shownCode(r.code)} date={shortDate(r.created_at)} /> },
+    { key: 'code', label: 'Clause ID', width: 116, render: r => <MkCode code={shownCode(r.code)} date={clmDate(r.created_at)} /> },
     {
       key: 'name', label: 'Clause Name', width: 290, align: 'left', indent: true,
       render: r => (
