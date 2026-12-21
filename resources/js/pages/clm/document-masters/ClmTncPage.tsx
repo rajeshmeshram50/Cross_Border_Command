@@ -94,7 +94,7 @@ const IC_USER = ico(<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><cir
 
 function TypeLine({ category }: { category: string }) {
   const t = docTypeOf(category);
-  return <span className="tnc-meta"><span>{t === 'International' ? IC_GLOBE : IC_HOME}{t}</span></span>;
+  return <span className="tnc-meta tnc-meta--type"><span>{t === 'International' ? IC_GLOBE : IC_HOME}{t}</span></span>;
 }
 
 function SegCell({ r, segs }: { r: Lib; segs: Map<string, Seg> }) {
@@ -405,6 +405,8 @@ export default function ClmTncPage() {
         .tnc-kit .tnc-meta .is-hi svg { color: #ef4444; }
         .tnc-kit .tnc-meta .is-lo svg { color: #10b981; }
         .tnc-kit .tnc-meta__dot { flex: none; width: 3px; height: 3px; border-radius: 50%; background: #a5c4cf; }
+        .tnc-kit .tnc-meta--type { font-weight: 600; color: var(--mk-teal-700, #0e7490); }
+        [data-bs-theme="dark"] .tnc-kit .tnc-meta.tnc-meta--type { color: #67e8f9; }
         [data-bs-theme="dark"] .tnc-kit .tnc-meta { color: #94a3b8; }
         .tnc-kit .mk-line svg { flex-shrink: 0; }
         .tnc-kit .mk-line--teal { align-items: center; gap: 5px; }
