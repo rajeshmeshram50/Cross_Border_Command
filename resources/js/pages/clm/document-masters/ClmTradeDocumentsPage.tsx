@@ -247,27 +247,27 @@ export default function ClmTradeDocumentsPage() {
     { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Trade Document ID', width: 150, render: r => <MkCode code={tdShownCode(r.code)} date={clmDate(r.created_at)} /> },
     {
-      key: 'title', label: 'Trade Document Title', width: 310, align: 'left', indent: true,
+      key: 'title', label: 'Trade Document Title', width: 310, align: 'left',
       render: r => (
-        <MkEntity size="lg" icon={ICON.doc} title={r.title || 'Untitled document'} maxChars={40}
+        <MkEntity size="lg" icon={ICON.doc} title={r.title || 'Untitled document'} fit
           extra={<MkPill tone={r.is_signed ? 'green' : 'amber'} dot>{r.is_signed ? 'Used' : 'Draft'}</MkPill>}>
           <ByLine verb="Drafted" name={creatorOf(r)} />
         </MkEntity>
       ),
     },
     {
-      key: 'type', label: 'Trade Document Type', width: 270, align: 'left', indent: true,
+      key: 'type', label: 'Trade Document Type', width: 270, align: 'left',
       render: r => {
         const t = r.name ? nameByType.get(r.name.trim().toLowerCase()) : undefined;
         return (
-          <MkEntity size="lg" icon={ICON.type} title={r.name || '—'} maxChars={28} extra={t && <MkTag>{t.code}</MkTag>}>
+          <MkEntity size="lg" icon={ICON.type} title={r.name || '—'} fit extra={t && <MkTag>{t.code}</MkTag>}>
             <MkLine teal icon={ICON.doc}>{plural(t?.in_use ?? 0, 'record')} of this type</MkLine>
           </MkEntity>
         );
       },
     },
     {
-      key: 'seg', label: 'Segment', width: 300, grow: true, align: 'left', indent: true,
+      key: 'seg', label: 'Segment', width: 300, grow: true, align: 'left',
       render: r => {
         const list = splitList(r.segment);
         const seg = list[0] ? segByName.get(list[0].toLowerCase()) : undefined;
@@ -288,7 +288,7 @@ export default function ClmTradeDocumentsPage() {
       },
     },
     {
-      key: 'party', label: 'Applicable Parties', width: 300, align: 'left', indent: true,
+      key: 'party', label: 'Applicable Parties', width: 300, align: 'left',
       render: r => {
         const tokens = splitList(r.party);
         if (!tokens.length) return <span className="tdl-none">—</span>;
