@@ -109,7 +109,7 @@ function Title({ title, extra, maxChars = 20 }: { title: string; extra?: ReactNo
 
 export function MkEntity({ icon, title, extra, kicker, maxChars, size, children }: {
   /** An svg, or initials as text. */
-  icon: ReactNode; title: string; extra?: ReactNode;
+  icon?: ReactNode; title: string; extra?: ReactNode;
   /** Small teal uppercase line above the title. */
   kicker?: ReactNode;
   /** Cut the name after this many characters (default 20). */
@@ -119,7 +119,7 @@ export function MkEntity({ icon, title, extra, kicker, maxChars, size, children 
 }) {
   return (
     <div className={cx('mk-entity', kicker != null && 'has-kicker', size === 'lg' && 'mk-entity--lg')}>
-      <span className="mk-entity__ico">{icon}</span>
+      {icon != null && <span className="mk-entity__ico">{icon}</span>}
       <div className="mk-body">
         {kicker != null && <span className="mk-entity__kicker">{kicker}</span>}
         <Title title={title} extra={extra} maxChars={maxChars} />{children}

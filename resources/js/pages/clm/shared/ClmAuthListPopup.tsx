@@ -1,6 +1,6 @@
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterMapCard, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkClip, MkPill,
+  MkSr, MkCode, MkEntity, MkLine, MkClip, MkPill, MkDash,
   type MasterColumn,
 } from '../../../components/master-kit';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -36,15 +36,18 @@ export default function ClmAuthListPopup({ code, docName, noun, tokens, names = 
   const columns = (start: number): MasterColumn<ClmAuthority>[] => [
     { key: 'sr', label: 'Sr. No', width: 60, render: (_a, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Authority ID', width: 120, render: a => <MkCode code={a.code} /> },
-    { key: 'name', label: 'Issuing Authority', width: 420, align: 'left', indent: true,
+    { key: 'name', label: 'Authority', width: 320, align: 'left', indent: true,
+      render: a => (
+        <MkEntity title={a.name} maxChars={40}>
+          {a.description && <MkLine><MkClip text={a.description} max={46} /></MkLine>}
+        </MkEntity>
+      ) },
+    { key: 'by', label: 'Created By', width: 200, align: 'left',
       render: a => {
         const by = creatorName(a);
-        return (
-          <MkEntity icon={AUTH_ICO} title={a.name} maxChars={48}>
-            {a.description && <MkLine><MkClip text={a.description} max={60} /></MkLine>}
-            <MkLine teal icon={MasterIcon.user(11)}>Created by {by ? <MkClip text={by} max={24} /> : '—'}</MkLine>
-          </MkEntity>
-        );
+        return by
+          ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 12.5 }}><span style={{ display: 'inline-flex', color: 'var(--mk-teal-700)' }}>{MasterIcon.user(12)}</span><MkClip text={by} max={24} /></span>
+          : <MkDash />;
       } },
     { key: 'st', label: 'Status', width: 110,
       render: a => (a.status === 'inactive' ? <MkPill tone="grey" dot>Inactive</MkPill> : <MkPill tone="green" dot>Active</MkPill>) },
