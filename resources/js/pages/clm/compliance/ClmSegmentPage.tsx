@@ -287,7 +287,7 @@ export default function ClmSegmentPage() {
     { key: 'sr', label: 'Sr. No', width: 70, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Segment ID', width: 130, align: 'left',
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="Segment created on" /> },
-    { key: 'name', label: 'Segment Name', width: 540, align: 'left',
+    { key: 'name', label: 'Segment', width: 540, align: 'left',
       render: r => (
         <MkEntity size="lg" icon={MasterIcon.box()} title={r.name} maxChars={84}>
           <MkLine teal icon={MasterIcon.user()}>Created by {creatorOf(r) || '—'}</MkLine>
