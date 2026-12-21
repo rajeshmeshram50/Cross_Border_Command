@@ -147,7 +147,6 @@ class ClmTncController extends Controller
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
-        if ($stop = $this->sharedRowDenial($user, $row, 'changed')) return $stop;
         if ($stop = $this->clientLevelDenial($user, $row)) return $stop;
         /* Only the rename is refused on a shared row. The Active / Inactive switch stays
            open, or no one but a super admin could work the 29 shared categories at all. */

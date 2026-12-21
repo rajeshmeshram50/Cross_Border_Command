@@ -808,6 +808,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::get   ('/clm/segment-rules/for-segments',            [ClmSegmentRuleController::class, 'forSegments']);
     Route::get   ('/clm/segment-rules/for-segment/{segmentId}', [ClmSegmentRuleController::class, 'forSegment'])->whereNumber('segmentId');
     Route::get   ('/clm/segment-rules',           [ClmSegmentRuleController::class, 'index']);
+    Route::get   ('/clm/segment-rules/{id}',      [ClmSegmentRuleController::class, 'show'])->whereNumber('id');
     Route::post  ('/clm/segment-rules',           [ClmSegmentRuleController::class, 'store']);
     Route::put   ('/clm/segment-rules/{id}',      [ClmSegmentRuleController::class, 'update']);
     Route::delete('/clm/segment-rules/{id}',      [ClmSegmentRuleController::class, 'destroy']);

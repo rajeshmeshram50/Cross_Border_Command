@@ -82,12 +82,17 @@ class ClmDdController extends Controller
         $map = ClmAuthority::idNameMap($user->client_id, ClmAuthority::idsReferencedIn($rows->pluck('authority')));
         $rows->each(fn ($r) => $r->authority_names = ClmAuthority::displayNames($r->authority, $map));
 
-        $usage = $this->clmDocUsageSets((int) $user->client_id);
-        $rows->each(function ($r) use ($usage) {
-            $labels = $this->clmDocUsageLabels($usage, $r->code, $r->branch_id);
-            $r->in_use  = !empty($labels);
-            $r->used_in = $labels;
-        });
+        // lite=1 (DCP popup) skips the usage scan and omits in_use, used_in and creator.
+        if ($request->boolean('lite')) {
+            $rows->each(fn ($r) => $r->unsetRelation('creator'));
+        } else {
+            $usage = $this->clmDocUsageSets((int) $user->client_id);
+            $rows->each(function ($r) use ($usage) {
+                $labels = $this->clmDocUsageLabels($usage, $r->code, $r->branch_id);
+                $r->in_use  = !empty($labels);
+                $r->used_in = $labels;
+            });
+        }
 
         return response()->json([
             'status' => true,
