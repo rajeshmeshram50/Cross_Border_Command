@@ -83,7 +83,7 @@ function TextCell({ html, written }: { html?: string | null; written?: boolean }
   const plain = tncPreviewText(html ?? null);
   if (!plain) return <span className="tnc-nil">Not written yet</span>;
   return (
-    <Tooltip label={plain.length > 700 ? `${plain.slice(0, 700)}…` : plain} maxWidth={460}>
+    <Tooltip label={plain} maxWidth={460}>
       <span className="tnc-txt">{plain.length > 260 ? `${plain.slice(0, 260)}…` : plain}</span>
     </Tooltip>
   );

@@ -31,6 +31,8 @@
 :is(.dcp-wiz, .tnw-kit) .clm-stages .mk-stage__flag::before { content: ''; flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: #06b6d4; box-shadow: 0 0 0 3px rgba(6, 182, 212, .18); }
 :is(.dcp-wiz, .tnw-kit) .clm-stages .mk-stage__flag--done { border-color: #a7f3d0; background: #d1fae5; color: #047857; box-shadow: none; }
 :is(.dcp-wiz, .tnw-kit) .clm-stages .mk-stage__flag--done::before { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); }
+.tnw-kit .clm-stages .mk-stage__flag:not(.mk-stage__flag--done)::before { content: none; }
+.tnw-kit .clm-stages .mk-stage-link.is-done { background: linear-gradient(90deg, #0891b2, #67e8f9); }
 
 :is(.dcp-wiz, .tnw-kit) .mk-f__badge {
   gap: 5px;
