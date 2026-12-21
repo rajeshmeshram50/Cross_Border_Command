@@ -93,6 +93,12 @@ class ClmClauseController extends Controller
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
         $this->validateListParams($request);
+        // The unpaged dropdown list is ~1,500 rows; cache it until a clause or type changes.
+        $cacheKey = $request->filled('per_page') || DB::transactionLevel() > 0 ? null
+            : 'clm:types-all:' . $user->id . ':' . ($user->branch_id ?: 0) . ':'
+              . md5(json_encode($request->only(['q', 'search', 'status', 'sort', 'created_by', 'created_from', 'created_to', 'with_clauses', 'branch_id'])))
+              . ':v' . \App\Support\ClmClauseUsage::version($user->client_id);
+        if ($cacheKey && ($hit = \Illuminate\Support\Facades\Cache::get($cacheKey))) return response()->json($hit);
         $branchFilter = $request->integer('branch_id') ?: null;
         $typeQuery = ClmClauseType::query()->with('creator:id,name')
             ->orderBy('id', 'desc');   // same order paged or not; it used to flip
@@ -136,12 +142,14 @@ class ClmClauseController extends Controller
             $row->in_use_label = $row->in_use > 0 ? 'Yes' : 'No';
         });
 
-        return response()->json([
+        $payload = [
             'status' => true,
-            'data'   => $rows,
+            'data'   => $rows->toArray(),
             'count'  => $rows->count(),
             'total'  => $total ?? $rows->count(),
-        ]);
+        ];
+        if ($cacheKey) \Illuminate\Support\Facades\Cache::put($cacheKey, $payload, now()->addDay());
+        return response()->json($payload);
     }
 
     public function typesStore(Request $request)
