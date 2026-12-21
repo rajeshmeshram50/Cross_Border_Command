@@ -57,29 +57,6 @@ const CAT_LABELS: Record<keyof DocSelections, string> = {
   kyc: 'KYC', dd: 'Due Diligence', tl: 'Trade Licenses', qc: 'Quality & Compliance',
 };
 
-const SEG_AUTH_MAP: Record<string, string[]> = {
-  'S-011': ['AUTH-002','AUTH-003','AUTH-004','AUTH-010'],
-  'S-012': ['AUTH-002','AUTH-003','AUTH-004','AUTH-010'],
-  'S-013': ['AUTH-003','AUTH-004','AUTH-002'],
-  'S-014': ['AUTH-003','AUTH-004','AUTH-005'],
-  'S-015': ['AUTH-003','AUTH-004','AUTH-008'],
-  'S-016': ['AUTH-001','AUTH-002','AUTH-003'],
-  'S-017': ['AUTH-001','AUTH-003'],
-  'S-018': ['AUTH-006','AUTH-007','AUTH-002'],
-  'S-019': ['AUTH-003','AUTH-002','AUTH-005'],
-  'S-020': ['AUTH-003','AUTH-002','AUTH-008'],
-  'S-001': ['AUTH-002','AUTH-012'], 'S-002': ['AUTH-002','AUTH-012'],
-  'S-003': ['AUTH-002','AUTH-003'], 'S-004': ['AUTH-002','AUTH-012'],
-  'S-005': ['AUTH-002','AUTH-006'], 'S-006': ['AUTH-002','AUTH-012'],
-  'S-007': ['AUTH-002','AUTH-012'], 'S-008': ['AUTH-002','AUTH-012'],
-  'S-009': ['AUTH-002','AUTH-006'], 'S-010': ['AUTH-002','AUTH-012'],
-};
-
-function authsForSegment(segCode: string, allAuths: ClmAuthority[]): ClmAuthority[] {
-  const codes = SEG_AUTH_MAP[segCode] ?? ['AUTH-002', 'AUTH-012'];
-  return allAuths.filter(a => codes.includes(a.code)).sort((x, y) => x.id - y.id);
-}
-
 const TABS: Array<{ key: DocType; label: string; icon: ReactNode }> = [
   { key: 'domestic', label: 'Domestic Document Segment Rules', icon: MasterIcon.home(null) },
   { key: 'international', label: 'International Document Segment Rules', icon: MasterIcon.globe(null) },
@@ -241,7 +218,7 @@ export default function ClmDcpPage() {
       ) },
   ];
 
-  const onSave = async (form: { segment_code: string; regulatory_status: 'highly'|'less'; document_type: DocType; auths: string[]; doc_selections: DocSelections }, id?: number): Promise<RuleFieldErrors | void> => {
+  const onSave = async (form: { segment_code: string; regulatory_status: 'highly'|'less'; document_type: DocType; doc_selections: DocSelections }, id?: number): Promise<RuleFieldErrors | void> => {
     try {
       if (id) { await api.put(`/clm/segment-rules/${id}`, form); toast.success('Updated', `${form.segment_code} rules saved`); }
       else    { await api.post('/clm/segment-rules', form);     toast.success('Added',   `${form.segment_code} rules created`); }
@@ -402,7 +379,7 @@ const SR_REGS = [{ value: 'highly', label: 'High Regulatory' }, { value: 'less',
 function SegmentRuleModal(props: {
   existing: SegRule | null; authorities: ClmAuthority[];
   onClose: () => void;
-  onSave: (f: { segment_code: string; regulatory_status: 'highly'|'less'; document_type: DocType; auths: string[]; doc_selections: DocSelections }, ruleId?: number) => Promise<RuleFieldErrors | void>;
+  onSave: (f: { segment_code: string; regulatory_status: 'highly'|'less'; document_type: DocType; doc_selections: DocSelections }, ruleId?: number) => Promise<RuleFieldErrors | void>;
   prefillSegmentCode?: string | null;
 }) {
   const { existing, authorities, onClose, onSave, prefillSegmentCode } = props;
@@ -612,9 +589,8 @@ function SegmentRuleModal(props: {
     }
     setSaving(true);
     try {
-      const auths = authsForSegment(segCode, authorities).map(a => a.code);
       const fieldErrs = await onSave(
-        { segment_code: segCode, regulatory_status: reg, document_type: docType, auths, doc_selections: docSel },
+        { segment_code: segCode, regulatory_status: reg, document_type: docType, doc_selections: docSel },
         existing?.id ?? matchedRule?.id,
       );
       if (fieldErrs) { setErrors(fieldErrs); setStage(1); }
