@@ -1,3 +1,4 @@
+import { useClmPermissions } from '../shared/useClmPermissions';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import TableFooter from '../../../components/ui/TableFooter';
 import {
@@ -63,6 +64,11 @@ export default function ClmAuthorityPage() {
   const [importOpen, setImportOpen] = useState(false);
   useEffect(() => { const t = window.setTimeout(warmImport, 1200); return () => window.clearTimeout(t); }, []);
   const [exporting, setExporting] = useState(false);
+  const perm = useClmPermissions();
+  const canAdd = perm.can('clm.authority', 'add');
+  const canEdit = perm.can('clm.authority', 'edit');
+  const canImport = perm.can('clm.authority', 'import');
+  const canExport = perm.can('clm.authority', 'export');
 
   const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
@@ -170,14 +176,16 @@ export default function ClmAuthorityPage() {
     { key: 'act', label: 'Action', width: 130,
       render: r => (
         <MkActions>
-          <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => { setEditing(r); setModalOpen(true); }} />
-          <MkSwitch
-            on={statusOf(r) === 'active'}
-            busy={statusBusy === r.id}
-            disabled={statusBusy != null}
-            onClick={() => void toggleStatus(r)}
-            label={statusOf(r) === 'active' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
-          />
+          {canEdit && <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => { setEditing(r); setModalOpen(true); }} />}
+          {canEdit && (
+            <MkSwitch
+              on={statusOf(r) === 'active'}
+              busy={statusBusy === r.id}
+              disabled={statusBusy != null}
+              onClick={() => void toggleStatus(r)}
+              label={statusOf(r) === 'active' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+            />
+          )}
         </MkActions>
       ) },
   ];
@@ -196,14 +204,16 @@ export default function ClmAuthorityPage() {
         subtitle="Maintain certifying & issuing authorities referenced in contracts and documents."
         actions={<>
           <MasterBackButton />
-          <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk Authorities</MasterHeaderButton>
-          <Tooltip label={count ? 'Download the authorities in this list as Excel' : 'No authorities to export'}>
-            <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
-              {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
-              {exporting ? 'Exporting…' : 'Export Authorities'}
-            </MasterHeaderButton>
-          </Tooltip>
-          <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add Authority</MasterHeaderButton>
+          {canImport && <MasterHeaderButton ghost onPointerEnter={warmImport} onFocus={warmImport} onClick={() => setImportOpen(true)}>{MasterIcon.upload(14, 2.4)}Import Bulk Authorities</MasterHeaderButton>}
+          {canExport && (
+  <Tooltip label={count ? 'Download the authorities in this list as Excel' : 'No authorities to export'}>
+              <MasterHeaderButton onClick={() => void exportList()} disabled={exporting || !count} aria-busy={exporting || undefined}>
+                {exporting ? <MkSpin /> : MasterIcon.download(14, 2.4)}
+                {exporting ? 'Exporting…' : 'Export Authorities'}
+              </MasterHeaderButton>
+            </Tooltip>
+          )}
+          {canAdd && <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add Authority</MasterHeaderButton>}
         </>}
       />
 

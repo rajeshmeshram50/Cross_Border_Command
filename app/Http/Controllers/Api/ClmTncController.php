@@ -284,54 +284,20 @@ class ClmTncController extends Controller
             'status'     => ['sometimes', Rule::in(['active', 'inactive'])],
         ], ['content.max' => 'The terms are too long. Keep them under 256 KB.']);
 
-        $catExists = ClmDocumentCategory::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['category']))]);
-        MasterVisibility::applyReadScope($catExists, $user, null);
-        if (!$catExists->exists()) {
-            throw ValidationException::withMessages(['category' => 'Pick one of the document categories.']);
-        }
-        if (trim((string) ($data['segment'] ?? '')) !== '') {
-            $names = array_map(fn ($n) => mb_strtolower(trim((string) $n)), \App\Support\SegmentGuard::names($data['segment']));
-            $segs = ClmSegment::where('client_id', $user->client_id)
-                ->whereRaw('LOWER(TRIM(name)) IN (' . implode(',', array_fill(0, max(1, count($names)), '?')) . ')', $names ?: ['']);
-            if ((clone $segs)->doesntExist()) {
-                throw ValidationException::withMessages(['segment' => 'That segment was not found. Pick one from the list.']);
-            }
-            if (!empty($data['regulatory']) && (clone $segs)->where('regulatory_status', $data['regulatory'])->doesntExist()) {
-                throw ValidationException::withMessages(['regulatory' => 'The regulatory status does not match the segment.']);
-            }
-        }
+        $this->assertCategorySegment($user, $data['category'], $data['segment'] ?? null, $data['regulatory'] ?? null);
 
         $data['party'] = '';
-
-        if (trim((string) ($data['segment'] ?? '')) === '') {
-            $general = ClmTncLibrary::where('client_id', $user->client_id)->where('scope', ClmTncLibrary::SCOPE_SEGMENT)
-                ->whereRaw('LOWER(TRIM(category)) = ?', [mb_strtolower(trim($data['category']))]);
-            if ($user->branch_id) { $general->where('branch_id', $user->branch_id); } else { $general->whereNull('branch_id'); }
-            if ($general->exists()) {
-                return response()->json([
-                    'status'  => false,
-                    'message' => 'A general entry already exists for this document category.',
-                    'errors'  => ['category' => ['This document category already has a general entry.']],
-                ], 422);
-            }
-        }
 
         if ($this->isNoteCategory($data['category'] ?? '')) {
             $data['segment'] = '';
             $data['regulatory'] = '';
         }
 
-        if ($dup = $this->findDuplicate($user->client_id, $user->branch_id, $data['category'], $data['segment'] ?? null, null, $data['regulatory'] ?? null)) {
-            return response()->json([
-                'status'  => false,
-                'message' => 'A Terms & Conditions entry already exists for this segment and document category (' . $dup->code . ').',
-                'errors'  => ['category' => ['This segment already has a "' . trim($data['category']) . '" entry.']],
-            ], 422);
-        }
-
         $regulatory = $data['regulatory'] ?? ($this->segmentRegulatory($user, $data['segment'] ?? null) ?? 'highly');
         $row = DB::transaction(function () use ($user, $data, $regulatory) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
+            // The duplicate checks run under the lock, so two requests cannot both pass them.
+            if ($conflict = $this->libraryConflict($user, $data)) return $conflict;
             $code = $this->nextCode(ClmTncLibrary::class, $user->client_id, $user->branch_id, 'TNC-');
             return ClmTncLibrary::create([
                 'client_id'  => $user->client_id,
@@ -349,6 +315,7 @@ class ClmTncController extends Controller
                 'updated_by' => $user->id,
             ]);
         });
+        if ($row instanceof \Illuminate\Http\JsonResponse) return $row;
         return response()->json(['status' => true, 'data' => $row->makeHidden('content')], 201);
     }
 
@@ -389,6 +356,7 @@ class ClmTncController extends Controller
         $effCategory = $data['category'] ?? $row->category;
         $effSegment  = array_key_exists('segment', $data) ? $data['segment'] : $row->segment;
         $effRegulatory = array_key_exists('regulatory', $data) ? $data['regulatory'] : $row->regulatory;
+        $this->assertCategorySegment($user, (string) $effCategory, $effSegment, $effRegulatory);
         if ($dup = $this->findDuplicate($row->client_id, $row->branch_id, $effCategory, $effSegment, $row->id, $effRegulatory)) {
             return response()->json([
                 'status'  => false,
@@ -399,6 +367,51 @@ class ClmTncController extends Controller
         $data['segment_ids'] = $this->segmentIdsFor($row->client_id, $row->branch_id, $effSegment, $effRegulatory);
         $row->update($data);
         return response()->json(['status' => true, 'data' => $row->fresh()->makeHidden('content')]);
+    }
+
+    /** The category, segment and regulatory checks; create and update both run them. */
+    private function assertCategorySegment($user, string $category, ?string $segment, ?string $regulatory): void
+    {
+        $catExists = ClmDocumentCategory::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($category))]);
+        MasterVisibility::applyReadScope($catExists, $user, null);
+        if (!$catExists->exists()) {
+            throw ValidationException::withMessages(['category' => 'Pick one of the document categories.']);
+        }
+        if (trim((string) ($segment ?? '')) === '') return;
+        $names = array_map(fn ($n) => mb_strtolower(trim((string) $n)), \App\Support\SegmentGuard::names($segment));
+        $segs = ClmSegment::where('client_id', $user->client_id)
+            ->whereRaw('LOWER(TRIM(name)) IN (' . implode(',', array_fill(0, max(1, count($names)), '?')) . ')', $names ?: ['']);
+        if ((clone $segs)->doesntExist()) {
+            throw ValidationException::withMessages(['segment' => 'That segment was not found. Pick one from the list.']);
+        }
+        if (!empty($regulatory) && (clone $segs)->where('regulatory_status', $regulatory)->doesntExist()) {
+            throw ValidationException::withMessages(['regulatory' => 'The regulatory status does not match the segment.']);
+        }
+    }
+
+    /** Duplicate and general-entry checks for a new library row; returns the 422 or null. */
+    private function libraryConflict($user, array $data): ?\Illuminate\Http\JsonResponse
+    {
+        if (trim((string) ($data['segment'] ?? '')) === '') {
+            $general = ClmTncLibrary::where('client_id', $user->client_id)->where('scope', ClmTncLibrary::SCOPE_SEGMENT)
+                ->whereRaw('LOWER(TRIM(category)) = ?', [mb_strtolower(trim($data['category']))]);
+            if ($user->branch_id) { $general->where('branch_id', $user->branch_id); } else { $general->whereNull('branch_id'); }
+            if ($general->exists()) {
+                return response()->json([
+                    'status'  => false,
+                    'message' => 'A general entry already exists for this document category.',
+                    'errors'  => ['category' => ['This document category already has a general entry.']],
+                ], 422);
+            }
+        }
+        if ($dup = $this->findDuplicate($user->client_id, $user->branch_id, $data['category'], $data['segment'] ?? null, null, $data['regulatory'] ?? null)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'A Terms & Conditions entry already exists for this segment and document category (' . $dup->code . ').',
+                'errors'  => ['category' => ['This segment already has a "' . trim($data['category']) . '" entry.']],
+            ], 422);
+        }
+        return null;
     }
 
     /** Regulatory status of the first named segment, so a Low segment is not saved as High. */

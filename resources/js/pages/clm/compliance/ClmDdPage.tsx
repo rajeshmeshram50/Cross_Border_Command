@@ -27,6 +27,7 @@ const CFG: ClmDocMasterConfig = {
   Noun: 'DD Document',
   NounPlural: 'DD Documents',
   formAddSub: 'Register a DD document and the authorities that issue it',
+  module: 'clm.due_diligence',
   formEditSub: 'Update the document name or its issuing authorities',
   cardTitle: 'DD Document Details',
   cardSub: 'Code is generated automatically — name the document and pick one or more issuing authorities',

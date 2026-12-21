@@ -358,6 +358,14 @@ class ClmAuthorityController extends Controller
         $wasStatus = $row->status;
         $data['updated_by'] = $user->id;
 
+        // An authority in use cannot be switched off: the save is refused, not just flagged.
+        if (($data['status'] ?? null) === 'inactive' && $wasStatus !== 'inactive') {
+            $used = $this->authorityUseCount((int) $row->client_id, (int) $row->id);
+            if ($used > 0) {
+                return response()->json(['status' => false, 'message' => "This authority is used by {$used} document(s) (QC, KYC, DD or Trade Licence). Remove or reassign them before setting it inactive."], 409);
+            }
+        }
+
         DB::transaction(function () use ($row, $data, $oldName) {
             $row->update($data);
             if (array_key_exists('name', $data) && $data['name'] !== $oldName) {
@@ -365,14 +373,7 @@ class ClmAuthorityController extends Controller
             }
         });
 
-        $resp = ['status' => true, 'data' => $row->fresh()];
-        if (($data['status'] ?? null) === 'inactive' && $wasStatus !== 'inactive') {
-            $used = $this->authorityUseCount((int) $row->client_id, (int) $row->id);
-            if ($used > 0) {
-                $resp['warnings'] = ["This authority is used by {$used} document(s) (QC, KYC, DD or Trade Licence). They keep it, but new saves can no longer select it."];
-            }
-        }
-        return response()->json($resp);
+        return response()->json(['status' => true, 'data' => $row->fresh()]);
     }
 
     /** How many QC, KYC, DD and Trade Licence rows reference the authority id. */

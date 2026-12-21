@@ -27,6 +27,7 @@ const CFG: ClmDocMasterConfig = {
   Noun: 'KYC Document',
   NounPlural: 'KYC Documents',
   formAddSub: 'Register a KYC document and the authorities that issue it',
+  module: 'clm.kyc',
   formEditSub: 'Update the document name or its issuing authorities',
   cardTitle: 'KYC Document Details',
   cardSub: 'Code is generated automatically — name the document and pick one or more issuing authorities',
