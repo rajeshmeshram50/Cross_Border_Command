@@ -117,6 +117,16 @@ class ClmSegmentController extends Controller
         }
 
         $q = $this->listQuery($request, $user);
+        // Opt-in: leave out segments that already have a rule of this type (DCP popup only).
+        if (in_array($ruled = (string) $request->input('exclude_ruled_for', ''), ['domestic', 'international'], true)) {
+            $q->whereNotExists(function ($s) use ($ruled) {
+                $s->selectRaw('1')->from('clm_segment_rules as r')
+                    ->whereColumn('r.client_id', 'clm_segments.client_id')
+                    ->where('r.document_type', $ruled)
+                    ->where(fn ($w) => $w->whereColumn('r.segment_id', 'clm_segments.id')
+                        ->orWhereColumn('r.segment_code', 'clm_segments.code'));
+            });
+        }
         // Pickers (lite=1, no per_page, or view=options) need every row, not the 10-row page.
         if ($request->input('view') === 'options' || ($request->boolean('lite') && !$request->filled('per_page'))) {
             return response()->json([

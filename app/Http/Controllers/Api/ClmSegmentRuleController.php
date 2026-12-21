@@ -52,8 +52,9 @@ class ClmSegmentRuleController extends Controller
         if (in_array($status = (string) $request->input('status', ''), ['active', 'inactive'], true)) {
             $query->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = ?", [$status]);
         }
-        if (in_array($docType = (string) $request->input('document_type', ''), ClmSegmentRule::DOC_TYPE_VALUES, true)) {
-            $query->where('document_type', $docType);
+        // Exact match for the popup's "is there already a rule for this segment" check.
+        if ($request->filled('segment_code')) {
+            $query->where('segment_code', trim((string) $request->input('segment_code')));
         }
         if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
             $like = '%' . addcslashes($search, '%_\\') . '%';
@@ -63,9 +64,33 @@ class ClmSegmentRuleController extends Controller
                 $w->where('segment_code', 'ilike', $like)->orWhere('rule_code', 'ilike', $like)
                     ->orWhere('document_type', 'ilike', $like)
                     ->orWhereRaw('CAST(doc_selections AS TEXT) ilike ?', [$like])
-                    ->orWhereRaw('CAST(auths_json AS TEXT) ilike ?', [$like]);
+                    ->orWhereRaw('CAST(auths_json AS TEXT) ilike ?', [$like])
+                    ->orWhereRaw('segment_id IN (SELECT id FROM clm_segments WHERE name ilike ?)', [$like]);
             });
         }
+
+        // Tab counts ignore the document_type and regulatory_status filters; the list itself does not.
+        $typeBase = clone $query;
+        if (in_array($docType = (string) $request->input('document_type', ''), ClmSegmentRule::DOC_TYPE_VALUES, true)) {
+            $query->where('document_type', $docType);
+        }
+        $typeKey = MasterBundleCache::scopeKey('clm:segment-rules:type-counts', $user, $request->integer('branch_id') ?: null)
+            . ':' . md5($typeBase->toSql() . '|' . json_encode($typeBase->getBindings()));
+        $typeCounts = MasterBundleCache::remember($typeKey, now()->addMinutes(5), function () use ($typeBase) {
+            $out = [];
+            foreach (ClmSegmentRule::DOC_TYPE_VALUES as $dt) $out[$dt] = ['all' => 0, 'highly' => 0, 'less' => 0];
+            $grouped = (clone $typeBase)->reorder()->toBase()
+                ->selectRaw('document_type, regulatory_status, COUNT(*) AS n')
+                ->groupBy('document_type', 'regulatory_status')->get();
+            foreach ($grouped as $g) {
+                if (!isset($out[$g->document_type])) continue;
+                $out[$g->document_type]['all'] += (int) $g->n;
+                if (in_array($g->regulatory_status, ClmSegmentRule::REG_VALUES, true)) {
+                    $out[$g->document_type][$g->regulatory_status] += (int) $g->n;
+                }
+            }
+            return $out;
+        });
 
         $cq = (clone $query)->reorder()->toBase()->selectRaw(
             'COUNT(*) AS total_all,
@@ -92,6 +117,13 @@ class ClmSegmentRuleController extends Controller
             ? ($reg !== '' && in_array($reg, ClmSegmentRule::REG_VALUES, true)
                 ? $counts[$reg === ClmSegmentRule::REG_HIGHLY ? 'highly' : 'less'] : $counts['all'])
             : null;
+        // Segment name and Customer ≠ Consignee come from the segment row, so no per-row lookup is needed.
+        $query->select('clm_segment_rules.*')->addSelect([
+            'segment_name' => \Illuminate\Support\Facades\DB::table('clm_segments')->select('name')
+                ->whereColumn('clm_segments.id', 'clm_segment_rules.segment_id')->limit(1),
+            'segment_buyer_consignee' => \Illuminate\Support\Facades\DB::table('clm_segments')->select('buyer_consignee')
+                ->whereColumn('clm_segments.id', 'clm_segment_rules.segment_id')->limit(1),
+        ]);
         $rows = $perPage ? $query->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $query->get();
 
         /* The list prints how many documents are picked per category, not which ones.
@@ -112,6 +144,7 @@ class ClmSegmentRuleController extends Controller
             'count'  => $rows->count(),
             'total'  => $total ?? $rows->count(),
             'counts' => $counts,
+            'type_counts' => $typeCounts,
         ]);
     }
 
@@ -193,6 +226,29 @@ class ClmSegmentRuleController extends Controller
             return response()->json(['status' => false, 'message' => $msg, 'errors' => ['regulatory_status' => [$msg]]], 422);
         }
         return null;
+    }
+
+    /** Authority ids the four document masters point at, so the name map loads only those rows. */
+    private function referencedAuthorityIds(int $cid): array
+    {
+        $values = [];
+        foreach ([[ClmKycDocument::class, 'authority'], [ClmDdDocument::class, 'authority'],
+                  [ClmTradeLicense::class, 'authority'], [ClmQcDocument::class, 'issued_by']] as [$cls, $col]) {
+            foreach ($cls::query()->where('client_id', $cid)->whereNotNull($col)->distinct()->pluck($col) as $v) {
+                $values[] = $v;
+            }
+        }
+        return array_values(array_filter(ClmAuthority::idsReferencedIn($values), fn ($t) => ctype_digit((string) $t)));
+    }
+
+    /** One rule with its doc_selections, for the edit form. */
+    public function show(Request $request, $id)
+    {
+        $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
+        $lookup = ClmSegmentRule::query()->whereKey($this->intId($id));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
+        return response()->json(['status' => true, 'data' => $lookup->firstOrFail()]);
     }
 
     public function store(Request $request)
@@ -346,7 +402,7 @@ class ClmSegmentRuleController extends Controller
 
         return response()->json([
             'status' => true,
-            'data'   => $this->segmentDocs($user, (int) $cid, $segmentId, $request->query('document_type'), ClmAuthority::idNameMap($cid)),
+            'data'   => $this->segmentDocs($user, (int) $cid, $segmentId, $request->query('document_type'), ClmAuthority::idNameMap($cid, $this->referencedAuthorityIds((int) $cid))),
         ]);
     }
 
@@ -375,7 +431,7 @@ class ClmSegmentRuleController extends Controller
                 'errors' => ['segment_ids' => ['At most 50 segment ids.']]], 422);
         }
 
-        $authMap = ClmAuthority::idNameMap($cid);
+        $authMap = ClmAuthority::idNameMap($cid, $this->referencedAuthorityIds((int) $cid));
         $reqType = $request->query('document_type');
         $data = [];
         foreach ($ids as $id) {

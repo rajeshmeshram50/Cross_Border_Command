@@ -86,12 +86,17 @@ class ClmQcController extends Controller
         $map = ClmAuthority::idNameMap($user->client_id, ClmAuthority::idsReferencedIn($rows->pluck('issued_by')));
         $rows->each(fn ($r) => $r->issued_by_names = ClmAuthority::displayNames($r->issued_by, $map));
 
-        $sets = $this->usageSets((int) $user->client_id);
-        $rows->each(function ($r) use ($sets) {
-            $labels = $this->qcUsageLabels($sets, $r);
-            $r->in_use  = !empty($labels);
-            $r->used_in = $labels;
-        });
+        // lite=1 (DCP popup) skips the usage scan and omits in_use, used_in and creator.
+        if ($request->boolean('lite')) {
+            $rows->each(fn ($r) => $r->unsetRelation('creator'));
+        } else {
+            $sets = $this->usageSets((int) $user->client_id);
+            $rows->each(function ($r) use ($sets) {
+                $labels = $this->qcUsageLabels($sets, $r);
+                $r->in_use  = !empty($labels);
+                $r->used_in = $labels;
+            });
+        }
 
         return response()->json([
             'status' => true,
