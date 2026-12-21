@@ -29,7 +29,7 @@ export type SupplierStep2KycProps = {
   isEdit: boolean;
 };
 
-export default function SupplierStep2Kyc({ tab, kyc, segmentDocs, supplierName, gstNumber, gstApplies, domestic, isEdit }: SupplierStep2KycProps) {
+export default function SupplierStep2Kyc({ tab, kyc, segmentDocs, supplierName, gstNumber, domestic, isEdit }: SupplierStep2KycProps) {
   const name = supplierName.trim() || 'this supplier';
 
   if (tab === 'gst') {
@@ -44,7 +44,6 @@ export default function SupplierStep2Kyc({ tab, kyc, segmentDocs, supplierName, 
         canAdd={kyc.canAddGst}
         checkGstNumber={checkSupplierGstin}
         cleanInput={SUPPLIER_GST_CLEAN}
-        lockLastTip={isEdit && gstApplies ? 'A GST-registered supplier needs at least one GST scrutiny record - add another one before removing this' : undefined}
         notice={staleNote ? <MasterFieldNote tone="error" icon={MAP_ROW_ICO.warn}>{staleNote}</MasterFieldNote> : undefined}
         onAdd={kyc.saveGstDraft}
         onDelete={row => kyc.removeGstRow(String(row.id))}

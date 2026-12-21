@@ -1194,14 +1194,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     setLocations(prev => prev.map(l => rest.find(x => x?.id === l.id) ?? l));
   };
 
-  /* At least one GST Scrutiny entry is required before submit (domestic only). */
-  const gstScrutinyComplete = C || !domesticOrigin || gstRows.length > 0;
   const kycTabs = stage2Tabs(domesticOrigin);
-
-  const promptForGstScrutiny = () => {
-    toast.warning('GST Scrutiny required', 'Add at least one GST Scrutiny entry before submitting this customer.');
-    setStage(2); setMaxStage(m => Math.max(m, 2) as Stage); setKycSub('gst');
-  };
 
   const currencyCountryBlock = (): string | null => {
     const lc = (leadCurrency ?? '').trim().toUpperCase();
@@ -1242,7 +1235,6 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const submitCustomer = async () => {
     const ccBlock = currencyCountryBlock();
     if (ccBlock) { flagCountryBlock(ccBlock); return; }
-    if (!gstScrutinyComplete) { promptForGstScrutiny(); return; }
     if (inFlightRef.current || saving) return;
     inFlightRef.current = true;
     setSaving(true);

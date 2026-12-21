@@ -830,10 +830,6 @@ export default function AddVendorModal(props: {
           toast.error('Bank Details required', 'Add at least one bank account before continuing.');
           return;
         }
-        if (kycTab === 'gst' && gstApplicable === 'Yes' && gstRows.length === 0) {
-          toast.error('GST Scrutiny required', 'Add at least one GST Scrutiny record for a domestic supplier before continuing.');
-          return;
-        }
         const ok = await saveKyc();
         if (!ok) return;
         const idx = kycTabOrder.indexOf(kycTab);
@@ -863,11 +859,6 @@ export default function AddVendorModal(props: {
     if (bankRows.length === 0) {
       toast.error('Bank Details required', 'Add at least one bank account before saving the supplier.');
       setKycTab('bank');
-      return;
-    }
-    if (gstApplicable === 'Yes' && gstRows.length === 0) {
-      toast.error('GST Scrutiny required', 'Add at least one GST Scrutiny record for a domestic supplier before saving.');
-      setKycTab('gst');
       return;
     }
     const okKyc = await saveKyc({ silentToast: true });
