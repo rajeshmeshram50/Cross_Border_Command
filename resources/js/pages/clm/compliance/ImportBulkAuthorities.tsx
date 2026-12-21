@@ -8,7 +8,7 @@ import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/impo
 import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
 import { CLM_AUTH_DESC_MAX as CLM_DESC_MAX, CLM_AUTH_NAME_MAX as CLM_NAME_MAX } from '../shared/clmCommon';
-import { clmCheckGuard, clmImportInChunks, clmTemplateGuard } from '../shared/clmShared';
+import { clmCheckGuard, clmImportInChunks, clmImportWarning, clmTemplateGuard } from '../shared/clmShared';
 
 const COLS: ImportCol[] = [
   { k: 'name', h: 'Authority Name', req: true, t: 'text', w: 34, s: 'auth', n: `Short name of the certifying or issuing authority, e.g. FSSAI — must not already exist in Authority Master. Max ${CLM_NAME_MAX} characters.` },
@@ -125,7 +125,7 @@ export default function ImportBulkAuthorities({ onClose, onImported }: { onClose
     resetRows: () => setRows(null),
     runImport: async () => {
       const valid = (rows ?? []).filter(r => r.ok);
-      const { imported, failed } = await clmImportInChunks('/clm/authorities/import', valid.map(r => ({ row: r.line, name: r.v.name, description: r.v.desc, status: r.v.status || 'Active' })));
+      const { imported, failed, warnings } = await clmImportInChunks('/clm/authorities/import', valid.map(r => ({ row: r.line, name: r.v.name, description: r.v.desc, status: r.v.status || 'Active' })));
       const mark = (r: CheckedRow): CheckedRow => (failed.has(r.line) ? { ...r, ok: false, issues: [failed.get(r.line)!] } : r);
       if (!imported) {
         if (failed.size) setRows(cur => cur?.map(mark) ?? cur);
@@ -134,7 +134,7 @@ export default function ImportBulkAuthorities({ onClose, onImported }: { onClose
       if (failed.size) setRows(cur => cur?.map(mark).filter(r => r.issues.length) ?? cur);
       return {
         imported,
-        message: failed.size ? `${failed.size} row(s) were refused by the server. They stay in the review table — download the error report.` : undefined,
+        message: [failed.size ? `${failed.size} row(s) were refused by the server. They stay in the review table — download the error report.` : '', clmImportWarning(warnings) ?? ''].filter(Boolean).join(' ') || undefined,
         keepOpen: failed.size > 0,
       };
     },

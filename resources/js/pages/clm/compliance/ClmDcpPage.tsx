@@ -6,7 +6,7 @@ import { ShimmerTable } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
 import { useSelectionLock } from '../../../hooks/useSelectionLock';
 import { bustAllMasterBundles } from '../../../utils/bustMasterBundles';
-import { CLM_CSS, PER_PAGE, plural } from '../shared/clmShared';
+import { CLM_CSS, PER_PAGE } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import {
@@ -42,7 +42,6 @@ type RegCounts = { all: number; highly: number; less: number };
 type RulePage = { status: boolean; data: SegRule[]; total: number; counts: RegCounts };
 const NO_COUNTS: RegCounts = { all: 0, highly: 0, less: 0 };
 const SEG_PICK_PAGE = 20;
-const AUTH_PAGE = 200;
 const fetchSegmentByCode = (code: string) =>
   api.get<{ data: Segment[] }>('/clm/segments', { params: { q: code, per_page: 5, lite: 1 } })
     .then(({ data }) => (data.data ?? []).find(s => s.code === code));
@@ -99,6 +98,7 @@ const DCP_QUICK_ICONS: Record<string, ReactNode> = {
 const DCP_FILTER_LABELS: Record<string, string> = { 'type:domestic': 'Domestic', 'type:international': 'International' };
 const DCP_FILTER_KEYS = ['reg'];
 type RuleFieldErrors = { seg?: string; reg?: string };
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const docCountOf = (r: SegRule, key: keyof DocSelections) =>
   r.doc_counts?.[key] ?? Object.keys(r.doc_selections?.[key] ?? {}).length;
 
@@ -193,7 +193,7 @@ export default function ClmDcpPage() {
     let live = true;
     Promise.all([
       api.get<{ status: boolean; data: SegRule[] }>('/clm/segment-rules'),
-      api.get<{ status: boolean; data: ClmAuthority[] }>('/clm/authorities', { params: { per_page: AUTH_PAGE, next_code: 0 } }),
+      api.get<{ status: boolean; data: ClmAuthority[] }>('/clm/authorities', { params: { view: 'options' } }),
     ]).then(([r, a]) => { if (live) setPopData({ rules: r.data.data ?? [], authorities: a.data.data ?? [] }); })
       .catch(() => { if (live) { toast.error('Load failed', 'Could not load the segment rule form'); setModalOpen(false); } });
     return () => { live = false; };

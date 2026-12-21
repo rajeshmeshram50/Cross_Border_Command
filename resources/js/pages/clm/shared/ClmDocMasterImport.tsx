@@ -6,7 +6,7 @@ import { saveBlobResponse } from '../../../utils/downloadFile';
 import type { ImportCol } from '../../p2p/p2p-master-management/import-kit/importColumns';
 import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/importPreview';
 import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
-import { clmCheckGuard, clmImportInChunks, clmTemplateGuard } from './clmShared';
+import { clmCheckGuard, clmFetchAll, clmImportInChunks, clmImportWarning, clmTemplateGuard } from './clmShared';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
 import type { ClmDocMasterConfig } from './ClmDocMasterPage';
 
@@ -130,10 +130,10 @@ export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: 
       ctx.serverStage();
       const [authRes, docRes] = await clmCheckGuard(Promise.all([
         api.get<{ data?: Auth[] }>('/clm/authorities', { params: { view: 'options' } }),
-        api.get<{ data?: Array<{ name: string }> }>(cfg.endpoint, { params: { next_code: 0 } }),
+        clmFetchAll<{ name: string }>(cfg.endpoint, { next_code: 0 }),
       ]));
       const auths = authRes.data?.data ?? [];
-      const existing = new Set((docRes.data?.data ?? []).map(d => norm(d.name ?? '')));
+      const existing = new Set(docRes.map(d => norm(d.name ?? '')));
       const seen = new Map<string, number>();
       const checked = read.map(r => checkRow(r.line, r.v, auths, existing, seen));
       if (ctx.isCurrent()) setRows(checked);
@@ -141,7 +141,7 @@ export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: 
     resetRows: () => setRows(null),
     runImport: async () => {
       const valid = (rows ?? []).filter(r => r.ok);
-      const { imported, failed } = await clmImportInChunks(`${cfg.endpoint}/import`, valid.map(r => ({ row: r.line, name: r.v.name, authority: r.authNames, status: r.v.status || 'Active' })));
+      const { imported, failed, warnings } = await clmImportInChunks(`${cfg.endpoint}/import`, valid.map(r => ({ row: r.line, name: r.v.name, authority: r.authNames, status: r.v.status || 'Active' })));
       const mark = (r: CheckedRow): CheckedRow => (failed.has(r.line) ? { ...r, ok: false, issues: [failed.get(r.line)!] } : r);
       if (!imported) {
         if (failed.size) setRows(cur => cur?.map(mark) ?? cur);
@@ -150,7 +150,7 @@ export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: 
       if (failed.size) setRows(cur => cur?.map(mark).filter(r => r.issues.length) ?? cur);
       return {
         imported,
-        message: failed.size ? `${failed.size} row(s) were refused by the server. They stay in the review table — download the error report.` : undefined,
+        message: [failed.size ? `${failed.size} row(s) were refused by the server. They stay in the review table — download the error report.` : '', clmImportWarning(warnings) ?? ''].filter(Boolean).join(' ') || undefined,
         keepOpen: failed.size > 0,
       };
     },

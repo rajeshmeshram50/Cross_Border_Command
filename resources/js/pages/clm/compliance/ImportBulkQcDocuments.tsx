@@ -6,7 +6,7 @@ import { saveBlobResponse } from '../../../utils/downloadFile';
 import type { ImportCol } from '../../p2p/p2p-master-management/import-kit/importColumns';
 import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/importPreview';
 import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
-import { clmCheckGuard, clmImportInChunks, clmTemplateGuard } from '../shared/clmShared';
+import { clmCheckGuard, clmFetchAll, clmImportInChunks, clmImportWarning, clmTemplateGuard } from '../shared/clmShared';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
 
 type St = 'active' | 'inactive';
@@ -176,10 +176,10 @@ export default function ImportBulkQcDocuments({ onClose, onImported }: { onClose
       ctx.serverStage();
       const [authRes, qcRes] = await clmCheckGuard(Promise.all([
         api.get<{ data?: Auth[] }>('/clm/authorities', { params: { view: 'options' } }),
-        api.get<{ data?: Array<{ name: string }> }>('/clm/qc-documents', { params: { next_code: 0 } }),
+        clmFetchAll<{ name: string }>('/clm/qc-documents', { next_code: 0 }),
       ]));
       const auths = authRes.data?.data ?? [];
-      const existing = new Set((qcRes.data?.data ?? []).map(q => norm(q.name ?? '')));
+      const existing = new Set(qcRes.map(q => norm(q.name ?? '')));
       const seen = new Map<string, number>();
       const checked = read.map(r => checkRow(r.line, r.v, auths, existing, seen));
       if (ctx.isCurrent()) setRows(checked);
@@ -187,7 +187,7 @@ export default function ImportBulkQcDocuments({ onClose, onImported }: { onClose
     resetRows: () => setRows(null),
     runImport: async () => {
       const valid = (rows ?? []).filter(r => r.form);
-      const { imported, failed } = await clmImportInChunks('/clm/qc-documents/import', valid.map(r => ({ row: r.line, ...r.form! })));
+      const { imported, failed, warnings } = await clmImportInChunks('/clm/qc-documents/import', valid.map(r => ({ row: r.line, ...r.form! })));
       const mark = (r: CheckedRow): CheckedRow => (failed.has(r.line) ? { ...r, form: undefined, issues: [failed.get(r.line)!] } : r);
       if (!imported) {
         if (failed.size) setRows(cur => cur?.map(mark) ?? cur);
@@ -196,7 +196,7 @@ export default function ImportBulkQcDocuments({ onClose, onImported }: { onClose
       if (failed.size) setRows(cur => cur?.map(mark).filter(r => r.issues.length) ?? cur);
       return {
         imported,
-        message: failed.size ? `${failed.size} row(s) were refused by the server. They stay in the review table — download the error report.` : undefined,
+        message: [failed.size ? `${failed.size} row(s) were refused by the server. They stay in the review table — download the error report.` : '', clmImportWarning(warnings) ?? ''].filter(Boolean).join(' ') || undefined,
         keepOpen: failed.size > 0,
       };
     },

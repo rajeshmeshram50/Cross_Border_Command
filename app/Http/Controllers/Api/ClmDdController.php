@@ -22,6 +22,9 @@ class ClmDdController extends Controller
 
     public function import(Request $request)
     {
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($request->user(), 'clm.due_diligence', 'import')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         return $this->importClmDocRows($request, ClmDdDocument::class, 'DD', 'expiry', 'due-diligence document');
     }
 
@@ -242,7 +245,8 @@ class ClmDdController extends Controller
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
-        $usedIn = $this->clmDocUsageLabels($this->clmDocUsageSets($row->client_id), $row->code, $row->branch_id);
+        // Read fresh, not from the 60-second cache: a document used a moment ago must still block delete.
+        $usedIn = $this->clmDocUsageLabels($this->buildClmDocUsageSets($row->client_id), $row->code, $row->branch_id);
         if (!empty($usedIn)) {
             return response()->json([
                 'status'  => false,

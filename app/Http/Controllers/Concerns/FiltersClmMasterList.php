@@ -142,7 +142,11 @@ trait FiltersClmMasterList
                 }
             }
             $ids   = array_map('intval', array_keys($used));
-            $names = $ids ? ClmAuthority::where('client_id', $clientId)->whereIn('id', $ids)->orderBy('name')->pluck('name', 'id') : collect();
+            // PostgreSQL allows 65,535 bind parameters per query, so look the ids up in chunks.
+            $names = collect();
+            foreach (array_chunk($ids, 5000) as $chunk) {
+                $names = $names->merge(ClmAuthority::where('client_id', $clientId)->whereIn('id', $chunk)->pluck('name', 'id'));
+            }
             $filters['authority'] = $names->map(fn ($label, $id) => ['value' => (int) $id, 'label' => $label])
                 ->sortBy('label')->values()->all();
         }

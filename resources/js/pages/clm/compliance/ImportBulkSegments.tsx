@@ -6,7 +6,7 @@ import { saveBlobResponse } from '../../../utils/downloadFile';
 import type { ImportCol } from '../../p2p/p2p-master-management/import-kit/importColumns';
 import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/importPreview';
 import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
-import { clmCheckGuard, clmImportInChunks, clmTemplateGuard } from '../shared/clmShared';
+import { clmCheckGuard, clmFetchAll, clmImportInChunks, clmImportWarning, clmTemplateGuard } from '../shared/clmShared';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
 
 type Reg = 'highly' | 'less';
@@ -149,8 +149,8 @@ export default function ImportBulkSegments({ onClose, onImported }: { onClose: (
     check: async (f, ctx) => {
       const read = await readRows(f);
       ctx.serverStage();
-      const { data } = await clmCheckGuard(api.get<{ data?: Array<{ name: string }> }>('/clm/segments', { params: { lite: 1 } }));
-      const existing = new Set((data?.data ?? []).map(s => norm(s.name ?? '')));
+      const all = await clmCheckGuard(clmFetchAll<{ name: string }>('/clm/segments', { lite: 1 }));
+      const existing = new Set(all.map(s => norm(s.name ?? '')));
       const seen = new Map<string, number>();
       const checked = read.map(r => checkRow(r.line, r.v, existing, seen));
       if (ctx.isCurrent()) setRows(checked);
@@ -158,7 +158,7 @@ export default function ImportBulkSegments({ onClose, onImported }: { onClose: (
     resetRows: () => setRows(null),
     runImport: async () => {
       const valid = (rows ?? []).filter(r => r.form);
-      const { imported, failed } = await clmImportInChunks('/clm/segments/import', valid.map(r => ({ row: r.line, ...r.form! })));
+      const { imported, failed, warnings } = await clmImportInChunks('/clm/segments/import', valid.map(r => ({ row: r.line, ...r.form! })));
       const mark = (r: CheckedRow): CheckedRow => (failed.has(r.line) ? { ...r, form: undefined, issues: [failed.get(r.line)!] } : r);
       if (!imported) {
         if (failed.size) setRows(cur => cur?.map(mark) ?? cur);
@@ -167,7 +167,7 @@ export default function ImportBulkSegments({ onClose, onImported }: { onClose: (
       if (failed.size) setRows(cur => cur?.map(mark).filter(r => r.issues.length) ?? cur);
       return {
         imported,
-        message: failed.size ? `${failed.size} row(s) were refused by the server. They stay in the review table — download the error report.` : undefined,
+        message: [failed.size ? `${failed.size} row(s) were refused by the server. They stay in the review table — download the error report.` : '', clmImportWarning(warnings) ?? ''].filter(Boolean).join(' ') || undefined,
         keepOpen: failed.size > 0,
       };
     },

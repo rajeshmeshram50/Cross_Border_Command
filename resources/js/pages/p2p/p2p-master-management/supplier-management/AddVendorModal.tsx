@@ -2,7 +2,7 @@
    It holds the form values and joins the pieces: useSupplierIdentity (Step 1 save), useSupplierContacts,
    useSupplierEditLoad (Edit fill), useSupplierKyc + useSupplierSegmentDocs (Step 2), and the screens
    SupplierStep1Cards, SupplierStep2Kyc, SupplierStageSummary. Rules and API calls live in those files, not here. */
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   MasterFormBody, MasterFormBox, MasterFormOverlay, MasterFormWait, MasterPopupButton, MasterPopupFooter,
@@ -57,14 +57,8 @@ export type { DueDiligenceRow, OwnerKycRow, TradeLicenseRow, BankRow, GstStatus,
 
 /* The "+" quick-add popups pull ~300 KB of Master / CLM kit, so they load on demand. */
 const MasterRecordModal = lazyPage(() => import('../../../master/MasterRecordModal').then(m => ({ default: m.MasterRecordModal })));
-const loadSegmentKit = () => Promise.all([
-  import('../../../clm/compliance/ClmSegmentPage'),
-  import('../../../clm/shared/clmShared'),
-]);
-type SegmentModalProps = ComponentProps<typeof import('../../../clm/compliance/ClmSegmentPage').SegmentModal>;
-const SegmentModal = lazyPage(() => loadSegmentKit().then(([m, s]) => ({
-  default: (p: SegmentModalProps) => <><style>{s.CLM_CSS}</style><m.SegmentModal {...p} /></>,
-})));
+const loadSegmentKit = () => import('../../../clm/compliance/ClmSegmentPage');
+const SegmentModal = lazyPage(() => loadSegmentKit().then(m => ({ default: m.SegmentModal })));
 // Only the segment "+" is reachable today, so only its kit is warmed.
 const warmQuickAdds = () => { void loadSegmentKit(); };
 
@@ -222,7 +216,7 @@ export default function AddVendorModal(props: {
     if (segAddLoading) return;
     setSegAddLoading(true);
     try {
-      const [{ data }, [segKit]] = await Promise.all([
+      const [{ data }, segKit] = await Promise.all([
         api.get<{ data: { code: string; name: string; regulatory_status?: string }[] }>('/clm/segments', { params: { lite: 1 } }),
         loadSegmentKit(),
       ]);

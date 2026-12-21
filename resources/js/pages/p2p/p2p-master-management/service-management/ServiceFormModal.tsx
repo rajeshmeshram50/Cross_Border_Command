@@ -35,15 +35,12 @@ import '../../p2p-detail.css';
 /* The "+" quick-add popups pull the Master page and the CLM segment kit (~500 KB), so they load on demand
    and are warmed once the form is ready. */
 const MasterQuickAddForm = lazyPage(() => import('../../../master/MasterPage').then(m => ({ default: m.MasterQuickAddForm })));
-const loadSegmentKit = () => Promise.all([
-  import('../../../clm/compliance/ClmSegmentPage'),
-  import('../../../clm/shared/clmShared'),
-]);
+const loadSegmentKit = () => import('../../../clm/compliance/ClmSegmentPage');
 type SegmentModalProps = ComponentProps<typeof import('../../../clm/compliance/ClmSegmentPage').SegmentModal>;
 /** The CLM segment form; `codes` are the codes in use, for its next-code suggestion. */
-const SegmentQuickAdd = lazyPage(() => loadSegmentKit().then(([m, s]) => ({
+const SegmentQuickAdd = lazyPage(() => loadSegmentKit().then(m => ({
   default: ({ codes, ...p }: Omit<SegmentModalProps, 'nextCode'> & { codes: string[] }) => (
-    <><style>{s.CLM_CSS}</style><m.SegmentModal {...p} nextCode={m.nextSegmentCode(codes.map(code => ({ code })))} /></>
+    <m.SegmentModal {...p} nextCode={m.nextSegmentCode(codes.map(code => ({ code })))} />
   ),
 })));
 const warmQuickAdds = () => { void loadSegmentKit(); void import('../../../master/MasterPage'); };

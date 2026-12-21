@@ -2253,7 +2253,6 @@ export default function AddProductModal(props: {
         <Suspense fallback={<MasterFormWait />}>
           <ProductSegmentQuickAdd
             existing={null}
-            nextCode={`S-${String(optSegments.length + 1).padStart(3, '0')}`}
             onClose={() => setQuickAdd(null)}
             onSave={async (form: SegmentForm) => {
               try {

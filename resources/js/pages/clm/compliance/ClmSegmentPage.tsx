@@ -11,12 +11,9 @@ import {
 } from '../../../components/master-kit';
 import { lazyPage } from '../../../utils/lazyPage';
 import { saveBlobResponse } from '../../../utils/downloadFile';
-import { createPortal } from 'react-dom';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import api from '../../../api';
 import { useSearchParams } from 'react-router-dom';
-import { Modal } from 'reactstrap';
-import { MasterFormStyles, MasterSavingLock } from '../../master/masterFormKit';
 import '../../../../css/master.css';
 import '../../p2p/p2p-common.css';
 import '../../inventory-management/warehouse/warehouse-master.css';
@@ -27,7 +24,6 @@ import { ICO } from '../shared/ClmPageShell';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmSwitchBox, ClmTableSkeleton } from '../shared/clmKitForm';
 import ClmFilterPopup, { type ClmFilterGroup, type ClmFilterValue } from '../shared/ClmFilterPopup';
 import Tooltip from '../../../components/ui/Tooltip';
-import { MasterSelect } from '../../../components/ui/MasterSelect';
 import { bustCustomerMasterBundle } from '../../sales/core-masters/customer/customerBundleCache';
 import { bustProductMasterBundle } from '../../p2p/p2p-master-management/product-management/productBundleCache';
 import { bustVendorMasterBundle } from '../../p2p/p2p-master-management/supplier-management/vendorBundleCache';
@@ -74,12 +70,6 @@ const fmtIdDate = (iso?: string | null) => {
   if (!iso) return '';
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : `${String(d.getDate()).padStart(2, '0')}-${MON[d.getMonth()]}-${d.getFullYear()}`;
-};
-
-const fmtDate = (iso?: string | null) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB');
 };
 
 function bustSegmentConsumerBundles(): void {
@@ -205,7 +195,7 @@ export default function ClmSegmentPage() {
     if (exporting) return;
     setExporting(true);
     try {
-      const res = await api.get<Blob>('/clm/segments/export', { params: { ...params, ...(search.trim() ? { search: search.trim() } : {}), format: 'xlsx' }, responseType: 'blob' });
+      const res = await api.get<Blob>('/clm/segments/export', { params: { ...params, ...(tab !== 'all' ? { tab } : {}), ...(search.trim() ? { search: search.trim() } : {}), format: 'xlsx' }, responseType: 'blob' });
       const name = saveBlobResponse(res, 'CLM_Segments.xlsx');
       toast.success('Export ready', `${name} has been downloaded.`);
     } catch (e) {
@@ -397,7 +387,6 @@ export default function ClmSegmentPage() {
 
       {modalOpen && (
         <SegmentModal
-          kit
           existing={editing}
           nextCode={topCodes.length ? nextSegmentCode(topCodes) : ''}
           existingSegments={rows.filter(r => r.id !== editing?.id)}
@@ -438,15 +427,13 @@ export default function ClmSegmentPage() {
 export function SegmentModal(props: {
   existing: Segment | null; nextCode: string; existingSegments?: { name: string; regulatory_status?: string }[];
   onClose: () => void; onSave: (f: SegmentForm) => SaveResult | Promise<SaveResult> | void | Promise<void>;
-  masterLook?: boolean;
-  kit?: boolean;
 }) {
-  const { existing, nextCode, existingSegments = [], onClose, onSave, masterLook, kit } = props;
+  const { existing, nextCode, existingSegments = [], onClose, onSave } = props;
   const isEdit = !!existing;
 
   const [name, setName]     = useState(existing?.name ?? '');
   const [reg, setReg]       = useState<Reg | ''>(existing?.regulatory_status ?? '');
-  const [bc, setBc]         = useState<BC  | ''>(existing?.buyer_consignee   ?? (kit ? 'not_allowed' : ''));
+  const [bc, setBc]         = useState<BC  | ''>(existing?.buyer_consignee   ?? 'not_allowed');
   const status: SegStatus = existing?.status ?? 'active';
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -492,297 +479,80 @@ export function SegmentModal(props: {
     } finally { setSaving(false); }
   };
 
-  if (kit) {
-    const lockNote = (what: string, why: string) =>
-      `${what} is locked because this segment is in use${existing?.used_in?.length ? ` by ${existing.used_in.join(', ')}` : ''} — ${why}.`;
-    const ccOn = bc === 'allowed';
-    const flipCc = () => { if (inUse) return; setBc(ccOn ? 'not_allowed' : 'allowed'); setErrors(p => ({ ...p, bc: '' })); };
-    const title = isEdit ? `Edit Segment · ${existing!.code}` : 'Add Segment';
-    return (
-      <MasterFormOverlay>
-        <MasterFormBox className="seg-form" aria-label={title}>
-        <ClmKitFormStyles />
-        <style>{'.seg-form { --mk-form-w: 760px; }'}</style>
-        <MasterPopupHeader form
-          icon={MasterIcon.grid(null)}
-          title={title}
-          sub={isEdit ? 'Update the segment name, regulatory status or party rule' : 'Create a segment-wise contract structure for CLM agreements'}
-          onClose={onClose}
-          busy={saving}
-        />
-        <MasterFormBody inert={saving || undefined}>
+  const lockNote = (what: string, why: string) =>
+    `${what} is locked because this segment is in use${existing?.used_in?.length ? ` by ${existing.used_in.join(', ')}` : ''} — ${why}.`;
+  const ccOn = bc === 'allowed';
+  const flipCc = () => { if (inUse) return; setBc(ccOn ? 'not_allowed' : 'allowed'); setErrors(p => ({ ...p, bc: '' })); };
+  const title = isEdit ? `Edit Segment · ${existing!.code}` : 'Add Segment';
+  return (
+    <MasterFormOverlay>
+      <MasterFormBox className="seg-form" aria-label={title}>
+      <ClmKitFormStyles />
+      <style>{'.seg-form { --mk-form-w: 760px; }'}</style>
+      <MasterPopupHeader form
+        icon={MasterIcon.grid(null)}
+        title={title}
+        sub={isEdit ? 'Update the segment name, regulatory status or party rule' : 'Create a segment-wise contract structure for CLM agreements'}
+        onClose={onClose}
+        busy={saving}
+      />
+      <MasterFormBody inert={saving || undefined}>
 
-        <MasterPopupCard icon={MasterIcon.grid()} title="Segment Details" sub="Code is generated automatically — name the segment">
-          <MasterFormGrid cols={2}>
-            <MasterField label="Segment Code">
-              <ClmAutoCode label="Segment code" value={isEdit ? existing!.code : (nextCode || 'Generated on save')} />
-            </MasterField>
-            <MasterField label="Segment Name" required fieldKey="name" error={errors.name}
-              extra={!inUse ? <ClmCharCount len={name.length} max={255} /> : undefined}>
-              <MasterInput
-                placeholder="e.g. Tobacco, Rice, Food Grade Ethanol"
-                maxLength={255}
-                value={name}
-                readOnlyLook={inUse}
-                autoFocus={!inUse}
-                tone={errors.name ? 'error' : undefined}
-                onChange={e => { setName(e.target.value); setErrors(p => ({ ...p, name: '' })); }}
-                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handleSave(); } }}
-              />
-            </MasterField>
-          </MasterFormGrid>
-          {inUse && <MasterFieldNote>{lockNote('Segment name', 'renaming would break those records')}</MasterFieldNote>}
-        </MasterPopupCard>
+      <MasterPopupCard icon={MasterIcon.grid()} title="Segment Details" sub="Code is generated automatically — name the segment">
+        <MasterFormGrid cols={2}>
+          <MasterField label="Segment Code">
+            <ClmAutoCode label="Segment code" value={isEdit ? existing!.code : (nextCode || 'Generated on save')} />
+          </MasterField>
+          <MasterField label="Segment Name" required fieldKey="name" error={errors.name}
+            extra={!inUse ? <ClmCharCount len={name.length} max={255} /> : undefined}>
+            <MasterInput
+              placeholder="e.g. Tobacco, Rice, Food Grade Ethanol"
+              maxLength={255}
+              value={name}
+              readOnlyLook={inUse}
+              autoFocus={!inUse}
+              tone={errors.name ? 'error' : undefined}
+              onChange={e => { setName(e.target.value); setErrors(p => ({ ...p, name: '' })); }}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handleSave(); } }}
+            />
+          </MasterField>
+        </MasterFormGrid>
+        {inUse && <MasterFieldNote>{lockNote('Segment name', 'renaming would break those records')}</MasterFieldNote>}
+      </MasterPopupCard>
 
-        <MasterPopupCard
-          icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></svg>}
-          title="Regulatory & Party Rules"
-          sub="How contracts in this segment are regulated and who can be the consignee"
-        >
-          <MasterFormGrid cols={2}>
-            <MasterField label="Regulatory Status" required fieldKey="reg" error={errors.reg}>
-              <MasterSelectField
-                value={reg}
-                invalid={!!errors.reg}
-                disabled={inUse}
-                placeholder="Select regulatory status"
-                options={[{ value: 'highly', label: 'High Regulatory' }, { value: 'less', label: 'Low Regulatory' }]}
-                searchable={false}
-                menuClassName="clm-tick-menu"
-                onChange={(v) => { setReg(v as Reg); setErrors(p => ({ ...p, reg: '' })); }}
-              />
-            </MasterField>
-            <MasterField label="Customer ≠ Consignee" fieldKey="bc" error={errors.bc}>
-              <ClmSwitchBox on={ccOn} disabled={inUse} onLabel="Allowed" offLabel="Not Allowed" ariaLabel="Customer ≠ Consignee" onChange={() => flipCc()} />
-            </MasterField>
-          </MasterFormGrid>
-          {inUse && <MasterFieldNote>{lockNote('Regulatory status and Customer ≠ Consignee', 'changing them would break those records')}</MasterFieldNote>}
-        </MasterPopupCard>
-        </MasterFormBody>
-        <MasterPopupFooter busy={saving} start={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are generated and locked</MasterPopupNote>}>
-          <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-          <MasterPopupButton primary busy={saving} onClick={() => void handleSave()}>
-            {!saving && MasterIcon.check(14, 2.6)}
-            {saving ? (isEdit ? 'Updating…' : 'Saving…') : (isEdit ? 'Update Segment' : 'Save Segment')}
-          </MasterPopupButton>
-        </MasterPopupFooter>
-        </MasterFormBox>
-      </MasterFormOverlay>
-    );
-  }
-
-  if (masterLook) {
-    const lockHint = (what: string) => `${what} is locked because this segment is in use${existing?.used_in?.length ? ` by ${existing.used_in.join(', ')}` : ''}`;
-    return (
-      <>
-        <MasterFormStyles />
-        <Modal
-          isOpen
-          toggle={() => {}}
-          centered
-          modalClassName="master-modal mp-tealf seg-mf"
-          contentClassName="whm-addmdl mp-tealf-content"
-          backdropClassName="mp-tealf-backdrop"
-          backdrop="static"
-          keyboard={false}
-          zIndex={1200}
-        >
-          <div className="spi-mdl-head">
-            <div className="spi-mdl-head-left">
-              <div className="spi-mdl-head-ico"><i className={isEdit ? 'ri-edit-2-line' : 'ri-apps-2-line'} style={{ fontSize: 20 }} /></div>
-              <div className="min-w-0">
-                <div className="spi-mdl-title">{isEdit ? 'Edit Segment' : 'Add Segment'}</div>
-                <div className="spi-mdl-sub">{isEdit ? 'Update the details of this segment' : 'Fill in the details to register a new segment'}</div>
-              </div>
-            </div>
-            <button type="button" className="spi-mdl-x" onClick={onClose} disabled={saving} aria-label="Close">
-              <i className="ri-close-line" style={{ fontSize: 18 }} />
-            </button>
-          </div>
-          <form onSubmit={(e) => { e.preventDefault(); void handleSave(); }} noValidate>
-            <div className="modal-body mp-tealf-body">
-              <fieldset disabled={saving} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
-                <div className="whm-card">
-                  <div className="row g-2">
-                    <div className="col-md-12 master-field-row">
-                      <label className="d-flex align-items-center gap-2">
-                        <span>Segment Code</span>
-                        {!isEdit && <span className="badge rounded-pill text-uppercase fw-semibold seg-mf-auto"><i className="ri-magic-line" style={{ fontSize: 10, marginRight: 3 }} />Auto</span>}
-                      </label>
-                      <div className="master-field">
-                        <i className="ri-qr-code-line master-field-icon" />
-                        <input className="form-control master-field-auto" value={isEdit ? existing!.code : nextCode} readOnly tabIndex={-1} />
-                      </div>
-                    </div>
-                    <div className="col-md-12 master-field-row">
-                      <label className="d-flex align-items-center gap-2">
-                        <span>Segment Name<span className="req-star">*</span></span>
-                        {!inUse && <span className={`seg-mf-count${name.length >= 255 ? ' is-full' : ''}`}>{name.length}/255</span>}
-                      </label>
-                      <div className="master-field">
-                        <i className="ri-apps-2-line master-field-icon" />
-                        <input className={`form-control${errors.name ? ' is-invalid' : ''}`} placeholder="e.g. Tobacco, Rice, Food Grade Ethanol" maxLength={255}
-                          value={name} onChange={e => { setName(e.target.value); setErrors(p => ({ ...p, name: '' })); }}
-                          readOnly={inUse} tabIndex={inUse ? -1 : undefined} autoFocus={!inUse} />
-                      </div>
-                      {inUse && <div className="seg-mf-hint">{lockHint('Segment name')} — renaming would break those records.</div>}
-                      {errors.name && <div className="invalid-feedback" style={{ display: 'block', fontSize: 11.5, marginTop: 4 }}>{errors.name}</div>}
-                    </div>
-                    <div className="col-md-12 master-field-row">
-                      <label className="d-flex align-items-center gap-2"><span>Regulatory Status<span className="req-star">*</span></span></label>
-                      <div className="master-field sel">
-                        <i className="ri-shield-check-line master-field-icon" />
-                        <MasterSelect
-                          value={reg}
-                          invalid={!!errors.reg}
-                          disabled={inUse}
-                          placeholder="Select..."
-                          options={[{ value: 'highly', label: 'Highly Regulated' }, { value: 'less', label: 'Less Regulated' }]}
-                          onChange={(v) => { setReg(v as Reg); setErrors(p => ({ ...p, reg: '' })); }}
-                        />
-                      </div>
-                      {inUse && <div className="seg-mf-hint">{lockHint('Regulatory status')} — re-classifying would break those records.</div>}
-                      {errors.reg && <div className="invalid-feedback" style={{ display: 'block', fontSize: 11.5, marginTop: 4 }}>{errors.reg}</div>}
-                    </div>
-                    <div className="col-md-12 master-field-row">
-                      <label className="d-flex align-items-center gap-2"><span>Customer ≠ Consignee<span className="req-star">*</span></span></label>
-                      <div className="master-field sel">
-                        <i className="ri-user-shared-line master-field-icon" />
-                        <MasterSelect
-                          value={bc}
-                          invalid={!!errors.bc}
-                          placeholder="Select..."
-                          options={[{ value: 'allowed', label: 'Allowed' }, { value: 'not_allowed', label: 'Not Allowed' }]}
-                          onChange={(v) => { setBc(v as BC); setErrors(p => ({ ...p, bc: '' })); }}
-                        />
-                      </div>
-                      {errors.bc && <div className="invalid-feedback" style={{ display: 'block', fontSize: 11.5, marginTop: 4 }}>{errors.bc}</div>}
-                    </div>
-                  </div>
-                </div>
-              </fieldset>
-            </div>
-            <div className="spi-mdl-foot">
-              <span className="whm-footnote"><i className="ri-information-line" style={{ fontSize: 15, color: '#0891b2' }} /> Fields marked * are required</span>
-              <div className="spi-mdl-foot-btns">
-                <button type="button" className="spi-mdl-cancel" disabled={saving} onClick={onClose}>Cancel</button>
-                <button type="submit" className="spi-mdl-confirm" disabled={saving} aria-busy={saving || undefined}>
-                  {saving ? <span className="spi-mdl-spin" aria-hidden /> : <i className="ri-check-line" style={{ fontSize: 16 }} />}
-                  {saving ? (isEdit ? 'Updating...' : 'Saving...') : (isEdit ? 'Update Segment' : 'Save Segment')}
-                </button>
-              </div>
-            </div>
-          </form>
-          {saving && <MasterSavingLock label={isEdit ? 'Updating segment…' : 'Saving segment…'} />}
-        </Modal>
-      </>
-    );
-  }
-
-  return createPortal((
-    <div className="clm-modal-bd">
-      <div className="clm-modal">
-        {saving && <div className="clm-saving-veil" aria-hidden />}
-        <div className="clm-modal-head">
-          <div className="clm-modal-head-left">
-            <div className="clm-modal-head-ico">{isEdit ? (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-            ) : (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-            )}</div>
-            <div>
-              <div className="clm-modal-head-title">{isEdit ? 'Edit Segment' : 'Add New Segment'}</div>
-              <div className="clm-modal-head-sub">{isEdit ? 'Update the segment details below.' : 'Define a business or trade segment with regulatory classification and customer-consignee rules.'}</div>
-            </div>
-          </div>
-          <button className="clm-modal-close" onClick={onClose} disabled={saving}>×</button>
-        </div>
-
-        <div className="clm-modal-body">
-          <div className="clm-autocode">
-            <div className="clm-autocode-ico"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></div>
-            <div className="clm-autocode-text">
-              <div className="clm-autocode-label">{isEdit ? 'Segment Code' : 'Auto Generated Code'}</div>
-              <div className="clm-autocode-val">{isEdit ? existing!.code : nextCode}</div>
-            </div>
-          </div>
-
-          <div className="clm-modal-divider" />
-
-          <div className="clm-field">
-            <label className="clm-field-label">Segment Name <span className="clm-req">*</span>
-              {!inUse && <span className={`clm-count ${name.length >= 255 ? 'is-full' : ''}`}>{name.length}/255</span>}
-            </label>
-            <input className={`clm-input ${errors.name ? 'clm-input-err' : ''}`} placeholder="e.g. Tobacco, Rice, Food Grade Ethanol" maxLength={255} value={name} onChange={e => { setName(e.target.value); setErrors(p => ({ ...p, name: '' })); }} readOnly={inUse} tabIndex={inUse ? -1 : undefined} style={inUse ? { background: 'var(--vz-secondary-bg)', color: 'var(--vz-secondary-color)', cursor: 'not-allowed' } : undefined} autoFocus={!inUse} />
-            {inUse && <div style={{ fontSize: 11.5, color: 'var(--vz-secondary-color)', marginTop: 4 }}>Segment name is locked because this segment is in use{(existing?.used_in?.length) ? ` by ${existing.used_in.join(', ')}` : ''} — renaming would break those records.</div>}
-            {errors.name && (
-              /already exists/i.test(errors.name) ? (
-                <div role="alert" className="clm-dup-alert" style={{
-                  marginTop: 6,
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 8,
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  fontSize: 12,
-                  lineHeight: 1.4,
-                  minWidth: 0,
-                }}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, marginTop: 1 }}>
-                    <circle cx="12" cy="12" r="10"/>
-                    <line x1="12" y1="8" x2="12" y2="12"/>
-                    <line x1="12" y1="16" x2="12.01" y2="16"/>
-                  </svg>
-                  <span style={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}><strong>Duplicate segment.</strong> {errors.name}</span>
-                </div>
-              ) : (
-                <div className="clm-err">{errors.name}</div>
-              )
-            )}
-          </div>
-
-          <div className="clm-field">
-            <label className="clm-field-label">Regulatory Status <span className="clm-req">*</span></label>
-            <MasterSelect
+      <MasterPopupCard
+        icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></svg>}
+        title="Regulatory & Party Rules"
+        sub="How contracts in this segment are regulated and who can be the consignee"
+      >
+        <MasterFormGrid cols={2}>
+          <MasterField label="Regulatory Status" required fieldKey="reg" error={errors.reg}>
+            <MasterSelectField
               value={reg}
               invalid={!!errors.reg}
               disabled={inUse}
-              placeholder="— Select —"
-              options={[
-                { value: 'highly', label: 'Highly Regulated' },
-                { value: 'less',   label: 'Less Regulated' },
-              ]}
+              placeholder="Select regulatory status"
+              options={[{ value: 'highly', label: 'High Regulatory' }, { value: 'less', label: 'Low Regulatory' }]}
+              searchable={false}
+              menuClassName="clm-tick-menu"
               onChange={(v) => { setReg(v as Reg); setErrors(p => ({ ...p, reg: '' })); }}
             />
-            {inUse && <div className="clm-field-hint">Regulatory status is locked because this segment is in use{(existing?.used_in?.length) ? ` by ${existing.used_in.join(', ')}` : ''} — re-classifying would break those records.</div>}
-            {errors.reg && <div className="clm-err">{errors.reg}</div>}
-          </div>
-
-          <div className="clm-field">
-            <label className="clm-field-label">Customer ≠ Consignee <span className="clm-req">*</span></label>
-            <MasterSelect
-              value={bc}
-              invalid={!!errors.bc}
-              placeholder="— Select —"
-              options={[
-                { value: 'allowed',     label: 'Allowed' },
-                { value: 'not_allowed', label: 'Not Allowed' },
-              ]}
-              onChange={(v) => { setBc(v as BC); setErrors(p => ({ ...p, bc: '' })); }}
-            />
-            {errors.bc && <div className="clm-err">{errors.bc}</div>}
-          </div>
-
-        </div>
-
-        <div className="clm-modal-foot">
-          <button className="clm-btn-cancel" onClick={onClose} disabled={saving}>Cancel</button>
-          <button className="clm-btn-save" onClick={() => void handleSave()} disabled={saving}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-            {saving ? 'Saving…' : (isEdit ? 'Update Segment' : 'Save Segment')}
-          </button>
-        </div>
-      </div>
-    </div>
-  ), document.body);
+          </MasterField>
+          <MasterField label="Customer ≠ Consignee" fieldKey="bc" error={errors.bc}>
+            <ClmSwitchBox on={ccOn} disabled={inUse} onLabel="Allowed" offLabel="Not Allowed" ariaLabel="Customer ≠ Consignee" onChange={() => flipCc()} />
+          </MasterField>
+        </MasterFormGrid>
+        {inUse && <MasterFieldNote>{lockNote('Regulatory status and Customer ≠ Consignee', 'changing them would break those records')}</MasterFieldNote>}
+      </MasterPopupCard>
+      </MasterFormBody>
+      <MasterPopupFooter busy={saving} start={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are generated and locked</MasterPopupNote>}>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary busy={saving} onClick={() => void handleSave()}>
+          {!saving && MasterIcon.check(14, 2.6)}
+          {saving ? (isEdit ? 'Updating…' : 'Saving…') : (isEdit ? 'Update Segment' : 'Save Segment')}
+        </MasterPopupButton>
+      </MasterPopupFooter>
+      </MasterFormBox>
+    </MasterFormOverlay>
+  );
 }
