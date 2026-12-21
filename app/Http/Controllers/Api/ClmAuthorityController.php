@@ -57,10 +57,14 @@ class ClmAuthorityController extends Controller
 
         $q = $this->listQuery($request, $user);
         if ($request->input('view') === 'options') {
+            // Optional limit (max 500) for pickers; without it every row comes back, as before.
+            $limit = $request->filled('limit') ? min(500, max(1, (int) $request->input('limit'))) : null;
+            $base = $q->toBase();
+            if ($limit) $base->limit($limit);
             return response()->json([
                 'status' => true,
                 // Plain rows (the model has no casts / appends, so the JSON is the same) - skips hydrating ~10k models.
-                'data'   => $q->toBase()->get(['id', 'code', 'name', 'status']),
+                'data'   => $base->get(['id', 'code', 'name', 'status']),
             ]);
         }
 
