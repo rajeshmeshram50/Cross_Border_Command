@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useToast } from '../../../contexts/ToastContext';
 import api from '../../../api';
+import { PH_FIELDS, PRODUCT_COLUMNS, PRODUCT_TABLE_MARKER, buildProductTableHtml, replaceProductTableHtml, columnsInExistingTable, type PhGroup } from '../shared/placeholder-catalog';
 
 /* ───────────────────────────────────────────────────────────────────────
  * Central CLM → Trade Documents Master → Draft Editor → Insert Placeholder
@@ -14,68 +15,8 @@ import api from '../../../api';
  * party's saved e-signature image at generation time.
  * ─────────────────────────────────────────────────────────────────────── */
 
-type Tab = 'customer' | 'consignee' | 'supplier' | 'product' | 'standard';
-type Field = { label: string; token: string; isSignature?: boolean };
-
-/* Every field the backend's replacePartyNamespaceTokens() resolves for a party
- * (Customer / Consignee / Supplier share the same namespace value map). Listed
- * once and expanded per party so all three tabs expose the FULL set — no party
- * is missing fields the others have. `name`/`code` get a party-specific label. */
-const PARTY_FIELDS: { label: string; key: string }[] = [
-  { label: 'Name',           key: 'name' },
-  { label: 'Code',           key: 'code' },
-  { label: 'Company',        key: 'company' },
-  { label: 'Contact Person', key: 'contact_person' },
-  { label: 'Phone',          key: 'phone' },
-  { label: 'Email',          key: 'email' },
-  { label: 'GST',            key: 'gst' },
-  { label: 'PAN',            key: 'pan' },
-  { label: 'IEC',            key: 'iec' },
-  { label: 'Bank Account',   key: 'bank_account' },
-  { label: 'Country',          key: 'country' },
-  { label: 'State',            key: 'state' },
-  { label: 'City',             key: 'city' },
-  { label: 'Address',          key: 'address' },
-  { label: 'Zip Code',         key: 'zip_code' },
-  { label: 'Delivery Address', key: 'delivery_address' },
-];
-const partyFields = (group: 'customer' | 'consignee' | 'supplier', nameLabel: string): Field[] =>
-  PARTY_FIELDS.map(f => ({
-    label: f.key === 'name' ? `${nameLabel} Name` : f.key === 'code' ? `${nameLabel} Code` : f.label,
-    token: `{{${group}.${f.key}}}`,
-  }));
-
-const FIELDS: Record<Tab, Field[]> = {
-  customer:  partyFields('customer', 'Customer'),
-  consignee: partyFields('consignee', 'Consignee'),
-  supplier:  partyFields('supplier', 'Supplier'),
-  // Product placeholders mirror the Proforma Invoice product table columns
-  // (code · name · segment · quantity). The renderer expands {{product.*}}
-  // tokens into a row per mapped product at generation time.
-  product: [
-    { label: 'Product Code',        token: '{{product.code}}' },
-    { label: 'Product Name',        token: '{{product.name}}' },
-    { label: 'Product Segment',     token: '{{product.segment}}' },
-    { label: 'Quantity',            token: '{{product.quantity}}' },
-    { label: 'HSN/SAC Code',        token: '{{product.hsn_sac}}' },
-    { label: 'Product Description', token: '{{product.description}}' },
-    { label: 'Haz / Non-Haz',       token: '{{product.haz}}' },
-  ],
-  /* OUR ORGANISATION — the same set the CTC editor's "Standard Placeholder
-   * Fields" panel offers, now available to Trade Documents and Agreements too.
-   * Deliberately un-namespaced: these describe US, not a counterparty, so they
-   * can never collide with the {{customer.*}} / {{supplier.*}} tokens above.
-   * Resolved server-side from the BRANCH of whoever sends the document — see
-   * ClmSignatureController::replaceOrgBranchTokens(). */
-  standard: [
-    { label: 'Signature',    token: '{{signature}}', isSignature: true },
-    { label: 'Company Name', token: '{{company_name}}' },
-    { label: 'Company No',   token: '{{company_no}}' },
-    { label: 'Email',        token: '{{email}}' },
-    { label: 'Contact No',   token: '{{contact_no}}' },
-    { label: 'Address',      token: '{{address}}' },
-  ],
-};
+type Tab = PhGroup;
+const FIELDS = PH_FIELDS;
 
 const TABS: { key: Tab; label: string; icon: string; color: string }[] = [
   { key: 'customer',  label: 'Customer',  icon: '👤', color: '#6366f1' },
@@ -86,34 +27,7 @@ const TABS: { key: Tab; label: string; icon: string; color: string }[] = [
   { key: 'standard',  label: 'Standard',  icon: '🏢', color: '#0891b2' },
 ];
 
-/* The Product Table is column-configurable: the user ticks which columns to
- * include and we build the table HTML from that selection. The single tbody
- * row carries the {{product.*}} tokens and acts as the template the renderer
- * repeats once per mapped product at generation time. Inline styles keep it
- * intact through the contenteditable editor and the DOCX/PDF export. */
-const TD_CELL = 'border:1px solid #cbd5e1;padding:6px 10px;';
-const TH_CELL = `${TD_CELL}background:#f1f5f9;font-weight:700;text-align:left;`;
-type ProductCol = { key: string; label: string; token: string; align?: 'right' };
-const PRODUCT_COLUMNS: ProductCol[] = [
-  { key: 'code',        label: 'Code',        token: '{{product.code}}' },
-  { key: 'name',        label: 'Name',        token: '{{product.name}}' },
-  { key: 'segment',     label: 'Segment',     token: '{{product.segment}}' },
-  { key: 'quantity',    label: 'Quantity',    token: '{{product.quantity}}', align: 'right' },
-  { key: 'hsn_sac',     label: 'HSN/SAC',     token: '{{product.hsn_sac}}' },
-  { key: 'description', label: 'Description', token: '{{product.description}}' },
-  { key: 'haz',         label: 'Haz/Non-Haz', token: '{{product.haz}}' },
-];
 const DEFAULT_TABLE_COLS = ['code', 'name', 'segment', 'quantity'];
-
-function buildProductTableHtml(keys: string[]): string {
-  const cols = PRODUCT_COLUMNS.filter(c => keys.includes(c.key));   // preserves column order
-  const th = (txt: string, right?: boolean) => `<th style="${TH_CELL}${right ? 'text-align:right;' : ''}">${txt}</th>`;
-  const td = (content: string, right?: boolean) => `<td style="${TD_CELL}${right ? 'text-align:right;' : ''}">${content}</td>`;
-  const head = th('#') + cols.map(c => th(c.label, c.align === 'right')).join('');
-  const body = td('{{product.sr}}') + cols.map(c => td(c.token, c.align === 'right')).join('');
-  return `<table style="width:100%;border-collapse:collapse;margin:10px 0;font-size:13px;">`
-    + `<thead><tr>${head}</tr></thead><tbody><tr>${body}</tr></tbody></table>`;
-}
 
 interface Props {
   open: boolean;
@@ -145,46 +59,6 @@ interface Props {
      Table" (rebuild the existing table with a new column set) instead of just
      refusing a second insert. Omit it and the builder falls back to blocking. */
   onReplaceDocumentHtml?: (html: string) => void;
-}
-
-/* {{product.sr}} is emitted ONLY by buildProductTableHtml (no field card offers
-   it), so its presence in the body is a reliable "a product table is already
-   here" marker. Tolerates whitespace inside the braces. */
-const PRODUCT_TABLE_MARKER = /\{\{\s*product\.sr\s*\}\}/;
-
-/* Swap the document's existing product table for a freshly built one, so the
-   user can change its columns without hand-deleting the table from the body.
-   Parsed as real DOM rather than regex-replaced: the body is user-edited HTML
-   and a greedy <table>…</table> match would happily swallow a neighbouring
-   table. Returns null when there's nothing to replace. */
-function replaceProductTableHtml(documentHtml: string, newTableHtml: string): string | null {
-  try {
-    const doc  = new DOMParser().parseFromString(`<div id="cbc-root">${documentHtml}</div>`, 'text/html');
-    const root = doc.getElementById('cbc-root');
-    if (!root) return null;
-    const target = Array.from(root.querySelectorAll('table'))
-      .find(t => PRODUCT_TABLE_MARKER.test(t.innerHTML));
-    if (!target) return null;
-    const holder = doc.createElement('div');
-    holder.innerHTML = newTableHtml;
-    const fresh = holder.firstElementChild;
-    if (!fresh) return null;
-    target.replaceWith(fresh);
-    return root.innerHTML;
-  } catch {
-    return null;   // malformed HTML — caller keeps the plain-insert path
-  }
-}
-
-/* Columns the document's existing product table already carries, read back from
-   its {{product.*}} cells, so re-opening the picker shows the REAL selection
-   instead of resetting to the defaults. */
-function columnsInExistingTable(documentHtml: string): string[] | null {
-  if (!PRODUCT_TABLE_MARKER.test(documentHtml)) return null;
-  const found = PRODUCT_COLUMNS
-    .filter(c => new RegExp(`\\{\\{\\s*product\\.${c.key}\\s*\\}\\}`).test(documentHtml))
-    .map(c => c.key);
-  return found.length ? found : null;
 }
 
 /* Map a counterparty role to the placeholder token group it should use. */
