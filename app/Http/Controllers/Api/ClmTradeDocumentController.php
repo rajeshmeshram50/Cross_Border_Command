@@ -10,6 +10,7 @@ use App\Models\ClmSignatureRequest;
 use App\Models\ClmTradeDocLibrary;
 use App\Models\ClmTradeDocName;
 use App\Support\ClmMasterAccess;
+use App\Models\ClmSegment;
 use App\Support\LibrarySegments;
 use App\Support\MasterVisibility;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -383,6 +384,8 @@ class ClmTradeDocumentController extends Controller
 
         if ($bad = $this->rejectLibraryPayload($user, $data, $user->branch_id ?: null)) return $bad;
         if ($over = $this->contentOverLimit($data)) return $over;
+        // No regulatory sent: take the segment's, so a highly regulated segment is not stored as 'less'.
+        $data['regulatory'] = $data['regulatory'] ?? $this->singleSegmentRegulatory($user, $data['segment'], $user->branch_id ?: null) ?? ClmTradeDocLibrary::REG_LESS;
 
         $result = DB::transaction(function () use ($user, $data) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
@@ -403,7 +406,7 @@ class ClmTradeDocumentController extends Controller
     }
 
     /** Shared store / update checks: markup, an unknown type and an unknown segment. */
-    private function rejectLibraryPayload($user, array $data, ?int $branchId)
+    private function rejectLibraryPayload($user, array $data, ?int $branchId, $existing = null)
     {
         foreach (['name', 'title'] as $f) {
             if (isset($data[$f]) && $this->hasMarkup($data[$f])) {
@@ -423,7 +426,33 @@ class ClmTradeDocumentController extends Controller
             $msg = 'This segment is not in the Segment master: ' . implode(', ', $bad) . '.';
             return response()->json(['status' => false, 'message' => $msg, 'errors' => ['segment' => [$msg]]], 422);
         }
+        // The regulatory must match the segment it is filed under (the stored values, when a field is not sent).
+        $segText = $data['segment'] ?? $existing?->segment;
+        $reg = $data['regulatory'] ?? $existing?->regulatory;
+        if ($segText && $reg && $hit = $this->regulatoryMismatch($user, (string) $segText, (string) $reg, $branchId)) {
+            $label = $hit['reg'] === ClmTradeDocLibrary::REG_HIGHLY ? 'Highly Regulated' : 'Less Regulated';
+            $msg = "{$hit['name']} is {$label} — the regulatory status must match the segment.";
+            return response()->json(['status' => false, 'message' => $msg, 'errors' => ['regulatory' => [$msg]]], 422);
+        }
         return null;
+    }
+
+    /** The segment a library row resolves to, when it is exactly one; its regulatory, or null. */
+    private function singleSegmentRegulatory($user, ?string $csv, ?int $branchId): ?string
+    {
+        $ids = LibrarySegments::idsFor((int) $user->client_id, $csv, $branchId);
+        if (count($ids) !== 1) return null;
+        return ClmSegment::withoutGlobalScopes()->whereKey($ids[0])->value('regulatory_status');
+    }
+
+    /** The first segment in the text whose regulatory differs from $reg, or null. */
+    private function regulatoryMismatch($user, string $csv, string $reg, ?int $branchId): ?array
+    {
+        $ids = LibrarySegments::idsFor((int) $user->client_id, $csv, $branchId);
+        if (!$ids) return null;
+        $seg = ClmSegment::withoutGlobalScopes()->whereIn('id', $ids)->where('regulatory_status', '<>', $reg)
+            ->first(['name', 'regulatory_status']);
+        return $seg ? ['name' => $seg->name, 'reg' => $seg->regulatory_status] : null;
     }
 
     /** Two drafts of the same type may not share a title inside one scope. */
@@ -481,7 +510,7 @@ class ClmTradeDocumentController extends Controller
             'footer_config' => 'nullable|array',
         ]);
 
-        if ($bad = $this->rejectLibraryPayload($user, $data, $row->branch_id)) return $bad;
+        if ($bad = $this->rejectLibraryPayload($user, $data, $row->branch_id, $row)) return $bad;
         if (isset($data['title']) || isset($data['name'])) {
             $title = $data['title'] ?? (string) $row->title;
             $name  = $data['name']  ?? (string) $row->name;
