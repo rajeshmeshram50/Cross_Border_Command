@@ -614,7 +614,7 @@ function SegmentRuleModal(props: {
         <>
           <MasterPopupButton onClick={() => setStage(1)}>{MasterIcon.chevronLeft()}Previous</MasterPopupButton>
           <MasterPopupButton primary busy={saving} onClick={() => void handleSave()}>
-            {SR_ICON.save}{isEdit ? 'Update Segment Rule' : 'Submit Segment Rule'} ({grandTotal})
+            {SR_ICON.save}{isEdit ? 'Update Segment Rule' : 'Submit Segment Rule'}
           </MasterPopupButton>
         </>
       )}>
