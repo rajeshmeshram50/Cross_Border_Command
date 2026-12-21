@@ -95,7 +95,7 @@ class ClmClauseController extends Controller
         $this->validateListParams($request);
         // The unpaged dropdown list is ~1,500 rows; cache it until a clause or type changes.
         $cacheKey = $request->filled('per_page') || DB::transactionLevel() > 0 ? null
-            : 'clm:types-all:' . $user->id . ':' . ($user->branch_id ?: 0) . ':'
+            : 'clm:types-all:t:' . $user->client_id . ':u:' . $user->id . ':b:' . ($user->branch_id ?: 0) . ':'
               . md5(json_encode($request->only(['q', 'search', 'status', 'sort', 'created_by', 'created_from', 'created_to', 'with_clauses', 'branch_id'])))
               . ':v' . \App\Support\ClmClauseUsage::version($user->client_id);
         if ($cacheKey && ($hit = \Illuminate\Support\Facades\Cache::get($cacheKey))) return response()->json($hit);
@@ -131,12 +131,7 @@ class ClmClauseController extends Controller
 
         $rows = $perPage ? $typeQuery->forPage($page, $perPage)->get() : $typeQuery->get();
 
-        $usageQuery = ClmClauseLibrary::query();
-        MasterVisibility::applyReadScope($usageQuery, $user, $branchFilter);
-        $usage = $usageQuery
-            ->selectRaw('LOWER(clause_type) as t, COUNT(*) as c')
-            ->groupBy(DB::raw('LOWER(clause_type)'))
-            ->pluck('c', 't');
+        $usage = $this->typeUsageMap($user);
         $rows->each(function ($row) use ($usage) {
             $row->in_use = (int) ($usage[mb_strtolower((string) $row->name)] ?? 0);
             $row->in_use_label = $row->in_use > 0 ? 'Yes' : 'No';
@@ -231,11 +226,11 @@ class ClmClauseController extends Controller
         if (array_key_exists('description', $data)) $data['description'] = trim((string) $data['description']);
 
         if (isset($data['name'])) {
-            $clash = ClmClauseType::where('client_id', $user->client_id)
-                ->where('id', '!=', $row->id)
-                ->whereRaw('LOWER(name) = ?', [mb_strtolower($data['name'])])
-                ->exists();
-            if ($clash) {
+            /* Same scope as the create check, so a name a branch may create is also a name it may rename to. */
+            $clashQuery = ClmClauseType::query()->where('id', '!=', $row->id)
+                ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['name']))]);
+            MasterVisibility::applyReadScope($clashQuery, $user, $user->branch_id ?: null);
+            if ($clashQuery->exists()) {
                 return response()->json(['status' => false, 'message' => 'A clause type with this name already exists.'], 409);
             }
         }
@@ -270,11 +265,24 @@ class ClmClauseController extends Controller
     }
 
     /** How many clauses in the caller's scope carry this type's name. */
+    /** Clauses per type name across the client, cached until a clause or type changes. */
+    private function typeUsageMap($user)
+    {
+        $build = fn () => ClmClauseLibrary::query()->where('client_id', $user->client_id)
+            ->selectRaw('LOWER(TRIM(clause_type)) as t, COUNT(*) as c')
+            ->groupBy(DB::raw('LOWER(TRIM(clause_type))'))
+            ->pluck('c', 't')->all();
+        if (DB::transactionLevel() > 0) return collect($build());
+        $key = 'clm:type-usage:t:' . $user->client_id . ':v' . \App\Support\ClmClauseUsage::version($user->client_id);
+        return collect(\Illuminate\Support\Facades\Cache::remember($key, now()->addDay(), $build));
+    }
+
+    /* Counts clauses in every branch of the client: a rename or delete orphans those too. */
     private function clauseTypeUseCount($user, $type): int
     {
-        $q = ClmClauseLibrary::query()->whereRaw('LOWER(TRIM(clause_type)) = ?', [mb_strtolower(trim((string) $type->name))]);
-        MasterVisibility::applyReadScope($q, $user, $user->branch_id ?: null);
-        return (int) $q->count();
+        return (int) ClmClauseLibrary::query()->where('client_id', $user->client_id)
+            ->whereRaw('LOWER(TRIM(clause_type)) = ?', [mb_strtolower(trim((string) $type->name))])
+            ->count();
     }
 
     public function libraryIndex(Request $request)
