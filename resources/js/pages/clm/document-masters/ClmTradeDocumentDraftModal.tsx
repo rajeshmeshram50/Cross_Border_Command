@@ -1,99 +1,149 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
+import { useConfirm } from '../../../contexts/ConfirmContext';
 import { useAuth } from '../../../contexts/AuthContext';
-import { MasterSelect } from '../../../components/ui/MasterSelect';
-import { MasterMultiSelect } from '../../master/masterFormKit';
-import { SimpleNameModal, useScrollLock } from '../shared/clmCommon';
+import {
+  MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterStages, MasterFormGrid, MasterField, MasterInput,
+  MasterAutoInput, MasterSelectField, MasterPicker, MasterIcon, MkPill, MkSpin, MkClip,
+} from '../../../components/master-kit';
+import TradeDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, nextTypeCode, tdShownCode } from './TradeDocTypeModal';
+import '../shared/clm-wizard.css';
+import './trade-doc-wizard.css';
 import ClmInsertPlaceholderModal from './ClmInsertPlaceholderModal';
-import ClmInsertTableModal from './ClmInsertTableModal';
-import ClmClauseInsertPanel from './ClmClauseInsertPanel';
+import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
+import { PH_FIELDS, allowedPartiesOf, placeholderAccess } from '../shared/placeholder-catalog';
+import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
 import HeaderFooterPanel, {
-  DEFAULT_HEADER, DEFAULT_FOOTER,
+  DEFAULT_HEADER, DEFAULT_FOOTER, FOOTER_TEXT_MAX, HEADER_TEXT_MAX, formatPageNumber,
   type HeaderConfig, type FooterConfig,
 } from '../../hrms/doc-templates/HeaderFooterPanel';
-import { useCtcEditor, CtcEditorContent, CtcToolbar, CTC_EDITOR_CSS, DEFAULT_MARGINS, SHEET_W, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
-import CtcLivePreview from '../operations/CtcLivePreview';
-import { useOpsTheme } from '../operations/useOpsTheme';
-import { PARTY_BUYER_CONSIGNEE, PARTY_SUPPLIER, PARTY_SUPPLIER_GROUPS, expandParty } from './tradeDocParty';
+import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
+import { PARTY_SUPPLIER, expandParty } from './tradeDocParty';
+import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
+import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
 
-/** Supplier types a trade document can apply to today (the rest are shown disabled). */
-const TRADE_DOC_SUPPLIER_TYPES = new Set(['Supplier-Material / Goods']);
+const PH_GROUP_LABEL = { customer: 'Customer', consignee: 'Consignee', supplier: 'Supplier', standard: 'Standard' } as const;
 
-/* ───────────────────────────────────────────────────────────────────────
- * Central CLM → Trade Documents Master → Draft New Trade Document (modal)
- *
- * Full-screen 2-step wizard rendered as a popup over the Library list.
- * Same backend contract as the old LibraryModal — POST/PUT /clm/trade-doc-library
- * with name/title/doc_type/purpose/party/file_path. Applicable-party
- * checkbox grid serialises into the existing `party` CSV.
- *
- * Step 1 — Document Basic Details (type, title, purpose, applicable party)
- * Step 2 — Draft Document Content (rich text + placeholder + clause library)
- *
- * The rich-text editor (step 2) is visual scaffolding — actual content
- * persistence will land with a future backend column.
- * ─────────────────────────────────────────────────────────────────────── */
-
-export type TdName = { id: number; code: string; name: string };
+export type TdName = { id: number; code: string; name: string; in_use?: number; status?: string; creator?: { name?: string | null } | null; created_by_name?: string };
 
 export type TdLib = {
   id: number;
   code: string;
   name: string;
   title: string;
-  doc_type: string;
+  doc_type?: string | null;
+  document_scope?: 'domestic' | 'international' | null;
   purpose: string;
   party: string;
-  /* Regulatory tier + segment scope — same model as the Agreement Library. */
   regulatory?: 'highly' | 'less';
   segment?: string | null;
   file_path: string | null;
   content: string | null;
-  /* Stage 2 page-shell config — mirror of hr_document_templates. Nullable
-   * on existing rows that pre-date the columns; the frontend layers each
-   * over DEFAULT_HEADER / DEFAULT_FOOTER so missing keys stay safe. */
   header_config?: HeaderConfig | null;
   footer_config?: FooterConfig | null;
 };
 
-const DOC_TYPES = ['Declaration', 'Undertaking', 'Authorization', 'Bond', 'Certificate', 'Letter'] as const;
+export type TdSegment = { name: string; code?: string; regulatory_status: 'highly' | 'less'; buyer_consignee?: 'allowed' | 'not_allowed' };
 
-// Applicable Party options (Customer / Consignee, and the Supplier types of the Supplier
-// Management Supplier Type list) and the legacy value mapping: see tradeDocParty.ts.
+const svg = (size: number, children: ReactNode, stroke = 2.2) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const P = {
+  user: <><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>,
+  users: <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>,
+  truck: <><rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></>,
+  box: <><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></>,
+  pen: <><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" /></>,
+  expand: <><path d="M15 3h6v6" /><path d="M9 21H3v-6" /><line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" /></>,
+};
+const WZ_ICON = {
+  book: svg(22, <><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></>, 2),
+  docSm: svg(15, <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" /></>),
+  userXs: svg(11, P.user),
+  doc: svg(18, <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" /></>),
+  pen: svg(18, P.pen),
+  penLg: svg(26, P.pen, 2),
+  users: svg(18, P.users),
+  user: svg(16, P.user),
+  box: svg(16, P.box),
+  grid: svg(14, <><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>),
+  lock: svg(12, <><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>, 2.4),
+  save: svg(14, <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h6" /></>),
+  expand: svg(15, P.expand, 2.4),
+  expandSm: svg(14, P.expand),
+  tag: svg(14, <><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>),
+  bold: svg(14, <><path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z" /><path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z" /></>),
+  upload: svg(13, <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></>),
+  eye: svg(13, <><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></>),
+  penMd: svg(20, P.pen),
+  idCard: svg(14, <><rect x="2" y="5" width="20" height="14" rx="2" /><circle cx="8" cy="12" r="2" /><line x1="13" y1="10" x2="18" y2="10" /><line x1="13" y1="14" x2="17" y2="14" /></>),
+  globe: svg(14, <><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></>),
+  layers: svg(14, <><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></>),
+  shield: svg(14, <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />),
+  usersSm: svg(14, P.users),
+  tagMd: svg(16, <><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>),
+  penPane: svg(22, P.pen, 2),
+};
 
 const STEPS = [
-  { key: 1, label: 'Document Basic Details', sub: 'Form fields & party selection' },
-  { key: 2, label: 'Draft Document Content', sub: 'Rich text editor & placeholders' },
+  { title: 'Document Basic Details', sub: 'Document details & applicable parties', icon: WZ_ICON.doc },
+  { title: 'Draft Document Content', sub: 'Rich text editor & placeholders', icon: WZ_ICON.pen },
 ];
 
-// Length bounds for the Trade Document Title. Min keeps users from saving a
-// 1-2 char placeholder title; max stops a runaway string overflowing the field
-// (and the downstream library list / DOCX header).
-/* Stacking floor for the two "block everything" overlays (upload/convert,
- * download, save).
- *
- * They used to render INSIDE .tdw-overlay at zIndex 50 — which is 50 within
- * that element's stacking context, not 50 on the page. The modal itself sits
- * at 200000 and the Full Page editor shell at 210000, and Full Page portals
- * itself to document.body (see the createPortal at the end of the editor
- * shell). So in Full Page mode the whole modal — spinner included — was
- * painted UNDER the editor, and uploading a Word file looked like nothing was
- * happening (QA #8). The upload button lives in that editor's toolbar, so Full
- * Page is exactly where people hit it.
- *
- * Both overlays now portal to document.body above the Full Page shell. Keep
- * this ABOVE .tdw-editor-shell-full (210000) and below MasterSelect's
- * portalled menu (250000), which must stay clickable over the plain modal. */
-const TDW_BLOCKING_Z = 220000;
+const loadPreview = () => import('../shared/doc-editor/ClmDocPreviewModal');
+const ClmDocPreviewModal = lazy(loadPreview);
+
+const DOC_TYPES = ['Domestic', 'International'] as const;
+const SERVER_FIELD: Record<string, string> = {
+  name: 'name', title: 'title', document_scope: 'docType', doc_type: 'docType',
+  regulatory: 'reg', segment: 'segment', purpose: 'purpose', party: 'party',
+};
+const serverFieldErrors = (errs: unknown) => {
+  const out: Record<string, string> = {};
+  if (!errs || typeof errs !== 'object') return out;
+  Object.entries(errs as Record<string, string[] | string>).forEach(([k, v]) => {
+    const key = SERVER_FIELD[k];
+    const msg = Array.isArray(v) ? v[0] : v;
+    if (key && msg && !out[key]) out[key] = msg;
+  });
+  return out;
+};
+const scopeLabel = (v?: string | null) => DOC_TYPES.find(t => t.toLowerCase() === (v ?? '').trim().toLowerCase()) ?? '';
+const REG_OPTIONS = [
+  { value: 'highly', label: 'High Regulatory' },
+  { value: 'less', label: 'Low Regulatory' },
+];
+
+type CustSide = 'customer' | 'consignee' | 'both';
+const CUST_SIDES: { key: CustSide; title: string; desc: string; icon: ReactNode; values: string[] }[] = [
+  { key: 'customer', title: 'Customer', desc: 'The buying customer', icon: svg(18, P.user, 2), values: ['Buyer'] },
+  { key: 'consignee', title: 'Consignee', desc: 'The receiving consignee', icon: svg(18, P.truck, 2), values: ['Consignee'] },
+  { key: 'both', title: 'Both', desc: 'Customer and consignee', icon: svg(18, P.users, 2), values: ['Buyer', 'Consignee'] },
+];
+const CUST_VALUES = new Set(['Buyer', 'Consignee']);
+const custSideOf = (parties: Set<string>): CustSide | '' => {
+  const buyer = parties.has('Buyer');
+  const cons = parties.has('Consignee');
+  return buyer && cons ? 'both' : buyer ? 'customer' : cons ? 'consignee' : '';
+};
+
+const SUPPLIER_META: Record<string, { title: string; desc: string; icon: ReactNode }> = {
+  'Supplier-Material / Goods': { title: 'Material / Goods Supplier', desc: 'Raw material & finished goods', icon: svg(17, P.box, 2) },
+  'Supplier-FFD / Transporter': { title: 'FFD / Transporter Supplier', desc: 'Freight forwarding & transport', icon: svg(17, P.truck, 2) },
+  'Supplier-Soft Service': { title: 'Soft Services Supplier', desc: 'Housekeeping, support & soft services', icon: svg(17, <path d="M12 2l3 6 6 1-4.5 4.5L18 20l-6-3-6 3 1.5-6.5L3 9l6-1z" />, 2) },
+  'Supplier-Trackable': { title: 'Trackable Services Supplier', desc: 'Services tracked by milestones', icon: svg(17, <><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></>, 2) },
+  'Supplier-Consumable': { title: 'Consumable Services Supplier', desc: 'Consumables & recurring supplies', icon: svg(17, <><path d="M6 2h12v4H6z" /><path d="M6 6l1 16h10l1-16" /></>, 2) },
+  'Supplier-Professional': { title: 'Professional Services Supplier', desc: 'Consulting, legal & audit', icon: svg(17, <><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></>, 2) },
+  'Supplier-Utility': { title: 'Utility Services Supplier', desc: 'Power, water & utilities', icon: svg(17, <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />, 2) },
+  'Supplier-Facility': { title: 'Facility Services Supplier', desc: 'Facility & premises management', icon: svg(17, <><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M10 22v-4h4v4" /></>, 2) },
+  'Supplier-Maintenance': { title: 'Maintenance Services Supplier', desc: 'Repair & upkeep services', icon: svg(17, <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />, 2) },
+  'Supplier-Outsourcing': { title: 'Outsourcing Services Supplier', desc: 'Manpower & outsourced operations', icon: svg(17, <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><polyline points="16 11 18 13 22 9" /></>, 2) },
+};
 
 const TITLE_MIN = 3;
 const TITLE_MAX = 150;
-
-// Length bounds for the Purpose field — same rationale as the title: a minimum
-// to force a meaningful description, a maximum to keep the single-line input
-// (and its stored value) bounded.
 const PURPOSE_MIN = 3;
 const PURPOSE_MAX = 250;
 
@@ -102,25 +152,18 @@ interface Props {
   existing: TdLib | null;
   names: TdName[];
   nextCode: string;
-  /* Segment master rows (name + regulatory tier) — used to filter the
-   * Step-1 segment selector by the chosen High/Less regulatory radio,
-   * exactly like the Agreement wizard. Strings (legacy) default to 'less'. */
-  knownSegments?: Array<{ name: string; regulatory_status: 'highly' | 'less' }> | string[];
+  knownSegments?: TdSegment[];
   onClose: () => void;
   onSaved: () => void;
-  /* Fired when the quick-add (+) creates a new Trade Document Type.
-   * The page owns the list this modal was handed, and it also renders that
-   * same list on its Document Name tab. Adding one here only ever updated the
-   * copy inside this modal, so the type existed and was selectable in the form
-   * while being absent from the list beside it — until the page was reloaded.
-   * Telling the page lets it re-fetch; the initialNames effect below then feeds
-   * the fresh list straight back here, so the two cannot drift. */
   onNamesChanged?: () => void;
+  defaultScope?: 'domestic' | 'international';
 }
 
-export default function ClmTradeDocumentDraftModal({ open, existing, names: initialNames, nextCode, knownSegments = [], onClose, onSaved, onNamesChanged }: Props) {
+export default function ClmTradeDocumentDraftModal({ open, existing, names: initialNames, nextCode, knownSegments = [], onClose, onSaved, onNamesChanged, defaultScope }: Props) {
   const toast = useToast();
-  useScrollLock(open);   // lock the background scroll + selection while open
+  const confirm = useConfirm();
+  const [askingDiscard, setAskingDiscard] = useState(false);
+  const askingRef = useRef(false);
   // State (not a plain derived const) so "Save & Next" can persist a NEW draft
   // on step 1 and capture its id — the final step-2 save then UPDATEs the same
   // row instead of creating a duplicate. Re-synced from `existing` on open.
@@ -128,6 +171,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
 
   const [step, setStep] = useState<1 | 2>(1);
   const [saving, setSaving] = useState(false);
+  const [savingAs, setSavingAs] = useState<'draft' | 'final' | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Names list — receive from parent and update locally if quick-add fires
@@ -136,29 +180,22 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   // Step 1 fields
   const [name, setName] = useState('');
   const [title, setTitle] = useState('');
-  const [docType, setDocType] = useState<string>(DOC_TYPES[0]);
+  const [docType, setDocType] = useState('');
   const [purpose, setPurpose] = useState('');
   const [parties, setParties] = useState<Set<string>>(new Set());
   // Regulatory tier + segment scope (mirrors the Agreement wizard).
-  const [regulatory, setRegulatory] = useState<'highly' | 'less'>('less');
+  const [regulatory, setRegulatory] = useState<'highly' | 'less' | ''>('');
   const [segments, setSegments]     = useState<string[]>([]);
 
-  /* Normalise knownSegments (strings or {name,regulatory_status}) and derive
-   * the dropdown options for the current regulatory tier. High-reg shows only
-   * highly-regulated segments; less-reg only less-regulated. Any segment
-   * already saved on the row that no longer matches the tier is appended so
-   * the user can still see/remove it. */
-  const normalisedSegments = useMemo(() => (
-    (knownSegments as Array<string | { name: string; regulatory_status: 'highly' | 'less' }>)
-      .map(s => (typeof s === 'string' ? { name: s, regulatory_status: 'less' as const } : s))
-      .filter(s => !!s.name)
-  ), [knownSegments]);
-  const segmentOptions = useMemo(() => {
-    const byName = new Map<string, string>();
-    normalisedSegments.filter(s => s.regulatory_status === regulatory).forEach(s => byName.set(s.name, s.name));
-    segments.forEach(name => { if (!byName.has(name)) byName.set(name, name); });
-    return Array.from(byName.entries()).map(([value, label]) => ({ value, label }));
-  }, [normalisedSegments, segments, regulatory]);
+  const segmentOptions = useMemo(
+    () => knownSegments.filter(sg => sg.name && sg.regulatory_status === regulatory),
+    [knownSegments, regulatory],
+  );
+  const segInfo = useMemo(
+    () => (segments[0] ? knownSegments.find(sg => sg.name.trim().toLowerCase() === segments[0].trim().toLowerCase()) : undefined),
+    [knownSegments, segments],
+  );
+  const ccBlocked = segInfo?.buyer_consignee === 'not_allowed';
 
   // Step 2 fields
   const [content, setContent] = useState('');
@@ -189,19 +226,15 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   const [editorLen, setEditorLen] = useState<number | null>(null);
   const ted: CtcEditor = useCtcEditor({
     value: content,
+    tokenChips: true,
+    docKit: true,
     onChange: (html, len) => { setContent(html); setEditorLen(len); setDirty(true); },
     onLimit: (attempted, max) => toast.error(
       'Content limit reached',
       `That would take this document to ${attempted.toLocaleString()} characters — the limit is ${max.toLocaleString()}. Past it the PDF and Word exports stop working, so it was not added.`,
     ),
   });
-  const [fontSize, setFontSizeState] = useState('14');
-  const [block, setBlockState]       = useState('p');
   const [pickerOpen, setPickerOpen]  = useState(false);
-  /* Insert Table dialog — caret position is stashed via stashSelection()
-   * before opening so the generated HTML lands where the user was typing,
-   * not at the start of the editor. */
-  const [tablePickerOpen, setTablePickerOpen] = useState(false);
   // Clause Library picker — drops reusable clauses (GET /clm/clause-library) at the caret.
   const [clausePickerOpen, setClausePickerOpen] = useState(false);
   // Full-page drafting — expands the editor shell to fill the viewport so the
@@ -214,12 +247,10 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   /* Page margins for the A4 view — the draggable ruler above the sheet writes
      here, and the value is what the page surface indents its text by. */
   const [margins, setMargins] = useState<CtcMargins>(DEFAULT_MARGINS);
-  /* The preview follows the APP's theme, not this modal's chrome. The modal is
-     teal-dark by design whatever the app is set to, so passing a hard-coded
-     `dark` painted a dark preview over a light-mode page — the preview shows a
-     white A4 sheet either way, and only its surround should follow the theme.
-     Same source the CTC form reads (useOpsTheme -> useTheme). */
-  const ops = useOpsTheme('cyan');
+  const [pageSetup, setPageSetup] = useState<ClmPageSetup>(DEFAULT_PAGE_SETUP);
+  const pageTotal = useCtcPageCount(ted.editor);
+  const [viewOnly, setViewOnly] = useState(false);
+  const [hfRequest, setHfRequest] = useState<{ zone: 'header' | 'footer'; n: number }>();
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
@@ -241,9 +272,12 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
     const headerLogoPath = headerLogoUrl
       ? (headerLogoUrl.match(/\/storage\/(.+)$/)?.[1] ?? null)
       : null;
-    const headerTitle     = user?.branch_name ?? user?.client_name ?? DEFAULT_HEADER.title;
-    const footerLine      = user?.client_name
-      ? `${user.client_name}${user?.branch_name && user.branch_name !== user.client_name ? ' · ' + user.branch_name : ''}  |  Confidential`
+    const headerTitle     = (user?.branch_name ?? user?.client_name ?? DEFAULT_HEADER.title).slice(0, HEADER_TEXT_MAX);
+    const client          = user?.client_name;
+    const branch          = user?.branch_name && user.branch_name !== client ? user.branch_name : null;
+    const footerLine      = client
+      ? [branch && `${client} · ${branch}  |  Confidential`, `${client}  |  Confidential`, client]
+          .find((t): t is string => !!t && t.length <= FOOTER_TEXT_MAX) ?? client.slice(0, FOOTER_TEXT_MAX)
       : DEFAULT_FOOTER.text;
     return {
       header: { ...DEFAULT_HEADER, logo_path: headerLogoPath, logo_url: headerLogoUrl, title: headerTitle },
@@ -253,118 +287,6 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   const [headerConfig, setHeaderConfig] = useState<HeaderConfig>(brandedDefaults.header);
   const [footerConfig, setFooterConfig] = useState<FooterConfig>(brandedDefaults.footer);
 
-  /* Rich-text helpers (step 2) — now backed by the TipTap editor (ted.editor)
-   * instead of document.execCommand. TipTap owns a real document model +
-   * selection, so formatting a 200-300 page trade document is fast and never
-   * freezes the tab. The toolbar's execCommand-style command names are mapped to
-   * TipTap chains below so the existing toolbar JSX is unchanged. */
-  // On a very LARGE document a formatting command can still take a beat (huge
-  // selection + re-render). Show a brief loader for those, painted a frame BEFORE
-  // the command runs so the user sees "Applying formatting…"; small docs run
-  // inline (instant — no flash).
-  const [editorBusy, setEditorBusy] = useState(false);
-  const runFmt = (fn: () => void) => {
-    const big = (content?.length ?? 0) > 40000;
-    if (!big) { fn(); return; }
-    setEditorBusy(true);
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      try { fn(); } finally { setEditorBusy(false); }
-    }));
-  };
-  // Indent / outdent: nudge list nesting inside a list, else the ParagraphIndent
-  // margin-left attribute across the selection (mirrors the CTC editor).
-  const changeIndent = (delta: number) => {
-    const e = ted.editor; if (!e) return;
-    if (e.isActive('listItem')) {
-      const c = e.chain().focus();
-      (delta > 0 ? c.sinkListItem('listItem') : c.liftListItem('listItem')).run();
-      return;
-    }
-    const { state, view } = e;
-    const { from, to } = state.selection;
-    const tr = state.tr;
-    let changed = false;
-    state.doc.nodesBetween(from, to, (node, pos) => {
-      if (node.type.name !== 'paragraph' && node.type.name !== 'heading') return;
-      const cur = (node.attrs.indent as number) || 0;
-      const next = Math.max(0, Math.min(10, cur + delta));
-      if (next !== cur) { tr.setNodeMarkup(pos, undefined, { ...node.attrs, indent: next }); changed = true; }
-    });
-    if (changed) { view.dispatch(tr); e.commands.focus(); }
-  };
-  const exec = (cmd: string, value?: string) => {
-    const e = ted.editor; if (!e) return;
-    runFmt(() => {
-      const c = e.chain().focus();
-      switch (cmd) {
-        case 'bold':          c.toggleBold().run(); break;
-        case 'italic':        c.toggleItalic().run(); break;
-        case 'underline':     c.toggleUnderline().run(); break;
-        case 'strikeThrough': c.toggleStrike().run(); break;
-        case 'superscript':   c.toggleSuperscript().run(); break;
-        case 'subscript':     c.toggleSubscript().run(); break;
-        case 'foreColor':     c.setColor(value || '#000000').run(); break;
-        case 'hiliteColor':   c.setBackgroundColor(value || '#ffffff').run(); break;
-        case 'justifyLeft':   c.setTextAlign('left').run(); break;
-        case 'justifyCenter': c.setTextAlign('center').run(); break;
-        case 'justifyRight':  c.setTextAlign('right').run(); break;
-        case 'justifyFull':   c.setTextAlign('justify').run(); break;
-        case 'insertUnorderedList': c.toggleBulletList().run(); break;
-        case 'insertOrderedList':   c.toggleOrderedList().run(); break;
-        case 'indent':        changeIndent(1); break;
-        case 'outdent':       changeIndent(-1); break;
-        case 'undo':          c.undo().run(); break;
-        case 'redo':          c.redo().run(); break;
-        case 'removeFormat':  c.unsetAllMarks().run(); break;
-        default: break;
-      }
-    });
-  };
-  // Clear formatting — strip inline marks, reset blocks to paragraph and drop
-  // alignment so the selection returns to truly plain text.
-  const clearFormatting = () => {
-    runFmt(() => { ted.editor?.chain().focus().unsetAllMarks().clearNodes().setTextAlign('left').run(); });
-  };
-  const applyFontSize = (px: string) => { runFmt(() => { ted.editor?.chain().focus().setFontSize(`${px}px`).run(); }); };
-  const applyBlock = (tag: string) => {
-    const e = ted.editor; if (!e) return;
-    runFmt(() => {
-      const c = e.chain().focus();
-      if (tag === 'p') c.setParagraph().run();
-      else if (tag === 'h1' || tag === 'h2' || tag === 'h3') c.toggleHeading({ level: Number(tag[1]) as 1 | 2 | 3 }).run();
-      else if (tag === 'blockquote') c.toggleBlockquote().run();
-      else if (tag === 'pre') c.toggleCodeBlock().run();
-    });
-  };
-  const insertLink = () => {
-    const ed = ted.editor;
-    if (!ed) return;
-    const { from, to } = ed.state.selection;
-    const selText = from !== to ? ed.state.doc.textBetween(from, to, ' ').trim() : '';
-    // Seed the prompt with the existing link, or the selected text when it looks
-    // like a URL — otherwise the user accepts the bare "https://" default and the
-    // link points nowhere (href="https://") even though the text is a real URL.
-    const existing = (ed.getAttributes('link').href as string) || '';
-    const looksUrl = /^(https?:\/\/|mailto:|tel:)/i.test(selText) || /^[\w-]+(\.[\w-]+)+/.test(selText);
-    const seed = existing || (looksUrl ? selText : 'https://');
-    const raw = window.prompt('Enter URL', seed)?.trim();
-    if (!raw || raw === 'https://' || raw === 'http://') return;   // ignore empty / protocol-only
-    const url = /^(https?:\/\/|mailto:|tel:)/i.test(raw) ? raw : `https://${raw}`;
-    if (from === to) {
-      // No selection — insert the URL itself as the clickable link text.
-      ed.chain().focus().insertContent(
-        `<a href="${url.replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer">${raw.replace(/</g, '&lt;')}</a> `
-      ).run();
-    } else {
-      ed.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
-    }
-  };
-  // TipTap keeps its own selection; `.focus()` on insert restores the last caret,
-  // so the old manual range stash/restore is no longer needed (no-op keeps the
-  // toolbar's onMouseDown handlers valid).
-  const stashSelection = () => {};
-  const insertAtCaret     = (text: string) => { ted.insertText(text); };
-  const insertHtmlAtCaret = (html: string) => { ted.insertHTML(html); };
 
   /* DOCX round-trip — mirrors the HRMS template flow. Download streams
    * the saved Word file (or one generated from `content` HTML on the
@@ -374,54 +296,6 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   // DOCX import can be slow for large (50+ page) files, so surface a loader on
   // the "Upload Word Doc" button and block repeat clicks until it resolves.
   const [docxUploading, setDocxUploading] = useState(false);
-  // 0→100 progress for the "Generating…" overlay (null = idle). The server gives
-  // no real progress, so it eases toward ~90 while rendering, snaps to 100 on done.
-  const [dl, setDl] = useState<{ kind: 'pdf' | 'docx'; progress: number } | null>(null);
-  const runDlProgress = (kind: 'pdf' | 'docx') => {
-    setDl({ kind, progress: 6 });
-    let p = 6;
-    return window.setInterval(() => { p = Math.min(90, p + Math.random() * 7 + 2); setDl(d => (d ? { ...d, progress: Math.round(p) } : d)); }, 300);
-  };
-  /* downloadDocx() lived here and was removed with its toolbar button — the
-   * Library list owns DOCX downloads now (see ClmTradeDocumentsPage's
-   * "Download as Doc / PDF" menu). runDlProgress/dl stay: downloadPdf below
-   * still drives the same progress overlay. */
-
-  /* Download as PDF — rendered server-side with the FULL page-shell (branded
-   * header + body content + footer), not just the editor body. */
-  const downloadPdf = async () => {
-    if (!existing?.id) {
-      toast.error('Save draft first', 'Save the trade document draft before downloading as PDF.');
-      return;
-    }
-    if (dirty) {
-      toast.warning('Save your changes', 'You have unsaved edits — save the trade document before downloading.');
-      return;
-    }
-    const timer = runDlProgress('pdf');
-    try {
-      const resp = await api.get(`/clm/trade-doc-library/${editingId}/download-pdf`, { responseType: 'blob' });
-      window.clearInterval(timer); setDl(d => (d ? { ...d, progress: 100 } : d));
-      const url  = URL.createObjectURL(new Blob([resp.data], { type: 'application/pdf' }));
-      const a    = document.createElement('a');
-      a.href = url;
-      a.download = `${existing?.code || 'trade-document'}.pdf`;
-      document.body.appendChild(a); a.click(); a.remove();
-      URL.revokeObjectURL(url);
-      await new Promise(res => setTimeout(res, 400)); // let 100% show briefly
-    } catch (e: any) {
-      window.clearInterval(timer);
-      let msg = 'Please try again.';
-      try {
-        const blob = e?.response?.data;
-        if (blob instanceof Blob) { const json = JSON.parse(await blob.text()); if (json?.message) msg = json.message; }
-        else if (typeof e?.response?.data?.message === 'string') msg = e.response.data.message;
-      } catch { /* keep default */ }
-      toast.error('Download failed', msg);
-    } finally {
-      setDl(null);
-    }
-  };
   /**
    * Seed converted Word HTML into the editor, then check the size it actually
    * became — and put the old document back if it is over the ceiling.
@@ -489,7 +363,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
         toast.success('Imported', `${file.name} loaded into the editor.`);
         return;
       }
-      const { data } = await api.post(`/clm/trade-doc-library/${editingId}/upload-docx`, fd, {
+      const { data } = await api.post(`${TD_LIBRARY_URL}/${editingId}/upload-docx`, fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       const row = data?.data;
@@ -525,10 +399,10 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
     if (existing) {
       setName(existing.name ?? '');
       setTitle(existing.title ?? '');
-      setDocType(existing.doc_type ?? DOC_TYPES[0]);
+      setDocType(scopeLabel(existing.document_scope ?? existing.doc_type));
       setPurpose(existing.purpose ?? '');
       setParties(new Set((existing.party ?? '').split(',').map(s => s.trim()).filter(Boolean).flatMap(expandParty)));
-      setRegulatory(existing.regulatory ?? 'less');
+      setRegulatory(existing.regulatory ?? '');
       setSegments((existing.segment ?? '').split(',').map(s => s.trim()).filter(Boolean));
       setContent(existing.content ?? '');   // useCtcEditor seeds the editor from this
       savedHtml.current = existing.content ?? '';
@@ -545,10 +419,10 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
     } else {
       setName('');
       setTitle('');
-      setDocType(DOC_TYPES[0]);
+      setDocType(scopeLabel(defaultScope));
       setPurpose('');
       setParties(new Set());
-      setRegulatory('less');
+      setRegulatory('');
       setSegments([]);
       setContent('');
       savedHtml.current = null;             // new draft — the first save sends everything
@@ -609,18 +483,11 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   // so the old manual innerHTML re-seed + selectionchange caret-stash effects are
   // gone — inserts (`.focus().insertContent()`) land at the editor's last caret.
 
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !saving) onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, saving, onClose]);
-
   const headerCode = useMemo(() => {
-    if (editingId && existing?.code) return existing.code;
-    return nextCode;
+    return tdShownCode(editingId && existing?.code ? existing.code : nextCode);
   }, [editingId, existing, nextCode]);
+
+  const clearErr = (key: string) => setErrors(p => (p[key] ? { ...p, [key]: '' } : p));
 
   const toggleParty = (v: string) => {
     setParties(prev => {
@@ -629,37 +496,125 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
       else next.add(v);
       return next;
     });
-    setErrors(p => ({ ...p, party: '' }));
+    clearErr('party');
   };
 
-  // Customer/Consignee and Supplier are MUTUALLY EXCLUSIVE — a document applies
-  // to the buyer side OR the supplier side, never both. Once one side has a
-  // selection, the other side's checkboxes are disabled.
-  const hasBuyerParty    = useMemo(() => PARTY_BUYER_CONSIGNEE.some(p => parties.has(p.value)), [parties]);
-  const hasSupplierParty = useMemo(() => PARTY_SUPPLIER.some(p => parties.has(p.value)), [parties]);
-  // (The "ALL" shortcut was removed — parties are ticked individually. Its
-  // activePartyGroup / allPartiesSelected / toggleAllParties helpers went with
-  // it; hasBuyerParty / hasSupplierParty stay, they drive the mutual-exclusion
-  // disabling below.)
+  const pickCustomer = (side: CustSide) => {
+    setParties(prev => {
+      const current = custSideOf(prev);
+      const next = new Set([...prev].filter(v => !CUST_VALUES.has(v)));
+      if (current !== side) CUST_SIDES.find(c => c.key === side)?.values.forEach(v => next.add(v));
+      return next;
+    });
+    clearErr('party');
+  };
+
+  const toggleAllSuppliers = () => {
+    const enabled = PARTY_SUPPLIER.map(p => p.value);
+    setParties(prev => {
+      const allOn = enabled.every(v => prev.has(v));
+      const next = new Set([...prev].filter(v => !v.startsWith('Supplier')));
+      if (!allOn) enabled.forEach(v => next.add(v));
+      return next;
+    });
+    clearErr('party');
+  };
+
+  const dropConsigneeIfBlocked = (segName: string) => {
+    const sg = knownSegments.find(s => s.name.trim().toLowerCase() === segName.trim().toLowerCase());
+    if (sg?.buyer_consignee !== 'not_allowed') return;
+    setParties(prev => (prev.has('Consignee') ? new Set([...prev].filter(v => v !== 'Consignee' && v !== 'Buyer')) : prev));
+  };
+
+  const pickRegulatory = (v: 'highly' | 'less') => {
+    if (v !== regulatory) setSegments([]);
+    setRegulatory(v);
+    clearErr('reg');
+  };
+
+  const pickSegment = (segName: string) => {
+    setSegments(segName ? [segName] : []);
+    if (segName) dropConsigneeIfBlocked(segName);
+    clearErr('segment');
+  };
+
+  const fpSnap = useRef<{ html: string; header: HeaderConfig; footer: FooterConfig; dirty: boolean } | null>(null);
+
+  const openFullPage = () => {
+    fpSnap.current = { html: ted.editor?.getHTML() ?? content, header: headerConfig, footer: footerConfig, dirty };
+    setFullPage(true);
+  };
+
+  const closeFullPage = () => {
+    if (ted.editor) setContent(ted.editor.getHTML());
+    setPreviewOpen(false);
+    setFullPage(false);
+  };
+
+  const fullPageChanged = () => {
+    const snap = fpSnap.current;
+    if (!snap) return false;
+    return (ted.editor?.getHTML() ?? content) !== snap.html
+      || JSON.stringify(headerConfig) !== JSON.stringify(snap.header)
+      || JSON.stringify(footerConfig) !== JSON.stringify(snap.footer);
+  };
+
+  const cancelFullPage = async () => {
+    if (askingRef.current) return;
+    if (fullPageChanged()) {
+      askingRef.current = true;
+      setAskingDiscard(true);
+      const discard = await confirm({
+        title: 'Discard your changes?',
+        message: 'You changed this document in the full-page editor. Closing now throws those changes away.',
+        tone: 'warning',
+        icon: 'delete-back-2-line',
+        confirmLabel: 'Discard changes',
+        cancelLabel: 'Keep editing',
+      });
+      askingRef.current = false;
+      setAskingDiscard(false);
+      if (!discard) { ted.editor?.commands.focus(); return; }
+    }
+    discardFullPage();
+  };
+
+  const discardFullPage = () => {
+    const snap = fpSnap.current;
+    if (snap) {
+      if ((ted.editor?.getHTML() ?? content) !== snap.html) ted.setHTML(snap.html);
+      setContent(snap.html);
+      setHeaderConfig(snap.header);
+      setFooterConfig(snap.footer);
+      setDirty(snap.dirty);
+    }
+    setPreviewOpen(false);
+    setFullPage(false);
+  };
+
+  const saveAndReturn = async () => {
+    if (!validateStep1()) { closeFullPage(); setStep(1); return; }
+    setSaving(true);
+    const ok = await persistDraft();
+    setSaving(false);
+    if (!ok) return;
+    toast.success('Draft saved', title.trim());
+    closeFullPage();
+  };
 
   const validateStep1 = () => {
     const next: Record<string, string> = {};
-    if (!name.trim())    next.name    = 'Document type is required';
+    if (!name.trim())    next.name    = 'Select a trade document type';
     if (!title.trim())   next.title   = 'Title is required';
     else if (title.trim().length < TITLE_MIN) next.title = `Title must be at least ${TITLE_MIN} characters`;
     else if (title.trim().length > TITLE_MAX) next.title = `Title must not exceed ${TITLE_MAX} characters`;
     if (!purpose.trim()) next.purpose = 'Purpose is required';
     else if (purpose.trim().length < PURPOSE_MIN) next.purpose = `Purpose must be at least ${PURPOSE_MIN} characters`;
     else if (purpose.trim().length > PURPOSE_MAX) next.purpose = `Purpose must not exceed ${PURPOSE_MAX} characters`;
-    if (parties.size === 0) next.party = 'Select at least one applicable party';
-    // Segment is mandatory: high-regulatory trade docs target exactly one
-    // regulated segment; less-regulatory may apply to several — but at least
-    // one must be chosen.
-    if (regulatory === 'highly' && segments.length !== 1) {
-      next.segment = 'High-regulatory documents need exactly one segment';
-    } else if (segments.length === 0) {
-      next.segment = 'Select at least one segment';
-    }
+    if (!docType.trim()) next.docType = 'Select a document type';
+    if (!regulatory) next.reg = 'Select a regulatory status';
+    if (segments.length === 0) next.segment = 'Select a segment';
+    if (parties.size === 0) next.party = 'Select the customer side or at least one supplier category';
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -698,10 +653,10 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
     const payload: Omit<TdLib, 'id' | 'code'> = {
       name: name.trim(),
       title: title.trim(),
-      doc_type: docType.trim(),
+      document_scope: docType ? (docType.toLowerCase() as 'domestic' | 'international') : null,
       purpose: purpose.trim(),
       party: Array.from(parties).join(','),
-      regulatory,
+      regulatory: regulatory || undefined,
       segment: segments.length ? segments.join(', ') : null,
       file_path: null,
       // The same string the length guard above measured — re-reading the
@@ -719,9 +674,9 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
       : payload;
     try {
       if (editingId) {
-        await api.put(`/clm/trade-doc-library/${editingId}`, body);
+        await api.put(`${TD_LIBRARY_URL}/${editingId}`, body);
       } else {
-        const r = await api.post<{ data?: { id?: number } }>('/clm/trade-doc-library', payload);
+        const r = await api.post<{ data?: { id?: number } }>(TD_LIBRARY_URL, payload);
         const newId = r.data?.data?.id;
         if (newId) setEditingId(newId);
       }
@@ -729,7 +684,14 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
       setDirty(false);   // saved — download/export now reflect the current content
       return true;
     } catch (e: any) {
-      toast.error('Save failed', e?.response?.data?.message ?? 'Could not save');
+      const fieldErrs = serverFieldErrors(e?.response?.data?.errors);
+      if (Object.keys(fieldErrs).length) {
+        setErrors(p => ({ ...p, ...fieldErrs }));
+        if (!fullPage) setStep(1);
+        toast.error('Save failed', Object.values(fieldErrs)[0]);
+      } else {
+        toast.error('Save failed', e?.response?.data?.message ?? 'Could not save');
+      }
       return false;
     }
   };
@@ -738,6 +700,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   // during a real save), then advances. The id captured here makes step 2 an
   // update of the same row.
   const goNext = async () => {
+    if (step === 2) return;
     if (!validateStep1()) return;
     setSaving(true);
     const ok = await persistDraft();
@@ -749,1226 +712,471 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   // the last loaded snapshot (the editor is otherwise uncontrolled — QA #40).
   const goBack = () => { if (ted.editor) setContent(ted.editor.getHTML()); setStep(1); };
 
-  const handleSave = async () => {
+  const handleSave = async (finish: boolean) => {
     if (!validateStep1()) {
       setStep(1);
       return;
     }
-    // "Added" vs "Updated" is decided by whether this was originally a NEW draft
-    // (existing prop) — not `editingId`, which "Save & Next" may already have set.
     const wasNew = !existing?.id;
     setSaving(true);
+    setSavingAs(finish ? 'final' : 'draft');
     const ok = await persistDraft();
     setSaving(false);
-    if (ok) {
-      toast.success(wasNew ? 'Added' : 'Updated', title.trim());
+    setSavingAs(null);
+    if (!ok) return;
+    if (finish) {
+      toast.success(wasNew ? 'Trade document submitted' : 'Trade document updated', title.trim());
       onSaved();
+    } else {
+      toast.success('Draft saved', title.trim());
     }
   };
 
   const onAddNewName = async (newName: string) => {
-    try {
-      const r = await api.post<{ status: boolean; data: TdName }>(
-        '/clm/trade-doc-names',
-        { name: newName },
-      );
-      const created = r.data.data;
-      setNames(prev => [...prev, created]);
-      setName(created.name);
-      setQuickAddOpen(false);
-      toast.success('Added', created.name);
-      // Let the page refresh the list it also renders on its Document Name tab.
-      onNamesChanged?.();
-    } catch (e: any) {
-      toast.error('Save failed', e?.response?.data?.message ?? 'Could not save');
-    }
+    const r = await api.post<{ status: boolean; data: TdName }>(TD_NAMES_URL, { name: newName });
+    const created = r.data.data;
+    setNames(prev => [...prev, created]);
+    setName(created.name);
+    clearErr('name');
+    setQuickAddOpen(false);
+    toast.success('Trade document type created', created.name);
+    onNamesChanged?.();
   };
 
   if (!open) return null;
 
-  return createPortal(
-    <div
-      className="tdw-overlay"
-      role="dialog"
-      aria-modal="true"
+  const regLabel = regulatory === 'highly' ? 'High Regulatory' : 'Low Regulatory';
+  const custPick = custSideOf(parties);
+  const supCount = PARTY_SUPPLIER.filter(p => parties.has(p.value)).length;
+  const supAllOn = supCount === PARTY_SUPPLIER.length;
+  const hasContent = textLength > 0;
+  const typeOptions = [
+    ...names
+      .filter(n => n.name === name || (n.status ?? 'active').toLowerCase() !== 'inactive')
+      .map(n => {
+        const drafted = n.in_use ?? 0;
+        const by = n.creator?.name || n.created_by_name;
+        return {
+          value: n.name, title: n.name, code: n.code, icon: WZ_ICON.docSm,
+          meta: [
+            { icon: WZ_ICON.userXs, text: by ? `Created by ${by}` : null },
+            { text: `${drafted} ${drafted === 1 ? 'document' : 'documents'} drafted` },
+          ],
+        };
+      }),
+    ...(name && !names.some(n => n.name === name) ? [{ value: name, title: name, icon: WZ_ICON.docSm }] : []),
+  ];
+  const docTypeOptions = [
+    ...DOC_TYPES.map(v => ({ value: v, label: v })),
+    ...(docType && !(DOC_TYPES as readonly string[]).includes(docType) ? [{ value: docType, label: docType }] : []),
+  ];
+
+  const typeRow = names.find(n => n.name === name);
+  const custLabel = custPick ? CUST_SIDES.find(c => c.key === custPick)?.title : '';
+  const partySub = [custLabel, supCount ? `${supCount} ${supCount === 1 ? 'supplier' : 'suppliers'}` : ''].filter(Boolean).join(' · ');
+  const editorChips: ClmDocChip[] = [
+    { icon: WZ_ICON.idCard, label: 'Document ID', value: headerCode, sub: editingId ? 'Saved draft' : 'Auto generated' },
+    { icon: WZ_ICON.docSm, label: 'Trade Document Type', value: name, sub: typeRow?.code, accent: true },
+    { icon: WZ_ICON.globe, label: 'Document Type', value: docType, sub: docType ? 'Segment rule' : null },
+    { icon: WZ_ICON.layers, label: 'Segment', value: segments[0], sub: segInfo?.code },
+    { icon: WZ_ICON.shield, label: 'Regulatory Status', value: regulatory ? regLabel : null, sub: segInfo ? `Customer ≠ Consignee: ${ccBlocked ? 'Not Allowed' : 'Allowed'}` : null },
+    { icon: WZ_ICON.usersSm, label: 'Applicable Parties', value: parties.size ? `${parties.size} selected` : null, sub: partySub || null },
+  ];
+  const docTitle = title.trim() || headerCode;
+  const removeHeaderFooter = (zone: 'header' | 'footer') => {
+    if (zone === 'header') setHeaderConfig(h => ({ ...h, show_title: false, show_logo: false }));
+    else setFooterConfig(ft => ({ ...ft, text: '', show_page_number: false }));
+    setDirty(true);
+    toast.success(zone === 'header' ? 'Header removed' : 'Footer removed');
+  };
+  const clearHeaderFooter = () => {
+    setHeaderConfig(h => ({ ...h, title: '', subtitle: '', show_logo: false }));
+    setFooterConfig(ft => ({ ...ft, text: '' }));
+    setDirty(true);
+  };
+  const phAccess = placeholderAccess(parties);
+
+  const editorShell = fullPage && (
+    <ClmDocEditor
+      eyebrow={`Trade Documents · ${existing ? 'Edit Trade Document' : 'Draft New Trade Document'}`}
+      sub={`${docTitle} · ${headerCode}`}
+      icon={WZ_ICON.penMd}
+      chips={editorChips}
+      editor={ted.editor}
+      actions={{
+        onUploadWord: () => docxRef.current?.click(),
+        onPlaceholder: () => setPickerOpen(true),
+        onNewDocument: clearHeaderFooter,
+        placeholders: () => [
+          ...(['customer', 'consignee', 'supplier'] as const).filter(k => phAccess[k]).map(k => ({ group: PH_GROUP_LABEL[k], items: PH_FIELDS[k] })),
+          { group: PH_GROUP_LABEL.standard, items: PH_FIELDS.standard },
+        ],
+        onInsertToken: token => ted.insertText(token),
+        onHeaderFooter: zone => setHfRequest(r => ({ zone, n: (r?.n ?? 0) + 1 })),
+        onRemoveHeaderFooter: removeHeaderFooter,
+        onPageNumbers: () => {
+          setFooterConfig(ft => ({ ...ft, show_page_number: true }));
+          setDirty(true);
+          setHfRequest(r => ({ zone: 'footer', n: (r?.n ?? 0) + 1 }));
+        },
+        onModeChange: setViewOnly,
+        hf: () => ({
+          logo: headerConfig.show_logo ? headerConfig.logo_url : null,
+          logoH: headerConfig.logo_height,
+          header: headerConfig.show_title ? [headerConfig.title, headerConfig.subtitle] : [],
+          footer: [footerConfig.text || ''],
+          pageNumber: footerConfig.show_page_number,
+        }),
+        page: { setup: pageSetup, margins, onChange: (st, m) => { setPageSetup(st); setMargins(m); } },
+        printTitle: docTitle,
+        pageLabel: (n, total) => formatPageNumber(footerConfig.page_number_format, n, total),
+      }}
+      paneIcon={WZ_ICON.penPane}
+      paneSub={(
+        <span className="tdw-edpills">
+          <TdwCharCounter textLength={textLength} />
+          {editingId && !dirty && <span className="tdw-saved">{MasterIcon.check()}Saved</span>}
+        </span>
+      )}
+      paneActions={(
+        <>
+          <input ref={docxRef} type="file" accept=".doc,.docx" hidden
+            onChange={e => { const f = e.target.files?.[0]; if (f) void uploadDocx(f); e.currentTarget.value = ''; }} />
+          <button type="button" className="cde-act" disabled={viewOnly} onMouseDown={e => e.preventDefault()} onClick={() => setClausePickerOpen(true)}>
+            {WZ_ICON.book}Clause Library
+          </button>
+          <button type="button" className="cde-act" title="Preview the document as pages" onMouseEnter={() => void loadPreview()} onMouseDown={e => e.preventDefault()} onClick={() => setPreviewOpen(true)}>
+            {WZ_ICON.eye}Preview
+          </button>
+          <button type="button" className="cde-act" disabled={saving} onClick={() => void handleSave(false)}>
+            {savingAs === 'draft' ? <MkSpin /> : WZ_ICON.save}Save Draft
+          </button>
+          <button type="button" className="cde-up" disabled={docxUploading || viewOnly} onClick={() => docxRef.current?.click()}
+            title={hasContent ? 'Replace the current content with another Word document' : 'Upload a Word document (.docx, .doc) into the editor'}>
+            {docxUploading ? <MkSpin /> : WZ_ICON.upload}{hasContent ? 'Replace Word Document' : 'Upload Word Document'}
+          </button>
+        </>
+      )}
+      side={{
+        icon: WZ_ICON.tagMd,
+        title: 'Document Placeholders',
+        sub: 'Click a placeholder to insert it at the cursor',
+        body: (
+          <ClmPlaceholderPanel
+            access={phAccess}
+            detailsLabel="Document Basic Details"
+            content={content}
+            onInsertText={t => { if (viewOnly) toast.info('Switch to Editing mode to insert placeholders'); else ted.insertText(t); }}
+            onInsertHtml={h => { if (viewOnly) toast.info('Switch to Editing mode to insert placeholders'); else ted.insertHTML(h); }}
+            onReplaceHtml={html => { ted.setHTML(html); setContent(html); setDirty(true); toast.success('Product table updated'); }}
+          />
+        ),
+      }}
+      ruler={{ margins, onChange: setMargins }}
+      note={<>Your draft for <b>{docTitle}</b> is kept when you return to the form.</>}
+      saving={saving || docxUploading}
+      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || askingDiscard || previewOpen}
+      onCancel={cancelFullPage}
+      onReturn={() => void saveAndReturn()}
+      onSaveShortcut={() => void handleSave(false)}
     >
-      <style>{TDW_CSS}</style>
-
-      {/* Full overlay while a Word file is uploaded/converted or a PDF/DOCX is
-          generated — all are slow for a big/table-rich document, so a clear
-          page loader (with a 0→100% ring for downloads) beats a button spinner. */}
-      {(docxUploading || dl) && createPortal(
-        <div style={{ position: 'fixed', inset: 0, zIndex: TDW_BLOCKING_Z, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(8,30,42,.5)', backdropFilter: 'blur(2px)' }}>
-          <div style={{ width: 300, background: '#fff', borderRadius: 18, padding: '26px 24px 22px', textAlign: 'center', boxShadow: '0 24px 60px rgba(8,40,60,.32)' }}>
-            {dl ? (
-              <TdwProgressRing value={dl.progress} />
-            ) : (
-              <svg className="tdw-spin" width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#0891b2" strokeWidth="2.4" strokeLinecap="round" style={{ margin: '0 auto', display: 'block' }}><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
-            )}
-            <div style={{ fontSize: 16, fontWeight: 800, color: '#0c2c3a', marginTop: 14 }}>
-              {dl ? (dl.kind === 'pdf' ? 'Generating PDF…' : 'Generating Word file…') : 'Uploading & converting…'}
+      <style>{CTC_EDITOR_CSS}</style>
+      <div className="clm-editor-split">
+        <div className="tdw-editor-scroll">
+          <HeaderFooterPanel
+            header={headerConfig} setHeader={setHeaderConfig}
+            footer={footerConfig} setFooter={setFooterConfig}
+            uploadLogoEndpoint={`${TD_LIBRARY_URL}/upload-header-logo`}
+            pageWidth={clmPageSize(pageSetup).w}
+            pageMargins={{ left: margins.left, right: margins.right }}
+            pageColor={pageSetup.bg}
+            readOnly={viewOnly}
+            hfRequest={hfRequest}
+            pageTotal={pageTotal}
+            pageChrome
+            skin="clm"
+          >
+            <div className="tdw-editor">
+              {!ted.editor && (
+                <div className="tdw-editor-wait"><MkSpin /><span>Preparing editor…</span></div>
+              )}
+              <CtcEditorContent
+                editor={ted.editor}
+                pageView
+                margins={margins}
+                footerText={(footerConfig as { text?: string }).text || ''}
+              />
             </div>
-            <div style={{ fontSize: 12.5, fontWeight: 500, color: '#5e7888', marginTop: 6, lineHeight: 1.5 }}>Please wait — a large file can take a few seconds.</div>
-            <div style={{ fontSize: 11, fontWeight: 700, color: '#0e7490', marginTop: 8 }}>Max 1,000,000 characters (~1 MB)</div>
-          </div>
-        </div>,
-        document.body,
-      )}
-
-      {/* While a Save is in flight, lock the WHOLE modal — the button spinner
-          alone didn't stop the user from editing fields or switching steps
-          mid-save. This overlay captures every pointer event until it resolves.
-          Portalled for the same reason as the upload overlay above: Full Page
-          renders on document.body and would otherwise cover it. */}
-      {saving && createPortal(
-        <div style={{ position: 'fixed', inset: 0, zIndex: TDW_BLOCKING_Z, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(8,30,42,.32)', backdropFilter: 'blur(1.5px)', cursor: 'wait' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12, background: '#fff', borderRadius: 14, padding: '14px 22px', boxShadow: '0 18px 44px rgba(8,40,60,.28)' }}>
-            <svg className="tdw-spin" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0891b2" strokeWidth="2.6" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
-            <span style={{ fontSize: 14, fontWeight: 700, color: '#0c2c3a' }}>Saving…</span>
-          </div>
-        </div>,
-        document.body,
-      )}
-
-      <div className="tdw-shell">
-        {/* ── Header strip ── */}
-        <div className="tdw-head">
-          <div className="tdw-head-left">
-            <div className="tdw-head-ico">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-              </svg>
-            </div>
-            <div className="tdw-head-text">
-              <div className="tdw-head-title">{editingId ? 'Edit Trade Document' : 'Draft New Trade Document'}</div>
-              <div className="tdw-head-sub">Create a reusable trade document draft for CLM workflows</div>
-            </div>
-          </div>
-          <div className="tdw-head-right">
-            <div className="tdw-id-chip">
-              <div className="tdw-id-chip-label">TRADE DOCUMENT ID</div>
-              <div className="tdw-id-chip-val">{headerCode}</div>
-            </div>
-            <button type="button" className="tdw-close" onClick={onClose} aria-label="Close" disabled={saving}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
+          </HeaderFooterPanel>
         </div>
-
-        {/* ── Stepper ── */}
-        <div className="tdw-stepper">
-          <div className="tdw-stepper-row">
-            {STEPS.map((s, idx) => {
-              const active   = s.key === step;
-              const complete = s.key < step;
-              return (
-                <div key={s.key} className={`tdw-step ${active ? 'is-active' : ''} ${complete ? 'is-complete' : ''}`}>
-                  <div className="tdw-step-num">
-                    {complete
-                      ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3"><polyline points="20 6 9 17 4 12" /></svg>
-                      : <span>{s.key}</span>}
-                  </div>
-                  <div className="tdw-step-text">
-                    <div className="tdw-step-label">{s.label}</div>
-                    <div className="tdw-step-sub">{s.sub}</div>
-                  </div>
-                  {idx < STEPS.length - 1 && <div className={`tdw-step-line ${complete ? 'is-complete' : ''}`} />}
-                </div>
-              );
-            })}
-          </div>
-          <div className="tdw-stepper-progress">
-            <div className="tdw-stepper-bars">
-              <span className={`tdw-stepper-bar ${step >= 1 ? 'on' : ''}`} />
-              <span className={`tdw-stepper-bar ${step >= 2 ? 'on' : ''}`} />
-            </div>
-            <div className="tdw-stepper-label">Step {step} of {STEPS.length}</div>
-          </div>
-        </div>
-
-        {/* ── Body ── */}
-        <div className={`tdw-body ${step === 2 ? 'tdw-body-editor' : ''}`}>
-          {step === 1 ? (
-            <div className="tdw-step-body">
-              <div className="tdw-grid-2">
-                <div className="tdw-field">
-                  <label className="tdw-label">Trade Document Type <span className="tdw-req">*</span></label>
-                  <div className="tdw-inline-add">
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <MasterSelect
-                        key={`tdw-name-${names.length}`}
-                        value={name}
-                        invalid={!!errors.name}
-                        placeholder="— Select Document —"
-                        options={[
-                          ...names.map(n => ({ value: n.name, label: n.name })),
-                          ...(name && !names.find(n => n.name === name) ? [{ value: name, label: name }] : []),
-                        ]}
-                        onChange={(v) => { setName(v); setErrors(p => ({ ...p, name: '' })); }}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="tdw-add-mini"
-                      title="Add new Trade Document Name"
-                      onClick={() => setQuickAddOpen(true)}
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                    </button>
-                  </div>
-                  <div className="tdw-hint">Sourced from Trade Documents List — click + to add</div>
-                  {errors.name && <div className="tdw-err">{errors.name}</div>}
-                </div>
-
-                <div className="tdw-field">
-                  <label className="tdw-label">
-                    Trade Document Title <span className="tdw-req">*</span>
-                    <span className="tdw-count" style={{ color: title.length >= TITLE_MAX ? '#b45309' : undefined }}>{title.length}/{TITLE_MAX}</span>
-                  </label>
-                  <input
-                    type="text"
-                    className={`tdw-input ${errors.title ? 'is-err' : ''}`}
-                    placeholder="e.g. Supplier Self Declaration Form"
-                    value={title}
-                    maxLength={TITLE_MAX}
-                    minLength={TITLE_MIN}
-                    onChange={e => { setTitle(e.target.value.slice(0, TITLE_MAX)); setErrors(p => ({ ...p, title: '' })); }}
-                  />
-                  {errors.title && <div className="tdw-err">{errors.title}</div>}
-                </div>
-              </div>
-
-              {/* Segment Regulatory Status + Segments — same model as the
-                  Agreement wizard: High-reg → single segment; Less-reg →
-                  multi-select (or none = all standard segments). */}
-              <div className="tdw-reg">
-                <div className="tdw-reg-head">
-                  <span className="tdw-reg-ico">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
-                  </span>
-                  Segment Regulatory Status <span className="tdw-req">*</span>
-                </div>
-                <div className="tdw-reg-grid">
-                  <label className={`tdw-reg-opt tdw-reg-high ${regulatory === 'highly' ? 'is-on' : ''}`}>
-                    <input type="radio" name="tdw-reg" checked={regulatory === 'highly'} onChange={() => { setRegulatory('highly'); setSegments([]); setErrors(p => ({ ...p, segment: '' })); }} />
-                    <span className="tdw-reg-opt-dot" />
-                    <div>
-                      <div className="tdw-reg-opt-title">High Regulatory</div>
-                      <div className="tdw-reg-opt-sub">Requires specific segment &amp; compliance review</div>
-                    </div>
-                  </label>
-                  <label className={`tdw-reg-opt tdw-reg-less ${regulatory === 'less' ? 'is-on' : ''}`}>
-                    <input type="radio" name="tdw-reg" checked={regulatory === 'less'} onChange={() => { setRegulatory('less'); setSegments([]); setErrors(p => ({ ...p, segment: '' })); }} />
-                    <span className="tdw-reg-opt-dot" />
-                    <div>
-                      <div className="tdw-reg-opt-title">Less Regulatory</div>
-                      <div className="tdw-reg-opt-sub">Applicable to all standard segments by default</div>
-                    </div>
-                  </label>
-                </div>
-                <div className="tdw-field" style={{ marginTop: 12 }}>
-                  <label className="tdw-label">
-                    {regulatory === 'highly' ? <>Segment <span className="tdw-req">*</span></> : <>Segments (select one or more) <span className="tdw-req">*</span></>}
-                  </label>
-                  {regulatory === 'highly' ? (
-                    <MasterSelect
-                      key={`tdw-seg-h-${segmentOptions.length}`}
-                      value={segments[0] ?? ''}
-                      invalid={!!errors.segment}
-                      placeholder={segmentOptions.length ? '— Select Segment —' : 'No highly-regulated segments configured'}
-                      options={segmentOptions}
-                      onChange={(v) => { setSegments(v ? [v] : []); setErrors(p => ({ ...p, segment: '' })); }}
-                    />
-                  ) : (
-                    <MasterMultiSelect
-                      key={`tdw-seg-l-${segmentOptions.length}`}
-                      value={segments}
-                      invalid={!!errors.segment}
-                      placeholder={segmentOptions.length ? '— Select Segments —' : 'No less-regulated segments configured'}
-                      options={segmentOptions}
-                      onChange={(vs) => { setSegments(vs); setErrors(p => ({ ...p, segment: '' })); }}
-                      /* Portalled to <body>, so this class is the only way the
-                         menu gets CLM's teal instead of the component's own
-                         indigo. */
-                      menuClassName="clm-mms-menu"
-                    />
-                  )}
-                  {errors.segment && <div className="tdw-err">{errors.segment}</div>}
-                </div>
-              </div>
-
-              <div className="tdw-field">
-                <label className="tdw-label">
-                  Purpose <span className="tdw-req">*</span>
-                  <span className="tdw-count" style={{ color: purpose.length >= PURPOSE_MAX ? '#b45309' : undefined }}>{purpose.length}/{PURPOSE_MAX}</span>
-                </label>
-                <input
-                  type="text"
-                  className={`tdw-input ${errors.purpose ? 'is-err' : ''}`}
-                  placeholder="e.g. Vendor onboarding compliance verification"
-                  value={purpose}
-                  maxLength={PURPOSE_MAX}
-                  minLength={PURPOSE_MIN}
-                  onChange={e => { setPurpose(e.target.value.slice(0, PURPOSE_MAX)); setErrors(p => ({ ...p, purpose: '' })); }}
-                />
-                {errors.purpose && <div className="tdw-err">{errors.purpose}</div>}
-              </div>
-
-              <div className="tdw-party">
-                <div className="tdw-party-top">
-                  <div className="tdw-party-head">
-                    <span className="tdw-party-ico">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
-                    </span>
-                    Applicable Party <span className="tdw-req">*</span>
-                  </div>
-                </div>
-                <div className="tdw-party-row">
-                  <div className="tdw-party-label">CUSTOMER & CONSIGNEE</div>
-                  <div className="tdw-party-options">
-                    {PARTY_BUYER_CONSIGNEE.map(p => (
-                      <label key={p.value} className={`tdw-checkbox ${parties.has(p.value) ? 'is-on' : ''}`}
-                        title={hasSupplierParty ? 'A Supplier is selected — a document applies to either the Customer/Consignee side or the Supplier side, not both.' : undefined}
-                        style={hasSupplierParty ? { opacity: 0.4, pointerEvents: 'none' } : undefined}>
-                        <input type="checkbox" checked={parties.has(p.value)} disabled={hasSupplierParty} onChange={() => toggleParty(p.value)} />
-                        <span className="tdw-checkbox-emoji">{p.icon}</span>
-                        <span className="tdw-checkbox-label">{p.label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <div className="tdw-party-row tdw-party-row--top">
-                  <div className="tdw-party-label">SUPPLIER</div>
-                  {/* Grouped like the Supplier Type dropdown: the top-level types, then each service group under its title. */}
-                  <div className="tdw-party-groups">
-                    {PARTY_SUPPLIER_GROUPS.map(g => (
-                      <div key={g.group ?? 'top'} className="tdw-party-group">
-                        {g.group && <div className="tdw-party-group-title">{g.group}</div>}
-                        <div className="tdw-party-options">
-                          {g.items.map(p => {
-                            /* Trade documents apply to Material / Goods suppliers only for now: every other
-                               supplier type is disabled. One already ticked on an older document can still be
-                               unticked, so the document can be corrected. */
-                            const typeOff = !TRADE_DOC_SUPPLIER_TYPES.has(p.value) && !parties.has(p.value);
-                            const off = hasBuyerParty || typeOff;
-                            return (
-                              <label key={p.value} className={`tdw-checkbox ${parties.has(p.value) ? 'is-on' : ''}`}
-                                title={hasBuyerParty ? 'A Customer/Consignee is selected — a document applies to either the Customer/Consignee side or the Supplier side, not both.'
-                                  : typeOff ? 'Trade documents apply to Material / Goods suppliers only' : undefined}
-                                style={off ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}>
-                                <input type="checkbox" checked={parties.has(p.value)} disabled={off} onChange={() => toggleParty(p.value)} />
-                                <span className="tdw-checkbox-emoji">{p.icon}</span>
-                                <span className="tdw-checkbox-label">{p.label}</span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                <div className="tdw-party-hint">Select all parties this document applies to.</div>
-                {errors.party && <div className="tdw-err">{errors.party}</div>}
-              </div>
-            </div>
-          ) : (
-            <div className="tdw-step-body">
-              {/* In full page the shell is portalled to <body> so its
-                  position:fixed is relative to the viewport — otherwise the
-                  modal's CSS transform traps it inside the modal box. */}
-              {(() => { const editorShell = (
-              <div className={`tdw-editor-shell ${fullPage ? 'tdw-editor-shell-full' : ''}`}>
-                {/* ProseMirror + toolbar base styles for the TipTap editor content. */}
-                <style>{CTC_EDITOR_CSS}</style>
-                {/* Formatting loader — shown only for LARGE documents while a
-                    format command applies (painted a frame before the op runs),
-                    so the user sees it's working. Small docs are instant. */}
-                {editorBusy && (
-                  <div style={{ position: 'absolute', inset: 0, zIndex: 40, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, background: 'rgba(236,253,255,.74)', backdropFilter: 'blur(2px)' }}>
-                    <svg className="tdw-spin" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#0891b2" strokeWidth="2.6" strokeLinecap="round" style={{ display: 'block' }}><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
-                    <div style={{ fontSize: 13.5, fontWeight: 800, color: '#0e7490', letterSpacing: '.02em' }}>Applying formatting…</div>
-                    <div style={{ fontSize: 11, fontWeight: 500, color: '#5e7888' }}>Large document — this can take a moment.</div>
-                  </div>
-                )}
-                <div className="tdw-editor-head">
-                  <div className="tdw-editor-title">
-                    <span className="tdw-editor-title-ico">
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
-                    </span>
-                    <div className="tdw-editor-title-text">
-                      <div className="tdw-editor-title-main">Draft Document Content</div>
-                      {fullPage && <div className="tdw-editor-title-sub">Write or paste your trade document text below</div>}
-                    </div>
-                  </div>
-                  <div className="tdw-editor-actions">
-                    <input ref={docxRef} type="file" accept=".doc,.docx" style={{ display: 'none' }}
-                           onChange={e => { const f = e.target.files?.[0]; if (f) void uploadDocx(f); e.currentTarget.value = ''; }} />
-                    {/* In edit mode, surface the currently attached Word file so the
-                        user can see it exists — Upload Word Doc replaces it, and the
-                        Library list downloads it. (The tooltip used to point at a
-                        Download DOCX button that no longer sits in this toolbar.) */}
-                    {editingId && existing?.file_path && (
-                      <span className="tdw-editor-file" title="Currently attached Word file — Upload Word Doc to replace it, or download it from the Trade Document Library list"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 600, color: '#0e7490', background: '#ecfeff', border: '1px solid #a5f3fc', borderRadius: 8, padding: '5px 10px', maxWidth: 240 }}>
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(existing?.name || existing?.title || 'Trade document')}.docx</span>
-                      </span>
-                    )}
-                    {/* DOCX only — Stage 2 exports the editable Word file. The
-                        full combined PDF preview lives on the Library list as
-                        "Download Draft PDF". */}
-                    {/* Download DOCX moved OUT of the editor — the Trade Document
-                        Library list's Action column offers Download as Doc /
-                        Download as PDF. Mirrors the Agreement Wizard, which was
-                        cleared the same way. */}
-                    <button type="button" className="tdw-editor-btn" disabled={docxUploading} onClick={() => docxRef.current?.click()} title={docxUploading ? 'Importing your Word file…' : (editingId ? 'Upload a revised Word file' : 'Import content from a Word file')}>
-                      {docxUploading ? (
-                        <>
-                          <svg className="tdw-spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
-                          Uploading…
-                        </>
-                      ) : (
-                        <>
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
-                          Upload Word Doc
-                        </>
-                      )}
-                    </button>
-                    <button type="button" className="tdw-editor-btn" onMouseDown={e => { e.preventDefault(); stashSelection(); }} onClick={() => setPickerOpen(true)}>
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><polyline points="16 18 22 12 16 6" /><polyline points="8 6 2 12 8 18" /></svg>
-                      {'{}'} Placeholder
-                    </button>
-                    <button
-                      type="button" className="tdw-editor-btn"
-                      onMouseDown={e => { e.preventDefault(); stashSelection(); }}
-                      onClick={() => setTablePickerOpen(true)}
-                      title="Insert table"
-                    >
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
-                      Insert Table
-                    </button>
-                    <button type="button" className="tdw-editor-btn" onMouseDown={e => { e.preventDefault(); stashSelection(); }} onClick={() => setClausePickerOpen(true)}>
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></svg>
-                      Clause Library
-                    </button>
-                    {/* Live Preview — the actual PDF, rendered from the same
-                        blade the download uses, so what is checked here is what
-                        gets sent. Full page only: at modal width the split
-                        leaves neither pane usable. */}
-                    {fullPage && (
-                      <button
-                        type="button"
-                        className={`tdw-editor-btn ${previewOpen ? 'is-on' : ''}`}
-                        onClick={() => setPreviewOpen(v => !v)}
-                        title={previewOpen ? 'Hide the live PDF preview' : 'Show the live PDF preview'}
-                      >
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
-                        {previewOpen ? 'Hide Preview' : 'Live Preview'}
-                      </button>
-                    )}
-                    {/* Full Page — expands the drafting area to fill the screen
-                        (and collapses back). Lets the user draft long content
-                        without the modal frame cramping the editor. */}
-                    <button type="button" className={`tdw-editor-btn ${fullPage ? 'is-on' : ''}`} onClick={() => { if (ted.editor) setContent(ted.editor.getHTML()); setFullPage(v => !v); }} title={fullPage ? 'Exit full page' : 'Edit in full page'}>
-                      {fullPage ? (
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 14h6v6" /><path d="M20 10h-6V4" /><path d="M14 10l7-7" /><path d="M3 21l7-7" /></svg>
-                      ) : (
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h6v6" /><path d="M9 21H3v-6" /><path d="M21 3l-7 7" /><path d="M3 21l7-7" /></svg>
-                      )}
-                      {fullPage ? 'Exit Full Page' : 'Full Page'}
-                    </button>
-                  </div>
-                </div>
-                {/* The Case-to-Case editor's toolbar, reused verbatim.
-                    This modal already runs on the same engine (useCtcEditor /
-                    CtcEditorContent above), so the only thing it did not share
-                    was the bar — which is why line spacing, sub points, the
-                    table menu, borders and Find & Replace existed in one CLM
-                    editor and not this one. One toolbar means a fix or an
-                    addition lands in both from now on.
-                    The controls this bar used to have that CtcToolbar lacked —
-                    superscript, subscript, text colour, highlight — were added
-                    to CtcToolbar first, so nothing is lost in the swap. */}
-                <CtcToolbar editor={ted.editor} dark />
-                {/* Scrollable region — the editor head + toolbar above stay
-                   pinned; only this page-shell preview scrolls when the
-                   content grows. */}
-                {/* Editor and preview sit side by side when the preview is on;
-                   the row is the flex parent so the editor keeps the slack and
-                   the preview holds a fixed share. */}
-                <div className="clm-editor-split">
-                <div className="tdw-editor-scroll" style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-                  {/* Page-shell preview wraps the editor in a fixed header
-                     (logo + title + subtitle) and footer (text + page #).
-                     Same component the HR Document Templates Step 3 uses,
-                     so the look-and-feel stays uniform across modules.
-                     Logo upload posts to the trade-doc tenant folder. */}
-                  <HeaderFooterPanel
-                    header={headerConfig} setHeader={setHeaderConfig}
-                    footer={footerConfig} setFooter={setFooterConfig}
-                    uploadLogoEndpoint="/clm/trade-doc-library/upload-header-logo"
-                    /* Print-accurate header: the band becomes the A4 page and follows the
-                       PDF's own two-column logo/title rule (QA #11). */
-                    pageWidth={SHEET_W}
-                    pageMargins={{ left: margins.left, right: margins.right }}
-                  >
-                    <div className="tdw-editor" style={{ position: 'relative' }}>
-                      {/* Until TipTap has booted + parsed the (possibly large)
-                          document, show a loader so the editor never looks blank
-                          while it prepares — matters most on a slower server. */}
-                      {!ted.editor && (
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: '48px 20px', color: '#0e7490' }}>
-                          <svg className="tdw-spin" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#0891b2" strokeWidth="2.6" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
-                          <div style={{ fontSize: 12.5, fontWeight: 700 }}>Preparing editor…</div>
-                        </div>
-                      )}
-                      {/* pageView — the draft is laid out as real A4 sheets with
-                          the page boundaries the PDF will actually break at,
-                          instead of one continuous column. Same call the CTC
-                          form makes, and the reason the two now look alike.
-                          The ruler writes into `margins`, and footerText puts
-                          the running footer on every sheet so a page break is
-                          judged against the space the footer really leaves. */}
-                      <CtcEditorContent
-                        editor={ted.editor}
-                        pageView
-                        margins={margins}
-                        onMargins={setMargins}
-                        footerText={(footerConfig as { text?: string }).text || ''}
-                      />
-                    </div>
-                  </HeaderFooterPanel>
-                </div>
-                {fullPage && previewOpen && (
-                  <div style={{ width: '32%', minWidth: 300, flexShrink: 0, minHeight: 0 }}>
-                    <CtcLivePreview
-                      endpoint="/clm/trade-doc-library/preview-live"
-                      contractId={editingId ?? null}
-                      content={content ?? ''}
-                      headerConfig={headerConfig as unknown as Record<string, unknown>}
-                      footerConfig={footerConfig as unknown as Record<string, unknown>}
-                      dark={ops.dark}
-                      /* Render when asked for (↻ Update Preview, or Ctrl+S),
-                         not after every pause in typing (QA #80). One render is
-                         a full dompdf pass over the whole document, so a draft
-                         being written spent most of the time watching the panel
-                         rebuild a version it had already moved past. The panel
-                         marks itself stale meanwhile, so it never quietly shows
-                         an out-of-date page as if it were current. The same
-                         mode the CTC draft editor has been running in. */
-                      manualRefresh
-                    />
-                  </div>
-                )}
-                </div>
-                <div className="tdw-editor-foot" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span className="tdw-editor-foot-hint">ℹ Placeholders auto-fill on document generation</span>
-                  <TdwCharCounter textLength={textLength} />
-                </div>
-              </div>
-              ); return fullPage ? createPortal(editorShell, document.body) : editorShell; })()}
-            </div>
-          )}
-        </div>
-
-        {/* ── Footer ── */}
-        <div className="tdw-foot">
-          <div className="tdw-foot-left">
-            {step === 2 && (
-              <button type="button" className="tdw-btn tdw-btn-back" onClick={goBack} disabled={saving}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
-                Back to Basic Details
-              </button>
-            )}
-          </div>
-          <div className="tdw-foot-right">
-            <button type="button" className="tdw-btn tdw-btn-cancel" onClick={onClose} disabled={saving}>
-              Cancel
-            </button>
-            {step === 1 ? (
-              <button type="button" className="tdw-btn tdw-btn-primary" onClick={() => void goNext()} disabled={saving}>
-                {saving && <svg className="tdw-spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>}
-                {saving ? 'Saving…' : 'Save & Next'}
-                {!saving && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>}
-              </button>
-            ) : (
-              <button type="button" className="tdw-btn tdw-btn-primary" onClick={() => void handleSave()} disabled={saving}>
-                {saving
-                  ? <svg className="tdw-spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
-                  : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>}
-                {saving ? 'Saving…' : 'Save Trade Document'}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Quick-add Trade Doc Name inside the wizard */}
-        {quickAddOpen && (
-          <SimpleNameModal
-            title="Add Trade Document Name"
-            placeholder="e.g. Bill of Lading, Commercial Invoice"
-            code={`TDN-${String(names.length + 1).padStart(3, '0')}`}
-            isEdit={false}
-            initial=""
-            onClose={() => setQuickAddOpen(false)}
-            onSave={(newName) => onAddNewName(newName)}
-          />
-        )}
-
-        <ClmInsertPlaceholderModal
-          open={pickerOpen}
-          documentHtml={content}
-          allowedParties={(() => {
-            // Restrict placeholder party tabs to the document's applicable party:
-            // a Customer/Consignee doc → Customer + Consignee tabs; a Supplier doc
-            // → Supplier only. (Party values: "Buyer"/"Consignee"/"Supplier-…".)
-            const arr = [...parties];
-            if (!arr.length) return undefined;
-            const s: string[] = [];
-            if (arr.some(p => !p.toLowerCase().startsWith('supplier'))) s.push('customer', 'consignee');
-            if (arr.some(p => p.toLowerCase().startsWith('supplier'))) s.push('supplier');
-            return s;
-          })()}
-          onClose={() => setPickerOpen(false)}
-          onInsert={(token) => { const isHtml = /^\s*</.test(token); if (isHtml) insertHtmlAtCaret(token); else insertAtCaret(token); toast.success('Placeholder added', isHtml ? undefined : token); setPickerOpen(false); }}
-          // Product Table rebuild — re-seed the whole TipTap doc from the body
-          // the picker returns (old table already swapped for the new one).
-          onReplaceDocumentHtml={(html) => { ted.setHTML(html); setContent(html); setDirty(true); toast.success('Product table updated'); setPickerOpen(false); }}
-        />
-
-        <ClmInsertTableModal
-          open={tablePickerOpen}
-          onClose={() => setTablePickerOpen(false)}
-          onInsert={(html) => { insertHtmlAtCaret(html); setTablePickerOpen(false); }}
-        />
-
-        {clausePickerOpen && (
-          <ClmClauseInsertPanel
-            onClose={() => setClausePickerOpen(false)}
-            onInsert={(html) => { insertHtmlAtCaret(html); setClausePickerOpen(false); }}
-          />
-        )}
       </div>
-    </div>,
-    document.body,
+      {previewOpen && (
+        <Suspense fallback={null}>
+          <ClmDocPreviewModal
+            endpoint={`${TD_LIBRARY_URL}/preview-live`}
+            docId={editingId ?? null}
+            content={content ?? ''}
+            headerConfig={headerConfig as unknown as Record<string, unknown>}
+            footerConfig={footerConfig as unknown as Record<string, unknown>}
+            sub={[title.trim(), headerCode, name].filter(Boolean).join(' · ')}
+            onClose={() => setPreviewOpen(false)}
+          />
+        </Suspense>
+      )}
+    </ClmDocEditor>
+  );
+
+  return (
+    <>
+      <style>{TDW_CSS}</style>
+      <MasterPopup size="form" width={1240} icon={WZ_ICON.book} className="tdwz"
+        title={existing ? `Edit Trade Document · ${headerCode}` : 'Draft New Trade Document'}
+        sub={step === 1 ? 'Step 1 of 2 · Document details & applicable parties' : 'Step 2 of 2 · Draft the document content with placeholders'}
+        busy={saving || fullPage}
+        onClose={onClose}
+        footerStart={<MasterPopupNote icon={MasterIcon.info()}>{step === 1 ? `Trade Document ID ${headerCode} is generated automatically` : 'Step 2 of 2 · Draft Document Content'}</MasterPopupNote>}
+        footer={step === 1 ? (
+          <>
+            <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+            <MasterPopupButton primary busy={saving} onClick={() => void goNext()}>Save &amp; Next{MasterIcon.chevronRight()}</MasterPopupButton>
+          </>
+        ) : (
+          <>
+            <MasterPopupButton onClick={goBack}>{MasterIcon.chevronLeft()}Previous</MasterPopupButton>
+            <MasterPopupButton busy={saving && savingAs === 'draft'} onClick={() => void handleSave(false)}>{WZ_ICON.save}Save as Draft</MasterPopupButton>
+            <MasterPopupButton primary busy={saving && savingAs === 'final'} onClick={() => void handleSave(true)}>{MasterIcon.check()}{existing ? 'Update Trade Document' : 'Submit Trade Document'}</MasterPopupButton>
+          </>
+        )}>
+        <MasterStages className="clm-stages" steps={STEPS} current={step} reached={editingId ? 2 : step} onGoto={n => (n === 1 ? goBack() : void goNext())} />
+
+        {step === 1 ? (
+          <>
+            <MasterPopupCard icon={WZ_ICON.doc} title="Trade Document Details" subInline
+              sub="Pick the trade document type, document type and segment — then name the draft">
+              <MasterFormGrid cols={3}>
+                <MasterField label="Trade Document ID">
+                  <MasterAutoInput value={headerCode} label="Trade Document ID" />
+                </MasterField>
+                <MasterField label="Trade Document Type" required error={errors.name} onAdd={() => setQuickAddOpen(true)} addTitle="Add Trade Document Type">
+                  <MasterPicker single showIcon flat softCode keys noun="type" menuMinWidth={460} rows={6}
+                    placeholder="Select Trade Document Type"
+                    searchPlaceholder="Search trade document type or ID"
+                    groupTitle="Trade Document Types"
+                    selected={name ? [name] : []}
+                    options={typeOptions}
+                    onChange={v => { setName(v[0] ?? ''); clearErr('name'); }} />
+                </MasterField>
+                <MasterField label="Trade Document Title" required error={errors.title} count={{ len: title.length, max: TITLE_MAX }}>
+                  <MasterInput maxLength={TITLE_MAX} value={title} placeholder="e.g. Export Commercial Invoice — Basmati Rice"
+                    onChange={e => { setTitle(e.target.value.slice(0, TITLE_MAX)); clearErr('title'); }} />
+                </MasterField>
+                <MasterField label="Document Type" required error={errors.docType}>
+                  <MasterSelectField value={docType} invalid={!!errors.docType} placeholder="Select document type" options={docTypeOptions}
+                    onChange={v => { setDocType(v); clearErr('docType'); }} />
+                </MasterField>
+                <MasterField label="Regulatory Status" required error={errors.reg}>
+                  <MasterSelectField value={regulatory} invalid={!!errors.reg} placeholder="Select regulatory status" options={REG_OPTIONS}
+                    onChange={v => pickRegulatory(v as 'highly' | 'less')} />
+                </MasterField>
+                <MasterField label="Segment" required error={errors.segment}
+                  badge={regulatory ? `${segmentOptions.length} available` : undefined}>
+                  <MasterPicker single showIcon rowStatus keys noun="segment" menuMinWidth={560} rows={4} hideCount
+                    disabled={!regulatory}
+                    placeholder={regulatory ? `Select ${regLabel.toLowerCase()} segment` : 'Select regulatory status first'}
+                    searchPlaceholder="Search segment name or code"
+                    groupTitle={`${regLabel} Segments · Segment Master`}
+                    selected={segments.slice(0, 1)}
+                    options={segmentOptions.map(sg => ({
+                      value: sg.name, title: sg.name, code: sg.code, icon: WZ_ICON.grid,
+                      meta: sg.buyer_consignee ? [{ text: `Customer ≠ Consignee: ${sg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}` }] : undefined,
+                      status: { label: sg.regulatory_status === 'highly' ? 'High Regulatory' : 'Low Regulatory', ok: sg.regulatory_status !== 'highly' },
+                    }))}
+                    onChange={v => pickSegment(v[0] ?? '')} />
+                </MasterField>
+                <MasterField label="Trade Document Purpose" required error={errors.purpose} count={{ len: purpose.length, max: PURPOSE_MAX }} className="tdwz-span3">
+                  <MasterInput maxLength={PURPOSE_MAX} value={purpose} placeholder="e.g. Invoice raised to overseas buyers for rice exports"
+                    onChange={e => { setPurpose(e.target.value.slice(0, PURPOSE_MAX)); clearErr('purpose'); }} />
+                </MasterField>
+              </MasterFormGrid>
+              {segInfo && (
+                <div className="tdwz-seginfo">
+                  {MasterIcon.info()}
+                  <span>Customer ≠ Consignee for <b><MkClip text={segInfo.name} max={40} /></b>: <b>{segInfo.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}</b>{ccBlocked && ' — only Customer can be selected.'}</span>
+                </div>
+              )}
+            </MasterPopupCard>
+
+            <MasterPopupCard icon={WZ_ICON.users} title="Applicable Parties" subInline invalid={!!errors.party} fieldKey="party"
+              sub="Choose either the customer side or supplier categories — not both"
+              actions={<MkPill tone="cyan" dot>{parties.size} selected</MkPill>}>
+              <div className="tdwz-parties">
+                <section className={`tdwz-sec${supCount ? ' is-lock' : ''}`}>
+                  <header className="tdwz-sec__hd">
+                    <span className="tdwz-sec__ic">{WZ_ICON.user}</span>
+                    <span className="tdwz-sec__tx"><b>Customer</b><small>Pick one party — Customer, Consignee or Both for a shared document</small></span>
+                    <span className={`tdwz-pill${custPick ? ' is-on' : ''}`}>{custPick ? CUST_SIDES.find(c => c.key === custPick)?.title : 'Not selected'}</span>
+                  </header>
+                  {supCount > 0 && <div className="tdwz-lock">{WZ_ICON.lock}Supplier is selected — clear the supplier selection to choose a customer side.</div>}
+                  <div className="tdwz-cust">
+                    {CUST_SIDES.map(c => {
+                      const on = custPick === c.key;
+                      const inBoth = custPick === 'both' && c.key !== 'both';
+                      const frozen = !!custPick && !on && !inBoth;
+                      const ccOff = ccBlocked && c.key !== 'customer';
+                      const off = supCount > 0 || inBoth || frozen || ccOff;
+                      const pickedTitle = CUST_SIDES.find(x => x.key === custPick)?.title;
+                      const why = inBoth ? 'Already included in Both'
+                        : frozen && !supCount ? `Only one party can be selected — clear ${pickedTitle} first`
+                        : ccOff ? 'Customer ≠ Consignee is not allowed for this segment' : undefined;
+                      const desc = inBoth ? 'Included in Both' : supCount ? c.desc : frozen ? `Clear ${pickedTitle} to select` : ccOff ? 'Not allowed for this segment' : c.desc;
+                      return (
+                        <button key={c.key} type="button" role="radio" aria-checked={on} disabled={off} title={why}
+                          className={`tdwz-card tdwz-card--c${on ? ' is-on' : ''}${off ? ' is-dis' : ''}`} onClick={() => pickCustomer(c.key)}>
+                          <span className="tdwz-card__ic">{c.icon}</span>
+                          <span className="tdwz-card__tx"><b>{c.title}</b><small>{desc}</small></span>
+                          {inBoth ? <span className="tdwz-inc">{MasterIcon.check(10, 3.2)}</span>
+                            : frozen && !supCount ? <span className="tdwz-frz">{WZ_ICON.lock}</span>
+                            : <span className="tdwz-radio" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className={`tdwz-sec${custPick ? ' is-lock' : ''}`}>
+                  <header className="tdwz-sec__hd">
+                    <span className="tdwz-sec__ic">{WZ_ICON.box}</span>
+                    <span className="tdwz-sec__tx"><b>Supplier</b><small>Every supplier category this document applies to — pick any</small></span>
+                    <span className={`tdwz-pill${supCount ? ' is-on' : ''}`}>{supCount} of {PARTY_SUPPLIER.length} selected</span>
+                    <button type="button" className="tdwz-all" disabled={!!custPick} onClick={toggleAllSuppliers}>{supAllOn ? 'Clear all' : 'Select all'}</button>
+                  </header>
+                  {custPick && <div className="tdwz-lock">{WZ_ICON.lock}Customer side is selected — clear the customer selection to choose suppliers.</div>}
+                  <div className="tdwz-sup">
+                    {PARTY_SUPPLIER.map(p => {
+                      const meta = SUPPLIER_META[p.value];
+                      const on = parties.has(p.value);
+                      const off = !!custPick;
+                      return (
+                        <button key={p.value} type="button" role="checkbox" aria-checked={on} disabled={off}
+                          className={`tdwz-card tdwz-card--s${on ? ' is-on' : ''}${off ? ' is-dis' : ''}`} onClick={() => toggleParty(p.value)}>
+                          <span className="tdwz-card__ic">{meta?.icon ?? WZ_ICON.box}</span>
+                          <span className="tdwz-card__tx"><b>{meta?.title ?? p.label}</b><small>{meta?.desc ?? ''}</small></span>
+                          <span className="tdwz-chk">{MasterIcon.check(11, 3.2)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+              {errors.party && <div className="tdwz-err">{errors.party}</div>}
+            </MasterPopupCard>
+          </>
+        ) : (
+          <div className="tdwz-cta">
+            <span className="tdwz-cta__orb"><span className="tdwz-cta__ic">{WZ_ICON.penLg}</span></span>
+            <span className={`tdwz-cta__tag${hasContent ? ' is-on' : ''}`}><i />{hasContent ? 'DRAFT IN PROGRESS' : 'NOT STARTED'}</span>
+            <b className="tdwz-cta__t">Draft Document Content</b>
+            <p className="tdwz-cta__s">
+              Write the body of <b>{title.trim() || 'this trade document'}</b> in a full page editor
+              {name && <> — {name}</>}{segments[0] && <> for {segments[0]}</>}. Your draft is kept when you come back here.
+            </p>
+            {!hasContent && (
+              <div className="tdwz-cta__fs">
+                <div className="tdwz-cta__f"><span>{WZ_ICON.expandSm}</span>Distraction-free full page editor</div>
+                <div className="tdwz-cta__f"><span>{WZ_ICON.tag}</span>Insert party, shipment &amp; goods placeholders</div>
+                <div className="tdwz-cta__f"><span>{WZ_ICON.bold}</span>Rich formatting — headings, lists &amp; alignment</div>
+              </div>
+            )}
+            <MasterPopupButton primary onClick={openFullPage}>{WZ_ICON.expand}{hasContent ? 'Continue in Full Page View' : 'Click here to open Full Page View'}</MasterPopupButton>
+          </div>
+        )}
+      </MasterPopup>
+
+      {editorShell}
+
+      {docxUploading && createPortal(
+        <div className="tdw-block">
+          <div className="tdw-block__box">
+            <MkSpin />
+            <b>Uploading &amp; converting…</b>
+            <span>Please wait — a large file can take a few seconds.</span>
+            <small>Max 1,000,000 characters (~1 MB)</small>
+          </div>
+        </div>,
+        document.body,
+      )}
+
+      {quickAddOpen && (
+        <TradeDocTypeModal
+          existing={null}
+          code={nextTypeCode(names)}
+          names={names}
+          onClose={() => setQuickAddOpen(false)}
+          onSave={onAddNewName}
+        />
+      )}
+
+      <ClmInsertPlaceholderModal
+        open={pickerOpen}
+        documentHtml={content}
+        allowedParties={allowedPartiesOf(phAccess)}
+        onClose={() => setPickerOpen(false)}
+        onInsert={(token) => { const isHtml = /^\s*</.test(token); if (isHtml) ted.insertHTML(token); else ted.insertText(token); toast.success('Placeholder added', isHtml ? undefined : token); setPickerOpen(false); }}
+        onReplaceDocumentHtml={(html) => { ted.setHTML(html); setContent(html); setDirty(true); toast.success('Product table updated'); setPickerOpen(false); }}
+      />
+
+      {clausePickerOpen && (
+        <ClmClausePicker
+          docCode={headerCode}
+          docKind="trade document"
+          documentHtml={content}
+          onClose={() => setClausePickerOpen(false)}
+          onInsert={ted.insertHTML}
+        />
+      )}
+    </>
   );
 }
 
-/* Scoped CSS — modal overlay + portalled shell. Sits at z-index above
- * everything except other CLM portalled menus (MasterSelect = 250000). */
 const TDW_CSS = `
-.tdw-overlay {
-  position: fixed; inset: 0; z-index: 200000;
-  background: rgba(7,30,50,.65);
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  display: flex; align-items: center; justify-content: center;
-  padding: 24px;
-  overflow-y: auto;
-  animation: tdwFade .18s ease both;
-  font-family: var(--font-sans);
+.tdw-edpills { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tdw-saved {
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px;
+  border-radius: 999px; background: #d1fae5; border: 1px solid #a7f3d0; color: #047857;
+  font: 700 10.5px/1 'DM Sans', sans-serif; white-space: nowrap;
 }
-@keyframes tdwFade { from { opacity: 0; } to { opacity: 1; } }
-.tdw-shell {
-  width: 100%; max-width: 1100px; max-height: calc(100vh - 48px);
-  display: flex; flex-direction: column;
-  border-radius: 18px; overflow: hidden;
-  background: #fff;
-  margin: auto;
-  box-shadow:
-    0 28px 70px rgba(15,23,42,.45),
-    0 12px 32px rgba(6,182,212,.22),
-    0 0 0 1px rgba(255,255,255,.06);
-  border: 1px solid rgba(6,182,212,.20);
-  animation: tdwSlideUp .24s cubic-bezier(.22,1,.36,1) both;
-}
-@keyframes tdwSlideUp { from { opacity: 0; transform: translateY(20px) scale(.97) } to { opacity: 1; transform: none } }
-@keyframes tdwSpin { to { transform: rotate(360deg); } }
-.tdw-spin { animation: tdwSpin .7s linear infinite; transform-origin: center; }
-.tdw-editor-btn:disabled { opacity: .6; cursor: wait; }
-
-/* ── Header strip ── */
-.tdw-head {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 16px;
-  padding: 11px 22px;
-  background: linear-gradient(110deg, #0c6680 0%, #0e7490 35%, #0891b2 75%, #06b6d4 100%);
-  color: #fff;
-  position: relative; overflow: hidden;
-  flex-shrink: 0;
-}
-.tdw-head::after {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 50%;
-  background: linear-gradient(180deg, rgba(255,255,255,.10), transparent);
-  pointer-events: none;
-}
-.tdw-head > * { position: relative; z-index: 1; }
-.tdw-head-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.tdw-head-ico {
-  width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
-  background: rgba(255,255,255,.18);
-  border: 1.5px solid rgba(255,255,255,.28);
-  display: inline-flex; align-items: center; justify-content: center;
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(0,0,0,.15);
-}
-.tdw-head-text { min-width: 0; }
-.tdw-head-title { font-size: 16px; font-weight: 800; line-height: 1.2; letter-spacing: -.01em; }
-.tdw-head-sub { font-size: 11.5px; color: rgba(255,255,255,.86); margin-top: 2px; }
-.tdw-head-right { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
-.tdw-id-chip {
-  background: rgba(255,255,255,.12);
-  border: 1px solid rgba(255,255,255,.24);
-  border-radius: 9px;
-  padding: 5px 14px;
-  text-align: right;
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-}
-.tdw-id-chip-label { font-size: 9px; font-weight: 700; letter-spacing: .12em; color: rgba(255,255,255,.74); text-transform: uppercase; }
-.tdw-id-chip-val { font-size: 15px; font-weight: 800; color: #fff; margin-top: 1px;
-  font-family: 'Geist Mono', ui-monospace, monospace; }
-.tdw-close {
-  width: 36px; height: 36px; border-radius: 10px;
-  background: rgba(255,255,255,.14);
-  border: 1px solid rgba(255,255,255,.22);
-  color: #fff; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-  transition: background .15s ease, transform .15s ease;
-}
-.tdw-close:hover { background: rgba(255,255,255,.26); transform: rotate(90deg); }
-.tdw-close:disabled { opacity: .5; cursor: not-allowed; }
-
-/* ── Stepper ── */
-.tdw-stepper {
-  display: flex; align-items: center; justify-content: space-between;
-  background: #f8feff;
-  border-bottom: 1px solid rgba(6,182,212,.18);
-  padding: 8px 22px;
-  gap: 22px; flex-wrap: wrap;
-  flex-shrink: 0;
-}
-.tdw-stepper-row { display: inline-flex; align-items: center; gap: 0; flex: 1; min-width: 0; flex-wrap: wrap; }
-.tdw-step {
-  display: inline-flex; align-items: center; gap: 10px;
-  padding: 6px 12px; border-radius: 11px;
-  position: relative;
-  transition: background .18s ease, box-shadow .22s ease;
-}
-.tdw-step.is-active {
-  background: linear-gradient(135deg, #0891b2, #0e7490);
-  box-shadow: 0 4px 14px rgba(8,145,178,.40);
-}
-.tdw-step.is-active .tdw-step-label,
-.tdw-step.is-active .tdw-step-sub { color: #fff; }
-.tdw-step.is-active .tdw-step-num { background: rgba(255,255,255,.20); border-color: rgba(255,255,255,.45); color: #fff; }
-.tdw-step.is-complete .tdw-step-num { background: #22c55e; border-color: #16a34a; color: #fff; }
-.tdw-step-num {
-  width: 30px; height: 30px; border-radius: 9px; flex-shrink: 0;
-  border: 1.5px solid rgba(6,182,212,.32);
-  background: #f0fdff;
-  color: #0e7490;
-  font-size: 13px; font-weight: 800;
-  display: inline-flex; align-items: center; justify-content: center;
-}
-.tdw-step-text { min-width: 0; }
-.tdw-step-label { font-size: 13px; font-weight: 800; color: #0c4a6e; letter-spacing: -.01em; line-height: 1.2; }
-.tdw-step-sub { font-size: 11px; color: #0e7490; opacity: .8; margin-top: 2px; }
-.tdw-step-line {
-  width: 70px; height: 2px; flex-shrink: 0;
-  background: #e2e8f0; margin: 0 6px;
-  border-radius: 1px;
-  transition: background .22s ease;
-}
-.tdw-step-line.is-complete { background: linear-gradient(90deg, #22c55e, #16a34a); }
-.tdw-stepper-progress { display: inline-flex; flex-direction: column; gap: 6px; flex-shrink: 0; align-items: flex-end; }
-.tdw-stepper-bars { display: inline-flex; gap: 4px; }
-.tdw-stepper-bar { width: 50px; height: 4px; border-radius: 999px; background: #e2e8f0; transition: background .22s ease; }
-.tdw-stepper-bar.on { background: linear-gradient(90deg, #22c55e, #06b6d4); }
-.tdw-stepper-label {
-  font-size: 10.5px; font-weight: 700; color: #0e7490;
-  background: #f0fdff; border: 1px solid rgba(6,182,212,.22);
-  padding: 4px 10px; border-radius: 999px;
-}
-
-/* ── Body ── */
-.tdw-body {
-  flex: 1; min-height: 0;
-  overflow-y: auto;
-  background: linear-gradient(160deg, #f0fdff 0%, #e8f9fd 50%, #f0f9ff 100%);
-  /* 16, as the Agreement and T&C wizards. All three ran 22 — half again as
-     loose as the 14px 16px the CLM modal body uses. */
-  padding: 10px;
-}
-/* 14 between blocks, matching .tdw-grid-2's columns below and the CLM modal's
-   field gap, so this wizard measures like the two beside it. */
-/* 10 / 12 — .clm-modal-body's padding and field gap. These wizards ran
-   16 / 14; .clm-modal-body came down from 14 to 12 itself, so they had
-   been a size looser than every other CLM modal. */
-.tdw-step-body { display: flex; flex-direction: column; gap: 12px; }
-/* Step 2 (editor) — the body itself does NOT scroll; the editor card fills
- * the available height and only its page-shell region scrolls internally. */
-.tdw-body-editor { overflow: hidden; display: flex; flex-direction: column; }
-.tdw-body-editor .tdw-step-body { flex: 1; min-height: 0; }
-.tdw-body-editor .tdw-editor-shell { flex: 1; min-height: 0; }
-.tdw-grid-2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; }
-/* 3 from a label to its control against 14 between fields — the .clm-field
-   ratio. At 6 against 18 a label did not group with the input it names. */
-.tdw-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.tdw-label {
-  /* line-height: 1 — the row carries the label, the required mark and the
-     count, and each was adding leading under the text. */
-  line-height: 1;
-  font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
-  color: #0e7490;
-}
-.tdw-req { color: #ef4444; font-size: 12px; line-height: 1; }
-.tdw-count { float: right; font-weight: 700; letter-spacing: 0; text-transform: none; color: #94a3b8; }
-.tdw-input {
-  width: 100%; box-sizing: border-box;
-  border: 1.5px solid rgba(6,182,212,.25); border-radius: 9px;
-  padding: 10px 13px;
-  font-family: inherit; font-size: 13px; color: #0c4a6e;
-  background: #fff; outline: none;
-  transition: border-color .15s ease, box-shadow .15s ease;
-}
-.tdw-input:hover { border-color: rgba(6,182,212,.40); }
-.tdw-input:focus { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8,145,178,.14); }
-.tdw-input.is-err { border-color: #ef4444; }
-.tdw-input::placeholder { color: #94a3b8; }
-.tdw-hint { font-size: 11px; color: #0891b2; opacity: .8; }
-.tdw-err { font-size: 11px; color: #ef4444; font-weight: 600; }
-
-.tdw-inline-add { display: flex; gap: 8px; align-items: stretch; }
-.tdw-add-mini {
-  width: 38px; height: 38px; border-radius: 9px; flex-shrink: 0;
-  border: none; cursor: pointer;
-  background: linear-gradient(135deg, #0891b2, #0e7490);
-  color: #fff; display: inline-flex; align-items: center; justify-content: center;
-  box-shadow: 0 3px 10px rgba(8,145,178,.35);
-  transition: transform .15s ease, box-shadow .22s ease;
-}
-.tdw-add-mini:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(8,145,178,.50); }
-
-/* ── Segment Regulatory Status card (mirrors the Agreement wizard) ── */
-.tdw-reg { border: 1.5px solid rgba(6,182,212,.20); border-radius: 14px; padding: 16px 18px; background: linear-gradient(180deg, #ffffff 0%, #f7feff 100%); }
-.tdw-reg-head { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #0891b2; margin-bottom: 12px; }
-.tdw-reg-ico { width: 22px; height: 22px; border-radius: 7px; background: rgba(8,145,178,.10); display: inline-flex; align-items: center; justify-content: center; color: #0891b2; }
-.tdw-reg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.tdw-reg-opt { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; border: 1.5px solid; cursor: pointer; transition: background .15s, box-shadow .22s ease, transform .15s ease; }
-.tdw-reg-opt input { display: none; }
-.tdw-reg-opt-dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; border: 2px solid #cbd5e1; transition: border-color .15s ease, background .15s ease; }
-.tdw-reg-opt.is-on .tdw-reg-opt-dot { border-color: currentColor; background: radial-gradient(circle at 50% 50%, currentColor 0 5px, transparent 6px); }
-.tdw-reg-opt-title { font-size: 13px; font-weight: 800; letter-spacing: -.01em; }
-.tdw-reg-opt-sub { font-size: 11px; opacity: .85; margin-top: 1px; }
-.tdw-reg-high { color: #b91c1c; background: rgba(254, 226, 226, .35); border-color: rgba(248,113,113,.35); }
-.tdw-reg-high.is-on { background: rgba(254, 226, 226, .7); border-color: #ef4444; box-shadow: 0 6px 18px rgba(239,68,68,.18); }
-.tdw-reg-less { color: #15803d; background: rgba(220, 252, 231, .35); border-color: rgba(74, 222, 128, .35); }
-.tdw-reg-less.is-on { background: rgba(220, 252, 231, .7); border-color: #22c55e; box-shadow: 0 6px 18px rgba(34,197,94,.18); }
-
-/* ── Applicable Party card ── */
-.tdw-party {
-  border: 1.5px solid rgba(6,182,212,.20);
-  border-radius: 14px;
-  padding: 18px 20px;
-  background: linear-gradient(180deg, #ffffff 0%, #f7feff 100%);
-  display: flex; flex-direction: column; gap: 14px;
-}
-.tdw-party-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.tdw-party-head {
-  display: inline-flex; align-items: center; gap: 7px;
-  font-size: 11.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
-  color: #0891b2;
-}
-.tdw-party-ico {
-  width: 22px; height: 22px; border-radius: 7px;
-  background: rgba(8,145,178,.10);
-  display: inline-flex; align-items: center; justify-content: center;
-  color: #0891b2;
-}
-.tdw-party-row {
-  display: grid;
-  grid-template-columns: 170px 1fr;
-  align-items: center;
-  gap: 14px;
-}
-.tdw-party-label {
-  font-size: 11px; font-weight: 700; letter-spacing: .04em; color: #475569;
-  text-transform: uppercase;
-}
-.tdw-party-options { display: inline-flex; flex-wrap: wrap; gap: 10px; }
-/* Supplier row: the Supplier Types in three soft panels (top-level types, then the two
-   service groups), the label at the top beside the first one. Inside every panel the options
-   sit on one even grid, so the columns line up from panel to panel and no option is left
-   hanging on a line of its own. */
-.tdw-party-row--top { align-items: start; }
-.tdw-party-row--top > .tdw-party-label { padding-top: 21px; }
-.tdw-party-groups { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.tdw-party-group {
-  display: flex; flex-direction: column; gap: 9px; min-width: 0;
-  padding: 11px 12px 12px;
-  border: 1px solid rgba(6,182,212,.16);
-  border-radius: 12px;
-  background: rgba(240,253,255,.6);
-}
-.tdw-party-group-title {
-  display: flex; align-items: center; gap: 8px;
-  font-size: 9.5px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase;
-  color: #0e7490;
-}
-.tdw-party-group-title::before {
-  content: ''; flex: none; width: 3px; height: 11px; border-radius: 2px;
-  background: linear-gradient(180deg, #22d3ee, #0891b2);
-}
-.tdw-party-group-title::after {
-  content: ''; flex: 1; height: 1px;
-  background: linear-gradient(90deg, rgba(6,182,212,.28), rgba(6,182,212,0));
-}
-.tdw-party-groups .tdw-party-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
-  gap: 8px;
-}
-.tdw-party-groups .tdw-checkbox {
-  min-width: 0;
-  padding: 7px 11px; gap: 7px;
-  border-radius: 9px;
-  font-size: 12.5px;
-}
-.tdw-party-groups .tdw-checkbox input,
-.tdw-party-groups .tdw-checkbox-emoji { flex: none; }
-.tdw-party-groups .tdw-checkbox-emoji { font-size: 14px; }
-.tdw-party-groups .tdw-checkbox-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tdw-checkbox {
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 8px 14px; border-radius: 10px;
-  border: 1.5px solid #e2e8f0;
-  background: #fff;
-  font-size: 13px; font-weight: 600; color: #334155;
-  cursor: pointer;
-  transition: border-color .15s ease, background .15s ease, color .15s ease, box-shadow .22s ease;
-}
-.tdw-checkbox input { width: 14px; height: 14px; accent-color: #0891b2; }
-.tdw-checkbox-emoji { font-size: 15px; line-height: 1; }
-.tdw-checkbox:hover { border-color: rgba(6,182,212,.45); background: #f0fdff; }
-.tdw-checkbox.is-on {
-  background: #f0fdff;
-  border-color: #0891b2;
-  color: #0e7490;
-  box-shadow: 0 2px 8px rgba(8,145,178,.18);
-}
-.tdw-checkbox-all { padding: 6px 12px; font-size: 12px; letter-spacing: .04em; font-weight: 800; }
-.tdw-party-hint { font-size: 11.5px; color: #94a3b8; }
-
-/* ── Editor (step 2) ── */
-.tdw-editor-shell {
-  position: relative;
-  border: 1px solid rgba(6,182,212,.20);
-  border-radius: 14px;
-  overflow: hidden;
-  background: #fff;
-  display: flex; flex-direction: column;
-}
-.tdw-spin { animation: tdwSpin .7s linear infinite; will-change: transform; transform: translateZ(0); }
-@keyframes tdwSpin { from { transform: translateZ(0) rotate(0deg); } to { transform: translateZ(0) rotate(360deg); } }
-/* Full-page drafting — pops the editor out to fill the viewport. Sits above
-   the modal overlay (200000) but below the Placeholder/Table/Clause pickers
-   (260000+) so those still open on top while in full page. */
-.tdw-editor-shell-full {
-  position: fixed; inset: 0; z-index: 210000;
-  border: 0; border-radius: 0;
-  height: 100vh; max-height: 100vh;
-}
-.tdw-editor-shell-full .tdw-editor-scroll { flex: 1; min-height: 0; }
-.tdw-editor-btn.is-on {
-  background: linear-gradient(135deg,#06b6d4,#0e7490);
-  border-color: transparent; color: #fff;
-}
-.tdw-editor-head {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 10px; flex-wrap: wrap;
-  background: linear-gradient(110deg, #0891b2, #0e7490);
-  padding: 7px 14px;
-  color: #fff;
-  flex-shrink: 0;
-}
-/* Scrollable page-shell region between the pinned toolbar and footer. */
-/* Grey desk, not white: in page view the sheets are white, and a white
-   surround would hide where one page ends and the next begins. */
-/* A plain block scroller — no flex. The display:flex added earlier was left
-   over from stretching a content-height page shell, and a flex column parent
-   sizes its child against the container instead of letting it run past and
-   scroll, which is why the left pane stopped scrolling once page view was on.
-   CTC's own .ctc-mid-scroll is a plain block for the same reason. */
-.tdw-editor-scroll { flex: 1; min-height: 0; overflow-y: auto; background: #eef0f6; padding: 14px; }
-[data-bs-theme="dark"] .tdw-editor-scroll { background: #100c1c; }
-/* The desk behind the sheets.
-   HeaderFooterPanel paints .tpl-page-body white with an inline style — right
-   when the editor IS the page, wrong now that the page surface draws its own
-   paper. That white became the surround, so a dark-mode sheet sat framed in
-   white bars down both sides and below the footer. Matched to the scroller so
-   the sheet is the only thing on it.
-   The earlier flex-stretch rules are gone with it: they existed to fill a pane
-   a short draft left empty, and a page-view sheet is never short — it is
-   always a whole sheet. Stretching it only pulled the paper out of shape. */
-/* Only dark mode needs this. .tpl-page-body is white by inline style, which is
-   right in light mode — the shell is the paper's mount and the sheet sits on
-   it, exactly as it does in the CTC form. In DARK mode the page surface turns
-   dark while that inline white stays, so the sheet ends up framed in white
-   bars; matched to the desk there and left alone otherwise.
-   Overriding it in light mode too (the first attempt) added a second grey
-   frame inside the white shell — a layer the CTC form does not have, and the
-   reason the two stopped looking alike. */
-[data-bs-theme="dark"] .tdw-editor-scroll .tpl-page-body { background: #100c1c !important; }
-.tdw-editor-title { display: inline-flex; align-items: center; gap: 9px; }
-.tdw-editor-title-ico { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.tdw-editor-title-main { font-size: 11px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
-.tdw-editor-title-sub { font-size: 11px; font-weight: 500; opacity: .85; margin-top: 1px; }
-.tdw-editor-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
-
-/* Full-page header — taller, prominent stage-style title bar matching the
-   reference full-screen drafting view. */
-.tdw-editor-shell-full .tdw-editor-head { padding: 13px 22px; }
-.tdw-editor-shell-full .tdw-editor-title-ico {
-  width: 36px; height: 36px; border-radius: 10px; background: rgba(255,255,255,.16);
-}
-.tdw-editor-shell-full .tdw-editor-title-main { font-size: 16px; letter-spacing: -.01em; text-transform: none; }
-/* Centre the document canvas with comfortable margins in full page. */
-.tdw-editor-shell-full .tdw-editor-scroll { padding: 0; }
-
-/* Download format chooser (PDF / DOCX) */
-.tdw-download-backdrop { position: fixed; inset: 0; z-index: 1; }
-.tdw-download-menu {
-  position: absolute; top: calc(100% + 6px); right: 0; z-index: 2;
-  min-width: 180px; padding: 6px;
-  background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
-  box-shadow: 0 12px 28px rgba(15,23,42,.18);
-}
-.tdw-download-item {
-  display: flex; align-items: center; gap: 9px; width: 100%;
-  padding: 8px 10px; border: 0; border-radius: 7px; background: none;
-  font-family: inherit; font-size: 12.5px; font-weight: 600; color: #1e293b;
-  cursor: pointer; text-align: left; transition: background .12s;
-}
-.tdw-download-item:hover { background: #f1f5f9; }
-[data-bs-theme="dark"] .tdw-download-menu { background: #1e293b; border-color: rgba(148,163,184,.22); }
-[data-bs-theme="dark"] .tdw-download-item { color: #e2e8f0; }
-[data-bs-theme="dark"] .tdw-download-item:hover { background: rgba(148,163,184,.14); }
-
-.tdw-editor-btn {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 5px 9px; border-radius: 7px;
-  background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.24);
-  color: #fff;
-  font-size: 11px; font-weight: 700;
-  cursor: pointer;
-  transition: background .15s ease;
-}
-.tdw-editor-btn svg { width: 12px; height: 12px; }
-.tdw-editor-btn:hover { background: rgba(255,255,255,.26); }
-/* Single-row toolbar — never wraps; scrolls horizontally if it overflows. */
-.tdw-toolbar {
-  display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; overflow-x: auto;
-  padding: 6px 10px;
-  background: #f8fafc;
-  border-bottom: 1px solid #e2e8f0;
-  flex-shrink: 0;
-}
-.tdw-toolbar::-webkit-scrollbar { height: 6px; }
-.tdw-toolbar::-webkit-scrollbar-thumb { background: rgba(6,182,212,.30); border-radius: 999px; }
-.tdw-toolbar-sel, .tdw-toolbar-btn {
-  box-sizing: border-box; line-height: 1; vertical-align: middle;
-  height: 26px; min-width: 26px; padding: 0 6px; flex-shrink: 0;
-  border: 1px solid #e2e8f0; border-radius: 6px;
-  background: #fff; color: #475569;
-  font-size: 11px; font-weight: 600; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-  transition: background .15s ease, border-color .15s ease, color .15s ease;
-}
-.tdw-toolbar-btn svg { display: block; }
-/* Colour-picker labels (T / highlight): pin them to the same 26px box and
-   clip the native <input type="color"> so it can't poke the button out of row. */
-.tdw-toolbar-color { position: relative; top: 4px; width: 26px; padding: 0; overflow: hidden; font-weight: 800; }
-.tdw-toolbar-color input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: none; padding: 0; margin: 0; }
-.tdw-toolbar-sel { min-width: auto; }
-.tdw-toolbar-btn:hover { background: #f0fdff; border-color: #67e8f9; color: #0891b2; }
-.tdw-toolbar-sep { width: 1px; height: 18px; flex-shrink: 0; background: #cbd5e1; }
-.tdw-editor {
-  min-height: 240px;
-  padding: 18px 22px;
-  background: #fff;
-  outline: none;
-  font-size: 13.5px; line-height: 1.6; color: #0c4a6e;
-}
-/* Tables hold a FIXED column layout so typing a long / unbreakable string in
-   one cell can't widen that column and shove the rest of the table sideways —
-   the text wraps inside its cell instead. Covers pasted / Word-uploaded tables
-   too, not only the Insert-Table ones (which also carry these inline). */
+.tdw-editor-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; background: #eef0f6; }
+.cde .clm-editor-split > .tdw-editor-scroll { flex: 1 1 0; }
+.tdw-editor { position: relative; min-height: 240px; outline: none; font-size: 13.5px; line-height: 1.6; color: #0c4a6e; }
+.tdw-editor-wait { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 20px; color: #0e7490; font-size: 12.5px; font-weight: 700; }
 .tdw-editor table { table-layout: fixed; width: 100%; }
 .tdw-editor td, .tdw-editor th { overflow-wrap: break-word; word-break: break-word; }
-/* Restore list markers inside the editor — the app's global CSS reset strips
-   list-style/padding off ul/ol, so insertUnorderedList / insertOrderedList
-   produced lists with no bullets or numbers. */
 .tdw-editor ul { list-style: disc outside; padding-left: 1.6em; margin: .4em 0; }
 .tdw-editor ol { list-style: decimal outside; padding-left: 1.6em; margin: .4em 0; }
-/* Three levels: 1. -> a. -> i. (and disc -> circle -> square).
-   Only two were declared, so a third-level sub-point restarted at decimal and
-   read as another "1." under an "a.". Kept in step with the
-   .document-content rules in pdf/clm-signature-document.blade.php — that
-   template renders BOTH the live preview and the download, so any marker
-   declared on one side has to exist on the other or the draft and the output
-   disagree. */
 .tdw-editor ul ul { list-style: circle outside; }
 .tdw-editor ul ul ul { list-style: square outside; }
 .tdw-editor ol ol { list-style: lower-alpha outside; }
 .tdw-editor ol ol ol { list-style: lower-roman outside; }
 .tdw-editor li { margin: .15em 0; }
-.tdw-editor-foot {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 10px 18px;
-  background: #f0fdff; border-top: 1px solid #e2e8f0;
-  font-size: 11.5px;
-  flex-shrink: 0;
+.tdw-block {
+  position: fixed; inset: 0; z-index: 220000;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(8,30,42,.5); backdrop-filter: blur(2px);
 }
-.tdw-editor-foot-hint { color: #0e7490; opacity: .85; }
-.tdw-editor-foot-tag {
-  background: #fff; border: 1px solid #67e8f9;
-  padding: 3px 9px; border-radius: 6px;
-  color: #0891b2; font-weight: 700;
-  font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px;
+.tdw-block__box {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  width: 300px; padding: 26px 24px 22px; border-radius: 18px; text-align: center;
+  background: #fff; box-shadow: 0 24px 60px rgba(8,40,60,.32);
 }
-
-/* ── Footer ── */
-.tdw-foot {
-  display: flex; align-items: center; justify-content: space-between;
-  background: #fff;
-  border-top: 1px solid rgba(6,182,212,.18);
-  padding: 14px 22px;
-  flex-shrink: 0;
-}
-.tdw-foot-left, .tdw-foot-right { display: inline-flex; align-items: center; gap: 10px; }
-/* 40px / 0 18px / radius 10 / 12.5px-700 — the CLM button spec, shared with
-   .clm-btn-save, .clm-add-btn, .agw-btn and .tnw-btn. */
-.tdw-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  height: 40px; box-sizing: border-box;
-  padding: 0 18px; border-radius: 10px;
-  font-family: inherit; font-size: 12.5px; font-weight: 700;
-  cursor: pointer;
-  transition: transform .18s ease, box-shadow .22s ease, background .18s ease, color .18s ease, border-color .18s ease;
-}
-.tdw-btn-back, .tdw-btn-cancel {
-  background: #fff; color: #475569;
-  border: 1px solid #e2e8f0;
-}
-.tdw-btn-back:hover, .tdw-btn-cancel:hover { border-color: #0891b2; color: #0891b2; background: #f0fdff; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(8,145,178,.16); }
-.tdw-btn-primary {
-  background: linear-gradient(135deg, #06b6d4 0%, #0891b2 55%, #0e7490 100%);
-  color: #fff; border: none;
-  box-shadow: 0 4px 14px rgba(8,145,178,.40), inset 0 1px 0 rgba(255,255,255,.18);
-}
-.tdw-btn-primary:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 26px rgba(8,145,178,.55), inset 0 1px 0 rgba(255,255,255,.22);
-}
-.tdw-btn:disabled { opacity: .55; cursor: not-allowed; transform: none; box-shadow: none; }
-
-/* ── Dark mode ── */
-[data-bs-theme="dark"] .tdw-shell { background: #0f172a; border-color: rgba(6,182,212,.22); }
-[data-bs-theme="dark"] .tdw-stepper { background: rgba(8,145,178,.06); border-bottom-color: rgba(6,182,212,.22); }
-[data-bs-theme="dark"] .tdw-step-num { background: rgba(8,145,178,.16); border-color: rgba(6,182,212,.35); color: #67e8f9; }
-[data-bs-theme="dark"] .tdw-step-label { color: #cffafe; }
-[data-bs-theme="dark"] .tdw-step-sub { color: #67e8f9; }
-[data-bs-theme="dark"] .tdw-step.is-active .tdw-step-label,
-[data-bs-theme="dark"] .tdw-step.is-active .tdw-step-sub { color: #fff; }
-[data-bs-theme="dark"] .tdw-step-line { background: rgba(255,255,255,.10); }
-[data-bs-theme="dark"] .tdw-stepper-bar { background: rgba(255,255,255,.08); }
-[data-bs-theme="dark"] .tdw-stepper-label { background: rgba(8,145,178,.16); color: #67e8f9; border-color: rgba(6,182,212,.35); }
-[data-bs-theme="dark"] .tdw-body { background: linear-gradient(160deg, rgba(8,145,178,.06) 0%, rgba(8,145,178,.03) 50%, #0f172a 100%); }
-[data-bs-theme="dark"] .tdw-label { color: #67e8f9; }
-[data-bs-theme="dark"] .tdw-input { background-color: #1e293b; border-color: rgba(6,182,212,.30); color: #e2e8f0; }
-[data-bs-theme="dark"] .tdw-input::placeholder { color: #94a3b8; }
-[data-bs-theme="dark"] .tdw-hint { color: #67e8f9; }
-[data-bs-theme="dark"] .tdw-reg, [data-bs-theme="dark"] .tdw-party { background: linear-gradient(180deg, #0f172a 0%, #102234 100%); border-color: rgba(6,182,212,.22); }
-[data-bs-theme="dark"] .tdw-reg-head, [data-bs-theme="dark"] .tdw-party-head { color: #67e8f9; }
-[data-bs-theme="dark"] .tdw-reg-ico, [data-bs-theme="dark"] .tdw-party-ico { background: rgba(8,145,178,.20); color: #67e8f9; }
-[data-bs-theme="dark"] .tdw-reg-opt-sub { color: #94a3b8; }
-[data-bs-theme="dark"] .tdw-reg-high { color: #fca5a5; background: rgba(239,68,68,.10); border-color: rgba(248,113,113,.30); }
-[data-bs-theme="dark"] .tdw-reg-high.is-on { background: rgba(239,68,68,.18); border-color: #ef4444; box-shadow: 0 6px 18px rgba(239,68,68,.22); }
-[data-bs-theme="dark"] .tdw-reg-less { color: #86efac; background: rgba(34,197,94,.10); border-color: rgba(74,222,128,.30); }
-[data-bs-theme="dark"] .tdw-reg-less.is-on { background: rgba(34,197,94,.18); border-color: #22c55e; box-shadow: 0 6px 18px rgba(34,197,94,.22); }
-[data-bs-theme="dark"] .tdw-party-label { color: #cbd5e1; }
-[data-bs-theme="dark"] .tdw-party-group-title { color: #67e8f9; }
-[data-bs-theme="dark"] .tdw-party-group { background: rgba(8,145,178,.06); border-color: rgba(6,182,212,.18); }
-[data-bs-theme="dark"] .tdw-checkbox { background: #1e293b; border-color: rgba(6,182,212,.22); color: #cbd5e1; }
-[data-bs-theme="dark"] .tdw-checkbox:hover { background: rgba(8,145,178,.10); border-color: rgba(103,232,249,.45); }
-[data-bs-theme="dark"] .tdw-checkbox.is-on { background: rgba(8,145,178,.22); border-color: #67e8f9; color: #cffafe; }
-[data-bs-theme="dark"] .tdw-party-hint { color: #94a3b8; }
-[data-bs-theme="dark"] .tdw-editor-shell { background: #0f172a; border-color: rgba(6,182,212,.22); }
-/* The scroll container behind the document page was a hardcoded white (#fff)
-   with no dark override — it showed as a white strip in dark mode. Match canvas. */
-[data-bs-theme="dark"] .tdw-editor-scroll { background: #0f172a; }
-[data-bs-theme="dark"] .tdw-toolbar { background: rgba(8,145,178,.06); border-bottom-color: rgba(6,182,212,.22); }
-[data-bs-theme="dark"] .tdw-toolbar-sel, [data-bs-theme="dark"] .tdw-toolbar-btn { background: #1e293b; border-color: rgba(6,182,212,.22); color: #cbd5e1; }
-[data-bs-theme="dark"] .tdw-toolbar-btn:hover { background: rgba(8,145,178,.14); color: #67e8f9; border-color: rgba(103,232,249,.45); }
-[data-bs-theme="dark"] .tdw-toolbar-sep { background: rgba(255,255,255,.10); }
-[data-bs-theme="dark"] .tdw-editor { background: #0f172a; color: #e2e8f0; }
-[data-bs-theme="dark"] .tdw-editor-foot { background: rgba(8,145,178,.10); border-top-color: rgba(6,182,212,.22); }
-[data-bs-theme="dark"] .tdw-editor-foot-hint { color: #67e8f9; }
-[data-bs-theme="dark"] .tdw-editor-foot-tag { background: rgba(8,145,178,.18); color: #cffafe; border-color: rgba(6,182,212,.35); }
-[data-bs-theme="dark"] .tdw-foot { background: #0f172a; border-top-color: rgba(6,182,212,.22); }
-[data-bs-theme="dark"] .tdw-btn-back, [data-bs-theme="dark"] .tdw-btn-cancel { background: rgba(255,255,255,.04); color: #cbd5e1; border-color: rgba(6,182,212,.22); }
-[data-bs-theme="dark"] .tdw-btn-back:hover, [data-bs-theme="dark"] .tdw-btn-cancel:hover { background: rgba(8,145,178,.14); color: #67e8f9; border-color: rgba(103,232,249,.45); }
-
-/* MasterSelect's portalled dropdown menu sits at z-index 11000 by
-   default — bump it above this modal so option lists are visible. */
-.master-select-menu.dropdown-menu { z-index: 250000 !important; }
-
-/* ── Responsive ── */
-@media (max-width: 900px) {
-  .tdw-overlay { padding: 16px; }
-  .tdw-shell { max-height: calc(100vh - 32px); }
-  .tdw-head { flex-direction: column; align-items: stretch; }
-  .tdw-head-right { align-self: flex-start; }
-  .tdw-stepper-row { width: 100%; }
-  .tdw-step-line { display: none; }
-  .tdw-grid-2 { grid-template-columns: minmax(0,1fr); }
-  .tdw-party-row { grid-template-columns: 1fr; }
-  .tdw-party-row--top > .tdw-party-label { padding-top: 0; }
-  .tdw-party-groups .tdw-party-options { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
-  .tdw-reg-grid { grid-template-columns: 1fr; }
-}
-@media (max-width: 640px) {
-  .tdw-overlay { padding: 8px; }
-  .tdw-step { padding: 8px 10px; gap: 8px; }
-  .tdw-step-num { width: 30px; height: 30px; font-size: 12px; }
-  .tdw-step-label { font-size: 12px; }
-  .tdw-step-sub { font-size: 10.5px; }
-  .tdw-body, .tdw-foot, .tdw-stepper, .tdw-head { padding: 14px 16px; }
-  .tdw-foot { flex-direction: column-reverse; align-items: stretch; gap: 8px; }
-  .tdw-foot-left, .tdw-foot-right { width: 100%; justify-content: stretch; }
-  .tdw-btn { flex: 1; justify-content: center; }
-}
+.tdw-block__box b { font-size: 16px; font-weight: 800; color: #0c2c3a; }
+.tdw-block__box span { font-size: 12.5px; font-weight: 500; color: #5e7888; line-height: 1.5; }
+.tdw-block__box small { font-size: 11px; font-weight: 700; color: #0e7490; }
+[data-bs-theme="dark"] .tdw-saved { background: rgba(16,185,129,.14); border-color: rgba(16,185,129,.35); color: #6ee7b7; }
+[data-bs-theme="dark"] .tdw-editor-scroll { background: #100c1c; }
+[data-bs-theme="dark"] .tdw-editor { color: #e2e8f0; }
+[data-bs-theme="dark"] .tdw-block__box { background: #1e293b; }
+[data-bs-theme="dark"] .tdw-block__box b { color: #e2e8f0; }
 `;
-
-/* Circular 0→100% progress ring for the generate/download overlay. */
-function TdwProgressRing({ value }: { value: number }) {
-  const v = Math.max(0, Math.min(100, value));
-  const R = 34, C = 2 * Math.PI * R;
-  return (
-    <div style={{ position: 'relative', width: 92, height: 92, margin: '0 auto' }}>
-      <svg width="92" height="92" viewBox="0 0 92 92">
-        <circle cx="46" cy="46" r={R} fill="none" stroke="#e6edf2" strokeWidth="8" />
-        <circle cx="46" cy="46" r={R} fill="none" stroke="#0891b2" strokeWidth="8" strokeLinecap="round"
-          strokeDasharray={C} strokeDashoffset={C * (1 - v / 100)} transform="rotate(-90 46 46)"
-          style={{ transition: 'stroke-dashoffset .3s ease' }} />
-      </svg>
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, fontWeight: 800, color: '#0e7490' }}>
-        {Math.round(v)}<span style={{ fontSize: 12, fontWeight: 700, marginLeft: 1 }}>%</span>
-      </div>
-    </div>
-  );
-}
 
 /* Live character counter vs the 1,000,000-char (~1 MB) render limit. Amber near
    the cap, red once over — so users know before a download/upload fails. */
@@ -1990,14 +1198,13 @@ const TDW_RENDER_MAX_CHARS = 1000000;
 function TdwCharCounter({ textLength }: { textLength: number }) {
   const pct = textLength / TDW_RENDER_MAX_CHARS;
   const over = textLength > TDW_RENDER_MAX_CHARS;
-  const color = over ? '#e11d48' : pct > 0.8 ? '#d97706' : '#5e7888';
   return (
     <span
+      className={`cde-pill${over ? ' is-over' : pct > 0.8 ? ' is-warn' : ''}`}
       title={over
         ? `This document is ${textLength.toLocaleString()} characters — over the ${TDW_RENDER_MAX_CHARS.toLocaleString()} the PDF and Word exports can carry. They stay blocked until it is shortened.`
-        : `${TDW_RENDER_MAX_CHARS.toLocaleString()} character limit for the PDF / Word export. Formatting does not count towards it.`}
-      style={{ fontSize: 11, fontWeight: 700, color, whiteSpace: 'nowrap' }}>
-      {textLength.toLocaleString()} / {TDW_RENDER_MAX_CHARS.toLocaleString()}{over ? ' ⚠' : ''}
+        : `${TDW_RENDER_MAX_CHARS.toLocaleString()} character limit for the PDF / Word export. Formatting does not count towards it.`}>
+      {textLength.toLocaleString()} / {TDW_RENDER_MAX_CHARS.toLocaleString()} characters
     </span>
   );
 }
