@@ -97,14 +97,7 @@ class ClmAgreementController extends Controller
        other so both spellings work. */
     private function normaliseListAliases(Request $request): void
     {
-        /* The Domestic / International sub-tabs were sent as doc_type before the scope had
-           a field of its own, so that spelling still selects the sub-tab. */
-        if ($request->filled('doc_type') && !$request->filled('document_scope')
-            && in_array(strtolower((string) $request->input('doc_type')), ClmAgreementLibrary::SCOPE_VALUES, true)) {
-            $request->merge(['document_scope' => strtolower((string) $request->input('doc_type'))]);
-            $request->request->remove('doc_type');
-            $request->query->remove('doc_type');
-        }
+        $this->normaliseScopeAlias($request);
         if ($request->filled('date_from') && !$request->filled('created_from')) {
             $request->merge(['created_from' => $request->input('date_from')]);
         }
@@ -122,6 +115,20 @@ class ClmAgreementController extends Controller
             ];
             if ($s = $map[(string) $request->input('sort_by')] ?? null) $request->merge(['sort' => $s]);
         }
+    }
+
+    /* The form's Document Type field holds Domestic / International and sends it as doc_type.
+       Move it to the field that owns it, on reads and writes alike, so a save is not refused
+       for a value the form never had. */
+    private function normaliseScopeAlias(Request $request): void
+    {
+        if (!$request->filled('doc_type') || $request->filled('document_scope')) return;
+        $v = strtolower(trim((string) $request->input('doc_type')));
+        if (!in_array($v, ClmAgreementLibrary::SCOPE_VALUES, true)) return;
+
+        $request->merge(['document_scope' => $v]);
+        $request->request->remove('doc_type');
+        $request->query->remove('doc_type');
     }
 
     /** Refuses an unpaged read of a table too large to serialise, naming the way out. */
@@ -533,6 +540,7 @@ class ClmAgreementController extends Controller
         $user = $request->user(); if (!$user) abort(401);
         if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
+        $this->normaliseScopeAlias($request);
 
         $data = $request->validate([
             'agreement_type' => 'required|string|max:255',
@@ -591,6 +599,7 @@ class ClmAgreementController extends Controller
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
+        $this->normaliseScopeAlias($request);
 
         // Disable / enable only: a status change is direct, even for a used agreement.
         if ($request->has('status') && count(array_diff(array_keys($request->all()), ['status'])) === 0) {

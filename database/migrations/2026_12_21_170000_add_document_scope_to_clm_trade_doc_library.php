@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /*
@@ -20,6 +21,10 @@ return new class extends Migration
                 $table->string('document_scope', 20)->default('domestic')->after('doc_type');
             });
         }
+        /* doc_type held Certificate / Declaration / ..., but the form's Document Type field is
+           the scope now and no longer sends one. Existing values stay; new rows may omit it. */
+        DB::statement('ALTER TABLE clm_trade_doc_library ALTER COLUMN doc_type DROP NOT NULL');
+
         // The two sub-tabs count and filter on this, always inside one client/branch.
         if (!$this->indexExists('clm_trade_doc_library_scope_idx')) {
             Schema::table('clm_trade_doc_library', function (Blueprint $table) {
