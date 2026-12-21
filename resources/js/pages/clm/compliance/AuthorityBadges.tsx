@@ -10,7 +10,7 @@ import useDismissPopover from '../shared/useDismissPopover';
  * DCP table's AUTHORITIES column and the Agreement master's Applicable Party
  * column use, so KYC / DD / Trade Licence masters read (and behave) consistently.
  */
-export default function AuthorityBadges({ value, variant = 'teal', plain }: { value?: string | string[] | null; variant?: 'teal' | 'violet'; plain?: boolean }) {
+export default function AuthorityBadges({ value, variant = 'teal', plain, onMore }: { value?: string | string[] | null; variant?: 'teal' | 'violet'; plain?: boolean; onMore?: () => void }) {
   const list = Array.isArray(value)
     ? value.map(s => String(s).trim()).filter(Boolean)
     : String(value ?? '').split(',').map(s => s.trim()).filter(Boolean);
@@ -53,6 +53,7 @@ export default function AuthorityBadges({ value, variant = 'teal', plain }: { va
             type="button"
             aria-label={`+${extra} more issuing ${extra > 1 ? 'authorities' : 'authority'}`}
             onClick={e => {
+              if (onMore) { onMore(); return; }
               if (pop) { setPop(null); return; }
               const b = e.currentTarget.getBoundingClientRect();
               // Estimate the popover height (title + a row per authority, capped

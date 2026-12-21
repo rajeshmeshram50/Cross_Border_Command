@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import TableFooter from "../../../components/ui/TableFooter";
 import api from '../../../api';
@@ -20,6 +20,7 @@ import {
 } from '../../../components/master-kit';
 import ClmFilterPopup, { ico as fxIco, type ClmFilterGroup, type ClmFilterOptions } from '../shared/ClmFilterPopup';
 import AuthorityBadges from './AuthorityBadges';
+import ClmAuthListPopup, { type ClmAuthority } from '../shared/ClmAuthListPopup';
 import './dcp-list.css';
 import '../shared/clm-wizard.css';
 
@@ -411,6 +412,10 @@ const SR_CATS: { key: keyof DocSelections; tab: string; title: string; icon: Rea
     icon: fxIco(<><rect x="3" y="3" width="18" height="18" rx="2" /><polyline points="8 12 11 15 16 9" /></>) },
 ];
 const SR_DOC_PAGE = 5;
+const CAT_NOUN: Record<keyof DocSelections, string> = { kyc: 'KYC Document', dd: 'DD Document', tl: 'Trade License', qc: 'QC Document' };
+const authNamesOf = (d: DocItem) => (Array.isArray(d.authority_list) && d.authority_list.length
+  ? d.authority_list
+  : String(d.authority || d.issued_by || '').split(',').map(x => x.trim()).filter(Boolean));
 
 function SrCheck({ on, indet, title, onClick }: { on: boolean; indet?: boolean; title: string; onClick: () => void }) {
   return (
@@ -446,6 +451,15 @@ function SegmentRuleModal(props: {
   const [docPage, setDocPage] = useState(1);
   const [prevOpen, setPrevOpen] = useState(false);
   const [saving, setSaving]   = useState(false);
+  const [authView, setAuthView] = useState<DocItem | null>(null);
+  const [authList, setAuthList] = useState<ClmAuthority[]>([]);
+  const authReq = useRef<Promise<void> | null>(null);
+  const openAuthView = (d: DocItem) => {
+    authReq.current ??= api.get<{ data: ClmAuthority[] }>('/clm/authorities', { params: { next_code: 0 } })
+      .then(({ data }) => setAuthList(data.data ?? []))
+      .catch(() => { authReq.current = null; });
+    void authReq.current.then(() => setAuthView(d));
+  };
 
   useSelectionLock();
 
@@ -532,7 +546,7 @@ function SegmentRuleModal(props: {
     { key: 'name', label: 'Document Name', width: 220, grow: true, align: 'left',
       render: ({ d }) => <b className="dcp-doc-nm"><MkClip text={String(d.title || d.name || '')} max={25} /></b> },
     { key: 'auth', label: 'Issuing Authority', width: 210, align: 'left',
-      render: ({ d }) => <AuthorityBadges plain value={Array.isArray(d.authority_list) && d.authority_list.length ? d.authority_list : (d.authority || d.issued_by || '')} /> },
+      render: ({ d }) => <AuthorityBadges plain value={authNamesOf(d)} onMore={() => openAuthView(d)} /> },
     { key: 'req', label: 'Requirement', width: 220,
       render: ({ d }) => {
         const sel = docSel[activeCat]?.[d.code];
@@ -696,6 +710,10 @@ function SegmentRuleModal(props: {
             </MasterPopupCard>
           </>
         )}
+      {authView && (
+        <ClmAuthListPopup code={authView.code} docName={String(authView.title || authView.name || '')} noun={CAT_NOUN[activeCat]}
+          tokens={authNamesOf(authView)} authorities={authList} zIndex={1120} onClose={() => setAuthView(null)} />
+      )}
     </MasterPopup>
   );
 }
