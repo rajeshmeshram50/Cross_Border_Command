@@ -2460,8 +2460,11 @@ export function usePagedList<T, M = Record<string, unknown>>(endpoint: string, r
     type Body = { status: boolean; data: T[]; total?: number; count?: number } & Partial<M>;
     const apply = (d: Body) => {
       if (token !== reqRef.current) return;
+      const sum = Number(d.total ?? d.count ?? 0);
+      const last = Math.max(1, Math.ceil(sum / rpp));
+      if (!(d.data ?? []).length && page > last) { setPage(last); return; }
       setRows(d.data ?? []);
-      setTotal(Number(d.total ?? d.count ?? 0));
+      setTotal(sum);
       setMeta(d);
       setApplied({ search: debounced, page, rpp, params: paramsKey });
     };
