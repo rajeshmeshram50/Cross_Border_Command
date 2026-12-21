@@ -1354,11 +1354,11 @@ const SALES_MENU: { quick: SalesEntry[]; columns: SalesColumn[] } = {
 };
 
 const CLM_QUICK: { label: string; icon: string; leaf: string; query?: string }[] = [
-  { label: 'Add Segment', icon: 'LayoutGrid', leaf: 'clm.segment', query: '?add=1' },
-  { label: 'Add Segment Rule', icon: 'PenSquare', leaf: 'clm.document_panel' },
+  { label: 'Add Segment', icon: 'ClmGridPlus', leaf: 'clm.segment', query: '?add=1' },
+  { label: 'Add Segment Rule', icon: 'ClmGrid', leaf: 'clm.document_panel' },
   { label: 'Add Authority', icon: 'Award', leaf: 'clm.authority', query: '?add=1' },
-  { label: 'Add Clause', icon: 'BookOpen', leaf: 'clm.clause_library' },
-  { label: 'Add Segment wise T&C', icon: 'List', leaf: 'clm.terms_conditions' },
+  { label: 'Add Clause', icon: 'ClmBook', leaf: 'clm.clause_library' },
+  { label: 'Add Segment wise T&C', icon: 'ClmLines', leaf: 'clm.terms_conditions' },
   { label: 'Draft New Trade Document', icon: 'Hexagon', leaf: 'clm.trade_documents' },
   { label: 'Draft New Agreement', icon: 'Users', leaf: 'clm.agreements' },
   { label: 'Create CTC Contract', icon: 'FileText', leaf: 'clm.case_to_case' },

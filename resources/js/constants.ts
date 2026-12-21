@@ -380,9 +380,9 @@ export const CLM_GROUPS: MenuGroup[] = [
     label: 'CLM Command Center',
     icon: 'LayoutDashboard',
     children: [
-      { id: 'clm.analytics', icon: 'BarChart3', label: 'CLM Analytics' },
+      { id: 'clm.analytics', icon: 'ClmChart', label: 'CLM Analytics' },
       { id: 'clm.diagnosis_resolution', icon: 'Stethoscope', label: 'Diagnosis & Resolution Center' },
-      { id: 'clm.regulatory_defense', icon: 'ShieldCheck', label: 'Regulatory Defense File' },
+      { id: 'clm.regulatory_defense', icon: 'ClmShield', label: 'Regulatory Defense File' },
     ],
   },
   {
@@ -401,7 +401,7 @@ export const CLM_GROUPS: MenuGroup[] = [
     children: [
       { id: 'clm.case_to_case', icon: 'FileText', label: 'Case to Case Contracts' },
       { id: 'clm.agreements_sent', icon: 'Send', label: 'Agreements We Sent' },
-      { id: 'clm.agreements_to_approve', icon: 'CheckCircle', label: 'Agreements To Approve' },
+      { id: 'clm.agreements_to_approve', icon: 'ClmApprove', label: 'Agreements To Approve' },
     ],
   },
   {
@@ -409,12 +409,12 @@ export const CLM_GROUPS: MenuGroup[] = [
     label: 'Compliance & Regulatory',
     icon: 'ShieldCheck',
     children: [
-      { id: 'clm.segment', icon: 'LayoutGrid', label: 'Segment' },
+      { id: 'clm.segment', icon: 'ClmGrid', label: 'Segment' },
       { id: 'clm.authority', icon: 'Award', label: 'Authority' },
-      { id: 'clm.quality_docs', icon: 'CheckSquare', label: 'Quality & Compliance Docs' },
-      { id: 'clm.kyc', icon: 'UserCheck', label: 'KYC' },
+      { id: 'clm.quality_docs', icon: 'ClmQuality', label: 'Quality & Compliance Docs' },
+      { id: 'clm.kyc', icon: 'ClmKyc', label: 'KYC' },
       { id: 'clm.due_diligence', icon: 'Search', label: 'Due Diligence (DD)' },
-      { id: 'clm.trade_licenses', icon: 'FileBadge', label: 'Trade Licenses' },
+      { id: 'clm.trade_licenses', icon: 'ClmLicense', label: 'Trade Licenses' },
     ],
   },
   {
@@ -422,11 +422,11 @@ export const CLM_GROUPS: MenuGroup[] = [
     label: 'Contract & Document Masters',
     icon: 'BookOpen',
     children: [
-      { id: 'clm.document_panel', icon: 'PenSquare', label: 'Document Control Panel' },
+      { id: 'clm.document_panel', icon: 'ClmPen', label: 'Document Control Panel' },
       { id: 'clm.trade_documents', icon: 'Hexagon', label: 'Trade Documents' },
       { id: 'clm.agreements', icon: 'Users', label: 'Agreements' },
-      { id: 'clm.terms_conditions', icon: 'List', label: 'Terms & Conditions' },
-      { id: 'clm.clause_library', icon: 'BookOpen', label: 'Clause Library' },
+      { id: 'clm.terms_conditions', icon: 'ClmLines', label: 'Terms & Conditions' },
+      { id: 'clm.clause_library', icon: 'ClmBook', label: 'Clause Library' },
     ],
   },
 ];
