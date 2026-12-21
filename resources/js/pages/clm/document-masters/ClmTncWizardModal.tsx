@@ -23,6 +23,7 @@ import Tooltip from '../../../components/ui/Tooltip';
 import { SimpleNameModal } from '../shared/clmCommon';
 import { deriveShortCode } from './ClmTncPage';
 import ClmClauseInsertPanel from './ClmClauseInsertPanel';
+import '../shared/clm-wizard.css';
 import { ctcExtensions, CtcToolbar, CTC_EDITOR_CSS, TNC_FONT_FAMILIES, contentTextLength, htmlTextLength } from '../operations/CtcRichEditor';
 
 const TNC_MAX_CHARS = 1000000;
@@ -453,7 +454,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
           onClose={onClose}
           busy={saving}
         />
-        <MasterStages steps={stages} current={step} reached={2} onGoto={(n) => { if (n === 1) goBack(); else goNext(); }} />
+        <MasterStages className="clm-stages" steps={stages} current={step} reached={2} onGoto={(n) => { if (n === 1) goBack(); else goNext(); }} />
 
         <MasterFormBody inert={saving || undefined}>
           {step === 1 ? (
