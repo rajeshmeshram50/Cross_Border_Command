@@ -290,13 +290,19 @@
   .tdwz-sup { grid-template-columns: minmax(0, 1fr); }
 }
 
-[data-bs-theme="dark"] .tdwz-sec,
+[data-bs-theme="dark"] .tdwz-cta { border-color: rgba(34, 211, 238, .2); background: radial-gradient(ellipse at top, rgba(34, 211, 238, .14) 0, rgba(8, 145, 178, .05) 45%, rgba(8, 145, 178, .02) 100%); }
+[data-bs-theme="dark"] .tdwz-cta__orb { border-color: rgba(103, 232, 249, .4); background: radial-gradient(circle, rgba(34, 211, 238, .2) 30%, transparent 72%); }
+[data-bs-theme="dark"] .tdwz-sec { border-color: rgba(34, 211, 238, .2); background: linear-gradient(180deg, rgba(8, 145, 178, .1), rgba(8, 145, 178, .03) 70%); box-shadow: none; }
+[data-bs-theme="dark"] .tdwz-sec.is-lock { border-color: rgba(148, 163, 184, .2); background: rgba(148, 163, 184, .04); }
 [data-bs-theme="dark"] .tdwz-card,
-[data-bs-theme="dark"] .tdwz-all,
-[data-bs-theme="dark"] .tdwz-cta,
-[data-bs-theme="dark"] .tdwz-cta__f { background: rgba(255, 255, 255, .03); border-color: rgba(6, 182, 212, .22); }
-[data-bs-theme="dark"] .tdwz-sec.is-lock { background: rgba(255, 255, 255, .015); }
-[data-bs-theme="dark"] .tdwz-card.is-on { background: rgba(8, 145, 178, .16); border-color: #22d3ee; }
+[data-bs-theme="dark"] .tdwz-cta__f { border-color: rgba(34, 211, 238, .16); background: rgba(8, 145, 178, .06); }
+[data-bs-theme="dark"] .tdwz-card:hover:not(.is-dis) { border-color: rgba(34, 211, 238, .55); background: rgba(8, 145, 178, .14); box-shadow: 0 8px 18px -12px rgba(34, 211, 238, .45); }
+[data-bs-theme="dark"] .tdwz-card.is-on,
+[data-bs-theme="dark"] .tdwz-card.is-on:hover:not(.is-dis) { border-color: #22d3ee; background: rgba(8, 145, 178, .2); box-shadow: 0 0 0 3px rgba(34, 211, 238, .1); }
+[data-bs-theme="dark"] .tdwz-card.is-dis { border-color: rgba(148, 163, 184, .12); background: rgba(255, 255, 255, .02); }
+[data-bs-theme="dark"] .tdwz-all { border-color: rgba(34, 211, 238, .35); background: rgba(8, 145, 178, .08); color: #67e8f9; }
+[data-bs-theme="dark"] .tdwz-all:hover:not(:disabled) { background: rgba(8, 145, 178, .2); }
+[data-bs-theme="dark"] .tdwz-all:disabled { background: rgba(255, 255, 255, .03); }
 [data-bs-theme="dark"] .tdwz-card__tx b,
 [data-bs-theme="dark"] .tdwz-cta__t,
 [data-bs-theme="dark"] .tdwz-cta__f { color: #e2e8f0; }
@@ -305,11 +311,17 @@
 [data-bs-theme="dark"] .tdwz-card__tx small,
 [data-bs-theme="dark"] .tdwz-cta__s { color: #94a3b8; }
 [data-bs-theme="dark"] .tdwz-pill,
-[data-bs-theme="dark"] .tdwz-cta__tag { background: rgba(255, 255, 255, .06); color: #94a3b8; }
-[data-bs-theme="dark"] .tdwz-pill.is-on { background: rgba(8, 145, 178, .2); color: #67e8f9; }
+[data-bs-theme="dark"] .tdwz-cta__tag { border-color: rgba(148, 163, 184, .28); background: rgba(255, 255, 255, .06); color: #94a3b8; }
+[data-bs-theme="dark"] .tdwz-pill.is-on,
+[data-bs-theme="dark"] .tdwz-cta__tag.is-on { border-color: rgba(103, 232, 249, .4); background: rgba(8, 145, 178, .2); color: #67e8f9; }
 [data-bs-theme="dark"] .tdwz-lock { background: rgba(245, 158, 11, .1); border-color: rgba(245, 158, 11, .3); color: #fbbf24; }
-[data-bs-theme="dark"] .tdwz-card__ic { background: rgba(8, 145, 178, .14); color: #67e8f9; }
+[data-bs-theme="dark"] .tdwz-card__ic,
+[data-bs-theme="dark"] .tdwz-cta__f span { background: rgba(8, 145, 178, .14); color: #67e8f9; }
 [data-bs-theme="dark"] .tdwz-card:not(.is-on) .tdwz-radio,
 [data-bs-theme="dark"] .tdwz-card:not(.is-on) .tdwz-chk { background: transparent; border-color: rgba(148, 163, 184, .45); }
 [data-bs-theme="dark"] .tdwz-sec__tx b { color: #67e8f9; }
 [data-bs-theme="dark"] .tdwz-seginfo { color: #67e8f9; }
+[data-bs-theme="dark"] .tdwz-sec.is-lock .tdwz-sec__ic { background: rgba(148, 163, 184, .16); color: #94a3b8; }
+[data-bs-theme="dark"] .tdwz-sec.is-lock .tdwz-sec__tx b { color: #94a3b8; }
+[data-bs-theme="dark"] .tdwz-card.is-on .tdwz-card__tx b { color: #67e8f9; }
+[data-bs-theme="dark"] .tdwz-frz { border-color: rgba(148, 163, 184, .28); background: rgba(255, 255, 255, .05); }
