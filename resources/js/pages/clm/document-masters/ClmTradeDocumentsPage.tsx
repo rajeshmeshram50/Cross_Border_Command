@@ -298,7 +298,7 @@ export default function ClmTradeDocumentsPage() {
         const list = splitList(r.segment);
         const seg = list[0] ? segByName.get(list[0].toLowerCase()) : undefined;
         const high = (seg?.regulatory_status ?? r.regulatory) === 'highly';
-        if (!list.length && !r.regulatory) return <span className="tdl-none">—</span>;
+        if (!list.length && !r.regulatory) return <span className="clp-none">—</span>;
         return (
           <div className="tdl-seg">
             <MkEntity size="lg" icon={<>{ICON.seg}<i className={high ? 'tdl-seg__sh is-hi' : 'tdl-seg__sh'}>{ICON.shield}</i></>}
@@ -317,7 +317,7 @@ export default function ClmTradeDocumentsPage() {
       key: 'party', label: 'Applicable Parties', width: 300, align: 'left',
       render: r => {
         const tokens = splitList(r.party);
-        if (!tokens.length) return <span className="tdl-none">—</span>;
+        if (!tokens.length) return <span className="clp-none">—</span>;
         const supplier = tokens.some(isSupplier);
         const customers = tokens.filter(t => !isSupplier(t));
         const both = !supplier && customers.length > 1;

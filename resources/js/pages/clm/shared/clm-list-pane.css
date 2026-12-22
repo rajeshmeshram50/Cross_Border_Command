@@ -1,3 +1,5 @@
+.clp-none { color: var(--mk-muted, #94a3b8); font-weight: 600; }
+
 .clp-tbl.is-shim tbody tr { pointer-events: none; }
 .clp-tbl .clp-shim { margin: 0 auto; }
 .clp-tbl td.is-left .clp-shim { margin: 0; }
