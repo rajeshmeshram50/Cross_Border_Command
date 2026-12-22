@@ -164,14 +164,16 @@ export default function ClmDocEditor({
     const register = () => {
       const a = actionsRef.current;
       const top = pdfHeaderTop(a?.hf?.(), a?.page?.margins);
-      canvas.style.setProperty('--cde-pt', `${Math.max(0, top - (head?.offsetHeight ?? 0)) + PDF_LEAD}px`);
+      const firstBox = head?.querySelector<HTMLElement>(':scope > .tpl-hf-first');
+      const lead = PDF_LEAD + (head && firstBox ? Math.max(0, Math.round(firstBox.offsetTop + firstBox.offsetHeight - head.offsetHeight)) : 0);
+      canvas.style.setProperty('--cde-pt', `${Math.max(0, top - (head?.offsetHeight ?? 0)) + lead}px`);
       canvas.style.setProperty('--cde-pb', `${Math.max(0, PDF_FOOT - (foot?.offsetHeight ?? 0))}px`);
       setCtcSheet(canvas, {
       pageHeight: sheet.h,
       gap: SHEET_GAP,
       head, foot,
       stamp: String(stamp),
-      lead: PDF_LEAD,
+      lead,
       });
     };
     const scroller = scrollerOf(shell ?? null);
@@ -192,6 +194,8 @@ export default function ClmDocEditor({
         const headOff = !onPage(head, topPage);
         const footOff = !onPage(foot, bottomPage);
         if (head && head.hasAttribute('data-hf-off') !== headOff) head.toggleAttribute('data-hf-off', headOff);
+        const firstOn = topPage === 1 && !!head?.querySelector(':scope > .tpl-hf-first');
+        if (head && head.hasAttribute('data-hf-first') !== firstOn) head.toggleAttribute('data-hf-first', firstOn);
         if (foot && foot.hasAttribute('data-hf-off') !== footOff) foot.toggleAttribute('data-hf-off', footOff);
         const label = pageLabel.current?.(bottomPage, total) ?? String(bottomPage);
         foot?.querySelectorAll('.tpl-page-num').forEach(el => setText(el, label));
@@ -234,6 +238,7 @@ export default function ClmDocEditor({
       window.removeEventListener('resize', live);
       if (!editor.isDestroyed) editor.view.setProps({ scrollMargin: 5 });
       head?.removeAttribute('data-hf-off');
+      head?.removeAttribute('data-hf-first');
       foot?.removeAttribute('data-hf-off');
       setCtcSheet(canvas, null);
       if (!editor.isDestroyed) ctcRepaginate(editor);

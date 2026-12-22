@@ -369,8 +369,22 @@
 .cde :is(.ctcte-sg-foot, .tpl-page-shell.is-page > .tpl-page-footer)::after { content: ""; position: absolute; z-index: 2; top: 0; left: 44px; right: 44px; border-top: 1px dashed #b9dbe4; pointer-events: none; }
 .cde .tpl-page-shell.is-hfe-footer > .tpl-page-footer::after,
 .cde .tpl-page-shell.is-page > .tpl-page-footer[data-hf-off]::after { content: none; }
+.cde .ctcte-sg-head { position: relative; }
+.cde :is(.ctcte-sg-head, .tpl-page-shell.is-page > .tpl-page-header)::after { content: ""; position: absolute; z-index: 2; bottom: 0; left: 44px; right: 44px; border-top: 1px dashed #b9dbe4; pointer-events: none; }
+.cde .tpl-page-shell.is-hfe-header > .tpl-page-header::after,
+.cde .tpl-page-shell.is-page > .tpl-page-header[data-hf-off]::after { content: none; }
 .cde .tpl-page-shell.is-page:not(.is-hfe-header) > .tpl-page-header[data-hf-off] > :not(.tpl-hf-hint),
 .cde .tpl-page-shell.is-page:not(.is-hfe-footer) > .tpl-page-footer[data-hf-off] > :not(.tpl-hf-hint) { visibility: hidden; }
+.cde .tpl-page-header:not([data-hf-first]) > .tpl-hf-first { visibility: hidden; }
+.cde .tpl-page-header[data-hf-first] > .tpl-hf-main,
+.cde .tpl-page-header.is-first-edit > .tpl-hf-main { visibility: hidden; }
+.cde .tpl-page-header.is-first-edit > .tpl-hf-first { visibility: visible; }
+.cde .tpl-hf-first { z-index: 3; pointer-events: none; }
+.cde .tpl-hf-first::after { content: ""; position: absolute; bottom: 0; left: 0; right: 0; border-top: 1px dashed #b9dbe4; pointer-events: none; }
+.cde .tpl-hf-first.is-edit { border-bottom: 1px dashed #22b8cf; }
+.cde .tpl-hf-first.is-edit::after { content: none; }
+.cde .tpl-hf-first.is-edit :is(.tpl-editable, .tpl-hf-bar, .tpl-hf-first__logo) { pointer-events: auto; }
+.cde .tpl-hf-first__hint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 500 11px/14px "DM Sans", sans-serif; color: #94a3b8; white-space: nowrap; }
 .cde .tpl-hf-bar { position: absolute; left: 14px; z-index: 3; display: flex; align-items: center; gap: 8px; font: 600 10.5px/1 "DM Sans", sans-serif; white-space: nowrap; }
 .cde .tpl-hf-bar--h { bottom: -12px; }
 .cde .tpl-hf-bar--f { top: -12px; }
