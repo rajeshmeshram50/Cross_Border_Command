@@ -48,12 +48,13 @@ function paperName(w: number, h: number) {
 
 const PREVIEW_PAGES = 20;
 const PREVIEW_CHARS = 60000;
-const SLICE_FROM = 200000;
+const SLICE_FROM = 120000;
 const PAGE_BREAK = '[data-page-break], .page-break';
 
 function previewSlice(html: string): { html: string; cut: boolean } {
   if (html.length <= SLICE_FROM) return { html, cut: false };
   const body = new DOMParser().parseFromString(html, 'text/html').body;
+  if ((body.textContent ?? '').length <= SLICE_FROM) return { html, cut: false };
   const byBreaks = !!body.querySelector(PAGE_BREAK);
   const kids = Array.from(body.children);
   let breaks = 0;
@@ -71,7 +72,12 @@ function previewSlice(html: string): { html: string; cut: boolean } {
   return { html, cut: false };
 }
 
-let lastRender: { key: string; blob: Blob } | null = null;
+const renders = new Map<string, Blob>();
+const remember = (key: string, blob: Blob) => {
+  renders.delete(key);
+  renders.set(key, blob);
+  if (renders.size > 2) renders.delete(renders.keys().next().value as string);
+};
 
 const hasBody = (html: string) => /<(img|table)\b/i.test(html) || html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim() !== '';
 
@@ -102,6 +108,8 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
   const [page, setPage] = useState(1);
   const [menu, setMenu] = useState<{ left: number; top: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [full, setFull] = useState<'none' | 'loading' | 'ready' | 'failed'>('none');
+  const [fullMsg, setFullMsg] = useState('');
 
   const scrRef = useRef<HTMLDivElement>(null);
   const pctRef = useRef<HTMLButtonElement>(null);
@@ -119,43 +127,63 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
     const ctrl = new AbortController();
     setStatus('loading');
     setErrorMsg('');
+    setFull(slice.cut ? 'loading' : 'none');
+    setFullMsg('');
+    const keyOf = (html: string) => JSON.stringify([endpoint, docId, headerConfig ?? null, footerConfig ?? null, html]);
+    const render = async (html: string) => {
+      const key = keyOf(html);
+      const hit = renders.get(key);
+      if (hit) return hit;
+      const res = await api.post(endpoint, {
+        id: docId ?? undefined,
+        content: html,
+        header_config: headerConfig ?? undefined,
+        footer_config: footerConfig ?? undefined,
+      }, { responseType: 'blob', signal: ctrl.signal });
+      remember(key, res.data as Blob);
+      return res.data as Blob;
+    };
+    const show = async (blob: Blob, fresh: boolean) => {
+      const pdf = await pdfjsLib.getDocument({ data: await blob.arrayBuffer() }).promise as unknown as PdfDoc;
+      if (ctrl.signal.aborted) { void pdf.destroy(); return false; }
+      const sizes: { w: number; h: number }[] = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const vp = (await pdf.getPage(i)).getViewport({ scale: 1 });
+        sizes.push({ w: vp.width, h: vp.height });
+      }
+      if (ctrl.signal.aborted) { void pdf.destroy(); return false; }
+      void docRef.current?.destroy();
+      docRef.current = pdf;
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+      urlRef.current = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+      canvasRefs.current = new Array(sizes.length).fill(null);
+      wrapRefs.current = new Array(sizes.length).fill(null);
+      drawnRef.current = [];
+      setNear(new Set());
+      if (fresh) setPainted(new Set());
+      setPages(sizes);
+      setStatus('ready');
+      return true;
+    };
     (async () => {
+      const whole = slice.cut ? renders.get(keyOf(content)) : undefined;
       try {
-        const key = JSON.stringify([endpoint, docId, headerConfig ?? null, footerConfig ?? null, slice.html]);
-        let blob = lastRender?.key === key ? lastRender.blob : null;
-        if (!blob) {
-          const res = await api.post(endpoint, {
-            id: docId ?? undefined,
-            content: slice.html,
-            header_config: headerConfig ?? undefined,
-            footer_config: footerConfig ?? undefined,
-          }, { responseType: 'blob', signal: ctrl.signal });
-          blob = res.data as Blob;
-          lastRender = { key, blob };
-        }
-        const pdf = await pdfjsLib.getDocument({ data: await blob.arrayBuffer() }).promise as unknown as PdfDoc;
-        if (ctrl.signal.aborted) { void pdf.destroy(); return; }
-        const sizes: { w: number; h: number }[] = [];
-        for (let i = 1; i <= pdf.numPages; i++) {
-          const vp = (await pdf.getPage(i)).getViewport({ scale: 1 });
-          sizes.push({ w: vp.width, h: vp.height });
-        }
-        if (ctrl.signal.aborted) { void pdf.destroy(); return; }
-        void docRef.current?.destroy();
-        docRef.current = pdf;
-        if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-        urlRef.current = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
-        canvasRefs.current = new Array(sizes.length).fill(null);
-        wrapRefs.current = new Array(sizes.length).fill(null);
-        drawnRef.current = [];
-        setNear(new Set());
-        setPainted(new Set());
-        setPages(sizes);
-        setStatus('ready');
+        if (!(await show(whole ?? await render(slice.html), true))) return;
       } catch (e: any) {
         if (ctrl.signal.aborted || e?.code === 'ERR_CANCELED') return;
         setErrorMsg((await errorText(e)) || 'Could not render the preview.');
         setStatus('error');
+        setFull('none');
+        return;
+      }
+      if (!slice.cut) return;
+      if (whole) { setFull('ready'); return; }
+      try {
+        if (await show(await render(content), false)) setFull('ready');
+      } catch (e: any) {
+        if (ctrl.signal.aborted || e?.code === 'ERR_CANCELED') return;
+        setFullMsg((await errorText(e)) || '');
+        setFull('failed');
       }
     })();
     return () => ctrl.abort();
@@ -330,8 +358,10 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
   const pct = Math.round(scale * 100);
   const total = Math.max(1, pages.length);
   const ready = status === 'ready' && pages.length > 0;
+  const more = ready && full === 'loading' ? '+' : '';
   const note = empty ? 'No content'
-    : ready && slice.cut ? `First ${pages.length} pages · ${paperName(pages[0].w, pages[0].h)} · download the PDF for the full document`
+    : ready && full === 'loading' ? `First ${pages.length} pages shown · loading the full document…`
+    : ready && full === 'failed' ? `First ${pages.length} pages only · the full document could not be rendered${fullMsg ? ` (${fullMsg})` : ''}`
     : ready ? `${pages.length} page${pages.length > 1 ? 's' : ''} · ${paperName(pages[0].w, pages[0].h)}`
     : status === 'loading' ? 'Rendering the document…' : 'Preview unavailable';
   const menuItems: [Zoom, string][] = [['fitw', 'Fit width'], ['fitp', 'Fit page'], ...STEPS.map(s => [s, `${Math.round(s * 100)}%`] as [Zoom, string])];
@@ -342,7 +372,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
       footer={(
         <>
           <MasterPopupButton onClick={onClose}>Close</MasterPopupButton>
-          <MasterPopupButton primary disabled={!ready} onClick={print}>{IC.print}Print / PDF</MasterPopupButton>
+          <MasterPopupButton primary disabled={!ready} busy={ready && full === 'loading'} onClick={print}>{full === 'loading' ? null : IC.print}Print / PDF</MasterPopupButton>
         </>
       )}>
       <div className="cdpv-tb">
@@ -350,7 +380,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
           <Tooltip label="Previous page" position="bottom" zIndex={Z + 20}>
             <button type="button" className="cdpv-ib" disabled={!ready || page <= 1} onClick={() => go(-1)}>{IC.prev}</button>
           </Tooltip>
-          <span className="cdpv-pi">Page {ready ? page : 1} of {total}</span>
+          <span className="cdpv-pi">Page {ready ? page : 1} of {total}{more}</span>
           <Tooltip label="Next page" position="bottom" zIndex={Z + 20}>
             <button type="button" className="cdpv-ib" disabled={!ready || page >= total} onClick={() => go(1)}>{IC.next}</button>
           </Tooltip>
@@ -403,7 +433,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
               <canvas ref={el => { canvasRefs.current[i] = el; }} />
               {!painted.has(i) && <span className="cdpv-ld" role="status"><i /><b>Loading page {i + 1}…</b></span>}
             </div>
-            <span className="cdpv-no">Page {i + 1} of {pages.length}</span>
+            <span className="cdpv-no">Page {i + 1} of {pages.length}{more}</span>
           </div>
         ))}
       </div>
