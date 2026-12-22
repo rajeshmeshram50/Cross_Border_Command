@@ -19,7 +19,7 @@ import HeaderFooterPanel, {
   DEFAULT_HEADER, DEFAULT_FOOTER, FOOTER_TEXT_MAX, HEADER_TEXT_MAX, formatPageNumber,
   type HeaderConfig, type FooterConfig,
 } from '../../hrms/doc-templates/HeaderFooterPanel';
-import { useCtcEditor, useCtcPageCount, ctcPagedHtml, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
+import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
 import { PARTY_SUPPLIER, expandParty } from './tradeDocParty';
 import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
@@ -800,7 +800,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
           <button type="button" className="cde-act" disabled={viewOnly} onMouseDown={e => e.preventDefault()} onClick={() => setClausePickerOpen(true)}>
             {WZ_ICON.book}Clause Library
           </button>
-          <button type="button" className="cde-act" title="Preview the document as pages" onMouseEnter={() => void loadPreview()} onMouseDown={e => e.preventDefault()} onClick={() => { previewHtml.current = ctcPagedHtml(ted.editor); setPreviewOpen(true); }}>
+          <button type="button" className="cde-act" title="Preview the document as pages" onMouseEnter={() => void loadPreview()} onMouseDown={e => e.preventDefault()} onClick={() => { previewHtml.current = ted.editor?.getHTML() ?? null; setPreviewOpen(true); }}>
             {WZ_ICON.eye}Preview
           </button>
           <button type="button" className="cde-act" disabled={saving} onClick={() => void handleSave(false)}>

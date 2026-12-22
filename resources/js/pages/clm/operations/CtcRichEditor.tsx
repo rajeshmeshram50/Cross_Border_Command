@@ -3,7 +3,7 @@ import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import { Extension, Node } from '@tiptap/core';
 import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { DOMSerializer, type Node as PMNode } from '@tiptap/pm/model';
+import { type Node as PMNode } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
 import { TextStyle, FontSize, FontFamily, Color, BackgroundColor } from '@tiptap/extension-text-style';
@@ -47,7 +47,6 @@ export type CtcSheet = {
 
 const sheets = new WeakMap<HTMLElement, CtcSheet>();
 const pageCounts = new WeakMap<object, number>();
-const pageStarts = new WeakMap<object, { doc: PMNode; at: number[] }>();
 const repaginateAsks = new WeakMap<object, number>();
 const LIST_NODES = new Set(['bulletList', 'orderedList', 'taskList']);
 const SPLIT_BLOCK = /^(P|DIV|H[1-6]|BLOCKQUOTE|PRE|LI)$/;
@@ -77,58 +76,6 @@ export function ctcRepaginate(editor: Editor | null) {
   const view = editor.view;
   repaginateAsks.set(view, (repaginateAsks.get(view) ?? 0) + 1);
   view.dispatch(view.state.tr.setMeta('ctcRepaginate', true).setMeta('addToHistory', false));
-}
-
-export function ctcPagedHtml(editor: Editor | null): string | null {
-  if (!editor || editor.isDestroyed) return null;
-  const doc = editor.state.doc;
-  const saved = pageStarts.get(editor.view);
-  if (!saved || saved.doc !== doc || !saved.at.length) return null;
-  const starts = saved.at;
-  const box = document.createElement('div');
-  box.appendChild(DOMSerializer.fromSchema(editor.schema).serializeFragment(doc.content));
-  const tops = Array.from(box.children);
-  const pageBreak = () => {
-    const brk = document.createElement('div');
-    brk.className = 'page-break';
-    brk.setAttribute('data-page-break', 'true');
-    return brk;
-  };
-  const before: Element[] = [];
-  const splits = new Map<Element, { table: boolean; at: number[] }>();
-  for (const at of starts) {
-    if (at < 0 || at > doc.content.size) continue;
-    const $p = doc.resolve(at);
-    const top = tops[$p.index(0)];
-    if (!top) continue;
-    if ($p.depth === 0) { before.push(top); continue; }
-    const kind = $p.node(1).type.name;
-    if (kind !== 'table' && !LIST_NODES.has(kind)) continue;
-    const entry = splits.get(top) ?? { table: kind === 'table', at: [] };
-    entry.at.push($p.index(1));
-    splits.set(top, entry);
-  }
-  splits.forEach(({ table, at }, top) => {
-    const parts = table
-      ? Array.from(top.querySelectorAll(':scope > tbody > tr, :scope > thead > tr, :scope > tr'))
-      : Array.from(top.children).filter(el => el.tagName === 'LI');
-    const start = Number(top.getAttribute('start')) || 1;
-    [...new Set(at)].filter(i => i > 0 && i < parts.length).sort((a, b) => b - a).reduce((end, i) => {
-      const piece = top.cloneNode(false) as HTMLElement;
-      piece.removeAttribute('id');
-      const holder = table ? document.createElement('tbody') : piece;
-      if (table) {
-        const cols = top.querySelector(':scope > colgroup');
-        if (cols) piece.appendChild(cols.cloneNode(true));
-        piece.appendChild(holder);
-      } else if (top.tagName === 'OL') piece.setAttribute('start', String(start + i));
-      parts.slice(i, end).forEach(el => holder.appendChild(el));
-      top.after(pageBreak(), piece);
-      return i;
-    }, parts.length);
-  });
-  before.forEach(el => el.before(pageBreak()));
-  return box.innerHTML;
 }
 
 export function ctcPageCount(editor: Editor | null): number | null {
@@ -619,7 +566,6 @@ const PageFlow = Extension.create({
 
               pages = bounds.length + 1;
               pageCounts.set(view, pages);
-              pageStarts.set(view, { doc: view.state.doc, at: sheet ? bounds.flatMap(b => b.kind === 'band' && b.key.startsWith('pg') ? [b.at] : []) : [] });
               if (sheet) sigParts.push(`s${sheet.stamp}:${sheet.pageHeight}:${sheet.gap}`);
               const sig = sigParts.join(',');
               if (sig === signature) { settled(); return; }
