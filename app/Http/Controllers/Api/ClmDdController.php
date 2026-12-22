@@ -123,7 +123,7 @@ class ClmDdController extends Controller
 
         $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         $row = $this->clmCreateLocked((int) $user->client_id,
-            function () use ($user, $name) {
+            function () use ($user, $name, $saveBranch) {
                 $dupe = $this->clmNameScope(ClmDdDocument::class, (int) $user->client_id, $saveBranch)
                     ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
                 if ($dupe->exists()) {
@@ -132,8 +132,8 @@ class ClmDdController extends Controller
                 }
                 return null;
             },
-            function () use ($user, $data, $name) {
-                $authority = ClmAuthority::normalizeIds($data['authority'] ?? null, $user->client_id, $user->branch_id);
+            function () use ($user, $data, $name, $saveBranch) {
+                $authority = ClmAuthority::normalizeIds($data['authority'] ?? null, $user->client_id, $saveBranch);
                 if ($authority === '') {
                     throw ValidationException::withMessages(['authority' => 'Select at least one valid authority.']);
                 }

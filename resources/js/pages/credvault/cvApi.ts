@@ -385,7 +385,12 @@ function keepDetail<R extends { detail?: CredentialDetail }>(r: R): R {
    refreshed page in `list` — the same answer as the list GET — so the page shows it instead of
    reloading with a second request. If the page's query changed while the write was on the wire,
    the answer is not used and the page reloads as before. */
-export interface ListSync { critical: boolean; query: () => Q; apply: (r: ListResponse<CredentialRow>) => void }
+export interface ListSync {
+  critical: boolean; query: () => Q; apply: (r: ListResponse<CredentialRow>) => void;
+  /** The badge counts on screen for exactly this query, if any: sent as `_list_tabs` so the server
+      can work out the counts after the write instead of counting the whole vault again. */
+  tabs?: () => Record<string, number> | null | undefined;
+}
 let listSync: ListSync | null = null;
 let listSyncedAt = 0;
 /** Register the list on screen; returns the unregister function (for a useEffect cleanup). */
@@ -410,8 +415,13 @@ function withList(body: Loose | FormData | undefined, sent: { key: string } ): L
   const l = listQueryNow();
   if (!l) return body;
   sent.key = l.key;
-  if (body instanceof FormData) { body.append('_list', l.key); return body; }
-  return { ...(body ?? {}), _list: l.q };
+  const tabs = listSync?.tabs?.() ?? null;
+  if (body instanceof FormData) {
+    body.append('_list', l.key);
+    if (tabs) body.append('_list_tabs', JSON.stringify(tabs));
+    return body;
+  }
+  return { ...(body ?? {}), _list: l.q, ...(tabs ? { _list_tabs: tabs } : {}) };
 }
 function applyList<R>(r: R, sent: { key: string }): R {
   const list = (r as { list?: ListResponse<CredentialRow> })?.list;

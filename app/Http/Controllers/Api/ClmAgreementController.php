@@ -264,6 +264,7 @@ class ClmAgreementController extends Controller
     public function typesStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
 
@@ -278,7 +279,7 @@ class ClmAgreementController extends Controller
             return response()->json(['status' => false, 'message' => $msg, 'errors' => ['name' => [$msg]]], 422);
         }
         $dupQuery = ClmAgreementType::query()->whereRaw('LOWER(name) = ?', [mb_strtolower($name)]);
-        MasterVisibility::applyReadScope($dupQuery, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($dupQuery, $user, $saveBranch);
         if ($dupQuery->exists()) {
             return response()->json([
                 'status'  => false,
@@ -286,16 +287,16 @@ class ClmAgreementController extends Controller
             ], 409);
         }
 
-        $row = DB::transaction(function () use ($user, $data, $name) {
+        $row = DB::transaction(function () use ($user, $data, $name, $saveBranch) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
             // Re-checked under the lock: two parallel creates both cleared the check above.
             $again = ClmAgreementType::query()->whereRaw('LOWER(name) = ?', [mb_strtolower($name)]);
-            MasterVisibility::applyReadScope($again, $user, $user->branch_id ?: null);
+            MasterVisibility::applyReadScope($again, $user, $saveBranch);
             if ($again->exists()) return null;
-            $code = $this->nextCode(ClmAgreementType::class, $user->client_id, $user->branch_id, 'AT-');
+            $code = $this->nextCode(ClmAgreementType::class, $user->client_id, $saveBranch, 'AT-');
             return ClmAgreementType::create([
                 'client_id'   => $user->client_id,
-                'branch_id'   => $user->branch_id,
+                'branch_id'   => $saveBranch,
                 'code'        => $code,
                 'name'        => $name,
                 'description' => trim($data['description']),
@@ -538,6 +539,7 @@ class ClmAgreementController extends Controller
     public function libraryStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
         $this->normaliseScopeAlias($request);
@@ -561,14 +563,14 @@ class ClmAgreementController extends Controller
         if ($bad = $this->rejectLibraryPayload($user, $data, null)) return $bad;
         if ($over = $this->contentOverLimit($data)) return $over;
 
-        $row = DB::transaction(function () use ($user, $data) {
+        $row = DB::transaction(function () use ($user, $data, $saveBranch) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
             // Re-checked under the lock: two parallel creates both cleared the check before.
             if ($this->duplicateTitle($user, $data['title'], $data['agreement_type'])) return null;
-            $code = $this->nextCode(ClmAgreementLibrary::class, $user->client_id, $user->branch_id, 'A-');
+            $code = $this->nextCode(ClmAgreementLibrary::class, $user->client_id, $saveBranch, 'A-');
             return ClmAgreementLibrary::create([
                 'client_id'      => $user->client_id,
-                'branch_id'      => $user->branch_id,
+                'branch_id'      => $saveBranch,
                 'code'           => $code,
                 'agreement_type' => trim($data['agreement_type']),
                 // Spelled out so the created row answers with its scope, not a null the column defaults away.

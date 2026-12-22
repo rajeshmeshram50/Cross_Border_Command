@@ -146,6 +146,7 @@ export default function MyVault() {
     return setListSync({
       critical: false,
       query: () => ({ tab, q: dq, page, per_page: perPage, with_counts: 1 }),
+      tabs: () => (countsKey.current === `${dq}|${tick}` ? counts : null),
       apply: r => {
         if (!r.data.length && page > 1 && r.meta.last_page < page) { setPage(Math.max(1, r.meta.last_page)); return; }
         seq.current++;   // a load still on the wire is older than this answer
@@ -153,7 +154,7 @@ export default function MyVault() {
         if (r.tabs) { setCounts(r.tabs); countsKey.current = `${dq}|${tick}`; }
       },
     });
-  }, [tab, dq, page, perPage, tick]);
+  }, [tab, dq, page, perPage, tick, counts]);
   const afterWrite = useCallback(() => { if (!takeListSynced()) reload(); }, [reload]);
 
   const copyPw = useCallback(async (r: CredentialRow) => {

@@ -353,6 +353,7 @@ class ClmSegmentController extends Controller
     public function store(Request $request)
     {
         $user = $request->user();
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         if (!$user) abort(401);
         if ($msg = ClmMasterAccess::accessDenial($user, 'clm.segment', 'add')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
@@ -370,18 +371,18 @@ class ClmSegmentController extends Controller
 
         $name = trim($data['name']);
         $row = $this->clmCreateLocked((int) $user->client_id,
-            function () use ($user, $name, $data) {
-                if ($this->duplicateExists((int) $user->client_id, $user->branch_id ?: null, $name)) {
+            function () use ($user, $name, $data, $saveBranch) {
+                if ($this->duplicateExists((int) $user->client_id, $saveBranch, $name)) {
                     $msg = $this->duplicateMessage($name, $data['regulatory_status']);
                     return response()->json(['status' => false, 'message' => $msg, 'errors' => ['name' => [$msg]]], 422);
                 }
                 return null;
             },
-            function () use ($user, $data) {
+            function () use ($user, $data, $saveBranch) {
                 return ClmSegment::create([
                     'client_id'         => $user->client_id,
-                    'branch_id'         => $user->branch_id,
-                    'code'              => $this->nextCode($user->client_id, $user->branch_id),
+                    'branch_id'         => $saveBranch,
+                    'code'              => $this->nextCode($user->client_id, $saveBranch),
                     'name'              => trim($data['name']),
                     'regulatory_status' => $data['regulatory_status'],
                     'buyer_consignee'   => $data['buyer_consignee'],

@@ -248,17 +248,17 @@ class ClmSegmentRuleController extends Controller
 
     /* A rule follows its segment's branch, not the branch of whoever saves it. Segment codes repeat
        across branches, so the user's own branch is preferred over a client-level copy. */
-    private function resolveSegment($user, string $segmentCode): ?ClmSegment
+    private function resolveSegment($user, string $segmentCode, ?int $branch = null): ?ClmSegment
     {
         $q = ClmSegment::where('code', $segmentCode);
-        MasterVisibility::applyReadScope($q, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($q, $user, $branch ?? ($user->branch_id ?: null));
         return $q->orderByRaw('CASE WHEN branch_id IS NULL THEN 1 ELSE 0 END')->first(['id', 'branch_id']);
     }
 
-    private function segmentStatusMismatch($user, array $data): ?\Illuminate\Http\JsonResponse
+    private function segmentStatusMismatch($user, array $data, ?int $branch = null): ?\Illuminate\Http\JsonResponse
     {
         $q = ClmSegment::where('code', $data['segment_code']);
-        MasterVisibility::applyReadScope($q, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($q, $user, $branch ?? ($user->branch_id ?: null));
         $segment = $q->first(['name', 'regulatory_status']);
         if (!$segment) {
             $msg = "Segment {$data['segment_code']} was not found in your branch. Pick a segment from the list.";
@@ -298,6 +298,7 @@ class ClmSegmentRuleController extends Controller
     public function store(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
 
@@ -306,7 +307,7 @@ class ClmSegmentRuleController extends Controller
         $existingQuery = ClmSegmentRule::query()
             ->where('segment_code', $data['segment_code'])
             ->where('document_type', $data['document_type']);
-        MasterVisibility::applyReadScope($existingQuery, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($existingQuery, $user, $saveBranch);
         $existing = $existingQuery->first();
         if ($existing) {
             $typeLabel = ucfirst($data['document_type']);
@@ -317,9 +318,9 @@ class ClmSegmentRuleController extends Controller
             ], 409);
         }
 
-        if ($bad = $this->segmentStatusMismatch($user, $data)) return $bad;
+        if ($bad = $this->segmentStatusMismatch($user, $data, $saveBranch)) return $bad;
 
-        $row = DB::transaction(function () use ($user, $data) {
+        $row = DB::transaction(function () use ($user, $data, $saveBranch) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
 
             /* Look again inside the lock: parallel creates all passed the check above and
@@ -327,7 +328,7 @@ class ClmSegmentRuleController extends Controller
             $again = ClmSegmentRule::query()
                 ->where('segment_code', $data['segment_code'])
                 ->where('document_type', $data['document_type']);
-            MasterVisibility::applyReadScope($again, $user, $user->branch_id ?: null);
+            MasterVisibility::applyReadScope($again, $user, $saveBranch);
             if ($dup = $again->first()) {
                 throw new HttpResponseException(response()->json([
                     'status'   => false,
@@ -337,7 +338,7 @@ class ClmSegmentRuleController extends Controller
             }
             $code = $this->nextRuleCode($user->client_id);
 
-            $segment = $this->resolveSegment($user, $data['segment_code']);
+            $segment = $this->resolveSegment($user, $data['segment_code'], $saveBranch);
 
             [$mand, $opt] = $this->countSelections($data['doc_selections']);
 
@@ -349,7 +350,7 @@ class ClmSegmentRuleController extends Controller
                 'rule_code'         => $code,
                 'regulatory_status' => $data['regulatory_status'],
                 'document_type'     => $data['document_type'],
-                'auths_json'        => $this->authoritiesFromSelections($user->client_id, $user->branch_id ?: null, $data['doc_selections']),
+                'auths_json'        => $this->authoritiesFromSelections($user->client_id, $saveBranch, $data['doc_selections']),
                 'doc_selections'    => $data['doc_selections'],
                 'mandatory_count'   => $mand,
                 'optional_count'    => $opt,

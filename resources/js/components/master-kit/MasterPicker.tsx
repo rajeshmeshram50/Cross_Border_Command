@@ -337,7 +337,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                   );
                 })}
                 {more && (
-                  <button type="button" className="mk-pick__more" onClick={() => setShown(n => n + (pageSize ?? 0))} aria-live="polite">
+                  <button type="button" className="mk-pick__loadmore" onClick={() => setShown(n => n + (pageSize ?? 0))} aria-live="polite">
                     Showing {visible.length} of {list.length} · scroll for more
                   </button>
                 )}

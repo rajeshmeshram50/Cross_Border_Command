@@ -609,7 +609,15 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     }
   };
 
-  const openFullPage = () => setFullPage(true);
+  const [opening, setOpening] = useState(false);
+  const openFullPage = () => {
+    if (opening) return;
+    setOpening(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      setFullPage(true);
+      setOpening(false);
+    }));
+  };
 
   const closeFullPage = () => {
     if (ted.editor) setContent(ted.editor.getHTML());
@@ -1131,7 +1139,9 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                 <div className="tdwz-cta__f"><span>{WZ_ICON.bold}</span>Rich formatting — headings, lists &amp; alignment</div>
               </div>
             )}
-            <MasterPopupButton primary onClick={openFullPage}>{WZ_ICON.expand}{hasContent ? 'Continue in Full Page View' : 'Click here to open Full Page View'}</MasterPopupButton>
+            <MasterPopupButton primary busy={opening} onClick={openFullPage}>
+              {opening ? 'Opening Full Page View…' : <>{WZ_ICON.expand}{hasContent ? 'Continue in Full Page View' : 'Click here to open Full Page View'}</>}
+            </MasterPopupButton>
           </div>
         )}
       </MasterPopup>

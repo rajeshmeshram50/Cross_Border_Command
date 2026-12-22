@@ -177,6 +177,7 @@ export default function CriticalVault() {
     return setListSync({
       critical: true,
       query: () => ({ tab: apiTab, q: dq.trim() || undefined, page, per_page: perPage, with_counts: 1 }),
+      tabs: () => (countsDq.current === dq.trim() ? tabs : null),
       apply: r => {
         if (!r.data.length && page > 1 && r.meta.last_page < page) { setPage(Math.max(1, r.meta.last_page)); return; }
         seq.current++;   // a load still on the wire is older than this answer
@@ -184,7 +185,7 @@ export default function CriticalVault() {
         if (r.tabs) { setTabs(r.tabs); countsDq.current = dq.trim(); }
       },
     });
-  }, [apiTab, dq, page, perPage]);
+  }, [apiTab, dq, page, perPage, tabs]);
   const afterWrite = useCallback(() => { if (!takeListSynced()) refresh(); }, [refresh]);
   const close = useCallback(() => setOverlay(null), []);
   const openRow = useCallback((r: CredentialRow) => setOverlay(r.unlock ? { kind: 'unlock', id: r.id } : { kind: 'view', id: r.id }), []);
