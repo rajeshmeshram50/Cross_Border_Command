@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import * as pdfjsLib from 'pdfjs-dist';
 // eslint-disable-next-line import/no-unresolved
@@ -46,6 +46,33 @@ function paperName(w: number, h: number) {
   return `${hit ? hit[0] : 'Custom'} ${w > h ? 'Landscape' : 'Portrait'}`;
 }
 
+const PREVIEW_PAGES = 20;
+const PREVIEW_CHARS = 60000;
+const SLICE_FROM = 200000;
+const PAGE_BREAK = '[data-page-break], .page-break';
+
+function previewSlice(html: string): { html: string; cut: boolean } {
+  if (html.length <= SLICE_FROM) return { html, cut: false };
+  const body = new DOMParser().parseFromString(html, 'text/html').body;
+  const byBreaks = !!body.querySelector(PAGE_BREAK);
+  const kids = Array.from(body.children);
+  let breaks = 0;
+  let chars = 0;
+  for (let i = 0; i < kids.length; i++) {
+    const el = kids[i];
+    const stop = byBreaks
+      ? el.matches(PAGE_BREAK) && ++breaks >= PREVIEW_PAGES
+      : (chars += (el.textContent ?? '').length) > PREVIEW_CHARS;
+    if (stop) {
+      kids.slice(byBreaks ? i : i + 1).forEach(n => n.remove());
+      return { html: body.innerHTML, cut: i + 1 < kids.length };
+    }
+  }
+  return { html, cut: false };
+}
+
+let lastRender: { key: string; blob: Blob } | null = null;
+
 const hasBody = (html: string) => /<(img|table)\b/i.test(html) || html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim() !== '';
 
 async function errorText(e: any) {
@@ -66,6 +93,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
   onClose: () => void;
 }) {
   const empty = !hasBody(content || '');
+  const slice = useMemo(() => (empty ? { html: '', cut: false } : previewSlice(content)), [content, empty]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(empty ? 'ready' : 'loading');
   const [errorMsg, setErrorMsg] = useState('');
   const [pages, setPages] = useState<{ w: number; h: number }[]>([]);
@@ -92,13 +120,18 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
     setErrorMsg('');
     (async () => {
       try {
-        const res = await api.post(endpoint, {
-          id: docId ?? undefined,
-          content,
-          header_config: headerConfig ?? undefined,
-          footer_config: footerConfig ?? undefined,
-        }, { responseType: 'blob', signal: ctrl.signal });
-        const blob = res.data as Blob;
+        const key = JSON.stringify([endpoint, docId, headerConfig ?? null, footerConfig ?? null, slice.html]);
+        let blob = lastRender?.key === key ? lastRender.blob : null;
+        if (!blob) {
+          const res = await api.post(endpoint, {
+            id: docId ?? undefined,
+            content: slice.html,
+            header_config: headerConfig ?? undefined,
+            footer_config: footerConfig ?? undefined,
+          }, { responseType: 'blob', signal: ctrl.signal });
+          blob = res.data as Blob;
+          lastRender = { key, blob };
+        }
         const pdf = await pdfjsLib.getDocument({ data: await blob.arrayBuffer() }).promise as unknown as PdfDoc;
         if (ctrl.signal.aborted) { void pdf.destroy(); return; }
         const sizes: { w: number; h: number }[] = [];
@@ -295,6 +328,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
   const total = Math.max(1, pages.length);
   const ready = status === 'ready' && pages.length > 0;
   const note = empty ? 'No content'
+    : ready && slice.cut ? `First ${pages.length} pages · ${paperName(pages[0].w, pages[0].h)} · download the PDF for the full document`
     : ready ? `${pages.length} page${pages.length > 1 ? 's' : ''} · ${paperName(pages[0].w, pages[0].h)}`
     : status === 'loading' ? 'Rendering the document…' : 'Preview unavailable';
   const menuItems: [Zoom, string][] = [['fitw', 'Fit width'], ['fitp', 'Fit page'], ...STEPS.map(s => [s, `${Math.round(s * 100)}%`] as [Zoom, string])];
