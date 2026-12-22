@@ -679,6 +679,9 @@
 .cde-ph-chip svg { flex-shrink: 0; }
 .cde-ph-chip.is-on { color: #0e7490; background: #fff; border: 1px solid #fff; }
 .cde-ph-chip.is-on svg { color: #0891b2; }
+[data-bs-theme="dark"] .cde-ph-chip { color: rgba(255, 255, 255, .55); border-color: rgba(255, 255, 255, .3); background: transparent; }
+[data-bs-theme="dark"] .cde-ph-chip.is-on { color: #fff; background: #083344; border: 1px solid #67e8f9; box-shadow: 0 2px 8px -2px rgba(8, 51, 68, .6); }
+[data-bs-theme="dark"] .cde-ph-chip.is-on svg { color: #67e8f9; }
 .cde-ph-warn { display: flex; gap: 6px; flex: 0 0 auto; margin: 8px 10px 0; padding: 8px 10px; border-radius: 12px; background: #fffbeb; border: 1px dashed #fcd34d; color: #92400e; font: 600 10.5px/1.4 'DM Sans', sans-serif; }
 .cde-ph-warn svg { flex-shrink: 0; margin-top: 1px; }
 .cde-ph-s { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; height: 48px; margin: 8px 10px; padding: 0 14px; border-radius: 12px; border: 1px solid #d7eef4; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); cursor: text; }
