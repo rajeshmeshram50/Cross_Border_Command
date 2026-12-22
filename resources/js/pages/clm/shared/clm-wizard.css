@@ -1,4 +1,5 @@
-.mk-pop-bd > .mk-stages.clm-stages { padding: 0; background: none; }
+.mk-pop-bd > .mk-stages.clm-stages { position: sticky; top: -8px; z-index: 4; margin: -8px 0 -8px; padding: 8px 0; background: #f6fdfe; }
+[data-bs-theme="dark"] .mk-pop-bd > .mk-stages.clm-stages { background: var(--mk-d-base); }
 
 .clm-stages .mk-stage__flag {
   display: inline-flex;
