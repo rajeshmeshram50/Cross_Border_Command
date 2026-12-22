@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\SalesMeeting;
 use App\Models\SalesReminder;
 use Carbon\Carbon;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -471,7 +472,12 @@ class SalesTodoController extends Controller
                                   if (strlen($digits) > 15) $fail('Contact number cannot exceed 15 digits.');
                               }],
             'platform'   => ['required','string','max:100'],
-            'date'       => ['required','date'],
+            'date'       => ['required','date', function (string $attribute, $value, $fail) use ($editingId) {
+                // An edit may keep its existing past date; any other date must be today or later.
+                $day = Carbon::parse($value)->toDateString();
+                if ($editingId && SalesMeeting::whereKey($editingId)->value('date')?->toDateString() === $day) return;
+                if ($day < now()->toDateString()) $fail('The meeting date cannot be in the past.');
+            }],
             'start_time' => ['required','date_format:H:i'],
             'end_time'   => ['required','date_format:H:i','after:start_time'],
             'link'       => ['nullable','string','max:2048','required_if:type,virtual','url'],
@@ -507,12 +513,12 @@ class SalesTodoController extends Controller
                 ->whereRaw('LOWER(TRIM(venue)) = ?', [strtolower($venue)])
                 ->where('status', '!=', SalesMeeting::STATUS_CANCELLED)
                 ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
-                ->where('start_time', $data['start_time'])
-                ->where('end_time', $data['end_time'])
+                ->where('start_time', '<', $data['end_time'])
+                ->where('end_time', '>', $data['start_time'])
                 ->exists();
 
             if ($venueConflict) {
-                abort(response()->json([
+                throw new HttpResponseException(response()->json([
                     'message' => 'Time and venue conflict identified',
                     'errors'  => ['venue' => ['Time and venue conflict identified']],
                 ], 422));
@@ -540,7 +546,7 @@ class SalesTodoController extends Controller
             ->exists();
 
         if ($conflict) {
-            abort(response()->json([
+            throw new HttpResponseException(response()->json([
                 'message' => 'Time Conflict: A meeting is already scheduled for this time slot.',
                 'errors'  => ['start_time' => ['Time Conflict: A meeting is already scheduled for this time slot.']],
             ], 422));

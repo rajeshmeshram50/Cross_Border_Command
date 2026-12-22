@@ -70,6 +70,8 @@ export const nextSeqCode = (codes: string[], prefix: string) => {
 export const nextTypeCode = (names: TdTypeRow[]) => nextSeqCode(names.map(n => n.code), 'TDN');
 export const tdShownCode = (code: string) => code.replace(/^TDL-/i, 'TD-');
 export const tdStoredSearch = (q: string) => q.replace(/\bTD(?=-\d|\d|-$)/gi, 'TDL');
+export const agShownCode = (code: string) => code.replace(/^A-(?=\d)/i, 'AG-');
+export const agStoredSearch = (q: string) => q.replace(/\bAG(?=-\d|\d|-$)/gi, 'A');
 
 export default function ClmDocTypeModal({ kind: kindKey = 'trade', existing, code, names, onClose, onSave }: {
   kind?: DraftKey;

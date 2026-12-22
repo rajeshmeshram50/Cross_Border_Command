@@ -63,7 +63,7 @@ class SalesMeeting extends Model
     ];
 
     protected $casts = [
-        'date'            => 'date',
+        'date'            => 'date:Y-m-d',
         'done_at'         => 'datetime',
         'cancelled_at'    => 'datetime',
         'postponed_count' => 'integer',
