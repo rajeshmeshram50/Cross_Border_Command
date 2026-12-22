@@ -8,9 +8,4 @@
 [data-bs-theme="dark"] .clp-tbl .mk-tbl td { border-bottom-color: rgba(255, 255, 255, .05); }
 [data-bs-theme="dark"] .clp-tbl .mk-tbl tbody tr:nth-child(even) td { background: rgba(8, 145, 178, .06); }
 [data-bs-theme="dark"] .clp-tbl .mk-tbl tbody tr:hover td { background: rgba(8, 145, 178, .16); }
-[data-bs-theme="dark"] .clp-tbl .mk-title > b { color: #e8eef3; }
-[data-bs-theme="dark"] .clp-tbl .mk-line--teal { color: #7cc3d1; }
-[data-bs-theme="dark"] .clp-tbl :is(.mk-sr, .mk-codepill, .mk-tag) { color: #a5e9f5; background: rgba(34, 211, 238, .06); border-color: rgba(34, 211, 238, .2); }
-[data-bs-theme="dark"] .clp-tbl .mk-entity__ico { color: #67e8f9; background: rgba(34, 211, 238, .08); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .16); }
-[data-bs-theme="dark"] .clp-tbl .mk-act--soft { background: rgba(255, 255, 255, .03); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .22); }
 [data-bs-theme="dark"] .clp-tbl .mk-switch.is-on .mk-switch__tr { background: linear-gradient(135deg, #0891b2, #0e7490); box-shadow: none; }
