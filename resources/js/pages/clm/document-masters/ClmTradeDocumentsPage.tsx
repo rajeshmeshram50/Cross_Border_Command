@@ -217,7 +217,7 @@ export default function ClmTradeDocumentsPage() {
     { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Type ID', width: 140, render: r => <MkCode code={r.code} date={clmDate(r.created_at)} /> },
     {
-      key: 'type', label: 'Trade Document Type', width: 850, align: 'left', indent: true,
+      key: 'type', label: 'Trade Document Type', width: 850, align: 'left',
       render: r => (
         <MkEntity size="lg" icon={ICON.type} title={r.name} maxChars={60}>
           <ByLine verb="Created" name={creatorOf(r)} />
