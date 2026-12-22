@@ -1425,7 +1425,7 @@ function chipStyle(active: boolean): React.CSSProperties {
 function HfpDarkStyles() {
   return (
     <style>{`
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:where(:not(.is-page)) {
         border-color: var(--vz-border-color) !important;
         /* The shell carries an inline white background and is wider than the
            page bands it holds, so in dark mode it showed as a white margin
@@ -1446,7 +1446,7 @@ function HfpDarkStyles() {
         background: #4f46e5 !important;
         color: #ffffff !important;
       }
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell .tpl-page-body {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:where(:not(.is-page)) .tpl-page-body {
         background: var(--vz-secondary-bg) !important;
       }
       /* Read-only DOCUMENT preview (Inbox sign/view, vault) — DARK "paper" in
@@ -1496,28 +1496,28 @@ function HfpDarkStyles() {
          chrome, the lot — kept the light palette its inline styles carry.
          :is() keeps the specificity identical to a single attribute selector,
          so the !importants below still land exactly where they did. (CBC #47) */
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-header,
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-footer {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-header,
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-footer {
         background: #1b2230 !important;
       }
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-header {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-header {
         border-bottom-color: rgba(255,255,255,0.10) !important;
       }
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-footer {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-footer {
         border-top-color: rgba(255,255,255,0.10) !important;
       }
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-header,
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-header *,
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-footer,
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-footer * {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-header,
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-header *,
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-footer,
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-footer * {
         color: #e5e7eb !important;
       }
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-body {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-body {
         color: #e5e7eb !important;
       }
       /* "LOGO" placeholder box (shown until a logo is uploaded) — inline
          #f8fafc + dashed light border stayed bright on the dark header band. */
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell .tpl-logo-placeholder {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:where(:not(.is-page)) .tpl-logo-placeholder {
         background: rgba(255,255,255,0.04) !important;
         border-color: rgba(255,255,255,0.22) !important;
         color: rgba(255,255,255,0.50) !important;
