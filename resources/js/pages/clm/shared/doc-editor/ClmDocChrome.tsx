@@ -63,7 +63,6 @@ const P = {
   setup: '<rect x="5" y="2" width="14" height="20" rx="2"/><rect x="8" y="5" width="8" height="14" rx="1" stroke-dasharray="2 2"/>',
   eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
   pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
-  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
   omega: '<path d="M4 20h4.5a.5.5 0 0 0 .5-.5v-.3a.5.5 0 0 0-.25-.43A7.5 7.5 0 1 1 15.25 18.8a.5.5 0 0 0-.25.43v.27a.5.5 0 0 0 .5.5H20"/>',
   hf: '<rect x="4" y="2" width="16" height="20" rx="2"/><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/>',
   pn: '<rect x="4" y="2" width="16" height="20" rx="2"/><text x="12" y="16.5" font-size="7" text-anchor="middle" fill="currentColor" stroke="none">1</text>',
@@ -104,7 +103,6 @@ const STYLES: { v: StyleKey; t: string; k: string; st: CSSProperties }[] = [
   { v: 3, t: 'Heading 3', k: 'Ctrl+Alt+3', st: { font: '700 13.5px Arial', color: 'var(--cde-st-sub)' } },
 ];
 const CHARS = '₹ € £ $ ¥ ¢ © ® ™ ° ± × ÷ ≠ ≤ ≥ ≈ ∞ √ µ § ¶ • · … – — ‘ ’ “ ” « » ← → ↑ ↓ ↔ ⇒ ⇔ ✓ ✔ ✗ ✘ ★ ☆ ♦ ● ○ ■ □ ▲ ½ ¼ ¾ ¹ ² ³ α β γ δ π Σ Ω ∆ ∑ ∏ ∫ ✉ ☎ ⚠'.split(' ');
-const IMAGE_MAX = 2 * 1024 * 1024;
 const FIGMA_LH = ['1', '1.15', '1.5', '2'];
 type HfZone = 'header' | 'footer';
 const MENU_NAMES = ['File', 'Edit', 'View', 'Insert', 'Format', 'Tools'] as const;
@@ -308,7 +306,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
   const [showRuler, setShowRuler] = useState(true);
   const [showOutline, setShowOutline] = useState(false);
   const [showWc, setShowWc] = useState(false);
-  const [dialog, setDialog] = useState<null | 'new' | 'setup' | 'wc' | 'img' | 'link'>(null);
+  const [dialog, setDialog] = useState<null | 'new' | 'setup' | 'wc' | 'link'>(null);
   const chordRef = useRef(0);
   const toast = useToast();
   const modeRef = useRef(actions.onModeChange);
@@ -509,27 +507,6 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
     e.commands.focus();
   };
 
-  const imgUpload = () => {
-    if (!editor) return;
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      if (file.size > IMAGE_MAX) { toast.warning('Choose an image under 2 MB'); return; }
-      const reader = new FileReader();
-      reader.onload = () => run(editor).setImage({ src: String(reader.result), alt: file.name }).run();
-      reader.readAsDataURL(file);
-    };
-    input.click();
-  };
-
-  const imageItems = (): Entry[] => [
-    { t: 'Upload from computer', ic: 'dl', fn: imgUpload },
-    { t: 'By URL', ic: 'link', fn: () => setDialog('img') },
-  ];
-
   const charsPanel = () => (
     <div className="cde-ch">
       <div className="cde-pal__l">Special characters</div>
@@ -650,7 +627,6 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
         { t: 'Zoom', ic: 'zoom', sub: ZOOMS.map(z => ({ t: zoomLabel(z), on: zoom === z, fn: () => setZoom(z) })) },
       ],
       Insert: lock([
-        { t: 'Image', ic: 'image', dis: !has || !hasDocKit(e), sub: imageItems },
         { t: 'Table', ic: 'table', dis: !has, panel: tablePanel },
         actions.placeholders
           ? { t: 'Placeholder', ic: 'tag', dis: !actions.onInsertToken || !actions.placeholders().length, sub: placeholderItems }
@@ -856,7 +832,6 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
       </button>
       <i className="cde-tb__sep" />
       <TbBtn n="link" title="Insert link (Ctrl+K)" dis={!ed} on={e?.isActive('link') || dialog === 'link'} onClick={openLink} />
-      <TbBtn trig n="image" title="Insert image" dis={!ed || !hasDocKit(e)} on={isOpen('img')} onClick={el => openAt('img', el, { items: wrapFns(imageItems()), minW: 220 })} />
       <TbBtn trig n="table" title="Insert table" dis={!ed} on={isOpen('tbl')} onClick={el => openAt('tbl', el, { panel: tablePanel() })} />
       <TbBtn n="pb" title="Insert page break (Ctrl+Enter)" dis={!ed} onClick={() => e && run(e).setPageBreak().run()} />
       <i className="cde-tb__sep" />
@@ -901,10 +876,6 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
       {dialog === 'setup' && page && (
         <PageSetupDialog setup={page.setup} margins={page.margins} onClose={() => setDialog(null)}
           onApply={(st, m) => { page.onChange(st, m); setDialog(null); }} />
-      )}
-      {dialog === 'img' && (
-        <ImageUrlDialog onClose={() => setDialog(null)}
-          onInsert={src => { setDialog(null); if (e) run(e).setImage({ src, alt: '' }).run(); }} />
       )}
       {dialog === 'link' && e && <LinkDialog editor={e} onClose={() => setDialog(null)} />}
       {dialog === 'wc' && <WordCountDialog editor={e} showWc={showWc} onClose={v => { setShowWc(v); setDialog(null); }} />}
@@ -1039,33 +1010,6 @@ function LinkDialog({ editor, onClose }: { editor: Editor; onClose: () => void }
             onChange={ev => { setUrl(ev.target.value); setErr(''); }} onKeyDown={enter} />
         </MasterField>
         {editing && <div className="cde-hint"><Ic n="info" s={12} />Clear the link and Apply to remove it.</div>}
-      </div>
-    </MasterPopup>
-  );
-}
-
-function ImageUrlDialog({ onInsert, onClose }: { onInsert: (src: string) => void; onClose: () => void }) {
-  const [url, setUrl] = useState('');
-  const [err, setErr] = useState('');
-  const insert = () => {
-    const v = url.trim();
-    if (!/^https?:\/\/\S+$/i.test(v)) { setErr(v ? 'Enter a web address that starts with http:// or https://' : 'Enter the image URL'); return; }
-    onInsert(v);
-  };
-  return (
-    <MasterPopup size="narrow" width={440} zIndex={DLG_Z} icon={<Ic n="image" s={24} />} title="Insert image by URL" sub="Paste the URL of an image on the web"
-      onClose={onClose}
-      footer={<>
-        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary onClick={insert}><Ic n="image" s={15} />Insert image</MasterPopupButton>
-      </>}>
-      <div className="cde-dlg-f">
-        <MasterField label="Image URL" error={err || undefined}>
-          <MasterInput autoFocus value={url} placeholder="https://…" tone={err ? 'error' : undefined}
-            onChange={ev => { setUrl(ev.target.value); setErr(''); }}
-            onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); insert(); } }} />
-        </MasterField>
-        <div className="cde-hint"><Ic n="info" s={12} />Make sure you have the rights to use the image.</div>
       </div>
     </MasterPopup>
   );
