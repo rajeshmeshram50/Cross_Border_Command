@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent } from 'react';
 import { MasterPopup, MasterPopupButton, MasterFormGrid, MasterField, MasterInput, MasterIcon } from '../../../../components/master-kit';
 import {
-  HF_EDGE_BASE_IN, hfFirstPageOn, hfSetFirstPage, type FooterConfig, type HeaderConfig,
+  HF_EDGE_BASE_IN, HF_SKIP_FIRST, hfSkipsFirst, type FooterConfig, type HeaderConfig,
 } from '../../../hrms/doc-templates/HeaderFooterPanel';
 
 const EDGE_MIN = HF_EDGE_BASE_IN;
@@ -19,6 +19,8 @@ const edgeOf = (text: string) => {
   return text.trim() !== '' && Number.isFinite(n) && n >= EDGE_MIN && n <= EDGE_MAX ? Math.round(n * 100) / 100 : null;
 };
 
+type Scoped = { pages?: HeaderConfig['pages']; custom_pages?: string };
+
 export default function ClmHfEdgeModal({ header, footer, zIndex, onClose, onApply }: {
   header: HeaderConfig;
   footer: FooterConfig;
@@ -28,19 +30,23 @@ export default function ClmHfEdgeModal({ header, footer, zIndex, onClose, onAppl
 }) {
   const [head, setHead] = useState(String(header.edge_in ?? HF_EDGE_BASE_IN));
   const [foot, setFoot] = useState(String(footer.edge_in ?? HF_EDGE_BASE_IN));
-  const [firstPage, setFirstPage] = useState(hfFirstPageOn(header, footer));
+  const [skipFirst, setSkipFirst] = useState(hfSkipsFirst(header) && hfSkipsFirst(footer));
   const [tried, setTried] = useState(false);
 
   const headIn = edgeOf(head);
   const footIn = edgeOf(foot);
 
+  const scopeFor = (cfg: Scoped): Scoped => {
+    if (skipFirst) return { pages: 'custom', custom_pages: HF_SKIP_FIRST };
+    return hfSkipsFirst(cfg) ? { pages: 'all', custom_pages: '' } : {};
+  };
+
   const apply = () => {
     setTried(true);
     if (headIn === null || footIn === null) return;
-    const next = hfSetFirstPage(header, footer, firstPage);
     onApply({
-      header: { ...next.header, edge_in: headIn },
-      footer: { ...next.footer, edge_in: footIn },
+      header: { ...header, edge_in: headIn, ...scopeFor(header) },
+      footer: { ...footer, edge_in: footIn, ...scopeFor(footer) },
     });
   };
 
@@ -66,9 +72,9 @@ export default function ClmHfEdgeModal({ header, footer, zIndex, onClose, onAppl
         </MasterField>
       </MasterFormGrid>
       <label className="cdhf-cb">
-        <input type="checkbox" checked={firstPage} onChange={e => setFirstPage(e.target.checked)} />
+        <input type="checkbox" checked={skipFirst} onChange={e => setSkipFirst(e.target.checked)} />
         <span>Different first page</span>
-        <small>Page 1 gets its own header, set in Header Options</small>
+        <small>Header and footer start from page 2</small>
       </label>
     </MasterPopup>
   );
