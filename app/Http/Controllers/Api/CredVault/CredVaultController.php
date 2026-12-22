@@ -221,7 +221,17 @@ class CredVaultController extends Controller
 
         $tabs = [];
         $page = null;
-        if ($withCounts) {
+        $known = $request->attributes->get('cv_known_tabs');
+        if ($withCounts && is_array($known) && isset($known[$tab]) && !$member && empty($f['department_id'])) {
+            // A list sent back with a write (listAlong) whose badge counts are already known:
+            // the page rows only, no count of the whole view.
+            $tabs = $known;
+            $total = (int) $known[$tab];
+            $rows = $total ? $this->fetchTogether(['page' => $this->pageRowsQuery($views[$tab](), $pg, $per)])['page'] : [];
+            $page = new \Illuminate\Pagination\LengthAwarePaginator($rows ? $this->hydrateRows(Credential::class, $rows) : collect(), $total, $per, $pg, [
+                'path' => \Illuminate\Pagination\Paginator::resolveCurrentPath(), 'pageName' => 'page',
+            ]);
+        } elseif ($withCounts) {
             $sharedBy = CredentialShare::live()->where('client_id', $u->client_id)
                 ->whereIn('credential_id', Credential::where('client_id', $u->client_id)->where('owner_id', $u->id)->select('id'));
             $this->shareSearch($sharedBy, $u, $f['q'] ?? null);
@@ -4822,6 +4832,7 @@ class CredVaultController extends Controller
 
             return [$c, $resolved, $open];
         };
+        $listKeyBefore = $creating ? null : $this->listKey($c);
         $result = $queued
             ? $work()
             : $this->inTransaction($creating ? 'save the credential' : 'update the credential', $work, $stored);
@@ -4856,7 +4867,53 @@ class CredVaultController extends Controller
                 ? "“{$c->name}” saved to " . ($critical ? 'Critical Vault' : ($scope === 'team' ? 'Team Vault' : 'My Vault')) . " as {$c->code}."
                 : ($resolved ? count($resolved) . ' health ' . Str::plural('issue', count($resolved)) . ' resolved' : 'Credential updated.'),
             'data'    => $body,
-        ] + (($list = $this->listAlong($request, $u)) ? ['list' => $list] : []), $creating ? 201 : 200);
+        ] + (($list = $this->listAlong($request, $u, $creating
+            ? ['credential' => $c, 'add' => ['all' => 1, 'mine' => 1]]
+            : ($listKeyBefore === $this->listKey($c) ? ['credential' => $c, 'add' => []] : null)
+        )) ? ['list' => $list] : []), $creating ? 201 : 200);
+    }
+
+    /** What decides which list tabs (and badge counts) a credential is in. */
+    private function listKey(Credential $c): string
+    {
+        return json_encode([$c->vault, $c->risk, $c->type, $c->category_group, $c->scope, (int) $c->department_id, (int) $c->owner_id]);
+    }
+
+    /**
+     * The badge counts after a write, from the counts the page already shows (`_list_tabs`),
+     * so the list sent back does not count the whole view again (~170 ms for a user with
+     * 400k credentials on dev). $change: ['credential' => the written row, 'add' => per-tab
+     * change]: a new credential is the writer's own, so it adds one to All and Mine only;
+     * an edit that keeps the vault, risk, type, group, scope, team and owner changes no tab.
+     * Null (count as before) when the page sent no counts, when the list is searched or
+     * filtered by team / member, or when the change is not one of those.
+     */
+    private function knownTabsAfter(Request $request, array $list, ?array $change): ?array
+    {
+        if (!$change) return null;
+        $tabs = $request->input('_list_tabs');
+        if (is_string($tabs)) $tabs = json_decode($tabs, true);
+        if (!is_array($tabs)) return null;
+        foreach (['q', 'department_id', 'member_id', 'member_employee_id'] as $k) {
+            if (filled($list[$k] ?? null)) return null;
+        }
+        $out = [];
+        foreach (['all', 'mine', 'team', 'shared', 'others', 'sharedby'] as $k) {
+            if (!isset($tabs[$k]) || !is_numeric($tabs[$k])) return null;
+            $out[$k] = (int) $tabs[$k];
+        }
+
+        $c = $change['credential'] ?? null;
+        $inList = $c && $c->vault === (($list['vault'] ?? 'normal') === 'critical' ? 'critical' : 'normal')
+            && (!filled($list['risk'] ?? null) || $list['risk'] === $c->risk)
+            && (!filled($list['type'] ?? null) || $list['type'] === $c->type)
+            && (!filled($list['group'] ?? null) || $list['group'] === $c->category_group);
+        if ($inList) {
+            foreach ($change['add'] as $k => $n) $out[$k] += $n;
+        }
+        foreach ($out as $n) if ($n < 0) return null;
+
+        return $out;
     }
 
     /**
@@ -4867,19 +4924,23 @@ class CredVaultController extends Controller
      * carries over): the same answer as GET {vault}-vault/credentials. Null when not asked
      * for or when the list cannot be read (the page then reloads as before).
      */
-    protected function listAlong(Request $request, User $u): ?array
+    protected function listAlong(Request $request, User $u, ?array $change = null): ?array
     {
         $l = $request->input('_list');
         if (is_string($l)) $l = json_decode($l, true);
         if (!is_array($l)) return null;
 
+        $known = $this->knownTabsAfter($request, $l, $change);
         $critical = ($l['vault'] ?? 'normal') === 'critical';
         unset($l['vault']);
         $query = array_filter($l, fn ($v) => is_scalar($v) && $v !== '');
         $sub = Request::create('/api/credvault/' . ($critical ? 'critical' : 'normal') . '-vault/credentials', 'GET', $query);
         $sub->setUserResolver(fn () => $u);
+        // Set on the request object only (a client cannot send it): listCredentials() then reads
+        // the page rows alone and answers with these counts.
+        if ($known) $sub->attributes->set('cv_known_tabs', $known);
         try {
-            $ctl = app($critical ? CriticalVault\CriticalVaultController::class : NormalVault\NormalVaultController::class);
+            $ctl = $this->childController($critical ? CriticalVault\CriticalVaultController::class : NormalVault\NormalVaultController::class);
             $res = $ctl->index($sub);
             return $res->getStatusCode() === 200 ? $res->getData(true) : null;
         } catch (\Throwable) {
@@ -4894,13 +4955,38 @@ class CredVaultController extends Controller
      * controller instance, so it is the same answer as GET credentials/{id} right after
      * the action. Null when not asked for or not readable (the dialog then reloads).
      */
+    /** What a read sent back with a write may reuse: the expired-unlock sweep (it ran a moment
+     *  ago in this request) and the viewer's org context (employee row, reporting tree, heads,
+     *  manager, admins, team members, the users they oversee). A credential write or an
+     *  access-request step changes none of these. Nothing about credentials or shares. */
+    private const CHILD_MEMO = ['swept:', 'emp:', 'tree:', 'heads:', 'mgr:', 'members:', 'levels:', 'admins:', 'badmins:',
+        'clientusers:', 'branchusers:', 'deptusers:', 'overseen:'];
+
+    /**
+     * A new controller for a read sent back with a write (listAlong / detailAlong). It starts
+     * with nothing this request remembered about credentials, so it reads them as a separate
+     * GET would; the org context in CHILD_MEMO is handed over instead of read again (each
+     * child read it again: one to three extra round trips per answer).
+     */
+    protected function childController(string $class): self
+    {
+        $ctl = app($class);
+        foreach ($this->memo as $k => $v) {
+            foreach (self::CHILD_MEMO as $p) {
+                if (str_starts_with($k, $p)) { $ctl->memo[$k] = $v; break; }
+            }
+        }
+
+        return $ctl;
+    }
+
     protected function detailAlong(Request $request, User $u, ?int $credentialId): ?array
     {
         if (!$credentialId || !$request->boolean('with_detail')) return null;
         $sub = Request::create("/api/credvault/credentials/{$credentialId}", 'GET');
         $sub->setUserResolver(fn () => $u);
         try {
-            $res = app(self::class)->show($sub, $credentialId);
+            $res = $this->childController(self::class)->show($sub, $credentialId);
             return $res->getStatusCode() === 200 ? ($res->getData(true)['data'] ?? null) : null;
         } catch (\Throwable) {
             return null;

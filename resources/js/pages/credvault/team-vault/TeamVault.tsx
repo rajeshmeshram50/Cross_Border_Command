@@ -100,13 +100,15 @@ export default function TeamVault() {
     return setListSync({
       critical: false,
       query: () => ({ tab, q: dq, page, per_page: pageSize, department_id: deptId, member_employee_id: memberEmp }),
+      // While a load is on the wire the counts on screen belong to the previous query.
+      tabs: () => (loading || loadErr ? null : tabs),
       apply: r => {
         seq.current++;   // a load still on the wire is older than this answer
         setRows(r.data); setTabs(r.tabs); setMeta(r.meta); setLoadErr(null); setMemberErr(null); setLoading(false);
         if (r.meta.last_page && page > r.meta.last_page) setPage(r.meta.last_page);
       },
     });
-  }, [tab, dq, page, pageSize, deptId, memberEmp]);
+  }, [tab, dq, page, pageSize, deptId, memberEmp, tabs, loading, loadErr]);
   const afterWrite = useCallback(() => { if (!takeListSynced()) refresh(); }, [refresh]);
 
   const openDept = (d: OpenDept | null) => {
