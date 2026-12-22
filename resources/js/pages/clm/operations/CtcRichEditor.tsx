@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import { Extension, Node } from '@tiptap/core';
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { DOMSerializer, type Node as PMNode } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
@@ -27,6 +27,10 @@ const FIRST_H  = PAGE_H - HEAD_H - DOC_PAD;
 const PAGE_GAP = 0;
 const MANUAL_TAIL_MAX = 90;
 const PAGINATE_MAX_BLOCKS = 12000;
+const SLICE_MS = 8;
+const BREAK_JITTER = 2;
+const MAX_CHURN = 12;
+const SYNC_LARGE_DOC = 150000;
 
 export const CTC_PAGINATED_EVENT = 'ctc-paginated';
 export const CTC_PAGINATING_EVENT = 'ctc-paginating';
@@ -43,11 +47,19 @@ export type CtcSheet = {
 const sheets = new WeakMap<HTMLElement, CtcSheet>();
 const pageCounts = new WeakMap<object, number>();
 const pageStarts = new WeakMap<object, { doc: PMNode; at: number[] }>();
+const repaginateAsks = new WeakMap<object, number>();
 const LIST_NODES = new Set(['bulletList', 'orderedList', 'taskList']);
 
 export function setCtcSheet(container: HTMLElement, sheet: CtcSheet | null) {
   if (sheet) sheets.set(container, sheet); else sheets.delete(container);
 }
+
+const scrollParentOf = (el: HTMLElement): HTMLElement | null => {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p;
+  }
+  return null;
+};
 
 const sheetOf = (dom: HTMLElement): CtcSheet | null => {
   for (let el = dom.parentElement; el; el = el.parentElement) {
@@ -60,6 +72,7 @@ const sheetOf = (dom: HTMLElement): CtcSheet | null => {
 export function ctcRepaginate(editor: Editor | null) {
   if (!editor || editor.isDestroyed) return;
   const view = editor.view;
+  repaginateAsks.set(view, (repaginateAsks.get(view) ?? 0) + 1);
   view.dispatch(view.state.tr.setMeta('ctcRepaginate', true).setMeta('addToHistory', false));
 }
 
@@ -209,6 +222,15 @@ const PageFlow = Extension.create({
           let signature: string | null = null;
           let retries = 0;
           const MEASURE_RETRIES = 240;
+          let runId = 0;
+          let sliceTimer = 0;
+          let asks = repaginateAsks.get(view) ?? 0;
+          let churn = 0;
+          let churnKey = '';
+          let churnDoc: PMNode | null = null;
+          let recent: string[] = [];
+          const natCache = new Map<string, number>();
+          let natFor = '';
 
           let pages = 1;
 
@@ -228,9 +250,17 @@ const PageFlow = Extension.create({
             const raw = sheet ? dom.parentElement : null;
             const afterBands = raw ? Array.from(dom.querySelectorAll('.ctcte-sheetgap + *')) : [];
             if (raw && afterBands.length) {
-              raw.setAttribute('data-pf-raw', '');
-              afterBands.forEach(el => natTop.set(el, parseFloat(getComputedStyle(el).marginTop) || 0));
-              raw.removeAttribute('data-pf-raw');
+              const natKey = (el: Element) => `${el.parentElement?.tagName}|${el.tagName}|${el.className}|${el.getAttribute('style') ?? ''}`;
+              const scope = `${sheet?.stamp}|${dom.offsetWidth}`;
+              if (scope !== natFor) { natFor = scope; natCache.clear(); }
+              const missing = new Map<string, Element>();
+              afterBands.forEach(el => { const k = natKey(el); if (!natCache.has(k) && !missing.has(k)) missing.set(k, el); });
+              if (missing.size) {
+                raw.setAttribute('data-pf-raw', '');
+                missing.forEach((el, k) => natCache.set(k, parseFloat(getComputedStyle(el).marginTop) || 0));
+                raw.removeAttribute('data-pf-raw');
+              }
+              afterBands.forEach(el => natTop.set(el, natCache.get(natKey(el)) ?? 0));
             }
             const marginOf = (el: Element | null, side: 'marginTop' | 'marginBottom') =>
               el ? parseFloat(getComputedStyle(el)[side]) || 0 : 0;
@@ -286,15 +316,15 @@ const PageFlow = Extension.create({
             let gapAcc = 0;
             let di = 0;
             let afterGap = false;
-            for (const child of kids) {
-              if (child.classList.contains('ctcte-spanmarks')) continue;
-              if (isGap(child)) { gapAcc += child.offsetHeight; afterGap = true; continue; }
+            const visit = (child: HTMLElement): boolean => {
+              if (child.classList.contains('ctcte-spanmarks')) return true;
+              if (isGap(child)) { gapAcc += child.offsetHeight; afterGap = true; return true; }
               if (sheet && afterGap) gapAcc -= leadOf(child);
               afterGap = false;
               const own = child.classList.contains('ctcte-pgtop')
                 ? (parseFloat(getComputedStyle(child).paddingTop) || 0) : 0;
               const dk = docKids[di++];
-              if (!dk) break;
+              if (!dk) return false;
 
               if (sheet && LIST_NODES.has(dk.node.type.name)) {
                 const parts = Array.from(child.children) as HTMLElement[];
@@ -311,7 +341,7 @@ const PageFlow = Extension.create({
                     units.push({ top: at.top - padTop - gapAcc, height: el.offsetHeight, phys: at.top, pos: ip, size: 0, row: false, cols: 0, brk: false, left: at.left, el });
                     ip += dk.node.child(ii++).nodeSize;
                   }
-                  continue;
+                  return true;
                 }
               }
 
@@ -324,7 +354,7 @@ const PageFlow = Extension.create({
                   brk: dk.node.type.name === 'pageBreak', left: child.offsetLeft, el: child,
                 });
                 gapAcc += own;
-                continue;
+                return true;
               }
 
               let rp = dk.pos + 1;
@@ -338,184 +368,221 @@ const PageFlow = Extension.create({
                 units.push({ top: at.top - padTop - gapAcc, height: tr.offsetHeight, phys: at.top, pos: rp, size: 0, row: true, cols, brk: false, left: at.left, el: tr });
                 rp += dk.node.child(ri++).nodeSize;
               }
-            }
+              return true;
+            };
 
-            const last = units[units.length - 1];
-            if (units.length && last.top + last.height <= 0) {
-              if (retries < MEASURE_RETRIES) { retries += 1; schedule(true); }
-              return;
-            }
+            const run = runId;
+            const startDoc = view.state.doc;
+            let ki = 0;
+            const slice = () => {
+              sliceTimer = 0;
+              if (run !== runId || !dom.isConnected || view.state.doc !== startDoc) return;
+              const t0 = performance.now();
+              while (ki < kids.length) {
+                if (!visit(kids[ki++])) { ki = kids.length; break; }
+                if (ki < kids.length && performance.now() - t0 > SLICE_MS) { sliceTimer = window.setTimeout(slice, 0); return; }
+              }
+              finish();
+            };
 
-            type Bound =
-              | { kind: 'pad'; from: number; to: number; fill: number; line: number }
-              | { kind: 'band'; at: number; key: string; h: number; row: boolean; cols: number; line: number; left: number; silent?: boolean }
-              | { kind: 'mark'; line: number };
-            const bounds: Bound[] = [];
-            let cap = firstH;
-            let broke = false;
-
-            units.forEach((u, ui) => {
-              if (broke && sheet) cap = u.top + pageH;
-              broke = false;
-              if (u.brk) {
-                const bottom = u.top + u.height + (sheet ? parseFloat(getComputedStyle(u.el).marginBottom) || 0 : 0);
-                const fill = Math.round(cap - bottom);
-                const room = Math.max(0, fill);
-                const shown = sheet ? room : Math.min(room, MANUAL_TAIL_MAX);
-                bounds.push({ kind: 'band', at: u.pos + u.size, key: `pb${u.pos}`,
-                              h: shown + extra, row: false, cols: 0, silent: !sheet, left: u.left,
-                              line: u.phys + u.height + shown });
-                cap = sheet ? bottom + pageH : bottom + room + pageH;
-                broke = true;
+            const finish = () => {
+              const last = units[units.length - 1];
+              if (units.length && last.top + last.height <= 0) {
+                if (retries < MEASURE_RETRIES) { retries += 1; schedule(true); }
                 return;
               }
 
-              const nxt = units[ui + 1];
-              const span = sheet && nxt && !nxt.brk && /^H[1-6]$/.test(u.el.tagName) ? nxt.top + nxt.height - u.top : u.height;
-              const need = span <= pageH ? span : u.height;
+              type Bound =
+                | { kind: 'pad'; from: number; to: number; fill: number; line: number }
+                | { kind: 'band'; at: number; key: string; h: number; row: boolean; cols: number; line: number; left: number; silent?: boolean }
+                | { kind: 'mark'; line: number };
+              const bounds: Bound[] = [];
+              const brokeBefore = new Set<number>();
+              (pageFlowKey.getState(view.state) as DecorationSet | undefined)
+                ?.find(undefined, undefined, spec => typeof spec?.key === 'string' && spec.key.startsWith('pg'))
+                .forEach(d => brokeBefore.add(d.from));
+              let cap = firstH;
+              let broke = false;
 
-              if (u.height <= pageH && u.top + need > cap && (!sheet || u.top > cap - pageH)) {
-                const fill = Math.round(cap - u.top + (sheet ? leadOf(u.el) : 0));
-                const room = Math.max(floor, fill);
-                const line = u.phys + room;
-                bounds.push(u.row || sheet
-                  ? { kind: 'band', at: u.pos, key: `pg${u.pos}`, h: room + extra, row: u.row, cols: u.cols, line, left: u.left }
-                  : { kind: 'pad', from: u.pos, to: u.pos + u.size, fill: room, line });
-                cap = u.top + pageH;
-              }
+              units.forEach((u, ui) => {
+                if (broke && sheet) cap = u.top + pageH;
+                broke = false;
+                if (u.brk) {
+                  const bottom = u.top + u.height + (sheet ? parseFloat(getComputedStyle(u.el).marginBottom) || 0 : 0);
+                  const fill = Math.round(cap - bottom);
+                  const room = Math.max(0, fill);
+                  const shown = sheet ? room : Math.min(room, MANUAL_TAIL_MAX);
+                  bounds.push({ kind: 'band', at: u.pos + u.size, key: `pb${u.pos}`,
+                                h: shown + extra, row: false, cols: 0, silent: !sheet, left: u.left,
+                                line: u.phys + u.height + shown });
+                  cap = sheet ? bottom + pageH : bottom + room + pageH;
+                  broke = true;
+                  return;
+                }
 
-              while (u.top + u.height > cap) {
-                bounds.push({ kind: 'mark', line: u.phys + (cap - u.top) });
-                cap += pageH;
-              }
-            });
+                const nxt = units[ui + 1];
+                const span = sheet && nxt && !nxt.brk && /^H[1-6]$/.test(u.el.tagName) ? nxt.top + nxt.height - u.top : u.height;
+                const need = span <= pageH ? span : u.height;
 
-            const lastEl = [...kids].reverse().find(el => !isOurs(el));
-            const end = lastEl
-              ? lastEl.offsetTop + lastEl.offsetHeight + (sheet ? parseFloat(getComputedStyle(lastEl).marginBottom) || 0 : 0) - padTop - gapAcc
-              : 0;
-            const nextTail = sheet ? Math.max(0, Math.round(cap - end)) : 0;
-            const host = dom.parentElement;
-            if (host) host.toggleAttribute('data-pf-sheet', !!sheet);
-            if (host && sheet && Math.abs(nextTail - tail) > 1) host.style.setProperty('--pf-tail', `${nextTail}px`);
-            if (host && !sheet && tail) host.style.removeProperty('--pf-tail');
+                const over = u.top + need - cap;
+                const overflows = Math.abs(over) <= BREAK_JITTER ? brokeBefore.has(u.pos) : over > 0;
+                if (u.height <= pageH && overflows && (!sheet || u.top > cap - pageH)) {
+                  const fill = Math.round(cap - u.top + (sheet ? leadOf(u.el) : 0));
+                  const room = Math.max(floor, fill);
+                  const line = u.phys + room;
+                  bounds.push(u.row || sheet
+                    ? { kind: 'band', at: u.pos, key: `pg${u.pos}`, h: room + extra, row: u.row, cols: u.cols, line, left: u.left }
+                    : { kind: 'pad', from: u.pos, to: u.pos + u.size, fill: room, line });
+                  cap = u.top + pageH;
+                }
 
-            const decos: Decoration[] = [];
-            const sigParts: string[] = [];
-            const marks = bounds
-              .map((b, i) => ({
-                top: b.line, page: i + 1,
-                sheet: b.kind !== 'mark',
-                silent: b.kind === 'band' && b.silent === true,
-              }))
-              .filter(m => !m.silent);
+                while (u.top + u.height > cap + BREAK_JITTER) {
+                  bounds.push({ kind: 'mark', line: u.phys + (cap - u.top) });
+                  cap += pageH;
+                }
+              });
 
-            bounds.forEach((b, i) => {
-              const from = i + 1;
-              if (b.kind === 'pad') {
-                sigParts.push(`p${b.from}:${b.fill}:${from}`);
-                decos.push(Decoration.node(b.from, b.to, {
-                  class: 'ctcte-pgtop',
-                  style: `--pg-fill:${b.fill}px; --pg-pad:${b.fill + PAGE_GAP}px`,
-                  'data-from': String(from),
-                }));
-                return;
-              }
-              if (b.kind !== 'band') return;
-              if (sheet) {
-                const total = bounds.length + 1;
-                const dims = { hh, fh, pt: padTop };
-                const width = dom.offsetWidth;
-                const key = `${b.key}#${from}/${total}:${b.h}:${Math.round(b.left)}:${width}:${hh}:${fh}:${sheet.stamp}`;
-                sigParts.push(key);
+              const lastEl = [...kids].reverse().find(el => !isOurs(el));
+              const end = lastEl
+                ? lastEl.offsetTop + lastEl.offsetHeight + (sheet ? parseFloat(getComputedStyle(lastEl).marginBottom) || 0 : 0) - padTop - gapAcc
+                : 0;
+              const nextTail = sheet ? Math.max(0, Math.round(cap - end)) : 0;
+              const host = dom.parentElement;
+              if (host) host.toggleAttribute('data-pf-sheet', !!sheet);
+              if (host && sheet && Math.abs(nextTail - tail) > 1) host.style.setProperty('--pf-tail', `${nextTail}px`);
+              if (host && !sheet && tail) host.style.removeProperty('--pf-tail');
+
+              const decos: Decoration[] = [];
+              const sigParts: string[] = [];
+              const marks = bounds
+                .map((b, i) => ({
+                  top: b.line, page: i + 1,
+                  sheet: b.kind !== 'mark',
+                  silent: b.kind === 'band' && b.silent === true,
+                }))
+                .filter(m => !m.silent);
+
+              bounds.forEach((b, i) => {
+                const from = i + 1;
+                if (b.kind === 'pad') {
+                  sigParts.push(`p${b.from}:${b.fill}:${from}`);
+                  decos.push(Decoration.node(b.from, b.to, {
+                    class: 'ctcte-pgtop',
+                    style: `--pg-fill:${b.fill}px; --pg-pad:${b.fill + PAGE_GAP}px`,
+                    'data-from': String(from),
+                  }, { key: `pg${b.from}` }));
+                  return;
+                }
+                if (b.kind !== 'band') return;
+                if (sheet) {
+                  const total = bounds.length + 1;
+                  const dims = { hh, fh, pt: padTop };
+                  const width = dom.offsetWidth;
+                  const id = `${from}/${total}:${b.h}:${Math.round(b.left)}:${width}:${hh}:${fh}:${sheet.stamp}`;
+                  const key = `${b.key.slice(0, 2)}#${b.row ? `r${b.cols}` : 'b'}#${id}`;
+                  sigParts.push(`${b.key}#${id}`);
+                  decos.push(Decoration.widget(b.at, () => {
+                    const band = sheetBand(sheet, b.h, width, b.left, from, total, dims);
+                    if (!b.row) return band;
+                    const row = document.createElement('tr');
+                    row.className = 'ctcte-pagegap-row is-sheet';
+                    row.contentEditable = 'false';
+                    const cell = document.createElement('td');
+                    cell.colSpan = Math.max(1, b.cols);
+                    cell.style.height = `${b.h}px`;
+                    band.style.marginLeft = '';
+                    band.style.height = '';
+                    band.style.left = `${-b.left}px`;
+                    cell.appendChild(band);
+                    row.appendChild(cell);
+                    return row;
+                  }, { side: -1, key, ignoreSelection: true, stopEvent: () => true }));
+                  return;
+                }
+                sigParts.push(`${b.key}:${b.h}:${from}`);
                 decos.push(Decoration.widget(b.at, () => {
-                  const band = sheetBand(sheet, b.h, width, b.left, from, total, dims);
-                  if (!b.row) return band;
-                  const row = document.createElement('tr');
-                  row.className = 'ctcte-pagegap-row is-sheet';
-                  row.contentEditable = 'false';
+                  if (!b.row) {
+                    const gap = document.createElement('div');
+                    gap.className = 'ctcte-pagegap';
+                    gap.style.height = `${b.h}px`;
+                    gap.style.setProperty('--pg-fill', `${b.h - PAGE_GAP}px`);
+                    gap.setAttribute('data-from', String(from));
+                    gap.contentEditable = 'false';
+                    return gap;
+                  }
+                  const gap = document.createElement('tr');
+                  gap.className = 'ctcte-pagegap-row';
+                  gap.contentEditable = 'false';
                   const cell = document.createElement('td');
                   cell.colSpan = Math.max(1, b.cols);
                   cell.style.height = `${b.h}px`;
-                  band.style.marginLeft = '';
-                  band.style.height = '';
-                  band.style.left = `${-b.left}px`;
-                  cell.appendChild(band);
-                  row.appendChild(cell);
-                  return row;
-                }, { side: -1, key, ignoreSelection: true, stopEvent: () => true }));
-                return;
-              }
-              sigParts.push(`${b.key}:${b.h}:${from}`);
-              decos.push(Decoration.widget(b.at, () => {
-                if (!b.row) {
-                  const gap = document.createElement('div');
-                  gap.className = 'ctcte-pagegap';
-                  gap.style.height = `${b.h}px`;
-                  gap.style.setProperty('--pg-fill', `${b.h - PAGE_GAP}px`);
-                  gap.setAttribute('data-from', String(from));
-                  gap.contentEditable = 'false';
+                  cell.style.setProperty('--pg-fill', `${b.h - PAGE_GAP}px`);
+                  cell.setAttribute('data-from', String(from));
+                  gap.appendChild(cell);
                   return gap;
-                }
-                const gap = document.createElement('tr');
-                gap.className = 'ctcte-pagegap-row';
-                gap.contentEditable = 'false';
-                const cell = document.createElement('td');
-                cell.colSpan = Math.max(1, b.cols);
-                cell.style.height = `${b.h}px`;
-                cell.style.setProperty('--pg-fill', `${b.h - PAGE_GAP}px`);
-                cell.setAttribute('data-from', String(from));
-                gap.appendChild(cell);
-                return gap;
-              }, { side: -1, key: `${b.key}#${from}` }));
-            });
+                }, { side: -1, key: `${b.key}#${from}` }));
+              });
 
-            if (marks.length && !sheet) {
-              const marksSig = marks.map(m => `${Math.round(m.top)}/${m.page}/${m.sheet ? 1 : 0}`).join('.');
-              sigParts.push('m' + marksSig);
-              decos.push(Decoration.widget(0, () => {
-                const wrap = document.createElement('div');
-                wrap.className = 'ctcte-spanmarks';
-                wrap.contentEditable = 'false';
-                for (const m of marks) {
-                  const line = document.createElement('div');
-                  line.className = m.sheet ? 'ctcte-pageline' : 'ctcte-spanmark';
-                  line.style.top = `${Math.round(m.top)}px`;
-                  line.setAttribute('data-page', String(m.page));
-                  line.setAttribute('data-of', String(marks.length + 1));
-                  wrap.appendChild(line);
-                }
-                return wrap;
-              }, { side: -1, key: 'spans:' + marksSig }));
-            }
+              if (marks.length && !sheet) {
+                const marksSig = marks.map(m => `${Math.round(m.top)}/${m.page}/${m.sheet ? 1 : 0}`).join('.');
+                sigParts.push('m' + marksSig);
+                decos.push(Decoration.widget(0, () => {
+                  const wrap = document.createElement('div');
+                  wrap.className = 'ctcte-spanmarks';
+                  wrap.contentEditable = 'false';
+                  for (const m of marks) {
+                    const line = document.createElement('div');
+                    line.className = m.sheet ? 'ctcte-pageline' : 'ctcte-spanmark';
+                    line.style.top = `${Math.round(m.top)}px`;
+                    line.setAttribute('data-page', String(m.page));
+                    line.setAttribute('data-of', String(marks.length + 1));
+                    wrap.appendChild(line);
+                  }
+                  return wrap;
+                }, { side: -1, key: 'spans:' + marksSig }));
+              }
 
-            pages = bounds.length + 1;
-            pageCounts.set(view, pages);
-            pageStarts.set(view, { doc: view.state.doc, at: sheet ? bounds.flatMap(b => b.kind === 'band' && b.key.startsWith('pg') ? [b.at] : []) : [] });
-            if (sheet) sigParts.push(`s${sheet.stamp}:${sheet.pageHeight}:${sheet.gap}`);
-            const sig = sigParts.join(',');
-            if (sig === signature) { settled(); return; }
-            signature = sig;
-            dom.dispatchEvent(new CustomEvent(CTC_PAGINATING_EVENT, { detail: { pages } }));
-            const tr = view.state.tr
-              .setMeta(pageFlowKey, DecorationSet.create(view.state.doc, decos))
-              .setMeta('addToHistory', false);
+              pages = bounds.length + 1;
+              pageCounts.set(view, pages);
+              pageStarts.set(view, { doc: view.state.doc, at: sheet ? bounds.flatMap(b => b.kind === 'band' && b.key.startsWith('pg') ? [b.at] : []) : [] });
+              if (sheet) sigParts.push(`s${sheet.stamp}:${sheet.pageHeight}:${sheet.gap}`);
+              const sig = sigParts.join(',');
+              if (sig === signature) { settled(); return; }
+              const ck = `${sheet?.stamp}|${dom.offsetWidth}|${sheet?.pageHeight}|${hh}|${fh}`;
+              if (view.state.doc !== churnDoc || ck !== churnKey) { churnDoc = view.state.doc; churnKey = ck; churn = 0; recent = []; }
+              churn += 1;
+              if (recent.includes(sig) || churn > MAX_CHURN) { settled(); return; }
+              recent.push(sig);
+              if (recent.length > 6) recent.shift();
+              signature = sig;
+              dom.dispatchEvent(new CustomEvent(CTC_PAGINATING_EVENT, { detail: { pages } }));
+              const tr = view.state.tr
+                .setMeta(pageFlowKey, DecorationSet.create(view.state.doc, decos))
+                .setMeta('addToHistory', false);
 
-            let chase = false;
-            if (view.hasFocus()) {
-              const scroller = dom.closest('.ctc-mid-scroll') as HTMLElement | null;
-              try {
-                const c = view.coordsAtPos(view.state.selection.head);
-                const box = (scroller ?? dom).getBoundingClientRect();
-                chase = c.top < box.top + 8 || c.bottom > box.bottom - 8;
-              } catch { chase = false; }
-            }
-            view.dispatch(chase ? tr.scrollIntoView() : tr);
-            schedule(true);
+              let chase = false;
+              if (view.hasFocus()) {
+                const scroller = (dom.closest('.ctc-mid-scroll') as HTMLElement | null) ?? scrollParentOf(dom);
+                try {
+                  const c = view.coordsAtPos(view.state.selection.head);
+                  const box = (scroller ?? dom).getBoundingClientRect();
+                  const sm = view.someProp('scrollMargin');
+                  const mTop = Math.max(8, typeof sm === 'number' ? sm : sm?.top ?? 0);
+                  const mBottom = Math.max(8, typeof sm === 'number' ? sm : sm?.bottom ?? 0);
+                  chase = c.top < box.top + mTop || c.bottom > box.bottom - mBottom;
+                } catch { chase = false; }
+              }
+              view.dispatch(chase ? tr.scrollIntoView() : tr);
+              schedule(true);
+            };
+
+            slice();
           };
 
           const schedule = (immediate = false) => {
             const delay = immediate ? 0 : (view.state.doc.childCount > 1200 ? 600 : 160);
+            runId += 1;
+            window.clearTimeout(sliceTimer);
             window.clearTimeout(timer);
             timer = window.setTimeout(() => {
               cancelAnimationFrame(frame);
@@ -526,8 +593,13 @@ const PageFlow = Extension.create({
           schedule();
           (document as any).fonts?.ready?.then(() => schedule(true));
           return {
-            update: () => schedule(),
-            destroy() { window.clearTimeout(timer); cancelAnimationFrame(frame); },
+            update: (v, prev) => {
+              const ask = repaginateAsks.get(v) ?? 0;
+              if (v.state.doc === prev.doc && ask === asks) return;
+              asks = ask;
+              schedule();
+            },
+            destroy() { runId += 1; window.clearTimeout(sliceTimer); window.clearTimeout(timer); cancelAnimationFrame(frame); },
           };
         },
       }),
@@ -696,6 +768,18 @@ const keepStyleAttr = {
 const PAGE_CONTENT_W = 694;
 const MIN_COL_W = 30;
 
+const changedRanges = (trs: readonly Transaction[]): [number, number][] => {
+  let ranges: [number, number][] = [];
+  trs.forEach(t => {
+    ranges = ranges.map(([a, b]) => [t.mapping.map(a, -1), t.mapping.map(b, 1)]);
+    t.mapping.maps.forEach((map, i) => {
+      const rest = t.mapping.slice(i + 1);
+      map.forEach((_oldStart, _oldEnd, from, to) => { ranges.push([rest.map(from, -1), rest.map(to, 1)]); });
+    });
+  });
+  return ranges;
+};
+
 const TableFit = Extension.create({
   name: 'tableFit',
   addProseMirrorPlugins() {
@@ -708,8 +792,12 @@ const TableFit = Extension.create({
           let tr = newState.tr;
           let changed = false;
 
-          newState.doc.descendants((table, pos) => {
-            if (table.type.name !== 'table') return true;
+          const size = newState.doc.content.size;
+          const seen = new Set<number>();
+          const fit = (table: PMNode, pos: number): boolean => {
+            if (table.type.name !== 'table') return !table.isTextblock;
+            if (seen.has(pos)) return false;
+            seen.add(pos);
             const firstRow = table.firstChild;
             if (!firstRow) return false;
 
@@ -750,7 +838,8 @@ const TableFit = Extension.create({
             });
 
             return false;
-          });
+          };
+          changedRanges(trs).forEach(([a, b]) => newState.doc.nodesBetween(Math.max(0, a - 1), Math.min(size, b + 1), fit));
 
           return changed ? tr : null;
         },
@@ -1031,10 +1120,17 @@ const ContentLimit = Extension.create<ContentLimitOptions>({
     return { max: CONTENT_MAX_CHARS, onExceed: undefined };
   },
   addStorage() {
-    return { textLen: 0, lastWarn: 0 };
+    return { textLen: 0, lastWarn: 0, recount: 0 };
   },
   onCreate() { this.storage.textLen = contentTextLength(this.editor); },
-  onUpdate() { this.storage.textLen = contentTextLength(this.editor); },
+  onUpdate({ transaction }) {
+    this.storage.textLen += transaction.steps.reduce((n, step) => n + ((step as unknown as { slice?: { content: { size: number } } }).slice?.content.size ?? 0), 0);
+    window.clearTimeout(this.storage.recount);
+    this.storage.recount = window.setTimeout(() => {
+      if (!this.editor.isDestroyed) this.storage.textLen = contentTextLength(this.editor);
+    }, 400);
+  },
+  onDestroy() { window.clearTimeout(this.storage.recount); },
   addProseMirrorPlugins() {
     const { max, onExceed } = this.options;
     const editor = this.editor;
@@ -1305,8 +1401,11 @@ export function useCtcEditor(opts: {
   onLimit?: (attempted: number, max: number) => void;
   tokenChips?: boolean;
   docKit?: boolean;
+  onDirty?: () => void;
 }): CtcEditor {
   const { value, onChange, editable = true, onLimit, tokenChips, docKit } = opts;
+  const onDirtyRef = useRef(opts.onDirty);
+  onDirtyRef.current = opts.onDirty;
   const lastSyncedRef = useRef<string>(value);
   const emittedRef = useRef<string>(value);
   const syncTimer = useRef<number | null>(null);
@@ -1316,10 +1415,16 @@ export function useCtcEditor(opts: {
     extensions: ctcExtensions({ onLimit, tokenChips, docKit }),
     content: repairBrokenLinkHrefs(value) || '<p></p>',
     onUpdate({ editor }) {
-      const html = editor.getHTML();
-      lastSyncedRef.current = html;
       if (syncTimer.current) window.clearTimeout(syncTimer.current);
-      syncTimer.current = window.setTimeout(() => { emittedRef.current = html; onChange(html, limitTextLen(editor)); }, 250);
+      else onDirtyRef.current?.();
+      const delay = editor.state.doc.content.size > SYNC_LARGE_DOC ? 1200 : 250;
+      syncTimer.current = window.setTimeout(() => {
+        syncTimer.current = null;
+        const html = editor.getHTML();
+        lastSyncedRef.current = html;
+        emittedRef.current = html;
+        onChange(html, limitTextLen(editor));
+      }, delay);
     },
   });
 

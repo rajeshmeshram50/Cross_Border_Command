@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import type { Editor } from '@tiptap/react';
-import { TextSelection } from '@tiptap/pm/state';
+import { TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { Mark } from '@tiptap/pm/model';
 import {
   LINE_HEIGHTS, PARA_SPACE, ROW_HEIGHTS, ctcInsertTable, withRowHeight, findKey, collectMatches,
@@ -70,8 +70,18 @@ const P = {
 };
 type IconName = keyof typeof P;
 
+const svgHtml = new Map<string, { __html: string }>();
+const htmlOf = (d: string) => {
+  let html = svgHtml.get(d);
+  if (!html) {
+    html = { __html: d };
+    svgHtml.set(d, html);
+  }
+  return html;
+};
+
 export const CdeSvg = ({ d, s = 16, w = 2.2 }: { d: string; s?: number; w?: number }) => (
-  <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: d }} />
+  <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={htmlOf(d)} />
 );
 const Ic = ({ n, s = 16, w = 2.2 }: { n: IconName; s?: number; w?: number }) => <CdeSvg d={P[n]} s={s} w={w} />;
 
@@ -297,6 +307,22 @@ function FindPanel({ editor, readOnly, onClose }: { editor: Editor; readOnly?: b
   );
 }
 
+function useSettledDoc(editor: Editor | null, on: boolean) {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!editor || !on) return;
+    let timer = 0;
+    const onTr = ({ transaction }: { transaction: Transaction }) => {
+      if (!transaction.docChanged) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setTick(n => n + 1), 400);
+    };
+    editor.on('transaction', onTr);
+    return () => { window.clearTimeout(timer); editor.off('transaction', onTr); };
+  }, [editor, on]);
+  return tick;
+}
+
 export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = {}) {
   const [levels, setLevels] = useState<Level[]>([]);
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -307,6 +333,8 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
   const [showOutline, setShowOutline] = useState(false);
   const [showWc, setShowWc] = useState(false);
   const [dialog, setDialog] = useState<null | 'new' | 'setup' | 'wc' | 'link'>(null);
+  const settled = useSettledDoc(editor, showWc || showOutline);
+  const wcStats = useMemo(() => (showWc && editor ? docStats(editor) : null), [editor, showWc, settled]);
   const chordRef = useRef(0);
   const toast = useToast();
   const modeRef = useRef(actions.onModeChange);
@@ -321,10 +349,20 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
   useEffect(() => {
     if (!editor) return;
     let raf = 0;
-    const on = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => bump(n => n + 1)); };
+    let pause = 0;
+    let changedAt = -Infinity;
+    const flush = () => bump(n => n + 1);
+    const on = ({ transaction: tr }: { transaction: Transaction }) => {
+      if (!tr.docChanged && !tr.selectionSet && !tr.storedMarksSet) return;
+      if (tr.docChanged) changedAt = performance.now();
+      cancelAnimationFrame(raf);
+      window.clearTimeout(pause);
+      if (performance.now() - changedAt < 40) pause = window.setTimeout(flush, 150);
+      else raf = requestAnimationFrame(flush);
+    };
     editor.on('transaction', on);
     editor.on('selectionUpdate', on);
-    return () => { cancelAnimationFrame(raf); editor.off('transaction', on); editor.off('selectionUpdate', on); };
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(pause); editor.off('transaction', on); editor.off('selectionUpdate', on); };
   }, [editor]);
 
   useEffect(() => { if (editor) editor.view.dom.setAttribute('spellcheck', String(spell)); }, [editor, spell]);
@@ -852,11 +890,11 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
 
   const find = findOpen && e ? <FindPanel editor={e} readOnly={ro} onClose={() => { setFindOpen(false); e.commands.focus(); }} /> : null;
 
-  const outline = showOutline && e ? <DocOutline editor={e} onClose={() => setShowOutline(false)} /> : null;
+  const outline = showOutline && e ? <DocOutline editor={e} tick={settled} onClose={() => setShowOutline(false)} /> : null;
 
   const wcBadge = (() => {
-    if (!showWc || !e) return null;
-    const st = docStats(e);
+    const st = wcStats;
+    if (!st) return null;
     return <span className="cde-wcf">{st.words.toLocaleString()} word{st.words === 1 ? '' : 's'} · {st.chars.toLocaleString()} characters</span>;
   })();
 
@@ -1070,15 +1108,18 @@ function PageSetupDialog({ setup, margins, onApply, onClose }: {
   );
 }
 
-function DocOutline({ editor, onClose }: { editor: Editor; onClose: () => void }) {
-  const heads: { pos: number; level: number; text: string }[] = [];
-  editor.state.doc.descendants((n, pos) => {
-    const title = n.type.name === 'paragraph' && n.attrs.docStyle === 'title';
-    if (n.type.name !== 'heading' && !title) return n.type.name !== 'paragraph';
-    const text = n.textContent.trim();
-    if (text) heads.push({ pos, level: title ? 1 : (Number(n.attrs.level) || 1) + 1, text });
-    return false;
-  });
+function DocOutline({ editor, tick, onClose }: { editor: Editor; tick: number; onClose: () => void }) {
+  const heads = useMemo(() => {
+    const list: { pos: number; level: number; text: string }[] = [];
+    editor.state.doc.descendants((n, pos) => {
+      const title = n.type.name === 'paragraph' && n.attrs.docStyle === 'title';
+      if (n.type.name !== 'heading' && !title) return n.type.name !== 'paragraph';
+      const text = n.textContent.trim();
+      if (text) list.push({ pos, level: title ? 1 : (Number(n.attrs.level) || 1) + 1, text });
+      return false;
+    });
+    return list;
+  }, [editor, tick]);
   const go = (pos: number) => {
     editor.chain().focus().setTextSelection(pos + 1).run();
     const el = editor.view.nodeDOM(pos) as HTMLElement | null;

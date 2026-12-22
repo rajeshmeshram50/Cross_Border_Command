@@ -228,6 +228,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
     tokenChips: true,
     docKit: true,
     onChange: (html, len) => { setContent(html); setEditorLen(len); setDirty(true); },
+    onDirty: () => setDirty(true),
     onLimit: (attempted, max) => toast.error(
       'Content limit reached',
       `That would take this document to ${attempted.toLocaleString()} characters — the limit is ${max.toLocaleString()}. Past it the PDF and Word exports stop working, so it was not added.`,

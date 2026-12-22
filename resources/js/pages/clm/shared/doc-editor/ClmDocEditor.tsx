@@ -55,30 +55,20 @@ const PEN = (
 );
 
 const SHEET_GAP = 24;
-const INHERITED = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'color', 'textAlign'] as const;
-const CLONE_DROP = '.tpl-hf-hint, .tpl-hf-bar, .tpl-title-drag-handle, .tpl-edit-hint, .tpl-popover-backdrop';
+const scrollerOf = (el: HTMLElement | null): HTMLElement | null => {
+  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p;
+  }
+  return null;
+};
 
-const cloneBand = (src: HTMLElement | null, into: HTMLElement) => {
-  if (!src) return;
-  const copy = src.cloneNode(true) as HTMLElement;
-  copy.querySelectorAll(CLONE_DROP).forEach(el => el.remove());
-  const live = Array.from(src.querySelectorAll('input'));
-  copy.querySelectorAll('input').forEach((el, i) => {
-    const span = document.createElement('span');
-    span.textContent = live[i]?.value ?? '';
-    span.style.cssText = el.style.cssText;
-    el.replaceWith(span);
-  });
-  copy.querySelectorAll('[contenteditable]').forEach(el => el.setAttribute('contenteditable', 'false'));
-  copy.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
-  copy.removeAttribute('data-hf-off');
-  copy.removeAttribute('title');
-  copy.setAttribute('aria-hidden', 'true');
-  const base = src.parentElement ? getComputedStyle(src.parentElement) : null;
-  if (base) INHERITED.forEach(p => { into.style[p] = base[p]; });
-  into.appendChild(copy);
-  into.title = src.title;
-  into.ondblclick = () => src.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+const setText = (el: Element, text: string) => {
+  const node = el.firstChild;
+  if (node && node.nodeType === Node.TEXT_NODE && !node.nextSibling) {
+    if (node.nodeValue !== text) node.nodeValue = text;
+  } else if (el.textContent !== text) {
+    el.textContent = text;
+  }
 };
 
 const scopeOf = (el: HTMLElement | null) => ({ pages: el?.dataset.hfPages, custom_pages: el?.dataset.hfCustom });
@@ -158,24 +148,32 @@ export default function ClmDocEditor({
       gap: SHEET_GAP,
       head, foot,
       stamp: String(stamp),
-      paint: (band, page, total) => {
-        if (onPage(foot, page)) cloneBand(foot, band.foot);
-        if (onPage(head, page + 1)) cloneBand(head, band.head);
-        band.foot.querySelectorAll('.tpl-page-num').forEach(el => { el.textContent = pageLabel.current?.(page, total) ?? String(page); });
-      },
     });
+    const scroller = scrollerOf(shell ?? null);
+    let margin = '';
     let liveFrame = 0;
     const live = () => {
       cancelAnimationFrame(liveFrame);
       liveFrame = requestAnimationFrame(() => {
         if (editor.isDestroyed) return;
-        const total = canvas.querySelectorAll('.ctcte-sg-gap').length + 1;
-        const headOff = !onPage(head, 1);
-        const footOff = !onPage(foot, total);
+        const gaps = Array.from(canvas.querySelectorAll('.ctcte-sg-gap'), el => el.getBoundingClientRect().top);
+        const total = gaps.length + 1;
+        const hr = head?.getBoundingClientRect();
+        const fr = foot?.getBoundingClientRect();
+        const topPage = 1 + (hr ? gaps.filter(t => t < hr.bottom).length : 0);
+        const bottomPage = 1 + (fr ? gaps.filter(t => t < fr.top).length : 0);
+        const top = Math.round((hr?.height ?? 0) + 8);
+        const bottom = Math.round((fr?.height ?? 0) + 8);
+        const headOff = !onPage(head, topPage);
+        const footOff = !onPage(foot, bottomPage);
         if (head && head.hasAttribute('data-hf-off') !== headOff) head.toggleAttribute('data-hf-off', headOff);
         if (foot && foot.hasAttribute('data-hf-off') !== footOff) foot.toggleAttribute('data-hf-off', footOff);
-        const label = pageLabel.current?.(total, total) ?? String(total);
-        foot?.querySelectorAll('.tpl-page-num').forEach(el => { if (el.textContent !== label) el.textContent = label; });
+        const label = pageLabel.current?.(bottomPage, total) ?? String(bottomPage);
+        foot?.querySelectorAll('.tpl-page-num').forEach(el => setText(el, label));
+        if (margin !== `${top}|${bottom}`) {
+          margin = `${top}|${bottom}`;
+          editor.view.setProps({ scrollMargin: { top, bottom, left: 5, right: 5 } });
+        }
         mo.takeRecords();
       });
     };
@@ -187,10 +185,19 @@ export default function ClmDocEditor({
     ctcRepaginate(editor);
     const mo = new MutationObserver(refresh);
     [head, foot].forEach(el => el && mo.observe(el, { subtree: true, childList: true, characterData: true, attributes: true }));
-    const ro = new ResizeObserver(() => ctcRepaginate(editor));
+    let size = '';
+    const ro = new ResizeObserver(() => {
+      const el = editor.view.dom as HTMLElement;
+      const next = `${Math.round(el.offsetWidth)}x${Math.round(el.offsetHeight)}`;
+      if (next === size) return;
+      size = next;
+      ctcRepaginate(editor);
+    });
     ro.observe(editor.view.dom);
     const dom = editor.view.dom;
     dom.addEventListener(CTC_PAGINATED_EVENT, live);
+    scroller?.addEventListener('scroll', live, { passive: true });
+    window.addEventListener('resize', live);
     live();
     return () => {
       cancelAnimationFrame(frame);
@@ -198,6 +205,9 @@ export default function ClmDocEditor({
       mo.disconnect();
       ro.disconnect();
       dom.removeEventListener(CTC_PAGINATED_EVENT, live);
+      scroller?.removeEventListener('scroll', live);
+      window.removeEventListener('resize', live);
+      if (!editor.isDestroyed) editor.view.setProps({ scrollMargin: 5 });
       head?.removeAttribute('data-hf-off');
       foot?.removeAttribute('data-hf-off');
       setCtcSheet(canvas, null);
