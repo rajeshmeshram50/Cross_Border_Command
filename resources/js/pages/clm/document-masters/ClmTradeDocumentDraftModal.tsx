@@ -2,7 +2,6 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
-import { useConfirm } from '../../../contexts/ConfirmContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterStages, MasterFormGrid, MasterField, MasterInput,
@@ -165,9 +164,6 @@ interface Props {
 
 export default function ClmTradeDocumentDraftModal({ open, existing, names: initialNames, nextCode, knownSegments = [], onClose, onSaved, onNamesChanged, defaultScope }: Props) {
   const toast = useToast();
-  const confirm = useConfirm();
-  const [askingDiscard, setAskingDiscard] = useState(false);
-  const askingRef = useRef(false);
   // State (not a plain derived const) so "Save & Next" can persist a NEW draft
   // on step 1 and capture its id — the final step-2 save then UPDATEs the same
   // row instead of creating a duplicate. Re-synced from `existing` on open.
@@ -543,56 +539,10 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
     clearErr('segment');
   };
 
-  const fpSnap = useRef<{ html: string; header: HeaderConfig; footer: FooterConfig; dirty: boolean } | null>(null);
-
-  const openFullPage = () => {
-    fpSnap.current = { html: ted.editor?.getHTML() ?? content, header: headerConfig, footer: footerConfig, dirty };
-    setFullPage(true);
-  };
+  const openFullPage = () => setFullPage(true);
 
   const closeFullPage = () => {
     if (ted.editor) setContent(ted.editor.getHTML());
-    setPreviewOpen(false);
-    setFullPage(false);
-  };
-
-  const fullPageChanged = () => {
-    const snap = fpSnap.current;
-    if (!snap) return false;
-    return (ted.editor?.getHTML() ?? content) !== snap.html
-      || JSON.stringify(headerConfig) !== JSON.stringify(snap.header)
-      || JSON.stringify(footerConfig) !== JSON.stringify(snap.footer);
-  };
-
-  const cancelFullPage = async () => {
-    if (askingRef.current) return;
-    if (fullPageChanged()) {
-      askingRef.current = true;
-      setAskingDiscard(true);
-      const discard = await confirm({
-        title: 'Discard your changes?',
-        message: 'You changed this document in the full-page editor. Closing now throws those changes away.',
-        tone: 'warning',
-        icon: 'delete-back-2-line',
-        confirmLabel: 'Discard changes',
-        cancelLabel: 'Keep editing',
-      });
-      askingRef.current = false;
-      setAskingDiscard(false);
-      if (!discard) { ted.editor?.commands.focus(); return; }
-    }
-    discardFullPage();
-  };
-
-  const discardFullPage = () => {
-    const snap = fpSnap.current;
-    if (snap) {
-      if ((ted.editor?.getHTML() ?? content) !== snap.html) ted.setHTML(snap.html);
-      setContent(snap.html);
-      setHeaderConfig(snap.header);
-      setFooterConfig(snap.footer);
-      setDirty(snap.dirty);
-    }
     setPreviewOpen(false);
     setFullPage(false);
   };
@@ -880,8 +830,8 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
       ruler={{ margins, onChange: setMargins }}
       note={<>Your draft for <b>{docTitle}</b> is kept when you return to the form.</>}
       saving={saving || docxUploading}
-      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || askingDiscard || previewOpen || hfEdgeZone !== null}
-      onCancel={cancelFullPage}
+      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || previewOpen || hfEdgeZone !== null}
+      onCancel={closeFullPage}
       onReturn={() => void saveAndReturn()}
       onSaveShortcut={() => void handleSave(false)}
     >

@@ -237,7 +237,7 @@ export default function ClmDocEditor({
               </div>
             ))}
           </div>
-          <button type="button" className="cde-x" title="Cancel" aria-label="Cancel" disabled={saving} onClick={onCancel}>
+          <button type="button" className="cde-x" title="Close (Esc)" aria-label="Close" disabled={saving} onClick={onCancel}>
             {MasterIcon.x()}
           </button>
         </div>
