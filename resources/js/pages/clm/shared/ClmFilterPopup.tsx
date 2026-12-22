@@ -146,7 +146,12 @@ export default function ClmFilterPopup(props: ClmFilterPopupProps) {
           {groups.map((g, gi) => (
             <MasterPopupCard key={g.key} icon={g.icon} title={g.title} count={g.counted ? g.fields.reduce((t, f) => t + (draft[f.key]?.length ?? 0), 0) || undefined : undefined}>
               <div className={`clm-flt__box clm-flt__fields${fieldColumns === 3 ? ' is-3' : ''}${gi === groups.length - 1 && groups.length > 1 ? ' is-up' : ''}`}>
-                {g.fields.map(f => (
+                {g.fields.map(f => !opts ? (
+                  <div key={f.key} className="clm-flt__fskel" aria-hidden="true">
+                    <Shimmer width="40%" height={9} radius={4} />
+                    <Shimmer width="100%" height={40} radius={10} />
+                  </div>
+                ) : (
                   <MasterFilterMultiField
                     key={f.key}
                     field={{
@@ -199,6 +204,7 @@ const CSS = `
 .clm-flt__qt { position: relative; min-height: 56px; display: flex; align-items: center; gap: 11px; min-width: 0; padding: 10px 12px; border: 1px solid #dcebf0; border-radius: 12px; background: linear-gradient(180deg,#fff,#f8fcfd); text-align: left; cursor: pointer; font-family: 'DM Sans', sans-serif; transition: border-color .15s, box-shadow .15s, background .15s; }
 .clm-flt__qt.is-skel { cursor: default; pointer-events: none; }
 .clm-flt__qt.is-skel .clm-flt__qt-t { gap: 5px; }
+.clm-flt__fskel { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding-top: 2px; }
 .clm-flt__qt:hover:not(.is-on) { border-color: #a5e3ee; box-shadow: 0 6px 16px -10px rgba(8,145,178,.5); }
 .clm-flt__qt-ico { flex-shrink: 0; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border: 1px solid #cdeef4; border-radius: 10px; background: #ecfeff; color: #0891b2; }
 .clm-flt__qt-ico svg { width: 15px; height: 15px; }
