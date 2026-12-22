@@ -3126,9 +3126,12 @@ class CredVaultController extends Controller
         $pol  = Policy::for($u->client_id);
         $cols = collect(ImportTemplate::columns($type))->keyBy('key');
         // My credentials of this type by lower(trimmed name), the last one winning as keyBy() did:
-        // plain rows, not models (200,000 models took ~10 s to build on a large account).
+        // plain rows, not models (200,000 models took ~10 s to build on a large account), and
+        // only those that can match a name in the file (ownNamesQuery()).
+        $keys = [];
+        foreach ($raw as $r) $keys[] = Str::lower(trim((string) (ImportTemplate::toPayload($type, $r, $map)['name'] ?? '')));
         $mine = [];
-        foreach (Credential::where('client_id', $u->client_id)->where('owner_id', $u->id)->where('type', $type)->toBase()->get(['id', 'code', 'name']) as $c) {
+        foreach ($this->ownNamesQuery($u, $type, $keys)->toBase()->get(['id', 'code', 'name']) as $c) {
             $mine[Str::lower(trim((string) $c->name))] = $c;
         }
         $mine = collect($mine);
@@ -3243,6 +3246,32 @@ class CredVaultController extends Controller
         return $result;
     }
 
+    /**
+     * The match key of a credential name in SQL: lower(btrim(name)) for a name of printable
+     * ASCII only, where lower() and a space trim agree with PHP's Str::lower(trim()); '' for
+     * any other name (tabs, accents, other scripts), which the caller always reads and checks
+     * in PHP. Indexed by cv_cred_owner_namekey (migration 2026_12_22_000002) — keep the two
+     * texts identical.
+     */
+    public const NAME_KEY_SQL = "(case when coalesce(name, '') ~ '[^ -~]' then '' else lower(btrim(coalesce(name, ''))) end)";
+
+    /**
+     * The user's live credentials of a type that can match one of $keys (names already
+     * lower()ed and trim()med as PHP does), oldest first: a superset of the exact matches,
+     * which the caller still checks in PHP (see NAME_KEY_SQL). On a large account this reads
+     * a handful of rows off an index instead of every credential of the type (300,000 names
+     * on dev).
+     */
+    protected function ownNamesQuery(User $u, string $type, array $keys): Builder
+    {
+        $keys = array_values(array_unique(array_filter($keys, fn ($k) => $k !== '')));
+        $keys[] = '';   // the names that are not plain ASCII
+
+        return Credential::where('client_id', $u->client_id)->where('owner_id', $u->id)->where('type', $type)
+            ->whereRaw(self::NAME_KEY_SQL . ' = any(array[' . implode(',', array_fill(0, count($keys), '?')) . ']::text[])', $keys)
+            ->orderBy('id');
+    }
+
     protected function runTypedImport(User $u, array $d, array $payload, string $scope, ?int $deptId)
     {
         $picked = array_flip($d['rows']);
@@ -3257,7 +3286,11 @@ class CredVaultController extends Controller
             $this->importBatch = [
                 'prefix' => $prefix,
                 'next'   => (int) substr($this->nextCode('credvault_credentials', $prefix, $u->client_id, $u->branch_id), strlen($prefix) + 1),
-                'names'  => Credential::where('client_id', $u->client_id)->where('owner_id', $u->id)->where('type', $payload['type'])
+                // Only the names this import can save: each row's name and its "(imported)" copy.
+                'names'  => $this->ownNamesQuery($u, $payload['type'], collect($payload['rows'])->flatMap(fn ($r) => [
+                        Str::lower(trim((string) ($r['payload']['name'] ?? ''))),
+                        Str::lower(trim(Str::limit((string) ($r['payload']['name'] ?? ''), 139, '') . ' (imported)')),
+                    ])->all())
                     ->pluck('name')->mapWithKeys(fn ($n) => [Str::lower(trim((string) $n)) => true])->all(),
                 'audit'  => [],
                 // Rows are queued and inserted together (queueImportRow / flushImportRows); their ids
@@ -6285,17 +6318,39 @@ class CredVaultController extends Controller
         $per   = (int) ($f['per_page'] ?? self::PAGE_SIZE);
         $pg    = (int) ($f['page'] ?? 1);
         $pageQ = fn () => (clone $list)->forPage($pg, $per);
-        $q = [
-            'page'  => $pageQ()->select('credvault_transfers.*')->selectRaw('count(*) over () as cv_page_total'),
-            'users' => $this->whereInOnce(User::query(), 'id', $pageQ()->select('credvault_transfers.user_id'))->select(['id', 'name']),
-        ];
-        foreach ($this->userInfoQueries($pageQ()->select('credvault_transfers.user_id'), true) as $k => $iq) $q["ui.{$k}"] = $iq;
-        foreach ($extra as $k => $eq) $q["x.{$k}"] = $eq;
-        $r = $this->fetchTogether($q);
+        $searching = trim((string) ($f['q'] ?? '')) !== '';
+        if (!$searching) {
+            // No search: the page reads its 10 rows off the (client, kind, user, id) index and
+            // the total is a count of index entries (count(*) over () read every row of the
+            // history first, ~100k on a seeded account).
+            $q = [
+                'page'  => $pageQ()->select('credvault_transfers.*'),
+                'total' => (clone $list)->reorder()->selectRaw('count(*) as n'),
+                'users' => $this->whereInOnce(User::query(), 'id', $pageQ()->select('credvault_transfers.user_id'))->select(['id', 'name']),
+            ];
+            foreach ($this->userInfoQueries($pageQ()->select('credvault_transfers.user_id'), true) as $k => $iq) $q["ui.{$k}"] = $iq;
+            foreach ($extra as $k => $eq) $q["x.{$k}"] = $eq;
+            $r = $this->fetchTogether($q);
+        } else {
+            /* A search is a scan of the whole history (substring match, no index can serve it):
+               run it ONCE for the page and its total, then the page's people by id. Inside one
+               round trip it ran six times over (page, users, user info, departments). */
+            $q = ['page' => $pageQ()->select('credvault_transfers.*')->selectRaw('count(*) over () as cv_page_total')];
+            foreach ($extra as $k => $eq) $q["x.{$k}"] = $eq;
+            $r = $this->fetchTogether($q);
+            $uids = array_values(array_unique(array_filter(array_map(fn ($x) => (int) ($x['user_id'] ?? 0), $r['page']))));
+            $r += ['users' => [], 'ui.users' => [], 'ui.emps' => [], 'ui.deps' => []];
+            if ($uids) {
+                $q2 = ['users' => User::whereIn('id', $uids)->select(['id', 'name'])];
+                foreach ($this->userInfoQueries($uids) as $k => $iq) $q2["ui.{$k}"] = $iq;
+                $r = array_replace($r, $this->fetchTogether($q2));
+            }
+        }
         foreach ($extra as $k => $_) $extraRows[$k] = $r["x.{$k}"];
 
         $rows  = $this->hydrateRows(Transfer::class, $r['page']);
-        $total = $rows->isNotEmpty() ? (int) $rows->first()->cv_page_total : ($pg > 1 ? (clone $list)->count() : 0);
+        $total = !$searching ? (int) ($r['total'][0]['n'] ?? 0)
+            : ($rows->isNotEmpty() ? (int) $rows->first()->cv_page_total : ($pg > 1 ? (clone $list)->count() : 0));
         $people = User::hydrate($r['users'])->keyBy('id');
         $rows->each(function ($t) use ($people) {
             $t->offsetUnset('cv_page_total');
