@@ -72,7 +72,7 @@ const FX_SHIELD = fxIco(<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
 const DCP_FILTER_GROUPS: ClmFilterGroup[] = [
   { key: 'rule', title: 'Segment, Regulation & Party Rule', icon: FX_SHIELD, counted: true, fields: [
     { key: 'reg', label: 'Regulatory Status', placeholder: 'Select regulatory status' },
-    { key: 'seg', label: 'Segment', placeholder: 'Select segment', single: true, search: true, menuMinWidth: 440 },
+    { key: 'seg', label: 'Segment', placeholder: 'Select segment', search: true, menuMinWidth: 440 },
     { key: 'cc', label: 'Customer ≠ Consignee', placeholder: 'Select customer ≠ consignee' },
   ] },
 ];
@@ -85,7 +85,8 @@ const DCP_QUICK_ICONS: Record<string, ReactNode> = {
 const DCP_FILTER_LABELS: Record<string, string> = { 'type:domestic': 'Domestic', 'type:international': 'International' };
 const DCP_FILTER_KEYS = ['reg', 'seg', 'cc'];
 const one = (v?: string[]) => (v?.length === 1 ? v[0] : undefined);
-const filterParams = (f: MasterFilterValue) => ({ regulatory_status: one(f.reg), segment_code: one(f.seg), buyer_consignee: one(f.cc) });
+const oneOrList = (v?: string[]) => (v && v.length > 1 ? v : one(v));
+const filterParams = (f: MasterFilterValue) => ({ regulatory_status: one(f.reg), segment_code: oneOrList(f.seg), buyer_consignee: one(f.cc) });
 type RuleFieldErrors = { seg?: string; reg?: string; conflict?: boolean };
 const docCountOf = (r: SegRule, key: keyof DocSelections) =>
   r.doc_counts?.[key] ?? Object.keys(r.doc_selections?.[key] ?? {}).length;
@@ -190,7 +191,7 @@ export default function ClmDcpPage() {
     total: typeTotals.domestic.all + typeTotals.international.all,
     filters: {
       reg: [{ value: 'highly', label: 'High Regulatory' }, { value: 'less', label: 'Low Regulatory' }],
-      seg: (segOpts ?? []).map(sg => ({ value: sg.code, label: sg.name, seg: { code: sg.code, reg: sg.regulatory_status === 'highly' ? 'hi' : 'lo' } })),
+      seg: (segOpts ?? []).map(sg => ({ value: sg.code, label: sg.name, seg: { code: sg.code, reg: sg.regulatory_status === 'highly' ? 'hi' : 'lo', cc: sg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed' } })),
       cc: [{ value: 'allowed', label: 'Allowed' }, { value: 'not_allowed', label: 'Not Allowed' }],
     },
     quick_filters: [

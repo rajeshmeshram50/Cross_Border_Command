@@ -14,7 +14,7 @@ export type MasterFilterOption = {
   /** Coloured status dot before the label. */
   dot?: string;
   /** Segment row: code chip + High / Low Regulatory badge. */
-  seg?: { code?: string; reg?: 'hi' | 'lo' };
+  seg?: { code?: string; reg?: 'hi' | 'lo'; cc?: string };
   /** Hover text instead of the label. */
   tip?: string;
   /** Monospace label (codes). */
@@ -92,7 +92,7 @@ type Chip = { id: string; group: string; label: string; onRemove: () => void };
 const APPLIED_SHOWN = 2;
 
 /** Applied Filters strip: first chips, then "+N more" opening the Applied Filters popup. */
-function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: string; popupSub: string; onClearAll: () => void }) {
+function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: string; popupSub: string; onClearAll: () => void; popupClassName?: string }) {
   const [popOpen, setPopOpen] = useState(false);
   const { chips } = props;
   useEffect(() => { if (!props.drawerOpen || chips.length === 0) setPopOpen(false); }, [props.drawerOpen, chips.length]);
@@ -126,7 +126,7 @@ function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: st
       )}
 
       {popOpen && chips.length > 0 && createPortal((
-        <div className="mk-afp-ov">
+        <div className={`mk-afp-ov${props.popupClassName ? ` ${props.popupClassName}` : ''}`}>
           <div className="mk-afp" role="dialog" aria-modal="true" aria-label="Applied Filters">
             <div className="mk-afp-hd">
               <span className="mk-afp-hd-ico">{fxSvg(FUNNEL, 20)}</span>
@@ -202,6 +202,25 @@ function OptRow(props: { opt: MasterFilterOption; on: boolean; onToggle: () => v
     const el = ref.current;
     if (el) setCut(el.scrollWidth > el.clientWidth + 1);
   }, [opt.label]);
+  if (seg?.cc) {
+    return (
+      <Tooltip label={opt.tip ?? opt.label} disabled={!opt.tip && !cut} zIndex={2000010}>
+        <button type="button" className={`mk-fx-opt mk-fx-sg2${props.on ? ' is-on' : ''}`} onClick={props.onToggle}>
+          <span className="mk-fx-box">{props.on && MasterIcon.check(10, 2.1)}</span>
+          <span className="mk-fx-sg2__t">
+            <span className="mk-fx-sg2__r1">
+              <b ref={ref}>{opt.label}</b>
+              {seg.code && <em>{seg.code}</em>}
+            </span>
+            <small>
+              {seg.reg && <><i className={`is-${seg.reg}`} />{seg.reg === 'hi' ? 'High' : 'Low'} Regulatory<span className="mk-fx-sg2__sep" /></>}
+              Customer ≠ Consignee: {seg.cc}
+            </small>
+          </span>
+        </button>
+      </Tooltip>
+    );
+  }
   return (
     <Tooltip label={opt.tip ?? opt.label} disabled={!opt.tip && !cut} zIndex={2000010}>
       <button type="button" className={`mk-fx-opt${props.on ? ' is-on' : ''}${seg ? ' mk-fx-sg' : ''}`} onClick={props.onToggle}>

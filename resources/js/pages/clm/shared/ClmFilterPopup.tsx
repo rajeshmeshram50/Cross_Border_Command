@@ -12,7 +12,7 @@ export type ClmFilterGroup = {
   key: string; title: string; icon: ReactNode; counted?: boolean;
   fields: { key: string; label: string; placeholder: string; single?: boolean; search?: boolean; menuMinWidth?: number }[];
 };
-type Opt = { value: string | number; label: string; count?: number; seg?: { code?: string; reg?: 'hi' | 'lo' } };
+type Opt = { value: string | number; label: string; count?: number; seg?: { code?: string; reg?: 'hi' | 'lo'; cc?: string } };
 type Quick = { key: string; value: string; label: string; description: string; count?: number };
 export type ClmFilterOptions = { total?: number; filters?: Record<string, Opt[]>; quick_filters?: Quick[] };
 type OptionsBody = ClmFilterOptions;
@@ -109,6 +109,7 @@ export default function ClmFilterPopup(props: ClmFilterPopupProps) {
           drawerOpen
           emptyText="Pick options below — the match count updates instantly."
           popupSub={title}
+          popupClassName="clm-afp"
           onClearAll={() => setDraft({})}
         />
         <MasterFormBody>
@@ -189,6 +190,10 @@ export default function ClmFilterPopup(props: ClmFilterPopupProps) {
 
 const CSS = `
 .clm-flt { --mk-form-w: 880px; }
+.clm-afp .mk-afp-bd { padding: 8px; }
+.clm-afp .mk-afp-sec { gap: 8px; }
+.clm-afp .mk-afp-cnt { margin-left: 0; }
+.clm-afp .mk-afp-ft { gap: 8px; padding: 8px; }
 .mk-form.clm-flt > .mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; background: none; border: 26px solid rgba(255, 255, 255, .08); }
 .clm-flt__hint { display: flex; align-items: center; gap: 7px; padding: 9px 18px; border-bottom: 1px solid #e6f3f7; background: #fff; font: 600 11.5px/1.3 var(--mk-font, 'DM Sans', sans-serif); color: #475569; }
 .clm-flt__hint svg { width: 13px; height: 13px; color: #0891b2; flex-shrink: 0; }
@@ -221,6 +226,15 @@ const CSS = `
 .clm-flt__qt-n { flex-shrink: 0; min-width: 26px; height: 22px; padding: 0 7px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #cdeef4; border-radius: 999px; background: #ecfeff; font-size: 10.5px; font-weight: 800; color: #0e7490; }
 .clm-flt__qt.is-on .clm-flt__qt-n { border-color: #fff; background: #fff; }
 @media (max-width: 640px) { .clm-flt__quick { grid-template-columns: 1fr; } }
+.clm-flt .mk-fx-opt.mk-fx-sg2 { height: auto; min-height: 48px; gap: 10px; padding: 7px 12px; }
+.mk-fx-sg2__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mk-fx-sg2__r1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mk-fx-sg2__r1 b { min-width: 0; overflow: hidden; font: 700 12.5px/1.25 'DM Sans', sans-serif; color: #0f172a; white-space: nowrap; text-overflow: ellipsis; }
+.mk-fx-sg2__r1 em { flex-shrink: 0; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: 1px solid #bfe9f1; border-radius: 6px; background: #ecfeff; font: normal 800 9.5px/1 'DM Sans', sans-serif; color: #0e7490; }
+.mk-fx-sg2__t small { display: flex; align-items: center; gap: 5px; font: 500 10.5px/1.2 'DM Sans', sans-serif; color: #64748b; white-space: nowrap; }
+.mk-fx-sg2__t small i { flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: #10b981; }
+.mk-fx-sg2__t small i.is-hi { background: #ef4444; }
+.mk-fx-sg2__sep { flex-shrink: 0; width: 3px; height: 3px; margin: 0 2px; border-radius: 50%; background: #a5c4cf; }
 [data-bs-theme="dark"] .clm-flt__hint { background: transparent; border-bottom-color: rgba(255,255,255,.07); color: #cbd5e1; }
 [data-bs-theme="dark"] .clm-flt__qt:not(.is-on) { background: var(--mk-d-field, #0f1e26); border-color: var(--mk-d-field-line, rgba(255,255,255,.1)); }
 [data-bs-theme="dark"] .clm-flt__qt:not(.is-on):not(.is-skel):hover { background: var(--mk-d-field-hover, #13252e); border-color: rgba(34,211,238,.4); }
@@ -229,5 +243,9 @@ const CSS = `
 [data-bs-theme="dark"] :is(.clm-flt__qt-ico, .clm-flt__qt-n) { background: rgba(34,211,238,.14); border-color: rgba(34,211,238,.35); color: #67e8f9; }
 [data-bs-theme="dark"] .clm-flt__qt.is-on { background: linear-gradient(135deg, #0b4f63, var(--mk-teal-700, #0e7490) 55%, var(--mk-teal-600, #0891b2)) border-box; box-shadow: 0 10px 22px -12px rgba(0,0,0,.6); }
 [data-bs-theme="dark"] .clm-flt__qt.is-on :is(.clm-flt__qt-ico, .clm-flt__qt-n) { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.4); color: #fff; }
+[data-bs-theme="dark"] .mk-fx-sg2__r1 b { color: #e2e8f0; }
+[data-bs-theme="dark"] .mk-fx-sg2__r1 em { border-color: rgba(34,211,238,.3); background: rgba(8,145,178,.16); color: #67e8f9; }
+[data-bs-theme="dark"] .mk-fx-sg2__t small { color: #94a3b8; }
+[data-bs-theme="dark"] .mk-fx-sg2__sep { background: #475569; }
 [data-bs-theme="dark"] .clm-flt__qt-ck { border-color: var(--mk-d-card, #09141a); }
 `;
