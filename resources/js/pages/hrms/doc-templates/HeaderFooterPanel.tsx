@@ -269,9 +269,9 @@ export default function HeaderFooterPanel({
    * Only runs in printMode — the HR template editor prints through a different
    * path and keeps unrestricted placement. */
   const snapToPrintGeometry = (which: 'logo' | 'title', moved: PointPct) => {
-    const container = headerRef.current;
+    const container = posBox();
     if (!container) return;
-    const contentW = Math.max(1, container.clientWidth - (pageML + 14) - (pageMR + 14));
+    const contentW = Math.max(1, container.clientWidth);
     const logoW  = logoElRef.current?.getBoundingClientRect().width ?? 0;
     const titleW = titleBlockRef.current?.getBoundingClientRect().width ?? 0;
 
@@ -305,6 +305,8 @@ export default function HeaderFooterPanel({
   // React's normal batching; positions are stored as percentages so the
   // layout scales when the container resizes.
   const headerRef = useRef<HTMLDivElement | null>(null);
+  const headerBoxRef = useRef<HTMLDivElement | null>(null);
+  const posBox = () => (printMode ? headerBoxRef.current : headerRef.current);
   /* Which item is under the pointer right now.
      The edge snap below is a RESTING rule, not a dragging one: applied live it
      made the item jump to an edge the instant the pointer crossed a third
@@ -324,7 +326,7 @@ export default function HeaderFooterPanel({
     // Stop the wrapper's onClick from interpreting this as "open settings".
     e.stopPropagation();
 
-    const container = headerRef.current;
+    const container = posBox();
     if (!container) return;
 
     // The item we actually move is the center-anchored box that carries the
@@ -649,97 +651,99 @@ export default function HeaderFooterPanel({
           } : null),
         }}
       >
-        {header.show_logo && (
-          <div
-            onMouseDown={startDrag('logo')}
-            data-tpl-no-popover="1"
-            ref={logoElRef}
-            style={draggableItemStyle(logoPos, logoHalfPx, dragging === 'logo')}
-            title={readOnly ? '' : 'Drag to reposition logo'}
-          >
-            {header.logo_url ? (
-              <img src={header.logo_url} alt="logo" draggable={false}
-                /* min() with 100% is the last resort: a logo wider than the
-                   band itself cannot be positioned out of trouble, so it is
-                   scaled down to fit instead of being cut. objectFit keeps the
-                   aspect ratio either way. */
-                style={{ height: logoHeightPx, maxWidth: `min(${Math.max(180, logoHeightPx * 3)}px, 100%)`, objectFit: 'contain', pointerEvents: 'none' }} />
-            ) : (
-              <div className="tpl-logo-placeholder" style={{ width: Math.max(72, logoHeightPx * 1.8), maxWidth: '100%', height: logoHeightPx, borderRadius: 6, border: '2px dashed #cbd5e1', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: 11, fontWeight: 700, letterSpacing: 1, background: '#f8fafc', pointerEvents: 'none' }}>
-                LOGO
-              </div>
-            )}
-          </div>
-        )}
-        {header.show_title && (
-          <div
-            ref={titleBlockRef}
-            data-tpl-no-popover="1"
-            style={{
-              ...edgePinnedStyle(titlePos, dragging === 'title'),
-              cursor: readOnly ? 'default' : 'text',
-              textAlign: (header.align === 'left' || header.align === 'center' || header.align === 'right') ? header.align : 'right',
-              /* Width available to the title.
-               *
-               * It used to be capped at 2 × the distance from titlePos to the
-               * nearest edge, because a CENTRE-anchored block cannot reach
-               * further than that without spilling out of the (overflow:hidden)
-               * band. At the default x=88 that is 24% — a quarter of the header,
-               * and a quarter of a SHRINKING header once the Live PDF pane opens,
-               * which is what truncated the company name to "Inorbvict
-               * Healthcare India P…".
-               *
-               * In the outer thirds the block is edge-pinned rather than
-               * centred (see edgeSnappedLeft), so that constraint no longer
-               * applies: it can use everything the logo is not occupying. The
-               * logo's measured width plus a 24px gutter is exactly that. */
-              maxWidth: (titlePos.x <= 33.34 || titlePos.x >= 66.66) && logoHalfPx
-                ? `calc(100% - ${Math.round(logoHalfPx * 2) + 24}px)`
-                : `${Math.min(60, 2 * Math.min(titlePos.x, 100 - titlePos.x))}%`,
-              boxSizing: 'border-box',
-              overflowWrap: 'anywhere',
-            }}
-            title={readOnly ? '' : 'Click to edit, or drag the handle to reposition'}
-          >
-            {!readOnly && editingHeader && (
-              <span
-                onMouseDown={startDrag('title')}
-                className="tpl-title-drag-handle"
-                title="Drag to reposition"
-                style={{
-                  position: 'absolute', top: pageChrome ? 0 : -10, left: pageChrome ? -30 : -10,
-                  width: 22, height: 22, borderRadius: 6,
-                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                  cursor: 'grab', fontSize: 12,
-                  ...(pageChrome ? null : { background: 'rgba(99,102,241,0.15)', color: '#4338ca', border: '1px solid rgba(99,102,241,0.30)' }),
-                }}
-              >
-                <i className="ri-drag-move-2-line" />
-              </span>
-            )}
-            <EditableText
-              value={header.title}
-              placeholder={pageChrome ? '[Type here]' : 'Company Name'}
-              readOnly={readOnly || !editingHeader}
-              maxLength={HEADER_TEXT_MAX}
-              titleAttr={(header.title || '').length > 18 ? header.title : undefined}
-              onChange={(v) => setHeader({ ...header, title: v.slice(0, HEADER_TEXT_MAX) })}
-              /* Single-line with an ellipsis instead of wrapping to 2–3 lines in
-                 the narrow title block; hover shows the full name. While editing,
-                 contentEditable scrolls horizontally so the caret stays visible. */
-              style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}
-            />
-            <EditableText
-              value={header.subtitle}
-              placeholder="Subtitle (optional)"
-              readOnly={readOnly || !editingHeader}
-              maxLength={HEADER_TEXT_MAX}
-              titleAttr={(header.subtitle || '').length > 18 ? header.subtitle : undefined}
-              onChange={(v) => setHeader({ ...header, subtitle: v.slice(0, HEADER_TEXT_MAX) })}
-              style={{ fontSize: 11.5, opacity: 0.7, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}
-            />
-          </div>
-        )}
+        <div ref={headerBoxRef} style={printMode ? { position: 'absolute', top: 0, bottom: 0, left: pageML + 14, right: pageMR + 14 } : { display: 'contents' }}>
+          {header.show_logo && (
+            <div
+              onMouseDown={startDrag('logo')}
+              data-tpl-no-popover="1"
+              ref={logoElRef}
+              style={draggableItemStyle(logoPos, logoHalfPx, dragging === 'logo')}
+              title={readOnly ? '' : 'Drag to reposition logo'}
+            >
+              {header.logo_url ? (
+                <img src={header.logo_url} alt="logo" draggable={false}
+                  /* min() with 100% is the last resort: a logo wider than the
+                     band itself cannot be positioned out of trouble, so it is
+                     scaled down to fit instead of being cut. objectFit keeps the
+                     aspect ratio either way. */
+                  style={{ height: logoHeightPx, maxWidth: `min(${Math.max(180, logoHeightPx * 3)}px, 100%)`, objectFit: 'contain', pointerEvents: 'none' }} />
+              ) : (
+                <div className="tpl-logo-placeholder" style={{ width: Math.max(72, logoHeightPx * 1.8), maxWidth: '100%', height: logoHeightPx, borderRadius: 6, border: '2px dashed #cbd5e1', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: 11, fontWeight: 700, letterSpacing: 1, background: '#f8fafc', pointerEvents: 'none' }}>
+                  LOGO
+                </div>
+              )}
+            </div>
+          )}
+          {header.show_title && (
+            <div
+              ref={titleBlockRef}
+              data-tpl-no-popover="1"
+              style={{
+                ...edgePinnedStyle(titlePos, dragging === 'title'),
+                cursor: readOnly ? 'default' : 'text',
+                textAlign: (header.align === 'left' || header.align === 'center' || header.align === 'right') ? header.align : 'right',
+                /* Width available to the title.
+                 *
+                 * It used to be capped at 2 × the distance from titlePos to the
+                 * nearest edge, because a CENTRE-anchored block cannot reach
+                 * further than that without spilling out of the (overflow:hidden)
+                 * band. At the default x=88 that is 24% — a quarter of the header,
+                 * and a quarter of a SHRINKING header once the Live PDF pane opens,
+                 * which is what truncated the company name to "Inorbvict
+                 * Healthcare India P…".
+                 *
+                 * In the outer thirds the block is edge-pinned rather than
+                 * centred (see edgeSnappedLeft), so that constraint no longer
+                 * applies: it can use everything the logo is not occupying. The
+                 * logo's measured width plus a 24px gutter is exactly that. */
+                maxWidth: (titlePos.x <= 33.34 || titlePos.x >= 66.66) && logoHalfPx
+                  ? `calc(100% - ${Math.round(logoHalfPx * 2) + 24}px)`
+                  : `${Math.min(60, 2 * Math.min(titlePos.x, 100 - titlePos.x))}%`,
+                boxSizing: 'border-box',
+                overflowWrap: 'anywhere',
+              }}
+              title={readOnly ? '' : 'Click to edit, or drag the handle to reposition'}
+            >
+              {!readOnly && editingHeader && (
+                <span
+                  onMouseDown={startDrag('title')}
+                  className="tpl-title-drag-handle"
+                  title="Drag to reposition"
+                  style={{
+                    position: 'absolute', top: pageChrome ? 0 : -10, left: pageChrome ? -30 : -10,
+                    width: 22, height: 22, borderRadius: 6,
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                    cursor: 'grab', fontSize: 12,
+                    ...(pageChrome ? null : { background: 'rgba(99,102,241,0.15)', color: '#4338ca', border: '1px solid rgba(99,102,241,0.30)' }),
+                  }}
+                >
+                  <i className="ri-drag-move-2-line" />
+                </span>
+              )}
+              <EditableText
+                value={header.title}
+                placeholder={pageChrome ? '[Type here]' : 'Company Name'}
+                readOnly={readOnly || !editingHeader}
+                maxLength={HEADER_TEXT_MAX}
+                titleAttr={(header.title || '').length > 18 ? header.title : undefined}
+                onChange={(v) => setHeader({ ...header, title: v.slice(0, HEADER_TEXT_MAX) })}
+                /* Single-line with an ellipsis instead of wrapping to 2–3 lines in
+                   the narrow title block; hover shows the full name. While editing,
+                   contentEditable scrolls horizontally so the caret stays visible. */
+                style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}
+              />
+              <EditableText
+                value={header.subtitle}
+                placeholder="Subtitle (optional)"
+                readOnly={readOnly || !editingHeader}
+                maxLength={HEADER_TEXT_MAX}
+                titleAttr={(header.subtitle || '').length > 18 ? header.subtitle : undefined}
+                onChange={(v) => setHeader({ ...header, subtitle: v.slice(0, HEADER_TEXT_MAX) })}
+                style={{ fontSize: 11.5, opacity: 0.7, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}
+              />
+            </div>
+          )}
+        </div>
         {!readOnly && pageChrome && !hfMode && <span className="tpl-hf-hint">Double-click to edit the header</span>}
         {pageChrome && hfMode === 'header' && hfBar('header')}
         {!readOnly && !pageChrome && (
