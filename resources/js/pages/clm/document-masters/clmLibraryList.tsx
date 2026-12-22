@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import { saveApiBlob } from '../../../utils/downloadFile';
 import { Shimmer } from '../../../components/ui/Shimmer';
+import Tooltip from '../../../components/ui/Tooltip';
 import {
   MasterIcon, MasterPopup, MasterPopupButton, MasterPopupNote, MasterMapCard, MasterPopupCard, MasterFormGrid, MasterStagesSkeleton,
   MkSr, MkEntity, MkLine, MkLineSep, MkClip, MkTag, MkPill, MkBadge,
@@ -135,6 +136,26 @@ const partyColumns = (sup: boolean) => (start: number): MasterColumn<string>[] =
     } },
 ];
 
+function ClmHeadSub({ name, count }: { name: string; count: string }) {
+  const ref = useRef<HTMLElement | null>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setCut(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [name]);
+  return (
+    <span className="cdl-hsub">
+      <Tooltip label={name} disabled={!cut}><span ref={ref} className="cdl-hsub__n">{name}</span></Tooltip>
+      <span className="cdl-hsub__c">— {count}</span>
+    </span>
+  );
+}
+
 export function ClmLibPartyPopup({ code, title, party, editLabel, onClose }: {
   code: string; title: string; party?: string | null; editLabel: string; onClose: () => void;
 }) {
@@ -143,7 +164,7 @@ export function ClmLibPartyPopup({ code, title, party, editLabel, onClose }: {
   return (
     <MasterPopup formHeader width={780} icon={ICON.users}
       title={`Applicable Parties · ${code}`}
-      sub={`${title} — ${sup ? countOf(tokens.length, 'supplier category', 'supplier categories') : countOf(tokens.length, 'party', 'parties')}`}
+      sub={<ClmHeadSub name={title} count={sup ? countOf(tokens.length, 'supplier category', 'supplier categories') : countOf(tokens.length, 'party', 'parties')} />}
       onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Read-only · change from {editLabel}</MasterPopupNote>}
       footer={<MasterPopupButton primary onClick={onClose}>Close</MasterPopupButton>}>

@@ -66,3 +66,6 @@
 .cdl-sk__f { display: flex; flex-direction: column; gap: 8px; }
 .cdl-sk__grow { flex: 1; min-width: 0; gap: 6px; }
 .cdl-sk__card { cursor: default; }
+.cdl-hsub { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
+.cdl-hsub__n { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cdl-hsub__c { flex: none; white-space: nowrap; }
