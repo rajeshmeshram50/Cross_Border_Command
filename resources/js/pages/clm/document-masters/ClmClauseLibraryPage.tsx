@@ -7,7 +7,7 @@ import MasterBackButton from '../../../components/ui/MasterBackButton';
 import Tooltip from '../../../components/ui/Tooltip';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
-  MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterIcon,
+  MasterScrollArea, MasterTable, MasterListEmpty, TableFooter, MasterIcon,
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterFormGrid, MasterField, MasterInput, MasterAutoInput,
   MasterTextarea, MasterSelectField, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell,
   MkSr, MkCode, MkEntity, MkClip, MkLine, MkTag, MkPill, MkSwitch, MkActions, MkAction,
@@ -268,7 +268,6 @@ export default function ClmClauseLibraryPage() {
           unit={['clause type', 'clause types']}
           emptyIcon={ICON.type}
           addLabel="Add Clause Type"
-          onAdd={() => setForm({ kind: 'type', row: null })}
           onTotal={reportTypes}
         />
       ) : (
@@ -284,7 +283,6 @@ export default function ClmClauseLibraryPage() {
           unit={['clause', 'clauses']}
           emptyIcon={ICON.clause}
           addLabel="Add Clauses"
-          onAdd={() => setForm({ kind: 'lib', row: null })}
           onFirstPage={keepClauseCodes}
           onTotal={reportLib}
         />
@@ -314,7 +312,7 @@ export default function ClmClauseLibraryPage() {
 }
 
 function ClausePane<R extends { id: number; code: string }>({
-  endpoint, reloadKey, tabs, columns, isOff, searchName, placeholder, unit, emptyIcon, addLabel, onAdd, onFirstPage, onTotal,
+  endpoint, reloadKey, tabs, columns, isOff, searchName, placeholder, unit, emptyIcon, addLabel, onFirstPage, onTotal,
 }: {
   endpoint: string;
   reloadKey: number;
@@ -326,7 +324,6 @@ function ClausePane<R extends { id: number; code: string }>({
   unit: [string, string];
   emptyIcon: ReactNode;
   addLabel: string;
-  onAdd: () => void;
   onFirstPage?: (codes: string[]) => void;
   onTotal?: (total: number, searching: boolean) => void;
 }) {
@@ -362,7 +359,7 @@ function ClausePane<R extends { id: number; code: string }>({
           <MasterListEmpty icon={emptyIcon} title={search ? `No ${unit[1]} match` : `No ${unit[1]} yet`}>
             {search
               ? 'Try a different search.'
-              : <>Use <MasterListEmptyAction onClick={onAdd}>{addLabel}</MasterListEmptyAction> to create the first one.</>}
+              : <>Use <b>{addLabel}</b> to create the first one.</>}
           </MasterListEmpty>
         ) : (
           <MasterTable columns={cols} rows={rows} rowKey={r => r.id} rowClassName={r => (isOff(r) ? 'is-off' : undefined)} className="cll-tbl" empty="" />
