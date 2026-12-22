@@ -33,8 +33,8 @@
 :is(.dcp-wiz, .tnw-kit) .clm-stages .mk-stage__flag--done { border-color: #a7f3d0; background: #d1fae5; color: #047857; box-shadow: none; }
 :is(.dcp-wiz, .tnw-kit) .clm-stages .mk-stage__flag--done::before { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); }
 .tnw-kit .clm-stages .mk-stage__flag:not(.mk-stage__flag--done)::before { content: none; }
-.tnw-kit .clm-stages .mk-stage:not(.is-done) + .mk-stage-link.is-done { background: linear-gradient(90deg, #cbf0f7, #b5f1fd); }
-[data-bs-theme="dark"] .tnw-kit .clm-stages .mk-stage:not(.is-done) + .mk-stage-link.is-done { background: rgba(103, 232, 249, .2); }
+.clm-stages .mk-stage:not(.is-done) + .mk-stage-link.is-done { background: linear-gradient(90deg, #cbf0f7, #b5f1fd); }
+[data-bs-theme="dark"] .clm-stages .mk-stage:not(.is-done) + .mk-stage-link.is-done { background: rgba(103, 232, 249, .2); }
 
 :is(.dcp-wiz, .tnw-kit) .mk-f__badge {
   gap: 5px;
