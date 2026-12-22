@@ -27,6 +27,27 @@ class SalesMeeting extends Model
         self::STATUS_CANCELLED,
     ];
 
+    public const POSTPONE_REASONS = [
+        'Customer requested reschedule',
+        'Customer unavailable on this date',
+        'Our team member unavailable',
+        'Travel / logistics issue',
+        'Technical / connectivity issue',
+        'Awaiting documents or information',
+        'Public holiday / local event',
+        'Other',
+    ];
+
+    public const CANCEL_REASONS = [
+        'Customer not interested anymore',
+        'Requirement already fulfilled',
+        'Opportunity lost / disqualified',
+        'Customer not reachable',
+        'Duplicate meeting scheduled',
+        'Meeting no longer required',
+        'Other',
+    ];
+
     protected $fillable = [
         'client_id', 'branch_id',
         'created_by_user_id', 'employee_id',
@@ -36,10 +57,17 @@ class SalesMeeting extends Model
         'date', 'start_time', 'end_time',
         'link', 'venue', 'agenda',
         'status', 'type',
+        'outcome', 'done_at',
+        'postponed_count', 'history',
+        'cancel_reason', 'cancel_note', 'cancelled_at', 'cancelled_by',
     ];
 
     protected $casts = [
-        'date' => 'date',
+        'date'            => 'date',
+        'done_at'         => 'datetime',
+        'cancelled_at'    => 'datetime',
+        'postponed_count' => 'integer',
+        'history'         => 'array',
     ];
 
     public function client(): BelongsTo
