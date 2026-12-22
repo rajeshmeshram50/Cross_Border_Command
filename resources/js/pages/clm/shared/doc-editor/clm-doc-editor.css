@@ -358,7 +358,7 @@
 .cde .tpl-hf-bar--f { top: -12px; }
 .cde .tpl-hf-bar__l { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 1px solid #a5e6f1; border-radius: 6px; background: #ecfeff; color: #0e7490; font-weight: 700; }
 .cde .tpl-hf-bar__cb { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; margin: 0; border: 1px solid #e2e8f0; border-radius: 6px; background: #fff; color: #94a3b8; cursor: not-allowed; }
-.cde .tpl-hf-bar__cb input { margin: 0; }
+.cde .tpl-hf-bar__cb input { margin: 0; accent-color: #0891b2; }
 .cde .tpl-hf-bar__b { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 8px; border: 1px solid #a5e6f1; border-radius: 6px; background: #fff; color: #0e7490; font: inherit; font-weight: 700; cursor: pointer; }
 .cde .tpl-hf-bar__b:hover { background: #ecfeff; }
 .cde .tpl-hf-in { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; }
