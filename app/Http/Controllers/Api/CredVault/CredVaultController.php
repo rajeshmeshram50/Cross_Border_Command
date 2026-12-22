@@ -3247,28 +3247,33 @@ class CredVaultController extends Controller
     }
 
     /**
-     * The match key of a credential name in SQL: lower(btrim(name)) for a name of printable
-     * ASCII only, where lower() and a space trim agree with PHP's Str::lower(trim()); '' for
-     * any other name (tabs, accents, other scripts), which the caller always reads and checks
-     * in PHP. Indexed by cv_cred_owner_namekey (migration 2026_12_22_000002) — keep the two
-     * texts identical.
+     * The match key of a credential name: its ASCII letters and digits only, A-Z lowered by
+     * hand (no locale), with the two characters PHP lowercases to ASCII (İ U+0130, Kelvin
+     * sign U+212A) mapped first. Two names equal under Str::lower(trim()) always have the
+     * same key (every other character PHP lowers stays non-ASCII and is dropped on both
+     * sides), so a lookup by key misses no duplicate; the caller re-checks the rows it gets
+     * in PHP. Indexed by cv_cred_owner_namekey2 (migration 2026_12_22_000003): keep
+     * NAME_KEY_SQL and nameKey() in step with it.
      */
-    public const NAME_KEY_SQL = "(case when coalesce(name, '') ~ '[^ -~]' then '' else lower(btrim(coalesce(name, ''))) end)";
+    public const NAME_KEY_SQL = "regexp_replace(translate(coalesce(name, ''), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ\u{0130}\u{212A}', 'abcdefghijklmnopqrstuvwxyzik'), '[^a-z0-9]+', '', 'g')";
+
+    public static function nameKey(string $name): string
+    {
+        return preg_replace('/[^a-z0-9]+/', '', strtr($name, ["\u{0130}" => 'i', "\u{212A}" => 'k'] + array_combine(range('A', 'Z'), range('a', 'z'))));
+    }
 
     /**
-     * The user's live credentials of a type that can match one of $keys (names already
-     * lower()ed and trim()med as PHP does), oldest first: a superset of the exact matches,
-     * which the caller still checks in PHP (see NAME_KEY_SQL). On a large account this reads
-     * a handful of rows off an index instead of every credential of the type (300,000 names
-     * on dev).
+     * The user's live credentials of a type that can match one of $names (as in the file, or
+     * already lowered and trimmed), oldest first: a superset of the exact matches, which the
+     * caller still checks in PHP (see NAME_KEY_SQL). On a large account this reads a handful
+     * of rows off an index instead of every credential of the type (300,000 names on dev).
      */
-    protected function ownNamesQuery(User $u, string $type, array $keys): Builder
+    protected function ownNamesQuery(User $u, string $type, array $names): Builder
     {
-        $keys = array_values(array_unique(array_filter($keys, fn ($k) => $k !== '')));
-        $keys[] = '';   // the names that are not plain ASCII
+        $keys = array_values(array_unique(array_map(fn ($n) => self::nameKey((string) $n), $names)));
 
         return Credential::where('client_id', $u->client_id)->where('owner_id', $u->id)->where('type', $type)
-            ->whereRaw(self::NAME_KEY_SQL . ' = any(array[' . implode(',', array_fill(0, count($keys), '?')) . ']::text[])', $keys)
+            ->whereRaw(self::NAME_KEY_SQL . ' = any(array[' . implode(',', array_fill(0, max(1, count($keys)), '?')) . ']::text[])', $keys ?: [''])
             ->orderBy('id');
     }
 

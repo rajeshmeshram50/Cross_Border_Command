@@ -12,8 +12,14 @@ return new class extends Migration
     {
         if (DB::getDriverName() !== 'pgsql') return;
         DB::statement("set lock_timeout = '10s'");
-        DB::statement('create extension if not exists pg_trgm');
-        DB::statement('create index if not exists clm_qc_documents_qa_params_trgm on clm_qc_documents using gin (qa_params gin_trgm_ops)');
+        // pg_trgm needs to be allow-listed on Azure (server parameter azure.extensions): until it
+        // is, the search runs without this index (ILIKE still works) and the migration goes on.
+        try {
+            DB::statement('create extension if not exists pg_trgm');
+            DB::statement('create index if not exists clm_qc_documents_qa_params_trgm on clm_qc_documents using gin (qa_params gin_trgm_ops)');
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('CLM QC trigram index skipped: ' . $e->getMessage());
+        }
         DB::statement('analyze clm_qc_documents');
         DB::statement('reset lock_timeout');
     }
