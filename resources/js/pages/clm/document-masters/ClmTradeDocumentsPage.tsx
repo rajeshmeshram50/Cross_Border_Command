@@ -6,7 +6,7 @@ import { saveApiBlob } from '../../../utils/downloadFile';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterTabs, MasterSubTabs, MasterIcon,
-  MasterPopup, MasterPopupButton, MasterPopupCard,
+  MasterPopup, MasterPopupButton, MasterPopupCard, MasterFormGrid, MasterStagesSkeleton,
   MkSr, MkCode, MkEntity, MkClip, MkLine, MkLineSep, MkTag, MkPill, MkBadge, MkSwitch, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
@@ -15,35 +15,55 @@ import ClmListPane from '../shared/ClmListPane';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import TradeDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, nextSeqCode, nextTypeCode, tdShownCode, tdStoredSearch } from './TradeDocTypeModal';
 import { PARTY_LABELS, PARTY_SUPPLIER_GROUPS } from './tradeDocParty';
+import '../shared/clm-wizard.css';
+import './trade-doc-wizard.css';
 import './trade-documents.css';
 
 const loadDraftModal = () => import('./ClmTradeDocumentDraftModal');
 const ClmTradeDocumentDraftModal = lazy(loadDraftModal);
 
 function DraftSkeleton({ code, onClose }: { code: string | null; onClose: () => void }) {
-  const field = (key: number, label: string | number = '40%') => (
-    <div key={key} className="tdl-sk__f"><Shimmer width={label} height={10} /><Shimmer height={42} radius={12} /></div>
+  const field = (key: number, className?: string) => (
+    <div key={key} className={className ? `tdl-sk__f ${className}` : 'tdl-sk__f'}><Shimmer width={key % 2 ? '35%' : '45%'} height={10} /><Shimmer height={42} radius={12} /></div>
+  );
+  const line = (w1: number | string, w2: number | string) => (
+    <div className="tdl-sk__f tdl-sk__grow"><Shimmer width={w1} height={11} /><Shimmer width={w2} height={9} /></div>
+  );
+  const card = (key: number, kind: 'c' | 's') => (
+    <div key={key} className={`tdwz-card tdwz-card--${kind} tdl-sk__card`}><Shimmer width={32} height={32} radius={10} />{line('60%', '80%')}</div>
+  );
+  const section = (cards: number, kind: 'c' | 's', grid: string) => (
+    <section className="tdwz-sec">
+      <header className="tdwz-sec__hd"><Shimmer width={32} height={32} radius={10} />{line(110, 260)}</header>
+      <div className={grid}>{Array.from({ length: cards }, (_, i) => card(i, kind))}</div>
+    </section>
   );
   return (
-    <MasterPopup size="form" width={1240} icon={ICON.lib}
+    <MasterPopup size="form" width={1240} icon={ICON.lib} className="tdwz"
       title={code ? `Edit Trade Document · ${code}` : 'Draft New Trade Document'}
       sub="Step 1 of 2 · Document details & applicable parties"
       onClose={onClose}
+      footerStart={<Shimmer width={260} height={30} radius={999} />}
       footer={<>
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
         <MasterPopupButton primary disabled>Save &amp; Next{MasterIcon.chevronRight()}</MasterPopupButton>
       </>}>
+      <MasterStagesSkeleton className="clm-stages" />
       <div className="tdl-sk" role="status" aria-label="Opening the editor">
-        <div className="tdl-sk__steps"><Shimmer height={70} radius={14} /><Shimmer height={70} radius={14} /></div>
-        <div className="tdl-sk__card">
-          <Shimmer width={260} height={14} />
-          <div className="tdl-sk__grid">{[0, 1, 2, 3, 4, 5].map(i => field(i))}</div>
-          {field(6, '15%')}
-        </div>
-        <div className="tdl-sk__card">
-          <Shimmer width={220} height={14} />
-          <div className="tdl-sk__grid">{[0, 1, 2].map(i => <Shimmer key={i} height={56} radius={12} />)}</div>
-        </div>
+        <MasterPopupCard icon={ICON.doc} title="Trade Document Details" subInline
+          sub="Pick the trade document type, document type and segment — then name the draft">
+          <MasterFormGrid cols={3}>
+            {[0, 1, 2, 3, 4, 5].map(i => field(i))}
+            {field(6, 'tdwz-span3')}
+          </MasterFormGrid>
+        </MasterPopupCard>
+        <MasterPopupCard icon={ICON.users} title="Applicable Parties" subInline
+          sub="Choose either the customer side or supplier categories — not both">
+          <div className="tdwz-parties">
+            {section(3, 'c', 'tdwz-cust')}
+            {section(10, 's', 'tdwz-sup')}
+          </div>
+        </MasterPopupCard>
       </div>
     </MasterPopup>
   );
@@ -174,6 +194,16 @@ export default function ClmTradeDocumentsPage() {
   };
 
   const [openingId, setOpeningId] = useState<number | null>(null);
+  useEffect(() => {
+    const warm = () => { void loadDraftModal(); };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(warm, { timeout: 4000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = setTimeout(warm, 1500);
+    return () => clearTimeout(id);
+  }, []);
+
   const openNew = () => { void loadDraftModal(); setDraft({ row: null }); };
   const openEdit = async (r: TdLib) => {
     if (actBusy) return;
@@ -257,14 +287,9 @@ export default function ClmTradeDocumentsPage() {
     {
       key: 'act', label: 'Action', width: 126,
       render: r => {
-        const used = (r.in_use ?? 0) > 0;
         return (
           <MkActions>
-            <MkAction icon={MasterIcon.edit(null)} locked={used} disabled={actBusy}
-              label={used ? `Used by ${plural(r.in_use ?? 0, 'trade document')} — can't edit` : 'Edit Trade Document Type'}
-              onClick={() => used
-                ? toast.warning('Trade document type in use', `Used by ${plural(r.in_use ?? 0, 'trade document')} in the library. Remove or reassign them first.`)
-                : setTypeForm({ row: r })} />
+            <MkAction icon={MasterIcon.edit(null)} disabled={actBusy} label="Edit Trade Document Type" onClick={() => setTypeForm({ row: r })} />
             <MkSwitch on={statusOf('types', r) === 'active'} label={statusOf('types', r) === 'active' ? 'Active' : 'Inactive'}
               busy={statusBusy === `types:${r.id}`} disabled={actBusy} onClick={() => toggleStatus('types', r)} />
           </MkActions>
