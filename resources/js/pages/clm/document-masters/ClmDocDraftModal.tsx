@@ -7,7 +7,9 @@ import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterStages, MasterFormGrid, MasterField, MasterInput,
   MasterAutoInput, MasterSelectField, MasterPicker, MasterIcon, MkPill, MkSpin, MkClip,
 } from '../../../components/master-kit';
-import TradeDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, capitalizeFirst, nextTypeCode, tdShownCode } from './TradeDocTypeModal';
+import ClmDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, capitalizeFirst, nextSeqCode, tdShownCode, type ClmTypeForm } from './ClmDocTypeModal';
+import { DRAFT_LABELS, type DraftKey, type DraftLabels } from './clmLibraryList';
+import { SegmentModal, nextSegmentCode, type SaveResult, type SegmentForm } from '../compliance/ClmSegmentPage';
 import '../shared/clm-wizard.css';
 import './trade-doc-wizard.css';
 import ClmInsertPlaceholderModal from './ClmInsertPlaceholderModal';
@@ -31,16 +33,16 @@ export type TdName = { id: number; code: string; name: string; in_use?: number; 
 export type TdLib = {
   id: number;
   code: string;
-  name: string;
+  name?: string;
+  agreement_type?: string;
   title: string;
   doc_type?: string | null;
   document_scope?: 'domestic' | 'international' | null;
-  purpose: string;
+  purpose?: string | null;
   party: string;
   regulatory?: 'highly' | 'less';
   segment?: string | null;
-  file_path: string | null;
-  content: string | null;
+  content?: string | null;
   header_config?: HeaderConfig | null;
   footer_config?: FooterConfig | null;
 };
@@ -86,17 +88,40 @@ const WZ_ICON = {
   penPane: svg(22, P.pen, 2),
 };
 
-const STEPS = [
-  { title: 'Document Basic Details', sub: 'Document details & applicable parties', icon: WZ_ICON.doc },
-  { title: 'Draft Document Content', sub: 'Rich text editor & placeholders', icon: WZ_ICON.pen },
-];
+type DraftKind = DraftLabels & {
+  libUrl: string;
+  typesUrl: string;
+  typeField: 'name' | 'agreement_type';
+  shownCode: (code: string) => string;
+  titlePh: string;
+  purposePh: string;
+  purposeMin: number;
+  partySep: string;
+  supplierOk: (value: string) => boolean;
+  extra: Record<string, unknown>;
+  typePrefix: string;
+};
+const KINDS: Record<DraftKey, DraftKind> = {
+  trade: {
+    ...DRAFT_LABELS.trade,
+    libUrl: TD_LIBRARY_URL, typesUrl: TD_NAMES_URL, typeField: 'name', shownCode: tdShownCode,
+    titlePh: 'e.g. Export Commercial Invoice — Basmati Rice', purposePh: 'e.g. Invoice raised to overseas buyers for rice exports',
+    purposeMin: 3, partySep: ',', supplierOk: v => v !== 'Supplier-FFD / Transporter', extra: {}, typePrefix: 'TDN',
+  },
+  agreement: {
+    ...DRAFT_LABELS.agreement,
+    libUrl: '/clm/agreement-library', typesUrl: '/clm/agreement-types', typeField: 'agreement_type', shownCode: c => c,
+    titlePh: 'e.g. Annual Supply Agreement — Basmati Rice', purposePh: 'e.g. Governs the annual supply of rice to overseas buyers',
+    purposeMin: 10, partySep: ', ', supplierOk: v => v === 'Supplier-Material / Goods', extra: { signing: false, agr_status: 'Active' }, typePrefix: 'AT',
+  },
+};
 
 const loadPreview = () => import('../shared/doc-editor/ClmDocPreviewModal');
 const ClmDocPreviewModal = lazy(loadPreview);
 
 const DOC_TYPES = ['Domestic', 'International'] as const;
 const SERVER_FIELD: Record<string, string> = {
-  name: 'name', title: 'title', document_scope: 'docType', doc_type: 'docType',
+  name: 'name', agreement_type: 'name', title: 'title', document_scope: 'docType', doc_type: 'docType',
   regulatory: 'reg', segment: 'segment', purpose: 'purpose', party: 'party',
 };
 const serverFieldErrors = (errs: unknown) => {
@@ -141,15 +166,13 @@ const SUPPLIER_META: Record<string, { title: string; desc: string; icon: ReactNo
   'Supplier-Outsourcing': { title: 'Outsourcing Services Supplier', desc: 'Manpower & outsourced operations', icon: svg(17, <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><polyline points="16 11 18 13 22 9" /></>, 2) },
 };
 
-const SUPPLIER_BLOCKED = new Set(['Supplier-FFD / Transporter']);
-const SUPPLIER_PICKABLE = PARTY_SUPPLIER.filter(p => !SUPPLIER_BLOCKED.has(p.value)).map(p => p.value);
-
 const TITLE_MIN = 3;
 const TITLE_MAX = 150;
 const PURPOSE_MIN = 3;
 const PURPOSE_MAX = 250;
 
 interface Props {
+  kind?: DraftKey;
   open: boolean;
   existing: TdLib | null;
   names: TdName[];
@@ -158,11 +181,20 @@ interface Props {
   onClose: () => void;
   onSaved: () => void;
   onNamesChanged?: () => void;
+  onSegmentsChanged?: () => void;
   defaultScope?: 'domestic' | 'international';
 }
 
-export default function ClmTradeDocumentDraftModal({ open, existing, names: initialNames, nextCode, knownSegments = [], onClose, onSaved, onNamesChanged, defaultScope }: Props) {
+export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existing, names: initialNames, nextCode, knownSegments: givenSegments = [], onClose, onSaved, onNamesChanged, onSegmentsChanged, defaultScope }: Props) {
   const toast = useToast();
+  const kind = KINDS[kindKey];
+  const word = kind.word.toLowerCase();
+  const nounLc = kind.noun.toLowerCase();
+  const steps = useMemo(() => [
+    { title: `${kind.word} Basic Details`, sub: `${kind.word} details & applicable parties`, icon: WZ_ICON.doc },
+    { title: `Draft ${kind.word} Content`, sub: 'Rich text editor & placeholders', icon: WZ_ICON.pen },
+  ], [kind]);
+  const supplierPickable = useMemo(() => PARTY_SUPPLIER.map(p => p.value).filter(kind.supplierOk), [kind]);
   // State (not a plain derived const) so "Save & Next" can persist a NEW draft
   // on step 1 and capture its id — the final step-2 save then UPDATEs the same
   // row instead of creating a duplicate. Re-synced from `existing` on open.
@@ -186,6 +218,12 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   const [regulatory, setRegulatory] = useState<'highly' | 'less' | ''>('');
   const [segments, setSegments]     = useState<string[]>([]);
 
+  const [addedSegments, setAddedSegments] = useState<TdSegment[]>([]);
+  const knownSegments = useMemo(
+    () => [...givenSegments, ...addedSegments.filter(a => !givenSegments.some(g => g.name.trim().toLowerCase() === a.name.trim().toLowerCase()))],
+    [givenSegments, addedSegments],
+  );
+  const [segAddOpen, setSegAddOpen] = useState(false);
   const segmentOptions = useMemo(
     () => knownSegments.filter(sg => sg.name && sg.regulatory_status === regulatory),
     [knownSegments, regulatory],
@@ -365,7 +403,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
         toast.success('Imported', `${file.name} loaded into the editor.`);
         return;
       }
-      const { data } = await api.post(`${TD_LIBRARY_URL}/${editingId}/upload-docx`, fd, {
+      const { data } = await api.post(`${kind.libUrl}/${editingId}/upload-docx`, fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       const row = data?.data;
@@ -399,7 +437,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
     setSaving(false);
     setEditingId(existing?.id ?? null);
     if (existing) {
-      setName(existing.name ?? '');
+      setName(existing[kind.typeField] ?? '');
       setTitle(existing.title ?? '');
       setDocType(scopeLabel(existing.document_scope ?? existing.doc_type));
       setPurpose(existing.purpose ?? '');
@@ -486,8 +524,8 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   // gone — inserts (`.focus().insertContent()`) land at the editor's last caret.
 
   const headerCode = useMemo(() => {
-    return tdShownCode(editingId && existing?.code ? existing.code : nextCode);
-  }, [editingId, existing, nextCode]);
+    return kind.shownCode(editingId && existing?.code ? existing.code : nextCode);
+  }, [kind, editingId, existing, nextCode]);
 
   const clearErr = (key: string) => setErrors(p => (p[key] ? { ...p, [key]: '' } : p));
 
@@ -513,9 +551,9 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
 
   const toggleAllSuppliers = () => {
     setParties(prev => {
-      const allOn = SUPPLIER_PICKABLE.every(v => prev.has(v));
+      const allOn = supplierPickable.every(v => prev.has(v));
       const next = new Set([...prev].filter(v => !v.startsWith('Supplier')));
-      if (!allOn) SUPPLIER_PICKABLE.forEach(v => next.add(v));
+      if (!allOn) supplierPickable.forEach(v => next.add(v));
       return next;
     });
     clearErr('party');
@@ -539,6 +577,38 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
     clearErr('segment');
   };
 
+  const onCreateSegment = async (form: SegmentForm): Promise<SaveResult> => {
+    try {
+      const r = await api.post<{ data: TdSegment }>('/clm/segments', form);
+      const created = r.data.data;
+      setAddedSegments(prev => [...prev, created]);
+      setSegAddOpen(false);
+      onSegmentsChanged?.();
+      if (!regulatory || created.regulatory_status === regulatory) {
+        if (!regulatory) { setRegulatory(created.regulatory_status); clearErr('reg'); }
+        setSegments([created.name]);
+        if (created.buyer_consignee === 'not_allowed') {
+          setParties(prev => (prev.has('Consignee') ? new Set([...prev].filter(v => v !== 'Consignee' && v !== 'Buyer')) : prev));
+        }
+        clearErr('segment');
+        toast.success('Segment added', `"${created.name}" added & selected`);
+      } else {
+        toast.info('Segment added', `"${created.name}" is ${created.regulatory_status === 'highly' ? 'High' : 'Low'} Regulatory — switch Regulatory Status to use it`);
+      }
+      return { ok: true };
+    } catch (e: any) {
+      const status = e?.response?.status as number | undefined;
+      const err = e?.response?.data?.errors as Record<string, string[]> | undefined;
+      const message = (err ? Object.values(err)[0]?.[0] : undefined) ?? e?.response?.data?.message ?? 'Could not save';
+      toast.error('Save failed', message);
+      if (status === 409 && /already exists/i.test(message)) return { ok: false, fieldErrors: { name: message } };
+      if (err?.name?.[0]) return { ok: false, fieldErrors: { name: err.name[0] } };
+      if (err?.buyer_consignee?.[0]) return { ok: false, fieldErrors: { bc: err.buyer_consignee[0] } };
+      if (err?.regulatory_status?.[0]) return { ok: false, fieldErrors: { reg: err.regulatory_status[0] } };
+      return { ok: false };
+    }
+  };
+
   const openFullPage = () => setFullPage(true);
 
   const closeFullPage = () => {
@@ -559,12 +629,12 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
 
   const validateStep1 = () => {
     const next: Record<string, string> = {};
-    if (!name.trim())    next.name    = 'Select a trade document type';
+    if (!name.trim())    next.name    = `Select ${kindKey === 'agreement' ? 'an' : 'a'} ${kind.typeLabel.toLowerCase()}`;
     if (!title.trim())   next.title   = 'Title is required';
     else if (title.trim().length < TITLE_MIN) next.title = `Title must be at least ${TITLE_MIN} characters`;
     else if (title.trim().length > TITLE_MAX) next.title = `Title must not exceed ${TITLE_MAX} characters`;
     if (!purpose.trim()) next.purpose = 'Purpose is required';
-    else if (purpose.trim().length < PURPOSE_MIN) next.purpose = `Purpose must be at least ${PURPOSE_MIN} characters`;
+    else if (purpose.trim().length < kind.purposeMin) next.purpose = `Purpose must be at least ${kind.purposeMin} characters`;
     else if (purpose.trim().length > PURPOSE_MAX) next.purpose = `Purpose must not exceed ${PURPOSE_MAX} characters`;
     if (!docType.trim()) next.docType = 'Select a document type';
     if (!regulatory) next.reg = 'Select a regulatory status';
@@ -605,15 +675,15 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
       );
     }
 
-    const payload: Omit<TdLib, 'id' | 'code'> = {
-      name: name.trim(),
+    const payload: Record<string, unknown> = {
+      ...kind.extra,
+      [kind.typeField]: name.trim(),
       title: title.trim(),
       document_scope: docType ? (docType.toLowerCase() as 'domestic' | 'international') : null,
       purpose: purpose.trim(),
-      party: Array.from(parties).join(','),
+      party: Array.from(parties).join(kind.partySep),
       regulatory: regulatory || undefined,
       segment: segments.length ? segments.join(', ') : null,
-      file_path: null,
       // The same string the length guard above measured — re-reading the
       // editor here would let the check and the payload drift apart.
       content: html || null,
@@ -624,14 +694,14 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
     // it has — the update only touches the fields it receives). New drafts and
     // real edits still send it.
     const contentUnchanged = !!editingId && savedHtml.current !== null && html === savedHtml.current;
-    const body: Partial<typeof payload> = contentUnchanged
+    const body = contentUnchanged
       ? (({ content: _omit, ...rest }) => rest)(payload)
       : payload;
     try {
       if (editingId) {
-        await api.put(`${TD_LIBRARY_URL}/${editingId}`, body);
+        await api.put(`${kind.libUrl}/${editingId}`, body);
       } else {
-        const r = await api.post<{ data?: { id?: number } }>(TD_LIBRARY_URL, payload);
+        const r = await api.post<{ data?: { id?: number } }>(kind.libUrl, payload);
         const newId = r.data?.data?.id;
         if (newId) setEditingId(newId);
       }
@@ -680,21 +750,21 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
     setSavingAs(null);
     if (!ok) return;
     if (finish) {
-      toast.success(wasNew ? 'Trade document submitted' : 'Trade document updated', title.trim());
+      toast.success(`${kind.noun} ${wasNew ? 'submitted' : 'updated'}`, title.trim());
       onSaved();
     } else {
       toast.success('Draft saved', title.trim());
     }
   };
 
-  const onAddNewName = async (newName: string) => {
-    const r = await api.post<{ status: boolean; data: TdName }>(TD_NAMES_URL, { name: newName });
+  const onAddNewName = async (form: ClmTypeForm) => {
+    const r = await api.post<{ status: boolean; data: TdName }>(kind.typesUrl, form);
     const created = r.data.data;
     setNames(prev => [...prev, created]);
     setName(created.name);
     clearErr('name');
     setQuickAddOpen(false);
-    toast.success('Trade document type created', created.name);
+    toast.success(`${kind.typeLabel} created`, created.name);
     onNamesChanged?.();
   };
 
@@ -703,7 +773,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   const regLabel = regulatory === 'highly' ? 'High Regulatory' : 'Low Regulatory';
   const custPick = custSideOf(parties);
   const supCount = PARTY_SUPPLIER.filter(p => parties.has(p.value)).length;
-  const supAllOn = SUPPLIER_PICKABLE.every(v => parties.has(v));
+  const supAllOn = supplierPickable.every(v => parties.has(v));
   const hasContent = textLength > 0;
   const typeOptions = [
     ...names
@@ -715,7 +785,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
           value: n.name, title: n.name, code: n.code, icon: WZ_ICON.docSm,
           meta: [
             { icon: WZ_ICON.userXs, text: by ? `Created by ${by}` : null },
-            { text: `${drafted} ${drafted === 1 ? 'document' : 'documents'} drafted` },
+            { text: `${drafted} ${word}${drafted === 1 ? '' : 's'} drafted` },
           ],
         };
       }),
@@ -730,8 +800,8 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
   const custLabel = custPick ? CUST_SIDES.find(c => c.key === custPick)?.title : '';
   const partySub = [custLabel, supCount ? `${supCount} ${supCount === 1 ? 'supplier' : 'suppliers'}` : ''].filter(Boolean).join(' · ');
   const editorChips: ClmDocChip[] = [
-    { icon: WZ_ICON.idCard, label: 'Document ID', value: headerCode, sub: editingId ? 'Saved draft' : 'Auto generated' },
-    { icon: WZ_ICON.docSm, label: 'Trade Document Type', value: name, sub: typeRow?.code, accent: true },
+    { icon: WZ_ICON.idCard, label: `${kind.word} ID`, value: headerCode, sub: editingId ? 'Saved draft' : 'Auto generated' },
+    { icon: WZ_ICON.docSm, label: kind.typeLabel, value: name, sub: typeRow?.code, accent: true },
     { icon: WZ_ICON.globe, label: 'Document Type', value: docType, sub: docType ? 'Segment rule' : null },
     { icon: WZ_ICON.layers, label: 'Segment', value: segments[0], sub: segInfo?.code },
     { icon: WZ_ICON.shield, label: 'Regulatory Status', value: regulatory ? regLabel : null, sub: segInfo ? `Customer ≠ Consignee: ${ccBlocked ? 'Not Allowed' : 'Allowed'}` : null },
@@ -753,7 +823,8 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
 
   const editorShell = fullPage && (
     <ClmDocEditor
-      eyebrow={`Trade Documents · ${existing ? 'Edit Trade Document' : 'Draft New Trade Document'}`}
+      eyebrow={`${kind.area} · ${existing ? 'Edit' : 'Draft New'} ${kind.noun}`}
+      title={`Draft ${kind.word} Content`}
       sub={`${docTitle} · ${headerCode}`}
       icon={WZ_ICON.penMd}
       chips={editorChips}
@@ -819,7 +890,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
         body: (
           <ClmPlaceholderPanel
             access={phAccess}
-            detailsLabel="Document Basic Details"
+            detailsLabel={`${kind.word} Basic Details`}
             content={content}
             onInsertText={t => { if (viewOnly) toast.info('Switch to Editing mode to insert placeholders'); else ted.insertText(t); }}
             onInsertHtml={h => { if (viewOnly) toast.info('Switch to Editing mode to insert placeholders'); else ted.insertHTML(h); }}
@@ -830,7 +901,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
       ruler={{ margins, onChange: setMargins }}
       note={<>Your draft for <b>{docTitle}</b> is kept when you return to the form.</>}
       saving={saving || docxUploading}
-      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || previewOpen || hfEdgeZone !== null}
+      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || segAddOpen || previewOpen || hfEdgeZone !== null}
       onCancel={closeFullPage}
       onReturn={() => void saveAndReturn()}
       onSaveShortcut={() => void handleSave(false)}
@@ -841,7 +912,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
           <HeaderFooterPanel
             header={headerConfig} setHeader={setHeaderConfig}
             footer={footerConfig} setFooter={setFooterConfig}
-            uploadLogoEndpoint={`${TD_LIBRARY_URL}/upload-header-logo`}
+            uploadLogoEndpoint={`${kind.libUrl}/upload-header-logo`}
             pageWidth={clmPageSize(pageSetup).w}
             pageMargins={{ left: margins.left, right: margins.right }}
             pageColor={pageSetup.bg}
@@ -884,7 +955,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
       {previewOpen && (
         <Suspense fallback={null}>
           <ClmDocPreviewModal
-            endpoint={`${TD_LIBRARY_URL}/preview-live`}
+            endpoint={`${kind.libUrl}/preview-live`}
             docId={editingId ?? null}
             content={previewHtml.current ?? content ?? ''}
             headerConfig={headerConfig as unknown as Record<string, unknown>}
@@ -901,11 +972,11 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
     <>
       <style>{TDW_CSS}</style>
       <MasterPopup size="form" width={1240} icon={WZ_ICON.book} className="tdwz"
-        title={existing ? `Edit Trade Document · ${headerCode}` : 'Draft New Trade Document'}
-        sub={step === 1 ? 'Step 1 of 2 · Document details & applicable parties' : 'Step 2 of 2 · Draft the document content with placeholders'}
+        title={existing ? `Edit ${kind.noun} · ${headerCode}` : `Draft New ${kind.noun}`}
+        sub={step === 1 ? `Step 1 of 2 · ${kind.word} details & applicable parties` : `Step 2 of 2 · Draft the ${word} content with placeholders`}
         busy={saving || fullPage}
         onClose={onClose}
-        footerStart={<MasterPopupNote icon={MasterIcon.info()}>{step === 1 ? `Trade Document ID ${headerCode} is generated automatically` : 'Step 2 of 2 · Draft Document Content'}</MasterPopupNote>}
+        footerStart={<MasterPopupNote icon={MasterIcon.info()}>{step === 1 ? `${kind.noun} ID ${headerCode} is generated automatically` : `Step 2 of 2 · Draft ${kind.word} Content`}</MasterPopupNote>}
         footer={step === 1 ? (
           <>
             <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
@@ -915,30 +986,30 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
           <>
             <MasterPopupButton onClick={goBack}>{MasterIcon.chevronLeft()}Previous</MasterPopupButton>
             <MasterPopupButton busy={saving && savingAs === 'draft'} onClick={() => void handleSave(false)}>{MasterIcon.save()}Save as Draft</MasterPopupButton>
-            <MasterPopupButton primary busy={saving && savingAs === 'final'} onClick={() => void handleSave(true)}>{MasterIcon.save()}{existing ? 'Update Trade Document' : 'Submit Trade Document'}</MasterPopupButton>
+            <MasterPopupButton primary busy={saving && savingAs === 'final'} onClick={() => void handleSave(true)}>{MasterIcon.save()}{existing ? `Update ${kind.noun}` : `Submit ${kind.noun}`}</MasterPopupButton>
           </>
         )}>
-        <MasterStages className="clm-stages" steps={STEPS} current={step} reached={editingId ? 2 : step} onGoto={n => (n === 1 ? goBack() : void goNext())} />
+        <MasterStages className="clm-stages" steps={steps} current={step} reached={editingId ? 2 : step} onGoto={n => (n === 1 ? goBack() : void goNext())} />
 
         {step === 1 ? (
           <>
-            <MasterPopupCard icon={WZ_ICON.doc} title="Trade Document Details" subInline
-              sub="Pick the trade document type, document type and segment — then name the draft">
+            <MasterPopupCard icon={WZ_ICON.doc} title={`${kind.noun} Details`} subInline
+              sub={`Pick the ${kind.typeLabel.toLowerCase()}, document type and segment — then name the draft`}>
               <MasterFormGrid cols={3}>
-                <MasterField label="Trade Document ID">
-                  <MasterAutoInput value={headerCode} label="Trade Document ID" />
+                <MasterField label={`${kind.noun} ID`}>
+                  <MasterAutoInput value={headerCode} label={`${kind.noun} ID`} />
                 </MasterField>
-                <MasterField label="Trade Document Type" required error={errors.name} onAdd={() => setQuickAddOpen(true)} addTitle="Add Trade Document Type">
+                <MasterField label={kind.typeLabel} required error={errors.name} onAdd={() => setQuickAddOpen(true)} addTitle={`Add ${kind.typeLabel}`}>
                   <MasterPicker single showIcon flat softCode keys noun="type" menuMinWidth={460} rows={6}
-                    placeholder="Select Trade Document Type"
-                    searchPlaceholder="Search trade document type or ID"
-                    groupTitle="Trade Document Types"
+                    placeholder={`Select ${kind.typeLabel}`}
+                    searchPlaceholder={`Search ${kind.typeLabel.toLowerCase()} or ID`}
+                    groupTitle={`${kind.typeLabel}s`}
                     selected={name ? [name] : []}
                     options={typeOptions}
                     onChange={v => { setName(v[0] ?? ''); clearErr('name'); }} />
                 </MasterField>
-                <MasterField label="Trade Document Title" required error={errors.title} count={{ len: title.length, max: TITLE_MAX }}>
-                  <MasterInput maxLength={TITLE_MAX} value={title} placeholder="e.g. Export Commercial Invoice — Basmati Rice"
+                <MasterField label={`${kind.noun} Title`} required error={errors.title} count={{ len: title.length, max: TITLE_MAX }}>
+                  <MasterInput maxLength={TITLE_MAX} value={title} placeholder={kind.titlePh}
                     onChange={e => { setTitle(capitalizeFirst(e.target.value.slice(0, TITLE_MAX))); clearErr('title'); }} />
                 </MasterField>
                 <MasterField label="Document Type" required error={errors.docType}>
@@ -949,7 +1020,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
                   <MasterSelectField value={regulatory} invalid={!!errors.reg} placeholder="Select regulatory status" options={REG_OPTIONS}
                     onChange={v => pickRegulatory(v as 'highly' | 'less')} />
                 </MasterField>
-                <MasterField label="Segment" required error={errors.segment}
+                <MasterField label="Segment" required error={errors.segment} onAdd={() => setSegAddOpen(true)} addTitle="Add Segment"
                   badge={regulatory ? `${segmentOptions.length} available` : undefined}>
                   <MasterPicker single showIcon rowStatus keys noun="segment" menuMinWidth={560} rows={4} hideCount
                     disabled={!regulatory}
@@ -964,8 +1035,8 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
                     }))}
                     onChange={v => pickSegment(v[0] ?? '')} />
                 </MasterField>
-                <MasterField label="Trade Document Purpose" required error={errors.purpose} count={{ len: purpose.length, max: PURPOSE_MAX }} className="tdwz-span3">
-                  <MasterInput maxLength={PURPOSE_MAX} value={purpose} placeholder="e.g. Invoice raised to overseas buyers for rice exports"
+                <MasterField label={`${kind.noun} Purpose`} required error={errors.purpose} count={{ len: purpose.length, max: PURPOSE_MAX }} className="tdwz-span3">
+                  <MasterInput maxLength={PURPOSE_MAX} value={purpose} placeholder={kind.purposePh}
                     onChange={e => { setPurpose(e.target.value.slice(0, PURPOSE_MAX)); clearErr('purpose'); }} />
                 </MasterField>
               </MasterFormGrid>
@@ -984,7 +1055,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
                 <section className={`tdwz-sec${supCount ? ' is-lock' : ''}`}>
                   <header className="tdwz-sec__hd">
                     <span className="tdwz-sec__ic">{WZ_ICON.user}</span>
-                    <span className="tdwz-sec__tx"><b>Customer</b><small>Pick one party — Customer, Consignee or Both for a shared document</small></span>
+                    <span className="tdwz-sec__tx"><b>Customer</b><small>Pick one party — Customer, Consignee or Both for a shared {word}</small></span>
                     <span className={`tdwz-pill${custPick ? ' is-on' : ''}`}>{custPick ? CUST_SIDES.find(c => c.key === custPick)?.title : 'Not selected'}</span>
                   </header>
                   {supCount > 0 && <div className="tdwz-lock">{WZ_ICON.lock}Supplier is selected — clear the supplier selection to choose a customer side.</div>}
@@ -1017,8 +1088,8 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
                 <section className={`tdwz-sec${custPick ? ' is-lock' : ''}`}>
                   <header className="tdwz-sec__hd">
                     <span className="tdwz-sec__ic">{WZ_ICON.box}</span>
-                    <span className="tdwz-sec__tx"><b>Supplier</b><small>Every supplier category this document applies to — pick any</small></span>
-                    <span className={`tdwz-pill${supCount ? ' is-on' : ''}`}>{supCount} of {SUPPLIER_PICKABLE.length} selected</span>
+                    <span className="tdwz-sec__tx"><b>Supplier</b><small>Every supplier category this {word} applies to — pick any</small></span>
+                    <span className={`tdwz-pill${supCount ? ' is-on' : ''}`}>{supCount} of {supplierPickable.length} selected</span>
                     <button type="button" className="tdwz-all" disabled={!!custPick} onClick={toggleAllSuppliers}>{supAllOn ? 'Clear all' : 'Select all'}</button>
                   </header>
                   {custPick && <div className="tdwz-lock">{WZ_ICON.lock}Customer side is selected — clear the customer selection to choose suppliers.</div>}
@@ -1026,11 +1097,11 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
                     {PARTY_SUPPLIER.map(p => {
                       const meta = SUPPLIER_META[p.value];
                       const on = parties.has(p.value);
-                      const blocked = SUPPLIER_BLOCKED.has(p.value) && !on;
+                      const blocked = !kind.supplierOk(p.value) && !on;
                       const off = !!custPick || blocked;
                       return (
                         <button key={p.value} type="button" role="checkbox" aria-checked={on} disabled={off}
-                          title={blocked && !custPick ? 'Not available for trade documents' : undefined}
+                          title={blocked && !custPick ? `Not available for ${nounLc}s` : undefined}
                           className={`tdwz-card tdwz-card--s${on ? ' is-on' : ''}${off ? ' is-dis' : ''}`} onClick={() => toggleParty(p.value)}>
                           <span className="tdwz-card__ic">{meta?.icon ?? WZ_ICON.box}</span>
                           <span className="tdwz-card__tx"><b>{meta?.title ?? p.label}</b><small>{meta?.desc ?? ''}</small></span>
@@ -1048,9 +1119,9 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
           <div className="tdwz-cta">
             <span className="tdwz-cta__orb"><span className="tdwz-cta__ic">{WZ_ICON.penLg}</span></span>
             <span className={`tdwz-cta__tag${hasContent ? ' is-on' : ''}`}><i />{hasContent ? 'DRAFT IN PROGRESS' : 'NOT STARTED'}</span>
-            <b className="tdwz-cta__t">Draft Document Content</b>
+            <b className="tdwz-cta__t">Draft {kind.word} Content</b>
             <p className="tdwz-cta__s">
-              Write the body of <b><MkClip text={title.trim() || 'this trade document'} max={40} /></b> in a full page editor
+              Write the body of <b><MkClip text={title.trim() || `this ${nounLc}`} max={40} /></b> in a full page editor
               {name && <> — <MkClip text={name} max={30} /></>}{segments[0] && <> for <MkClip text={segments[0]} max={30} /></>}. Your draft is kept when you come back here.
             </p>
             {!hasContent && (
@@ -1079,10 +1150,23 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
         document.body,
       )}
 
+      {segAddOpen && (
+        <div className="tdwz-segadd">
+          <SegmentModal
+            existing={null}
+            nextCode={nextSegmentCode(knownSegments.map(s => ({ code: s.code ?? '' })))}
+            existingSegments={knownSegments}
+            onClose={() => setSegAddOpen(false)}
+            onSave={onCreateSegment}
+          />
+        </div>
+      )}
+
       {quickAddOpen && (
-        <TradeDocTypeModal
+        <ClmDocTypeModal
+          kind={kindKey}
           existing={null}
-          code={nextTypeCode(names)}
+          code={nextSeqCode(names.map(n => n.code), kind.typePrefix)}
           names={names}
           onClose={() => setQuickAddOpen(false)}
           onSave={onAddNewName}
@@ -1101,7 +1185,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
       {clausePickerOpen && (
         <ClmClausePicker
           docCode={headerCode}
-          docKind="trade document"
+          docKind={nounLc}
           documentHtml={content}
           onClose={() => setClausePickerOpen(false)}
           onInsert={ted.insertHTML}
