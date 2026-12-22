@@ -85,13 +85,6 @@ const scopeOf = (el: HTMLElement | null) => ({ pages: el?.dataset.hfPages, custo
 
 const onPage = (el: HTMLElement | null, page: number) => !!el && hfOnPage(scopeOf(el), page);
 
-const scrollerOf = (el: HTMLElement) => {
-  for (let n = el.parentElement; n; n = n.parentElement) {
-    if (/(auto|scroll)/.test(getComputedStyle(n).overflowY)) return n;
-  }
-  return null;
-};
-
 const lockScroll = () => {
   const els = [document.documentElement, document.body];
   const prev = els.map(el => el.style.overflow);
@@ -171,28 +164,18 @@ export default function ClmDocEditor({
         band.foot.querySelectorAll('.tpl-page-num').forEach(el => { el.textContent = pageLabel.current?.(page, total) ?? String(page); });
       },
     });
-    const scroller = shell ? scrollerOf(shell) : null;
     let liveFrame = 0;
-    let margin = '';
     const live = () => {
       cancelAnimationFrame(liveFrame);
       liveFrame = requestAnimationFrame(() => {
         if (editor.isDestroyed) return;
-        const gaps = Array.from(canvas.querySelectorAll<HTMLElement>('.ctcte-sg-gap')).map(g => g.getBoundingClientRect().top);
-        const total = gaps.length + 1;
-        const hr = head?.getBoundingClientRect();
-        const fr = foot?.getBoundingClientRect();
-        const topPage = hr ? 1 + gaps.filter(t => t < hr.bottom).length : 1;
-        const bottomPage = fr ? 1 + gaps.filter(t => t < fr.top).length : total;
-        head?.toggleAttribute('data-hf-off', !onPage(head, topPage));
-        foot?.toggleAttribute('data-hf-off', !onPage(foot, bottomPage));
-        const label = pageLabel.current?.(bottomPage, total) ?? String(bottomPage);
+        const total = canvas.querySelectorAll('.ctcte-sg-gap').length + 1;
+        const headOff = !onPage(head, 1);
+        const footOff = !onPage(foot, total);
+        if (head && head.hasAttribute('data-hf-off') !== headOff) head.toggleAttribute('data-hf-off', headOff);
+        if (foot && foot.hasAttribute('data-hf-off') !== footOff) foot.toggleAttribute('data-hf-off', footOff);
+        const label = pageLabel.current?.(total, total) ?? String(total);
         foot?.querySelectorAll('.tpl-page-num').forEach(el => { if (el.textContent !== label) el.textContent = label; });
-        const next = `${Math.round((hr?.height ?? 0) + 8)}/${Math.round((fr?.height ?? 0) + 8)}`;
-        if (next !== margin) {
-          margin = next;
-          editor.view.setProps({ scrollMargin: { top: Math.round((hr?.height ?? 0) + 8), bottom: Math.round((fr?.height ?? 0) + 8), left: 5, right: 5 } });
-        }
         mo.takeRecords();
       });
     };
@@ -207,25 +190,18 @@ export default function ClmDocEditor({
     const ro = new ResizeObserver(() => ctcRepaginate(editor));
     ro.observe(editor.view.dom);
     const dom = editor.view.dom;
-    scroller?.addEventListener('scroll', live, { passive: true });
     dom.addEventListener(CTC_PAGINATED_EVENT, live);
-    window.addEventListener('resize', live);
     live();
     return () => {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(liveFrame);
       mo.disconnect();
       ro.disconnect();
-      scroller?.removeEventListener('scroll', live);
       dom.removeEventListener(CTC_PAGINATED_EVENT, live);
-      window.removeEventListener('resize', live);
       head?.removeAttribute('data-hf-off');
       foot?.removeAttribute('data-hf-off');
       setCtcSheet(canvas, null);
-      if (!editor.isDestroyed) {
-        if (margin) editor.view.setProps({ scrollMargin: 5 });
-        ctcRepaginate(editor);
-      }
+      if (!editor.isDestroyed) ctcRepaginate(editor);
     };
   }, [editor, paged, sheet.h]);
 

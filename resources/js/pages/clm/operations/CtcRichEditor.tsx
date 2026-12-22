@@ -3,7 +3,7 @@ import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import { Extension, Node } from '@tiptap/core';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import type { Node as PMNode } from '@tiptap/pm/model';
+import { DOMSerializer, type Node as PMNode } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
 import { TextStyle, FontSize, FontFamily, Color, BackgroundColor } from '@tiptap/extension-text-style';
@@ -42,6 +42,7 @@ export type CtcSheet = {
 
 const sheets = new WeakMap<HTMLElement, CtcSheet>();
 const pageCounts = new WeakMap<object, number>();
+const pageStarts = new WeakMap<object, { doc: PMNode; at: number[] }>();
 const LIST_NODES = new Set(['bulletList', 'orderedList', 'taskList']);
 
 export function setCtcSheet(container: HTMLElement, sheet: CtcSheet | null) {
@@ -60,6 +61,58 @@ export function ctcRepaginate(editor: Editor | null) {
   if (!editor || editor.isDestroyed) return;
   const view = editor.view;
   view.dispatch(view.state.tr.setMeta('ctcRepaginate', true).setMeta('addToHistory', false));
+}
+
+export function ctcPagedHtml(editor: Editor | null): string | null {
+  if (!editor || editor.isDestroyed) return null;
+  const doc = editor.state.doc;
+  const saved = pageStarts.get(editor.view);
+  if (!saved || saved.doc !== doc || !saved.at.length) return null;
+  const starts = saved.at;
+  const box = document.createElement('div');
+  box.appendChild(DOMSerializer.fromSchema(editor.schema).serializeFragment(doc.content));
+  const tops = Array.from(box.children);
+  const pageBreak = () => {
+    const brk = document.createElement('div');
+    brk.className = 'page-break';
+    brk.setAttribute('data-page-break', 'true');
+    return brk;
+  };
+  const before: Element[] = [];
+  const splits = new Map<Element, { table: boolean; at: number[] }>();
+  for (const at of starts) {
+    if (at < 0 || at > doc.content.size) continue;
+    const $p = doc.resolve(at);
+    const top = tops[$p.index(0)];
+    if (!top) continue;
+    if ($p.depth === 0) { before.push(top); continue; }
+    const kind = $p.node(1).type.name;
+    if (kind !== 'table' && !LIST_NODES.has(kind)) continue;
+    const entry = splits.get(top) ?? { table: kind === 'table', at: [] };
+    entry.at.push($p.index(1));
+    splits.set(top, entry);
+  }
+  splits.forEach(({ table, at }, top) => {
+    const parts = table
+      ? Array.from(top.querySelectorAll(':scope > tbody > tr, :scope > thead > tr, :scope > tr'))
+      : Array.from(top.children).filter(el => el.tagName === 'LI');
+    const start = Number(top.getAttribute('start')) || 1;
+    [...new Set(at)].filter(i => i > 0 && i < parts.length).sort((a, b) => b - a).reduce((end, i) => {
+      const piece = top.cloneNode(false) as HTMLElement;
+      piece.removeAttribute('id');
+      const holder = table ? document.createElement('tbody') : piece;
+      if (table) {
+        const cols = top.querySelector(':scope > colgroup');
+        if (cols) piece.appendChild(cols.cloneNode(true));
+        piece.appendChild(holder);
+      } else if (top.tagName === 'OL') piece.setAttribute('start', String(start + i));
+      parts.slice(i, end).forEach(el => holder.appendChild(el));
+      top.after(pageBreak(), piece);
+      return i;
+    }, parts.length);
+  });
+  before.forEach(el => el.before(pageBreak()));
+  return box.innerHTML;
 }
 
 export function ctcPageCount(editor: Editor | null): number | null {
@@ -171,6 +224,23 @@ const PageFlow = Extension.create({
             const isGap = (el: HTMLElement) =>
               el.classList.contains('ctcte-pagegap') || el.classList.contains('ctcte-sheetgap');
             const isOurs = (el: HTMLElement) => isGap(el) || el.classList.contains('ctcte-spanmarks');
+            const natTop = new Map<Element, number>();
+            const raw = sheet ? dom.parentElement : null;
+            const afterBands = raw ? Array.from(dom.querySelectorAll('.ctcte-sheetgap + *')) : [];
+            if (raw && afterBands.length) {
+              raw.setAttribute('data-pf-raw', '');
+              afterBands.forEach(el => natTop.set(el, parseFloat(getComputedStyle(el).marginTop) || 0));
+              raw.removeAttribute('data-pf-raw');
+            }
+            const marginOf = (el: Element | null, side: 'marginTop' | 'marginBottom') =>
+              el ? parseFloat(getComputedStyle(el)[side]) || 0 : 0;
+            const prevBlock = (el: Element) => {
+              let p = el.previousElementSibling;
+              while (p && isOurs(p as HTMLElement)) p = p.previousElementSibling;
+              return p;
+            };
+            const leadOf = (el: Element) =>
+              Math.max(0, (natTop.get(el) ?? marginOf(el, 'marginTop')) - marginOf(prevBlock(el), 'marginBottom'));
 
             let blocks = 0;
             for (const child of kids) if (!isOurs(child)) blocks += 1;
@@ -215,9 +285,12 @@ const PageFlow = Extension.create({
             const units: Unit[] = [];
             let gapAcc = 0;
             let di = 0;
+            let afterGap = false;
             for (const child of kids) {
               if (child.classList.contains('ctcte-spanmarks')) continue;
-              if (isGap(child)) { gapAcc += child.offsetHeight; continue; }
+              if (isGap(child)) { gapAcc += child.offsetHeight; afterGap = true; continue; }
+              if (sheet && afterGap) gapAcc -= leadOf(child);
+              afterGap = false;
               const own = child.classList.contains('ctcte-pgtop')
                 ? (parseFloat(getComputedStyle(child).paddingTop) || 0) : 0;
               const dk = docKids[di++];
@@ -228,9 +301,12 @@ const PageFlow = Extension.create({
                 if (parts.filter(el => el.tagName === 'LI').length === dk.node.childCount && dk.node.childCount > 1) {
                   let ip = dk.pos + 1;
                   let ii = 0;
+                  let liGap = false;
                   for (const el of parts) {
-                    if (isGap(el)) { gapAcc += el.offsetHeight; continue; }
+                    if (isGap(el)) { gapAcc += el.offsetHeight; liGap = true; continue; }
                     if (el.tagName !== 'LI') continue;
+                    if (liGap) gapAcc -= leadOf(el);
+                    liGap = false;
                     const at = offsetIn(el, dom);
                     units.push({ top: at.top - padTop - gapAcc, height: el.offsetHeight, phys: at.top, pos: ip, size: 0, row: false, cols: 0, brk: false, left: at.left, el });
                     ip += dk.node.child(ii++).nodeSize;
@@ -276,8 +352,11 @@ const PageFlow = Extension.create({
               | { kind: 'mark'; line: number };
             const bounds: Bound[] = [];
             let cap = firstH;
+            let broke = false;
 
             units.forEach((u, ui) => {
+              if (broke && sheet) cap = u.top + pageH;
+              broke = false;
               if (u.brk) {
                 const bottom = u.top + u.height + (sheet ? parseFloat(getComputedStyle(u.el).marginBottom) || 0 : 0);
                 const fill = Math.round(cap - bottom);
@@ -287,6 +366,7 @@ const PageFlow = Extension.create({
                               h: shown + extra, row: false, cols: 0, silent: !sheet, left: u.left,
                               line: u.phys + u.height + shown });
                 cap = sheet ? bottom + pageH : bottom + room + pageH;
+                broke = true;
                 return;
               }
 
@@ -295,7 +375,7 @@ const PageFlow = Extension.create({
               const need = span <= pageH ? span : u.height;
 
               if (u.height <= pageH && u.top + need > cap && (!sheet || u.top > cap - pageH)) {
-                const fill = Math.round(cap - u.top);
+                const fill = Math.round(cap - u.top + (sheet ? leadOf(u.el) : 0));
                 const room = Math.max(floor, fill);
                 const line = u.phys + room;
                 bounds.push(u.row || sheet
@@ -411,6 +491,7 @@ const PageFlow = Extension.create({
 
             pages = bounds.length + 1;
             pageCounts.set(view, pages);
+            pageStarts.set(view, { doc: view.state.doc, at: sheet ? bounds.flatMap(b => b.kind === 'band' && b.key.startsWith('pg') ? [b.at] : []) : [] });
             if (sheet) sigParts.push(`s${sheet.stamp}:${sheet.pageHeight}:${sheet.gap}`);
             const sig = sigParts.join(',');
             if (sig === signature) { settled(); return; }

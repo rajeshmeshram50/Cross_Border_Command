@@ -20,7 +20,7 @@ import HeaderFooterPanel, {
   DEFAULT_HEADER, DEFAULT_FOOTER, FOOTER_TEXT_MAX, HEADER_TEXT_MAX, formatPageNumber,
   type HeaderConfig, type FooterConfig,
 } from '../../hrms/doc-templates/HeaderFooterPanel';
-import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
+import { useCtcEditor, useCtcPageCount, ctcPagedHtml, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
 import { PARTY_SUPPLIER, expandParty } from './tradeDocParty';
 import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
@@ -248,6 +248,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
      frame leaves the editor too narrow to split, which is the same call the
      CTC form makes (see ClmCtcForm's editorFs && previewOpen). */
   const [previewOpen, setPreviewOpen] = useState(false);
+  const previewHtml = useRef<string | null>(null);
   /* Page margins for the A4 view — the draggable ruler above the sheet writes
      here, and the value is what the page surface indents its text by. */
   const [margins, setMargins] = useState<CtcMargins>(DEFAULT_MARGINS);
@@ -849,7 +850,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
           <button type="button" className="cde-act" disabled={viewOnly} onMouseDown={e => e.preventDefault()} onClick={() => setClausePickerOpen(true)}>
             {WZ_ICON.book}Clause Library
           </button>
-          <button type="button" className="cde-act" title="Preview the document as pages" onMouseEnter={() => void loadPreview()} onMouseDown={e => e.preventDefault()} onClick={() => setPreviewOpen(true)}>
+          <button type="button" className="cde-act" title="Preview the document as pages" onMouseEnter={() => void loadPreview()} onMouseDown={e => e.preventDefault()} onClick={() => { previewHtml.current = ctcPagedHtml(ted.editor); setPreviewOpen(true); }}>
             {WZ_ICON.eye}Preview
           </button>
           <button type="button" className="cde-act" disabled={saving} onClick={() => void handleSave(false)}>
@@ -935,7 +936,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
           <ClmDocPreviewModal
             endpoint={`${TD_LIBRARY_URL}/preview-live`}
             docId={editingId ?? null}
-            content={content ?? ''}
+            content={previewHtml.current ?? content ?? ''}
             headerConfig={headerConfig as unknown as Record<string, unknown>}
             footerConfig={footerConfig as unknown as Record<string, unknown>}
             sub={[title.trim(), headerCode, name].filter(Boolean).join(' · ')}
