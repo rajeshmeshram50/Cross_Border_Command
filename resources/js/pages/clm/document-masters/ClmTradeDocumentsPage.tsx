@@ -154,11 +154,11 @@ export default function ClmTradeDocumentsPage() {
       render: r => <ClmLibTitleCell title={r.title || 'Untitled document'} used={!!r.is_signed} by={creatorOf(r)} />,
     },
     {
-      key: 'type', label: 'Trade Document Type', width: 270, align: 'left',
+      key: 'type', label: 'Trade Document Type', width: 340, align: 'left',
       render: r => { const t = typeOf(r.name); return <ClmLibTypeCell name={r.name} code={t?.code} count={t?.in_use ?? 0} />; },
     },
     {
-      key: 'seg', label: 'Segment', width: 300, grow: true, align: 'left',
+      key: 'seg', label: 'Segment', width: 230, grow: true, align: 'left',
       render: r => <ClmLibSegmentCell segment={r.segment} regulatory={r.regulatory} segByName={segByName} />,
     },
     {
