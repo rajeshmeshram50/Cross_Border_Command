@@ -76,3 +76,18 @@ export const PARTY_LABELS: Record<string, string> = {
   'Supplier-Advisory': 'Advisory',
   'Supplier-Strategic Risk': 'Strategic Risk',
 };
+
+export const PARTY_HINTS: Record<string, string> = {
+  Buyer: "The buying customer — bill-to party",
+  Consignee: "The receiving consignee — ship-to party",
+  "Supplier-Material / Goods": "Raw material & finished goods",
+  "Supplier-FFD / Transporter": "Freight forwarding & transport",
+  "Supplier-Soft Service": "Housekeeping, support & soft services",
+  "Supplier-Trackable": "Services tracked by milestones",
+  "Supplier-Consumable": "Consumables & recurring supplies",
+  "Supplier-Professional": "Consulting, legal & audit",
+  "Supplier-Utility": "Power, water & utilities",
+  "Supplier-Facility": "Facility & premises management",
+  "Supplier-Maintenance": "Repair & upkeep services",
+  "Supplier-Outsourcing": "Manpower & outsourced operations",
+};

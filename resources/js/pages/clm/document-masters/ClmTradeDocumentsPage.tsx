@@ -6,7 +6,7 @@ import { saveApiBlob } from '../../../utils/downloadFile';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterTabs, MasterSubTabs, MasterIcon,
-  MasterPopup, MasterPopupButton, MasterPopupCard, MasterFormGrid, MasterStagesSkeleton,
+  MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterMapCard, MasterFormGrid, MasterStagesSkeleton,
   MkSr, MkCode, MkEntity, MkClip, MkLine, MkLineSep, MkTag, MkPill, MkBadge, MkSwitch, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
@@ -14,7 +14,7 @@ import { CLM_CSS, loadFailed, plural, clmDate } from '../shared/clmShared';
 import ClmListPane from '../shared/ClmListPane';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import TradeDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, nextSeqCode, nextTypeCode, tdShownCode, tdStoredSearch } from './TradeDocTypeModal';
-import { PARTY_LABELS, PARTY_SUPPLIER_GROUPS } from './tradeDocParty';
+import { PARTY_HINTS, PARTY_LABELS, PARTY_SUPPLIER_GROUPS } from './tradeDocParty';
 import '../shared/clm-wizard.css';
 import './trade-doc-wizard.css';
 import './trade-documents.css';
@@ -116,6 +116,21 @@ const isInactive = (r: { status?: string }) => (r.status ?? 'active').toLowerCas
 const countOf = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const splitList = (v?: string | null) => (v ?? '').split(',').map(s => s.trim()).filter(Boolean);
 const isSupplier = (v: string) => /^supplier/i.test(v);
+
+const partyColumns = (sup: boolean) => (start: number): MasterColumn<string>[] => [
+  { key: 'sr', label: 'Sr. No', width: 70, render: (_v, i) => <MkSr n={start + i + 1} /> },
+  { key: 'party', label: sup ? 'Supplier Category' : 'Party', width: 360, grow: true, align: 'left', indent: true,
+    render: v => (
+      <MkEntity icon={isSupplier(v) ? ICON.truck : v === 'Consignee' ? ICON.home : ICON.user} title={PARTY_LABELS[v] ?? v} fit>
+        {PARTY_HINTS[v] && <MkLine><MkClip text={PARTY_HINTS[v]} max={44} /></MkLine>}
+      </MkEntity>
+    ) },
+  { key: 'side', label: 'Side', width: 140,
+    render: v => {
+      const sup = isSupplier(v);
+      return <MkPill tone={sup ? 'teal' : v === 'Consignee' ? 'sky' : 'cyan'} dot>{sup ? 'Supplier' : 'Customer'} side</MkPill>;
+    } },
+];
 
 const ByLine = ({ verb, name }: { verb: string; name?: string }) => (
   <MkLine teal icon={MasterIcon.user()}>{verb} by {name ? <MkClip text={name} max={22} /> : '—'}</MkLine>
@@ -479,21 +494,22 @@ export default function ClmTradeDocumentsPage() {
         </Suspense>
       )}
 
-      {partyView && (
-        <MasterPopup size="form" width={560} icon={ICON.users}
-          title={`Applicable Parties · ${tdShownCode(partyView.code)}`}
-          sub={partyView.title}
-          onClose={() => setPartyView(null)}
-          footer={<MasterPopupButton primary onClick={() => setPartyView(null)}>Close</MasterPopupButton>}>
-          <MasterPopupCard icon={ICON.users} title="Applicable Parties" sub={countOf(splitList(partyView.party).length, 'party', 'parties')}>
-            <ul className="tdl-plist">
-              {splitList(partyView.party).map(v => (
-                <li key={v}><span className="tdl-plist__ico">{isSupplier(v) ? ICON.truck : ICON.users}</span>{PARTY_LABELS[v] ?? v}<small>{isSupplier(v) ? 'Supplier' : 'Customer side'}</small></li>
-              ))}
-            </ul>
-          </MasterPopupCard>
-        </MasterPopup>
-      )}
+      {partyView && (() => {
+        const tokens = splitList(partyView.party);
+        const sup = tokens.some(isSupplier);
+        return (
+          <MasterPopup formHeader width={640} icon={ICON.users}
+            title={`Applicable Parties · ${tdShownCode(partyView.code)}`}
+            sub={`${partyView.title} — ${sup ? countOf(tokens.length, 'supplier category', 'supplier categories') : countOf(tokens.length, 'party', 'parties')}`}
+            onClose={() => setPartyView(null)}
+            footerStart={<MasterPopupNote icon={MasterIcon.info()}>Read-only · change from Edit Trade Document</MasterPopupNote>}
+            footer={<MasterPopupButton primary onClick={() => setPartyView(null)}>Close</MasterPopupButton>}>
+            <MasterMapCard icon={sup ? ICON.truck : ICON.users} cardTitle={sup ? 'Supplier Categories' : 'Customer Side Parties'}
+              rows={tokens} rowKey={v => v} columns={partyColumns(sup)} searchable={false}
+              unit={sup ? 'categories' : 'parties'} emptyTitle="No applicable parties" />
+          </MasterPopup>
+        );
+      })()}
 
       {dlMenu && createPortal(
         <>
