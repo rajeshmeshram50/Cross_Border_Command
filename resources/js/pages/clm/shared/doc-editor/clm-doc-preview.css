@@ -53,6 +53,10 @@
 .cdpv-skel i.is-title { height: 26px; margin-bottom: 6px; }
 .cdpv-skel i.is-gap { height: 6px; background: none; animation: none; }
 @keyframes cdpvShimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.cdpv-ld { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 14px; padding-top: 26%; box-sizing: border-box; background: #fff; }
+.cdpv-ld i { width: 44px; height: 44px; border-radius: 50%; box-sizing: border-box; border: 4px solid #d7eef4; border-top-color: #0891b2; animation: cdpvSpin .8s linear infinite; }
+.cdpv-ld b { font: 600 13px/1 'DM Sans', sans-serif; color: #0e7490; }
+@keyframes cdpvSpin { to { transform: rotate(360deg); } }
 
 .cdpv-mn { position: fixed; z-index: 220040; width: 140px; padding: 6px; border-radius: 12px; background: #fff; border: 1px solid #d7eef4; box-shadow: 0 22px 44px -18px rgba(8, 47, 73, .45); font-family: 'DM Sans', sans-serif; }
 .cdpv-mn button { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #1e293b; font: 600 12.5px/1 'DM Sans', sans-serif; cursor: pointer; outline: 0; }

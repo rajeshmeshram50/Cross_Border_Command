@@ -112,6 +112,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
   const anchorRef = useRef<number | null>(null);
   const drawnRef = useRef<number[]>([]);
   const [near, setNear] = useState<Set<number>>(new Set());
+  const [painted, setPainted] = useState<Set<number>>(new Set());
 
   useEffect(() => {
     if (empty) return;
@@ -148,6 +149,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
         wrapRefs.current = new Array(sizes.length).fill(null);
         drawnRef.current = [];
         setNear(new Set());
+        setPainted(new Set());
         setPages(sizes);
         setStatus('ready');
       } catch (e: any) {
@@ -240,6 +242,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
         canvas.height = off.height;
         canvas.getContext('2d')?.drawImage(off, 0, 0);
         drawnRef.current[i] = ratio;
+        setPainted(prev => (prev.has(i) ? prev : new Set(prev).add(i)));
       }
     }, 120);
     return () => { cancelled = true; clearTimeout(timer); task?.cancel(); };
@@ -398,6 +401,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
           <div key={i} data-i={i} className="cdpv-wrap" ref={el => { wrapRefs.current[i] = el; }} style={{ zoom: scale }}>
             <div className="cdpv-pg" style={{ width: p.w * PX_PER_PT, height: p.h * PX_PER_PT }}>
               <canvas ref={el => { canvasRefs.current[i] = el; }} />
+              {!painted.has(i) && <span className="cdpv-ld" role="status"><i /><b>Loading page {i + 1}…</b></span>}
             </div>
             <span className="cdpv-no">Page {i + 1} of {pages.length}</span>
           </div>
