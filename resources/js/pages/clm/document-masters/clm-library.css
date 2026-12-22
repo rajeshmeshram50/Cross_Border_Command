@@ -69,3 +69,4 @@
 .cdl-hsub { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
 .cdl-hsub__n { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cdl-hsub__c { flex: none; white-space: nowrap; }
+:is(.cdl-ent, .cdl-seg) .mk-title > :not(b) { flex-shrink: 0; }

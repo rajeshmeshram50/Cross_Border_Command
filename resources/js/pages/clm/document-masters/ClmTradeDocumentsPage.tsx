@@ -150,7 +150,7 @@ export default function ClmTradeDocumentsPage() {
     { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Trade Document ID', width: 150, render: r => <MkCode code={tdShownCode(r.code)} date={clmDate(r.created_at)} /> },
     {
-      key: 'title', label: 'Trade Document Title', width: 310, align: 'left',
+      key: 'title', label: 'Trade Document Title', width: 310, grow: true, align: 'left',
       render: r => <ClmLibTitleCell title={r.title || 'Untitled document'} used={!!r.is_signed} by={creatorOf(r)} />,
     },
     {
@@ -158,7 +158,7 @@ export default function ClmTradeDocumentsPage() {
       render: r => { const t = typeOf(r.name); return <ClmLibTypeCell name={r.name} code={t?.code} count={t?.in_use ?? 0} />; },
     },
     {
-      key: 'seg', label: 'Segment', width: 230, grow: true, align: 'left',
+      key: 'seg', label: 'Segment', width: 230, align: 'left',
       render: r => <ClmLibSegmentCell segment={r.segment} regulatory={r.regulatory} segByName={segByName} />,
     },
     {
