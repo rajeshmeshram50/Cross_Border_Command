@@ -22,6 +22,7 @@
 .tdl-reg { display: inline-flex; align-items: center; gap: 4px; }
 .tdl-reg svg { color: #10b981; }
 .tdl-reg.is-hi svg { color: #ef4444; }
+[data-bs-theme="dark"] .tdl-seg__sh { border-color: #0f1d25; }
 
 .tdl-dl-backdrop { position: fixed; inset: 0; z-index: 1090; }
 .tdl-dl-menu {
