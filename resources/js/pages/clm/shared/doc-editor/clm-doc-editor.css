@@ -355,6 +355,10 @@
 .cde .tpl-page-shell.is-hfe-footer .tpl-page-header { opacity: .45; transition: opacity .15s; }
 .cde .tpl-page-shell.is-hfe-header .tpl-page-header { border-bottom: 1px dashed #22b8cf; }
 .cde .tpl-page-shell.is-hfe-footer .tpl-page-footer { border-top: 1px dashed #22b8cf; }
+.cde .ctcte-sg-foot { position: relative; }
+.cde :is(.ctcte-sg-foot, .tpl-page-shell.is-page > .tpl-page-footer)::after { content: ""; position: absolute; z-index: 2; top: 0; left: 44px; right: 44px; border-top: 1px dashed #b9dbe4; pointer-events: none; }
+.cde .tpl-page-shell.is-hfe-footer > .tpl-page-footer::after,
+.cde .tpl-page-shell.is-page > .tpl-page-footer[data-hf-off]::after { content: none; }
 .cde .tpl-page-shell.is-page:not(.is-hfe-header) > .tpl-page-header[data-hf-off] > :not(.tpl-hf-hint),
 .cde .tpl-page-shell.is-page:not(.is-hfe-footer) > .tpl-page-footer[data-hf-off] > :not(.tpl-hf-hint) { visibility: hidden; }
 .cde .tpl-hf-bar { position: absolute; left: 14px; z-index: 3; display: flex; align-items: center; gap: 8px; font: 600 10.5px/1 "DM Sans", sans-serif; white-space: nowrap; }
