@@ -243,7 +243,7 @@ export default function ClmClauseLibraryPage() {
   ];
 
   return (
-    <MasterPage>
+    <MasterPage className="clm-page">
       <MasterHeader
         icon={ICON.clause}
         title="Clause Library"
