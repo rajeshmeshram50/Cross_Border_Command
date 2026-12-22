@@ -28,6 +28,7 @@ export interface HeaderConfig {
   logo_height?: number;         // px — clamped 24-200, width auto-scales (legacy rows: undefined → 62)
   pages?: HfPageScope;
   custom_pages?: string;
+  edge_in?: number;
 }
 
 export type PageNumberFormat = 'N' | 'Page N' | 'Page N of M' | 'N / M';
@@ -35,6 +36,11 @@ export type HfPageScope = 'all' | 'first' | 'custom';
 
 export const HF_CUSTOM_PAGES_MAX = 60;
 const HF_PAGE_LIMIT = 2000;
+export const HF_SKIP_FIRST = `2-${HF_PAGE_LIMIT}`;
+export const HF_EDGE_BASE_IN = 0.5;
+export const hfSkipsFirst = (cfg: { pages?: HfPageScope | string | null; custom_pages?: string | null }) =>
+  cfg.pages === 'custom' && (cfg.custom_pages || '').replace(/\s/g, '') === HF_SKIP_FIRST;
+const hfEdgeExtra = (edge?: number) => (edge && edge > HF_EDGE_BASE_IN ? Math.round((edge - HF_EDGE_BASE_IN) * 96) : 0);
 
 export function parseHfPages(str: string | null | undefined): number[] {
   const out = new Set<number>();
@@ -68,6 +74,7 @@ export interface FooterConfig {
   page_number_format: PageNumberFormat;
   pages?: HfPageScope;
   custom_pages?: string;
+  edge_in?: number;
 }
 
 // Default positions match the old "space-between" layout — logo on the left,
@@ -198,7 +205,7 @@ export default function HeaderFooterPanel({
   pageChrome?: boolean;
   skin?: 'clm';
   pageColor?: string;
-  hfRequest?: { zone: 'header' | 'footer'; n: number };
+  hfRequest?: { zone: 'header' | 'footer'; n: number; settings?: boolean };
   pageTotal?: number;
   pageScope?: boolean;
   children: ReactNode;
@@ -513,7 +520,13 @@ export default function HeaderFooterPanel({
 
   const enterRef = useRef(enterHf);
   enterRef.current = enterHf;
-  useEffect(() => { if (pageChrome && hfRequest) enterRef.current(hfRequest.zone); }, [pageChrome, hfRequest]);
+  useEffect(() => {
+    if (!pageChrome || !hfRequest) return;
+    enterRef.current(hfRequest.zone);
+    if (hfRequest.settings && !readOnly) setOpenZone(hfRequest.zone);
+  }, [pageChrome, hfRequest, readOnly]);
+  const headExtra = pageChrome ? hfEdgeExtra(header.edge_in) : 0;
+  const footExtra = pageChrome ? hfEdgeExtra(footer.edge_in) : 0;
 
   useEffect(() => {
     if (hfMode === 'footer') { footerInputRef.current?.focus(); return; }
@@ -560,9 +573,19 @@ export default function HeaderFooterPanel({
   const hfBar = (zone: 'header' | 'footer') => (
     <div className={`tpl-hf-bar tpl-hf-bar--${zone === 'header' ? 'h' : 'f'}`} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
       <span className="tpl-hf-bar__l"><i className={zone === 'header' ? 'ri-layout-top-2-line' : 'ri-layout-bottom-2-line'} />{zone === 'header' ? 'Header' : 'Footer'}</span>
-      <label className="tpl-hf-bar__cb" title="Different first page is not printed yet — it needs backend support">
-        <input type="checkbox" disabled /><span>Different first page</span>
-      </label>
+      {pageScope ? (
+        <label className="tpl-hf-bar__cb" title="Leave the header and footer off the first page">
+          <input type="checkbox" checked={hfSkipsFirst(header) && hfSkipsFirst(footer)} onChange={e => {
+            const scope = e.target.checked ? { pages: 'custom' as const, custom_pages: HF_SKIP_FIRST } : { pages: 'all' as const, custom_pages: '' };
+            setHeader({ ...header, ...scope });
+            setFooter({ ...footer, ...scope });
+          }} /><span>Different first page</span>
+        </label>
+      ) : (
+        <label className="tpl-hf-bar__cb" title="Different first page is not printed yet — it needs backend support">
+          <input type="checkbox" disabled /><span>Different first page</span>
+        </label>
+      )}
       <button type="button" className="tpl-hf-bar__b" onClick={() => setOpenZone(zone)}>Options<i className="ri-arrow-down-s-line" /></button>
       <button type="button" className="tpl-hf-bar__b" title="Close header and footer (Esc)" onClick={() => setHfMode(null)}><i className="ri-close-line" />Close</button>
     </div>
@@ -603,9 +626,10 @@ export default function HeaderFooterPanel({
           // +28 keeps the same vertical breathing room the baked-in value used
           // to provide. Without the titleBlockH term a wrapped title spills out
           // of the band and gets clipped.
-          minHeight: Math.max(HEADER_HEIGHT, logoHeightPx + 28, titleBlockH + 28),
+          minHeight: Math.max(HEADER_HEIGHT, logoHeightPx + 28, titleBlockH + 28) + headExtra,
           background: bandBg(header.background), color: header.text_color,
           borderBottom: pageChrome ? undefined : '2px solid #f3f4f6',
+          borderTop: headExtra ? `${headExtra}px solid ${bandBg(header.background)}` : undefined,
           cursor: readOnly || pageChrome ? 'default' : 'pointer',
           position: 'relative',
           paddingTop: pageChrome ? 14 : 32, paddingBottom: 12,
@@ -769,7 +793,8 @@ export default function HeaderFooterPanel({
         onDoubleClick={pageChrome && hfMode !== 'footer' ? () => enterHf('footer') : undefined}
         title={readOnly ? '' : pageChrome ? (hfMode === 'footer' ? '' : 'Double-click to edit the footer') : 'Click to edit footer'}
         style={{
-          height: FOOTER_HEIGHT, minHeight: FOOTER_HEIGHT, maxHeight: FOOTER_HEIGHT,
+          height: FOOTER_HEIGHT + footExtra, minHeight: FOOTER_HEIGHT + footExtra, maxHeight: FOOTER_HEIGHT + footExtra,
+          borderBottom: footExtra ? `${footExtra}px solid ${bandBg(footer.background)}` : undefined,
           ...(printMode ? { maxWidth: pageWidth, marginLeft: 'auto', marginRight: 'auto', boxSizing: 'border-box' as const } : null),
           background: bandBg(footer.background), color: footer.text_color,
           borderTop: pageChrome ? undefined : '2px solid #f3f4f6',
