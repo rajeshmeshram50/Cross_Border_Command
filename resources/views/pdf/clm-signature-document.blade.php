@@ -53,8 +53,25 @@
   $footerScope = \App\Support\HfPages::scope($fcfg);
   $headerPages = \App\Support\HfPages::pages($hcfg);
   $footerPages = \App\Support\HfPages::pages($fcfg);
-  $headerFixed = in_array($headerScope, ['all', 'custom'], true);
+  $firstHeader = in_array($headerScope, [null, 'all'], true) ? \App\Support\HfPages::firstHeader($hcfg) : null;
+  $headerFixed = in_array($headerScope, ['all', 'custom'], true) || $firstHeader !== null;
   $footerScoped = in_array($footerScope, ['first', 'custom'], true);
+  $headerBands = ['main' => [
+    'logo' => $headerShowLogo ? (string) ($headerLogoBase64 ?? '') : '',
+    'height' => max(24, min(200, $headerLogoHeight)),
+    'show_title' => $headerShowTitle,
+    'title' => $headerTitle,
+    'subtitle' => $headerSubtitle,
+  ]];
+  if ($firstHeader) {
+    $headerBands['first'] = [
+      'logo' => $firstHeader['show_logo'] ? \App\Support\HfPages::logoBase64($firstHeader['logo_path']) : '',
+      'height' => $firstHeader['logo_height'],
+      'show_title' => $firstHeader['show_title'],
+      'title' => $firstHeader['title'],
+      'subtitle' => $firstHeader['subtitle'],
+    ];
+  }
   $headerReserve = 0;
   if ($headerFixed) {
     $titleCellW = (794 - $marginL - $marginR - 28) * (($logoOnLeft ? 100 - $splitPct : $splitPct) / 100);
@@ -66,11 +83,13 @@
       }
       return $lines;
     };
-    $titleBlock = $headerShowTitle
-      ? $wrapLines($headerTitle, 10.0) * 21 + ($headerSubtitle !== '' ? $wrapLines($headerSubtitle, 6.6) * 16 : 0) + 4
-      : 0;
-    $logoBlock = ($headerShowLogo && !empty($headerLogoBase64)) ? max(24, min(200, $headerLogoHeight)) : 0;
-    $headerReserve = max($logoBlock, $titleBlock) + 20 + 12;
+    foreach ($headerBands as $band) {
+      $titleBlock = $band['show_title']
+        ? $wrapLines($band['title'], 10.0) * 21 + ($band['subtitle'] !== '' ? $wrapLines($band['subtitle'], 6.6) * 16 : 0) + 4
+        : 0;
+      $logoBlock = $band['logo'] !== '' ? $band['height'] : 0;
+      $headerReserve = max($headerReserve, max($logoBlock, $titleBlock) + 20 + 12);
+    }
   }
 
   if (!empty($processedHtml) && preg_match('/[\x{2190}-\x{21FF}\x{2500}-\x{25FF}]/u', $processedHtml)) {
@@ -250,6 +269,19 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
       left: 0;
       right: 0;
       margin: 0;
+    }
+@endif
+
+@if ($firstHeader)
+
+    .page-header.is-first {
+      position: absolute;
+      top: -{{ $headerReserve }}px;
+      left: 0;
+      right: 0;
+      height: {{ $headerReserve - 32 }}px;
+      margin: 0;
+      z-index: 2;
     }
 @endif
 
@@ -498,50 +530,56 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
 </head>
 
 <body>
+@foreach ($headerBands as $bandKey => $band)
 @php ob_start(); @endphp
       <table>
         <tr>
           @if ($logoOnLeft)
             <td style="width: {{ round($splitPct, 2) }}%; text-align: {{ $logoAlign }};">
-              @if ($headerShowLogo && !empty($headerLogoBase64))
-                <img src="data:image/png;base64,{{ $headerLogoBase64 }}" class="brand-logo" alt="logo"
-                  style="margin: {{ $logoMargin }};">
+              @if ($band['logo'] !== '')
+                <img src="data:image/png;base64,{{ $band['logo'] }}" class="brand-logo" alt="logo"
+                  style="margin: {{ $logoMargin }}; height: {{ $band['height'] }}px;">
               @endif
             </td>
             <td style="width: {{ round(100 - $splitPct, 2) }}%; text-align: {{ $titleAlign }};">
-              @if ($headerShowTitle)
+              @if ($band['show_title'])
                 <div style="display: inline-block; text-align: {{ $headerAlign }};">
-                  <div class="header-title">{!! nl2br(e($headerTitle)) !!}</div>
-                  @if ($headerSubtitle !== '')
-                    <div class="header-subtitle">{!! nl2br(e($headerSubtitle)) !!}</div>
+                  <div class="header-title">{!! nl2br(e($band['title'])) !!}</div>
+                  @if ($band['subtitle'] !== '')
+                    <div class="header-subtitle">{!! nl2br(e($band['subtitle'])) !!}</div>
                   @endif
                 </div>
               @endif
             </td>
           @else
             <td style="width: {{ round($splitPct, 2) }}%; text-align: {{ $titleAlign }};">
-              @if ($headerShowTitle)
+              @if ($band['show_title'])
                 <div style="display: inline-block; text-align: {{ $headerAlign }};">
-                  <div class="header-title">{!! nl2br(e($headerTitle)) !!}</div>
-                  @if ($headerSubtitle !== '')
-                    <div class="header-subtitle">{!! nl2br(e($headerSubtitle)) !!}</div>
+                  <div class="header-title">{!! nl2br(e($band['title'])) !!}</div>
+                  @if ($band['subtitle'] !== '')
+                    <div class="header-subtitle">{!! nl2br(e($band['subtitle'])) !!}</div>
                   @endif
                 </div>
               @endif
             </td>
             <td style="width: {{ round(100 - $splitPct, 2) }}%; text-align: {{ $logoAlign }};">
-              @if ($headerShowLogo && !empty($headerLogoBase64))
-                <img src="data:image/png;base64,{{ $headerLogoBase64 }}" class="brand-logo" alt="logo"
-                  style="margin: {{ $logoMargin }};">
+              @if ($band['logo'] !== '')
+                <img src="data:image/png;base64,{{ $band['logo'] }}" class="brand-logo" alt="logo"
+                  style="margin: {{ $logoMargin }}; height: {{ $band['height'] }}px;">
               @endif
             </td>
           @endif
         </tr>
       </table>
-@php $headerTable = ob_get_clean(); @endphp
+@php $headerTables[$bandKey] = ob_get_clean(); @endphp
+@endforeach
+@php $headerTable = $headerTables['main']; @endphp
   @if ($headerFixed)
     <div class="page-header is-fixed">{!! $headerTable !!}</div>
   @endif
+  @isset ($headerTables['first'])
+    <div class="page-header is-first">{!! $headerTables['first'] !!}</div>
+  @endisset
 
   <div class="content-wrapper main-content first-page-fix">
     @unless ($headerFixed)

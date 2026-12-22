@@ -899,7 +899,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
         ),
       }}
       ruler={{ margins, onChange: setMargins }}
-      note={<>Your draft for <b>{docTitle}</b> is kept when you return to the form.</>}
+      note={<>Your draft for <b><MkClip text={docTitle} max={30} /></b> is kept when you return to the form.</>}
       saving={saving || docxUploading}
       blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || segAddOpen || previewOpen || hfEdgeZone !== null}
       onCancel={closeFullPage}
