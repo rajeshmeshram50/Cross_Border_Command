@@ -281,14 +281,14 @@ export default function MyVault() {
       )}
       {gen && <GeneratorModal onClose={() => setGen(false)} onUse={pw => { setGen(false); setForm({ prefillPassword: pw }); }} />}
       {viewId != null && (
-        <ViewDrawer fieldLabels key={viewId} credentialId={viewId} onClose={() => setViewId(null)} onChanged={reload}
+        <ViewDrawer fieldLabels key={viewId} credentialId={viewId} onClose={() => setViewId(null)} onChanged={afterWrite}
           onEdit={(id, detail) => { setViewId(null); setForm({ credentialId: id, detail }); }}
           onShare={id => { setViewId(null); setShareId(id); }} />
       )}
       {shareId != null && <ShareModal saveLock credentialId={shareId} onClose={() => setShareId(null)} onShared={reload} />}
       {binRow && <BinConfirm row={binRow} lockBusy onClose={() => setBinRow(null)} onDone={() => { setBinRow(null); afterWrite(); }} />}
       {unlockId != null && (
-        <UnlockModal credentialId={unlockId} onClose={() => setUnlockId(null)} onChanged={reload}
+        <UnlockModal credentialId={unlockId} onClose={() => setUnlockId(null)} onChanged={afterWrite}
           onFullDetails={id => { setUnlockId(null); setViewId(id); }} />
       )}
       {revoke && (

@@ -252,14 +252,14 @@ export default function CriticalVault() {
           previewRow={CV_DUMMY ? rows.find(r => r.id === overlay.id) : undefined} />
       )}
       {overlay?.kind === 'view' && (
-        <ViewDrawer key={overlay.id} credentialId={overlay.id} onClose={close} onChanged={refresh} source={viewSource}
+        <ViewDrawer key={overlay.id} credentialId={overlay.id} onClose={close} onChanged={afterWrite} source={viewSource}
           onEdit={(id, detail) => setOverlay({ kind: 'edit', id, detail })} onShare={id => setOverlay({ kind: 'share', id })} />
       )}
       {overlay?.kind === 'share' && (
         <ShareModal credentialId={overlay.id} onClose={close} onShared={refresh} />
       )}
       {overlay?.kind === 'unlock' && (
-        <UnlockModal credentialId={overlay.id} onClose={close} onChanged={refresh}
+        <UnlockModal credentialId={overlay.id} onClose={close} onChanged={afterWrite}
           onFullDetails={id => setOverlay({ kind: 'view', id })}
           onPending={u => { const id = overlay.id; setRows(rs => rs.map(r => (r.id === id ? { ...r, unlock: u } : r))); }} />
       )}

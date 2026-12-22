@@ -17,6 +17,9 @@ export default function ImportRecovery() {
   const qTab = params.get('tab');
   const [tab, setTab] = useState<Tab>(() => (qTab === 'backup' ? 'backup' : 'import'));
   useEffect(() => { if (qTab === 'import' || qTab === 'backup') setTab(qTab); }, [qTab, navKey]);
+  // The backup and import dialogs open on /meta: read it now (once per session, cached), so a click
+  // on Download backup does not wait for it when this is the first CredVault page opened.
+  useEffect(() => { cvApi.meta().catch(() => undefined); }, []);
   const [imp, setImp] = useState<Hist>(EMPTY);
   const [bk, setBk] = useState<Hist>(EMPTY);
   const [info, setInfo] = useState<BackupInfo | null>(null);
@@ -29,8 +32,8 @@ export default function ImportRecovery() {
   const bkSeq = useRef(0);
   const impPer = useRef(10);
   const bkPer = useRef(10);
-  const dq = useDebounced(q.trim());
-  const dqBk = useDebounced(qBk.trim());
+  const dq = useDebounced(q.trim(), 250);   // a short history list: answer sooner after the last keystroke
+  const dqBk = useDebounced(qBk.trim(), 250);
   const impQ = useRef('');
   const bkQ = useRef('');
 

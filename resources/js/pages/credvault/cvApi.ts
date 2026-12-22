@@ -491,17 +491,18 @@ export const cvApi = {
   department: (id: number) => get<{ data: Loose }>(`/team/departments/${id}`).then(r => r.data),
   organisation: () => get<{ data: Loose }>('/team/organisation').then(r => r.data),
 
-  // The unlock dialog's actions bring the credential's detail back with them (keepDetail).
-  requestAccess: (credId: number, body: { reason?: string; duration_minutes?: number }) => send<{ data: AccessRequestRow; message: string; detail?: CredentialDetail }>('post', `/critical-vault/credentials/${credId}/access-requests?with_detail=1`, body).then(keepDetail),
+  // The unlock dialog's actions bring the credential's detail back with them (keepDetail), and the
+  // list page on screen with it (sendWithList): its reload after the action is then skipped.
+  requestAccess: (credId: number, body: { reason?: string; duration_minutes?: number }) => sendWithList<{ data: AccessRequestRow; message: string; detail?: CredentialDetail }>('post', `/critical-vault/credentials/${credId}/access-requests?with_detail=1`, body).then(keepDetail),
   requests: (q: Q) => get<ListResponse<AccessRequestRow>>('/critical-vault/access-requests', q),
   request: (id: number) => get<{ data: AccessRequestRow }>(`/critical-vault/access-requests/${id}`).then(r => r.data),
   approve: (id: number, note?: string) => send<{ data: AccessRequestRow; message: string }>('post', `/critical-vault/access-requests/${id}/approve`, { note }),
-  raiseManager: (id: number) => send<{ data: AccessRequestRow; message: string; detail?: CredentialDetail }>('post', `/critical-vault/access-requests/${id}/raise-manager?with_detail=1`, {}).then(keepDetail),
+  raiseManager: (id: number) => sendWithList<{ data: AccessRequestRow; message: string; detail?: CredentialDetail }>('post', `/critical-vault/access-requests/${id}/raise-manager?with_detail=1`, {}).then(keepDetail),
   reject: (id: number, note?: string) => send<{ data: AccessRequestRow; message: string }>('post', `/critical-vault/access-requests/${id}/reject`, { note }),
-  cancel: (id: number, withDetail = false) => send<{ data: AccessRequestRow; message: string; detail?: CredentialDetail }>('post', `/critical-vault/access-requests/${id}/cancel${withDetail ? '?with_detail=1' : ''}`, {}).then(keepDetail),
+  cancel: (id: number, withDetail = false) => sendWithList<{ data: AccessRequestRow; message: string; detail?: CredentialDetail }>('post', `/critical-vault/access-requests/${id}/cancel${withDetail ? '?with_detail=1' : ''}`, {}).then(keepDetail),
   sendOtp: (id: number) => send<{ data: { sent_to: string; expires_in: number; resend_in: number }; message: string }>('post', `/critical-vault/access-requests/${id}/send-otp`, {}),
-  verifyOtp: (id: number, code: string) => send<{ data: AccessRequestRow; message: string; detail?: CredentialDetail }>('post', `/critical-vault/access-requests/${id}/verify-otp?with_detail=1`, { code }).then(keepDetail),
-  lock: (id: number) => send<{ data: AccessRequestRow; message: string }>('post', `/critical-vault/access-requests/${id}/lock`, {}),
+  verifyOtp: (id: number, code: string) => sendWithList<{ data: AccessRequestRow; message: string; detail?: CredentialDetail }>('post', `/critical-vault/access-requests/${id}/verify-otp?with_detail=1`, { code }).then(keepDetail),
+  lock: (id: number) => sendWithList<{ data: AccessRequestRow; message: string }>('post', `/critical-vault/access-requests/${id}/lock`, {}),
 
   health: (q: Q) => get<{ data: HealthIssue[]; tabs: Record<string, number>; meta: PageMeta; summary: Loose }>('/health', q),
 

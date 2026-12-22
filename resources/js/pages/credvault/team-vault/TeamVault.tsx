@@ -249,7 +249,7 @@ export default function TeamVault() {
       </div>
 
       {overlay?.kind === 'view' && (
-        <ViewDrawer key={overlay.id} credentialId={overlay.id} onClose={() => setOverlay(null)} onChanged={refresh}
+        <ViewDrawer key={overlay.id} credentialId={overlay.id} onClose={() => setOverlay(null)} onChanged={afterWrite}
           onEdit={id => setOverlay({ kind: 'form', id })} onShare={id => setOverlay({ kind: 'share', id })} />
       )}
       {overlay?.kind === 'form' && (
@@ -266,7 +266,7 @@ export default function TeamVault() {
         <BinConfirm row={overlay.row} onClose={() => setOverlay(null)} onDone={() => { setOverlay(null); afterWrite(); }} />
       )}
       {overlay?.kind === 'unlock' && (
-        <UnlockModal credentialId={overlay.id} onClose={() => setOverlay(null)} onChanged={refresh}
+        <UnlockModal credentialId={overlay.id} onClose={() => setOverlay(null)} onChanged={afterWrite}
           onFullDetails={id => setOverlay({ kind: 'view', id })} />
       )}
       {/* The table's search must not narrow the export — it exports the whole tab (or open department). */}

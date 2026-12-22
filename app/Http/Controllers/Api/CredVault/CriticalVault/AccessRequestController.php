@@ -294,7 +294,7 @@ class AccessRequestController extends CredVaultController
         $this->loadRequestRelations($req);
 
         return response()->json(['status' => true, 'message' => "Request {$req->code} raised.", 'data' => $this->requestRow($req, $u)]
-            + $this->detailPart($request, $u, $c->id), 201);
+            + $this->detailPart($request, $u, $c->id) + $this->listPart($request, $u), 201);
     }
 
     /**
@@ -374,7 +374,7 @@ class AccessRequestController extends CredVaultController
             'status'  => true,
             'message' => 'Forwarded to the reporting manager.',
             'data'    => $this->requestRow($this->writtenRequest($r), $u),
-        ] + $this->detailPart($request, $u, $r->credential_id), 200);
+        ] + $this->detailPart($request, $u, $r->credential_id) + $this->listPart($request, $u), 200);
     }
 
     public function cancelRequest(Request $request, int $id)
@@ -394,7 +394,7 @@ class AccessRequestController extends CredVaultController
         });
 
         return response()->json(['status' => true, 'message' => 'Request cancelled.', 'data' => $this->requestRow($this->writtenRequest($r), $u)]
-            + $this->detailPart($request, $u, $r->credential_id), 200);
+            + $this->detailPart($request, $u, $r->credential_id) + $this->listPart($request, $u), 200);
     }
 
     public function sendOtp(Request $request, int $id)
@@ -473,7 +473,7 @@ class AccessRequestController extends CredVaultController
             'status'  => true,
             'message' => "Unlocked for {$r->duration_minutes} min.",
             'data'    => $this->requestRow($this->writtenRequest($r), $u),
-        ] + $this->detailPart($request, $u, $r->credential_id), 200);
+        ] + $this->detailPart($request, $u, $r->credential_id) + $this->listPart($request, $u), 200);
     }
 
     public function lockRequest(Request $request, int $id)
@@ -491,7 +491,8 @@ class AccessRequestController extends CredVaultController
             return $r;
         });
 
-        return response()->json(['status' => true, 'message' => 'Locked.', 'data' => $this->requestRow($this->writtenRequest($r), $u)], 200);
+        return response()->json(['status' => true, 'message' => 'Locked.', 'data' => $this->requestRow($this->writtenRequest($r), $u)]
+            + $this->listPart($request, $u), 200);
     }
 
     /** ['detail' => …] for the response when the caller asked for it (detailAlong()), else nothing. */
@@ -500,5 +501,14 @@ class AccessRequestController extends CredVaultController
         $d = $this->detailAlong($request, $u, $credentialId);
 
         return $d === null ? [] : ['detail' => $d];
+    }
+
+    /** ['list' => …] when the vault page sent its list query as `_list` (listAlong()): the page
+     *  shows it instead of reloading the list with a second request after the action. */
+    protected function listPart(Request $request, User $u): array
+    {
+        $l = $this->listAlong($request, $u);
+
+        return $l === null ? [] : ['list' => $l];
     }
 }

@@ -30,7 +30,8 @@ class NormalVaultController extends CredVaultController
 
     public function update(Request $request, int $id)
     {
-        $u = $this->saveUser($request);
+        // The credential row and the health check's reads ride the permission round trip.
+        $u = $this->saveUserFor($request, $id);
         [$c, $acc] = $this->findInVault($u, $id, self::VAULT, self::RANK_FULL,
             'Only the owner, a Vault Admin or someone with Full Access can edit this credential.');
 

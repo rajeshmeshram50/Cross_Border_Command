@@ -816,8 +816,10 @@ class CredVaultController extends Controller
 
     protected function binCredential(Request $request, int $id, string $vault)
     {
-        // The bin's retention policy is read with the permission check (one round trip).
-        $u = $this->tenantUser($request, ['policy']);
+        // The bin's retention policy and the credential row (as show() reads it) are read with
+        // the permission check: one round trip. findInVault() takes the row from the memo.
+        $u = $this->tenantUser($request, ['policy'], ['cred' => fn (User $x) => $this->credentialRowQuery($x, $id)]);
+        $this->credentialFromRow($this->memo['also:cred'][0] ?? null);
         [$c, $acc] = $this->findInVault($u, $id, $vault);
 
         if ($acc[1] === 'share') {
@@ -3048,6 +3050,43 @@ class CredVaultController extends Controller
 
     protected ?array $importBatch = null;
 
+    /**
+     * An imported credential, ready to save, held for the batch insert: it gets an id now
+     * (from the ids runTypedImport reserved in one round trip) and its timestamps, as save()
+     * would give it. Its attributes are already in stored form (encrypted / JSON casts are
+     * applied when they are set), so they are inserted as they are.
+     */
+    protected function queueImportRow(Credential $c): void
+    {
+        $c->id = array_shift($this->importBatch['ids'])
+            ?? (int) DB::selectOne("select nextval(pg_get_serial_sequence('credvault_credentials', 'id')) as id")->id;
+        $now = $c->freshTimestamp();
+        $c->setCreatedAt($now);
+        $c->setUpdatedAt($now);
+        $c->exists = true;
+        $this->importBatch['rows'][] = $c->getAttributes();
+    }
+
+    /** The queued import rows, written together (insertCredentialRows). */
+    protected function flushImportRows(): void
+    {
+        $this->insertCredentialRows($this->importBatch['rows'] ?? []);
+        $this->importBatch['rows'] = [];
+    }
+
+    /** Credential rows (attributes in stored form) in a few multi-row inserts: rows with the same columns together, 200 a statement. */
+    protected function insertCredentialRows(array $rows): void
+    {
+        $groups = [];
+        foreach ($rows as $row) {
+            ksort($row);
+            $groups[implode(',', array_keys($row))][] = $row;
+        }
+        foreach ($groups as $group) {
+            foreach (array_chunk($group, 200) as $chunk) DB::table('credvault_credentials')->insert($chunk);
+        }
+    }
+
     protected function importPreviewTyped(Request $request, User $u)
     {
         $d = $request->validate([
@@ -3086,8 +3125,13 @@ class CredVaultController extends Controller
 
         $pol  = Policy::for($u->client_id);
         $cols = collect(ImportTemplate::columns($type))->keyBy('key');
-        $mine = Credential::where('client_id', $u->client_id)->where('owner_id', $u->id)->where('type', $type)->get(['id', 'code', 'name'])
-            ->keyBy(fn ($c) => Str::lower(trim($c->name)));
+        // My credentials of this type by lower(trimmed name), the last one winning as keyBy() did:
+        // plain rows, not models (200,000 models took ~10 s to build on a large account).
+        $mine = [];
+        foreach (Credential::where('client_id', $u->client_id)->where('owner_id', $u->id)->where('type', $type)->toBase()->get(['id', 'code', 'name']) as $c) {
+            $mine[Str::lower(trim((string) $c->name))] = $c;
+        }
+        $mine = collect($mine);
         $metaRules = array_intersect_key($this->credentialRules(true), array_flip(['name', 'risk', 'rotation_days', 'notes', 'reg_email', 'reg_phone', 'recovery_key']));
         $metaRules['risk'] = ['nullable', Rule::in(['low', 'medium', 'high'])];
         $label = fn (string $k) => $k === 'name' ? ImportTemplate::NAME : ($cols[$k]['label'] ?? ($cols[str_replace('fields.', '', $k)]['label'] ?? $k));
@@ -3216,6 +3260,11 @@ class CredVaultController extends Controller
                 'names'  => Credential::where('client_id', $u->client_id)->where('owner_id', $u->id)->where('type', $payload['type'])
                     ->pluck('name')->mapWithKeys(fn ($n) => [Str::lower(trim((string) $n)) => true])->all(),
                 'audit'  => [],
+                // Rows are queued and inserted together (queueImportRow / flushImportRows); their ids
+                // are reserved here in one round trip, one per picked row (unused ones are skipped).
+                'rows'   => [],
+                'ids'    => array_map(fn ($r) => (int) $r->id, DB::select(
+                    "select nextval(pg_get_serial_sequence('credvault_credentials', 'id')) as id from generate_series(1, ?)", [max(1, count($picked))])),
             ];
             try {
                 foreach ($payload['rows'] as $row) {
@@ -3243,6 +3292,7 @@ class CredVaultController extends Controller
                         $failed[] = ['row' => $row['row'], 'name' => $row['name'], 'errors' => [['field' => array_key_first($b['errors'] ?? []) ?? 'row', 'label' => '', 'message' => $b['message'] ?? 'Could not be imported.']]];
                     }
                 }
+                $this->flushImportRows();
                 foreach (array_chunk($this->importBatch['audit'], 500) as $chunk) AuditLog::insert($chunk);
             } finally {
                 $this->importing = false;
@@ -3285,6 +3335,7 @@ class CredVaultController extends Controller
             $n      = (int) substr($code, 4);
             $items  = 0;
             $weak   = 0;
+            $batch  = [];
 
             foreach ($payload['rows'] as $row) {
                 if (!isset($picked[$row['index']]) || !$row['ok']) continue;
@@ -3295,7 +3346,8 @@ class CredVaultController extends Controller
                 $type = $row['url'] ? 'login' : 'password';
                 $def  = Credential::typeDef($type);
                 $name = $isDup ? Str::limit($row['name'], 139, '') . ' (imported)' : $row['name'];
-                Credential::create([
+                // Built as Credential::create() would build it, inserted with the others below.
+                $m = new Credential([
                     'client_id' => $u->client_id, 'branch_id' => $u->branch_id,
                     'code' => sprintf('CRD-%04d', $n++), 'type' => $type, 'category_group' => $def['group'],
                     'name' => $name, 'scope' => $scope, 'owner_id' => $u->id, 'department_id' => $deptId,
@@ -3307,10 +3359,15 @@ class CredVaultController extends Controller
                     'rotation_days' => $pol['rotation_default'], 'password_changed_at' => now(),
                     'created_by' => $u->id, 'updated_by' => $u->id,
                 ]);
+                $now = $m->freshTimestamp();
+                $m->setCreatedAt($now);
+                $m->setUpdatedAt($now);
+                $batch[] = $m->getAttributes();
                 $items++;
                 if (in_array('weak', $row['flags'], true)) $weak++;
             }
             if (!$items) $this->reject('None of the selected rows could be imported.', 'rows');
+            $this->insertCredentialRows($batch);
 
             $all = collect($payload['rows']);
             $t = Transfer::create([
@@ -4637,10 +4694,13 @@ class CredVaultController extends Controller
         $url      = collect(['url', 'endpoint', 'host', 'domain'])->map(fn ($k) => $fields[$k] ?? null)->first(fn ($v) => filled($v));
 
         $stored = [];
-        $result = $this->inTransaction($creating ? 'save the credential' : 'update the credential', function () use (
+        // An import row is queued (queueImportRow) and written with the batch: no transaction,
+        // savepoint or insert of its own (3 round trips a row before: 100 rows ~9 s on dev).
+        $queued = $creating && isset($this->importBatch['rows']);
+        $work = function () use (
             $request, $u, $c, $creating, $data, $type, $def, $pol, $fields, $name, $scope, $deptId, $risk, $secret, $strength, $isPw,
             $changed, $rotation, $twofa, $lockAdmin, $lockManager, $lockOtp, $adminUserId, $managerUserId, $username, $url, $before,
-            $newSecret, $method, $email, $emailToken, $vault, &$stored
+            $newSecret, $method, $email, $emailToken, $vault, $queued, &$stored
         ) {
             if ($creating) {
                 $c = new Credential([
@@ -4689,7 +4749,8 @@ class CredVaultController extends Controller
             elseif ($noFiles && !empty($data['remove_attachments'])) {
                 $c->attachments = $this->syncAttachments($request, $c, $def, $data['remove_attachments'], $stored);
             }
-            $c->save();
+            if ($queued && $noFiles) $this->queueImportRow($c);
+            else $c->save();
 
             if (!$noFiles) {
                 $c->attachments = $this->syncAttachments($request, $c, $def, $data['remove_attachments'] ?? [], $stored);
@@ -4722,7 +4783,10 @@ class CredVaultController extends Controller
             }
 
             return [$c, $resolved, $open];
-        }, $stored);
+        };
+        $result = $queued
+            ? $work()
+            : $this->inTransaction($creating ? 'save the credential' : 'update the credential', $work, $stored);
 
         [$c, $resolved, $open] = $result;
         if ($creating && $this->importBatch) {
@@ -7273,8 +7337,14 @@ class CredVaultController extends Controller
                     fn () => $this->branchUsersQuery($u, $branch)->pluck('id')->map(fn ($i) => (int) $i)->all()));
             }
             if ($heads = $this->headedDepts($u)) {
-                $ids = array_merge($ids, User::where('client_id', $u->client_id)->whereIn('department_id', $heads)
-                    ->where('id', '!=', $u->id)->pluck('id')->map(fn ($i) => (int) $i)->all());
+                /* Fetched with the context round trip when it ran: every
+                   user in any department of the user's employee rows, cut
+                   down here to the ones they head. */
+                $ids = array_merge($ids, array_key_exists("deptusers:{$u->id}", $this->memo)
+                    ? array_values(array_map(fn ($r) => (int) $r['id'], array_filter($this->memo["deptusers:{$u->id}"],
+                        fn ($r) => in_array((int) $r['department_id'], $heads, true))))
+                    : User::where('client_id', $u->client_id)->whereIn('department_id', $heads)
+                        ->where('id', '!=', $u->id)->pluck('id')->map(fn ($i) => (int) $i)->all());
             }
 
             return array_values(array_unique(array_map('intval', $ids)));
@@ -7425,6 +7495,40 @@ class CredVaultController extends Controller
         $u = $this->tenantUser($request, ['policy'], ['deps' => fn (User $u) => $this->clientDepartmentsQuery($u)]);
         if (!array_key_exists("deps:{$u->client_id}", $this->memo)) {
             $this->memo["deps:{$u->client_id}"] = Departments::hydrate($this->memo['also:deps'] ?? []);
+        }
+
+        return $u;
+    }
+
+    /**
+     * saveUser() for an edit of credential $id: the credential row (as show() reads it, owner
+     * and department included), its share counts and share rows, and the other credentials
+     * with the same password (singleIssues()' reads) ride the same round trip. Each lands in
+     * the memo its own reader checks (pf.cred, pf.single, pf.matches), so findInVault() and
+     * the health check before the save run no query of their own (were 2 round trips).
+     */
+    protected function saveUserFor(Request $request, int $id): User
+    {
+        $u = $this->tenantUser($request, ['policy'], [
+            'deps'   => fn (User $u) => $this->clientDepartmentsQuery($u),
+            'cred'   => fn (User $u) => $this->credentialRowQuery($u, $id),
+            'sbreak' => fn () => $this->shareBreakdownQuery([$id]),
+            'sexpo'  => fn () => $this->whereIds(CredentialShare::query(), 'credential_id', [$id])
+                ->select(['credential_id', 'recipient_type', 'recipient_user_id', 'recipient_department_id', 'revoked_at', 'expires_at']),
+            // singleIssues(): same client, same secret_hash, another id; the hash is read from the row.
+            'smatch' => fn (User $u) => Credential::where('client_id', $u->client_id)
+                ->whereRaw('secret_hash = (select cv_h.secret_hash from credvault_credentials cv_h where cv_h.id = ? and cv_h.client_id = ?)', [$id, $u->client_id])
+                ->where('id', '!=', $id)->select(self::LIGHT_COLUMNS)->limit(100),
+        ]);
+        if (!array_key_exists("deps:{$u->client_id}", $this->memo)) {
+            $this->memo["deps:{$u->client_id}"] = Departments::hydrate($this->memo['also:deps'] ?? []);
+        }
+        $c = $this->credentialFromRow($this->memo['also:cred'][0] ?? null);
+        if ($c) {
+            $this->memo["pf.single:{$id}"] = [$this->breakdownFrom($this->memo['also:sbreak'] ?? []), CredentialShare::hydrate($this->memo['also:sexpo'] ?? [])];
+            if ($c->has_password && $c->secret_hash) {
+                $this->memo["pf.matches:{$id}:{$c->secret_hash}"] = $this->hydrateRows(Credential::class, $this->memo['also:smatch'] ?? []);
+            }
         }
 
         return $u;
@@ -7691,8 +7795,15 @@ class CredVaultController extends Controller
         if ($want('overseen')) {
             if ($this->isAdmin($u)) {
                 if (!array_key_exists("clientusers:{$u->id}", $this->memo)) $q['ctx.clientUsers'] = $this->clientUsersQuery($u);
-            } elseif (($b = $this->adminBranchOf($u)) && !array_key_exists("branchusers:{$u->id}:{$b}", $this->memo)) {
-                $q['ctx.branchUsers'] = $this->branchUsersQuery($u, $b);
+            } else {
+                if (($b = $this->adminBranchOf($u)) && !array_key_exists("branchusers:{$u->id}:{$b}", $this->memo)) {
+                    $q['ctx.branchUsers'] = $this->branchUsersQuery($u, $b);
+                }
+                if (!array_key_exists("deptusers:{$u->id}", $this->memo) && !array_key_exists("overseen:{$u->id}", $this->memo)) {
+                    $q['ctx.deptUsers'] = User::where('client_id', $c)->where('id', '!=', $u->id)
+                        ->whereIn('department_id', $this->headedDeptsQuery($u)->select('employees.department_id'))
+                        ->select(['id', 'department_id']);
+                }
             }
         }
         if ($want('teamdept') && !array_key_exists("teamdept:{$u->id}", $this->memo)) $q['ctx.onboarded'] = $this->onboardedQuery($u);
@@ -7729,6 +7840,7 @@ class CredVaultController extends Controller
         if (array_key_exists('ctx.branchUsers', $rows)) {
             $this->memo["branchusers:{$u->id}:{$this->adminBranchOf($u)}"] = array_map(fn ($r) => (int) $r['id'], $rows['ctx.branchUsers']);
         }
+        if (array_key_exists('ctx.deptUsers', $rows)) $this->memo["deptusers:{$u->id}"] = $rows['ctx.deptUsers'];
         if (array_key_exists('ctx.onboarded', $rows)) {
             $dept = $this->deptOf($u);   // reads the employee record primed above
             $this->memo["teamdept:{$u->id}"] = $dept && $rows['ctx.onboarded'] !== [] ? $dept : null;
@@ -7858,7 +7970,11 @@ class CredVaultController extends Controller
      */
     protected function credentialCodeQuery(string $prefix, int $clientId, ?int $branchId): \Illuminate\Database\Query\Builder
     {
-        $q = DB::table('credvault_credentials')->where('client_id', $clientId)->where('code', 'like', "{$prefix}-%");
+        // split_part(code, '-', 1) = prefix is implied by the LIKE; it lets the newest code of
+        // this prefix come straight from cv_cred_code_seq. Without it, a branch whose newest
+        // 400,000 credentials have the other prefix was walked row by row (12 s on dev).
+        $q = DB::table('credvault_credentials')->where('client_id', $clientId)->where('code', 'like', "{$prefix}-%")
+            ->whereRaw("split_part(code, '-', 1) = ?", [$prefix]);
         $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
         $q->orderByDesc('id')->limit(1)->select('code');
 
