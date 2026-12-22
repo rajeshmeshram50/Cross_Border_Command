@@ -96,12 +96,12 @@ const PAGE_COLOURS: [string, string][] = [['#ffffff', 'White'], ['#fffdf5', 'Ivo
 const inches = (px: number) => `${Math.round((px / 96) * 100) / 100} in`;
 type StyleKey = 'p' | 'title' | 'subtitle' | 1 | 2 | 3;
 const STYLES: { v: StyleKey; t: string; k: string; st: CSSProperties }[] = [
-  { v: 'p', t: 'Normal text', k: 'Ctrl+Alt+0', st: { font: '400 13px Arial', color: '#111' } },
-  { v: 'title', t: 'Title', k: '', st: { font: '400 20px Arial', color: '#111' } },
-  { v: 'subtitle', t: 'Subtitle', k: '', st: { font: '400 15px Arial', color: '#555' } },
-  { v: 1, t: 'Heading 1', k: 'Ctrl+Alt+1', st: { font: '400 18px Arial', color: '#111' } },
-  { v: 2, t: 'Heading 2', k: 'Ctrl+Alt+2', st: { font: '400 15.5px Arial', color: '#111' } },
-  { v: 3, t: 'Heading 3', k: 'Ctrl+Alt+3', st: { font: '700 13.5px Arial', color: '#555' } },
+  { v: 'p', t: 'Normal text', k: 'Ctrl+Alt+0', st: { font: '400 13px Arial', color: 'var(--cde-st-ink)' } },
+  { v: 'title', t: 'Title', k: '', st: { font: '400 20px Arial', color: 'var(--cde-st-ink)' } },
+  { v: 'subtitle', t: 'Subtitle', k: '', st: { font: '400 15px Arial', color: 'var(--cde-st-sub)' } },
+  { v: 1, t: 'Heading 1', k: 'Ctrl+Alt+1', st: { font: '400 18px Arial', color: 'var(--cde-st-ink)' } },
+  { v: 2, t: 'Heading 2', k: 'Ctrl+Alt+2', st: { font: '400 15.5px Arial', color: 'var(--cde-st-ink)' } },
+  { v: 3, t: 'Heading 3', k: 'Ctrl+Alt+3', st: { font: '700 13.5px Arial', color: 'var(--cde-st-sub)' } },
 ];
 const CHARS = '₹ € £ $ ¥ ¢ © ® ™ ° ± × ÷ ≠ ≤ ≥ ≈ ∞ √ µ § ¶ • · … – — ‘ ’ “ ” « » ← → ↑ ↓ ↔ ⇒ ⇔ ✓ ✔ ✗ ✘ ★ ☆ ♦ ● ○ ■ □ ▲ ½ ¼ ¾ ¹ ² ³ α β γ δ π Σ Ω ∆ ∑ ∏ ∫ ✉ ☎ ⚠'.split(' ');
 const IMAGE_MAX = 2 * 1024 * 1024;
