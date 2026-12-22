@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
-import { MkSpin } from '../../../../components/master-kit';
 import Tooltip from '../../../../components/ui/Tooltip';
 import TableFooter from '../../../../components/ui/TableFooter';
+import { Shimmer } from '../../../../components/ui/Shimmer';
 import { CdeSvg } from './ClmDocChrome';
 import './clm-clause-picker.css';
 
@@ -12,6 +12,20 @@ type ClauseRow = { id: number; code: string; clause_type: string; name: string; 
 type TypeRow = { id: number; code: string; name: string; in_use?: number };
 
 const PER_PAGE = 5;
+const SHIM_ROWS = Array.from({ length: PER_PAGE }, (_, i) => (
+  <tr key={i} className="is-shim" aria-hidden="true">
+    <td><div className="cdcl-shim cdcl-shim--c"><Shimmer width={28} height={28} radius={8} /></div></td>
+    <td className="l">
+      <div className="cdcl-cl">
+        <Shimmer width={36} height={36} radius={11} />
+        <div className="cdcl-shim"><Shimmer width={150} height={12} radius={6} /><Shimmer width={110} height={18} radius={6} /></div>
+      </div>
+    </td>
+    <td><div className="cdcl-shim cdcl-shim--c"><Shimmer width={120} height={22} radius={7} /><Shimmer width={56} height={12} radius={6} /></div></td>
+    <td className="l"><div className="cdcl-shim"><Shimmer width="92%" height={10} radius={6} /><Shimmer width="64%" height={10} radius={6} /></div></td>
+    <td><div className="cdcl-act"><Shimmer width={40} height={40} radius={10} /><Shimmer width={40} height={40} radius={10} /></div></td>
+  </tr>
+));
 const SNIPPET_FITS = 140;
 
 const I = {
@@ -148,6 +162,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
   })), [rows]);
 
   const from = total ? (page - 1) * PER_PAGE + 1 : 0;
+  const shim = loading && !rows.length;
 
   const insert = (c: ClauseRow) => {
     onInsert(`${clauseHtml(c)}<p></p>`);
@@ -214,16 +229,16 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
             )}
 
             <div className="cdcl-tw">
-              {rows.length > 0 ? (
-                <table className="cdcl-tb">
+              {rows.length > 0 || shim ? (
+                <table className={`cdcl-tb${shim ? ' mk-scope' : ''}`} aria-busy={shim || undefined}>
                   <colgroup>
                     <col style={{ width: 80 }} /><col style={{ width: '30%' }} /><col style={{ width: '19%' }} /><col /><col style={{ width: 130 }} />
                   </colgroup>
                   <thead>
                     <tr><th>Sr. No</th><th className="l">Clause</th><th>Clause Type</th><th className="l">Clause Content</th><th>Action</th></tr>
                   </thead>
-                  <tbody className={loading ? 'is-busy' : undefined}>
-                    {rows.map((c, i) => {
+                  <tbody className={loading && !shim ? 'is-busy' : undefined}>
+                    {shim ? SHIM_ROWS : rows.map((c, i) => {
                       const used = inDraft.has(norm(c.name));
                       const shown = open.has(c.id);
                       const m = meta.get(c.id) ?? { lines: [], text: '', words: 0 };
@@ -275,8 +290,6 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
                     })}
                   </tbody>
                 </table>
-              ) : loading ? (
-                <div className="cdcl-empty"><MkSpin /><b>Loading clauses…</b></div>
               ) : (
                 <div className="cdcl-empty">
                   <span><CdeSvg d={I.search} s={20} /></span>
