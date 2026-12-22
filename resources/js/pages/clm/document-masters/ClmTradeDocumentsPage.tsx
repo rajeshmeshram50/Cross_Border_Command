@@ -188,7 +188,7 @@ export default function ClmTradeDocumentsPage() {
   ];
 
   return (
-    <MasterPage>
+    <MasterPage className="clm-page">
       {draft && <style>{CLM_CSS}</style>}
       <MasterHeader
         icon={ICON.page}

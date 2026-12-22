@@ -242,7 +242,7 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
   ];
 
   return (
-    <MasterPage className="cdm-kit" busy={exporting}>
+    <MasterPage className="clm-page cdm-kit" busy={exporting}>
       <style>{`
         .cdm-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
         .cdm-kit .cdm-nil { font: 600 11.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #94a3b8; }

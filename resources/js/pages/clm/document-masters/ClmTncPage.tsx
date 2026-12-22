@@ -389,7 +389,7 @@ export default function ClmTncPage() {
   );
 
   return (
-    <MasterPage className="tnc-kit">
+    <MasterPage className="clm-page tnc-kit">
       <style>{`
         .tnc-kit .mk-pill.is-red > i { box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
         .tnc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }

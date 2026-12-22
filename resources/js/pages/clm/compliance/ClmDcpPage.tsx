@@ -263,7 +263,7 @@ export default function ClmDcpPage() {
   const tabWord = tab === 'domestic' ? 'domestic' : 'international';
 
   return (
-    <MasterPage className="dcpl">
+    <MasterPage className="clm-page dcpl">
       {modalOpen && <style>{CLM_CSS}</style>}
 
       <MasterHeader
