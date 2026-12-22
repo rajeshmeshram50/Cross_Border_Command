@@ -585,8 +585,6 @@
 .mk-pop-btn--primary.cde-dlg-danger { background: linear-gradient(135deg, #991b1b, #dc2626 55%, #f87171); box-shadow: 0 10px 24px -6px rgba(220, 38, 38, .55); }
 .mk-pop-btn--primary.cde-dlg-danger:hover:not(:disabled) { box-shadow: 0 12px 26px -6px rgba(220, 38, 38, .65); }
 
-.cde-link { display: flex; gap: 8px; width: 320px; padding: 2px; }
-.cde-link .cde-up { flex: 0 0 auto; }
 
 .cde-in {
   width: 100%;

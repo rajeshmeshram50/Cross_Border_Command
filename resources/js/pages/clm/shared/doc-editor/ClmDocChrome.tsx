@@ -308,7 +308,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
   const [showRuler, setShowRuler] = useState(true);
   const [showOutline, setShowOutline] = useState(false);
   const [showWc, setShowWc] = useState(false);
-  const [dialog, setDialog] = useState<null | 'new' | 'setup' | 'wc' | 'img'>(null);
+  const [dialog, setDialog] = useState<null | 'new' | 'setup' | 'wc' | 'img' | 'link'>(null);
   const chordRef = useRef(0);
   const toast = useToast();
   const modeRef = useRef(actions.onModeChange);
@@ -318,7 +318,6 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
   const [, bump] = useState(0);
   const sizeRef = useRef<HTMLInputElement>(null);
   const anchorRef = useRef<HTMLElement | null>(null);
-  const linkBtnRef = useRef<HTMLButtonElement>(null);
   const [sizeDraft, setSizeDraft] = useState<string | null>(null);
 
   useEffect(() => {
@@ -592,7 +591,11 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
       </div>
     );
   };
-  const linkPanel = () => <LinkPanel editor={editor} onDone={closeMenus} />;
+  const openLink = () => {
+    closeMenus();
+    if (editor && editor.state.selection.empty && editor.isActive('link')) editor.chain().extendMarkRange('link').run();
+    setDialog('link');
+  };
 
   const buildMenus = (): Record<MenuName, Entry[]> => {
     const e = editor;
@@ -653,7 +656,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
           ? { t: 'Placeholder', ic: 'tag', dis: !actions.onInsertToken || !actions.placeholders().length, sub: placeholderItems }
           : { t: 'Placeholder', ic: 'tag', dis: !actions.onPlaceholder, fn: actions.onPlaceholder },
         '-',
-        { t: 'Link', ic: 'link', k: 'Ctrl+K', dis: !has, panel: linkPanel },
+        { t: 'Link', ic: 'link', k: 'Ctrl+K', dis: !has, fn: openLink },
         { t: 'Date', ic: 'cal', dis: !has, fn: insertDate },
         { t: 'Special characters', ic: 'omega', dis: !has, panel: charsPanel },
         { t: 'Horizontal line', ic: 'hr', dis: !has, fn: () => e && run(e).setHorizontalRule().run() },
@@ -852,7 +855,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
         <Ic n="hilite" /><i style={{ background: hc }} />
       </button>
       <i className="cde-tb__sep" />
-      <TbBtn trig bref={linkBtnRef} n="link" title="Insert link (Ctrl+K)" dis={!ed} on={e?.isActive('link') || isOpen('link')} onClick={el => openAt('link', el, { panel: linkPanel() })} />
+      <TbBtn n="link" title="Insert link (Ctrl+K)" dis={!ed} on={e?.isActive('link') || dialog === 'link'} onClick={openLink} />
       <TbBtn trig n="image" title="Insert image" dis={!ed || !hasDocKit(e)} on={isOpen('img')} onClick={el => openAt('img', el, { items: wrapFns(imageItems()), minW: 220 })} />
       <TbBtn trig n="table" title="Insert table" dis={!ed} on={isOpen('tbl')} onClick={el => openAt('tbl', el, { panel: tablePanel() })} />
       <TbBtn n="pb" title="Insert page break (Ctrl+Enter)" dis={!ed} onClick={() => e && run(e).setPageBreak().run()} />
@@ -903,6 +906,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
         <ImageUrlDialog onClose={() => setDialog(null)}
           onInsert={src => { setDialog(null); if (e) run(e).setImage({ src, alt: '' }).run(); }} />
       )}
+      {dialog === 'link' && e && <LinkDialog editor={e} onClose={() => setDialog(null)} />}
       {dialog === 'wc' && <WordCountDialog editor={e} showWc={showWc} onClose={v => { setShowWc(v); setDialog(null); }} />}
     </>
   );
@@ -926,7 +930,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
       return true;
     }
     if (k === 'k') {
-      if (!isOpen('link') && linkBtnRef.current) openAt('link', linkBtnRef.current, { panel: linkPanel() });
+      if (dialog !== 'link') openLink();
       return true;
     }
     if (k === 'enter') { run(e).setPageBreak().run(); return true; }
@@ -972,26 +976,6 @@ function TableGrid({ onPick }: { onPick: (rows: number, cols: number) => void })
   );
 }
 
-function LinkPanel({ editor, onDone }: { editor: Editor | null; onDone: () => void }) {
-  const [url, setUrl] = useState(() => String(editor?.getAttributes('link').href ?? ''));
-  const apply = () => {
-    if (!editor) return;
-    const raw = url.trim();
-    if (!raw) { run(editor).extendMarkRange('link').unsetLink().run(); onDone(); return; }
-    const href = /^(https?:\/\/|mailto:|tel:)/i.test(raw) ? raw : `https://${raw}`;
-    if (editor.state.selection.empty) run(editor).insertContent(`<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(raw)}</a> `).run();
-    else run(editor).extendMarkRange('link').setLink({ href }).run();
-    onDone();
-  };
-  return (
-    <div className="cde-link">
-      <input className="cde-in" autoFocus placeholder="Paste or type a link" value={url} onChange={ev => setUrl(ev.target.value)}
-        onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); apply(); } }} />
-      <button type="button" className="cde-up" onClick={apply}>Apply</button>
-    </div>
-  );
-}
-
 const DLG_Z = 220000;
 
 function WordCountDialog({ editor, showWc, onClose }: { editor: Editor | null; showWc: boolean; onClose: (showWc: boolean) => void }) {
@@ -1008,6 +992,54 @@ function WordCountDialog({ editor, showWc, onClose }: { editor: Editor | null; s
       <label className="cde-cb">
         <input type="checkbox" checked={on} onChange={ev => setOn(ev.target.checked)} /><span />Display word count while typing
       </label>
+    </MasterPopup>
+  );
+}
+
+function LinkDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+  const [initial] = useState(() => {
+    const { from, to } = editor.state.selection;
+    return { text: editor.state.doc.textBetween(from, to, ' '), href: String(editor.getAttributes('link').href ?? '') };
+  });
+  const [text, setText] = useState(initial.text);
+  const [url, setUrl] = useState(initial.href);
+  const [err, setErr] = useState('');
+  const editing = !!initial.href;
+  const apply = () => {
+    const raw = url.trim();
+    if (!raw) {
+      if (!editing) { setErr('Enter the link'); return; }
+      run(editor).extendMarkRange('link').unsetLink().run();
+      onClose();
+      return;
+    }
+    const href = /^(https?:\/\/|mailto:|tel:)/i.test(raw) ? raw : `https://${raw}`;
+    const label = text.trim() || raw;
+    if (editor.state.selection.empty || label !== initial.text.trim()) {
+      run(editor).insertContent(`<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`).run();
+    } else {
+      run(editor).setLink({ href }).run();
+    }
+    onClose();
+  };
+  const enter = (ev: { key: string; preventDefault: () => void }) => { if (ev.key === 'Enter') { ev.preventDefault(); apply(); } };
+  return (
+    <MasterPopup size="narrow" width={440} zIndex={DLG_Z} icon={<Ic n="link" s={24} />} title={editing ? 'Edit link' : 'Insert link'}
+      sub="Link text in the document to a web address" onClose={onClose}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary onClick={apply}><Ic n="tick" s={15} />Apply</MasterPopupButton>
+      </>}>
+      <div className="cde-dlg-f">
+        <MasterField label="Text">
+          <MasterInput autoFocus={!initial.text} value={text} placeholder="Text to display" onChange={ev => setText(ev.target.value)} onKeyDown={enter} />
+        </MasterField>
+        <MasterField label="Link" error={err || undefined}>
+          <MasterInput autoFocus={!!initial.text} value={url} placeholder="Paste a link, e.g. https://www.dgft.gov.in" tone={err ? 'error' : undefined}
+            onChange={ev => { setUrl(ev.target.value); setErr(''); }} onKeyDown={enter} />
+        </MasterField>
+        {editing && <div className="cde-hint"><Ic n="info" s={12} />Clear the link and Apply to remove it.</div>}
+      </div>
     </MasterPopup>
   );
 }
