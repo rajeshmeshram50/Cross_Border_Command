@@ -332,8 +332,16 @@
 .cde-canvas .ctcte-pageview { zoom: var(--cde-zoom, 1); }
 .cde .tpl-page-shell.is-page { width: var(--cde-pw, 794px); box-sizing: content-box; margin: 26px auto 34px; display: flex; flex-direction: column; background: var(--cde-pc, #fff); border: 1px solid #dde9ee; box-shadow: 0 1px 3px rgba(15,23,42,.08), 0 18px 40px -28px rgba(8,47,73,.45); zoom: var(--cde-zoom, 1); }
 .cde-canvas .tpl-page-shell.is-page .ctcte-pageview { zoom: 1; padding: 0; background: transparent; min-height: 0; }
-.cde .tpl-page-shell.is-page .ctcte-pageview .ProseMirror { width: calc(var(--cde-pw, 794px) - var(--pg-ml, 25px) - var(--pg-mr, 25px) - 50px); padding-top: 16px; padding-bottom: 40px; min-height: calc(var(--cde-ph, 1123px) - 201px); background: transparent; box-shadow: none; }
-.cde .tpl-page-shell.is-page [data-pf-sheet] > .ProseMirror { min-height: 0; padding-bottom: calc(40px + var(--pf-tail, 0px)); }
+.cde .tpl-page-shell.is-page .ctcte-pageview .ProseMirror { width: calc(var(--cde-pw, 794px) - var(--pg-ml, 25px) - var(--pg-mr, 25px) - 50px); min-height: calc(var(--cde-ph, 1123px) - 201px); background: transparent; box-shadow: none; padding-top: var(--cde-pt, 16px); padding-bottom: var(--cde-pb, 40px); }
+.cde .tpl-page-shell.is-page [data-pf-sheet] > .ProseMirror { min-height: 0; padding-bottom: calc(var(--cde-pb, 40px) + var(--pf-tail, 0px)); }
+.cde .ctcte-content.ctcte-pageview .ProseMirror,
+.cde .ctcte-content.ctcte-pageview .ProseMirror :is(p, div, li, span, font) { line-height: 1.5; }
+.cde .ctcte-content.ctcte-pageview .ProseMirror :is(strong, em, b, i, u, s, mark, a, code) { line-height: inherit; }
+.cde .ctcte-content.ctcte-pageview .ProseMirror :is(h1, h2, h3) { line-height: 1.3; }
+.cde .ctcte-content.ctcte-pageview .ProseMirror table p { margin: 0 0 8px; }
+.cde .ctcte-content.ctcte-pageview .ProseMirror { letter-spacing: normal; font-kerning: none; }
+.cde .ctcte-content.ctcte-pageview .ProseMirror .ctcte-fb { line-height: 1.91; }
+.cde .ctcte-content.ctcte-pageview .ProseMirror :is(h1, h2, h3) .ctcte-fb { line-height: 1.65; }
 .cde .ctcte-sheetgap { position: relative; display: flex; flex-direction: column; box-sizing: border-box; user-select: none; cursor: default; }
 .cde .ctcte-pagegap-row.is-sheet > td { position: relative; overflow: visible; }
 .cde .ctcte-pagegap-row.is-sheet .ctcte-sheetgap { position: absolute; top: 0; bottom: 0; }

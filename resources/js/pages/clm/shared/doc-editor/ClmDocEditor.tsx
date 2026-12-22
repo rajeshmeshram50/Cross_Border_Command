@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/react';
 import { MasterIcon, MkSpin } from '../../../../components/master-kit';
-import { DEFAULT_PAGE_SETUP, clmPageSize, useClmDocChrome, type ClmDocActions } from './ClmDocChrome';
+import { DEFAULT_PAGE_SETUP, clmPageSize, useClmDocChrome, type ClmDocActions, type ClmDocHf } from './ClmDocChrome';
 import ClmDocRuler, { type ClmDocRulerProps } from './ClmDocRuler';
-import { CTC_PAGINATED_EVENT, ctcRepaginate, setCtcSheet } from '../../operations/CtcRichEditor';
+import { CTC_PAGINATED_EVENT, ctcRepaginate, setCtcSheet, type CtcMargins } from '../../operations/CtcRichEditor';
 import { hfOnPage } from '../../../hrms/doc-templates/HeaderFooterPanel';
 import './clm-doc-editor.css';
 
@@ -55,6 +55,22 @@ const PEN = (
 );
 
 const SHEET_GAP = 24;
+const PDF_EDGE = 25;
+const PDF_FOOT = 54;
+const PDF_LEAD = 18;
+
+const pdfHeaderTop = (hf: ClmDocHf | undefined, margins: CtcMargins | undefined) => {
+  if (!hf) return PDF_EDGE;
+  const [title = '', subtitle = ''] = hf.header;
+  const cellW = (794 - (margins?.left ?? 25) - (margins?.right ?? 25) - 28) * 0.51;
+  const lines = (text: string, charW: number) => {
+    const per = Math.max(1, Math.floor(cellW / charW));
+    return text.split(/\r\n|\r|\n/).reduce((n, l) => n + Math.max(1, Math.ceil(l.length / per)), 0);
+  };
+  const titleBlock = hf.header.length ? lines(title, 10) * 21 + (subtitle ? lines(subtitle, 6.6) * 16 : 0) + 4 : 0;
+  const logo = hf.logo ? Math.max(24, Math.min(200, hf.logoH ?? 62)) : 0;
+  return PDF_EDGE + Math.max(logo, titleBlock) + 32;
+};
 const scrollerOf = (el: HTMLElement | null): HTMLElement | null => {
   for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
     if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p;
@@ -135,6 +151,8 @@ export default function ClmDocEditor({
   const pageLabel = useRef(actions?.pageLabel);
   pageLabel.current = actions?.pageLabel;
   const paged = !!actions?.hf;
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!editor || !canvas || !paged) return;
@@ -143,12 +161,19 @@ export default function ClmDocEditor({
     const foot = shell?.querySelector<HTMLElement>(':scope > .tpl-page-footer') ?? null;
     let stamp = 0;
     let frame = 0;
-    const register = () => setCtcSheet(canvas, {
+    const register = () => {
+      const a = actionsRef.current;
+      const top = pdfHeaderTop(a?.hf?.(), a?.page?.margins);
+      canvas.style.setProperty('--cde-pt', `${Math.max(0, top - (head?.offsetHeight ?? 0)) + PDF_LEAD}px`);
+      canvas.style.setProperty('--cde-pb', `${Math.max(0, PDF_FOOT - (foot?.offsetHeight ?? 0))}px`);
+      setCtcSheet(canvas, {
       pageHeight: sheet.h,
       gap: SHEET_GAP,
       head, foot,
       stamp: String(stamp),
-    });
+      lead: PDF_LEAD,
+      });
+    };
     const scroller = scrollerOf(shell ?? null);
     let margin = '';
     let liveFrame = 0;

@@ -41,6 +41,7 @@ export type CtcSheet = {
   head: HTMLElement | null;
   foot: HTMLElement | null;
   stamp: string;
+  lead?: number;
   paint?: (band: { head: HTMLElement; foot: HTMLElement }, page: number, total: number) => void;
 };
 
@@ -49,6 +50,8 @@ const pageCounts = new WeakMap<object, number>();
 const pageStarts = new WeakMap<object, { doc: PMNode; at: number[] }>();
 const repaginateAsks = new WeakMap<object, number>();
 const LIST_NODES = new Set(['bulletList', 'orderedList', 'taskList']);
+const SPLIT_BLOCK = /^(P|DIV|H[1-6]|BLOCKQUOTE|PRE|LI)$/;
+const FLOW_BLOCK = /^(P|DIV|BLOCKQUOTE|PRE|LI)$/;
 
 export function setCtcSheet(container: HTMLElement, sheet: CtcSheet | null) {
   if (sheet) sheets.set(container, sheet); else sheets.delete(container);
@@ -287,10 +290,12 @@ const PageFlow = Extension.create({
             const tail = parseFloat(dom.parentElement?.style.getPropertyValue('--pf-tail') ?? '') || 0;
             const hh = sheet?.head?.offsetHeight ?? 0;
             const fh = sheet?.foot?.offsetHeight ?? 0;
-            const body = sheet ? Math.max(120, sheet.pageHeight - hh - fh - padTop - (padBottom - tail)) : 0;
+            const lead = sheet?.lead ?? 0;
+            const pagePad = padTop - lead;
+            const body = sheet ? Math.max(120, sheet.pageHeight - hh - fh - pagePad - (padBottom - tail)) : 0;
             const pageH = sheet ? body : PAGE_H;
-            const firstH = sheet ? body : FIRST_H;
-            const extra = sheet ? padBottom - tail + fh + sheet.gap + hh + padTop : PAGE_GAP;
+            const firstH = sheet ? body - lead : FIRST_H;
+            const extra = sheet ? padBottom - tail + fh + sheet.gap + hh + pagePad : PAGE_GAP;
             const floor = sheet ? -(padBottom - tail) : 0;
 
             const rowsOf = (el: HTMLElement): HTMLElement[] | null => {
@@ -311,7 +316,22 @@ const PageFlow = Extension.create({
             const docKids: { node: any; pos: number }[] = [];
             view.state.doc.forEach((node, offset) => docKids.push({ node, pos: offset }));
 
-            type Unit = { top: number; height: number; phys: number; pos: number; size: number; row: boolean; cols: number; brk: boolean; left: number; el: HTMLElement };
+            type Inner = { pt: number; lt: number; h: number };
+            type Unit = { top: number; height: number; phys: number; pos: number; size: number; row: boolean; cols: number; brk: boolean; left: number; el: HTMLElement; inner: Inner[] };
+            const innerOf = (el: HTMLElement): Inner[] => {
+              if (!sheet) return [];
+              const base = offsetIn(el, dom).top;
+              const out: Inner[] = [];
+              let acc = 0;
+              el.querySelectorAll<HTMLElement>(".ctcte-sheetgap").forEach(g => {
+                if (g.closest(".ctcte-pagegap-row")) return;
+                const pt = offsetIn(g, dom).top - base;
+                out.push({ pt, lt: pt - acc, h: g.offsetHeight });
+                acc += g.offsetHeight;
+              });
+              return out;
+            };
+            const innerSum = (inner: Inner[]) => inner.reduce((n, g) => n + g.h, 0);
             const units: Unit[] = [];
             let gapAcc = 0;
             let di = 0;
@@ -338,8 +358,11 @@ const PageFlow = Extension.create({
                     if (liGap) gapAcc -= leadOf(el);
                     liGap = false;
                     const at = offsetIn(el, dom);
-                    units.push({ top: at.top - padTop - gapAcc, height: el.offsetHeight, phys: at.top, pos: ip, size: 0, row: false, cols: 0, brk: false, left: at.left, el });
-                    ip += dk.node.child(ii++).nodeSize;
+                    const inner = innerOf(el);
+                    const size = dk.node.child(ii++).nodeSize;
+                    units.push({ top: at.top - padTop - gapAcc, height: el.offsetHeight - innerSum(inner), phys: at.top, pos: ip, size, row: false, cols: 0, brk: false, left: at.left, el, inner });
+                    gapAcc += innerSum(inner);
+                    ip += size;
                   }
                   return true;
                 }
@@ -348,12 +371,13 @@ const PageFlow = Extension.create({
               const rows = dk.node.type.name === 'table' ? rowsOf(child) : null;
               const content = rows?.filter(r => !r.classList.contains('ctcte-pagegap-row'));
               if (!rows || !content || content.length < dk.node.childCount) {
+                const inner = innerOf(child);
                 units.push({
-                  top: child.offsetTop - padTop - gapAcc, height: child.offsetHeight - own,
+                  top: child.offsetTop - padTop - gapAcc, height: child.offsetHeight - own - innerSum(inner),
                   phys: child.offsetTop, pos: dk.pos, size: dk.node.nodeSize, row: false, cols: 0,
-                  brk: dk.node.type.name === 'pageBreak', left: child.offsetLeft, el: child,
+                  brk: dk.node.type.name === 'pageBreak', left: child.offsetLeft, el: child, inner,
                 });
-                gapAcc += own;
+                gapAcc += own + innerSum(inner);
                 return true;
               }
 
@@ -365,7 +389,7 @@ const PageFlow = Extension.create({
                 const cols = (Array.from(tr.children) as HTMLTableCellElement[])
                   .reduce((n, c) => n + (c.colSpan || 1), 0);
                 const at = sheet ? offsetIn(tr, dom) : { top: tr.offsetTop, left: 0 };
-                units.push({ top: at.top - padTop - gapAcc, height: tr.offsetHeight, phys: at.top, pos: rp, size: 0, row: true, cols, brk: false, left: at.left, el: tr });
+                units.push({ top: at.top - padTop - gapAcc, height: tr.offsetHeight, phys: at.top, pos: rp, size: 0, row: true, cols, brk: false, left: at.left, el: tr, inner: [] });
                 rp += dk.node.child(ri++).nodeSize;
               }
               return true;
@@ -403,6 +427,43 @@ const PageFlow = Extension.create({
                 .forEach(d => brokeBefore.add(d.from));
               let cap = firstH;
               let broke = false;
+              const box = sheet ? dom.getBoundingClientRect() : null;
+              const scale = box && dom.offsetHeight ? box.height / dom.offsetHeight : 1;
+              const toPhys = (u: Unit, off: number) => off + u.inner.reduce((n, g) => n + (g.lt <= off ? g.h : 0), 0);
+              const toLogical = (u: Unit, off: number) => {
+                let out = off;
+                for (const g of u.inner) {
+                  if (off >= g.pt + g.h) out -= g.h;
+                  else if (off > g.pt) return g.lt;
+                }
+                return out;
+              };
+              const splitLine = (u: Unit, boundary: number): { at: number; top: number } | null => {
+                if (!box || u.row || u.brk || !SPLIT_BLOCK.test(u.el.tagName) || u.el.querySelector('table, img, hr')) return null;
+                const lh = parseFloat(getComputedStyle(u.el).lineHeight) || 0;
+                const tall = Array.from(u.el.querySelectorAll<HTMLElement>('.ctcte-fb'), el => ({
+                  rects: Array.from(el.getClientRects()), lh: parseFloat(getComputedStyle(el).lineHeight) || 0,
+                }));
+                const lineLh = (top: number, bottom: number) => tall.reduce((m, t) =>
+                  t.rects.some(r => r.bottom > top && r.top < bottom) ? Math.max(m, t.lh) : m, lh);
+                const x = box.left + (u.left + 2) * scale;
+                const lineAt = (logicalOff: number) => {
+                  const hit = view.posAtCoords({ left: x, top: box.top + (u.phys + toPhys(u, logicalOff)) * scale });
+                  if (!hit) return null;
+                  const $p = view.state.doc.resolve(hit.pos);
+                  if (!$p.parent.isTextblock || hit.pos <= u.pos + 1 || hit.pos >= u.pos + u.size - 1) return null;
+                  const c = view.coordsAtPos(hit.pos, 1);
+                  const ch = (c.bottom - c.top) / scale;
+                  const h = lineLh(c.top, c.bottom);
+                  const physTop = (c.top - box.top) / scale - Math.max(0, (h - ch) / 2) - u.phys;
+                  const top = toLogical(u, physTop);
+                  return { at: hit.pos, top, bottom: top + Math.max(h, ch) };
+                };
+                let line = lineAt(boundary - u.top - 1);
+                if (line && u.top + line.bottom <= boundary + BREAK_JITTER) line = lineAt(line.bottom + 1);
+                if (!line || line.top <= 0) return null;
+                return { at: line.at, top: u.top + line.top };
+              };
 
               units.forEach((u, ui) => {
                 if (broke && sheet) cap = u.top + pageH;
@@ -426,7 +487,13 @@ const PageFlow = Extension.create({
 
                 const over = u.top + need - cap;
                 const overflows = Math.abs(over) <= BREAK_JITTER ? brokeBefore.has(u.pos) : over > 0;
-                if (u.height <= pageH && overflows && (!sheet || u.top > cap - pageH)) {
+                const flowCut = sheet && overflows && u.top < cap && FLOW_BLOCK.test(u.el.tagName) ? splitLine(u, cap) : null;
+                if (flowCut && flowCut.top > u.top + BREAK_JITTER && flowCut.top <= cap + BREAK_JITTER) {
+                  const room = Math.max(0, Math.round(cap - flowCut.top));
+                  bounds.push({ kind: 'band', at: flowCut.at, key: `pgl${flowCut.at}`, h: room + extra, row: false, cols: 0,
+                                line: u.phys + toPhys(u, flowCut.top - u.top) + room, left: u.left });
+                  cap = flowCut.top + pageH;
+                } else if (u.height <= pageH && overflows && (!sheet || u.top > cap - pageH)) {
                   const fill = Math.round(cap - u.top + (sheet ? leadOf(u.el) : 0));
                   const room = Math.max(floor, fill);
                   const line = u.phys + room;
@@ -437,6 +504,14 @@ const PageFlow = Extension.create({
                 }
 
                 while (u.top + u.height > cap + BREAK_JITTER) {
+                  const cut = sheet ? splitLine(u, cap) : null;
+                  if (cut && cut.top > cap - pageH && cut.top <= cap + BREAK_JITTER) {
+                    const room = Math.max(0, Math.round(cap - cut.top));
+                    bounds.push({ kind: 'band', at: cut.at, key: `pgl${cut.at}`, h: room + extra, row: false, cols: 0,
+                                  line: u.phys + toPhys(u, cut.top - u.top) + room, left: u.left });
+                    cap = cut.top + pageH;
+                    continue;
+                  }
                   bounds.push({ kind: 'mark', line: u.phys + (cap - u.top) });
                   cap += pageH;
                 }
@@ -476,7 +551,7 @@ const PageFlow = Extension.create({
                 if (b.kind !== 'band') return;
                 if (sheet) {
                   const total = bounds.length + 1;
-                  const dims = { hh, fh, pt: padTop };
+                  const dims = { hh, fh, pt: pagePad };
                   const width = dom.offsetWidth;
                   const id = `${from}/${total}:${b.h}:${Math.round(b.left)}:${width}:${hh}:${fh}:${sheet.stamp}`;
                   const key = `${b.key.slice(0, 2)}#${b.row ? `r${b.cols}` : 'b'}#${id}`;
@@ -1049,6 +1124,8 @@ const SelectionShadow = Extension.create({
 });
 
 const TOKEN_RE = /\{\{\s*[\w.]+\s*\}\}/g;
+const FALLBACK_RE = /[^\x00-\x7f\xa0-\xff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013\u2014\u2018-\u201a\u201c-\u201e\u2020-\u2022\u2026\u2030\u2039\u203a\u20ac\u2122\ufffc]+/g;
+const FALLBACK_TEST = new RegExp(FALLBACK_RE.source);
 const tokenChipsKey = new PluginKey<DecorationSet>('ctcTokenChips');
 
 const blockTokenDecos = (block: PMNode, start: number): Decoration[] => {
@@ -1057,6 +1134,10 @@ const blockTokenDecos = (block: PMNode, start: number): Decoration[] => {
   for (const m of text.matchAll(TOKEN_RE)) {
     const from = start + (m.index ?? 0);
     out.push(Decoration.inline(from, from + m[0].length, { class: 'ctcte-tok' }));
+  }
+  for (const m of text.matchAll(FALLBACK_RE)) {
+    const from = start + (m.index ?? 0);
+    out.push(Decoration.inline(from, from + m[0].length, { class: 'ctcte-fb' }));
   }
   return out;
 };
@@ -1067,7 +1148,8 @@ const tokenDecosIn = (doc: PMNode, from: number, to: number) => {
   doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return true;
     blocks.push([pos + 1, pos + node.nodeSize - 1]);
-    if (node.textContent.includes('{{')) decos.push(...blockTokenDecos(node, pos + 1));
+    const text = node.textContent;
+    if (text.includes('{{') || FALLBACK_TEST.test(text)) decos.push(...blockTokenDecos(node, pos + 1));
     return false;
   });
   return { decos, blocks };
