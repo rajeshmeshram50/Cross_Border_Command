@@ -207,7 +207,9 @@ const SearchOption = () => {
               .vth-search span.search-widget-icon { left: 15px !important; top: 0 !important; line-height: 42px !important; transform: none !important; font-size: 18px; color: #A0A8BD; }
               .vth-search .form-control:focus ~ span.search-widget-icon { color: #7C3AED; }
               .vth-search span.search-widget-icon-close { right: 14px !important; left: auto !important; color: #94A3B8; cursor: pointer; }
-              .vth-search-kbd { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); font-size: 10.5px; font-weight: 500; color: #6B7280; background: linear-gradient(180deg,#FFF,#F1F3F9); border: 1px solid #E2E6F0; border-bottom-width: 2px; border-radius: 7px; padding: 3px 8px; line-height: 1; pointer-events: none; z-index: 11; }
+              .vth-search-kbd { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); font-size: 10.5px; font-weight: 500; color: #6B7280; background: linear-gradient(180deg,#FFF,#F1F3F9); border: 1px solid #E2E6F0; border-bottom-width: 2px; border-radius: 7px; padding: 0 7px; height: 22px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 2px; line-height: 1; white-space: nowrap; pointer-events: none; z-index: 11; }
+              .vth-search-kbd > span { display: block; line-height: 1; }
+              .vth-search-kbd .kbd-cmd { font-size: 11.5px; }
               [data-bs-theme="dark"] .vth-search .form-control { background: linear-gradient(180deg,#1E2230,#1A1D29); border-color: #2C3242; color: #E5E7EB; }
               [data-bs-theme="dark"] .vth-search-kbd { background: #1E2230; border-color: #2C3242; color: #9CA3AF; }
             `}</style>
@@ -226,7 +228,7 @@ const SearchOption = () => {
                         className="mdi mdi-close-circle search-widget-icon search-widget-icon-close d-none"
                         id="search-close-options"
                     ></span>
-                    {!value && <span className="vth-search-kbd">⌘K</span>}
+                    {!value && <span className="vth-search-kbd" aria-hidden="true"><span className="kbd-cmd">⌘</span><span>K</span></span>}
                 </div>
                 <div className="dropdown-menu dropdown-menu-lg" id="search-dropdown">
                     <SimpleBar style={{ maxHeight: 360 }}>
