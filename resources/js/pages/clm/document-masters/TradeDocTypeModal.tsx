@@ -68,7 +68,7 @@ export default function TradeDocTypeModal({ existing, code, names, onClose, onSa
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are generated and locked</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary busy={saving} onClick={() => void save()}>{MasterIcon.check()}{existing ? 'Update Type' : 'Save Type'}</MasterPopupButton>
+        <MasterPopupButton primary busy={saving} onClick={() => void save()}>{MasterIcon.save()}{existing ? 'Update Type' : 'Save Type'}</MasterPopupButton>
       </>}>
       <MasterPopupCard icon={TYPE_ICON} title="Trade Document Type Details" sub="ID is generated automatically — name the document type">
         <MasterFormGrid cols={2}>

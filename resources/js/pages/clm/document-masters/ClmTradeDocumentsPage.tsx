@@ -46,7 +46,7 @@ function DraftSkeleton({ code, onClose }: { code: string | null; onClose: () => 
       footerStart={<Shimmer width={260} height={30} radius={999} />}
       footer={<>
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary disabled>Save &amp; Next{MasterIcon.chevronRight()}</MasterPopupButton>
+        <MasterPopupButton primary disabled>{MasterIcon.save()}Save &amp; Next{MasterIcon.chevronRight()}</MasterPopupButton>
       </>}>
       <MasterStagesSkeleton className="clm-stages" />
       <div className="tdl-sk" role="status" aria-label="Opening the editor">

@@ -70,7 +70,6 @@ const WZ_ICON = {
   box: svg(16, P.box),
   grid: svg(14, <><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>),
   lock: svg(12, <><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>, 2.4),
-  save: svg(14, <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h6" /></>),
   expand: svg(15, P.expand, 2.4),
   expandSm: svg(14, P.expand),
   tag: svg(14, <><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>),
@@ -804,7 +803,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
             {WZ_ICON.eye}Preview
           </button>
           <button type="button" className="cde-act" disabled={saving} onClick={() => void handleSave(false)}>
-            {savingAs === 'draft' ? <MkSpin /> : WZ_ICON.save}Save Draft
+            {savingAs === 'draft' ? <MkSpin /> : MasterIcon.save()}Save Draft
           </button>
           <button type="button" className="cde-up" disabled={docxUploading || viewOnly} onClick={() => docxRef.current?.click()}
             title={hasContent ? 'Replace the current content with another Word document' : 'Upload a Word document (.docx, .doc) into the editor'}>
@@ -909,13 +908,13 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
         footer={step === 1 ? (
           <>
             <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-            <MasterPopupButton primary busy={saving} onClick={() => void goNext()}>Save &amp; Next{MasterIcon.chevronRight()}</MasterPopupButton>
+            <MasterPopupButton primary busy={saving} onClick={() => void goNext()}>{MasterIcon.save()}Save &amp; Next{MasterIcon.chevronRight()}</MasterPopupButton>
           </>
         ) : (
           <>
             <MasterPopupButton onClick={goBack}>{MasterIcon.chevronLeft()}Previous</MasterPopupButton>
-            <MasterPopupButton busy={saving && savingAs === 'draft'} onClick={() => void handleSave(false)}>{WZ_ICON.save}Save as Draft</MasterPopupButton>
-            <MasterPopupButton primary busy={saving && savingAs === 'final'} onClick={() => void handleSave(true)}>{MasterIcon.check()}{existing ? 'Update Trade Document' : 'Submit Trade Document'}</MasterPopupButton>
+            <MasterPopupButton busy={saving && savingAs === 'draft'} onClick={() => void handleSave(false)}>{MasterIcon.save()}Save as Draft</MasterPopupButton>
+            <MasterPopupButton primary busy={saving && savingAs === 'final'} onClick={() => void handleSave(true)}>{MasterIcon.save()}{existing ? 'Update Trade Document' : 'Submit Trade Document'}</MasterPopupButton>
           </>
         )}>
         <MasterStages className="clm-stages" steps={STEPS} current={step} reached={editingId ? 2 : step} onGoto={n => (n === 1 ? goBack() : void goNext())} />

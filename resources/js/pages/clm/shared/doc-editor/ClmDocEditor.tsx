@@ -291,7 +291,7 @@ export default function ClmDocEditor({
       <footer className="cde-ft">
         <span className={`cde-ft__note${noteOk ? ' is-ok' : ''}`}>{noteOk ? MasterIcon.check() : MasterIcon.info()}<span>{note}</span></span>
         <button type="button" className="cde-btn" disabled={saving} onClick={onReturn}>
-          {saving ? <MkSpin /> : MasterIcon.check()}{returnLabel}
+          {saving ? <MkSpin /> : MasterIcon.save()}{returnLabel}
         </button>
       </footer>
       {chrome.menus}
