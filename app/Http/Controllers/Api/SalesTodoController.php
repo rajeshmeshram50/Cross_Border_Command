@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\SalesMeeting;
 use App\Models\SalesReminder;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class SalesTodoController extends Controller
 {
@@ -141,7 +143,7 @@ class SalesTodoController extends Controller
         $q = SalesMeeting::query()
             ->with(['creator:id,name,email']);
 
-        $this->applyScope($q, $user, $request->query('scope', 'mine'));
+        $this->applyMeetingScope($q, $user, $request->query('scope', 'mine'), $request->integer('branch_id') ?: null);
 
         if ($type = $request->query('type')) {
             if (in_array($type, SalesMeeting::TYPES, true)) {
@@ -154,16 +156,35 @@ class SalesTodoController extends Controller
             }
         }
         if ($search = trim((string) $request->query('search', ''))) {
-            $q->where(function ($w) use ($search) {
-                $w->where('customer', 'ilike', "%{$search}%")
-                  ->orWhere('opp_id', 'ilike', "%{$search}%")
-                  ->orWhere('code', 'ilike', "%{$search}%")
-                  ->orWhere('agenda', 'ilike', "%{$search}%");
+            // A typed % or _ is a character to find, not a wildcard.
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $q->where(function ($w) use ($like) {
+                $w->where('customer', 'ilike', $like)
+                  ->orWhere('opp_id', 'ilike', $like)
+                  ->orWhere('code', 'ilike', $like)
+                  ->orWhere('agenda', 'ilike', $like);
             });
         }
+        if ($request->filled('date_from')) {
+            $q->whereDate('date', '>=', $request->validate(['date_from' => 'date'])['date_from']);
+        }
+        if ($request->filled('date_to')) {
+            $q->whereDate('date', '<=', $request->validate(['date_to' => 'date'])['date_to']);
+        }
 
-        $rows = $q->orderByDesc('date')->orderByDesc('id')->get();
-        return response()->json($rows);
+        $q->orderByDesc('date')->orderByDesc('id');
+
+        // Default page size is 10, capped at 200.
+        $request->validate(['per_page' => 'nullable|integer', 'page' => 'nullable|integer|min:1']);
+        $perPage = min(200, max(1, (int) $request->query('per_page', 10)));
+        $total   = (clone $q)->reorder()->toBase()->count();
+        $rows    = $q->forPage(max(1, (int) $request->query('page', 1)), $perPage)->get();
+        return response()->json([
+            'status' => true,
+            'data'   => $rows,
+            'count'  => $rows->count(),
+            'total'  => $total,
+        ]);
     }
 
     public function nextMeetingCode(Request $request)
@@ -218,7 +239,7 @@ class SalesTodoController extends Controller
                 'type'               => $data['type'],
             ]);
 
-            $row->load('creator:id,name,email');
+            $row->refresh()->load('creator:id,name,email');
             return response()->json($row, 201);
         });
     }
@@ -229,6 +250,11 @@ class SalesTodoController extends Controller
         if (!$user) abort(401);
 
         $row = $this->findMeetingOrFail($user, $id);
+        if ($this->isMeetingLocked($row)) {
+            throw ValidationException::withMessages([
+                'status' => ['This meeting is locked. Revert it to In Progress to edit.'],
+            ]);
+        }
         $data = $this->validateMeetingPayload($request, $id);
 
         if (isset($data['type']) && $data['type'] !== $row->type) {
@@ -263,9 +289,134 @@ class SalesTodoController extends Controller
 
         $row = $this->findMeetingOrFail($user, $id);
         $data = $request->validate([
-            'status' => ['required', Rule::in(SalesMeeting::STATUSES)],
+            'status'         => ['required', Rule::in(SalesMeeting::STATUSES)],
+            'outcome'        => ['nullable', 'string', 'max:1000'],
+            'reason'         => ['nullable', 'string', 'max:100'],
+            'note'           => ['nullable', 'string', 'max:500'],
+            'new_date'       => ['nullable', 'date'],
+            'new_start_time' => ['nullable', 'date_format:H:i'],
+            'new_end_time'   => ['nullable', 'date_format:H:i'],
         ]);
-        $row->update(['status' => $data['status']]);
+
+        $target = $data['status'];
+        if ($target === SalesMeeting::STATUS_IN_PROGRESS) {
+            $row->update([
+                'status'        => $target,
+                'done_at'       => null,
+                'cancel_reason' => null,
+                'cancel_note'   => null,
+                'cancelled_at'  => null,
+                'cancelled_by'  => null,
+            ]);
+            return $this->meetingResponse($row);
+        }
+
+        if ($this->isMeetingLocked($row)) {
+            throw ValidationException::withMessages([
+                'status' => ['This meeting is locked. Revert it to In Progress first.'],
+            ]);
+        }
+
+        if ($target === SalesMeeting::STATUS_DONE) {
+            $row->fill([
+                'status'  => $target,
+                'outcome' => trim((string) ($data['outcome'] ?? '')) ?: null,
+                'done_at' => now(),
+            ]);
+        } elseif ($target === SalesMeeting::STATUS_CANCELLED) {
+            $this->assertReasonAllowed($data['reason'] ?? '', SalesMeeting::CANCEL_REASONS, $data['note'] ?? null);
+            $row->fill([
+                'status'        => $target,
+                'cancel_reason' => $data['reason'],
+                'cancel_note'   => trim((string) ($data['note'] ?? '')) ?: null,
+                'cancelled_at'  => now(),
+                'cancelled_by'  => $user->name,
+            ]);
+        } else {
+            $this->postponeMeeting($row, $data, $user);
+        }
+
+        $row->save();
+        return $this->meetingResponse($row);
+    }
+
+    private function postponeMeeting(SalesMeeting $row, array $data, $user): void
+    {
+        $this->assertReasonAllowed($data['reason'] ?? '', SalesMeeting::POSTPONE_REASONS, $data['note'] ?? null);
+
+        if (empty($data['new_date']) || empty($data['new_start_time']) || empty($data['new_end_time'])) {
+            throw ValidationException::withMessages([
+                'new_date' => ['Pick the new date and time for this meeting.'],
+            ]);
+        }
+
+        $newDate  = Carbon::parse($data['new_date'])->toDateString();
+        $newStart = Carbon::parse($newDate . ' ' . $data['new_start_time']);
+        $newEnd   = Carbon::parse($newDate . ' ' . $data['new_end_time']);
+
+        if ($newDate < now()->toDateString() || ($newDate === now()->toDateString() && $newStart->lte(now()))) {
+            throw ValidationException::withMessages(['new_date' => ['The new slot must be in the future.']]);
+        }
+        if ($newEnd->lte($newStart)) {
+            throw ValidationException::withMessages(['new_end_time' => ['End Time must be greater than Start Time.']]);
+        }
+
+        $currentStart = Carbon::parse($row->date->toDateString() . ' ' . $row->start_time);
+        if ($newStart->lte($currentStart)) {
+            throw ValidationException::withMessages(['new_start_time' => ['The new slot must be later than the current schedule.']]);
+        }
+
+        $this->assertNoScheduleConflict([
+            'opp_id'     => $row->opp_id,
+            'type'       => $row->type,
+            'venue'      => $row->venue,
+            'date'       => $newDate,
+            'start_time' => $data['new_start_time'],
+            'end_time'   => $data['new_end_time'],
+        ], $row->client_id, $row->branch_id, $row->id);
+
+        $history = $row->history ?? [];
+        $history[] = [
+            'from_date'  => $row->date->toDateString(),
+            'from_start' => substr((string) $row->start_time, 0, 5),
+            'from_end'   => substr((string) $row->end_time, 0, 5),
+            'to_date'    => $newDate,
+            'to_start'   => $data['new_start_time'],
+            'to_end'     => $data['new_end_time'],
+            'reason'     => $data['reason'],
+            'note'       => trim((string) ($data['note'] ?? '')) ?: null,
+            'at'         => now()->toIso8601String(),
+            'by'         => $user->name,
+        ];
+
+        $row->fill([
+            'status'          => SalesMeeting::STATUS_POSTPONED,
+            'date'            => $newDate,
+            'start_time'      => $data['new_start_time'],
+            'end_time'        => $data['new_end_time'],
+            'postponed_count' => (int) $row->postponed_count + 1,
+            'history'         => $history,
+        ]);
+    }
+
+    private function isMeetingLocked(SalesMeeting $row): bool
+    {
+        return in_array($row->status, [SalesMeeting::STATUS_DONE, SalesMeeting::STATUS_CANCELLED], true);
+    }
+
+    private function assertReasonAllowed(string $reason, array $allowed, ?string $note): void
+    {
+        if (!in_array($reason, $allowed, true)) {
+            throw ValidationException::withMessages(['reason' => ['Select a valid reason.']]);
+        }
+        if ($reason === 'Other' && trim((string) $note) === '') {
+            throw ValidationException::withMessages(['note' => ['Remarks are required when the reason is Other.']]);
+        }
+    }
+
+    private function meetingResponse(SalesMeeting $row)
+    {
+        $row->load('creator:id,name,email');
         return response()->json($row);
     }
 
@@ -410,6 +561,39 @@ class SalesTodoController extends Controller
         return [null, null];
     }
 
+    /**
+     * Meetings never cross a client. Branch users and employees also stay inside their branch.
+     * Client admins may narrow to one branch with branch_id. Null-client rows are super-admin only.
+     */
+    private function applyMeetingScope($q, $user, string $scope, ?int $branchFilter = null): void
+    {
+        if ($user->user_type !== 'super_admin') {
+            if (!$user->client_id) {
+                $q->whereRaw('1 = 0');
+                return;
+            }
+            $q->where('client_id', $user->client_id);
+
+            if (in_array($user->user_type, ['branch_user', 'employee'], true)) {
+                if (!$user->branch_id) {
+                    $q->whereRaw('1 = 0');
+                    return;
+                }
+                $q->where('branch_id', $user->branch_id);
+            } elseif ($branchFilter) {
+                $q->where('branch_id', $branchFilter);
+            }
+        } elseif ($branchFilter) {
+            $q->where('branch_id', $branchFilter);
+        }
+
+        $scope = $scope === 'all' ? 'all' : 'mine';
+        if ($scope === 'all' && in_array($user->user_type, ['super_admin', 'client_admin', 'client_user'], true)) {
+            return;
+        }
+        $q->where('created_by_user_id', $user->id);
+    }
+
     private function applyScope($q, $user, string $scope): void
     {
         $scope = $scope === 'all' ? 'all' : 'mine';
@@ -451,7 +635,7 @@ class SalesTodoController extends Controller
     private function findMeetingOrFail($user, int $id): SalesMeeting
     {
         $q = SalesMeeting::query();
-        $this->applyScope($q, $user, 'all');
+        $this->applyMeetingScope($q, $user, 'all');
         $row = $q->whereKey($id)->first();
         if (!$row) abort(404, 'Meeting not found.');
         $canTouchAnyone = in_array($user->user_type, ['super_admin', 'client_admin', 'client_user'], true);
