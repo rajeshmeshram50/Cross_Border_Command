@@ -120,7 +120,10 @@ class ExpenseClaimController extends Controller
             ]);
         }
 
-        return response()->json($q->get()->map(fn ($r) => $this->serialize($r)));
+        // Same bulk user preload as the paged path; without it an export of every claim ran one query per row.
+        $all = $q->get();
+        \App\Support\UserRelations::preloadGroups(\App\Support\UserRelations::claimGroups($all));
+        return response()->json($all->map(fn ($r) => $this->serialize($r)));
     }
 
     /* The list's total for the current filters, and, when asked, the summary for
