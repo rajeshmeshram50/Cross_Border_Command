@@ -103,6 +103,7 @@ class ClmTncController extends Controller
     public function categoriesStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
 
@@ -112,7 +113,7 @@ class ClmTncController extends Controller
             'status'     => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
 
-        $row = DB::transaction(function () use ($user, $data) {
+        $row = DB::transaction(function () use ($user, $data, $saveBranch) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
             // Inside the lock: two parallel saves of the same name cannot both pass.
             if ($dup = $this->duplicateCategory($user, $data['name'], $data['short_code'])) {
@@ -122,10 +123,10 @@ class ClmTncController extends Controller
                     'errors'  => ['name' => ['This document category already exists.']],
                 ], 422));
             }
-            $code = $this->nextCode(ClmDocumentCategory::class, $user->client_id, $user->branch_id, 'DC-');
+            $code = $this->nextCode(ClmDocumentCategory::class, $user->client_id, $saveBranch, 'DC-');
             return ClmDocumentCategory::create([
                 'client_id'  => $user->client_id,
-                'branch_id'  => $user->branch_id,
+                'branch_id'  => $saveBranch,
                 'code'       => $code,
                 'short_code' => strtoupper(trim($data['short_code'])),
                 'name'       => trim($data['name']),
@@ -273,6 +274,7 @@ class ClmTncController extends Controller
     public function libraryStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
 
@@ -294,14 +296,14 @@ class ClmTncController extends Controller
         }
 
         $regulatory = $data['regulatory'] ?? ($this->segmentRegulatory($user, $data['segment'] ?? null) ?? 'highly');
-        $row = DB::transaction(function () use ($user, $data, $regulatory) {
+        $row = DB::transaction(function () use ($user, $data, $regulatory, $saveBranch) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
             // The duplicate checks run under the lock, so two requests cannot both pass them.
             if ($conflict = $this->libraryConflict($user, $data)) return $conflict;
-            $code = $this->nextCode(ClmTncLibrary::class, $user->client_id, $user->branch_id, 'TNC-');
+            $code = $this->nextCode(ClmTncLibrary::class, $user->client_id, $saveBranch, 'TNC-');
             return ClmTncLibrary::create([
                 'client_id'  => $user->client_id,
-                'branch_id'  => $user->branch_id,
+                'branch_id'  => $saveBranch,
                 'code'       => $code,
                 'segment'    => $data['segment'] ?? 'General',
                 'segment_ids' => $this->segmentIdsFor($user->client_id, $user->branch_id, $data['segment'] ?? '', $regulatory),
@@ -614,7 +616,10 @@ class ClmTncController extends Controller
                     ->join('clm_segments as s', 's.id', '=', 'p.segment_id')
                     ->select('d.client_id', 'd.code', "d.$typeCol as doc_type", 's.id as seg_id', 's.name as seg_name', 's.regulatory_status')
                     ->distinct();
-                if (\Illuminate\Support\Facades\Schema::hasColumn($docTable, 'deleted_at')) $q->whereNull('d.deleted_at');
+                // Schema does not change at runtime, so the check is cached rather than run per request.
+                $hasDeleted = \Illuminate\Support\Facades\Cache::rememberForever("clm:schema:has:{$docTable}:deleted_at",
+                    fn () => \Illuminate\Support\Facades\Schema::hasColumn($docTable, 'deleted_at'));
+                if ($hasDeleted) $q->whereNull('d.deleted_at');
                 $pairs = $q->get();
             } catch (\Throwable $e) {
                 report($e);
