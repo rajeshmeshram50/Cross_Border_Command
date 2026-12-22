@@ -2,7 +2,7 @@
  * MasterPicker: rich multi-select for "pick records" fields. Picks show as chips in the box and as a
  * removable list under it; the dropdown is portalled to <body>. Escape or an outside click closes it.
  */
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MasterIcon } from './MasterIcon';
 import './tokens.css';
@@ -13,6 +13,11 @@ export type MasterPickOption = {
   title: string;
   /** Avatar letters; defaults to the first letters of the title. */
   initials?: string;
+  /** Shown in the avatar instead of the initials. */
+  icon?: ReactNode;
+  /** Sub-heading the row is listed under; rows of one group must follow each other. */
+  group?: string;
+  groupIcon?: ReactNode;
   code?: string;
   /** Pill after the code; amber = warning. */
   tag?: { label: string; icon?: ReactNode; title?: string; tone?: 'amber' };
@@ -21,6 +26,8 @@ export type MasterPickOption = {
   status?: { label: string; ok: boolean };
   /** Extra words the search should match. */
   keywords?: string;
+  /** Shown at the right end of the row in the dropdown (e.g. a status pill). */
+  end?: ReactNode;
 };
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
@@ -32,6 +39,12 @@ const SEARCH = svg(<><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="1
 const CHECK = MasterIcon.check(null);
 const X = MasterIcon.x(null);
 const CHIPS_SHOWN = 3;
+const KEYS_HINT = (
+  <>
+    {svg(<><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></>)}
+    <b>↑↓</b> to move · <b>Enter</b> to select
+  </>
+);
 
 const initialsOf = (o: MasterPickOption) => o.initials
   ?? (o.title.split(/\s+/).filter(w => /\w/.test(w)).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?');
@@ -66,7 +79,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon }: {
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -85,11 +98,44 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   onSearch?: (q: string) => void;
   /** With onSearch: how many records match in all (options may hold only the first page). */
   total?: number | null;
+  /** Lets the menu be wider than the box; it then lines up with the box's right edge. */
+  menuMinWidth?: number;
+  /** Chips show this icon and a lighter pill instead of the initials avatar. */
+  chipIcon?: ReactNode;
+  /** "N selected" pill before the chevron. */
+  showCount?: boolean;
+  /** One pick only: choosing a row replaces the pick and closes the menu. */
+  single?: boolean;
+  /** Single pick: the picked option's icon is shown in a teal tile before its title. */
+  showIcon?: boolean;
+  /** Code pills in the dropdown rows use the light outlined style instead of the filled one. */
+  softCode?: boolean;
+  /** Rows without their own outline; the picked row is tinted and ends with a round tick. */
+  flat?: boolean;
+  /** Multi-select: a bar under the list with the picked count, Clear and Done, in place of Select all. */
+  footer?: boolean;
+  /** 8px between the search box and the list heading instead of the roomier default. */
+  snug?: boolean;
+  /** Leaves the number out of the list heading. */
+  hideCount?: boolean;
+  /** Icon before the list heading. */
+  groupIcon?: ReactNode;
+  /** List rows show the option's status pill at the right. */
+  rowStatus?: boolean;
+  /** Arrow keys move through the list, Enter picks, with a hint line under it. */
+  keys?: boolean;
+  /** The list shows this many rows, then scrolls; it opens downwards while 1½ rows fit below. */
+  rows?: number;
+  /** Extra class on the dropdown menu, which is rendered outside the form. */
+  menuClassName?: string;
+  /** The list shows this many rows first and adds as many again each time it is scrolled to its end. */
+  pageSize?: number;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [pos, setPos] = useState<CSSProperties>({});
   const [listH, setListH] = useState(340);
+  const [act, setAct] = useState(0);
   const trigRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -99,8 +145,16 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   const list = needle && !onSearch
     ? options.filter(o => [o.title, o.code, o.tag?.label, o.keywords, ...(o.meta ?? []).map(m => m.text)].join(' ').toLowerCase().includes(needle))
     : options;
+  const [shown, setShown] = useState(pageSize ?? 0);
+  useEffect(() => { setShown(pageSize ?? 0); }, [q, open, pageSize]);
+  useEffect(() => { if (pageSize && act >= shown) setShown(act + pageSize); }, [act, shown, pageSize]);
+  const visible = pageSize ? list.slice(0, shown) : list;
+  const more = !!pageSize && shown < list.length;
   const allOn = list.length > 0 && list.every(o => selected.includes(o.value));
-  const toggle = (v: string) => onChange(selected.includes(v) ? selected.filter(x => x !== v) : [...selected, v]);
+  const toggle = (v: string) => {
+    if (single) { onChange(selected.length === 1 && selected[0] === v ? [] : [v]); setOpen(false); return; }
+    onChange(selected.includes(v) ? selected.filter(x => x !== v) : [...selected, v]);
+  };
   const toggleAll = () => onChange(allOn
     ? selected.filter(v => !list.some(o => o.value === v))
     : [...selected, ...list.map(o => o.value).filter(v => !selected.includes(v))]);
@@ -109,20 +163,50 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   const place = () => {
     const r = trigRef.current?.getBoundingClientRect();
     if (!r) return;
+    const hint = (keys ? (menuRef.current?.querySelector<HTMLElement>('.mk-pick__keys')?.offsetHeight ?? 36) : 0)
+      + (footer && !single ? 48 : 0);
     const below = window.innerHeight - r.bottom - 16;
-    const up = below < 300 && r.top > below;
-    const room = (up ? r.top - 22 : below - 6) - 64;
-    setListH(Math.max(160, Math.min(340, room)));
+    const menu = menuRef.current;
+    const gh = (menu?.querySelector<HTMLElement>('.mk-pick__gh')?.offsetHeight ?? 36) + 6;
+    const rowH = (menu?.querySelector<HTMLElement>('.mk-pick__opt')?.offsetHeight ?? 64) + 6;
+    const downRoom = below - 6 - 64 - hint;
+    const up = r.top > below && (rows ? downRoom < gh + rowH * 1.5 : below < 300 + hint);
+    const room = up ? r.top - 22 - 64 - hint : downRoom;
+    setListH(rows
+      ? Math.max(gh + rowH, Math.min(gh + rowH * rows + 14, room))
+      : Math.max(160, Math.min(340, room)));
     /* Portalled to <body>, so it must sit one layer above any popup it opens from. */
     const ov = trigRef.current?.closest<HTMLElement>('.mk-pop-ov');
     const popZ = ov ? Number(getComputedStyle(ov).zIndex) || 0 : 0;
     setPos({
-      left: r.left, width: r.width,
+      ...(menuMinWidth && menuMinWidth > r.width
+        ? (() => { const w = Math.min(menuMinWidth, window.innerWidth - 24); return { left: Math.max(12, r.right - w), width: w }; })()
+        : { left: r.left, width: r.width }),
       ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
       ...(popZ >= 1120 ? { zIndex: popZ + 1 } : {}),
     });
   };
   useLayoutEffect(() => { if (open) place(); }, [open]);
+  useEffect(() => {
+    if (!keys || !open) return;
+    const i = list.findIndex(o => selected.includes(o.value));
+    setAct(i < 0 ? 0 : i);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, q]);
+  useEffect(() => {
+    if (keys && open) menuRef.current?.querySelector('.mk-pick__opt.is-act')?.scrollIntoView({ block: 'nearest' });
+  }, [act, open, keys]);
+  const onSearchKey = (e: ReactKeyboardEvent) => {
+    if (!keys || !list.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setAct(a => (a + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const o = list[Math.min(act, list.length - 1)];
+      if (o) toggle(o.value);
+    }
+  };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { onSearch?.(q); }, [q]);
   useEffect(() => {
@@ -133,7 +217,17 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
       setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
-    const onMove = (e: Event) => { if (!menuRef.current?.contains(e.target as Node)) place(); };
+    const onMove = (e: Event) => {
+      const t = e.target;
+      if (menuRef.current?.contains(t as Node)) return;
+      const trig = trigRef.current;
+      if (trig && t instanceof Element && t.contains(trig)) {
+        const box = t.getBoundingClientRect();
+        const r = trig.getBoundingClientRect();
+        if (r.top < box.top || r.bottom > box.bottom) { setOpen(false); return; }
+      }
+      place();
+    };
     document.addEventListener('mousedown', onDown, true);
     document.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', place);
@@ -154,15 +248,26 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
         <span className="mk-pick__val">
           {!picked.length
             ? <span className="mk-pick__ph">{loading && !options.length ? 'Loading…' : placeholder}</span>
+            : single ? (
+              <span className="mk-pick__one" title={picked[0].title}>
+                {showIcon && picked[0].icon && <span className="mk-pick__one-ic">{picked[0].icon}</span>}
+                <b>{picked[0].title}</b>
+                {picked[0].code && <span className="mk-pick__code is-soft">{picked[0].code}</span>}
+              </span>
+            )
             : <>
               {picked.slice(0, CHIPS_SHOWN).map(o => (
-                <span key={o.value} className="mk-pick__chip" title={o.title}>
-                  <span className="mk-pick__av mk-pick__av--xs">{initialsOf(o)}</span><span>{o.title}</span>
+                <span key={o.value} className={cx('mk-pick__chip', !!chipIcon && 'is-ico')} title={o.title}>
+                  {chipIcon
+                    ? <span className="mk-pick__chip-ic">{chipIcon}</span>
+                    : <span className="mk-pick__av mk-pick__av--xs">{initialsOf(o)}</span>}
+                  <span>{o.title}</span>
                 </span>
               ))}
               {picked.length > CHIPS_SHOWN && <span className="mk-pick__more">+{picked.length - CHIPS_SHOWN} more</span>}
             </>}
         </span>
+        {showCount && picked.length > 0 && <span className="mk-pick__cnt">{picked.length} selected</span>}
         <span className="mk-pick__chev">{CHEV}</span>
       </button>
 
@@ -179,7 +284,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
               <div className="mk-pick__sel">
                 {picked.map(o => (
                   <div key={o.value} className="mk-pick__row">
-                    <span className="mk-pick__av mk-pick__av--sm">{initialsOf(o)}</span>
+                    <span className={cx('mk-pick__av mk-pick__av--sm', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>
                     <div className="mk-pick__b"><Title o={o} /><Meta o={o} /></div>
                     <Status o={o} />
                     <button type="button" className="mk-pick__rm" aria-label={`Remove ${o.title}`} onClick={() => toggle(o.value)}>{X}</button>
@@ -192,28 +297,50 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
       )}
 
       {open && createPortal(
-        <div ref={menuRef} className="mk-pick__menu" style={pos} role="listbox" aria-multiselectable="true">
-          <label className="mk-pick__search">
+        <div ref={menuRef} className={cx('mk-pick__menu', flat && 'is-flat', menuClassName)} style={pos} role="listbox" aria-multiselectable={!single}>
+          <label className={cx('mk-pick__search', snug && 'is-snug')}>
             {SEARCH}
-            <input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} placeholder={searchPlaceholder ?? 'Search…'} autoComplete="off" />
+            <input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} onKeyDown={onSearchKey} placeholder={searchPlaceholder ?? 'Search…'} autoComplete="off" />
           </label>
-          <div className="mk-pick__list" style={{ maxHeight: listH }}>
+          <div className="mk-pick__list" style={{ maxHeight: listH }}
+            onScroll={more ? (e) => {
+              const el = e.currentTarget;
+              if (el.scrollHeight - el.scrollTop - el.clientHeight < 48) setShown(n => n + (pageSize ?? 0));
+            } : undefined}>
             {list.length ? (
               <>
-                <div className="mk-pick__gh">
-                  {groupTitle}<span className="mk-pick__gh-n">{onSearch && total != null ? total : list.length}</span>
-                  <button type="button" className="mk-pick__all" onClick={toggleAll}>{allOn ? 'Deselect all' : 'Select all'}</button>
+                <div className={cx('mk-pick__gh', (groupIcon != null || snug) && 'is-tight')}>
+                  {groupIcon != null && <span className="mk-pick__gh-ic">{groupIcon}</span>}
+                  {groupTitle}{!hideCount && <span className="mk-pick__gh-n">{onSearch && total != null ? total : list.length}</span>}
+                  {!single && !footer && <button type="button" className="mk-pick__all" onClick={toggleAll}>{allOn ? 'Deselect all' : 'Select all'}</button>}
                 </div>
-                {list.map(o => {
+                {visible.map((o, i) => {
                   const on = selected.includes(o.value);
+                  const head = o.group && o.group !== visible[i - 1]?.group ? (
+                    <div className="mk-pick__sub">
+                      {o.groupIcon}{o.group}<span className="mk-pick__sub-n">{list.filter(x => x.group === o.group).length}</span>
+                    </div>
+                  ) : null;
                   return (
-                    <button key={o.value} type="button" role="option" aria-selected={on} className={cx('mk-pick__opt', on && 'is-on')} onClick={() => toggle(o.value)}>
-                      <span className="mk-pick__box">{CHECK}</span>
-                      <span className="mk-pick__av mk-pick__av--lg">{initialsOf(o)}</span>
-                      <span className="mk-pick__b"><Title o={o} /><Meta o={o} /></span>
+                    <Fragment key={o.value}>
+                    {head}
+                    <button type="button" role="option" aria-selected={on} className={cx('mk-pick__opt', on && 'is-on', keys && i === act && 'is-act')}
+                      onClick={() => toggle(o.value)} onMouseMove={keys ? () => setAct(i) : undefined}>
+                      {!single && <span className="mk-pick__box">{CHECK}</span>}
+                      <span className={cx('mk-pick__av mk-pick__av--lg', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>
+                      <span className="mk-pick__b"><Title o={o} softCode={softCode} /><Meta o={o} /></span>
+                      {rowStatus && <Status o={o} />}
+                      {o.end != null && <span className="mk-pick__end">{o.end}</span>}
+                      {flat && single && on && <span className="mk-pick__tick">{CHECK}</span>}
                     </button>
+                    </Fragment>
                   );
                 })}
+                {more && (
+                  <button type="button" className="mk-pick__more" onClick={() => setShown(n => n + (pageSize ?? 0))} aria-live="polite">
+                    Showing {visible.length} of {list.length} · scroll for more
+                  </button>
+                )}
                 {onSearch && total != null && total > list.length && (
                   <div className="mk-pick__none">Showing {list.length} of {total} · type to narrow the list</div>
                 )}
@@ -224,6 +351,14 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
               </div>
             )}
           </div>
+          {keys && list.length > 0 && <div className="mk-pick__keys">{KEYS_HINT}</div>}
+          {footer && !single && (
+            <div className="mk-pick__ft">
+              <span className="mk-pick__ft-n"><b>{picked.length}</b> selected</span>
+              {picked.length > 0 && <button type="button" className="mk-pick__ft-clr" onClick={() => onChange([])}>Clear</button>}
+              <button type="button" className="mk-pick__done" onClick={() => setOpen(false)}>{CHECK}Done</button>
+            </div>
+          )}
         </div>,
         document.body,
       )}

@@ -3,11 +3,16 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\FiltersClmMasterList;
 use App\Http\Controllers\Concerns\HandlesDocxHtmlRoundtrip;
 use App\Models\Client;
 use App\Models\ClmSignatureRequest;
 use App\Models\ClmTradeDocLibrary;
 use App\Models\ClmTradeDocName;
+use App\Support\ClmMasterAccess;
+use App\Support\ClmPartyLabels;
+use App\Models\ClmSegment;
+use App\Support\LibrarySegments;
 use App\Support\MasterVisibility;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Cache;
@@ -15,46 +20,181 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
 
 class ClmTradeDocumentController extends Controller
 {
     use HandlesDocxHtmlRoundtrip;
+    use FiltersClmMasterList;
+
+    private const MODULE = 'clm.trade_documents';
+
+    /** The only doc_type values the master recognises; it used to take any 64 characters. */
+    private const DOC_TYPES = ['Certificate', 'Declaration', 'Undertaking', 'Letter', 'Bond', 'Authorization'];
+
+    /** An unpaged list past this many rows is refused, so a large tenant cannot exhaust memory. */
+    private const UNPAGED_MAX = 5000;
+
+    /* Columns a list row needs. content / header_config / footer_config are never among
+       them - they are ~8 KB a row and the list renders none of it; /{id} serves them. */
+    private const LIST_COLUMNS = [
+        'id', 'client_id', 'branch_id', 'code', 'name', 'title',
+        'doc_type', 'document_scope', 'purpose', 'party', 'regulatory', 'segment',
+        'file_path', 'docx_path', 'docx_original_name',
+        'status', 'created_by', 'updated_by', 'created_at', 'updated_at',
+    ];
+
+    /** 403 body when the user lacks the permission, or null when allowed. */
+    private function denied($user, string $action)
+    {
+        if ($msg = ClmMasterAccess::accessDenial($user, self::MODULE, $action)) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+        return null;
+    }
+
+    /* A route id arrives as a string; a non-numeric or out-of-range one reached the
+       bigint column and surfaced as a 500 rather than a 404. */
+    private function intId($id): int
+    {
+        if (!is_numeric($id) || (string) (int) $id !== (string) $id
+            || (int) $id < 1 || (int) $id > PHP_INT_MAX) abort(404);
+        return (int) $id;
+    }
+
+    /* Single-row lookups for a write. No branch filter: the id already names the row, and
+       a client admin who carries a branch_id was getting a 404 on rows outside it.
+       Who may actually change it stays with hierarchicalDenial below. */
+    private function findForWrite(string $modelClass, $user, $id)
+    {
+        $q = $modelClass::query()->whereKey($this->intId($id));
+        MasterVisibility::applyReadScope($q, $user, null);
+        return $q->firstOrFail();
+    }
+
+    /** Page size, or null for "everything". Rejects a non-numeric or zero per_page. */
+    private function perPage(Request $request): ?int
+    {
+        if (!$request->filled('per_page')) return null;
+        $request->validate(['per_page' => 'integer|min:1|max:200']);
+        return (int) $request->input('per_page');
+    }
+
+    /* CLM_LIST_VIEW_STANDARD.md documents sort_by / sort_dir / date_from / date_to;
+       the shared filter trait reads sort / created_from / created_to. Map one onto the
+       other so both spellings work. */
+    private function normaliseListAliases(Request $request): void
+    {
+        /* doc_type means cert|comp to the shared trait but Certificate|Declaration|… here,
+           so a caller's document type moves to the key this list filters on. */
+        if ($request->filled('doc_type') && in_array($request->input('doc_type'), self::DOC_TYPES, true)) {
+            $request->merge(['document_type' => $request->input('doc_type')]);
+            $request->request->remove('doc_type');
+            $request->query->remove('doc_type');
+        }
+        $this->normaliseScopeAlias($request);
+        if ($request->filled('date_from') && !$request->filled('created_from')) {
+            $request->merge(['created_from' => $request->input('date_from')]);
+        }
+        if ($request->filled('date_to') && !$request->filled('created_to')) {
+            $request->merge(['created_to' => $request->input('date_to')]);
+        }
+        if ($request->filled('sort_by') && !$request->filled('sort')) {
+            $dir = strtolower((string) $request->input('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+            $map = [
+                'name'       => 'name_' . $dir,
+                'title'      => 'name_' . $dir,
+                'code'       => 'code_' . $dir,
+                'created_at' => $dir === 'asc' ? 'oldest' : 'newest',
+                'id'         => $dir === 'asc' ? 'oldest' : 'newest',
+            ];
+            if ($s = $map[(string) $request->input('sort_by')] ?? null) $request->merge(['sort' => $s]);
+        }
+    }
+
+    /* The form's Document Type field holds Domestic / International and sends it as doc_type,
+       which is the legacy Certificate / Declaration column. Move it to the field that owns it,
+       on reads and writes alike, so a save is not refused for a value the form never had. */
+    private function normaliseScopeAlias(Request $request): void
+    {
+        if (!$request->filled('doc_type') || $request->filled('document_scope')) return;
+        $v = strtolower(trim((string) $request->input('doc_type')));
+        if (!in_array($v, ClmTradeDocLibrary::SCOPE_VALUES, true)) return;
+
+        $request->merge(['document_scope' => $v]);
+        $request->request->remove('doc_type');
+        $request->query->remove('doc_type');
+    }
+
+    /** Refuses an unpaged read of a table too large to serialise, naming the way out. */
+    private function unpagedTooLarge($countQuery)
+    {
+        $n = (clone $countQuery)->reorder()->toBase()->count();
+        if ($n <= self::UNPAGED_MAX) return null;
+        return response()->json([
+            'status'  => false,
+            'message' => 'This list has ' . number_format($n) . ' rows, more than the '
+                . number_format(self::UNPAGED_MAX) . ' one response can carry. '
+                . 'Ask for a page with per_page and page, or narrow it with a filter.',
+            'total'   => $n,
+        ], 422);
+    }
+
+    /** Names and titles are printed as-is on PDFs, so markup in them is rejected. */
+    private function hasMarkup(?string $v): bool
+    {
+        $v = (string) $v;
+        return $v !== strip_tags($v) || preg_match('/[<>]/', $v) === 1;
+    }
+
+    /* Every name in "Foods, Oil" must resolve to a segment of this client, or the row
+       would sit in the library matching nothing. */
+    private function unknownSegments($user, ?string $csv, ?int $branchId): array
+    {
+        $tokens = LibrarySegments::tokens($csv);
+        if (!$tokens) return [];
+        $found = LibrarySegments::idsFor((int) $user->client_id, $csv, $branchId);
+        return count($found) >= count($tokens) ? [] : $tokens;
+    }
 
     public function namesIndex(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
+        $this->normaliseListAliases($request);
+        $this->clmValidateList($request);
+
         $branchFilter = $request->integer('branch_id') ?: null;
-        $nameQuery = ClmTradeDocName::query()->orderBy('id', 'desc');
+        $nameQuery = ClmTradeDocName::query()->with('creator:id,name')->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($nameQuery, $user, $branchFilter);
+        $this->applyClmListParams($nameQuery, $request, ['name', 'code']);
 
-        if ($search = trim((string) $request->input('search', ''))) {
-            $like = '%' . $search . '%';
-            $nameQuery->where(function ($w) use ($like) {
-                $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like);
-            });
-        }
-
-        $perPage = $request->filled('per_page')
-            ? min(200, max(1, (int) $request->input('per_page')))
-            : null;
-        $page  = max(1, (int) $request->input('page', 1));
-        $total = $perPage ? (clone $nameQuery)->count() : null;
+        $perPage = $this->perPage($request);
+        $page    = max(1, (int) $request->input('page', 1));
+        if (!$perPage && ($stop = $this->unpagedTooLarge($nameQuery))) return $stop;
+        $total = $perPage ? (clone $nameQuery)->reorder()->toBase()->count() : null;
 
         $rows = $perPage ? $nameQuery->forPage($page, $perPage)->get() : $nameQuery->get();
 
-        $usageQuery = ClmTradeDocLibrary::query();
-        MasterVisibility::applyReadScope($usageQuery, $user, $branchFilter);
-        $usage = $usageQuery
-            ->selectRaw('LOWER(TRIM(name)) as t, COUNT(*) as c')
-            ->groupBy(DB::raw('LOWER(TRIM(name))'))
-            ->pluck('c', 't');
+        /* One GROUP BY over the whole library per call was ~850 ms; it only changes
+           when a draft is saved, which is what the CLM version counter tracks. */
+        $usage = $this->clmCached('tdn-usage:b' . ($branchFilter ?: 0), (int) $user->client_id,
+            function () use ($user, $branchFilter) {
+                $q = ClmTradeDocLibrary::query();
+                MasterVisibility::applyReadScope($q, $user, $branchFilter);
+                return $q->selectRaw('LOWER(TRIM(name)) as t, COUNT(*) as c')
+                    ->groupBy(DB::raw('LOWER(TRIM(name))'))
+                    ->pluck('c', 't')->all();
+            });
         $rows->each(function ($row) use ($usage) {
             $row->in_use = (int) ($usage[mb_strtolower(trim((string) $row->name))] ?? 0);
+            // The list shows "Created by" as a name; created_by alone left it as a dash.
+            $row->setAttribute('created_by_name', $row->creator?->name);
         });
 
         return response()->json([
@@ -68,9 +208,14 @@ class ClmTradeDocumentController extends Controller
     public function namesStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
         $data = $request->validate(['name' => 'required|string|max:255']);
         $name = trim($data['name']);
+        if ($this->hasMarkup($name)) {
+            return response()->json(['status' => false, 'message' => 'The name cannot contain HTML or < > characters.',
+                'errors' => ['name' => ['The name cannot contain HTML or < > characters.']]], 422);
+        }
 
         $result = DB::transaction(function () use ($user, $name) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
@@ -105,11 +250,17 @@ class ClmTradeDocumentController extends Controller
     public function namesUpdate(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmTradeDocName::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
-        $row = $lookup->firstOrFail();
+        if ($stop = $this->denied($user, 'edit')) return $stop;
+        $row = $this->findForWrite(ClmTradeDocName::class, $user, $id);
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+
+        // Disable / enable only: a status change is direct, with no in-use check.
+        if ($request->has('status') && count(array_diff(array_keys($request->all()), ['status'])) === 0) {
+            $request->validate(['status' => 'required|in:active,inactive']);
+            $row->update(['status' => $request->input('status'), 'updated_by' => $user->id]);
+            return response()->json(['status' => true, 'data' => $row->fresh()]);
         }
 
         $usedBy = ClmTradeDocLibrary::where('client_id', $user->client_id)
@@ -125,6 +276,10 @@ class ClmTradeDocumentController extends Controller
 
         $data = $request->validate(['name' => 'required|string|max:255']);
         $name = trim($data['name']);
+        if ($this->hasMarkup($name)) {
+            return response()->json(['status' => false, 'message' => 'The name cannot contain HTML or < > characters.',
+                'errors' => ['name' => ['The name cannot contain HTML or < > characters.']]], 422);
+        }
 
         $dupe = ClmTradeDocName::query()
             ->whereKeyNot($row->id)
@@ -144,9 +299,8 @@ class ClmTradeDocumentController extends Controller
     public function namesDestroy(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmTradeDocName::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
-        $row = $lookup->firstOrFail();
+        if ($stop = $this->denied($user, 'delete')) return $stop;
+        $row = $this->findForWrite(ClmTradeDocName::class, $user, $id);
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
@@ -169,60 +323,81 @@ class ClmTradeDocumentController extends Controller
     public function libraryIndex(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
+        $this->normaliseListAliases($request);
+        $this->clmValidateList($request);
+        $request->validate([
+            'regulatory'   => ['nullable', Rule::in(ClmTradeDocLibrary::REG_VALUES)],
+            'document_type' => ['nullable', Rule::in(self::DOC_TYPES)],
+            'document_scope' => ['nullable', Rule::in(ClmTradeDocLibrary::SCOPE_VALUES)],
+        ]);
+
         $branchFilter = $request->integer('branch_id') ?: null;
-        $libQuery = ClmTradeDocLibrary::query()->orderBy('id', 'desc');
+        /* Never select content / header_config / footer_config: at ~8 KB a row they turned
+           a 100-row page into 788 KB and the whole library into a 25 MB reply. /{id} has them. */
+        $libQuery = ClmTradeDocLibrary::query()->select(self::LIST_COLUMNS)
+            ->with('creator:id,name')->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($libQuery, $user, $branchFilter);
 
-        if ($request->input('view') === 'list') {
-            $libQuery->select([
-                'id', 'client_id', 'branch_id', 'code', 'name', 'title',
-                'doc_type', 'purpose', 'party', 'regulatory', 'segment',
-                'file_path', 'docx_path', 'docx_original_name',
-                'status', 'created_at', 'updated_at',
-            ]);
+        if ($t = $request->input('document_type')) $libQuery->where('doc_type', $t);
+        if ($r = $request->input('regulatory'))    $libQuery->where('regulatory', $r);
+        if ($seg = trim((string) $request->input('segment', ''))) {
+            $libQuery->where('segment', 'ilike', '%' . addcslashes($seg, '%_\\') . '%');
         }
-
-        if ($search = trim((string) $request->input('search', ''))) {
-            $like = '%' . $search . '%';
-            $libQuery->where(function ($w) use ($like) {
-                $w->where('name', 'ilike', $like)
-                  ->orWhere('code', 'ilike', $like)
-                  ->orWhere('title', 'ilike', $like)
-                  ->orWhere('doc_type', 'ilike', $like);
+        $this->applyClmListParams($libQuery, $request, ['name', 'code', 'title', 'doc_type', 'party', 'segment'],
+            // "Customer" and "Trackable Services" are labels; the column holds Buyer and Supplier-Trackable.
+            function ($w, $like) use ($request) {
+                foreach (ClmPartyLabels::storedValuesMatching((string) ($request->input('q') ?? $request->input('search', ''))) as $v) {
+                    $w->orWhere('party', 'ilike', '%' . addcslashes($v, '%_\\') . '%');
+                }
             });
-        }
 
-        $perPage = $request->filled('per_page')
-            ? min(200, max(1, (int) $request->input('per_page')))
-            : null;
-        $page  = max(1, (int) $request->input('page', 1));
-        $total = $perPage ? (clone $libQuery)->count() : null;
+        /* Counted with every filter and the search on, but before the sub-tab filter, so each
+           tab keeps its own number while the other tab is open. */
+        $counts = (clone $libQuery)->reorder()->toBase()
+            ->select('document_scope', DB::raw('COUNT(*) as c'))
+            ->groupBy('document_scope')->pluck('c', 'document_scope');
+        $scopeCounts = ['domestic' => (int) $counts->get('domestic', 0), 'international' => (int) $counts->get('international', 0)];
+
+        if ($scope = $request->input('document_scope')) $libQuery->where('document_scope', $scope);
+
+        $perPage = $this->perPage($request);
+        $page    = max(1, (int) $request->input('page', 1));
+        if (!$perPage && ($stop = $this->unpagedTooLarge($libQuery))) return $stop;
+        $total = $perPage ? (clone $libQuery)->reorder()->toBase()->count() : null;
 
         $rows = $perPage ? $libQuery->forPage($page, $perPage)->get() : $libQuery->get();
 
         $signedIds = ClmSignatureRequest::signedDraftIds($user->client_id, ClmSignatureRequest::DOC_TRADE);
-        $rows->each(fn ($r) => $r->setAttribute('is_signed', in_array((int) $r->id, $signedIds, true)));
+        $rows->each(function ($r) use ($signedIds) {
+            $r->setAttribute('is_signed', in_array((int) $r->id, $signedIds, true));
+            // The list shows "Drafted by" as a name; created_by alone left it as a dash.
+            $r->setAttribute('created_by_name', $r->creator?->name);
+        });
 
         return response()->json([
-            'status' => true,
-            'data'   => $rows,
-            'count'  => $rows->count(),
-            'total'  => $total ?? $rows->count(),
+            'status'       => true,
+            'data'         => $rows,
+            'count'        => $rows->count(),
+            'total'        => $total ?? $rows->count(),
+            'scope_counts' => $scopeCounts,
         ]);
     }
 
     public function libraryShow(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $query = ClmTradeDocLibrary::query();
+        if ($stop = $this->denied($user, 'view')) return $stop;
+        $query = ClmTradeDocLibrary::query()->with('creator:id,name');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
-        $row = $query->findOrFail((int) $id);
+        $row = $query->findOrFail($this->intId($id));
 
         $signedIds = ClmSignatureRequest::signedDraftIds($user->client_id, ClmSignatureRequest::DOC_TRADE);
         $row->setAttribute('is_signed', in_array((int) $row->id, $signedIds, true));
+        $row->setAttribute('created_by_name', $row->creator?->name);
 
         return response()->json(['status' => true, 'data' => $row]);
     }
@@ -230,46 +405,139 @@ class ClmTradeDocumentController extends Controller
     public function libraryStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
+        $this->normaliseScopeAlias($request);
 
         $data = $request->validate([
             'name'      => 'required|string|max:255',
             'title'     => 'required|string|max:255',
-            'doc_type'  => 'required|string|max:64',
+            // Nullable: the form stopped collecting it when Document Type became the scope.
+            'doc_type'  => ['nullable', Rule::in(self::DOC_TYPES)],
+            'document_scope' => ['sometimes', 'required', Rule::in(ClmTradeDocLibrary::SCOPE_VALUES)],
             'purpose'   => 'required|string|max:500',
             'party'     => 'required|string|max:255',
-            'regulatory' => 'nullable|string|in:highly,less',
-            'segment'    => 'required|string|max:500',
+            // The column is NOT NULL with a 'less' default; a literal null used to be a 500.
+            'regulatory' => ['sometimes', Rule::in(ClmTradeDocLibrary::REG_VALUES)],
+            'segment'    => 'required|string|max:255',   // the column is varchar(255), not 500
             'file_path' => 'nullable|string|max:500',
             'content'   => 'nullable|string',
             'header_config' => 'nullable|array',
             'footer_config' => 'nullable|array',
         ]);
 
+        if ($bad = $this->rejectLibraryPayload($user, $data, null)) return $bad;
         if ($over = $this->contentOverLimit($data)) return $over;
+        // No regulatory sent: take the segment's, so a highly regulated segment is not stored as 'less'.
+        $data['regulatory'] = $data['regulatory'] ?? $this->singleSegmentRegulatory($user, $data['segment'], null) ?? ClmTradeDocLibrary::REG_LESS;
 
-        $row = DB::transaction(function () use ($user, $data) {
+        $result = DB::transaction(function () use ($user, $data) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
+            // Re-checked under the lock: two parallel creates both cleared the check before.
+            if ($this->duplicateTitle($user, $data['title'], $data['name'])) return ['dupe' => true];
             $code = $this->nextCode(ClmTradeDocLibrary::class, $user->client_id, $user->branch_id, 'TDL-');
-            return ClmTradeDocLibrary::create($data + [
+            return ['row' => ClmTradeDocLibrary::create($data + [
                 'client_id'  => $user->client_id,
                 'branch_id'  => $user->branch_id,
                 'code'       => $code,
+                'regulatory' => $data['regulatory'] ?? ClmTradeDocLibrary::REG_LESS,
+                // Spelled out so the created row answers with its scope, not a null the column defaults away.
+                'document_scope' => $data['document_scope'] ?? 'domestic',
                 'created_by' => $user->id,
                 'updated_by' => $user->id,
-            ]);
+            ])];
         });
-        return response()->json(['status' => true, 'data' => $row->makeHidden('content')], 201);
+        if (!empty($result['dupe'])) return $this->duplicateTitleResponse($data['title']);
+        return response()->json(['status' => true, 'data' => $result['row']->makeHidden('content')], 201);
+    }
+
+    /* Shared store / update checks: markup, an unknown type and an unknown segment.
+       $branchId is null on every call: the type and segment masters are client-wide, and
+       scoping these checks to the caller's branch refused every draft on a branch that
+       owns no master rows. Who may write the row is settled by hierarchicalDenial. */
+    private function rejectLibraryPayload($user, array $data, ?int $branchId, $existing = null)
+    {
+        foreach (['name', 'title'] as $f) {
+            if (isset($data[$f]) && $this->hasMarkup($data[$f])) {
+                return response()->json(['status' => false, 'message' => 'The ' . $f . ' cannot contain HTML or < > characters.',
+                    'errors' => [$f => ['The ' . $f . ' cannot contain HTML or < > characters.']]], 422);
+            }
+        }
+        if (isset($data['name'])) {
+            /* Types are looked up across the client, not the caller's branch: an admin sitting on a
+               branch that owns no type rows could not save any draft at all. */
+            $q = ClmTradeDocName::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['name']))]);
+            MasterVisibility::applyReadScope($q, $user, null);
+            if (!$q->exists()) {
+                $msg = 'There is no trade document type named "' . trim($data['name']) . '". Add it under Trade Document Type first.';
+                return response()->json(['status' => false, 'message' => $msg, 'errors' => ['name' => [$msg]]], 422);
+            }
+        }
+        if (isset($data['segment']) && $bad = $this->unknownSegments($user, $data['segment'], $branchId)) {
+            $msg = 'This segment is not in the Segment master: ' . implode(', ', $bad) . '.';
+            return response()->json(['status' => false, 'message' => $msg, 'errors' => ['segment' => [$msg]]], 422);
+        }
+        // The regulatory must match the segment it is filed under (the stored values, when a field is not sent).
+        $segText = $data['segment'] ?? $existing?->segment;
+        $reg = $data['regulatory'] ?? $existing?->regulatory;
+        if ($segText && $reg && $hit = $this->regulatoryMismatch($user, (string) $segText, (string) $reg, $branchId)) {
+            $label = $hit['reg'] === ClmTradeDocLibrary::REG_HIGHLY ? 'Highly Regulated' : 'Less Regulated';
+            $msg = "{$hit['name']} is {$label} — the regulatory status must match the segment.";
+            return response()->json(['status' => false, 'message' => $msg, 'errors' => ['regulatory' => [$msg]]], 422);
+        }
+        return null;
+    }
+
+    /** The segment a library row resolves to, when it is exactly one; its regulatory, or null. */
+    private function singleSegmentRegulatory($user, ?string $csv, ?int $branchId): ?string
+    {
+        $ids = LibrarySegments::idsFor((int) $user->client_id, $csv, $branchId);
+        if (count($ids) !== 1) return null;
+        return ClmSegment::withoutGlobalScopes()->whereKey($ids[0])->value('regulatory_status');
+    }
+
+    /** The first segment in the text whose regulatory differs from $reg, or null. */
+    private function regulatoryMismatch($user, string $csv, string $reg, ?int $branchId): ?array
+    {
+        $ids = LibrarySegments::idsFor((int) $user->client_id, $csv, $branchId);
+        if (!$ids) return null;
+        $seg = ClmSegment::withoutGlobalScopes()->whereIn('id', $ids)->where('regulatory_status', '<>', $reg)
+            ->first(['name', 'regulatory_status']);
+        return $seg ? ['name' => $seg->name, 'reg' => $seg->regulatory_status] : null;
+    }
+
+    /** Two drafts of the same type may not share a title inside one scope. */
+    private function duplicateTitle($user, string $title, string $name, $exceptId = null): bool
+    {
+        $q = ClmTradeDocLibrary::query()
+            ->whereRaw('LOWER(TRIM(title)) = ?', [mb_strtolower(trim($title))])
+            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($name))]);
+        if ($exceptId) $q->whereKeyNot($exceptId);
+        MasterVisibility::applyReadScope($q, $user, $user->branch_id ?: null);
+        return $q->exists();
+    }
+
+    private function duplicateTitleResponse(string $title)
+    {
+        $msg = "A trade document titled \"{$title}\" already exists for this type. Pick a different title.";
+        return response()->json(['status' => false, 'message' => $msg, 'errors' => ['title' => [$msg]]], 422);
     }
 
     public function libraryUpdate(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmTradeDocLibrary::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
-        $row = $lookup->firstOrFail();
+        if ($stop = $this->denied($user, 'edit')) return $stop;
+        $row = $this->findForWrite(ClmTradeDocLibrary::class, $user, $id);
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+        $this->normaliseScopeAlias($request);
+
+        // Disable / enable only: a status change is direct, even for a signed draft.
+        if ($request->has('status') && count(array_diff(array_keys($request->all()), ['status'])) === 0) {
+            $request->validate(['status' => 'required|in:active,inactive']);
+            $row->update(['status' => $request->input('status'), 'updated_by' => $user->id]);
+            return response()->json(['status' => true, 'data' => $row->fresh()]);
         }
 
         if (ClmSignatureRequest::hasSignedDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_TRADE)) {
@@ -282,17 +550,25 @@ class ClmTradeDocumentController extends Controller
         $data = $request->validate([
             'name'      => 'sometimes|required|string|max:255',
             'title'     => 'sometimes|required|string|max:255',
-            'doc_type'  => 'sometimes|required|string|max:64',
+            'doc_type'  => ['sometimes', 'required', Rule::in(self::DOC_TYPES)],
+            'document_scope' => ['sometimes', 'required', Rule::in(ClmTradeDocLibrary::SCOPE_VALUES)],
             'purpose'   => 'sometimes|required|string|max:500',
             'party'     => 'sometimes|required|string|max:255',
-            'regulatory' => 'sometimes|nullable|string|in:highly,less',
-            'segment'    => 'sometimes|required|string|max:500',
+            // Not nullable: the column is NOT NULL, so a literal null was a 500.
+            'regulatory' => ['sometimes', 'required', Rule::in(ClmTradeDocLibrary::REG_VALUES)],
+            'segment'    => 'sometimes|required|string|max:255',
             'file_path' => 'nullable|string|max:500',
             'content'   => 'nullable|string',
             'header_config' => 'nullable|array',
             'footer_config' => 'nullable|array',
         ]);
 
+        if ($bad = $this->rejectLibraryPayload($user, $data, null, $row)) return $bad;
+        if (isset($data['title']) || isset($data['name'])) {
+            $title = $data['title'] ?? (string) $row->title;
+            $name  = $data['name']  ?? (string) $row->name;
+            if ($this->duplicateTitle($user, $title, $name, $row->id)) return $this->duplicateTitleResponse($title);
+        }
         if ($over = $this->contentOverLimit($data, $this->htmlTextLength($row->content))) return $over;
 
         $isBlank = fn ($html) => trim(html_entity_decode(strip_tags((string) $html)), " \t\n\r\0\x0B\xC2\xA0") === '';
@@ -320,9 +596,8 @@ class ClmTradeDocumentController extends Controller
     public function libraryDestroy(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmTradeDocLibrary::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
-        $row = $lookup->firstOrFail();
+        if ($stop = $this->denied($user, 'delete')) return $stop;
+        $row = $this->findForWrite(ClmTradeDocLibrary::class, $user, $id);
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
@@ -338,26 +613,26 @@ class ClmTradeDocumentController extends Controller
         return response()->json(['status' => true, 'message' => 'Deleted']);
     }
 
+    /* Highest suffix in one aggregate. This used to pluck every code in the scope while
+       holding the client lock, so each create read the whole table. */
     private function nextCode(string $modelClass, int $clientId, ?int $branchId, string $prefix): string
     {
-        $query = $modelClass::where('client_id', $clientId);
-        $branchId === null ? $query->whereNull('branch_id') : $query->where('branch_id', $branchId);
-        $codes = $query->pluck('code')->all();
-        $maxN  = 0;
-        $taken = [];
-        $re    = '/^' . preg_quote($prefix, '/') . '(\d+)$/';
-        foreach ($codes as $c) {
-            if (preg_match($re, (string) $c, $m)) {
-                $n = (int) $m[1];
-                if ($n > $maxN) $maxN = $n;
-            }
-            $taken[(string) $c] = true;
-        }
+        $base = fn () => tap($modelClass::where('client_id', $clientId), function ($q) use ($branchId) {
+            $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
+        });
+
+        $len  = strlen($prefix) + 1;
+        $maxN = (int) $base()
+            ->where('code', 'like', $prefix . '%')
+            ->whereRaw("SUBSTRING(code FROM {$len}) ~ '^[0-9]+\$'")
+            ->max(DB::raw("CAST(SUBSTRING(code FROM {$len}) AS BIGINT)"));
+
+        // A gap left by a deleted row can still collide, so step past anything taken.
         $n = $maxN;
         do {
             $n++;
             $code = sprintf('%s%03d', $prefix, $n);
-        } while (isset($taken[$code]));
+        } while ($base()->where('code', $code)->exists());
         return $code;
     }
 
@@ -629,11 +904,19 @@ class ClmTradeDocumentController extends Controller
     public function uploadDocx(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmTradeDocLibrary::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
-        $row = $lookup->firstOrFail();
+        if ($stop = $this->denied($user, 'edit')) return $stop;
+        $row = $this->findForWrite(ClmTradeDocLibrary::class, $user, $id);
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+
+        /* The same guard libraryUpdate applies. Without it an upload replaced the body of
+           a document the customer had already signed. */
+        if (ClmSignatureRequest::hasSignedDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_TRADE)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'This trade document has already been signed by the customer/consignee, so its content can no longer be replaced.',
+            ], 422);
         }
 
         $this->validateDocxUpload($request);
@@ -743,11 +1026,14 @@ class ClmTradeDocumentController extends Controller
     public function libraryForParty(Request $request, $party)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
 
-        $q = ClmTradeDocLibrary::where('client_id', $user->client_id);
+        /* Always list columns only. This fed a picker and was shipping every row's drafted
+           body - 69.7 MB for one party - which the picker never reads. */
+        $q = ClmTradeDocLibrary::where('client_id', $user->client_id)->select(self::LIST_COLUMNS);
         $key = strtolower(trim((string) $party));
 
         if ($key === 'buyer' || $key === 'customer') {
@@ -769,16 +1055,14 @@ class ClmTradeDocumentController extends Controller
             $q->where('party', 'like', '%' . $party . '%');
         }
 
-        if ($request->input('view') === 'list') {
-            $q->select([
-                'id', 'client_id', 'branch_id', 'code', 'name', 'title',
-                'doc_type', 'purpose', 'party', 'regulatory', 'segment',
-                'file_path', 'docx_path', 'docx_original_name',
-                'status', 'created_at', 'updated_at',
-            ]);
-        }
+        // Only documents that are switched on can be attached to a party.
+        if (!$request->boolean('include_inactive')) $q->where('status', 'active');
 
-        $rows = $q->orderBy('id')->get();
+        $q->orderBy('id');
+        $perPage = $this->perPage($request);
+        if (!$perPage && ($stop = $this->unpagedTooLarge($q))) return $stop;
+        $rows = $perPage ? $q->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $q->get();
+
         return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count()]);
     }
 }

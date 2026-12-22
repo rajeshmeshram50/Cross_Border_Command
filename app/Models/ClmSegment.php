@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ClmSegment extends Model
 {
+    use \App\Models\Concerns\HasClmCreator;
+
     use BelongsToTenant;
 
     protected static function booted(): void
@@ -19,6 +21,10 @@ class ClmSegment extends Model
     public const REG_HIGHLY = 'highly';
     public const REG_LESS   = 'less';
     public const REG_VALUES = [self::REG_HIGHLY, self::REG_LESS];
+
+    /* What the list and the export print for each stored value. The search
+       matches these as well, so "Low Regulatory" finds the "less" rows. */
+    public const REG_LABELS = [self::REG_HIGHLY => 'High Regulatory', self::REG_LESS => 'Low Regulatory'];
 
     public const BC_ALLOWED     = 'allowed';
     public const BC_NOT_ALLOWED = 'not_allowed';

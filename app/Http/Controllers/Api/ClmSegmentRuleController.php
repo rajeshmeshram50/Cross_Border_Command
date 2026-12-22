@@ -11,36 +11,189 @@ use App\Models\ClmSegment;
 use App\Models\ClmSegmentRule;
 use App\Models\ClmTradeLicense;
 use App\Support\MasterBundleCache;
+use App\Support\ClmMasterAccess;
 use App\Support\MasterVisibility;
+use App\Support\SegmentGuard;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class ClmSegmentRuleController extends Controller
 {
+    /* The DCP sits under the Segment master, so it is gated on the same module. */
+    private const MODULE = 'clm.segment';
+
+    private function denied($user, string $action)
+    {
+        if ($msg = ClmMasterAccess::accessDenial($user, self::MODULE, $action)) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+        return null;
+    }
+
+    /* A route id arrives as a string; a non-numeric one reached the bigint column
+       and surfaced as a 500 rather than a 404. */
+    private function intId($id): int
+    {
+        if (!is_numeric($id) || (string) (int) $id !== (string) $id || (int) $id < 1) abort(404);
+        return (int) $id;
+    }
+
     public function index(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'counts' => ['all' => 0, 'highly' => 0, 'less' => 0]]);
         }
-        $query = ClmSegmentRule::query()->orderByDesc('id');
+        $request->validate([
+            'status' => 'nullable|in:active,inactive', 'page' => 'nullable|integer|min:1',
+            'sort' => 'nullable|in:newest,oldest,code_asc,code_desc',
+            'created_from' => 'nullable|date_format:Y-m-d', 'created_to' => 'nullable|date_format:Y-m-d',
+        ]);
+        $query = ClmSegmentRule::query();
+        $sort = (string) $request->input('sort', 'newest');
+        if (str_starts_with($sort, 'code')) {
+            $query->orderBy('rule_code', str_ends_with($sort, 'desc') ? 'desc' : 'asc');
+        }
+        $query->orderBy('id', $sort === 'oldest' ? 'asc' : 'desc');   // id breaks ties so pages are stable
+        if ($from = $request->input('created_from')) $query->whereDate('created_at', '>=', $from);
+        if ($to = $request->input('created_to')) $query->whereDate('created_at', '<=', $to);
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
-        $rows = $query->get();
+
+        if (in_array($status = (string) $request->input('status', ''), ['active', 'inactive'], true)) {
+            $query->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = ?", [$status]);
+        }
+        // Exact match for the popup's "is there already a rule for this segment" check.
+        if ($request->filled('segment_code')) {
+            $query->where('segment_code', trim((string) $request->input('segment_code')));
+        }
+        if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            /* doc_selections is searched as text so a document code still finds its rule
+               even though the list no longer carries the selections. */
+            $query->where(function ($w) use ($like) {
+                $w->where('segment_code', 'ilike', $like)->orWhere('rule_code', 'ilike', $like)
+                    ->orWhere('document_type', 'ilike', $like)
+                    ->orWhereRaw('CAST(doc_selections AS TEXT) ilike ?', [$like])
+                    ->orWhereRaw('CAST(auths_json AS TEXT) ilike ?', [$like])
+                    ->orWhereRaw('segment_id IN (SELECT id FROM clm_segments WHERE name ilike ?)', [$like]);
+            });
+        }
+
+        // Tab counts ignore the document_type and regulatory_status filters; the list itself does not.
+        $typeBase = clone $query;
+        if (in_array($docType = (string) $request->input('document_type', ''), ClmSegmentRule::DOC_TYPE_VALUES, true)) {
+            $query->where('document_type', $docType);
+        }
+        $typeKey = MasterBundleCache::scopeKey('clm:segment-rules:type-counts', $user, $request->integer('branch_id') ?: null)
+            . ':' . md5($typeBase->toSql() . '|' . json_encode($typeBase->getBindings()));
+        $typeCounts = MasterBundleCache::remember($typeKey, now()->addMinutes(5), function () use ($typeBase) {
+            $out = [];
+            foreach (ClmSegmentRule::DOC_TYPE_VALUES as $dt) $out[$dt] = ['all' => 0, 'highly' => 0, 'less' => 0];
+            $grouped = (clone $typeBase)->reorder()->toBase()
+                ->selectRaw('document_type, regulatory_status, COUNT(*) AS n')
+                ->groupBy('document_type', 'regulatory_status')->get();
+            foreach ($grouped as $g) {
+                if (!isset($out[$g->document_type])) continue;
+                $out[$g->document_type]['all'] += (int) $g->n;
+                if (in_array($g->regulatory_status, ClmSegmentRule::REG_VALUES, true)) {
+                    $out[$g->document_type][$g->regulatory_status] += (int) $g->n;
+                }
+            }
+            return $out;
+        });
+
+        $cq = (clone $query)->reorder()->toBase()->selectRaw(
+            'COUNT(*) AS total_all,
+             COUNT(*) FILTER (WHERE regulatory_status = ?) AS total_highly,
+             COUNT(*) FILTER (WHERE regulatory_status = ?) AS total_less',
+            [ClmSegmentRule::REG_HIGHLY, ClmSegmentRule::REG_LESS]
+        );
+        /* Same treatment the Segment list has: keyed by the count SQL, so a changed
+           filter misses by itself, and every rule write bumps the version. */
+        $countKey = MasterBundleCache::scopeKey('clm:segment-rules:counts', $user, $request->integer('branch_id') ?: null)
+            . ':' . md5($cq->toSql() . '|' . json_encode($cq->getBindings()));
+        $counts = MasterBundleCache::remember($countKey, now()->addMinutes(5), function () use ($cq) {
+            $c = $cq->first();
+            return ['all' => (int) $c->total_all, 'highly' => (int) $c->total_highly, 'less' => (int) $c->total_less];
+        });
+
+        if (in_array($reg = (string) $request->input('regulatory_status', ''), ClmSegmentRule::REG_VALUES, true)) {
+            $query->where('regulatory_status', $reg);
+        }
+
+        // Customer ≠ Consignee: the tile counts ignore their own filter; the list applies it.
+        $ccBase = clone $query;
+        if (in_array($cc = (string) $request->input('buyer_consignee', ''), ['allowed', 'not_allowed'], true)) {
+            $query->whereRaw('segment_id IN (SELECT id FROM clm_segments WHERE buyer_consignee = ?)', [$cc]);
+        }
+        $ccKey = MasterBundleCache::scopeKey('clm:segment-rules:cc-counts', $user, $request->integer('branch_id') ?: null)
+            . ':' . md5($ccBase->toSql() . '|' . json_encode($ccBase->getBindings()));
+        $ccCounts = MasterBundleCache::remember($ccKey, now()->addMinutes(5), function () use ($ccBase) {
+            $out = ['allowed' => 0, 'not_allowed' => 0];
+            $ccExpr = '(SELECT s.buyer_consignee FROM clm_segments s WHERE s.id = clm_segment_rules.segment_id)';
+            $grouped = (clone $ccBase)->reorder()->toBase()
+                ->selectRaw("{$ccExpr} AS cc, COUNT(*) AS n")
+                ->groupByRaw($ccExpr)->get();
+            foreach ($grouped as $g) {
+                if (isset($out[$g->cc])) $out[$g->cc] += (int) $g->n;
+            }
+            return $out;
+        });
+
+        if ($request->filled('per_page')) $request->validate(['per_page' => 'integer|min:1|max:200']);
+        $perPage = $request->filled('per_page') ? min(200, (int) $request->input('per_page')) : null;
+        // The pre-filter counts cannot see the Customer ≠ Consignee filter, so count the filtered query itself.
+        $ccFiltered = in_array($cc, ['allowed', 'not_allowed'], true);
+        $total   = $perPage
+            ? ($ccFiltered
+                ? (int) (clone $query)->reorder()->toBase()->count()
+                : ($reg !== '' && in_array($reg, ClmSegmentRule::REG_VALUES, true)
+                    ? $counts[$reg === ClmSegmentRule::REG_HIGHLY ? 'highly' : 'less'] : $counts['all']))
+            : null;
+        // Segment name and Customer ≠ Consignee come from the segment row, so no per-row lookup is needed.
+        $query->select('clm_segment_rules.*')->addSelect([
+            'segment_name' => \Illuminate\Support\Facades\DB::table('clm_segments')->select('name')
+                ->whereColumn('clm_segments.id', 'clm_segment_rules.segment_id')->limit(1),
+            'segment_buyer_consignee' => \Illuminate\Support\Facades\DB::table('clm_segments')->select('buyer_consignee')
+                ->whereColumn('clm_segments.id', 'clm_segment_rules.segment_id')->limit(1),
+        ]);
+        $rows = $perPage ? $query->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $query->get();
+
+        /* The list prints how many documents are picked per category, not which ones.
+           doc_selections is ~half of each row, so it is dropped once the caller is paged. */
+        $lite = $perPage !== null || $request->boolean('lite');
+        $rows->each(function ($r) use ($lite) {
+            $sel = is_array($r->doc_selections) ? $r->doc_selections : [];
+            $r->setAttribute('doc_counts', array_map(
+                fn ($docs) => is_array($docs) ? count(array_filter($docs)) : 0,
+                $sel,
+            ));
+            // Mandatory ('M') picks per category; doc_counts above still counts every pick.
+            $r->setAttribute('mandatory_counts', array_map(
+                fn ($docs) => is_array($docs) ? count(array_filter($docs, fn ($v) => $v === 'M')) : 0,
+                $sel,
+            ));
+            if ($lite) $r->makeHidden('doc_selections');
+        });
+
         return response()->json([
             'status' => true,
             'data'   => $rows,
-            'counts' => [
-                'all'    => $rows->count(),
-                'highly' => $rows->where('regulatory_status', ClmSegmentRule::REG_HIGHLY)->count(),
-                'less'   => $rows->where('regulatory_status', ClmSegmentRule::REG_LESS)->count(),
-            ],
+            'count'  => $rows->count(),
+            'total'  => $total ?? $rows->count(),
+            'counts' => $counts,
+            'type_counts' => $typeCounts,
+            'cc_counts' => $ccCounts,
         ]);
     }
 
     public function bootstrap(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         $cid = $user->client_id;
 
         $branchId = $request->integer('branch_id') ?: null;
@@ -93,11 +246,13 @@ class ClmSegmentRuleController extends Controller
         ]);
     }
 
-    private function resolveSegmentId($user, string $segmentCode): ?int
+    /* A rule follows its segment's branch, not the branch of whoever saves it. Segment codes repeat
+       across branches, so the user's own branch is preferred over a client-level copy. */
+    private function resolveSegment($user, string $segmentCode): ?ClmSegment
     {
         $q = ClmSegment::where('code', $segmentCode);
         MasterVisibility::applyReadScope($q, $user, $user->branch_id ?: null);
-        return $q->value('id');
+        return $q->orderByRaw('CASE WHEN branch_id IS NULL THEN 1 ELSE 0 END')->first(['id', 'branch_id']);
     }
 
     private function segmentStatusMismatch($user, array $data): ?\Illuminate\Http\JsonResponse
@@ -117,9 +272,33 @@ class ClmSegmentRuleController extends Controller
         return null;
     }
 
+    /** Authority ids the four document masters point at, so the name map loads only those rows. */
+    private function referencedAuthorityIds(int $cid): array
+    {
+        $values = [];
+        foreach ([[ClmKycDocument::class, 'authority'], [ClmDdDocument::class, 'authority'],
+                  [ClmTradeLicense::class, 'authority'], [ClmQcDocument::class, 'issued_by']] as [$cls, $col]) {
+            foreach ($cls::query()->where('client_id', $cid)->whereNotNull($col)->distinct()->pluck($col) as $v) {
+                $values[] = $v;
+            }
+        }
+        return array_values(array_filter(ClmAuthority::idsReferencedIn($values), fn ($t) => ctype_digit((string) $t)));
+    }
+
+    /** One rule with its doc_selections, for the edit form. */
+    public function show(Request $request, $id)
+    {
+        $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
+        $lookup = ClmSegmentRule::query()->whereKey($this->intId($id));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
+        return response()->json(['status' => true, 'data' => $lookup->firstOrFail()]);
+    }
+
     public function store(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
 
         $data = $this->validatePayload($request);
@@ -142,21 +321,35 @@ class ClmSegmentRuleController extends Controller
 
         $row = DB::transaction(function () use ($user, $data) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
+
+            /* Look again inside the lock: parallel creates all passed the check above and
+               each inserted, leaving several rules for one segment and document type. */
+            $again = ClmSegmentRule::query()
+                ->where('segment_code', $data['segment_code'])
+                ->where('document_type', $data['document_type']);
+            MasterVisibility::applyReadScope($again, $user, $user->branch_id ?: null);
+            if ($dup = $again->first()) {
+                throw new HttpResponseException(response()->json([
+                    'status'   => false,
+                    'message'  => ucfirst($data['document_type']) . " rule already exists for segment {$data['segment_code']} ({$dup->rule_code}). Edit the existing rule instead.",
+                    'existing' => $dup,
+                ], 409));
+            }
             $code = $this->nextRuleCode($user->client_id);
 
-            $segmentId = $this->resolveSegmentId($user, $data['segment_code']);
+            $segment = $this->resolveSegment($user, $data['segment_code']);
 
             [$mand, $opt] = $this->countSelections($data['doc_selections']);
 
             return ClmSegmentRule::create([
                 'client_id'         => $user->client_id,
-                'branch_id'         => $user->branch_id,
-                'segment_id'        => $segmentId,
+                'branch_id'         => $segment?->branch_id,
+                'segment_id'        => $segment?->id,
                 'segment_code'      => $data['segment_code'],
                 'rule_code'         => $code,
                 'regulatory_status' => $data['regulatory_status'],
                 'document_type'     => $data['document_type'],
-                'auths_json'        => $data['auths'] ?? [],
+                'auths_json'        => $this->authoritiesFromSelections($user->client_id, $user->branch_id ?: null, $data['doc_selections']),
                 'doc_selections'    => $data['doc_selections'],
                 'mandatory_count'   => $mand,
                 'optional_count'    => $opt,
@@ -173,41 +366,61 @@ class ClmSegmentRuleController extends Controller
     public function update(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmSegmentRule::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        if ($stop = $this->denied($user, 'edit')) return $stop;
+        $lookup = ClmSegmentRule::query()->whereKey($this->intId($id));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: ($user->branch_id ?: null));
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
-        $data = $this->validatePayload($request);
-        if ($bad = $this->segmentStatusMismatch($user, $data)) return $bad;
-        $clashQuery = ClmSegmentRule::query()
-            ->whereKeyNot($row->id)
-            ->where('segment_code', $data['segment_code'])
-            ->where('document_type', $data['document_type']);
-        MasterVisibility::applyReadScope($clashQuery, $user, $user->branch_id ?: null);
-        if ($clash = $clashQuery->first()) {
-            $typeLabel = ucfirst($data['document_type']);
-            return response()->json([
-                'status'   => false,
-                'message'  => "A {$typeLabel} rule already exists for segment {$data['segment_code']} ({$clash->rule_code}).",
-                'existing' => $clash,
-            ], 409);
+        // Disable / enable only: a status change is direct, with no payload or clash checks.
+        /* Any other key in the body - branch_id from the interceptor, for instance - used to
+           push this through the full-payload path and fail with "segment code required". */
+        if ($request->has('status')
+            && !$request->hasAny(['segment_code', 'regulatory_status', 'document_type', 'auths', 'doc_selections'])) {
+            $request->validate(['status' => 'required|in:active,inactive']);
+            $row->update(['status' => $request->input('status'), 'updated_by' => $user->id]);
+            MasterBundleCache::bump();   // counts are cached; a disabled rule must drop out of them now
+            return response()->json(['status' => true, 'data' => $row->fresh()]);
         }
 
+        $data = $this->validatePayload($request);
+        if ($bad = $this->segmentStatusMismatch($user, $data)) return $bad;
         [$mand, $opt] = $this->countSelections($data['doc_selections']);
+        $authCodes = $this->authoritiesFromSelections($user->client_id, $user->branch_id ?: null, $data['doc_selections']);
 
-        $row->update([
-            'segment_code'      => $data['segment_code'],
-            'segment_id'        => $this->resolveSegmentId($user, $data['segment_code']),
-            'regulatory_status' => $data['regulatory_status'],
-            'document_type'     => $data['document_type'],
-            'auths_json'        => $data['auths'] ?? [],
-            'doc_selections'    => $data['doc_selections'],
-            'mandatory_count'   => $mand,
-            'optional_count'    => $opt,
-            'updated_by'        => $user->id,
-        ]);
+        // Clash check and write share the client lock, so two parallel edits cannot both pass.
+        $clashResponse = DB::transaction(function () use ($user, $row, $data, $mand, $opt, $authCodes) {
+            DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
+            $clashQuery = ClmSegmentRule::query()
+                ->whereKeyNot($row->id)
+                ->where('segment_code', $data['segment_code'])
+                ->where('document_type', $data['document_type']);
+            MasterVisibility::applyReadScope($clashQuery, $user, $user->branch_id ?: null);
+            if ($clash = $clashQuery->first()) {
+                $typeLabel = ucfirst($data['document_type']);
+                return response()->json([
+                    'status'   => false,
+                    'message'  => "A {$typeLabel} rule already exists for segment {$data['segment_code']} ({$clash->rule_code}).",
+                    'existing' => $clash,
+                ], 409);
+            }
+            $segment = $this->resolveSegment($user, $data['segment_code']);
+            $row->update([
+                'segment_code'      => $data['segment_code'],
+                'segment_id'        => $segment?->id,
+                'branch_id'         => $segment?->branch_id,
+                'regulatory_status' => $data['regulatory_status'],
+                'document_type'     => $data['document_type'],
+                'auths_json'        => $authCodes,
+                'doc_selections'    => $data['doc_selections'],
+                'mandatory_count'   => $mand,
+                'optional_count'    => $opt,
+                'updated_by'        => $user->id,
+            ]);
+            return null;
+        });
+        if ($clashResponse) return $clashResponse;
 
         MasterBundleCache::bump();
 
@@ -217,8 +430,9 @@ class ClmSegmentRuleController extends Controller
     public function destroy(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmSegmentRule::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        if ($stop = $this->denied($user, 'delete')) return $stop;
+        $lookup = ClmSegmentRule::query()->whereKey($this->intId($id));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: ($user->branch_id ?: null));
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
@@ -233,6 +447,7 @@ class ClmSegmentRuleController extends Controller
     public function forSegment(Request $request, $segmentId)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         $cid  = $user->client_id;
         if (!$cid) {
             return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
@@ -240,7 +455,7 @@ class ClmSegmentRuleController extends Controller
 
         return response()->json([
             'status' => true,
-            'data'   => $this->segmentDocs($user, (int) $cid, $segmentId, $request->query('document_type'), ClmAuthority::idNameMap($cid)),
+            'data'   => $this->segmentDocs($user, (int) $cid, $segmentId, $request->query('document_type'), ClmAuthority::idNameMap($cid, $this->referencedAuthorityIds((int) $cid))),
         ]);
     }
 
@@ -255,6 +470,7 @@ class ClmSegmentRuleController extends Controller
     public function forSegments(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         $cid  = $user->client_id;
         if (!$cid) {
             return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
@@ -268,20 +484,79 @@ class ClmSegmentRuleController extends Controller
                 'errors' => ['segment_ids' => ['At most 50 segment ids.']]], 422);
         }
 
-        $authMap = ClmAuthority::idNameMap($cid);
+        $authMap = ClmAuthority::idNameMap($cid, $this->referencedAuthorityIds((int) $cid));
         $reqType = $request->query('document_type');
-        $data = [];
-        foreach ($ids as $id) {
-            $data[(string) $id] = $this->segmentDocs($user, (int) $cid, $id, $reqType, $authMap);
-        }
+        $data = $this->docsForSegments($ids->all(), $user, (int) $cid, $reqType, $authMap);
 
         return response()->json(['status' => true, 'data' => (object) $data]);
     }
 
     /** One segment's rule and its KYC / DD / TL / QC document rows (the body of /for-segment/{id}). */
+    /** Documents for many segments in a fixed number of queries (segments, rules, one per category). */
+    private function docsForSegments(array $ids, $user, int $cid, $reqType, $authMap): array
+    {
+        $segs = ClmSegment::query()->whereIn('id', $ids);
+        MasterVisibility::applyReadScope($segs, $user, $user->branch_id ?: null);
+        $segs = $segs->get()->keyBy('id');
+
+        $ruleQ = ClmSegmentRule::query()->whereIn('segment_code', $segs->pluck('code')->unique()->values()->all() ?: ['']);
+        MasterVisibility::applyReadScope($ruleQ, $user, $user->branch_id ?: null);
+        if (in_array($reqType, ClmSegmentRule::DOC_TYPE_VALUES, true)) {
+            $ruleQ->where('document_type', $reqType);
+        }
+        $rulesByCode = $ruleQ->orderByRaw('CASE WHEN branch_id = ? THEN 0 WHEN branch_id IS NULL THEN 1 ELSE 2 END', [$user->branch_id ?: 0])->orderByDesc('id')->get()->groupBy('segment_code');   // same order as segmentDocs(): own branch, client-level, then newest
+
+        // One query per category covers every segment; each segment then takes its own codes.
+        $cats = ['kyc' => ClmKycDocument::class, 'dd' => ClmDdDocument::class,
+                 'tl' => ClmTradeLicense::class, 'qc' => ClmQcDocument::class];
+        $codesByCat = array_fill_keys(array_keys($cats), []);
+        foreach ($rulesByCode as $list) {
+            $sel = $list->first()?->doc_selections ?? [];
+            foreach ($cats as $cat => $_) {
+                foreach (array_keys(is_array($sel[$cat] ?? null) ? $sel[$cat] : []) as $code) $codesByCat[$cat][$code] = true;
+            }
+        }
+        $catRows = [];
+        foreach ($cats as $cat => $cls) {
+            $codes = array_keys($codesByCat[$cat]);
+            $catRows[$cat] = $codes
+                ? \App\Support\SegmentGuard::branchCatalogue($cls::query(), $cid, $codes, null)->get()
+                : collect();
+        }
+
+        $out = [];
+        foreach ($ids as $id) {
+            $seg = $segs->get($id);
+            $rule = $seg ? ($rulesByCode->get($seg->code) ?? collect())->first() : null;
+            $docBranch = $rule?->branch_id ?? $seg?->branch_id;
+            $docs = [];
+            foreach ($cats as $cat => $_) {
+                $entries = is_array($rule?->doc_selections[$cat] ?? null) ? $rule->doc_selections[$cat] : [];
+                $rows = ($catRows[$cat] ?? collect())->filter(fn ($r) => array_key_exists($r->code, $entries))
+                    ->filter(fn ($r) => !$docBranch || $r->branch_id === null || (int) $r->branch_id === (int) $docBranch)
+                    ->sortBy(fn ($r) => [$docBranch && $r->branch_id === null ? 1 : 0, $r->id])
+                    ->unique('code');
+                $docs[$cat] = $rows->map(function ($r) use ($entries, $authMap) {
+                    $base = $r->only(['id', 'code', 'name', 'status']);
+                    foreach (['authority', 'expiry', 'validity', 'title', 'doc_type', 'purpose', 'party'] as $opt) {
+                        if (array_key_exists($opt, $r->getAttributes())) $base[$opt] = $r->getAttribute($opt);
+                    }
+                    if (isset($base['authority'])) {
+                        $base['authority_list'] = ClmAuthority::displayNamesList($base['authority'], $authMap);
+                        $base['authority']      = ClmAuthority::displayNames($base['authority'], $authMap);
+                    }
+                    $base['requirement'] = $entries[$r->code] ?? 'O';
+                    return $base;
+                })->values();
+            }
+            $out[(string) $id] = ['rule' => $rule, 'kyc' => $docs['kyc'], 'dd' => $docs['dd'], 'tl' => $docs['tl'], 'qc' => $docs['qc']];
+        }
+        return $out;
+    }
+
     private function segmentDocs($user, int $cid, $segmentId, $reqType, $authMap): array
     {
-        $segQuery = ClmSegment::whereKey($segmentId);
+        $segQuery = ClmSegment::whereKey($this->intId($segmentId));
         MasterVisibility::applyReadScope($segQuery, $user, $user->branch_id ?: null);
         $segment = $segQuery->first();
 
@@ -294,7 +569,7 @@ class ClmSegmentRuleController extends Controller
         if (in_array($reqType, ClmSegmentRule::DOC_TYPE_VALUES, true)) {
             $ruleQuery->where('document_type', $reqType);
         }
-        $rule = $ruleQuery->first();
+        $rule = $ruleQuery->orderByRaw('CASE WHEN branch_id = ? THEN 0 WHEN branch_id IS NULL THEN 1 ELSE 2 END', [$user->branch_id ?: 0])->orderByDesc('id')->first();
 
         $docBranch = $rule?->branch_id ?? $segment?->branch_id;
         $resolveCat = function (string $cat, string $modelClass) use ($rule, $cid, $authMap, $docBranch) {
@@ -347,6 +622,24 @@ class ClmSegmentRuleController extends Controller
         return $data;
     }
 
+    /** Authority codes the selected documents issue, so auths_json never comes from the client. */
+    private function authoritiesFromSelections(int $cid, ?int $branchId, array $sel): array
+    {
+        $sources = ['kyc' => [ClmKycDocument::class, 'authority'], 'dd' => [ClmDdDocument::class, 'authority'],
+                    'tl' => [ClmTradeLicense::class, 'authority'], 'qc' => [ClmQcDocument::class, 'issued_by']];
+        $ids = [];
+        foreach ($sources as $cat => [$cls, $col]) {
+            $codes = array_keys($sel[$cat] ?? []);
+            if (!$codes) continue;
+            $values = SegmentGuard::branchCatalogue($cls::query(), $cid, $codes, $branchId)->pluck($col);
+            $ids = array_merge($ids, ClmAuthority::idsReferencedIn($values));
+        }
+        $ids = array_values(array_unique(array_filter($ids, fn ($t) => ctype_digit((string) $t))));
+        if (!$ids) return [];
+        return ClmAuthority::query()->where('client_id', $cid)->whereIn('id', $ids)
+            ->orderBy('code')->pluck('code')->filter()->values()->all();
+    }
+
     private function countSelections(array $sel): array
     {
         $mand = 0; $opt = 0;
@@ -361,17 +654,17 @@ class ClmSegmentRuleController extends Controller
 
     private function nextRuleCode(int $clientId): string
     {
-        $codes = ClmSegmentRule::withoutGlobalScope('tenant')
-            ->where('client_id', $clientId)->pluck('rule_code')->all();
-        $maxN  = 0;
-        $taken = [];
-        foreach ($codes as $c) {
-            if (preg_match('/^SR-(\d+)$/', (string) $c, $m)) {
-                $n = (int) $m[1];
-                if ($n > $maxN) $maxN = $n;
-            }
-            $taken[(string) $c] = true;
-        }
+        /* The highest number comes from the database; pulling every rule_code into PHP
+           to find it grew with the table. The taken set only needs codes above it. */
+        $maxN = (int) ClmSegmentRule::withoutGlobalScope('tenant')
+            ->where('client_id', $clientId)
+            ->whereRaw("rule_code ~ '^SR-[0-9]+$'")
+            ->max(DB::raw("substring(rule_code from 4)::bigint"));
+        $taken = array_flip(ClmSegmentRule::withoutGlobalScope('tenant')
+            ->where('client_id', $clientId)
+            ->where('rule_code', 'like', 'SR-%')
+            ->whereRaw("length(rule_code) >= ?", [strlen('SR-' . ($maxN + 1))])
+            ->pluck('rule_code')->all());
         $n = $maxN;
         do {
             $n++;

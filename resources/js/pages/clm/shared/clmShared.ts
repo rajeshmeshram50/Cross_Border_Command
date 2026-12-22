@@ -23,6 +23,80 @@ import { useToast } from '../../../contexts/ToastContext';
  * Anything else keeps the server's own words where there are any, so the next
  * report names the cause instead of the symptom.
  */
+export function clmApiProblem(err: unknown, fallback = 'Please try again.'): string {
+  const res = (err as { response?: { status?: number; data?: unknown } })?.response;
+  const d = res?.data && typeof res.data === 'object' && !(res.data instanceof Blob)
+    ? res.data as { message?: string; errors?: Record<string, string[]> } : undefined;
+  const first = d?.errors ? Object.values(d.errors)[0]?.[0] : undefined;
+  if (first || d?.message) return (first || d?.message) as string;
+  if (res?.status === 403) return 'You do not have permission to do this.';
+  if (!res) return 'The server could not be reached. Check your connection and try again.';
+  return fallback;
+}
+
+export async function clmBlobProblem(err: unknown, fallback: string): Promise<string> {
+  const res = (err as { response?: { status?: number; data?: unknown } })?.response;
+  if (res?.data instanceof Blob) {
+    try {
+      const d = JSON.parse(await res.data.text()) as { message?: string; errors?: Record<string, string[]> };
+      const first = d?.errors ? Object.values(d.errors)[0]?.[0] : undefined;
+      if (first || d?.message) return (first || d.message) as string;
+    } catch {  }
+  }
+  return clmApiProblem(err, fallback);
+}
+
+export async function clmTemplateGuard<T>(run: () => Promise<T>): Promise<T> {
+  try { return await run(); }
+  catch (e) { throw Object.assign(new Error('template'), { userMessage: await clmBlobProblem(e, 'Please try again.') }); }
+}
+
+export async function clmCheckGuard<T>(run: Promise<T>): Promise<T> {
+  try { return await run; }
+  catch (e) { throw new Error(clmApiProblem(e, 'The file could not be checked. Please try again.')); }
+}
+
+export const CLM_ALL_MAX = 5000;
+export async function clmFetchAll<T>(url: string, params: Record<string, unknown> = {}): Promise<T[]> {
+  const size = 200;
+  const page = (n: number) => api.get<{ data?: T[]; total?: number }>(url, { params: { ...params, per_page: size, page: n } });
+  const first = (await page(1)).data;
+  const rows = [...(first?.data ?? [])];
+  const pages = Math.min(Math.ceil(Number(first?.total ?? rows.length) / size), CLM_ALL_MAX / size);
+  for (let n = 2; n <= pages; n += 4) {
+    const batch = await Promise.all(Array.from({ length: Math.min(4, pages - n + 1) }, (_, i) => page(n + i)));
+    for (const b of batch) rows.push(...(b.data?.data ?? []));
+  }
+  return rows;
+}
+
+export const CLM_IMPORT_CHUNK = 1000;
+
+export async function clmImportInChunks<T extends { row: number }>(url: string, rows: T[]): Promise<{ imported: number; failed: Map<number, string>; warnings: string[] }> {
+  let imported = 0;
+  const failed = new Map<number, string>();
+  const warnings: string[] = [];
+  for (let i = 0; i < rows.length; i += CLM_IMPORT_CHUNK) {
+    const part = rows.slice(i, i + CLM_IMPORT_CHUNK);
+    try {
+      const { data } = await api.post<{ imported?: { row: number }[]; failed?: { row: number; reason: string }[]; warnings?: { row?: number; name?: string; message?: string }[] }>(url, { rows: part });
+      for (const w of data?.warnings ?? []) if (w?.message) warnings.push(`Row ${w.row ?? '?'}: ${w.message}`);
+      imported += data?.imported?.length ?? 0;
+      for (const f of data?.failed ?? []) failed.set(f.row, f.reason);
+    } catch (e) {
+      const why = clmApiProblem(e);
+      if (i === 0) throw Object.assign(new Error('failed'), { serverMessage: why });
+      for (const r of rows.slice(i)) failed.set(r.row, `Not imported: ${why}`);
+      break;
+    }
+  }
+  return { imported, failed, warnings };
+}
+
+export const clmImportWarning = (warnings: string[]): string | undefined => (warnings.length
+  ? `${warnings.length} imported row(s) have a warning. ${warnings[0]}${warnings.length > 1 ? ` (+${warnings.length - 1} more)` : ''}`
+  : undefined);
+
 export function loadFailed(
   toast: { error: (title: string, message?: string) => void },
   what: string,
@@ -930,6 +1004,11 @@ body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll::-webkit-scrollbar-thumb 
    touching markup. Light + dark mode both pick this up. */
 .clm-badge-dot { display: none; }
 .clm-badge-teal    { background: rgba(8,145,178,.08); color: #0891b2; border-color: rgba(6,182,212,.22); }
+.clm-auth-plain { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px/1.3 'DM Sans', sans-serif; color: #334155; }
+.clm-auth-more { flex-shrink: 0; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border: 1px solid #bfe9f1; border-radius: 999px; background: #ecfeff; color: #0e7490; font: 800 10px/1 'DM Sans', sans-serif; cursor: pointer; transition: background .15s, color .15s; }
+.clm-auth-more:hover { background: #cffafe; }
+[data-bs-theme="dark"] .clm-auth-plain { color: #cbd5e1; }
+[data-bs-theme="dark"] .clm-auth-more { border-color: rgba(34,211,238,.35); background: rgba(8,145,178,.2); color: #a5f3fc; }
 .clm-badge-emerald { background: rgba(13,148,136,.07); color: #0d9488; border-color: rgba(13,148,136,.22); }
 .clm-badge-red     { background: rgba(220,38,38,.07); color: #dc2626; border-color: rgba(220,38,38,.22); }
 .clm-badge-amber   { background: rgba(245,158,11,.08); color: #d97706; border-color: rgba(245,158,11,.22); }
@@ -1409,19 +1488,6 @@ body > .dropdown-menu.master-select-menu,
 [data-bs-theme="dark"] .clm-dup-alert { background: rgba(239, 68, 68, .12); border-color: rgba(248, 113, 113, .35); color: #fca5a5; }
 .clm-field-hint { font-size: 10px; color: #0891b2; opacity: .7; margin-top: 3px; }
 
-/* Inline + button (next to selects) */
-.clm-inline-add {
-  width: 36px; height: 36px; border-radius: 9px; flex-shrink: 0;
-  border: none;
-  background: linear-gradient(135deg, #0891b2, #0e7490);
-  color: #fff; font-size: 20px; font-weight: 300;
-  display: inline-flex; align-items: center; justify-content: center;
-  cursor: pointer;
-  box-shadow: 0 3px 10px rgba(8,145,178,.35);
-  transition: transform .15s;
-}
-.clm-inline-add:hover { transform: scale(1.08); }
-
 /* Modal footer */
 .clm-modal-foot {
   background: #f0f9ff; /* the colour the body's wash ends on, so body and footer meet without a band */
@@ -1504,15 +1570,9 @@ body > .dropdown-menu.master-select-menu,
 
 /* ──────────────────────────────────────────────────────────
  * 2-STAGE STEPPER MODAL — used by T&C Library "Add T&C".
- * Header carries an eyebrow + ID badge; body has a stepper bar
- * with active/done/idle cards and a 2-bar progress indicator.
+ * Body has a stepper bar with active/done/idle cards and a 2-bar progress indicator.
  * ────────────────────────────────────────────────────────── */
-.clm-modal-xwide { max-width: 960px; }
-.clm-modal-head-eyebrow { font-size: 8.5px; font-weight: 700; color: rgba(255,255,255,.6); letter-spacing: .12em; text-transform: uppercase; margin-bottom: 3px; }
 .clm-modal-head-right { display: flex; align-items: center; gap: 8px; position: relative; z-index: 1; flex-shrink: 0; }
-.clm-modal-id-badge { background: rgba(255,255,255,.13); border: 1.5px solid rgba(255,255,255,.22); border-radius: 10px; padding: 6px 14px; text-align: center; min-width: 110px; }
-.clm-modal-id-label { font-size: 8.5px; font-weight: 700; color: rgba(255,255,255,.55); letter-spacing: .1em; text-transform: uppercase; margin-bottom: 2px; }
-.clm-modal-id-val { font-size: 18px; font-weight: 700; color: #fff; letter-spacing: .04em; font-family: 'Geist Mono', monospace; line-height: 1.2; }
 
 /* Stepper bar — sits between modal head and body */
 .clm-stepper { background: #fff; padding: 14px 24px; border-bottom: 1.5px solid rgba(6,182,212,.1); flex-shrink: 0; display: flex; align-items: center; gap: 0; flex-wrap: wrap; }
@@ -1603,83 +1663,6 @@ body > .dropdown-menu.master-select-menu,
 .clm-reg-option.less.on { border-color: rgba(34,197,94,.55); background: rgba(240,253,244,.85); box-shadow: 0 2px 10px rgba(34,197,94,.12); }
 .clm-reg-option.less .clm-reg-option-dot { background: #22c55e; box-shadow: 0 0 6px rgba(34,197,94,.4); }
 .clm-reg-option.less.on .clm-reg-option-title { color: #166534; }
-
-/* Rich text editor card (stage 2) */
-.clm-editor-card { border: 1.5px solid rgba(6,182,212,.18); border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 2px 16px rgba(8,145,178,.07); }
-.clm-editor-head { display: flex; align-items: center; justify-content: space-between; padding: 9px 14px; background: linear-gradient(110deg, #0891b2, #0e7490); position: relative; overflow: hidden; }
-.clm-editor-head::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 50%; background: linear-gradient(180deg, rgba(255,255,255,.12), transparent); pointer-events: none; }
-.clm-editor-head-left { display: flex; align-items: center; gap: 8px; position: relative; z-index: 1; }
-.clm-editor-head-ico { width: 24px; height: 24px; border-radius: 6px; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.28); display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; }
-.clm-editor-head-label { font-size: 10.5px; font-weight: 500; color: #fff; letter-spacing: .06em; text-transform: uppercase; }
-.clm-editor-head-actions { display: flex; gap: 6px; position: relative; z-index: 1; }
-.clm-editor-head-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 8px; border: 1.5px solid rgba(255,255,255,.25); background: rgba(255,255,255,.1); font-family: inherit; font-size: 10.5px; font-weight: 600; color: #fff; cursor: pointer; transition: all .15s; }
-.clm-editor-head-btn:hover { background: rgba(255,255,255,.22); border-color: rgba(255,255,255,.45); }
-.clm-editor-toolbar { display: flex; align-items: center; gap: 2px; padding: 5px 10px; background: linear-gradient(110deg, #f8fcff, #f0fbfd); border-bottom: 1px solid rgba(6,182,212,.1); flex-wrap: wrap; }
-.clm-editor-tb-sel { height: 25px; padding: 0 5px; border: 1px solid rgba(6,182,212,.2); border-radius: 6px; font-family: inherit; font-size: 11px; color: #334155; background: #fff; outline: none; cursor: pointer; margin-right: 3px; }
-.clm-editor-tb-btn { width: 26px; height: 26px; border-radius: 5px; border: none; background: transparent; color: #334155; cursor: pointer; transition: all .12s; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-family: inherit; }
-.clm-editor-tb-btn:hover { background: rgba(8,145,178,.12); color: #0891b2; }
-.clm-editor-tb-btn.b { font-weight: 500; font-size: 13px; }
-.clm-editor-tb-btn.i { font-style: italic; font-size: 13px; }
-.clm-editor-tb-btn.u { text-decoration: underline; font-size: 13px; }
-.clm-editor-tb-btn.s { text-decoration: line-through; font-size: 13px; }
-.clm-editor-tb-divider { width: 1px; height: 18px; background: rgba(6,182,212,.2); margin: 0 4px; flex-shrink: 0; }
-.clm-editor-body {
-  min-height: 220px; max-height: 360px;
-  overflow-y: auto;
-  padding: 14px 18px;
-  background: #fff;
-  font-family: inherit; font-size: 13px; color: #0c4a6e; line-height: 1.8;
-  outline: none; cursor: text;
-}
-/* Give lists their markers back inside the editor.
- *
- * The app's global stylesheet resets ul to list-style none (twice — the admin
- * theme and a plugin), which is right for nav menus and wrong here.
- * execCommand('insertUnorderedList') WAS working all along: it wrapped the
- * selection in ul/li, the markers just had nothing to draw, and with no indent
- * either the result was pixel-identical to the paragraph it replaced — so the
- * button looked dead.
- *
- * Same treatment .doc-html / .tpl-readonly-preview already get for RENDERED
- * document HTML (see app.css, CBC #7); this is the authoring side of it, so a
- * clause looks in the editor the way it will look in the agreement.
- * Longhands, not the list-style shorthand — a minifier drops disc from
- * "disc outside" as redundant and the built CSS then reads "list-style:
- * outside", which looks like the marker was lost.
- *
- * NB: no backticks anywhere in here — this block lives inside a template
- * literal, and one would end the string. */
-.clm-editor-body ul {
-  list-style-type: disc; list-style-position: outside;
-  margin-left: 0; padding-left: 1.6em;
-}
-.clm-editor-body ol {
-  list-style-type: decimal; list-style-position: outside;
-  margin-left: 0; padding-left: 1.6em;
-}
-.clm-editor-body ul ul     { list-style-type: circle; }
-.clm-editor-body ul ul ul  { list-style-type: square; }
-.clm-editor-body li        { display: list-item; }
-/* Subtle teal-tinted scrollbar so the editor's scroll affordance
- * matches the rest of the CLM module instead of the browser default. */
-.clm-editor-body::-webkit-scrollbar { width: 8px; }
-.clm-editor-body::-webkit-scrollbar-track { background: transparent; }
-.clm-editor-body::-webkit-scrollbar-thumb { background: rgba(8,145,178,.22); border-radius: 8px; }
-.clm-editor-body::-webkit-scrollbar-thumb:hover { background: rgba(8,145,178,.40); }
-.clm-editor-body:empty:before { content: attr(data-placeholder); color: #94a3b8; font-style: italic; }
-.clm-editor-foot { display: flex; align-items: center; justify-content: space-between; padding: 6px 14px; background: linear-gradient(110deg, #f8fcff, #f0fbfd); border-top: 1px solid rgba(6,182,212,.08); }
-.clm-editor-foot-hint { display: flex; align-items: center; gap: 5px; font-size: 9.5px; color: #94a3b8; font-style: italic; }
-.clm-editor-foot-ph { font-size: 9.5px; color: rgba(8,145,178,.45); font-weight: 700; font-family: 'Geist Mono', monospace; }
-
-/* Clause modal (the ONLY modal using .clm-modal-xwide) — make the editor FILL
- * the remaining modal height so ONLY the clause CONTENT scrolls internally. The
- * head + toolbar + footer stay pinned and never scroll out of view on short
- * laptops when a long clause is pasted (the fixed 220–360px editor used to push
- * the whole modal-body into a scroll, dragging the toolbar off-screen). Scoped
- * to .clm-modal-xwide so no other CLM modal is affected. */
-.clm-modal-xwide .clm-modal-body { flex: 1 1 auto; min-height: 0; }
-.clm-modal-xwide .clm-editor-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.clm-modal-xwide .clm-editor-body { flex: 1 1 auto; min-height: 120px; max-height: none; }
 
 /* Back button — left-side in stage 2 footer */
 .clm-btn-back { display: inline-flex; align-items: center; gap: 5px; padding: 9px 18px; border: 1.5px solid rgba(6,182,212,.25); border-radius: 10px; font-family: inherit; font-size: 12.5px; font-weight: 600; color: #0891b2; cursor: pointer; background: #fff; transition: all .15s; }
@@ -1912,28 +1895,6 @@ body > .dropdown-menu.master-select-menu,
 [data-bs-theme="dark"] .clm-td-desc,
 [data-bs-theme="dark"] .clm-td-trunc { color: #cbd5e1; }
 
-/* DCP — Segment Rule modal document tables (KYC / Due Diligence /
- * Trade Licenses / Trade Documents / Quality & Compliance). The doc
- * card and per-row containers were inline-styled with a hard-coded
- * white background, so dark mode left them as bright white islands
- * on a near-black surface — document names + authority lines became
- * unreadable. Light mode keeps the original white; dark mode swaps
- * to a slate panel with light text. */
-.dcp-doc-card { background: #fff; }
-.dcp-doc-row  { background: #fff; }
-[data-bs-theme="dark"] .dcp-doc-card { background: #0f172a; }
-[data-bs-theme="dark"] .dcp-doc-row {
-  background: #0f172a;
-  border-bottom-color: rgba(6,182,212,.18) !important;
-}
-[data-bs-theme="dark"] .dcp-doc-row:hover { background: rgba(8,145,178,.16); }
-/* Inline-styled text colors (dark navy document name, slate-grey
- * authority) get overridden to dark-mode-friendly tones — :where()
- * keeps specificity low so any explicit style on the same element
- * still wins. */
-[data-bs-theme="dark"] .dcp-doc-row :where(div, span) { color: #e2e8f0; }
-[data-bs-theme="dark"] .dcp-doc-row > div > div:first-child { color: #f1f5f9; }
-[data-bs-theme="dark"] .dcp-doc-row > div > div:last-child  { color: #94a3b8; }
 [data-bs-theme="dark"] .clm-pag {
   background: linear-gradient(180deg, rgba(8,145,178,.10), rgba(8,145,178,.06));
   border-top-color: rgba(6,182,212,.25);
@@ -1988,19 +1949,6 @@ body > .dropdown-menu.master-select-menu,
 [data-bs-theme="dark"] .clm-btn-cancel { background: #1e293b; border-color: #334155; color: #cbd5e1; }
 [data-bs-theme="dark"] .clm-btn-cancel:hover:not(:disabled) { background: rgba(8,145,178,.16); border-color: #0891b2; color: #67e8f9; box-shadow: 0 4px 12px rgba(8,145,178,.28); }
 
-/* Rich-text clause editor — dark mode. The card/toolbar/body default to
- * white surfaces; swap to dark slate so the editor matches the modal. */
-[data-bs-theme="dark"] .clm-editor-card { background: #0f172a; border-color: rgba(6,182,212,.28); box-shadow: 0 2px 16px rgba(0,0,0,.3); }
-[data-bs-theme="dark"] .clm-editor-toolbar { background: #111c2e; border-bottom-color: rgba(6,182,212,.18); }
-[data-bs-theme="dark"] .clm-editor-tb-sel { background: #1e293b; border-color: rgba(6,182,212,.3); color: #e2e8f0; }
-[data-bs-theme="dark"] .clm-editor-tb-btn { color: #cbd5e1; }
-[data-bs-theme="dark"] .clm-editor-tb-btn:hover { background: rgba(8,145,178,.22); color: #67e8f9; }
-[data-bs-theme="dark"] .clm-editor-tb-divider { background: rgba(6,182,212,.28); }
-[data-bs-theme="dark"] .clm-editor-body { background: #0b1220; color: #e2e8f0; }
-[data-bs-theme="dark"] .clm-editor-body:empty:before { color: #64748b; }
-[data-bs-theme="dark"] .clm-editor-foot { background: #111c2e; border-top-color: rgba(6,182,212,.14); }
-[data-bs-theme="dark"] .clm-editor-foot-hint { color: #64748b; }
-[data-bs-theme="dark"] .clm-editor-foot-ph { color: rgba(103,232,249,.5); }
 [data-bs-theme="dark"] .clm-autocode { background: linear-gradient(110deg, rgba(8,145,178,.18), rgba(6,182,212,.08)); border-color: rgba(6,182,212,.25); }
 [data-bs-theme="dark"] .clm-autocode-val { color: #67e8f9; }
 [data-bs-theme="dark"] .clm-conf { background: #0f172a; }
@@ -2053,132 +2001,6 @@ body > .dropdown-menu.master-select-menu,
 [data-bs-theme="dark"] .clm-act-view:hover:not(:disabled):not([aria-disabled="true"]),
 [data-bs-theme="dark"] .clm-act-dl:hover:not(:disabled):not([aria-disabled="true"]) { color: #fff; background: #0891b2; box-shadow: none; }
 [data-bs-theme="dark"] .clm-select { background-image: url("data:image/svg+xml,%3Csvg width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2367e8f9' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E"); }
-
-/* DCP — Add/Edit Segment Rule modal (Stage 1 stepper + cards, Stage 2 cat tabs).
- * These sections use hard-coded white / light-cyan backgrounds inline, so dark
- * mode left them as bright white islands inside the dark modal body. We use
- * !important so the stylesheet rules win over the inline styles. */
-[data-bs-theme="dark"] .dcp-stage-strip {
-  background: #0f172a !important;
-  border-bottom-color: rgba(6,182,212,.22) !important;
-}
-[data-bs-theme="dark"] .dcp-step-badge {
-  background: rgba(8,145,178,.18) !important;
-  border-color: rgba(8,145,178,.35) !important;
-  color: #67e8f9 !important;
-}
-[data-bs-theme="dark"] .dcp-stage-tile-pending  { background: rgba(30,41,59,.6) !important; }
-[data-bs-theme="dark"] .dcp-stage-tile-done {
-  background: rgba(34,197,94,.10) !important;
-  border-color: rgba(34,197,94,.32) !important;
-}
-[data-bs-theme="dark"] .dcp-stage-tile-num-pending { background: #334155 !important; color: #94a3b8 !important; }
-[data-bs-theme="dark"] .dcp-stage-tile-pending .dcp-stage-tile-title { color: #cbd5e1 !important; }
-[data-bs-theme="dark"] .dcp-stage-tile-pending .dcp-stage-tile-sub   { color: #94a3b8 !important; }
-[data-bs-theme="dark"] .dcp-stage-tile-done    .dcp-stage-tile-title { color: #4ade80 !important; }
-[data-bs-theme="dark"] .dcp-stage-tile-done    .dcp-stage-tile-sub   { color: #22c55e !important; }
-
-[data-bs-theme="dark"] .dcp-modal-card {
-  background: #0f172a !important;
-  border-color: rgba(6,182,212,.25) !important;
-}
-[data-bs-theme="dark"] .dcp-modal-card-head {
-  background: linear-gradient(110deg, rgba(8,145,178,.18), rgba(8,145,178,.10)) !important;
-  border-bottom-color: rgba(6,182,212,.22) !important;
-}
-
-/* Stage 1 — radio options (High Regulatory / Less Regulatory) */
-[data-bs-theme="dark"] .dcp-radio-label {
-  background: rgba(30,41,59,.6) !important;
-  border-color: rgba(148,163,184,.22) !important;
-}
-[data-bs-theme="dark"] .dcp-radio-label-on-highly {
-  background: rgba(239,68,68,.10) !important;
-  border-color: rgba(239,68,68,.40) !important;
-}
-[data-bs-theme="dark"] .dcp-radio-label-on-less {
-  background: rgba(34,197,94,.10) !important;
-  border-color: rgba(34,197,94,.40) !important;
-}
-[data-bs-theme="dark"] .dcp-radio-label                   .dcp-radio-title { color: #e2e8f0 !important; }
-[data-bs-theme="dark"] .dcp-radio-label                   .dcp-radio-sub   { color: #94a3b8 !important; }
-[data-bs-theme="dark"] .dcp-radio-label-on-highly         .dcp-radio-title { color: #fca5a5 !important; }
-[data-bs-theme="dark"] .dcp-radio-label-on-highly         .dcp-radio-sub   { color: #f87171 !important; }
-[data-bs-theme="dark"] .dcp-radio-label-on-less           .dcp-radio-title { color: #86efac !important; }
-[data-bs-theme="dark"] .dcp-radio-label-on-less           .dcp-radio-sub   { color: #4ade80 !important; }
-
-/* Stage 1 — Select-Segment sub-panel (red-tinted for highly, green for less) */
-[data-bs-theme="dark"] .dcp-select-seg-highly {
-  background: linear-gradient(110deg, rgba(239,68,68,.08), rgba(239,68,68,.03)) !important;
-  border-color: rgba(239,68,68,.25) !important;
-}
-[data-bs-theme="dark"] .dcp-select-seg-less {
-  background: linear-gradient(110deg, rgba(22,163,74,.08), rgba(22,163,74,.03)) !important;
-  border-color: rgba(22,163,74,.25) !important;
-}
-[data-bs-theme="dark"] .dcp-multi-seg-list {
-  background: rgba(15,23,42,.55) !important;
-  border-color: rgba(22,163,74,.25) !important;
-}
-/* Segment code + name are hard-coded dark inline (navy / slate) — unreadable
-   on the dark list surface. Lighten them in dark mode. */
-[data-bs-theme="dark"] .dcp-multi-seg-list .dcp-seg-code { color: #67e8f9 !important; }
-[data-bs-theme="dark"] .dcp-multi-seg-list .dcp-seg-name { color: #e2e8f0 !important; }
-
-/* Stage 1 — "rule already exists" amber warning strip. The pale amber gradient
-   + dark-amber text is unreadable on the dark modal surface; give it a darker
-   translucent amber fill and light amber text. */
-[data-bs-theme="dark"] .dcp-rule-warn {
-  background: rgba(217,119,6,.16) !important;
-  border-color: rgba(251,191,36,.45) !important;
-}
-[data-bs-theme="dark"] .dcp-rule-warn div { color: #fde68a !important; }
-[data-bs-theme="dark"] .dcp-rule-warn strong { color: #fef3c7 !important; }
-
-/* Stage 1 — Segment Details grid */
-[data-bs-theme="dark"] .dcp-segdtl-cell { border-right-color: rgba(6,182,212,.18) !important; }
-[data-bs-theme="dark"] .dcp-segdtl-label { color: #67e8f9 !important; }
-[data-bs-theme="dark"] .dcp-segdtl-val   { color: #cffafe !important; }
-
-/* Stage 2 — category tabs strip + document table head row */
-[data-bs-theme="dark"] .dcp-cat-tabs {
-  background: rgba(8,145,178,.10) !important;
-  border-color: rgba(6,182,212,.25) !important;
-}
-/* The light-cyan gradient is set on the <tr> itself, so the background
- * override has to target the tr — overriding only the > th leaves the
- * row visibly white. We also paint each th explicitly so the cells
- * pick up the dark band even when the row's own background is hidden
- * behind any default browser th rule. */
-/* Opaque: the th is sticky, and the old rgba(8,145,178,.22) band let the
- * rows scrolling under it show through - codes, names and the row checkbox
- * read on top of the headings. Same teal tint, laid over a solid base, and
- * the labels in the CLM dark header ink. */
-[data-bs-theme="dark"] .dcp-thead-row,
-[data-bs-theme="dark"] .dcp-thead-row > th {
-  background: linear-gradient(rgba(8,145,178,.22), rgba(8,145,178,.22)), #0f1c2b !important;
-  border-bottom: 1px solid rgba(34,211,238,.28) !important;
-}
-[data-bs-theme="dark"] .dcp-thead-row > th > span { color: #67e8f9 !important; }
-/* Checkboxes: a white box on the dark row. Dark field, teal hairline; the
- * checked / indeterminate gradient is the same in both modes. */
-[data-bs-theme="dark"] .clm-doc-check-box { background: rgba(15,23,42,.9); border-color: rgba(103,232,249,.35); }
-[data-bs-theme="dark"] .clm-doc-check input:checked + .clm-doc-check-box,
-[data-bs-theme="dark"] .clm-doc-check-box.is-indet { background: linear-gradient(135deg,#06b6d4,#0891b2); border-color: #22d3ee; }
-
-/* Stage 2 — Mandatory / Optional segmented buttons. Unselected state uses
- * an inline rgba(248,250,252,.8) bg + #94a3b8 text — both light-mode
- * colors that wash out against the dark row. Selected ("on") states are
- * teal / amber gradients that already work in either mode, so we only
- * need to fix the off state. */
-[data-bs-theme="dark"] .dcp-req-btn-off {
-  background: rgba(30,41,59,.7) !important;
-  color: #cbd5e1 !important;
-}
-[data-bs-theme="dark"] .dcp-req-btn-off:hover { background: rgba(51,65,85,.85) !important; }
-[data-bs-theme="dark"] .dcp-req-group { border-color: rgba(148,163,184,.30) !important; }
-[data-bs-theme="dark"] .dcp-req-group.dcp-req-group-mand { border-color: rgba(6,182,212,.45) !important; }
-[data-bs-theme="dark"] .dcp-req-group.dcp-req-group-opt  { border-color: rgba(245,158,11,.45) !important; }
 
 /* (The dark inactive-tab colour lives with the rest of the .clm-tab dark rules
    above. A second declaration down here, added to brighten the old dim #94a3b8,
@@ -2489,6 +2311,15 @@ body:has(:is(.clm-modal-bd, .clm-conf-bd, .tnw-overlay, .tdw-overlay, .dr-overla
 
 export const PER_PAGE = 10;
 
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const clmDate = (iso?: string | null) => {
+  if (!iso) return undefined;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return undefined;
+  return `${String(d.getDate()).padStart(2, '0')}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`;
+};
+
 const CLM_LIST_TTL_MS = 60 * 1000;
 const clmListCache = new Map<string, { data: any; ts: number }>();
 const clmListInflight = new Map<string, Promise<any>>();
@@ -2629,8 +2460,11 @@ export function usePagedList<T, M = Record<string, unknown>>(endpoint: string, r
     type Body = { status: boolean; data: T[]; total?: number; count?: number } & Partial<M>;
     const apply = (d: Body) => {
       if (token !== reqRef.current) return;
+      const sum = Number(d.total ?? d.count ?? 0);
+      const last = Math.max(1, Math.ceil(sum / rpp));
+      if (!(d.data ?? []).length && page > last) { setPage(last); return; }
       setRows(d.data ?? []);
-      setTotal(Number(d.total ?? d.count ?? 0));
+      setTotal(sum);
       setMeta(d);
       setApplied({ search: debounced, page, rpp, params: paramsKey });
     };

@@ -554,3 +554,5 @@
 .mk-fx-fb.is-ghost:hover:not(:disabled) { border-color: #a5e8f2; background: #f0fbfd; color: #0e7490; }
 .mk-fx-fb.is-pri:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 18px -9px rgba(8, 145, 178, .7); }
 [data-bs-theme="dark"] .mk-fx-fb:is(.is-soft, .is-ghost):hover:not(:disabled) { border-color: rgba(34, 211, 238, .5); background: rgba(34, 211, 238, .12); color: #67e8f9; }
+.mk-fx-opt__n { flex-shrink: 0; min-width: 22px; height: 18px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #cdeef4; border-radius: 999px; background: #ecfeff; font-size: 10px; font-weight: 800; color: #0e7490; }
+[data-bs-theme="dark"] .mk-fx-opt__n { background: rgba(34, 211, 238, .14); border-color: rgba(34, 211, 238, .35); color: #67e8f9; }

@@ -1,0 +1,31 @@
+.cll-tbl.is-shim tbody tr { pointer-events: none; }
+.cll-tbl .cll-shim { margin: 0 auto; }
+.cll-tbl td.is-left .cll-shim { margin: 0; }
+
+.cll-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding-right: 16px;
+  font: 500 12px/1.55 'DM Sans', sans-serif;
+  color: #334155;
+  text-align: left;
+  white-space: normal;
+  word-break: break-word;
+}
+.cll-none { font-size: 12px; font-weight: 500; color: #94a3b8; }
+
+.cll-wiz .mk-stage__ico { border: 0; }
+.cll-wiz .mk-f__label:empty { display: none; }
+.cll-wiz textarea.cll-ta {
+  height: 300px;
+  min-height: 200px;
+  max-height: 55vh;
+  padding: 12px 14px;
+  font: 500 13px/1.7 'DM Sans', sans-serif;
+  white-space: pre-wrap;
+}
+
+[data-bs-theme="dark"] .cll-preview { color: #cbd5e1; }
+[data-bs-theme="dark"] .cll-none { color: #64748b; }

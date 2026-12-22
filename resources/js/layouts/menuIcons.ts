@@ -121,6 +121,7 @@ import {
   Warehouse,
   Wrench,
   Zap,
+  createLucideIcon,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -234,11 +235,66 @@ const ICONS: Record<string, LucideIcon> = {
   Zap,
 };
 
+const CLM_ICONS: Record<string, LucideIcon> = {
+  ClmGridPlus: createLucideIcon('ClmGridPlus', [
+    ['rect', { x: '3', y: '3', width: '7', height: '7', key: 'a' }],
+    ['rect', { x: '14', y: '3', width: '7', height: '7', key: 'b' }],
+    ['rect', { x: '3', y: '14', width: '7', height: '7', key: 'c' }],
+    ['line', { x1: '17.5', y1: '14', x2: '17.5', y2: '21', key: 'd' }],
+    ['line', { x1: '14', y1: '17.5', x2: '21', y2: '17.5', key: 'e' }],
+  ]),
+  ClmGrid: createLucideIcon('ClmGrid', [
+    ['rect', { x: '3', y: '3', width: '7', height: '7', key: 'a' }],
+    ['rect', { x: '14', y: '3', width: '7', height: '7', key: 'b' }],
+    ['rect', { x: '14', y: '14', width: '7', height: '7', key: 'c' }],
+    ['rect', { x: '3', y: '14', width: '7', height: '7', key: 'd' }],
+  ]),
+  ClmChart: createLucideIcon('ClmChart', [
+    ['path', { d: 'M3 3v18h18', key: 'a' }],
+    ['polyline', { points: '7 14 11 10 14 13 20 7', key: 'b' }],
+  ]),
+  ClmShield: createLucideIcon('ClmShield', [
+    ['path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', key: 'a' }],
+    ['circle', { cx: '12', cy: '11', r: '2.5', key: 'b' }],
+  ]),
+  ClmApprove: createLucideIcon('ClmApprove', [
+    ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2', key: 'a' }],
+    ['polyline', { points: '9 12 11 14 15 10', key: 'b' }],
+  ]),
+  ClmQuality: createLucideIcon('ClmQuality', [
+    ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2', key: 'a' }],
+    ['polyline', { points: '8 12 11 15 16 9', key: 'b' }],
+  ]),
+  ClmKyc: createLucideIcon('ClmKyc', [
+    ['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2', key: 'a' }],
+    ['circle', { cx: '12', cy: '11', r: '3', key: 'b' }],
+    ['path', { d: 'M7 18a5 5 0 0 1 10 0', key: 'c' }],
+  ]),
+  ClmLicense: createLucideIcon('ClmLicense', [
+    ['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', key: 'a' }],
+    ['polyline', { points: '14 2 14 8 20 8', key: 'b' }],
+    ['circle', { cx: '12', cy: '14', r: '2.5', key: 'c' }],
+  ]),
+  ClmPen: createLucideIcon('ClmPen', [
+    ['path', { d: 'M12 20h9', key: 'a' }],
+    ['path', { d: 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z', key: 'b' }],
+  ]),
+  ClmLines: createLucideIcon('ClmLines', [
+    ['line', { x1: '4', y1: '7', x2: '20', y2: '7', key: 'a' }],
+    ['line', { x1: '4', y1: '12', x2: '20', y2: '12', key: 'b' }],
+    ['line', { x1: '4', y1: '17', x2: '14', y2: '17', key: 'c' }],
+  ]),
+  ClmBook: createLucideIcon('ClmBook', [
+    ['path', { d: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20', key: 'a' }],
+    ['path', { d: 'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z', key: 'b' }],
+  ]),
+};
+
 /** The icon a menu entry names, or Circle when it names nothing we have. */
 export function getMenuIcon(name?: string): LucideIcon {
   if (!name) return Circle;
 
-  const icon = ICONS[name];
+  const icon = ICONS[name] ?? CLM_ICONS[name];
   if (icon) return icon;
 
   /* The one cost of naming the set: a menu entry can now reference an icon

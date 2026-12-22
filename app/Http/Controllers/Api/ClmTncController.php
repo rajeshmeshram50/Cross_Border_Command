@@ -4,44 +4,132 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ClmSegment;
-use App\Models\ClmTncCategory;
+use App\Models\ClmDocumentCategory;
 use App\Models\ClmTncLibrary;
 use App\Models\Product;
+use App\Support\ClmMasterAccess;
 use App\Support\MasterVisibility;
 use App\Support\SegmentGuard;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ClmTncController extends Controller
 {
+    /** The module slug every endpoint here is gated by. */
+    private const MODULE = 'clm.terms_conditions';
+
+    /** Terms are prose, not a file; 3 MB bodies were being accepted and printed into PDFs. */
+    private const CONTENT_MAX = 262144;
+
+    /** The name or short code already in this tenant's catalogue, or null. */
+    private function duplicateCategory($user, string $name, ?string $shortCode, $exceptId = null): ?string
+    {
+        $q = ClmDocumentCategory::query();
+        MasterVisibility::applyReadScope($q, $user, $user->branch_id ?: null);
+        if ($exceptId) $q->where('id', '!=', $exceptId);
+        $row = $q->where(function ($w) use ($name, $shortCode) {
+            $w->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($name))]);
+            if ($shortCode !== null && trim($shortCode) !== '') {
+                $w->orWhereRaw('UPPER(TRIM(short_code)) = ?', [mb_strtoupper(trim($shortCode))]);
+            }
+        })->first();
+
+        return $row?->name;
+    }
+
+    /* Route ids arrive as strings; a non-numeric one reached the bigint column and
+       came back as a 500 instead of a 404. */
+    private function intId($id): int
+    {
+        if (!is_numeric($id) || (string) (int) $id !== (string) $id || (int) $id < 1) abort(404);
+        return (int) $id;
+    }
+
+    /** 403 body when the user lacks the permission, or null when allowed. */
+    private function denied($user, string $action)
+    {
+        if ($msg = ClmMasterAccess::accessDenial($user, self::MODULE, $action)) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
+        return null;
+    }
+
+    /* Rows with no client are the catalogue every tenant shares; only a super admin
+       may rename or remove one, or the change hits every client at once. */
+    private function sharedRowDenial($user, $row, string $verb)
+    {
+        if (($row->client_id ?? null) !== null) return null;
+        if (($user->user_type ?? null) === 'super_admin') return null;
+        return response()->json([
+            'status'  => false,
+            'message' => "This is a shared entry used by every client, so it cannot be {$verb}. Add your own instead.",
+        ], 403);
+    }
+
+    /** Client-level rows (no branch) are the client admin's; branch users change only their own branch. */
+    private function clientLevelDenial($user, $row)
+    {
+        if (($row->branch_id ?? null) !== null) return null;
+        if (in_array($user->user_type ?? null, ['super_admin', 'client_admin', 'client_user'], true)) return null;
+        return response()->json(['status' => false, 'message' => 'Client-level entries can only be changed by the client admin.'], 403);
+    }
+
     public function categoriesIndex(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $query = ClmTncCategory::query()->orderBy('id');
+        if ($stop = $this->denied($user, 'view')) return $stop;
+        $request->validate([
+            'status'   => 'nullable|in:active,inactive',
+            'sort'     => 'nullable|in:id_asc,id_desc,name_asc,name_desc',
+            'per_page' => 'nullable|integer|min:1|max:200',
+            'page'     => 'nullable|integer|min:1',
+        ]);
+        $sort = (string) $request->input('sort', 'id_asc');
+        $query = ClmDocumentCategory::query()->orderBy(str_starts_with($sort, 'name') ? 'name' : 'id', str_ends_with($sort, 'desc') ? 'desc' : 'asc');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
-        $rows = $query->get();
-        return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count()]);
+        if ($request->filled('status')) $query->where('status', $request->input('status'));
+        if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $query->where(fn ($w) => $w->where('name', 'ilike', $like)->orWhere('short_code', 'ilike', $like)->orWhere('code', 'ilike', $like));
+        }
+        $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
+        $total = $perPage ? (clone $query)->count() : null;
+        $rows = $perPage ? $query->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $query->get();
+        return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count(), 'total' => $total ?? $rows->count()]);
     }
-
     public function categoriesStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
 
         $data = $request->validate([
             'short_code' => 'required|string|max:12',
-            'name'       => 'required|string|max:255',
+            'name'       => ['required', 'string', 'max:255', 'regex:/^[^<>]*$/'],
+            'status'     => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
 
         $row = DB::transaction(function () use ($user, $data) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
-            $code = $this->nextCode(ClmTncCategory::class, $user->client_id, $user->branch_id, 'DC-');
-            return ClmTncCategory::create([
+            // Inside the lock: two parallel saves of the same name cannot both pass.
+            if ($dup = $this->duplicateCategory($user, $data['name'], $data['short_code'])) {
+                throw new HttpResponseException(response()->json([
+                    'status'  => false,
+                    'message' => "\"{$dup}\" already exists as a document category.",
+                    'errors'  => ['name' => ['This document category already exists.']],
+                ], 422));
+            }
+            $code = $this->nextCode(ClmDocumentCategory::class, $user->client_id, $user->branch_id, 'DC-');
+            return ClmDocumentCategory::create([
                 'client_id'  => $user->client_id,
                 'branch_id'  => $user->branch_id,
                 'code'       => $code,
                 'short_code' => strtoupper(trim($data['short_code'])),
                 'name'       => trim($data['name']),
+                'status'     => $data['status'] ?? 'active',
                 'created_by' => $user->id,
                 'updated_by' => $user->id,
             ]);
@@ -52,19 +140,34 @@ class ClmTncController extends Controller
     public function categoriesUpdate(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmTncCategory::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        if ($stop = $this->denied($user, 'edit')) return $stop;
+        $lookup = ClmDocumentCategory::query()->whereKey($this->intId($id));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
+        if ($stop = $this->clientLevelDenial($user, $row)) return $stop;
+        /* Only the rename is refused on a shared row. The Active / Inactive switch stays
+           open, or no one but a super admin could work the 29 shared categories at all. */
+        if ($request->hasAny(['name', 'short_code'])
+            && ($stop = $this->sharedRowDenial($user, $row, 'renamed'))) return $stop;
 
         $data = $request->validate([
             'short_code' => 'sometimes|required|string|max:12',
-            'name'       => 'sometimes|required|string|max:255',
+            'name'       => ['sometimes', 'required', 'string', 'max:255', 'regex:/^[^<>]*$/'],
+            'status'     => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
         if (isset($data['short_code'])) $data['short_code'] = strtoupper(trim($data['short_code']));
         if (isset($data['name']))       $data['name']       = trim($data['name']);
+        if ((isset($data['name']) || isset($data['short_code']))
+            && ($dup = $this->duplicateCategory($user, $data['name'] ?? $row->name, $data['short_code'] ?? $row->short_code, $row->id))) {
+            return response()->json([
+                'status'  => false,
+                'message' => "\"{$dup}\" already exists as a document category.",
+                'errors'  => ['name' => ['This document category already exists.']],
+            ], 422);
+        }
         $data['updated_by'] = $user->id;
         $row->update($data);
         return response()->json(['status' => true, 'data' => $row->fresh()]);
@@ -73,12 +176,15 @@ class ClmTncController extends Controller
     public function categoriesDestroy(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmTncCategory::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        if ($stop = $this->denied($user, 'delete')) return $stop;
+        $lookup = ClmDocumentCategory::query()->whereKey($this->intId($id));
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
+        if ($stop = $this->sharedRowDenial($user, $row, 'deleted')) return $stop;
+        if ($stop = $this->clientLevelDenial($user, $row)) return $stop;
         $row->delete();
         return response()->json(['status' => true, 'message' => 'Deleted']);
     }
@@ -86,15 +192,65 @@ class ClmTncController extends Controller
     public function libraryIndex(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         if (!$user->client_id) {
             return response()->json(['status' => true, 'data' => [], 'count' => 0]);
         }
+        $request->validate([
+            'status'     => 'nullable|in:active,inactive',
+            'regulatory' => ['nullable', Rule::in(ClmSegment::REG_VALUES)],
+            'segment_id' => 'nullable|integer|min:1',
+            'created_by' => 'nullable|integer|min:1',
+            'per_page'   => 'nullable|integer|min:1|max:200',
+            'page'       => 'nullable|integer|min:1',
+        ]);
         $query = ClmTncLibrary::query()
             ->where('scope', ClmTncLibrary::SCOPE_SEGMENT)
             ->orderBy('id', 'desc');
         MasterVisibility::applyReadScope($query, $user, $request->integer('branch_id') ?: null);
-        $rows = $query->get();
+
+        if (in_array($status = (string) $request->input('status', ''), ['active', 'inactive'], true)) {
+            $query->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = ?", [$status]);
+        }
+        if ($request->filled('segment_id')) {
+            $query->whereJsonContains('segment_ids', (int) $request->input('segment_id'));
+        }
+        if ($request->filled('regulatory')) {
+            $query->whereRaw('LOWER(TRIM(regulatory)) = ?', [mb_strtolower(trim((string) $request->input('regulatory')))]);
+        }
+        if ($request->filled('created_by')) {
+            $query->where('created_by', (int) $request->input('created_by'));
+        }
+        if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $query->where(function ($w) use ($like) {
+                $w->where('code', 'ilike', $like)->orWhere('category', 'ilike', $like)
+                    ->orWhere('segment', 'ilike', $like)->orWhere('regulatory', 'ilike', $like);
+            });
+        }
+
+        /* Paged only when the caller asks; without per_page the whole list still comes back,
+           so callers written against the old response keep working. */
+        $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
+        $total   = $perPage ? (clone $query)->reorder()->toBase()->count() : null;
+        $rows    = $perPage ? $query->forPage(max(1, (int) $request->input('page', 1)), $perPage)->get() : $query->get();
+        /* The edit wizard reads the terms straight off the list row and there is no
+           single-row route, so content ships by default. Pass lite=1 to leave it out. */
+        $lite = $request->boolean('lite');
+        $rows->each(function ($r) use ($lite) {
+            $r->setAttribute('has_content', trim(strip_tags((string) $r->content)) !== '');
+            if ($lite) $r->makeHidden('content');
+        });
         $this->segmentsOfClient = $this->usageBySegments = [];
+        $names = $rows->flatMap(fn ($r) => \App\Support\SegmentGuard::names($r->segment))
+            ->map(fn ($n) => mb_strtolower(trim((string) $n)))->filter()->unique()->values()->all();
+        foreach ($rows->pluck('client_id')->unique() as $cid) {
+            $this->segmentsOfClient[(int) $cid] = $names
+                ? ClmSegment::where('client_id', $cid)
+                    ->whereRaw('LOWER(TRIM(name)) IN (' . implode(',', array_fill(0, count($names), '?')) . ')', $names)
+                    ->get(['id', 'name', 'regulatory_status'])
+                : collect();
+        }
         $usage = $this->proformaUsage($rows);
         $this->primeTncUsage($rows);
         foreach ($rows as $r) {
@@ -106,20 +262,29 @@ class ClmTncController extends Controller
             $r->setAttribute('used_count', $count);
             $r->setAttribute('used_in', array_slice($codes, 0, 5));
         }
-        return response()->json(['status' => true, 'data' => $rows, 'count' => $rows->count()]);
+        return response()->json([
+            'status' => true,
+            'data'   => $rows,
+            'count'  => $rows->count(),
+            'total'  => $total ?? $rows->count(),
+        ]);
     }
 
     public function libraryStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
 
         $data = $request->validate([
             'segment'    => 'nullable|string|max:1024',
-            'regulatory' => 'nullable|string|max:16',
+            'regulatory' => ['nullable', Rule::in(ClmSegment::REG_VALUES)],
             'category'   => 'required|string|max:255',
-            'content'    => 'nullable|string',
-        ]);
+            'content'    => 'nullable|string|max:' . self::CONTENT_MAX,
+            'status'     => ['sometimes', Rule::in(['active', 'inactive'])],
+        ], ['content.max' => 'The terms are too long. Keep them under 256 KB.']);
+
+        $this->assertCategorySegment($user, $data['category'], $data['segment'] ?? null, $data['regulatory'] ?? null);
 
         $data['party'] = '';
 
@@ -128,24 +293,20 @@ class ClmTncController extends Controller
             $data['regulatory'] = '';
         }
 
-        if ($dup = $this->findDuplicate($user->client_id, $user->branch_id, $data['category'], $data['segment'] ?? null, null, $data['regulatory'] ?? null)) {
-            return response()->json([
-                'status'  => false,
-                'message' => 'A Terms & Conditions entry already exists for this segment and document category (' . $dup->code . ').',
-                'errors'  => ['category' => ['This segment already has a "' . trim($data['category']) . '" entry.']],
-            ], 422);
-        }
-
-        $row = DB::transaction(function () use ($user, $data) {
+        $regulatory = $data['regulatory'] ?? ($this->segmentRegulatory($user, $data['segment'] ?? null) ?? 'highly');
+        $row = DB::transaction(function () use ($user, $data, $regulatory) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
+            // The duplicate checks run under the lock, so two requests cannot both pass them.
+            if ($conflict = $this->libraryConflict($user, $data)) return $conflict;
             $code = $this->nextCode(ClmTncLibrary::class, $user->client_id, $user->branch_id, 'TNC-');
             return ClmTncLibrary::create([
                 'client_id'  => $user->client_id,
                 'branch_id'  => $user->branch_id,
                 'code'       => $code,
                 'segment'    => $data['segment'] ?? 'General',
-                'segment_ids' => $this->segmentIdsFor($user->client_id, $user->branch_id, $data['segment'] ?? '', $data['regulatory'] ?? 'highly'),
-                'regulatory' => $data['regulatory'] ?? 'highly',
+                'segment_ids' => $this->segmentIdsFor($user->client_id, $user->branch_id, $data['segment'] ?? '', $regulatory),
+                'regulatory' => $regulatory,
+                'status'     => $data['status'] ?? 'active',
                 'category'   => trim($data['category']),
                 'scope'      => ClmTncLibrary::SCOPE_SEGMENT,
                 'party'      => trim((string) ($data['party'] ?? '')),
@@ -154,25 +315,37 @@ class ClmTncController extends Controller
                 'updated_by' => $user->id,
             ]);
         });
+        if ($row instanceof \Illuminate\Http\JsonResponse) return $row;
         return response()->json(['status' => true, 'data' => $row->makeHidden('content')], 201);
     }
 
     public function libraryUpdate(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmTncLibrary::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        if ($stop = $this->denied($user, 'edit')) return $stop;
+        /* Segment-wise rows only: a global entry is edited through PUT /clm/tnc-global. */
+        $lookup = ClmTncLibrary::query()->whereKey($this->intId($id))->where('scope', ClmTncLibrary::SCOPE_SEGMENT);
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
+        if ($stop = $this->clientLevelDenial($user, $row)) return $stop;
+
+        // Disable / enable only: the entry keeps its segment and category, so skip the duplicate check.
+        if ($request->has('status') && !$request->hasAny(['segment', 'regulatory', 'category', 'content'])) {
+            $only = $request->validate(['status' => ['required', Rule::in(['active', 'inactive'])]]);
+            $row->update(['status' => $only['status'], 'updated_by' => $user->id]);
+            return response()->json(['status' => true, 'data' => $row->fresh()->makeHidden('content')]);
+        }
 
         $data = $request->validate([
             'segment'    => 'nullable|string|max:1024',
-            'regulatory' => 'nullable|string|max:16',
+            'regulatory' => ['nullable', Rule::in(ClmSegment::REG_VALUES)],
             'category'   => 'sometimes|required|string|max:255',
-            'content'    => 'nullable|string',
-        ]);
+            'content'    => 'nullable|string|max:' . self::CONTENT_MAX,
+            'status'     => ['sometimes', Rule::in(['active', 'inactive'])],
+        ], ['content.max' => 'The terms are too long. Keep them under 256 KB.']);
         $data['updated_by'] = $user->id;
         $data['party'] = '';
         if ($this->isNoteCategory($data['category'] ?? $row->category)) {
@@ -183,6 +356,7 @@ class ClmTncController extends Controller
         $effCategory = $data['category'] ?? $row->category;
         $effSegment  = array_key_exists('segment', $data) ? $data['segment'] : $row->segment;
         $effRegulatory = array_key_exists('regulatory', $data) ? $data['regulatory'] : $row->regulatory;
+        $this->assertCategorySegment($user, (string) $effCategory, $effSegment, $effRegulatory);
         if ($dup = $this->findDuplicate($row->client_id, $row->branch_id, $effCategory, $effSegment, $row->id, $effRegulatory)) {
             return response()->json([
                 'status'  => false,
@@ -193,6 +367,61 @@ class ClmTncController extends Controller
         $data['segment_ids'] = $this->segmentIdsFor($row->client_id, $row->branch_id, $effSegment, $effRegulatory);
         $row->update($data);
         return response()->json(['status' => true, 'data' => $row->fresh()->makeHidden('content')]);
+    }
+
+    /** The category, segment and regulatory checks; create and update both run them. */
+    private function assertCategorySegment($user, string $category, ?string $segment, ?string $regulatory): void
+    {
+        $catExists = ClmDocumentCategory::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($category))]);
+        MasterVisibility::applyReadScope($catExists, $user, null);
+        if (!$catExists->exists()) {
+            throw ValidationException::withMessages(['category' => 'Pick one of the document categories.']);
+        }
+        if (trim((string) ($segment ?? '')) === '') return;
+        $names = array_map(fn ($n) => mb_strtolower(trim((string) $n)), \App\Support\SegmentGuard::names($segment));
+        $segs = ClmSegment::where('client_id', $user->client_id)
+            ->whereRaw('LOWER(TRIM(name)) IN (' . implode(',', array_fill(0, max(1, count($names)), '?')) . ')', $names ?: ['']);
+        if ((clone $segs)->doesntExist()) {
+            throw ValidationException::withMessages(['segment' => 'That segment was not found. Pick one from the list.']);
+        }
+        if (!empty($regulatory) && (clone $segs)->where('regulatory_status', $regulatory)->doesntExist()) {
+            throw ValidationException::withMessages(['regulatory' => 'The regulatory status does not match the segment.']);
+        }
+    }
+
+    /** Duplicate and general-entry checks for a new library row; returns the 422 or null. */
+    private function libraryConflict($user, array $data): ?\Illuminate\Http\JsonResponse
+    {
+        if (trim((string) ($data['segment'] ?? '')) === '') {
+            $general = ClmTncLibrary::where('client_id', $user->client_id)->where('scope', ClmTncLibrary::SCOPE_SEGMENT)
+                ->whereRaw('LOWER(TRIM(category)) = ?', [mb_strtolower(trim($data['category']))]);
+            if ($user->branch_id) { $general->where('branch_id', $user->branch_id); } else { $general->whereNull('branch_id'); }
+            if ($general->exists()) {
+                return response()->json([
+                    'status'  => false,
+                    'message' => 'A general entry already exists for this document category.',
+                    'errors'  => ['category' => ['This document category already has a general entry.']],
+                ], 422);
+            }
+        }
+        if ($dup = $this->findDuplicate($user->client_id, $user->branch_id, $data['category'], $data['segment'] ?? null, null, $data['regulatory'] ?? null)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'A Terms & Conditions entry already exists for this segment and document category (' . $dup->code . ').',
+                'errors'  => ['category' => ['This segment already has a "' . trim($data['category']) . '" entry.']],
+            ], 422);
+        }
+        return null;
+    }
+
+    /** Regulatory status of the first named segment, so a Low segment is not saved as High. */
+    private function segmentRegulatory($user, ?string $segment): ?string
+    {
+        $name = trim((string) explode(',', (string) $segment)[0]);
+        if ($name === '') return null;
+        return ClmSegment::query()->where('client_id', $user->client_id)
+            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)])
+            ->value('regulatory_status');
     }
 
     private function segmentIdsFor(?int $clientId, ?int $branchId, ?string $segmentCsv, ?string $regulatory): ?array
@@ -240,12 +469,15 @@ class ClmTncController extends Controller
     public function libraryDestroy(Request $request, $id)
     {
         $user = $request->user(); if (!$user) abort(401);
-        $lookup = ClmTncLibrary::query()->whereKey($id);
-        MasterVisibility::applyReadScope($lookup, $user, $user->branch_id ?: null);
+        if ($stop = $this->denied($user, 'delete')) return $stop;
+        /* Segment-wise rows only: a global entry is edited through PUT /clm/tnc-global. */
+        $lookup = ClmTncLibrary::query()->whereKey($this->intId($id))->where('scope', ClmTncLibrary::SCOPE_SEGMENT);
+        MasterVisibility::applyReadScope($lookup, $user, $request->integer('branch_id') ?: null);
         $row = $lookup->firstOrFail();
         if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'delete')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
+        if ($stop = $this->clientLevelDenial($user, $row)) return $stop;
 
         $this->segmentsOfClient = $this->usageBySegments = [];
         $used = $this->tncInUse($row);
@@ -409,21 +641,33 @@ class ClmTncController extends Controller
     public function globalIndex(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'view')) return $stop;
         if (!$user->client_id) return response()->json(['status' => true, 'data' => [], 'count' => 0]);
 
         $branchId = $request->integer('branch_id') ?: null;
 
-        $cats = ClmTncCategory::query()->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = 'active'");
+        $cats = ClmDocumentCategory::query()->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = 'active'");
         MasterVisibility::applyReadScope($cats, $user, $branchId);
+
+        /* The list is one line per document category, so the search and the page both
+           run on the category master; the global entry is joined on afterwards. */
+        if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $cats->where(fn ($w) => $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like));
+        }
+        $perPage  = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
+        $total    = $perPage ? (clone $cats)->reorder()->toBase()->count() : null;
+        $catsPage = $cats->orderBy('id');
+        if ($perPage) $catsPage->forPage(max(1, (int) $request->input('page', 1)), $perPage);
 
         $rows = ClmTncLibrary::query()->where('scope', ClmTncLibrary::SCOPE_GLOBAL);
         MasterVisibility::applyReadScope($rows, $user, $branchId);
         $own = $branchId ?: ($user->branch_id ? (int) $user->branch_id : null);
         $byCategory = $rows->get()
-            ->sortByDesc(fn ($r) => (int) ($own !== null && (int) $r->branch_id === $own))
+            ->sortBy(fn ($r) => (int) ($own !== null && (int) $r->branch_id === $own))
             ->keyBy(fn ($r) => mb_strtolower(trim((string) $r->category)));
 
-        $data = $cats->orderBy('id')->get(['id', 'code', 'name'])->map(function ($c) use ($byCategory) {
+        $data = $catsPage->get(['id', 'code', 'name'])->map(function ($c) use ($byCategory) {
             $row = $byCategory->get(mb_strtolower(trim((string) $c->name)));
             return [
                 'category_id'   => (int) $c->id,
@@ -437,18 +681,24 @@ class ClmTncController extends Controller
             ];
         })->values();
 
-        return response()->json(['status' => true, 'data' => $data, 'count' => $data->count()]);
+        return response()->json([
+            'status' => true,
+            'data'   => $data,
+            'count'  => $data->count(),
+            'total'  => $total ?? $data->count(),
+        ]);
     }
 
     public function globalSave(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
 
         $data = $request->validate([
             'category' => 'required|string|max:255',
-            'content'  => 'nullable|string',
-            'status'   => 'nullable|string|max:16',
+            'content'  => 'nullable|string|max:' . self::CONTENT_MAX,
+            'status'   => ['nullable', Rule::in(['active', 'inactive'])],
         ], ['category.required' => 'Select the document category.']);
 
         $branchId = $user->branch_id ? (int) $user->branch_id : null;
@@ -464,16 +714,18 @@ class ClmTncController extends Controller
             if ($msg = MasterVisibility::hierarchicalDenial($user, $row, 'edit')) {
                 return response()->json(['status' => false, 'message' => $msg], 403);
             }
-            $row->update([
-                'content'    => $data['content'] ?? null,
+            // A status-only save must keep the existing text, so content is written only when sent.
+            $update = [
                 'status'     => $data['status'] ?? $row->status ?? 'active',
                 'updated_by' => $user->id,
-            ]);
+            ];
+            if (array_key_exists('content', $data)) $update['content'] = $data['content'];
+            $row->update($update);
             return response()->json(['status' => true, 'data' => $row->makeHidden('content')]);
         }
 
-        $known = ClmTncCategory::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['category']))]);
-        MasterVisibility::applyReadScope($known, $user, $branchId);
+        $known = ClmDocumentCategory::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['category']))]);
+        MasterVisibility::applyReadScope($known, $user, null);
         if (!$known->exists()) {
             return response()->json([
                 'status'  => false,
@@ -481,10 +733,39 @@ class ClmTncController extends Controller
                 'errors'  => ['category' => ['Unknown document category.']],
             ], 422);
         }
+        /* The global list shows active categories only, so an entry filed under an inactive
+           one would save and then never appear. Same status test as globalIndex. */
+        if (!(clone $known)->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = 'active'")->exists()) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'This document category is inactive. Activate it first, or pick another one.',
+                'errors'  => ['category' => ['The document category is inactive.']],
+            ], 422);
+        }
 
-        $row = DB::transaction(function () use ($user, $data, $branchId) {
+        [$row, $created] = DB::transaction(function () use ($user, $data, $branchId) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
-            return ClmTncLibrary::create([
+
+            /* Look again inside the lock: two parallel saves of the same category both
+               found nothing above and would otherwise both insert, and the PDF would
+               then print that T&C twice. */
+            $again = ClmTncLibrary::query()
+                ->where('scope', ClmTncLibrary::SCOPE_GLOBAL)
+                ->where('client_id', $user->client_id)
+                ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+                ->when($branchId === null, fn ($q) => $q->whereNull('branch_id'))
+                ->whereRaw('LOWER(TRIM(category)) = ?', [mb_strtolower(trim($data['category']))])
+                ->lockForUpdate()->first();
+            if ($again) {
+                $again->update([
+                    'content'    => $data['content'] ?? null,
+                    'status'     => $data['status'] ?? $again->status ?? 'active',
+                    'updated_by' => $user->id,
+                ]);
+                return [$again, false];
+            }
+
+            return [ClmTncLibrary::create([
                 'client_id'  => $user->client_id,
                 'branch_id'  => $user->branch_id,
                 'code'       => $this->nextCode(ClmTncLibrary::class, $user->client_id, $branchId, 'TNC-'),
@@ -498,9 +779,9 @@ class ClmTncController extends Controller
                 'status'     => $data['status'] ?? 'active',
                 'created_by' => $user->id,
                 'updated_by' => $user->id,
-            ]);
+            ]), true];
         });
-        return response()->json(['status' => true, 'data' => $row->makeHidden('content')], 201);
+        return response()->json(['status' => true, 'data' => $row->makeHidden('content')], $created ? 201 : 200);
     }
 
     private function nextCode(string $modelClass, int $clientId, ?int $branchId, string $prefix): string
@@ -508,6 +789,11 @@ class ClmTncController extends Controller
         $query = $modelClass::where('client_id', $clientId);
         $branchId === null ? $query->whereNull('branch_id') : $query->where('branch_id', $branchId);
         $codes = $query->pluck('code')->all();
+        /* Document categories share a catalogue with no client, so a branch's first one
+           would otherwise be handed DC-001, a code a built-in category already uses. */
+        if ($modelClass === ClmDocumentCategory::class) {
+            $codes = array_merge($codes, ClmDocumentCategory::whereNull('client_id')->pluck('code')->all());
+        }
         $maxN  = 0;
         $taken = [];
         $re    = '/^' . preg_quote($prefix, '/') . '(\d+)$/';

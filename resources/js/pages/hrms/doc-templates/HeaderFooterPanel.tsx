@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
@@ -26,9 +26,43 @@ export interface HeaderConfig {
   show_logo: boolean;
   show_title: boolean;
   logo_height?: number;         // px — clamped 24-200, width auto-scales (legacy rows: undefined → 62)
+  pages?: HfPageScope;
+  custom_pages?: string;
+  edge_in?: number;
 }
 
 export type PageNumberFormat = 'N' | 'Page N' | 'Page N of M' | 'N / M';
+export type HfPageScope = 'all' | 'first' | 'custom';
+
+export const HF_CUSTOM_PAGES_MAX = 60;
+const HF_PAGE_LIMIT = 2000;
+export const HF_SKIP_FIRST = `2-${HF_PAGE_LIMIT}`;
+export const HF_EDGE_BASE_IN = 0.5;
+export const hfSkipsFirst = (cfg: { pages?: HfPageScope | string | null; custom_pages?: string | null }) =>
+  cfg.pages === 'custom' && (cfg.custom_pages || '').replace(/\s/g, '') === HF_SKIP_FIRST;
+const hfEdgeExtra = (edge?: number) => (edge && edge > HF_EDGE_BASE_IN ? Math.round((edge - HF_EDGE_BASE_IN) * 96) : 0);
+
+export function parseHfPages(str: string | null | undefined): number[] {
+  const out = new Set<number>();
+  const text = (str || '').replace(/\s*-\s*/g, '-');
+  for (const part of text.split(/[\s,]+/)) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!m) continue;
+    let a = Number(m[1]);
+    let b = m[2] === undefined ? a : Number(m[2]);
+    if (a > b) [a, b] = [b, a];
+    a = Math.max(1, a);
+    b = Math.min(HF_PAGE_LIMIT, b);
+    for (let p = a; p <= b; p++) out.add(p);
+  }
+  return [...out].sort((x, y) => x - y);
+}
+
+export function hfOnPage(cfg: { pages?: HfPageScope | string | null; custom_pages?: string | null }, page: number): boolean {
+  if (cfg.pages === 'first') return page === 1;
+  if (cfg.pages === 'custom') return parseHfPages(cfg.custom_pages).includes(page);
+  return true;
+}
 
 export interface FooterConfig {
   text: string;
@@ -38,6 +72,9 @@ export interface FooterConfig {
   show_page_number: boolean;
   page_number_align: FooterAlign;   // independent from `align` so number + text can sit in different cells
   page_number_format: PageNumberFormat;
+  pages?: HfPageScope;
+  custom_pages?: string;
+  edge_in?: number;
 }
 
 // Default positions match the old "space-between" layout — logo on the left,
@@ -104,6 +141,8 @@ export const HEADER_TEXT_MAX = 75;
  * the middle. Clicking a zone opens an inline edit panel for that zone's
  * content + styling.
  */
+const HfSkin = createContext(false);
+
 export default function HeaderFooterPanel({
   header, setHeader,
   footer, setFooter,
@@ -112,6 +151,12 @@ export default function HeaderFooterPanel({
   uploadLogoEndpoint = '/hr-document-templates/upload-header-logo',
   pageWidth,
   pageMargins,
+  pageChrome = false,
+  skin,
+  pageColor,
+  hfRequest,
+  pageTotal,
+  pageScope = false,
   children,
 }: {
   header: HeaderConfig;
@@ -157,9 +202,18 @@ export default function HeaderFooterPanel({
   /** Page margins in px, so the band's content column is inset exactly as the
    *  PDF's @page box insets it. Defaults to the blade's own 25px. */
   pageMargins?: { left: number; right: number };
+  pageChrome?: boolean;
+  skin?: 'clm';
+  pageColor?: string;
+  hfRequest?: { zone: 'header' | 'footer'; n: number; settings?: boolean };
+  pageTotal?: number;
+  pageScope?: boolean;
   children: ReactNode;
 }) {
   const [openZone, setOpenZone] = useState<'header' | 'footer' | null>(null);
+  const [hfMode, setHfMode] = useState<'header' | 'footer' | null>(null);
+  const footerRef = useRef<HTMLDivElement | null>(null);
+  const footerInputRef = useRef<HTMLInputElement | null>(null);
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement | null>(null);
   // True while a header logo is being uploaded — drives the spinner on the
@@ -215,9 +269,9 @@ export default function HeaderFooterPanel({
    * Only runs in printMode — the HR template editor prints through a different
    * path and keeps unrestricted placement. */
   const snapToPrintGeometry = (which: 'logo' | 'title', moved: PointPct) => {
-    const container = headerRef.current;
+    const container = posBox();
     if (!container) return;
-    const contentW = Math.max(1, container.clientWidth - (pageML + 14) - (pageMR + 14));
+    const contentW = Math.max(1, container.clientWidth);
     const logoW  = logoElRef.current?.getBoundingClientRect().width ?? 0;
     const titleW = titleBlockRef.current?.getBoundingClientRect().width ?? 0;
 
@@ -251,6 +305,8 @@ export default function HeaderFooterPanel({
   // React's normal batching; positions are stored as percentages so the
   // layout scales when the container resizes.
   const headerRef = useRef<HTMLDivElement | null>(null);
+  const headerBoxRef = useRef<HTMLDivElement | null>(null);
+  const posBox = () => (printMode ? headerBoxRef.current : headerRef.current);
   /* Which item is under the pointer right now.
      The edge snap below is a RESTING rule, not a dragging one: applied live it
      made the item jump to an edge the instant the pointer crossed a third
@@ -264,13 +320,13 @@ export default function HeaderFooterPanel({
   const draggedRef = useRef(false);
 
   const startDrag = (which: 'logo' | 'title') => (e: React.MouseEvent) => {
-    if (readOnly) return;
+    if (readOnly || (pageChrome && hfMode !== 'header')) return;
     if (e.button !== 0) return;
     e.preventDefault();
     // Stop the wrapper's onClick from interpreting this as "open settings".
     e.stopPropagation();
 
-    const container = headerRef.current;
+    const container = posBox();
     if (!container) return;
 
     // The item we actually move is the center-anchored box that carries the
@@ -452,6 +508,91 @@ export default function HeaderFooterPanel({
     return { ...base, left: `${pos.x}%`, transform: 'translate(-50%, -50%)' };
   };
 
+  const editingHeader = !pageChrome || hfMode === 'header';
+
+  const bandBg = (c: string) => (pageColor && /^#(fff|ffffff)$/i.test(c.trim()) ? pageColor : c);
+
+  useEffect(() => { if (readOnly) { setHfMode(null); setOpenZone(null); } }, [readOnly]);
+
+  const enterHf = (zone: 'header' | 'footer') => {
+    if (readOnly) return;
+    if (zone === 'header' && !header.show_title) setHeader({ ...header, show_title: true });
+    setHfMode(zone);
+  };
+
+  const enterRef = useRef(enterHf);
+  enterRef.current = enterHf;
+  useEffect(() => {
+    if (!pageChrome || !hfRequest) return;
+    enterRef.current(hfRequest.zone);
+    if (hfRequest.settings && !readOnly) setOpenZone(hfRequest.zone);
+  }, [pageChrome, hfRequest, readOnly]);
+  const headExtra = pageChrome ? hfEdgeExtra(header.edge_in) : 0;
+  const footExtra = pageChrome ? hfEdgeExtra(footer.edge_in) : 0;
+
+  useEffect(() => {
+    if (hfMode === 'footer') { footerInputRef.current?.focus(); return; }
+    if (hfMode !== 'header') return;
+    const t = window.setTimeout(() => {
+      const el = titleBlockRef.current?.querySelector<HTMLElement>('.tpl-editable');
+      if (!el) return;
+      el.focus();
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      r.collapse(false);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(r);
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [hfMode]);
+
+  useEffect(() => {
+    if (!hfMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (openZone) { setOpenZone(null); return; }
+      (document.activeElement as HTMLElement | null)?.blur();
+      setHfMode(null);
+    };
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('.tpl-popover-backdrop, .tpl-hf-bar')) return;
+      const band = hfMode === 'header' ? headerRef.current : footerRef.current;
+      if (band?.contains(t)) return;
+      setHfMode(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    document.addEventListener('mousedown', onDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('mousedown', onDown, true);
+    };
+  }, [hfMode, openZone]);
+
+  const hfBar = (zone: 'header' | 'footer') => (
+    <div className={`tpl-hf-bar tpl-hf-bar--${zone === 'header' ? 'h' : 'f'}`} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+      <span className="tpl-hf-bar__l"><i className={zone === 'header' ? 'ri-layout-top-2-line' : 'ri-layout-bottom-2-line'} />{zone === 'header' ? 'Header' : 'Footer'}</span>
+      {pageScope ? (
+        <label className="tpl-hf-bar__cb" title="Leave the header and footer off the first page">
+          <input type="checkbox" checked={hfSkipsFirst(header) && hfSkipsFirst(footer)} onChange={e => {
+            const scope = e.target.checked ? { pages: 'custom' as const, custom_pages: HF_SKIP_FIRST } : { pages: 'all' as const, custom_pages: '' };
+            setHeader({ ...header, ...scope });
+            setFooter({ ...footer, ...scope });
+          }} /><span>Different first page</span>
+        </label>
+      ) : (
+        <label className="tpl-hf-bar__cb" title="Different first page is not printed yet — it needs backend support">
+          <input type="checkbox" disabled /><span>Different first page</span>
+        </label>
+      )}
+      <button type="button" className="tpl-hf-bar__b" onClick={() => setOpenZone(zone)}>Options<i className="ri-arrow-down-s-line" /></button>
+      <button type="button" className="tpl-hf-bar__b" title="Close header and footer (Esc)" onClick={() => setHfMode(null)}><i className="ri-close-line" />Close</button>
+    </div>
+  );
+
   return (
     /* height:100% + column flex — only under fillHeight. The shell is a CHILD
        of the editor column in TemplateEditor's pageWrapper, and that column
@@ -461,36 +602,40 @@ export default function HeaderFooterPanel({
        Off by default: inside a scroller (CTC / Trade Document drafts) a fixed
        height plus overflow:hidden stops the page growing with the document,
        so the scroller has nothing to scroll and the footer lands mid-text. */
-    <div className="tpl-page-shell" style={{ border: '1px solid #e5e7eb', borderRadius: 12, background: '#fff', overflow: 'hidden', ...(fillHeight ? { height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 } : null) }}>
+    <div className={`tpl-page-shell${pageChrome ? ' is-page' : ''}${pageChrome && hfMode ? ` is-hfe is-hfe-${hfMode}` : ''}`} style={pageChrome ? undefined : { border: '1px solid #e5e7eb', borderRadius: 12, background: '#fff', overflow: 'hidden', ...(fillHeight ? { height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 } : null) }}>
       <HfpDarkStyles />
       {/* HEADER zone — min-height (grows to fit multi-line title), absolute
           children, free drag. Title + subtitle are inline-editable. */}
       <div
         ref={headerRef}
         className="tpl-page-header"
+        data-hf-pages={pageScope ? header.pages || 'all' : undefined}
+        data-hf-custom={pageScope ? header.custom_pages || '' : undefined}
         onClick={(e) => {
           // Only open the settings popover when the click landed on the
           // empty header backdrop — not on the title/subtitle (which is
           // inline-editable) or the logo (which is draggable).
-          if (readOnly) return;
+          if (readOnly || pageChrome) return;
           if ((e.target as HTMLElement).closest('[data-tpl-no-popover="1"]')) return;
           // The click that ends a drag is not a click on the backdrop.
           if (draggedRef.current) { draggedRef.current = false; return; }
           setOpenZone(openZone === 'header' ? null : 'header');
         }}
-        title={readOnly ? '' : 'Drag the logo / title; click any empty area to edit settings'}
+        onDoubleClick={pageChrome && hfMode !== 'header' ? () => enterHf('header') : undefined}
+        title={readOnly ? '' : pageChrome ? (hfMode === 'header' ? '' : 'Double-click to edit the header') : 'Drag the logo / title; click any empty area to edit settings'}
         style={{
           // Grow the header to fit whichever of the logo / title is taller.
           // +28 keeps the same vertical breathing room the baked-in value used
           // to provide. Without the titleBlockH term a wrapped title spills out
           // of the band and gets clipped.
-          minHeight: Math.max(HEADER_HEIGHT, logoHeightPx + 28, titleBlockH + 28),
-          background: header.background, color: header.text_color,
-          borderBottom: '2px solid #f3f4f6',
-          cursor: readOnly ? 'default' : 'pointer',
+          minHeight: Math.max(HEADER_HEIGHT, logoHeightPx + 28, titleBlockH + 28) + headExtra,
+          background: bandBg(header.background), color: header.text_color,
+          borderBottom: pageChrome ? undefined : '2px solid #f3f4f6',
+          borderTop: headExtra ? `${headExtra}px solid ${bandBg(header.background)}` : undefined,
+          cursor: readOnly || pageChrome ? 'default' : 'pointer',
           position: 'relative',
-          paddingTop: 32, paddingBottom: 12,
-          backgroundImage: readOnly ? undefined :
+          paddingTop: pageChrome ? 14 : 32, paddingBottom: 12,
+          backgroundImage: readOnly || pageChrome ? undefined :
             // Faint dotted grid so the user can see the drop zone & alignment.
             'radial-gradient(circle, rgba(99,102,241,0.10) 1px, transparent 1px)',
           backgroundSize: '14px 14px',
@@ -506,99 +651,102 @@ export default function HeaderFooterPanel({
           } : null),
         }}
       >
-        {header.show_logo && (
-          <div
-            onMouseDown={startDrag('logo')}
-            data-tpl-no-popover="1"
-            ref={logoElRef}
-            style={draggableItemStyle(logoPos, logoHalfPx, dragging === 'logo')}
-            title={readOnly ? '' : 'Drag to reposition logo'}
-          >
-            {header.logo_url ? (
-              <img src={header.logo_url} alt="logo" draggable={false}
-                /* min() with 100% is the last resort: a logo wider than the
-                   band itself cannot be positioned out of trouble, so it is
-                   scaled down to fit instead of being cut. objectFit keeps the
-                   aspect ratio either way. */
-                style={{ height: logoHeightPx, maxWidth: `min(${Math.max(180, logoHeightPx * 3)}px, 100%)`, objectFit: 'contain', pointerEvents: 'none' }} />
-            ) : (
-              <div className="tpl-logo-placeholder" style={{ width: Math.max(72, logoHeightPx * 1.8), maxWidth: '100%', height: logoHeightPx, borderRadius: 6, border: '2px dashed #cbd5e1', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: 11, fontWeight: 700, letterSpacing: 1, background: '#f8fafc', pointerEvents: 'none' }}>
-                LOGO
-              </div>
-            )}
-          </div>
-        )}
-        {header.show_title && (
-          <div
-            ref={titleBlockRef}
-            data-tpl-no-popover="1"
-            style={{
-              ...edgePinnedStyle(titlePos, dragging === 'title'),
-              cursor: readOnly ? 'default' : 'text',
-              textAlign: (header.align === 'left' || header.align === 'center' || header.align === 'right') ? header.align : 'right',
-              /* Width available to the title.
-               *
-               * It used to be capped at 2 × the distance from titlePos to the
-               * nearest edge, because a CENTRE-anchored block cannot reach
-               * further than that without spilling out of the (overflow:hidden)
-               * band. At the default x=88 that is 24% — a quarter of the header,
-               * and a quarter of a SHRINKING header once the Live PDF pane opens,
-               * which is what truncated the company name to "Inorbvict
-               * Healthcare India P…".
-               *
-               * In the outer thirds the block is edge-pinned rather than
-               * centred (see edgeSnappedLeft), so that constraint no longer
-               * applies: it can use everything the logo is not occupying. The
-               * logo's measured width plus a 24px gutter is exactly that. */
-              maxWidth: (titlePos.x <= 33.34 || titlePos.x >= 66.66) && logoHalfPx
-                ? `calc(100% - ${Math.round(logoHalfPx * 2) + 24}px)`
-                : `${Math.min(60, 2 * Math.min(titlePos.x, 100 - titlePos.x))}%`,
-              boxSizing: 'border-box',
-              overflowWrap: 'anywhere',
-            }}
-            title={readOnly ? '' : 'Click to edit, or drag the handle to reposition'}
-          >
-            {!readOnly && (
-              <span
-                onMouseDown={startDrag('title')}
-                className="tpl-title-drag-handle"
-                title="Drag to reposition"
-                style={{
-                  position: 'absolute', top: -10, left: -10,
-                  width: 22, height: 22, borderRadius: 6,
-                  background: 'rgba(99,102,241,0.15)', color: '#4338ca',
-                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                  cursor: 'grab', fontSize: 12,
-                  border: '1px solid rgba(99,102,241,0.30)',
-                }}
-              >
-                <i className="ri-drag-move-2-line" />
-              </span>
-            )}
-            <EditableText
-              value={header.title}
-              placeholder="Company Name"
-              readOnly={readOnly}
-              maxLength={HEADER_TEXT_MAX}
-              titleAttr={(header.title || '').length > 18 ? header.title : undefined}
-              onChange={(v) => setHeader({ ...header, title: v.slice(0, HEADER_TEXT_MAX) })}
-              /* Single-line with an ellipsis instead of wrapping to 2–3 lines in
-                 the narrow title block; hover shows the full name. While editing,
-                 contentEditable scrolls horizontally so the caret stays visible. */
-              style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}
-            />
-            <EditableText
-              value={header.subtitle}
-              placeholder="Subtitle (optional)"
-              readOnly={readOnly}
-              maxLength={HEADER_TEXT_MAX}
-              titleAttr={(header.subtitle || '').length > 18 ? header.subtitle : undefined}
-              onChange={(v) => setHeader({ ...header, subtitle: v.slice(0, HEADER_TEXT_MAX) })}
-              style={{ fontSize: 11.5, opacity: 0.7, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}
-            />
-          </div>
-        )}
-        {!readOnly && (
+        <div ref={headerBoxRef} style={printMode ? { position: 'absolute', top: 0, bottom: 0, left: pageML + 14, right: pageMR + 14 } : { display: 'contents' }}>
+          {header.show_logo && (
+            <div
+              onMouseDown={startDrag('logo')}
+              data-tpl-no-popover="1"
+              ref={logoElRef}
+              style={draggableItemStyle(logoPos, logoHalfPx, dragging === 'logo')}
+              title={readOnly ? '' : 'Drag to reposition logo'}
+            >
+              {header.logo_url ? (
+                <img src={header.logo_url} alt="logo" draggable={false}
+                  /* min() with 100% is the last resort: a logo wider than the
+                     band itself cannot be positioned out of trouble, so it is
+                     scaled down to fit instead of being cut. objectFit keeps the
+                     aspect ratio either way. */
+                  style={{ height: logoHeightPx, maxWidth: `min(${Math.max(180, logoHeightPx * 3)}px, 100%)`, objectFit: 'contain', pointerEvents: 'none' }} />
+              ) : (
+                <div className="tpl-logo-placeholder" style={{ width: Math.max(72, logoHeightPx * 1.8), maxWidth: '100%', height: logoHeightPx, borderRadius: 6, border: '2px dashed #cbd5e1', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: 11, fontWeight: 700, letterSpacing: 1, background: '#f8fafc', pointerEvents: 'none' }}>
+                  LOGO
+                </div>
+              )}
+            </div>
+          )}
+          {header.show_title && (
+            <div
+              ref={titleBlockRef}
+              data-tpl-no-popover="1"
+              style={{
+                ...edgePinnedStyle(titlePos, dragging === 'title'),
+                cursor: readOnly ? 'default' : 'text',
+                textAlign: (header.align === 'left' || header.align === 'center' || header.align === 'right') ? header.align : 'right',
+                /* Width available to the title.
+                 *
+                 * It used to be capped at 2 × the distance from titlePos to the
+                 * nearest edge, because a CENTRE-anchored block cannot reach
+                 * further than that without spilling out of the (overflow:hidden)
+                 * band. At the default x=88 that is 24% — a quarter of the header,
+                 * and a quarter of a SHRINKING header once the Live PDF pane opens,
+                 * which is what truncated the company name to "Inorbvict
+                 * Healthcare India P…".
+                 *
+                 * In the outer thirds the block is edge-pinned rather than
+                 * centred (see edgeSnappedLeft), so that constraint no longer
+                 * applies: it can use everything the logo is not occupying. The
+                 * logo's measured width plus a 24px gutter is exactly that. */
+                maxWidth: (titlePos.x <= 33.34 || titlePos.x >= 66.66) && logoHalfPx
+                  ? `calc(100% - ${Math.round(logoHalfPx * 2) + 24}px)`
+                  : `${Math.min(60, 2 * Math.min(titlePos.x, 100 - titlePos.x))}%`,
+                boxSizing: 'border-box',
+                overflowWrap: 'anywhere',
+              }}
+              title={readOnly ? '' : 'Click to edit, or drag the handle to reposition'}
+            >
+              {!readOnly && editingHeader && (
+                <span
+                  onMouseDown={startDrag('title')}
+                  className="tpl-title-drag-handle"
+                  title="Drag to reposition"
+                  style={{
+                    position: 'absolute', top: pageChrome ? 0 : -10, left: pageChrome ? -30 : -10,
+                    width: 22, height: 22, borderRadius: 6,
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                    cursor: 'grab', fontSize: 12,
+                    ...(pageChrome ? null : { background: 'rgba(99,102,241,0.15)', color: '#4338ca', border: '1px solid rgba(99,102,241,0.30)' }),
+                  }}
+                >
+                  <i className="ri-drag-move-2-line" />
+                </span>
+              )}
+              <EditableText
+                value={header.title}
+                placeholder={pageChrome ? '[Type here]' : 'Company Name'}
+                readOnly={readOnly || !editingHeader}
+                maxLength={HEADER_TEXT_MAX}
+                titleAttr={(header.title || '').length > 18 ? header.title : undefined}
+                onChange={(v) => setHeader({ ...header, title: v.slice(0, HEADER_TEXT_MAX) })}
+                /* Single-line with an ellipsis instead of wrapping to 2–3 lines in
+                   the narrow title block; hover shows the full name. While editing,
+                   contentEditable scrolls horizontally so the caret stays visible. */
+                style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}
+              />
+              <EditableText
+                value={header.subtitle}
+                placeholder="Subtitle (optional)"
+                readOnly={readOnly || !editingHeader}
+                maxLength={HEADER_TEXT_MAX}
+                titleAttr={(header.subtitle || '').length > 18 ? header.subtitle : undefined}
+                onChange={(v) => setHeader({ ...header, subtitle: v.slice(0, HEADER_TEXT_MAX) })}
+                style={{ fontSize: 11.5, opacity: 0.7, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}
+              />
+            </div>
+          )}
+        </div>
+        {!readOnly && pageChrome && !hfMode && <span className="tpl-hf-hint">Double-click to edit the header</span>}
+        {pageChrome && hfMode === 'header' && hfBar('header')}
+        {!readOnly && !pageChrome && (
           <>
             <span className="tpl-edit-hint" style={{ position: 'absolute', right: 10, top: 8, fontSize: 10.5, color: '#ffffff', background: '#4b5563', padding: '2px 8px', borderRadius: 999, fontWeight: 600, boxShadow: '0 1px 2px rgba(0,0,0,0.15)' }}>
               <i className="ri-edit-line me-1" />Edit Header
@@ -612,13 +760,16 @@ export default function HeaderFooterPanel({
 
       {/* HEADER editor (popover) */}
       {openZone === 'header' && (
-        <HeaderEditor
-          header={header}
-          setHeader={setHeader}
-          onClose={() => setOpenZone(null)}
-          onChooseLogo={() => fileRef.current?.click()}
-          uploading={uploadingLogo}
-        />
+        <HfSkin.Provider value={skin === 'clm'}>
+          <HeaderEditor
+            header={header}
+            setHeader={setHeader}
+            onClose={() => setOpenZone(null)}
+            onChooseLogo={() => fileRef.current?.click()}
+            uploading={uploadingLogo}
+            pageScope={pageScope}
+          />
+        </HfSkin.Provider>
       )}
 
       {/* BODY — Tiptap or whatever the parent renders */}
@@ -629,7 +780,7 @@ export default function HeaderFooterPanel({
       {/* 18px here plus the editor surface’s own inset stacked into a wide
           double margin, so the editable area sat well inside the page shell it
           is meant to represent. */}
-      <div className="tpl-page-body" style={{ padding: 8, background: '#fff', ...(fillHeight ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : { minHeight: 320 }) }}>
+      <div className="tpl-page-body" style={pageChrome ? undefined : { padding: 8, background: '#fff', ...(fillHeight ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : { minHeight: 320 }) }}>
         {children}
       </div>
 
@@ -638,26 +789,31 @@ export default function HeaderFooterPanel({
           in the cell matching footer.page_number_align. Both can land in the
           same cell and render side-by-side. */}
       <div
+        ref={footerRef}
         className="tpl-page-footer"
-        onClick={() => !readOnly && setOpenZone(openZone === 'footer' ? null : 'footer')}
-        title={readOnly ? '' : 'Click to edit footer'}
+        data-hf-pages={pageScope ? footer.pages || 'all' : undefined}
+        data-hf-custom={pageScope ? footer.custom_pages || '' : undefined}
+        onClick={() => !readOnly && !pageChrome && setOpenZone(openZone === 'footer' ? null : 'footer')}
+        onDoubleClick={pageChrome && hfMode !== 'footer' ? () => enterHf('footer') : undefined}
+        title={readOnly ? '' : pageChrome ? (hfMode === 'footer' ? '' : 'Double-click to edit the footer') : 'Click to edit footer'}
         style={{
-          height: FOOTER_HEIGHT, minHeight: FOOTER_HEIGHT, maxHeight: FOOTER_HEIGHT,
+          height: FOOTER_HEIGHT + footExtra, minHeight: FOOTER_HEIGHT + footExtra, maxHeight: FOOTER_HEIGHT + footExtra,
+          borderBottom: footExtra ? `${footExtra}px solid ${bandBg(footer.background)}` : undefined,
           ...(printMode ? { maxWidth: pageWidth, marginLeft: 'auto', marginRight: 'auto', boxSizing: 'border-box' as const } : null),
-          background: footer.background, color: footer.text_color,
-          borderTop: '2px solid #f3f4f6',
+          background: bandBg(footer.background), color: footer.text_color,
+          borderTop: pageChrome ? undefined : '2px solid #f3f4f6',
           padding: '0 22px',
           display: 'grid',
           gridTemplateColumns: '1fr 1fr 1fr',
           alignItems: 'center',
-          cursor: readOnly ? 'default' : 'pointer',
+          cursor: readOnly || pageChrome ? 'default' : 'pointer',
           position: 'relative',
           fontSize: 12.5,
           columnGap: 12,
         }}
       >
         {(['left', 'center', 'right'] as const).map(cell => {
-          const showText = footer.align === cell;
+          const showText = footer.align === cell && (!pageChrome || hfMode === 'footer' || !!footer.text);
           const showNum  = footer.show_page_number && footer.page_number_align === cell;
           const justify  = cell === 'left' ? 'flex-start' : cell === 'right' ? 'flex-end' : 'center';
           return (
@@ -666,25 +822,31 @@ export default function HeaderFooterPanel({
                 display: 'flex', alignItems: 'center', justifyContent: justify, gap: 10, minWidth: 0,
                 // Keep right-cell content (page number / footer text) clear of the
                 // floating "Edit Footer" hint chip pinned at the bottom-right.
-                ...(cell === 'right' && !readOnly ? { paddingRight: 96 } : {}),
+                ...(cell === 'right' && !readOnly && !pageChrome ? { paddingRight: 96 } : {}),
               }}>
-              {showText && (
+              {showText && pageChrome && hfMode === 'footer' && (
+                <input ref={footerInputRef} className="tpl-hf-in" value={footer.text || ''} placeholder="[Type here]" maxLength={200}
+                  style={{ textAlign: cell }} onChange={e => setFooter({ ...footer, text: e.target.value })} />
+              )}
+              {showText && !(pageChrome && hfMode === 'footer') && (
                 <span style={{ textAlign: cell, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
                   {footer.text || 'Footer text…'}
                 </span>
               )}
               {showNum && (
-                <span style={{
-                  background: 'rgba(99,102,241,0.10)', color: '#4338ca',
+                <span className="tpl-page-num" style={{
+                  ...(pageChrome ? null : { background: 'rgba(99,102,241,0.10)', color: '#4338ca' }),
                   padding: '2px 8px', borderRadius: 6, fontWeight: 700, fontSize: 11.5, whiteSpace: 'nowrap',
                 }}>
-                  {previewPageNumber(footer.page_number_format)}
+                  {formatPageNumber(footer.page_number_format, pageTotal ?? 1, pageTotal ?? 1)}
                 </span>
               )}
             </div>
           );
         })}
-        {!readOnly && (
+        {!readOnly && pageChrome && !hfMode && <span className="tpl-hf-hint tpl-hf-hint--f">Double-click to edit the footer</span>}
+        {pageChrome && hfMode === 'footer' && hfBar('footer')}
+        {!readOnly && !pageChrome && (
           <span className="tpl-edit-hint" style={{ position: 'absolute', right: 10, bottom: 6, fontSize: 10.5, color: '#ffffff', background: '#4b5563', padding: '2px 8px', borderRadius: 999, fontWeight: 600, boxShadow: '0 1px 2px rgba(0,0,0,0.15)' }}>
             <i className="ri-edit-line me-1" />Edit Footer
           </span>
@@ -693,11 +855,14 @@ export default function HeaderFooterPanel({
 
       {/* FOOTER editor (popover) */}
       {openZone === 'footer' && (
-        <FooterEditor
-          footer={footer}
-          setFooter={setFooter}
-          onClose={() => setOpenZone(null)}
-        />
+        <HfSkin.Provider value={skin === 'clm'}>
+          <FooterEditor
+            footer={footer}
+            setFooter={setFooter}
+            onClose={() => setOpenZone(null)}
+            pageScope={pageScope}
+          />
+        </HfSkin.Provider>
       )}
 
       {/* Hidden file input — used by the header editor's "Upload Logo" button */}
@@ -709,76 +874,78 @@ export default function HeaderFooterPanel({
 
 /* ── Header editor (popover) ───────────────────────────────────────────────── */
 function HeaderEditor({
-  header, setHeader, onClose, onChooseLogo, uploading = false,
+  header, setHeader, onClose, onChooseLogo, uploading = false, pageScope = false,
 }: {
   header: HeaderConfig;
   setHeader: (next: HeaderConfig) => void;
   onClose: () => void;
   onChooseLogo: () => void;
   uploading?: boolean;
+  pageScope?: boolean;
 }) {
   // While the logo image is uploading, block every other control (and closing)
   // so no action can fire mid-upload — only the Uploading… spinner stays.
   const guardedClose = () => { if (!uploading) onClose(); };
+  const clm = useContext(HfSkin);
   return (
     <PopoverFrame onClose={guardedClose}>
       <PopoverHeader title="Header Settings" subtitle="Logo, title, alignment & colours" icon="ri-layout-top-2-line" onClose={guardedClose} />
-      <div className="row g-3" style={{ padding: 16, ...(uploading ? { pointerEvents: 'none', opacity: 0.55 } : null) }}>
+      <div className={clm ? 'row g-3 hfc-bd' : 'row g-3'} style={{ ...(clm ? null : { padding: 16 }), ...(uploading ? { pointerEvents: 'none', opacity: 0.55 } : null) }}>
         <div className="col-md-6">
           <div className="d-flex align-items-center justify-content-between mb-1">
-            <label className="tpl-popover-label" style={{ ...labelStyle, marginBottom: 0 }}>Title <span style={{ fontWeight: 600, color: '#9ca3af' }}>(multi-line)</span></label>
-            <span className="tpl-popover-hint" style={{ fontSize: 10.5, color: (header.title || '').length >= HEADER_TEXT_MAX ? '#b45309' : '#9ca3af', fontWeight: 700 }}>
+            <HfLabel mb={0}>Title <HfSub>(multi-line)</HfSub></HfLabel>
+            <HfCount over={(header.title || '').length >= HEADER_TEXT_MAX}>
               {(header.title || '').length}/{HEADER_TEXT_MAX}
-            </span>
+            </HfCount>
           </div>
           <textarea rows={3} value={header.title} maxLength={HEADER_TEXT_MAX}
             onChange={e => setHeader({ ...header, title: e.target.value.slice(0, HEADER_TEXT_MAX) })}
             placeholder={'e.g. Inorbvict Healthcare\nNew Delhi Office'}
-            className="tpl-popover-input"
-            style={{ ...inputStyle, resize: 'vertical', minHeight: 64, lineHeight: 1.4 }} />
+            className={clm ? 'mk-input' : 'tpl-popover-input'}
+            style={clm ? undefined : { ...inputStyle, resize: 'vertical', minHeight: 64, lineHeight: 1.4 }} />
         </div>
         <div className="col-md-6">
           <div className="d-flex align-items-center justify-content-between mb-1">
-            <label className="tpl-popover-label" style={{ ...labelStyle, marginBottom: 0 }}>Subtitle <span style={{ fontWeight: 600, color: '#9ca3af' }}>(multi-line)</span></label>
-            <span className="tpl-popover-hint" style={{ fontSize: 10.5, color: (header.subtitle || '').length >= HEADER_TEXT_MAX ? '#b45309' : '#9ca3af', fontWeight: 700 }}>
+            <HfLabel mb={0}>Subtitle <HfSub>(multi-line)</HfSub></HfLabel>
+            <HfCount over={(header.subtitle || '').length >= HEADER_TEXT_MAX}>
               {(header.subtitle || '').length}/{HEADER_TEXT_MAX}
-            </span>
+            </HfCount>
           </div>
           <textarea rows={3} value={header.subtitle} maxLength={HEADER_TEXT_MAX}
             onChange={e => setHeader({ ...header, subtitle: e.target.value.slice(0, HEADER_TEXT_MAX) })}
             placeholder={'e.g. Confidential\nDocument: Offer Letter'}
-            className="tpl-popover-input"
-            style={{ ...inputStyle, resize: 'vertical', minHeight: 64, lineHeight: 1.4 }} />
+            className={clm ? 'mk-input' : 'tpl-popover-input'}
+            style={clm ? undefined : { ...inputStyle, resize: 'vertical', minHeight: 64, lineHeight: 1.4 }} />
         </div>
 
         <div className="col-md-6">
-          <label className="tpl-popover-label" style={labelStyle}>Logo</label>
+          <HfLabel>Logo</HfLabel>
           <div className="d-flex align-items-center gap-2">
             <button type="button" onClick={onChooseLogo} disabled={uploading}
-              className="tpl-logo-upload"
-              style={{ padding: '9px 14px', background: '#6366f1', color: '#fff', border: 0, borderRadius: 9, fontSize: 12.5, fontWeight: 700, cursor: uploading ? 'wait' : 'pointer', opacity: uploading ? 0.7 : 1 }}>
+              className={clm ? 'mk-pop-btn mk-pop-btn--primary hfc-btn' : 'tpl-logo-upload'}
+              style={clm ? undefined : { padding: '9px 14px', background: '#6366f1', color: '#fff', border: 0, borderRadius: 9, fontSize: 12.5, fontWeight: 700, cursor: uploading ? 'wait' : 'pointer', opacity: uploading ? 0.7 : 1 }}>
               {uploading
                 ? <><span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true" style={{ width: 13, height: 13, borderWidth: 2 }} />Uploading…</>
-                : <><i className="ri-upload-2-line me-1" />{header.logo_url ? 'Replace Logo' : 'Upload Logo'}</>}
+                : <><i className={clm ? 'ri-upload-2-line' : 'ri-upload-2-line me-1'} />{header.logo_url ? 'Replace Logo' : 'Upload Logo'}</>}
             </button>
             {header.logo_url && (
               <button type="button" onClick={() => setHeader({ ...header, logo_path: null, logo_url: null })}
-                className="tpl-logo-remove"
-                style={{ padding: '9px 14px', background: '#fee2e2', color: '#b91c1c', border: 0, borderRadius: 9, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
+                className={clm ? 'mk-pop-btn mk-pop-btn--ghost hfc-btn hfc-btn--danger' : 'tpl-logo-remove'}
+                style={clm ? undefined : { padding: '9px 14px', background: '#fee2e2', color: '#b91c1c', border: 0, borderRadius: 9, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
                 Remove
               </button>
             )}
           </div>
-          <div className="tpl-popover-hint" style={{ fontSize: 10.5, color: '#9ca3af', marginTop: 4 }}>PNG / JPG / SVG up to 5MB.</div>
+          <HfHint mt>PNG / JPG / SVG up to 5MB.</HfHint>
 
           {/* Logo size slider — visible once a logo is uploaded so the user
               can scale it up/down without re-cropping the source image. */}
           <div className="mt-2">
             <div className="d-flex align-items-center justify-content-between mb-1">
-              <span className="tpl-popover-label" style={{ ...labelStyle, marginBottom: 0 }}>Logo Size</span>
-              <span className="tpl-popover-hint" style={{ fontSize: 10.5, color: '#6b7280', fontWeight: 700 }}>
+              <HfLabel mb={0} span>Logo Size</HfLabel>
+              <HfCount plain>
                 {clamp(header.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX)} px
-              </span>
+              </HfCount>
             </div>
             <div className="d-flex align-items-center gap-2">
               <input
@@ -788,117 +955,105 @@ function HeaderEditor({
                 step={2}
                 value={clamp(header.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX)}
                 onChange={(e) => setHeader({ ...header, logo_height: clamp(Number(e.target.value) || LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX) })}
-                className="tpl-logo-size-range"
-                style={{ flex: 1, accentColor: '#6366f1' }}
+                className={clm ? 'hfc-range' : 'tpl-logo-size-range'}
+                style={clm ? undefined : { flex: 1, accentColor: '#6366f1' }}
               />
-              <button type="button"
-                onClick={() => setHeader({ ...header, logo_height: LOGO_HEIGHT_DEFAULT })}
-                title="Reset to default"
-                className="tpl-chip"
-                style={{ ...chipStyle(false), padding: '4px 8px', fontSize: 11 }}>
+              <HfChip kind="mini" title="Reset to default" onClick={() => setHeader({ ...header, logo_height: LOGO_HEIGHT_DEFAULT })}>
                 <i className="ri-restart-line" />
-              </button>
+              </HfChip>
             </div>
           </div>
         </div>
 
         <div className="col-md-6">
-          <label className="tpl-popover-label" style={labelStyle}>Title Text Alignment</label>
-          <div className="d-flex gap-1 align-items-center flex-wrap">
+          <HfLabel>Title Text Alignment</HfLabel>
+          <div className={clm ? 'hfc-segs' : 'd-flex gap-1 align-items-center flex-wrap'}>
             {(['left', 'center', 'right'] as HeaderAlign[]).map(a => (
-              <button key={a} type="button" onClick={() => setHeader({ ...header, align: a })}
-                className={`tpl-chip${header.align === a ? ' is-active' : ''}`}
-                style={chipStyle(header.align === a)}>{a}</button>
+              <HfChip key={a} on={header.align === a} onClick={() => setHeader({ ...header, align: a })}>{a}</HfChip>
             ))}
-            <button type="button"
-              onClick={() => setHeader({ ...header, logo_pos: { ...DEFAULT_HEADER.logo_pos }, title_pos: { ...DEFAULT_HEADER.title_pos }, align: DEFAULT_HEADER.align })}
-              title="Snap logo to left, title to right"
-              className="tpl-chip tpl-chip-reset"
-              style={{ ...chipStyle(false), marginLeft: 6, background: '#fef3c7', border: '1px solid #fde68a', color: '#92400e' }}>
-              <i className="ri-restart-line me-1" />Reset Positions
-            </button>
+            <HfChip kind="reset" title="Snap logo to left, title to right"
+              onClick={() => setHeader({ ...header, logo_pos: { ...DEFAULT_HEADER.logo_pos }, title_pos: { ...DEFAULT_HEADER.title_pos }, align: DEFAULT_HEADER.align })}>
+              <i className={clm ? 'ri-restart-line' : 'ri-restart-line me-1'} />Reset Positions
+            </HfChip>
           </div>
-          <div className="tpl-popover-hint" style={{ fontSize: 10.5, color: '#9ca3af', marginTop: 4 }}>
+          <HfHint mt>
             Drag the logo / title directly in the preview to position them anywhere in the header.
-          </div>
+          </HfHint>
         </div>
 
         <div className="col-md-4">
-          <label className="tpl-popover-label" style={labelStyle}>Background</label>
+          <HfLabel>Background</HfLabel>
           <ColorInput value={header.background} onChange={v => setHeader({ ...header, background: v })} />
         </div>
         <div className="col-md-4">
-          <label className="tpl-popover-label" style={labelStyle}>Text Color</label>
+          <HfLabel>Text Color</HfLabel>
           <ColorInput value={header.text_color} onChange={v => setHeader({ ...header, text_color: v })} />
         </div>
         <div className="col-md-4 d-flex flex-column">
-          <label className="tpl-popover-label" style={labelStyle}>Visibility</label>
-          <div className="d-flex gap-2 mt-1">
+          <HfLabel>Visibility</HfLabel>
+          <div className={clm ? 'hfc-segs' : 'd-flex gap-2 mt-1'}>
             <ToggleChip on={header.show_logo}  setOn={(v) => setHeader({ ...header, show_logo: v })}  label="Logo" />
             <ToggleChip on={header.show_title} setOn={(v) => setHeader({ ...header, show_title: v })} label="Title" />
           </div>
         </div>
+        {pageScope && <PageScopeField cfg={header} onChange={(pages, custom_pages) => setHeader({ ...header, pages, custom_pages })} />}
       </div>
-      <div className="tpl-popover-foot">
-        <button type="button" className="tpl-popover-update" onClick={guardedClose} disabled={uploading}
-          style={uploading ? { opacity: 0.55, cursor: 'wait' } : undefined}
-          title={uploading ? 'Please wait — the logo is still uploading' : undefined}>
-          <i className="ri-check-line me-1" />Update
-        </button>
-      </div>
+      <HfFoot onClick={guardedClose} disabled={uploading}
+        style={uploading ? { opacity: 0.55, cursor: 'wait' } : undefined}
+        title={uploading ? 'Please wait — the logo is still uploading' : undefined} />
     </PopoverFrame>
   );
 }
 
 /* ── Footer editor (popover) ───────────────────────────────────────────────── */
 function FooterEditor({
-  footer, setFooter, onClose,
+  footer, setFooter, onClose, pageScope = false,
 }: {
   footer: FooterConfig;
   setFooter: (next: FooterConfig) => void;
   onClose: () => void;
+  pageScope?: boolean;
 }) {
+  const clm = useContext(HfSkin);
   return (
     <PopoverFrame onClose={onClose}>
       <PopoverHeader title="Footer Settings" subtitle="Text, page numbers & colours" icon="ri-layout-bottom-2-line" onClose={onClose} />
-      <div className="row g-3" style={{ padding: 16 }}>
+      <div className={clm ? 'row g-3 hfc-bd' : 'row g-3'} style={clm ? undefined : { padding: 16 }}>
         <div className="col-md-8">
           <div className="d-flex align-items-center justify-content-between mb-1">
-            <label className="tpl-popover-label" style={{ ...labelStyle, marginBottom: 0 }}>Footer Text</label>
-            <span className="tpl-popover-hint" style={{ fontSize: 10.5, color: (footer.text || '').length >= FOOTER_TEXT_MAX ? '#b45309' : '#9ca3af', fontWeight: 700 }}>
+            <HfLabel mb={0}>Footer Text</HfLabel>
+            <HfCount over={(footer.text || '').length >= FOOTER_TEXT_MAX}>
               {(footer.text || '').length}/{FOOTER_TEXT_MAX}
-            </span>
+            </HfCount>
           </div>
           <input type="text" value={footer.text} maxLength={FOOTER_TEXT_MAX}
             onChange={e => setFooter({ ...footer, text: e.target.value.slice(0, FOOTER_TEXT_MAX) })}
-            placeholder="e.g. Company Name Pvt. Ltd. | Confidential" className="tpl-popover-input" style={inputStyle} />
+            placeholder="e.g. Company Name Pvt. Ltd. | Confidential" className={clm ? 'mk-input' : 'tpl-popover-input'} style={clm ? undefined : inputStyle} />
         </div>
         <div className="col-md-4">
-          <label className="tpl-popover-label" style={labelStyle}>Alignment</label>
-          <div className="d-flex gap-1">
+          <HfLabel>Alignment</HfLabel>
+          <div className={clm ? 'hfc-segs' : 'd-flex gap-1'}>
             {(['left', 'center', 'right'] as FooterAlign[]).map(a => (
-              <button key={a} type="button" onClick={() => setFooter({ ...footer, align: a })}
-                className={`tpl-chip${footer.align === a ? ' is-active' : ''}`}
-                style={chipStyle(footer.align === a)}>{a}</button>
+              <HfChip key={a} on={footer.align === a} onClick={() => setFooter({ ...footer, align: a })}>{a}</HfChip>
             ))}
           </div>
         </div>
 
         <div className="col-md-6">
-          <label className="tpl-popover-label" style={labelStyle}>Background</label>
+          <HfLabel>Background</HfLabel>
           <ColorInput value={footer.background} onChange={v => setFooter({ ...footer, background: v })} />
         </div>
         <div className="col-md-6">
-          <label className="tpl-popover-label" style={labelStyle}>Text Color</label>
+          <HfLabel>Text Color</HfLabel>
           <ColorInput value={footer.text_color} onChange={v => setFooter({ ...footer, text_color: v })} />
         </div>
 
         {/* Page number — own row, separator so it visually groups together */}
-        <div className="tpl-popover-divider col-12" style={{ marginTop: 4, paddingTop: 10, borderTop: '1px dashed #e5e7eb' }}>
+        <div className={clm ? 'col-12 hfc-div' : 'tpl-popover-divider col-12'} style={clm ? undefined : { marginTop: 4, paddingTop: 10, borderTop: '1px dashed #e5e7eb' }}>
           <div className="d-flex align-items-center justify-content-between">
             <div>
-              <label className="tpl-popover-label" style={{ ...labelStyle, marginBottom: 2 }}>Page Number</label>
-              <div className="tpl-popover-hint" style={{ fontSize: 10.5, color: '#9ca3af' }}>Renders as a live Word field in the exported DOCX.</div>
+              <HfLabel mb={2}>Page Number</HfLabel>
+              <HfHint>Renders as a live Word field in the exported DOCX.</HfHint>
             </div>
             <ToggleChip on={footer.show_page_number} setOn={(v) => setFooter({ ...footer, show_page_number: v })} label={footer.show_page_number ? 'Enabled' : 'Disabled'} />
           </div>
@@ -907,10 +1062,10 @@ function FooterEditor({
         {footer.show_page_number && (
           <>
             <div className="col-md-6">
-              <label className="tpl-popover-label" style={labelStyle}>Format</label>
+              <HfLabel>Format</HfLabel>
               <select value={footer.page_number_format}
                 onChange={e => setFooter({ ...footer, page_number_format: e.target.value as PageNumberFormat })}
-                className="tpl-popover-input" style={inputStyle}>
+                className={clm ? 'mk-input hfc-select' : 'tpl-popover-input'} style={clm ? undefined : inputStyle}>
                 {/* Labels use "N" for the total (the real page count is filled
                     in at generation via {PAGE_COUNT}); a fixed sample like
                     "of 10" wrongly implied every document was 10 pages. */}
@@ -921,29 +1076,69 @@ function FooterEditor({
               </select>
             </div>
             <div className="col-md-6">
-              <label className="tpl-popover-label" style={labelStyle}>Number Position</label>
-              <div className="d-flex gap-1">
+              <HfLabel>Number Position</HfLabel>
+              <div className={clm ? 'hfc-segs' : 'd-flex gap-1'}>
                 {(['left', 'center', 'right'] as FooterAlign[]).map(a => (
-                  <button key={a} type="button" onClick={() => setFooter({ ...footer, page_number_align: a })}
-                    className={`tpl-chip${footer.page_number_align === a ? ' is-active' : ''}`}
-                    style={chipStyle(footer.page_number_align === a)}>{a}</button>
+                  <HfChip key={a} on={footer.page_number_align === a} onClick={() => setFooter({ ...footer, page_number_align: a })}>{a}</HfChip>
                 ))}
               </div>
               {footer.page_number_align === footer.align && (
-                <div className="tpl-popover-warn" style={{ fontSize: 10.5, color: '#b45309', marginTop: 4 }}>
-                  <i className="ri-information-line me-1" />Number sits alongside the footer text (same cell).
+                <div className={clm ? 'mk-f__note hfc-warn' : 'tpl-popover-warn'} style={clm ? undefined : { fontSize: 10.5, color: '#b45309', marginTop: 4 }}>
+                  <i className={clm ? 'ri-information-line' : 'ri-information-line me-1'} />Number sits alongside the footer text (same cell).
                 </div>
               )}
             </div>
           </>
         )}
+        {pageScope && <PageScopeField cfg={footer} onChange={(pages, custom_pages) => setFooter({ ...footer, pages, custom_pages })} />}
       </div>
-      <div className="tpl-popover-foot">
-        <button type="button" className="tpl-popover-update" onClick={onClose}>
-          <i className="ri-check-line me-1" />Update
-        </button>
-      </div>
+      <HfFoot onClick={onClose} />
     </PopoverFrame>
+  );
+}
+
+const PAGE_SCOPES: { value: HfPageScope; label: string }[] = [
+  { value: 'all', label: 'All Pages' },
+  { value: 'first', label: 'First Page Only' },
+  { value: 'custom', label: 'Custom Pages' },
+];
+
+function PageScopeField({ cfg, onChange }: {
+  cfg: { pages?: HfPageScope; custom_pages?: string };
+  onChange: (pages: HfPageScope, custom: string) => void;
+}) {
+  const clm = useContext(HfSkin);
+  const scope = cfg.pages || 'all';
+  const custom = cfg.custom_pages || '';
+  const list = parseHfPages(custom);
+  const shown = list.length > 12 ? `${list.slice(0, 12).join(', ')} …` : list.join(', ');
+  return (
+    <div className={clm ? 'col-12 hfc-div' : 'tpl-popover-divider col-12'} style={clm ? undefined : { marginTop: 4, paddingTop: 10, borderTop: '1px dashed #e5e7eb' }}>
+      <HfLabel>Show On</HfLabel>
+      <div className={clm ? 'hfc-segs' : 'd-flex gap-1 flex-wrap'}>
+        {PAGE_SCOPES.map(o => (
+          <HfChip key={o.value} on={scope === o.value} onClick={() => onChange(o.value, custom)}>{o.label}</HfChip>
+        ))}
+      </div>
+      {scope === 'custom' && (
+        <div className="mt-2">
+          <div className="d-flex align-items-center justify-content-between mb-1">
+            <HfLabel mb={0}>Page Numbers</HfLabel>
+            <HfCount over={custom.length >= HF_CUSTOM_PAGES_MAX}>{custom.length}/{HF_CUSTOM_PAGES_MAX}</HfCount>
+          </div>
+          <input type="text" value={custom} maxLength={HF_CUSTOM_PAGES_MAX} inputMode="numeric"
+            onChange={e => onChange('custom', e.target.value.replace(/[^\d,\s-]/g, '').slice(0, HF_CUSTOM_PAGES_MAX))}
+            placeholder="e.g. 1, 3-5, 8" className={clm ? 'mk-input' : 'tpl-popover-input'} style={clm ? undefined : inputStyle} />
+          {list.length
+            ? <HfHint mt>Shown on pages {shown}</HfHint>
+            : (
+              <div className={clm ? 'mk-f__note hfc-warn' : 'tpl-popover-warn'} style={clm ? undefined : { fontSize: 10.5, color: '#b45309', marginTop: 4 }}>
+                <i className={clm ? 'ri-information-line' : 'ri-information-line me-1'} />Enter page numbers like 1, 3-5, 8
+              </div>
+            )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1045,7 +1240,83 @@ function EditableText({
   );
 }
 
+function HfLabel({ mb, span, children }: { mb?: number; span?: boolean; children: ReactNode }) {
+  if (useContext(HfSkin)) return <span className="mk-f__label">{children}</span>;
+  const style = mb === undefined ? labelStyle : { ...labelStyle, marginBottom: mb };
+  return span
+    ? <span className="tpl-popover-label" style={style}>{children}</span>
+    : <label className="tpl-popover-label" style={style}>{children}</label>;
+}
+
+function HfSub({ children }: { children: ReactNode }) {
+  return useContext(HfSkin)
+    ? <span className="mk-f__hint">{children}</span>
+    : <span style={{ fontWeight: 600, color: '#9ca3af' }}>{children}</span>;
+}
+
+function HfCount({ over, plain, children }: { over?: boolean; plain?: boolean; children: ReactNode }) {
+  if (useContext(HfSkin)) return <span className={`hfc-count${over ? ' is-over' : ''}`}>{children}</span>;
+  return <span className="tpl-popover-hint" style={{ fontSize: 10.5, color: plain ? '#6b7280' : over ? '#b45309' : '#9ca3af', fontWeight: 700 }}>{children}</span>;
+}
+
+function HfHint({ mt, children }: { mt?: boolean; children: ReactNode }) {
+  if (useContext(HfSkin)) return <div className="mk-f__note is-info">{children}</div>;
+  return <div className="tpl-popover-hint" style={mt ? { fontSize: 10.5, color: '#9ca3af', marginTop: 4 } : { fontSize: 10.5, color: '#9ca3af' }}>{children}</div>;
+}
+
+function HfChip({ on = false, kind, title, onClick, children }: { on?: boolean; kind?: 'reset' | 'mini'; title?: string; onClick: () => void; children: ReactNode }) {
+  if (useContext(HfSkin)) {
+    return <button type="button" title={title} onClick={onClick} className={`hfc-seg${on ? ' is-on' : ''}${kind ? ` hfc-seg--${kind}` : ''}`}>{children}</button>;
+  }
+  if (kind === 'reset') {
+    return (
+      <button type="button" onClick={onClick} title={title} className="tpl-chip tpl-chip-reset"
+        style={{ ...chipStyle(false), marginLeft: 6, background: '#fef3c7', border: '1px solid #fde68a', color: '#92400e' }}>{children}</button>
+    );
+  }
+  if (kind === 'mini') {
+    return (
+      <button type="button" onClick={onClick} title={title} className="tpl-chip"
+        style={{ ...chipStyle(false), padding: '4px 8px', fontSize: 11 }}>{children}</button>
+    );
+  }
+  return <button type="button" onClick={onClick} className={`tpl-chip${on ? ' is-active' : ''}`} style={chipStyle(on)}>{children}</button>;
+}
+
+function HfFoot({ onClick, disabled, style, title }: { onClick: () => void; disabled?: boolean; style?: React.CSSProperties; title?: string }) {
+  if (useContext(HfSkin)) {
+    return (
+      <div className="mk-pop-ft">
+        <div className="mk-pop-ft__btns">
+          <button type="button" className="mk-pop-btn mk-pop-btn--primary" onClick={onClick} disabled={disabled} title={title}>
+            <i className="ri-check-line" />Update
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="tpl-popover-foot">
+      <button type="button" className="tpl-popover-update" onClick={onClick} disabled={disabled} style={style} title={title}>
+        <i className="ri-check-line me-1" />Update
+      </button>
+    </div>
+  );
+}
+
 function PopoverHeader({ title, subtitle, icon = 'ri-layout-top-2-line', onClose }: { title: string; subtitle?: string; icon?: string; onClose: () => void }) {
+  if (useContext(HfSkin)) {
+    return (
+      <div className="mk-pop-hd is-form">
+        <div className="mk-pop-hd__ico"><i className={icon} /></div>
+        <div className="mk-pop-hd__txt">
+          <div className="mk-pop-hd__title">{title}</div>
+          {subtitle && <div className="mk-pop-hd__sub">{subtitle}</div>}
+        </div>
+        <button type="button" className="mk-pop-hd__x" onClick={onClose} aria-label="Close"><i className="ri-close-line" /></button>
+      </div>
+    );
+  }
   return (
     <div style={{ padding: '16px 20px', background: 'linear-gradient(120deg,#5a3fd1 0%,#7c5cfc 55%,#a78bfa 100%)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
@@ -1066,6 +1337,14 @@ function PopoverHeader({ title, subtitle, icon = 'ri-layout-top-2-line', onClose
 }
 
 function ColorInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  if (useContext(HfSkin)) {
+    return (
+      <div className="hfc-color">
+        <input type="color" value={value} onChange={e => onChange(e.target.value)} className="hfc-swatch" aria-label="Pick a colour" />
+        <input type="text" value={value} onChange={e => onChange(e.target.value)} className="mk-input hfc-hex" />
+      </div>
+    );
+  }
   return (
     <div className="d-flex align-items-center gap-2">
       <input type="color" value={value} onChange={e => onChange(e.target.value)}
@@ -1079,6 +1358,13 @@ function ColorInput({ value, onChange }: { value: string; onChange: (v: string) 
 }
 
 function ToggleChip({ on, setOn, label }: { on: boolean; setOn: (v: boolean) => void; label: string }) {
+  if (useContext(HfSkin)) {
+    return (
+      <button type="button" onClick={() => setOn(!on)} className={`hfc-seg${on ? ' is-on' : ''}`}>
+        <i className={on ? 'ri-check-line' : 'ri-eye-off-line'} />{label}
+      </button>
+    );
+  }
   return (
     <button type="button" onClick={() => setOn(!on)}
       className={`tpl-toggle-chip${on ? ' is-on' : ''}`}
@@ -1100,16 +1386,12 @@ function clampPoint(p: PointPct | null | undefined): PointPct {
   return { x: clamp(p.x, 0, 100), y: clamp(p.y, 0, 100) };
 }
 
-// Format the page-number chip in the SPA preview. Real Word page numbers
-// come from PhpWord's PAGE / NUMPAGES fields in downloadDocx(). For preview
-// we substitute N=1, M=1 (single-page preview).
-function previewPageNumber(format: PageNumberFormat): string {
+export function formatPageNumber(format: PageNumberFormat, n: number, total: number): string {
   switch (format) {
-    case 'N':            return '1';
-    case 'Page N':       return 'Page 1';
-    case 'Page N of M':  return 'Page 1 of 1';
-    case 'N / M':        return '1 / 1';
-    default:             return '1';
+    case 'Page N':       return `Page ${n}`;
+    case 'Page N of M':  return `Page ${n} of ${total}`;
+    case 'N / M':        return `${n} / ${total}`;
+    default:             return String(n);
   }
 }
 
@@ -1120,9 +1402,10 @@ const popoverStyle: React.CSSProperties = { borderBottom: '2px solid #6366f1', b
  * with a click-away backdrop. Both editors render through this so the two
  * settings panels open as proper popups instead of an inline bottom panel. */
 function PopoverFrame({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const clm = useContext(HfSkin);
   return createPortal(
-    <div className="tpl-popover-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="tpl-popover tpl-popover-modal" style={popoverStyle}>
+    <div className={clm ? 'tpl-popover-backdrop is-clm' : 'tpl-popover-backdrop'} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={clm ? 'mk-pop hfc-pop' : 'tpl-popover tpl-popover-modal'} style={clm ? undefined : popoverStyle} role={clm ? 'dialog' : undefined} aria-modal={clm ? true : undefined}>
         {children}
       </div>
     </div>,
@@ -1146,7 +1429,7 @@ function chipStyle(active: boolean): React.CSSProperties {
 function HfpDarkStyles() {
   return (
     <style>{`
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:where(:not(.is-page)) {
         border-color: var(--vz-border-color) !important;
         /* The shell carries an inline white background and is wider than the
            page bands it holds, so in dark mode it showed as a white margin
@@ -1167,7 +1450,7 @@ function HfpDarkStyles() {
         background: #4f46e5 !important;
         color: #ffffff !important;
       }
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell .tpl-page-body {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:where(:not(.is-page)) .tpl-page-body {
         background: var(--vz-secondary-bg) !important;
       }
       /* Read-only DOCUMENT preview (Inbox sign/view, vault) — DARK "paper" in
@@ -1217,28 +1500,28 @@ function HfpDarkStyles() {
          chrome, the lot — kept the light palette its inline styles carry.
          :is() keeps the specificity identical to a single attribute selector,
          so the !importants below still land exactly where they did. (CBC #47) */
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-header,
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-footer {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-header,
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-footer {
         background: #1b2230 !important;
       }
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-header {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-header {
         border-bottom-color: rgba(255,255,255,0.10) !important;
       }
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-footer {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-footer {
         border-top-color: rgba(255,255,255,0.10) !important;
       }
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-header,
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-header *,
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-footer,
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-footer * {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-header,
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-header *,
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-footer,
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-footer * {
         color: #e5e7eb !important;
       }
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)) .tpl-page-body {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:not(:has(.tpl-readonly-preview)):where(:not(.is-page)) .tpl-page-body {
         color: #e5e7eb !important;
       }
       /* "LOGO" placeholder box (shown until a logo is uploaded) — inline
          #f8fafc + dashed light border stayed bright on the dark header band. */
-      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell .tpl-logo-placeholder {
+      :is([data-bs-theme="dark"],[data-layout-mode="dark"]) .tpl-page-shell:where(:not(.is-page)) .tpl-logo-placeholder {
         background: rgba(255,255,255,0.04) !important;
         border-color: rgba(255,255,255,0.22) !important;
         color: rgba(255,255,255,0.50) !important;

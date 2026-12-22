@@ -204,6 +204,9 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-entity.has-kicker .mk-entity__ico { flex-basis: 36px; width: 36px; height: 36px; border-radius: 10px; box-shadow: 0 6px 12px -6px rgba(var(--mk-teal-rgb), .7); }
 .mk-entity.has-kicker .mk-entity__ico svg { width: 16px; height: 16px; }
 .mk-entity.has-kicker .mk-title > b { font-size: 12.5px; font-weight: 700; color: #0f2b3d; }
+.mk-entity--lg { align-items: center; }
+.mk-entity--lg .mk-entity__ico { flex-basis: 36px; width: 36px; height: 36px; border-radius: 11px; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 6px 14px -6px rgba(8, 145, 178, .6); }
+.mk-entity--lg .mk-entity__ico svg { width: 16px; height: 16px; }
 .mk-entity.has-kicker > .mk-body { gap: 3px; }
 .mk-entity__kicker { font-size: 10px; font-weight: 800; line-height: 1.2; letter-spacing: .06em; text-transform: uppercase; color: var(--mk-teal-600); }
 

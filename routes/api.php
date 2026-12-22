@@ -313,38 +313,58 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::delete('/customers/{customer}/owners/{owner}',  [\App\Http\Controllers\Api\CustomerOwnerController::class, 'destroy']);
 
     Route::get   ('/clm/segments',      [ClmSegmentController::class, 'index']);
+    Route::get   ('/clm/segments/filter-options', [\App\Http\Controllers\Api\ClmSegmentController::class, 'filterOptions']);
+    Route::get   ('/clm/segments/import/template', [\App\Http\Controllers\Api\ClmSegmentController::class, 'importTemplate']);
+    Route::get   ('/clm/segments/export', [\App\Http\Controllers\Api\ClmSegmentController::class, 'export']);
     Route::post  ('/clm/segments',      [ClmSegmentController::class, 'store']);
-    Route::put   ('/clm/segments/{id}', [ClmSegmentController::class, 'update']);
-    Route::delete('/clm/segments/{id}', [ClmSegmentController::class, 'destroy']);
+    Route::post  ('/clm/segments/import', [ClmSegmentController::class, 'import']);
+    Route::put   ('/clm/segments/{id}', [ClmSegmentController::class, 'update'])->where('id', '[1-9][0-9]{0,17}');
+    Route::delete('/clm/segments/{id}', [ClmSegmentController::class, 'destroy'])->where('id', '[1-9][0-9]{0,17}');
 
     Route::get   ('/clm/authorities',      [ClmAuthorityController::class, 'index']);
+    Route::get   ('/clm/authorities/filter-options', [\App\Http\Controllers\Api\ClmAuthorityController::class, 'filterOptions']);
+    Route::get   ('/clm/authorities/import/template', [\App\Http\Controllers\Api\ClmAuthorityController::class, 'importTemplate']);
+    Route::get   ('/clm/authorities/export', [\App\Http\Controllers\Api\ClmAuthorityController::class, 'export']);
     Route::post  ('/clm/authorities',      [ClmAuthorityController::class, 'store']);
     Route::post  ('/clm/authorities/import', [ClmAuthorityController::class, 'import']);
-    Route::put   ('/clm/authorities/{id}', [ClmAuthorityController::class, 'update']);
-    Route::delete('/clm/authorities/{id}', [ClmAuthorityController::class, 'destroy']);
+    Route::put   ('/clm/authorities/{id}', [ClmAuthorityController::class, 'update'])->where('id', '[1-9][0-9]{0,17}');
+    Route::delete('/clm/authorities/{id}', [ClmAuthorityController::class, 'destroy'])->where('id', '[1-9][0-9]{0,17}');
 
     Route::get   ('/clm/kyc-documents',      [ClmKycController::class, 'index']);
+    Route::get   ('/clm/kyc-documents/filter-options', [\App\Http\Controllers\Api\ClmKycController::class, 'filterOptions']);
+    Route::get   ('/clm/kyc-documents/import/template', [\App\Http\Controllers\Api\ClmKycController::class, 'importTemplate']);
+    Route::get   ('/clm/kyc-documents/export', [\App\Http\Controllers\Api\ClmKycController::class, 'export']);
     Route::post  ('/clm/kyc-documents',      [ClmKycController::class, 'store']);
     Route::post  ('/clm/kyc-documents/import', [ClmKycController::class, 'import']);
-    Route::put   ('/clm/kyc-documents/{id}', [ClmKycController::class, 'update']);
-    Route::delete('/clm/kyc-documents/{id}', [ClmKycController::class, 'destroy']);
+    Route::put   ('/clm/kyc-documents/{id}', [ClmKycController::class, 'update'])->where('id', '[1-9][0-9]{0,17}');
+    Route::delete('/clm/kyc-documents/{id}', [ClmKycController::class, 'destroy'])->where('id', '[1-9][0-9]{0,17}');
 
     Route::get   ('/clm/dd-documents',      [ClmDdController::class, 'index']);
+    Route::get   ('/clm/dd-documents/filter-options', [\App\Http\Controllers\Api\ClmDdController::class, 'filterOptions']);
+    Route::get   ('/clm/dd-documents/import/template', [\App\Http\Controllers\Api\ClmDdController::class, 'importTemplate']);
+    Route::get   ('/clm/dd-documents/export', [\App\Http\Controllers\Api\ClmDdController::class, 'export']);
     Route::post  ('/clm/dd-documents',      [ClmDdController::class, 'store']);
     Route::post  ('/clm/dd-documents/import', [ClmDdController::class, 'import']);
-    Route::put   ('/clm/dd-documents/{id}', [ClmDdController::class, 'update']);
-    Route::delete('/clm/dd-documents/{id}', [ClmDdController::class, 'destroy']);
+    Route::put   ('/clm/dd-documents/{id}', [ClmDdController::class, 'update'])->where('id', '[1-9][0-9]{0,17}');
+    Route::delete('/clm/dd-documents/{id}', [ClmDdController::class, 'destroy'])->where('id', '[1-9][0-9]{0,17}');
 
     Route::get   ('/clm/trade-licenses',      [ClmTradeLicenseController::class, 'index']);
+    Route::get   ('/clm/trade-licenses/filter-options', [\App\Http\Controllers\Api\ClmTradeLicenseController::class, 'filterOptions']);
+    Route::get   ('/clm/trade-licenses/import/template', [\App\Http\Controllers\Api\ClmTradeLicenseController::class, 'importTemplate']);
+    Route::get   ('/clm/trade-licenses/export', [\App\Http\Controllers\Api\ClmTradeLicenseController::class, 'export']);
     Route::post  ('/clm/trade-licenses',      [ClmTradeLicenseController::class, 'store']);
     Route::post  ('/clm/trade-licenses/import', [ClmTradeLicenseController::class, 'import']);
-    Route::put   ('/clm/trade-licenses/{id}', [ClmTradeLicenseController::class, 'update']);
-    Route::delete('/clm/trade-licenses/{id}', [ClmTradeLicenseController::class, 'destroy']);
+    Route::put   ('/clm/trade-licenses/{id}', [ClmTradeLicenseController::class, 'update'])->where('id', '[1-9][0-9]{0,17}');
+    Route::delete('/clm/trade-licenses/{id}', [ClmTradeLicenseController::class, 'destroy'])->where('id', '[1-9][0-9]{0,17}');
 
     Route::get   ('/clm/qc-documents',      [ClmQcController::class, 'index']);
+    Route::get   ('/clm/qc-documents/filter-options', [\App\Http\Controllers\Api\ClmQcController::class, 'filterOptions']);
+    Route::get   ('/clm/qc-documents/import/template', [\App\Http\Controllers\Api\ClmQcController::class, 'importTemplate']);
+    Route::get   ('/clm/qc-documents/export', [\App\Http\Controllers\Api\ClmQcController::class, 'export']);
     Route::post  ('/clm/qc-documents',      [ClmQcController::class, 'store']);
-    Route::put   ('/clm/qc-documents/{id}', [ClmQcController::class, 'update']);
-    Route::delete('/clm/qc-documents/{id}', [ClmQcController::class, 'destroy']);
+    Route::post  ('/clm/qc-documents/import', [ClmQcController::class, 'import']);
+    Route::put   ('/clm/qc-documents/{id}', [ClmQcController::class, 'update'])->where('id', '[1-9][0-9]{0,17}');
+    Route::delete('/clm/qc-documents/{id}', [ClmQcController::class, 'destroy'])->where('id', '[1-9][0-9]{0,17}');
 
     Route::get   ('/clm/trade-doc-names',      [ClmTradeDocumentController::class, 'namesIndex']);
     Route::post  ('/clm/trade-doc-names',      [ClmTradeDocumentController::class, 'namesStore']);
@@ -787,7 +807,9 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get   ('/clm/segment-rules/for-segments',            [ClmSegmentRuleController::class, 'forSegments']);
     Route::get   ('/clm/segment-rules/for-segment/{segmentId}', [ClmSegmentRuleController::class, 'forSegment'])->whereNumber('segmentId');
+    Route::get   ('/clm/permissions',             [\App\Http\Controllers\Api\ClmPermissionController::class, 'index']);
     Route::get   ('/clm/segment-rules',           [ClmSegmentRuleController::class, 'index']);
+    Route::get   ('/clm/segment-rules/{id}',      [ClmSegmentRuleController::class, 'show'])->whereNumber('id');
     Route::post  ('/clm/segment-rules',           [ClmSegmentRuleController::class, 'store']);
     Route::put   ('/clm/segment-rules/{id}',      [ClmSegmentRuleController::class, 'update']);
     Route::delete('/clm/segment-rules/{id}',      [ClmSegmentRuleController::class, 'destroy']);

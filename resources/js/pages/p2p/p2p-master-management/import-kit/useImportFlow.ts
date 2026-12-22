@@ -33,8 +33,9 @@ export function useImportFlow(o: {
   check: (file: File, ctx: ImportCheckContext) => Promise<void>;
   /** Clears the module's checked rows (new file, Remove, scope change). */
   resetRows: () => void;
-  /** Imports the file (skipInvalid: save the valid rows, skip the rest); returns the server's count and message. */
-  runImport: (file: File, skipInvalid: boolean) => Promise<{ imported?: number; message?: string }>;
+  /** Imports the file (skipInvalid: save the valid rows, skip the rest); returns the server's count and message.
+      keepOpen: the popup stays open after the import, so rows the server refused can still be read and reported. */
+  runImport: (file: File, skipInvalid: boolean) => Promise<{ imported?: number; message?: string; keepOpen?: boolean }>;
   /** A failed import: updates the module's rows; returns the toast message, or a file problem to show on the file. */
   importFailed: (e: unknown) => { message?: string; fileError?: string };
   /** Toast text after an import when the server sends no message. */
@@ -71,8 +72,8 @@ export function useImportFlow(o: {
     try {
       toast.success('Template downloaded', await o.downloadTemplate());
       setDownloaded(true);
-    } catch {
-      toast.error('Template not downloaded', 'Please try again.');
+    } catch (e) {
+      toast.error('Template not downloaded', (e as { userMessage?: string } | null)?.userMessage || 'Please try again.');
     } finally {
       setDownloading(false);
     }
@@ -122,6 +123,7 @@ export function useImportFlow(o: {
       const done = await o.runImport(file, invalid > 0);
       toast.success(`${plural(done.imported ?? valid, o.noun)} imported`, done.message ?? o.importedNote);
       o.onImported?.();
+      if (done.keepOpen) { setPhase('checked'); return; }
       o.onClose();
     } catch (e) {
       const fail = o.importFailed(e);

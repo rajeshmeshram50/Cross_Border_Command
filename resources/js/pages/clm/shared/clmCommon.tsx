@@ -158,6 +158,8 @@ export function PopName({ text, max = POP_NAME_MAX }: { text: string; max?: numb
 
 export const CLM_NAME_MAX = 100;
 export const CLM_DESC_MAX = 255;
+export const CLM_AUTH_NAME_MAX = 255;
+export const CLM_AUTH_DESC_MAX = 500;
 const CLM_SQL_RE = /(\bOR\b\s+\d+\s*=\s*\d+|--|;\s*(?:DROP|DELETE|INSERT|UPDATE|TRUNCATE|ALTER)\b|\bUNION\s+SELECT\b|javascript:|\bon\w+\s*=)/gi;
 const CLM_NAME_INVALID_RE = /[^A-Za-z0-9\s\-.,()&/'%]/g;
 const CLM_DESC_INVALID_RE = /[^A-Za-z0-9\s\-.,()&/'%#:_!?]/g;

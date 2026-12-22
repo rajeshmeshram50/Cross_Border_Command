@@ -57,6 +57,16 @@ const iconMap: Record<string, string> = {
   Hexagon: "ri-hexagon-line",
   List: "ri-list-check",
   BookOpen: "ri-book-open-line",
+  ClmChart: "ri-bar-chart-2-line",
+  ClmShield: "ri-shield-check-line",
+  ClmApprove: "ri-checkbox-circle-line",
+  ClmGrid: "ri-dashboard-2-line",
+  ClmQuality: "ri-checkbox-line",
+  ClmKyc: "ri-user-settings-line",
+  ClmLicense: "ri-file-shield-2-line",
+  ClmPen: "ri-edit-box-line",
+  ClmLines: "ri-list-check",
+  ClmBook: "ri-book-open-line",
 };
 
 const resolveIcon = (name?: string) => (name && iconMap[name]) || "ri-circle-line";

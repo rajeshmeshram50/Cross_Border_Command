@@ -2,7 +2,7 @@
  * Cell pieces for MasterTable, so pages compose cells instead of copying classes.
  * Icons are sized by the CSS; pass any 24x24 viewBox svg.
  */
-import type { MouseEvent, ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import Tooltip from '../ui/Tooltip';
 import { MasterIcon } from './MasterIcon';
 import './tokens.css';
@@ -97,31 +97,50 @@ export function MkClip({ text, max = 20 }: { text: string; max?: number }) {
   return <Tooltip label={text}><span className="mk-clip">{text.slice(0, max).trimEnd()}…</span></Tooltip>;
 }
 
-/** One-line name, cut after `maxChars` with the full name in a tooltip. */
-function Title({ title, extra, maxChars = 20 }: { title: string; extra?: ReactNode; maxChars?: number }) {
+/** Bold name cut by the column width, with the full name in a tooltip only while it is cut. */
+function FitName({ text }: { text: string }) {
+  const ref = useRef<HTMLElement | null>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setCut(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text]);
+  return <Tooltip label={text} disabled={!cut}><b ref={ref}>{text}</b></Tooltip>;
+}
+
+/** One-line name, cut after `maxChars` with the full name in a tooltip. `fit`: cut by the column width instead. */
+function Title({ title, extra, maxChars = 20, fit }: { title: string; extra?: ReactNode; maxChars?: number; fit?: boolean }) {
   return (
     <span className="mk-title">
-      <b><MkClip text={title} max={maxChars} /></b>
+      {fit ? <FitName text={title} /> : <b><MkClip text={title} max={maxChars} /></b>}
       {extra}
     </span>
   );
 }
 
-export function MkEntity({ icon, title, extra, kicker, maxChars, children }: {
+export function MkEntity({ icon, title, extra, kicker, maxChars, fit, size, children }: {
   /** An svg, or initials as text. */
-  icon: ReactNode; title: string; extra?: ReactNode;
+  icon?: ReactNode; title: string; extra?: ReactNode;
   /** Small teal uppercase line above the title. */
   kicker?: ReactNode;
   /** Cut the name after this many characters (default 20). */
   maxChars?: number;
+  /** Cut the name by the column width and show the tooltip only while it is cut. */
+  fit?: boolean;
+  size?: 'lg';
   children?: ReactNode;
 }) {
   return (
-    <div className={cx('mk-entity', kicker != null && 'has-kicker')}>
-      <span className="mk-entity__ico">{icon}</span>
+    <div className={cx('mk-entity', kicker != null && 'has-kicker', size === 'lg' && 'mk-entity--lg')}>
+      {icon != null && <span className="mk-entity__ico">{icon}</span>}
       <div className="mk-body">
         {kicker != null && <span className="mk-entity__kicker">{kicker}</span>}
-        <Title title={title} extra={extra} maxChars={maxChars} />{children}
+        <Title title={title} extra={extra} maxChars={maxChars} fit={fit} />{children}
       </div>
     </div>
   );

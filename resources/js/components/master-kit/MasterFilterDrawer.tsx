@@ -19,6 +19,8 @@ export type MasterFilterOption = {
   tip?: string;
   /** Monospace label (codes). */
   mono?: boolean;
+  /** Count pill at the end of the row. */
+  count?: number;
 };
 export type MasterFilterField = {
   key: string; label: string; icon: ReactNode; options: MasterFilterOption[];
@@ -27,6 +29,8 @@ export type MasterFilterField = {
   wide?: boolean;
   /** Hide the search box (it also hides itself at 5 options or fewer). */
   noSearch?: boolean;
+  /** Show the search box whatever the number of options. */
+  alwaysSearch?: boolean;
   /** Options still loading: shimmer rows. */
   loading?: boolean;
   /** Minimum menu width in px. */
@@ -208,6 +212,7 @@ function OptRow(props: { opt: MasterFilterOption; on: boolean; onToggle: () => v
         {seg && (seg.reg
           ? <span className={`mk-fx-sg__reg is-${seg.reg}`}><i />{seg.reg === 'hi' ? 'High' : 'Low'} Regulatory</span>
           : <span />)}
+        {opt.count != null && <span className="mk-fx-opt__n">{opt.count}</span>}
       </button>
     </Tooltip>
   );
@@ -230,13 +235,14 @@ function MultiField(props: {
   const menuRef = useRef<HTMLDivElement>(null);
   const [alignRight, setAlignRight] = useState(false);
   const [upBottom, setUpBottom] = useState<number | null>(null);
+  const [maxH, setMaxH] = useState<number | null>(null);
   const onCloseRef = useRef(props.onClose);
   onCloseRef.current = props.onClose;
   useLayoutEffect(() => {
-    if (!props.open) { setAlignRight(false); setUpBottom(null); return; }
+    if (!props.open) { setAlignRight(false); setUpBottom(null); setMaxH(null); return; }
     const m = menuRef.current;
     if (!m) return;
-    const body = m.closest('.mk-fx-body');
+    const body = m.closest('.mk-fx-body, .mk-form-bd');
     const box = body?.getBoundingClientRect();
     const menu = m.getBoundingClientRect();
     if (box && menu.right > box.right - 8) setAlignRight(true);
@@ -245,12 +251,19 @@ function MultiField(props: {
     const fieldBox = trig?.getBoundingClientRect();
     const up = !!(box && fieldBox && dd && trig && menu.bottom > box.bottom - 8 && fieldBox.top - box.top > box.bottom - fieldBox.bottom);
     setUpBottom(up && dd && trig ? dd.offsetHeight - trig.offsetTop + 6 : null);
+    const room = up && box && fieldBox ? Math.floor(fieldBox.top - box.top - 14) : 0;
+    setMaxH(up && room < menu.height ? Math.max(room, 160) : null);
     if (!up) m.scrollIntoView({ block: 'nearest' });
     if (!body) return;
-    const settled = body.scrollTop;
+    let settled = 0;
     const onScroll = () => { if (Math.abs(body.scrollTop - settled) > 2) onCloseRef.current(); };
-    body.addEventListener('scroll', onScroll, { passive: true });
-    return () => body.removeEventListener('scroll', onScroll);
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => {
+        settled = body.scrollTop;
+        body.addEventListener('scroll', onScroll, { passive: true });
+      });
+    });
+    return () => { cancelAnimationFrame(raf); body.removeEventListener('scroll', onScroll); };
   }, [props.open]);
 
   const needle = q.trim().toLowerCase();
@@ -284,9 +297,10 @@ function MultiField(props: {
           style={{
             ...(field.menuMinWidth ? { width: `max(100%, ${field.menuMinWidth}px)` } : {}),
             ...(upBottom != null ? { bottom: upBottom } : {}),
+            ...(maxH != null ? { maxHeight: maxH } : {}),
           }}
         >
-          {!field.noSearch && field.options.length > 5 && (
+          {!field.noSearch && (field.alwaysSearch || field.options.length > 5) && (
             <div className="mk-fx-menu__search">
               {fxSvg(<><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>, 13)}
               <input type="text" placeholder="Search…" value={q} onChange={e => setQ(e.target.value)} autoFocus />
@@ -319,6 +333,8 @@ function MultiField(props: {
     </div>
   );
 }
+
+export { MultiField as MasterFilterMultiField, AppliedStrip as MasterFilterAppliedStrip };
 
 /* ── Drawer ── */
 

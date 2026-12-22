@@ -1,25 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import TableFooter from "../../../components/ui/TableFooter";
-import { createPortal } from 'react-dom';
-import api from '../../../api';
-import { ShimmerClmMaster } from '../../../components/ui/Shimmer';
-import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, loadFailed, PER_PAGE, paginate, clmFillHeight, clmListLoad } from '../shared/clmShared';
-import { ClmPageHeader, ClmBrefBox, ClmSubHead as SubHead, ICO } from '../shared/ClmPageShell';
-import { ClmSkeletonRows, DeleteConf, TruncCell } from '../shared/clmCommon';
-import ClmTncWizardModal from './ClmTncWizardModal';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import TableFooter from '../../../components/ui/TableFooter';
 import Tooltip from '../../../components/ui/Tooltip';
-import { MasterSelect } from '../../../components/ui/MasterSelect';
-import SearchClear from '../../../components/ui/SearchClear';
-import useDismissPopover from '../shared/useDismissPopover';
-
-/* Central CLM → Terms & Conditions Master. Three tabs: the document categories,
-   the segment-wise Terms and Conditions matched by a product's segment, and one global Terms and Conditions per
-   category that applies to every document of that category. */
-
-/* The backend still requires a non-null short_code (12-char column) even
- * though the figma-aligned UI no longer exposes it. Derive a sensible
- * abbreviation client-side so saves don't 422. */
+import {
+  MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSubTabs, MasterSearch,
+  MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
+  MkSr, MkCode, MkEntity, MkLine, MkPill, MkActions, MkAction, MkSwitch,
+  type MasterColumn,
+} from '../../../components/master-kit';
+import MasterBackButton from '../../../components/ui/MasterBackButton';
+import api from '../../../api';
+import { useToast } from '../../../contexts/ToastContext';
+import { useAuth } from '../../../contexts/AuthContext';
+import { loadFailed, PER_PAGE, paginate, clmFetchAll, clmListLoad } from '../shared/clmShared';
+import { ICO } from '../shared/ClmPageShell';
+import { ClmTableSkeleton } from '../shared/clmKitForm';
+import ClmTncWizardModal from './ClmTncWizardModal';
 
 export function deriveShortCode(name: string): string {
   const cleaned = (name ?? '').trim();
@@ -33,51 +29,120 @@ export function deriveShortCode(name: string): string {
   return (result || 'CAT').slice(0, 12);
 }
 
-type Cat = { id: number; code: string; name: string };
-type Lib = { id: number; code: string; segment: string; regulatory?: 'highly' | 'less' | null; category: string; content: string | null;
-  /* Set by the API: the Proforma Invoices / Purchase Orders that print this entry (first 5 codes) - it can't be deleted then. */
-  in_use?: boolean; used_count?: number; used_in?: string[] };
-
-/* Segment names are cut at 15 characters with an ellipsis, the full name in a
-   tooltip - in the column chip and in the +N popover alike. */
-const SEG_CUT = 15;
-const cutSeg = (s: string) => (s.length > SEG_CUT ? `${s.slice(0, SEG_CUT)}…` : s);
-/* One per document category. `id` is null until something is written against it. */
+type Stamp = {
+  created_at?: string | null; created_by?: number | null;
+  creator?: { id: number; name: string } | null; created_by_name?: string | null;
+};
+type Cat = { id: number; code: string; name: string; status?: string | null } & Stamp;
+type Lib = {
+  id: number; code: string; segment: string; regulatory?: 'highly' | 'less' | null; category: string; content?: string | null; has_content?: boolean;
+  in_use?: boolean; used_count?: number; used_in?: string[];
+  status?: string | null;
+} & Stamp;
 type GlobalTnc = {
   category_id: number; category_code: string; category: string;
   id: number | null; code: string | null; content: string | null;
   status: string; updated_at: string | null;
 };
-type Seg = { id: number; code: string; name: string; regulatory_status: 'highly' | 'less' };
+type Seg = { id: number; code: string; name: string; regulatory_status: 'highly' | 'less'; buyer_consignee?: string | null; status?: string | null };
+type TabKey = 'seg' | 'glob' | 'cat';
+type DocType = 'Domestic' | 'International';
+const docTypeOf = (category: string): DocType => (/^\s*international\b/i.test(category) ? 'International' : 'Domestic');
 
-/* The "Applies To" column and its Buyer/Consignee/Supplier-Material label map
-   were removed: a Terms and Conditions has no applicable party. It belongs to a DOCUMENT and a
-   segment, not to a counterparty. The legacy `party` column is still on the
-   table but is written blank and read by nothing. */
+const ico = (children: ReactNode) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const IC_SEG = ico(<><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>);
+const IC_GLOBE = ico(<><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></>);
+const IC_CAT = ico(<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />);
+const IC_HOME = ico(<><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></>);
 
-/* Display label for the regulatory status — mirrors the table cell (anything
-   not "less" reads as "Highly Regulatory"). Used for the status search + filter. */
-const regLabel = (r?: 'highly' | 'less' | null): string => (r === 'less' ? 'Less Regulatory' : 'Highly Regulatory');
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fmtIdDate = (iso?: string | null) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${String(d.getDate()).padStart(2, '0')}-${MON[d.getMonth()]}-${d.getFullYear()}`;
+};
+const splitList = (s?: string | null) => String(s ?? '').split(',').map(x => x.trim()).filter(Boolean);
+const previewCache = new Map<string, string>();
+function tncPreviewText(html: string | null | undefined): string {
+  const src = String(html ?? '');
+  if (!src) return '';
+  const hit = previewCache.get(src);
+  if (hit !== undefined) return hit;
+  const el = document.createElement('div');
+  el.innerHTML = src.replace(/<(br|\/p|\/div|\/li|\/h[1-6])>/gi, ' ');
+  const out = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+  if (previewCache.size > 400) previewCache.clear();
+  previewCache.set(src, out);
+  return out;
+}
+
+function TextCell({ html, written }: { html?: string | null; written?: boolean }) {
+  if (html == null && written) return <MkPill tone="green" dot>Terms written</MkPill>;
+  const plain = tncPreviewText(html ?? null);
+  if (!plain) return <span className="tnc-nil">Not written yet</span>;
+  return (
+    <Tooltip label={plain} maxWidth={460}>
+      <span className="tnc-txt">{plain.length > 260 ? `${plain.slice(0, 260)}…` : plain}</span>
+    </Tooltip>
+  );
+}
+
+const IC_SHIELD = ico(<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />);
+const IC_USER = ico(<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>);
+
+function TypeLine({ category }: { category: string }) {
+  const t = docTypeOf(category);
+  return <span className="tnc-meta tnc-meta--type"><span>{t === 'International' ? IC_GLOBE : IC_HOME}{t}</span></span>;
+}
+
+function SegCell({ r, segs }: { r: Lib; segs: Map<string, Seg> }) {
+  const names = splitList(r.segment);
+  if (!names.length) return <span className="tnc-nil">All segments</span>;
+  const first = names[0];
+  const seg = segs.get(first.trim().toLowerCase());
+  const low = (r.regulatory ?? seg?.regulatory_status) === 'less';
+  const cc = seg ? (seg.buyer_consignee === 'allowed' ? 'C≠C Allowed' : 'C≠C Not Allowed') : '';
+  return (
+    <MkEntity
+      size="lg"
+      icon={<>{IC_SEG}<i className={`tnc-ibadge ${low ? 'is-green' : 'is-red'}`}>{IC_SHIELD}</i></>}
+      title={first}
+      maxChars={30}
+      extra={<>
+        {seg?.code && <span className="tnc-chip">{seg.code}</span>}
+        {names.length > 1 && <Tooltip label={names.slice(1).join(', ')}><span className="tnc-more">+{names.length - 1}</span></Tooltip>}
+      </>}
+    >
+      <span className="tnc-meta">
+        <span className={low ? 'is-lo' : 'is-hi'}>{IC_SHIELD}{low ? 'Low Regulatory' : 'High Regulatory'}</span>
+        {cc && <><i className="tnc-meta__dot" /><span>{IC_USER}{cc}</span></>}
+      </span>
+    </MkEntity>
+  );
+}
 
 export default function ClmTncPage() {
   const toast = useToast();
-  const [tab, setTab]     = useState<'cat'|'lib'|'glob'>('cat');
-  const [glob, setGlob]   = useState<GlobalTnc[]>([]);
-  const [cats, setCats]   = useState<Cat[]>([]);
-  const [lib, setLib]     = useState<Lib[]>([]);
-  const [segs, setSegs]   = useState<Seg[]>([]);
-  const [catsLoading, setCatsLoading] = useState(true); // start true so the shimmer shows from frame 1 (not the empty-state icon)
+  const { user: authUser } = useAuth();
+  const creatorOf = (r: Stamp) => r.creator?.name || r.created_by_name
+    || (r.created_by != null && authUser && r.created_by === authUser.id ? authUser.name : '');
+
+  const [tab, setTab]   = useState<TabKey>('seg');
+  const [glob, setGlob] = useState<GlobalTnc[]>([]);
+  const [cats, setCats] = useState<Cat[]>([]);
+  const [lib, setLib]   = useState<Lib[]>([]);
+  const [segs, setSegs] = useState<Seg[]>([]);
+  const [catsLoading, setCatsLoading] = useState(true);
   const [libLoading, setLibLoading]   = useState(true);
   const [globLoading, setGlobLoading] = useState(true);
-  /* Each tab's own list loads the first time that tab is opened: the library
-     (over 1 MB for a large tenant) and the Global list are not on the
-     Categories tab the page opens on. */
-  const wanted = useRef({ lib: false, glob: false });
+  const [search, setSearch] = useState('');
+  const [sub, setSub] = useState<DocType>('Domestic');
+  const [page, setPage]     = useState(1);
+  const [rpp, setRpp]       = useState(PER_PAGE);
 
   const loadCats = () => {
-    /* Through the CLM list cache, as the Agreements types are: shown at once
-       when warmed by the Master dashboard card or revisited within a minute,
-       refreshed behind a stale copy, cleared by any write. */
     const { hit, fresh } = clmListLoad<{ status: boolean; data: Cat[] }>('/clm/tnc-categories', {});
     if (hit) setCats(hit.data ?? []);
     if (!fresh) { setCatsLoading(false); return; }
@@ -87,660 +152,355 @@ export default function ClmTncPage() {
       .finally(() => setCatsLoading(false));
   };
   const loadGlob = () => {
-    setGlobLoading(true);
     api.get<{ status: boolean; data: GlobalTnc[] }>('/clm/tnc-global')
       .then(g => setGlob(g.data.data ?? []))
       .catch(() => setGlob([]))
       .finally(() => setGlobLoading(false));
   };
   const loadLib = () => {
-    setLibLoading(true);
     Promise.all([
       api.get<{ status: boolean; data: Lib[] }>('/clm/tnc-library'),
-      /* lite=1. The segments here only fill the wizard's dropdown, which reads
-         name, code and regulatory_status — exactly what lite returns. Without
-         it the endpoint also runs usageLabels(), three whole-table JSON scans
-         PER SEGMENT to work out where each one is referenced, and this page
-         never looks at in_use or used_in. On live that call takes 14-16s for
-         1.9 kB of response, and it is what the Terms and Conditions list is waiting on. */
-      api.get<{ status: boolean; data: Seg[] }>('/clm/segments', { params: { lite: 1 } }),
-    ]).then(([l, s]) => { setLib(l.data.data ?? []); setSegs(s.data.data ?? []); })
+      clmFetchAll<Seg>('/clm/segments', { lite: 1 }),
+    ]).then(([l, s]) => { setLib(l.data.data ?? []); setSegs(s); })
       .catch((e) => loadFailed(toast, 'the Terms and Conditions data', e))
       .finally(() => setLibLoading(false));
   };
-  const reload = () => {
-    loadCats();
-    if (wanted.current.lib) loadLib();
-    if (wanted.current.glob) loadGlob();
-  };
-  useEffect(() => { loadCats(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (tab === 'lib' && !wanted.current.lib) { wanted.current.lib = true; loadLib(); }
-    if (tab === 'glob' && !wanted.current.glob) { wanted.current.glob = true; loadGlob(); }
-  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
-  const loading = catsLoading || (tab === 'lib' && libLoading) || (tab === 'glob' && globLoading);
+  const reload = () => { loadCats(); loadLib(); loadGlob(); };
+  useEffect(() => { reload(); }, []);
 
-  /* Each pill says what its tab holds (#28) — the three names read as near
-     synonyms and nothing explained how Global differs from Segment Wise
-     until you opened them. */
-  const pillSwitcher = (
-    <div className="clm-pill-group">
-      <Tooltip label="The document categories a Terms and Conditions can be written for">
-        <button className={`clm-pill ${tab === 'cat' ? 'active' : ''}`} onClick={() => setTab('cat')}>
-          <span className="clm-pill-ico"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span>
-          Document Category
-        </button>
-      </Tooltip>
-      <Tooltip label="Terms that apply to one business segment only — used when that segment's documents need their own wording">
-        <button className={`clm-pill ${tab === 'lib' ? 'active' : ''}`} onClick={() => setTab('lib')}>
-          <span className="clm-pill-ico"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
-          {/* Short in the rail, spelled out in the title. Three tabs at the
-              full name ran the rail nearly the width of the page and pushed
-              the search off it; the page header already says what T&C is. */}
-          T&amp;C Segment Wise
-        </button>
-      </Tooltip>
-      <Tooltip label="One Terms and Conditions per document category, printed on every document of that category regardless of segment">
-        <button className={`clm-pill ${tab === 'glob' ? 'active' : ''}`} onClick={() => setTab('glob')}>
-          <span className="clm-pill-ico"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18z"/></svg></span>
-          T&amp;C Global
-        </button>
-      </Tooltip>
-    </div>
-  );
+  const written = useMemo(() => glob.filter(r => r.id), [glob]);
+  const pending = useMemo(() => glob.filter(r => !r.id), [glob]);
 
-  return (
-    <div className="clm-root">
-      <style>{CLM_CSS}</style>
-      {loading && <ShimmerClmMaster cols={7} twoTab />}
+  const [libEdit, setLibEdit] = useState<Lib | null>(null);
+  const [libOpen, setLibOpen] = useState(false);
+  const [globEdit, setGlobEdit] = useState<GlobalTnc | null>(null);
+  const [globOpen, setGlobOpen] = useState(false);
+  const [globAdding, setGlobAdding] = useState(false);
 
-      <ClmPageHeader
-        icon={ICO.hTnc}
-        title="Terms and Conditions Master"
-        sub="Manage reusable Terms & Conditions templates for trade and operational documents."
-        rightSlot={pillSwitcher}
-      />
-
-      <ClmBrefBox
-        icon={ICO.bTnc}
-        label="Terms and Conditions Master"
-        sub="Manage document-wise Terms & Conditions and reusable legal content."
-        steps={[
-          { n: '01', title: 'Create Category',       desc: 'Add PI, PO, Invoice, and document categories.',         icon: ICO.grid },
-          { n: '02', title: 'Create Terms and Conditions',            desc: 'Add reusable Terms & Conditions content.',              icon: ICO.book },
-          { n: '03', title: 'Set Applies To',        desc: 'Define customer, consignee, and supplier applicability.',   icon: ICO.users },
-          { n: '04', title: 'Write Terms and Conditions Content',     desc: 'Create legal rules and reusable clauses.',              icon: ICO.edit },
-          { n: '05', title: 'Enable Usage',          desc: 'Use Terms and Conditions across contracts and trade workflows.',         icon: ICO.check },
-        ]}
-      />
-
-      {tab === 'cat' ? <CategoriesPane rows={cats} loading={loading} reload={reload} />
-        : tab === 'glob' ? <GlobalPane rows={glob} cats={cats} loading={loading} reload={reload} />
-          : <LibraryPane rows={lib} cats={cats} segs={segs} loading={loading} reload={reload} />}
-    </div>
-  );
-}
-
-function CategoriesPane({ rows, loading }: { rows: Cat[]; loading: boolean; reload: () => void }) {
-  const [search, setSearch] = useState('');
-  const [page, setPage]     = useState(1);
-
-  const filtered = useMemo(() => {
-    if (!search.trim()) return rows;
-    const s = search.toLowerCase();
-    return rows.filter(r => r.name.toLowerCase().includes(s) || r.code.toLowerCase().includes(s));
-  }, [rows, search]);
-  const [rpp, setRpp]     = useState(PER_PAGE);
-  const autoFitRef        = useRef(true);
-  const [fillH, setFillH] = useState<number | undefined>(undefined);
-  const scrollRef         = useRef<HTMLDivElement | null>(null);
-  const { slice, start, pageCount, safePage } = paginate(filtered, page, rpp);
-  const isEmpty = !loading && slice.length === 0;
-
-  // Dynamic pagination: rows-per-page auto-fits the visible table height and
-  // the card stretches to cover the page. Anchored via closest('.clm-root').
-  useEffect(() => {
-    const recompute = () => {
-      const el = scrollRef.current;
-      if (!el) return;
-      const top = el.getBoundingClientRect().top;
-      const THEAD = 40, ROW = 46, FOOTER = 96;
-      const avail = window.innerHeight - top - THEAD - FOOTER;
-      const fit = Math.max(4, Math.floor(avail / ROW));
-      if (autoFitRef.current) setRpp(prev => (prev === fit ? prev : fit));
-      const fh = clmFillHeight(el);
-      setFillH(prev => (prev === fh ? prev : fh));
-    };
-    recompute();
-    const raf = requestAnimationFrame(recompute);
-    /* Re-measured as the page settles, as useAutoFitRows does: the strips above the card finish loading after mount, and an empty list never changes length to trigger a second measure - so the first, too-tall height stuck and the page scrolled (QA #56). */
-    const settle = [120, 350, 800, 1600].map(ms => window.setTimeout(recompute, ms));
-    // Not observing the page root: the "What We Are Doing Here" box animates its
-    // height on expand/collapse, so observing the root fired this recompute every
-    // animation frame and visibly disturbed the layout. Recompute only on mount
-    // and on genuine window resizes instead.
-    window.addEventListener('resize', recompute);
-    return () => { window.removeEventListener('resize', recompute); cancelAnimationFrame(raf); settle.forEach(window.clearTimeout); };
-  }, [filtered.length]);
-
-  // Document categories are read-only — they're owned by the Quotation &
-  // Proforma Invoice documents, so there's no add / edit / delete here.
-
-  return (
-    <div className="clm-page-card">
-      <div className="clm-tabs-bar" style={{ justifyContent: 'space-between' }}>
-        <SubHead title="Document Categories" count={rows.length}
-          sub="The kinds of document that Terms &amp; Conditions are written against." />
-        <div className="clm-search clm-search-grow">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          <input autoComplete="off" type="text" placeholder="Search categories…" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
-          <SearchClear show={search} onClear={() => { setSearch(''); setPage(1); }} />
-        </div>
-        {/* Document categories are read-only — they're tied to the
-            Quotation & Proforma Invoice documents, so they aren't added
-            or changed from here. */}
-      </div>
-
-      <div className="clm-tab-body has-data">
-          {/* Always stretched, which is the house pattern — CLM Segment Master
-              is the reference and every other CLM list follows it: the card
-              fills the viewport and the pager sits on its bottom edge.
-              This was briefly conditional (stretch only when the rows could
-              fill the height) to close the blank band a short list leaves
-              above the pager. That traded one fault for a worse one: with two
-              records the card ended halfway up the screen and the footer rode
-              up with it, leaving the page empty underneath. The band is the
-              lesser fault — and it is inherent, since the auto-fit sizes the
-              page to the viewport and a two-record table cannot fill it. */}
-          <div className={`clm-table-wrap clm-table-fill ${isEmpty ? 'clm-fill-empty' : ''}`} ref={scrollRef} style={{ minHeight: fillH, maxHeight: fillH }}>
-            <div className="clm-tscroll"><table className="clm-table">
-              <thead><tr>
-                <th style={{ width: 52, textAlign: 'center' }}>SR. NO</th>
-                <th style={{ width: 130, textAlign: 'center' }}>CATEGORY ID</th>
-                <th>DOCUMENT CATEGORY NAME</th>
-              </tr></thead>
-              <tbody>
-                {loading && <ClmSkeletonRows cols={3} />}
-                {!loading && slice.map((r, i) => (
-                  <tr key={r.id}>
-                    <td className="clm-td-num">{start + i + 1}</td>
-                    <td style={{ textAlign: 'center' }}>
-                      <Tooltip label={`Auto-generated category ID · ${r.code}`}>
-                        <span className="clm-code-pill">{r.code}</span>
-                      </Tooltip>
-                    </td>
-                    <td className="clm-td-name">{r.name}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>
-            {isEmpty && (
-              <div className="clm-empty" style={{ flex: 1 }}>
-                <div className="clm-empty-ico">{ICO.bTnc}</div>
-                <div className="clm-empty-title">{search.trim() ? 'No matching categories' : 'No categories yet'}</div>
-                <div className="clm-empty-sub">{search.trim() ? 'No results match the current search.' : 'Document categories are set up for your Quotation & Proforma Invoice documents.'}</div>
-              </div>
-            )}
-            {!loading && (
-              <TableFooter total={filtered.length} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
-            )}
-          </div>
-      </div>
-    </div>
-  );
-}
-
-/**
- * The editor's HTML as one line of readable text for the list cell.
- *
- * The whitespace collapse used to read /s+/ — no backslash — so it replaced
- * every letter "s" with a space: "message" printed as "me age", "&nbsp;" as
- * "&nb p;". Entities are decoded too, otherwise a paragraph of ordinary prose
- * reads as "T&amp;C" and "&nbsp;" in the preview.
- */
-function tncPreviewText(html: string | null | undefined): string {
-  const el = document.createElement('div');
-  el.innerHTML = String(html ?? '').replace(/<(br|\/p|\/div|\/li|\/h[1-6])>/gi, ' ');
-  return (el.textContent ?? '').replace(/\s+/g, ' ').trim();
-}
-
-/* The global T&C: one entry per document category, printed on every document of
-   that category whatever segments it carries. The list is the category list, so a
-   category with nothing written yet is still shown, ready to fill. */
-function GlobalPane({ rows, cats, loading, reload }: { rows: GlobalTnc[]; cats: Cat[]; loading: boolean; reload: () => void }) {
-  const [search, setSearch] = useState('');
-  const [edit, setEdit] = useState<GlobalTnc | null>(null);
-  const [open, setOpen] = useState(false);
-
-  const written = useMemo(() => rows.filter((r) => r.id), [rows]);
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return written;
-    return written.filter((r) => `${r.category} ${r.code ?? ''} ${r.content ?? ''}`.toLowerCase().includes(q));
-  }, [written, search]);
-
-  /* Paged like its two sibling tabs. This pane had no footer at all, on the
-     reasoning that the list is capped at one entry per document category and
-     so would never need paging. True today, but it left the third tab of one
-     master with no "Showing x of y" where the other two have one — the row
-     count is the first thing the footer is for, and it is worth having even
-     when every row fits. */
-  const [page, setPage]   = useState(1);
-  const [rpp, setRpp]     = useState(PER_PAGE);
-  const autoFitRef        = useRef(true);
-  const [fillH, setFillH] = useState<number | undefined>(undefined);
-  const scrollRef         = useRef<HTMLDivElement | null>(null);
-  const { slice, start, safePage } = paginate(filtered, page, rpp);
-  const isEmpty = !loading && slice.length === 0;
-
-  useEffect(() => {
-    const recompute = () => {
-      const el = scrollRef.current;
-      if (!el) return;
-      const top = el.getBoundingClientRect().top;
-      const THEAD = 40, ROW = 46, FOOTER = 96;
-      const avail = window.innerHeight - top - THEAD - FOOTER;
-      const fit = Math.max(4, Math.floor(avail / ROW));
-      if (autoFitRef.current) setRpp(prev => (prev === fit ? prev : fit));
-      const fh = clmFillHeight(el);
-      setFillH(prev => (prev === fh ? prev : fh));
-    };
-    recompute();
-    const raf = requestAnimationFrame(recompute);
-    /* Re-measured as the page settles, as useAutoFitRows does: the strips above the card finish loading after mount, and an empty list never changes length to trigger a second measure - so the first, too-tall height stuck and the page scrolled (QA #56). */
-    const settle = [120, 350, 800, 1600].map(ms => window.setTimeout(recompute, ms));
-    window.addEventListener('resize', recompute);
-    return () => { window.removeEventListener('resize', recompute); cancelAnimationFrame(raf); settle.forEach(window.clearTimeout); };
-  }, [filtered.length]);
-
-  // A global entry exists per document category and no further: once all six are
-  // written there is nothing to add, only the existing entry to change.
-  const pending = useMemo(() => rows.filter((r) => !r.id), [rows]);
-  const [adding, setAdding] = useState(false);
-  const openFor = (r: GlobalTnc | null) => { setAdding(!r); setEdit(r); setOpen(true); };
-  // Adding offers the categories still free; editing holds the row's own.
+  const openLib = (r: Lib | null) => { setLibEdit(r); setLibOpen(true); };
+  const openGlob = (r: GlobalTnc | null) => { setGlobAdding(!r); setGlobEdit(r); setGlobOpen(true); };
+  const closeGlob = () => { setGlobOpen(false); setGlobEdit(null); setGlobAdding(false); };
   const pickable = useMemo(
-    () => (adding ? cats.filter((c) => pending.some((p) => p.category === c.name)) : cats.filter((c) => c.name === edit?.category)),
-    [cats, pending, adding, edit],
+    () => (globAdding ? cats.filter(c => c.status !== 'inactive' && pending.some(p => p.category === c.name)) : cats.filter(c => c.name === globEdit?.category)),
+    [cats, pending, globAdding, globEdit],
   );
-
-  return (
-    <div className="clm-page-card">
-      <ClmTncWizardModal
-        open={open}
-        scope="global"
-        existing={edit ? { id: edit.id ?? 0, code: edit.code ?? '', segment: '', regulatory: null, category: edit.category, content: edit.content } : null}
-        cats={pickable}
-        segments={[]}
-        nextCode=""
-        onClose={() => { setOpen(false); setEdit(null); setAdding(false); }}
-        onSaved={() => { setOpen(false); setEdit(null); setAdding(false); reload(); }}
-      />
-
-      <div className="clm-tabs-bar" style={{ justifyContent: 'space-between' }}>
-        <div className="clm-total">
-          {/* `written`, not `rows`: the table lists the categories that HAVE a
-              global Terms and Conditions, while rows is every category. The badge read 6 over a
-              list of 4. */}
-          <SubHead title="Global Terms and Conditions" count={written.length}
-            sub="One set of terms per category, applied to every document of that category." />
-        </div>
-        <div className="clm-search clm-search-grow">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          <input autoComplete="off" type="text" placeholder="Search global Terms and Conditions…" value={search} onChange={(e) => setSearch(e.target.value)} />
-          <SearchClear show={search} onClear={() => setSearch('')} />
-        </div>
-        <Tooltip label={pending.length
-          ? `Write the global Terms and Conditions of a document category · ${pending.length} still free`
-          : 'Every document category already has its global Terms and Conditions — edit the entry instead'}>
-          <span>
-            <button className="clm-add-btn" disabled={!pending.length} onClick={() => openFor(null)}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              Add Global Terms and Conditions
-            </button>
-          </span>
-        </Tooltip>
-      </div>
-
-      <div className="clm-tab-body has-data">
-        {/* Stretched, as the sibling panes are — see the note on the Document
-            Category pane. This tab holds one entry per document category, so
-            it is the shortest list in the master and the one where the blank
-            above the pager shows most; the alternative, a card ending halfway
-            up the screen, looked worse. */}
-        <div className={`clm-table-wrap clm-table-fill ${isEmpty ? 'clm-fill-empty' : ''}`} ref={scrollRef} style={{ minHeight: fillH, maxHeight: fillH }}>
-          <div className="clm-tscroll"><table className="clm-table">
-            <thead><tr>
-              <th style={{ width: 52, textAlign: 'center' }}>SR. NO</th>
-              {/* 170, not 130: the column was sized for "T&C ID" and the
-                  spelled-out name is three times the width. */}
-              <th style={{ width: 170, textAlign: 'center' }}>Terms and Conditions ID</th>
-              <th style={{ width: 240 }}>DOCUMENT CATEGORY</th>
-              <th>GLOBAL TERMS &amp; CONDITIONS</th>
-              <th style={{ width: 90, textAlign: 'center' }}>ACTIONS</th>
-            </tr></thead>
-            <tbody>
-              {loading && <ClmSkeletonRows cols={5} />}
-              {!loading && slice.map((r, i) => {
-                const plain = tncPreviewText(r.content);
-                return (
-                  <tr key={r.category_id}>
-                    <td className="clm-td-num">{start + i + 1}</td>
-                    <td style={{ textAlign: 'center' }}>
-                      {r.code
-                        ? <Tooltip label={`Auto-generated Terms and Conditions ID · ${r.code}`}><span className="clm-code-pill">{r.code}</span></Tooltip>
-                        : <span style={{ color: '#94a3b8' }}>—</span>}
-                    </td>
-                    <td className="clm-td-name">{r.category}</td>
-                    {/* Clipped to the column; the whole clause reads on hover,
-                        itself capped so a long Terms and Conditions cannot cover the page. */}
-                    <td style={{ color: plain ? undefined : '#94a3b8' }}>
-                      {plain ? (
-                        <Tooltip label={plain.length > 700 ? `${plain.slice(0, 700)}…` : plain}>
-                          <span>{plain.length > 110 ? `${plain.slice(0, 110)}…` : plain}</span>
-                        </Tooltip>
-                      ) : 'Not written yet'}
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <Tooltip label={plain ? `Edit the global Terms and Conditions for ${r.category}` : `Write the global Terms and Conditions for ${r.category}`}>
-                        <button type="button" className="clm-act clm-act-edit" onClick={() => openFor(r)} aria-label={`Edit ${r.category}`}>
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
-                        </button>
-                      </Tooltip>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table></div>
-          {isEmpty && (
-            <div className="clm-empty" style={{ flex: 1 }}>
-              <div className="clm-empty-ico">{ICO.bTnc}</div>
-              <div className="clm-empty-title">{search.trim() ? 'No matching global Terms and Conditions' : 'No global Terms and Conditions yet'}</div>
-              <div className="clm-empty-sub">{search.trim() ? 'No results match the current search.' : 'Add one per document category — it prints on every document of that category.'}</div>
-            </div>
-          )}
-          {!loading && (
-            <TableFooter total={filtered.length} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
-          )}
-        </div>
-      </div>
-    </div>
+  const activeCats = useMemo(() => cats.filter(c => c.status !== 'inactive'), [cats]);
+  const segOpts = useMemo(
+    () => segs.filter(s => s.name).map(s => ({ name: s.name, regulatory_status: s.regulatory_status, code: s.code, buyer_consignee: s.buyer_consignee, status: s.status })),
+    [segs],
   );
-}
-
-function LibraryPane({ rows, cats, segs, loading, reload }: { rows: Lib[]; cats: Cat[]; segs: Seg[]; loading: boolean; reload: () => void }) {
-  const toast = useToast();
-  const [search, setSearch] = useState('');
-  const [page, setPage]     = useState(1);
-  const [editing, setEditing] = useState<Lib | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<Lib | null>(null);
-  // All-segments popover — opened from the +N badge in the SEGMENT column
-  // (same pattern as the DCP authorities popover).
-  /* flipUp/maxH keep the popover inside the viewport: a +N badge on one of the
-   * last rows has almost no room below it, and the panel used to open downwards
-   * regardless and get cut off by the bottom of the screen (QA #4). */
-  const [segPop, setSegPop] = useState<{ id: number; names: string[]; x: number; y: number; flipUp: boolean; maxH: number } | null>(null);
-  // Scroll / resize / Escape / tab switch — see useDismissPopover.
-  useDismissPopover(!!segPop, () => setSegPop(null));
-  // Regulatory-status filter dropdown (All / Highly / Less).
-  const [statusFilter, setStatusFilter] = useState<'all' | 'highly' | 'less'>('all');
-
-  const filtered = useMemo(() => {
-    let list = rows;
-    if (statusFilter === 'less')   list = list.filter(r => r.regulatory === 'less');
-    if (statusFilter === 'highly') list = list.filter(r => r.regulatory !== 'less');
-    const s = search.trim().toLowerCase();
-    if (!s) return list;
-    return list.filter(r => r.category.toLowerCase().includes(s) || r.code.toLowerCase().includes(s) || r.segment.toLowerCase().includes(s) || regLabel(r.regulatory).toLowerCase().includes(s));
-  }, [rows, search, statusFilter]);
-  /* Next T&C code preview for a NEW entry — MAX(existing suffix)+1, matching the
-     backend's allocator, so gaps from deletions don't reuse a lower number
-     (e.g. after TNC-014 it shows TNC-015, not TNC-010) (CBC-442). */
   const nextTncCode = useMemo(() => {
     let maxN = 0;
-    for (const r of rows) {
-      const m = /^TNC-(\d+)$/i.exec(r.code ?? '');
+    for (const code of [...lib.map(x => x.code), ...glob.map(x => x.code)]) {
+      const m = /^TNC-(\d+)$/i.exec(code ?? '');
       if (m) { const n = parseInt(m[1], 10); if (n > maxN) maxN = n; }
     }
     return `TNC-${String(maxN + 1).padStart(3, '0')}`;
-  }, [rows]);
-  const [rpp, setRpp]     = useState(PER_PAGE);
-  const autoFitRef        = useRef(true);
-  const [fillH, setFillH] = useState<number | undefined>(undefined);
-  const scrollRef         = useRef<HTMLDivElement | null>(null);
-  const { slice, start, pageCount, safePage } = paginate(filtered, page, rpp);
-  const isEmpty = !loading && slice.length === 0;
+  }, [lib, glob]);
 
-  // Dynamic pagination: rows-per-page auto-fits the visible table height and
-  // the card stretches to cover the page. Anchored via closest('.clm-root').
+  const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
-    const recompute = () => {
-      const el = scrollRef.current;
-      if (!el) return;
-      const top = el.getBoundingClientRect().top;
-      const THEAD = 40, ROW = 46, FOOTER = 96;
-      const avail = window.innerHeight - top - THEAD - FOOTER;
-      const fit = Math.max(4, Math.floor(avail / ROW));
-      if (autoFitRef.current) setRpp(prev => (prev === fit ? prev : fit));
-      const fh = clmFillHeight(el);
-      setFillH(prev => (prev === fh ? prev : fh));
-    };
-    recompute();
-    const raf = requestAnimationFrame(recompute);
-    /* Re-measured as the page settles, as useAutoFitRows does: the strips above the card finish loading after mount, and an empty list never changes length to trigger a second measure - so the first, too-tall height stuck and the page scrolled (QA #56). */
-    const settle = [120, 350, 800, 1600].map(ms => window.setTimeout(recompute, ms));
-    // Not observing the page root: the "What We Are Doing Here" box animates its
-    // height on expand/collapse, so observing the root fired this recompute every
-    // animation frame and visibly disturbed the layout. Recompute only on mount
-    // and on genuine window resizes instead.
-    window.addEventListener('resize', recompute);
-    return () => { window.removeEventListener('resize', recompute); cancelAnimationFrame(raf); settle.forEach(window.clearTimeout); };
-  }, [filtered.length]);
+    const add = searchParams.get('add');
+    if (!add) return;
+    const next = new URLSearchParams(searchParams); next.delete('add');
+    setSearchParams(next, { replace: true });
+    if (add === 'global') { setTab('glob'); openGlob(null); } else { setTab('seg'); openLib(null); }
+  }, [searchParams, setSearchParams]);
 
-  const onDelete = async () => {
-    if (!pendingDelete) return;
-    try { await api.delete(`/clm/tnc-library/${pendingDelete.id}`); toast.success('Deleted', pendingDelete.category); setPendingDelete(null); reload(); }
-    catch (e: any) {
-      toast.error('Delete failed', e?.response?.data?.message ?? 'Could not delete');
-      // 409 = it became used since the list loaded: close and reload so the row shows locked.
-      if (e?.response?.status === 409) { setPendingDelete(null); reload(); }
+  const [statusBusy, setStatusBusy] = useState<number | null>(null);
+  const [catBusy, setCatBusy] = useState<number | null>(null);
+  const toggleCat = async (r: Cat) => {
+    if (catBusy != null) return;
+    const next = r.status === 'inactive' ? 'active' : 'inactive';
+    setCatBusy(r.id);
+    try {
+      const res = await api.put<{ data?: { status?: string | null } }>(`/clm/tnc-categories/${r.id}`, { status: next });
+      const saved = res.data?.data?.status ?? 'active';
+      if (saved !== next) {
+        toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, 'The status was not saved. Please try again.');
+        return;
+      }
+      setCats(list => list.map(x => (x.id === r.id ? { ...x, status: next } : x)));
+      loadGlob();
+      toast.success(`Document Category ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, r.name);
+    } catch (e: any) {
+      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, e?.response?.data?.message ?? 'Please try again.');
+    } finally {
+      setCatBusy(null);
+    }
+  };
+  const [libBusy, setLibBusy] = useState<number | null>(null);
+  const toggleLib = async (r: Lib) => {
+    if (libBusy != null) return;
+    const next = r.status === 'inactive' ? 'active' : 'inactive';
+    setLibBusy(r.id);
+    try {
+      const res = await api.put<{ data?: { status?: string | null } }>(`/clm/tnc-library/${r.id}`, { status: next });
+      const saved = res.data?.data?.status ?? 'active';
+      if (saved !== next) {
+        toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, 'The status was not saved. Please try again.');
+        return;
+      }
+      setLib(list => list.map(x => (x.id === r.id ? { ...x, status: next } : x)));
+      toast.success(`T&C ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, r.category);
+    } catch (e: any) {
+      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, e?.response?.data?.message ?? 'Please try again.');
+    } finally {
+      setLibBusy(null);
+    }
+  };
+  const toggleGlobal = async (r: GlobalTnc) => {
+    if (statusBusy != null || !r.id) return;
+    const next = r.status === 'inactive' ? 'active' : 'inactive';
+    setStatusBusy(r.category_id);
+    try {
+      // Status only: the server keeps the existing text when content is not sent.
+      await api.put('/clm/tnc-global', { category: r.category, status: next });
+      setGlob(list => list.map(g => (g.category_id === r.category_id ? { ...g, status: next } : g)));
+      toast.success(`T&C ${r.code ?? ''} ${next === 'active' ? 'activated' : 'deactivated'}`, r.category);
+    } catch (e: any) {
+      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code ?? 'the T&C'}`, e?.response?.data?.message ?? 'Please try again.');
+    } finally {
+      setStatusBusy(null);
     }
   };
 
-  // Segments with their regulatory tier — drives the wizard's tier-filtered
-  // picker (highly → single, less → multi).
-  const segOpts = useMemo(
-    () => segs.filter(s => s.name).map(s => ({ name: s.name, regulatory_status: s.regulatory_status, code: s.code })),
-    [segs],
+  const q = search.trim().toLowerCase();
+  const libOfType = useMemo(() => lib.filter(r => docTypeOf(r.category) === sub), [lib, sub]);
+  const globOfType = useMemo(() => written.filter(r => docTypeOf(r.category) === sub), [written, sub]);
+  const libRows = useMemo(() => (!q ? libOfType : libOfType.filter(r =>
+    `${r.code} ${r.category} ${r.segment} ${r.regulatory === 'less' ? 'low regulatory' : 'high regulatory'} ${tncPreviewText(r.content ?? null).slice(0, 2000)}`.toLowerCase().includes(q))), [libOfType, q]);
+  const globRows = useMemo(() => (!q ? globOfType : globOfType.filter(r =>
+    `${r.code ?? ''} ${r.category} ${tncPreviewText(r.content).slice(0, 2000)}`.toLowerCase().includes(q))), [globOfType, q]);
+  const inTab = tab === 'seg' ? lib : written;
+  const domesticCount = inTab.filter(r => docTypeOf(r.category) === 'Domestic').length;
+  const catRows = useMemo(() => (!q ? cats : cats.filter(r => `${r.code} ${r.name}`.toLowerCase().includes(q))), [cats, q]);
+
+  const total = tab === 'seg' ? libRows.length : tab === 'glob' ? globRows.length : catRows.length;
+  const loading = tab === 'seg' ? libLoading : tab === 'glob' ? globLoading : catsLoading;
+  const libPage = paginate(libRows, page, rpp);
+  const globPage = paginate(globRows, page, rpp);
+  const catPage = paginate(catRows, page, rpp);
+  const start = (tab === 'seg' ? libPage : tab === 'glob' ? globPage : catPage).start;
+  const safePage = (tab === 'seg' ? libPage : tab === 'glob' ? globPage : catPage).safePage;
+
+  const tabs = useMemo(() => [
+    { key: 'seg' as const, label: "Segment wise T&C's", icon: IC_SEG, count: libLoading ? null : lib.length },
+    { key: 'glob' as const, label: "Global T&C's", icon: IC_GLOBE, count: globLoading ? null : written.length },
+    { key: 'cat' as const, label: 'Document Categories', icon: IC_CAT, count: catsLoading ? null : cats.length },
+  ], [lib.length, written.length, cats.length, libLoading, globLoading, catsLoading]);
+
+  const catCode = useMemo(() => new Map(cats.map(c => [c.name.trim().toLowerCase(), c.code])), [cats]);
+  const segByName = useMemo(() => new Map(segs.map(x => [x.name.trim().toLowerCase(), x])), [segs]);
+  const libCols: MasterColumn<Lib>[] = [
+    { key: 'sr', label: 'Sr. No', width: 40, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'T&C ID', width: 84,
+      render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="T&C created on" /> },
+    { key: 'cat', label: 'Document Category', width: 250, align: 'left',
+      render: r => (
+        <MkEntity size="lg" icon={IC_CAT} title={r.category} maxChars={30}
+          extra={catCode.get(r.category.trim().toLowerCase()) ? <span className="tnc-chip">{catCode.get(r.category.trim().toLowerCase())}</span> : undefined}>
+          <TypeLine category={r.category} />
+        </MkEntity>
+      ) },
+    { key: 'seg', label: 'Segment', width: 330, align: 'left', render: r => <SegCell r={r} segs={segByName} /> },
+    { key: 'txt', label: 'Terms & Conditions', width: 420, align: 'left', render: r => <TextCell html={r.content} written={r.has_content} /> },
+    { key: 'act', label: 'Action', width: 130,
+      render: r => (
+        <MkActions>
+          <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code}`} onClick={() => openLib(r)} />
+          <MkSwitch
+            on={r.status !== 'inactive'}
+            busy={libBusy === r.id}
+            disabled={libBusy != null}
+            onClick={() => void toggleLib(r)}
+            label={r.status !== 'inactive' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+          />
+        </MkActions>
+      ) },
+  ];
+  const globCols: MasterColumn<GlobalTnc>[] = [
+    { key: 'sr', label: 'Sr. No', width: 40, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'T&C ID', width: 84,
+      render: r => <MkCode code={r.code ?? '—'} date={fmtIdDate(r.updated_at) || undefined} dateTitle="T&C last updated on" /> },
+    { key: 'cat', label: 'Document Category', width: 290, align: 'left',
+      render: r => (
+        <MkEntity size="lg" icon={IC_CAT} title={r.category} maxChars={34}
+          extra={r.category_code ? <span className="tnc-chip">{r.category_code}</span> : undefined}>
+          <TypeLine category={r.category} />
+        </MkEntity>
+      ) },
+    { key: 'txt', label: 'Terms & Conditions', width: 620, align: 'left', render: r => <TextCell html={r.content} /> },
+    { key: 'act', label: 'Action', width: 130,
+      render: r => (
+        <MkActions>
+          <MkAction icon={MasterIcon.edit()} label={`Edit ${r.code ?? r.category}`} onClick={() => openGlob(r)} />
+          <MkSwitch
+            on={r.status !== 'inactive'}
+            busy={statusBusy === r.category_id}
+            disabled={statusBusy != null}
+            onClick={() => void toggleGlobal(r)}
+            label={r.status !== 'inactive' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+          />
+        </MkActions>
+      ) },
+  ];
+  const catCols: MasterColumn<Cat>[] = [
+    { key: 'sr', label: 'Sr. No', width: 40, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Document Category ID', width: 130,
+      render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="Category created on" /> },
+    { key: 'name', label: 'Document Category', width: 900, align: 'left',
+      render: r => (
+        <MkEntity size="lg" icon={IC_CAT} title={r.name} maxChars={70}>
+          <MkLine teal icon={MasterIcon.user()}>Created by {creatorOf(r) || 'Admin'}</MkLine>
+        </MkEntity>
+      ) },
+    { key: 'act', label: 'Action', width: 130,
+      render: r => (
+        <MkActions>
+          <MkSwitch
+            on={r.status !== 'inactive'}
+            busy={catBusy === r.id}
+            disabled={catBusy != null}
+            onClick={() => void toggleCat(r)}
+            label={r.status !== 'inactive' ? 'Active — click to deactivate' : 'Inactive — click to activate'}
+          />
+        </MkActions>
+      ) },
+  ];
+
+  const placeholder = tab === 'seg' ? 'Search by T&C ID, document category, segment or text...'
+    : tab === 'glob' ? 'Search by T&C ID, document category or text...'
+      : 'Search by document category ID or document category...';
+  const unit = tab === 'cat' ? (total === 1 ? 'document category' : 'document categories') : (total === 1 ? 'T&C' : "T&C's");
+
+  const empty = tab === 'seg' ? (
+    <MasterListEmpty icon={IC_SEG} title={q ? "No segment wise T&C's match" : `No ${sub.toLowerCase()} segment wise T&C's yet`}>
+      {q ? <>Try a different search.</> : <>Use <MasterListEmptyAction onClick={() => openLib(null)}>Add Segment wise T&amp;C</MasterListEmptyAction> to create the first record.</>}
+    </MasterListEmpty>
+  ) : tab === 'glob' ? (
+    <MasterListEmpty icon={IC_GLOBE} title={q ? "No global T&C's match" : `No ${sub.toLowerCase()} global T&C's yet`}>
+      {q ? <>Try a different search.</> : <>Use <MasterListEmptyAction onClick={() => openGlob(null)}>Add Global T&amp;C</MasterListEmptyAction> to create the first record.</>}
+    </MasterListEmpty>
+  ) : (
+    <MasterListEmpty icon={IC_CAT} title={q ? 'No document categories match' : 'No document categories yet'}>
+      {q ? <>Try a different search.</> : <>Document categories will appear here.</>}
+    </MasterListEmpty>
   );
 
   return (
-    <div className="clm-page-card">
-      <div className="clm-tabs-bar" style={{ justifyContent: 'space-between' }}>
-        <SubHead title="Terms and Conditions Entries" count={rows.length}
-          sub="Segment-wise Terms &amp; Conditions, matched to a product's segment."
-          tabs={[
-            { key: 'highly', label: 'Highly Regulatory', count: rows.filter(r => r.regulatory !== 'less').length,
-              icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg> },
-            { key: 'less', label: 'Less Regulatory', count: rows.filter(r => r.regulatory === 'less').length,
-              icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg> },
-          ]}
-          active={statusFilter}
-          onTab={(k) => { setStatusFilter(k as 'all' | 'highly' | 'less'); setPage(1); }} />
-        <div className="clm-search clm-search-grow">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          <input autoComplete="off" type="text" placeholder="Search Terms and Conditions library…" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
-          <SearchClear show={search} onClear={() => { setSearch(''); setPage(1); }} />
-        </div>
-        {/* 214, not 190: the funnel takes about 22px of the label's room and
-            "Highly Regulatory" needs all of it. */}
-        {/* Hidden on the Master Control Center, where the tabs above replace it. */}
-        <div className="clm-filter-ms clm-status-dd" style={{ width: 214, flex: '0 0 auto' }}>
-          <svg className="clm-filter-ico" width="14" height="14" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" />
-          </svg>
-          <MasterSelect
-            value={statusFilter}
-            placeholder="Status"
-            options={[
-              { value: 'all',    label: 'Status: All' },
-              { value: 'highly', label: 'Highly Regulatory' },
-              { value: 'less',   label: 'Less Regulatory' },
-            ]}
-            onChange={(v) => { setStatusFilter((v || 'all') as 'all' | 'highly' | 'less'); setPage(1); }}
+    <MasterPage className="tnc-kit">
+      <style>{`
+        .tnc-kit .mk-pill.is-red > i { box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
+        .tnc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
+        .tnc-kit .mk-entity__ico { position: relative; overflow: visible; }
+        .tnc-kit .tnc-ibadge { box-sizing: border-box; position: absolute; right: -4px; bottom: -4px; width: 15px; height: 15px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 50%; color: #fff; }
+        .tnc-kit .tnc-ibadge svg { width: 8px; height: 8px; fill: none; stroke: #fff; stroke-width: 2.8; }
+        .tnc-kit .tnc-ibadge.is-red { background: #ef4444; }
+        .tnc-kit .tnc-ibadge.is-green { background: #10b981; }
+        .tnc-kit .tnc-chip { flex-shrink: 0; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid #a5e6f1; border-radius: 6px; background: #ecfeff; font: 800 10.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
+        .tnc-kit .tnc-meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 3px; font: 500 11px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; white-space: nowrap; overflow: hidden; }
+        .tnc-kit .tnc-meta > span { display: inline-flex; align-items: center; gap: 4px; }
+        .tnc-kit .tnc-meta svg { flex: none; width: 12px; height: 12px; color: #0891b2; }
+        .tnc-kit .tnc-meta .is-hi svg { color: #ef4444; }
+        .tnc-kit .tnc-meta .is-lo svg { color: #10b981; }
+        .tnc-kit .tnc-meta__dot { flex: none; width: 3px; height: 3px; border-radius: 50%; background: #a5c4cf; }
+        .tnc-kit .tnc-meta--type { font-weight: 600; color: var(--mk-teal-700, #0e7490); }
+        [data-bs-theme="dark"] .tnc-kit .tnc-meta.tnc-meta--type { color: #67e8f9; }
+        [data-bs-theme="dark"] .tnc-kit .tnc-meta { color: #94a3b8; }
+        .tnc-kit .mk-line svg { flex-shrink: 0; }
+        .tnc-kit .mk-line--teal { align-items: center; gap: 5px; }
+        [data-bs-theme="dark"] .tnc-kit .tnc-chip { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }
+        [data-bs-theme="dark"] .tnc-kit .tnc-ibadge { border-color: #09141a; }
+        .tnc-kit .tnc-txt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font: 500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #334155; }
+        .tnc-kit .tnc-nil { font: 600 11.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #94a3b8; }
+        .tnc-kit .tnc-segs { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+        .tnc-kit .tnc-segs__row { display: inline-flex; align-items: center; gap: 5px; }
+        .tnc-kit .tnc-seg { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfe9f1; font: 700 10.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
+        .tnc-kit .tnc-more { display: inline-flex; align-items: center; justify-content: center; height: 21px; min-width: 28px; padding: 0 8px; border-radius: 999px; border: 1px solid #bfe9f1; background: #ecfeff; font: 800 10px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; cursor: default; }
+        [data-bs-theme="dark"] .tnc-kit .tnc-txt { color: #cbd5e1; }
+        [data-bs-theme="dark"] .tnc-kit :is(.tnc-seg, .tnc-more) { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }
+      `}</style>
+
+      <MasterHeader
+        icon={ICO.hTnc}
+        title="Terms & Conditions"
+        subtitle="Build reusable legal T&C structures and attach them to agreements and trade documents."
+        actions={<>
+          <MasterBackButton />
+          <MasterHeaderButton onClick={() => { setTab('seg'); openLib(null); }}>{MasterIcon.plus(13, 2.6)}Add Segment wise T&amp;C</MasterHeaderButton>
+          <Tooltip label={!globLoading && !pending.length ? 'Every document category already has a global T&C — edit it from the list' : ''}>
+            <MasterHeaderButton onClick={() => { setTab('glob'); openGlob(null); }} disabled={globLoading || !pending.length}>{MasterIcon.plus(13, 2.6)}Add Global T&amp;C</MasterHeaderButton>
+          </Tooltip>
+        </>}
+      />
+
+      <MasterPanel>
+        <MasterToolbar
+          tabs={<MasterTabs<TabKey> ariaLabel="Terms and Conditions" value={tab} onChange={(k) => { setTab(k); setPage(1); setSearch(''); }} tabs={tabs} />}
+        >
+          <MasterSearch
+            key={tab}
+            name="tnc-list-search"
+            value={search}
+            onSearch={(v) => { setSearch(v.trim()); setPage(1); }}
+            placeholder={placeholder}
           />
-        </div>
-        <Tooltip label="Draft a new reusable Terms and Conditions block">
-          <button className="clm-add-btn" onClick={() => { setEditing(null); setModalOpen(true); }}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            Add Terms and Conditions
-          </button>
-        </Tooltip>
-      </div>
+        </MasterToolbar>
 
-      <div className="clm-tab-body has-data">
-          {/* Stretched, as the sibling panes are — see the note on the
-              Document Category pane. */}
-          <div className={`clm-table-wrap clm-table-fill ${isEmpty ? 'clm-fill-empty' : ''}`} ref={scrollRef} style={{ minHeight: fillH, maxHeight: fillH }}>
-            <div className="clm-tscroll"><table className="clm-table">
-              <thead><tr>
-                <th style={{ width: 52, textAlign: 'center' }}>SR. NO</th>
-                <th style={{ width: 170, textAlign: 'center' }}>Terms and Conditions ID</th>
-                {/* Left, header and cells: the chips differ in width, and centred
-                    they started at a different x on every row (QA #45). */}
-                <th style={{ width: 150, textAlign: 'left' }}>SEGMENT</th>
-                <th style={{ width: 150, textAlign: 'center' }}>STATUS</th>
-                <th>DOCUMENT CATEGORY</th>
-                <th style={{ width: 90, textAlign: 'center' }}>ACTIONS</th>
-              </tr></thead>
-              <tbody>
-                {loading && <ClmSkeletonRows cols={6} />}
-                {!loading && slice.map((r, i) => (
-                  <tr key={r.id}>
-                    <td className="clm-td-num">{start + i + 1}</td>
-                    <td style={{ textAlign: 'center' }}>
-                      <Tooltip label={`Auto-generated Terms and Conditions ID · ${r.code}`}>
-                        <span className="clm-code-pill">{r.code}</span>
-                      </Tooltip>
-                    </td>
-                    <td style={{ textAlign: 'left' }}>
-                      {(() => {
-                        const list = (r.segment ?? '').split(',').map(s => s.trim()).filter(Boolean);
-                        if (list.length === 0) return <span style={{ color: '#94a3b8', fontWeight: 700 }}>—</span>;
-                        const extra = list.length - 1;
-                        return (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, justifyContent: 'flex-start' }}>
-                            <Tooltip label={`Segment scope · ${list[0]}`}>
-                              <span className="clm-badge clm-badge-teal" style={{ display: 'inline-block', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>{cutSeg(list[0])}</span>
-                            </Tooltip>
-                            {extra > 0 && (
-                              <Tooltip label="View all segments">
-                                <button
-                                  type="button"
-                                  onClick={e => {
-                                    if (segPop?.id === r.id) { setSegPop(null); return; }
-                                    const b = e.currentTarget.getBoundingClientRect();
-                                    // Open upwards when the space below can't hold the list.
-                                    const estH = Math.min(280, 34 + list.length * 30);
-                                    const below = window.innerHeight - b.bottom - 12;
-                                    const above = b.top - 12;
-                                    const flipUp = below < estH && above > below;
-                                    setSegPop({ id: r.id, names: list, x: b.left, y: flipUp ? b.top - 4 : b.bottom + 4, flipUp, maxH: Math.max(120, Math.min(280, flipUp ? above : below)) });
-                                  }}
-                                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 20, height: 20, padding: '0 6px', borderRadius: 20, background: 'linear-gradient(135deg, #06b6d4, #0891b2, #0e7490)', color: '#fff', fontSize: 10, fontWeight: 800, border: 'none', cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0, boxShadow: '0 2px 8px rgba(8,145,178,.4)' }}>
-                                  +{extra}
-                                </button>
-                              </Tooltip>
-                            )}
-                          </span>
-                        );
-                      })()}
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      {/* Debit/Credit Note documents carry no regulatory tier → "—". */}
-                      {r.regulatory ? (
-                        <span className={`clm-badge ${r.regulatory === 'less' ? 'clm-badge-green' : 'clm-badge-red'}`}>
-                          <span className="clm-badge-dot" />
-                          {r.regulatory === 'less' ? 'Less Regulatory' : 'Highly Regulatory'}
-                        </span>
-                      ) : (
-                        <span style={{ color: '#94a3b8', fontWeight: 700 }}>—</span>
-                      )}
-                    </td>
-                    <TruncCell value={r.category} />
-                    <td style={{ textAlign: 'center' }}>
-                      <div className="clm-actions">
-                        <Tooltip label={`Edit Terms and Conditions — ${r.category}`}>
-                          <button className="clm-act clm-act-edit" aria-label="Edit" onClick={() => { setEditing(r); setModalOpen(true); }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg></button>
-                        </Tooltip>
-                        {/* Locked once Proforma Invoices print it, as Authority / DD lock theirs. The
-                            click still answers (a toast) instead of being a dead button. */}
-                        <Tooltip label={r.in_use
-                          ? `Used by ${r.used_count ?? 0} document${r.used_count === 1 ? '' : 's'} (${(r.used_in ?? []).slice(0, 3).join(', ')}${(r.used_count ?? 0) > 3 ? '…' : ''}) — can't delete`
-                          : `Delete Terms and Conditions — ${r.category}`}>
-                          <button className="clm-act clm-act-del" aria-label="Delete"
-                            style={r.in_use ? { opacity: 0.32, cursor: 'not-allowed' } : undefined}
-                            onClick={() => {
-                              if (r.in_use) { toast.warning('Terms and Conditions locked', `${r.code} is printed on ${r.used_count ?? 0} document${r.used_count === 1 ? '' : 's'} (Proforma Invoices / Purchase Orders), so it can't be deleted.`); return; }
-                              setPendingDelete(r);
-                            }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
-                        </Tooltip>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>
-            {isEmpty && (
-              <div className="clm-empty" style={{ flex: 1 }}>
-                <div className="clm-empty-ico">{ICO.bTnc}</div>
-                <div className="clm-empty-title">{search.trim() || statusFilter !== 'all' ? 'No matching Terms and Conditions blocks' : 'No Terms and Conditions blocks yet'}</div>
-                <div className="clm-empty-sub">{search.trim() || statusFilter !== 'all' ? 'No results match the current search.' : 'Click + Add Terms and Conditions to create the first record.'}</div>
-              </div>
-            )}
-            {!loading && (
-              <TableFooter total={filtered.length} page={safePage} pageSize={rpp} onPage={setPage} onPageSize={(n) => { autoFitRef.current = false; setRpp(n); setPage(1); }} />
-            )}
-          </div>
-      </div>
+        {tab !== 'cat' && (
+          <MasterSubTabs<DocType>
+            list
+            ariaLabel="Document type"
+            value={sub}
+            onChange={(k) => { setSub(k); setPage(1); }}
+            tabs={[
+              { key: 'Domestic', label: 'Domestic Document Type', icon: IC_HOME, count: loading ? undefined : domesticCount },
+              { key: 'International', label: 'International Document Type', icon: IC_GLOBE, count: loading ? undefined : inTab.length - domesticCount },
+            ]}
+          />
+        )}
 
-      {pendingDelete && createPortal(<DeleteConf title="Delete Terms and Conditions block?" sub={`${pendingDelete.category} (${pendingDelete.code}) will be removed.`} onCancel={() => setPendingDelete(null)} onConfirm={onDelete} />, document.body)}
-
-      {/* All-segments popover (opened from the +N badge in the SEGMENT column) */}
-      {segPop && createPortal(
-        <>
-          <div onClick={() => setSegPop(null)} style={{ position: 'fixed', inset: 0, zIndex: 600 }} />
-          {/* overflowX hidden and every name cut at 15 characters (full name in
-              the tooltip): a long segment name used to widen its pill past the
-              210px card and put a horizontal scrollbar under the list. */}
-          <div className="clm-pop" style={{ position: 'fixed', left: Math.min(segPop.x, window.innerWidth - 230), top: segPop.flipUp ? undefined : segPop.y, bottom: segPop.flipUp ? (window.innerHeight - segPop.y) : undefined, zIndex: 601, width: 210, maxHeight: segPop.maxH, overflowY: 'auto', overflowX: 'hidden', borderRadius: 12, padding: 8 }}>
-            <div className="clm-pop-title" style={{ fontSize: 8, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', padding: '4px 8px 7px' }}>Segments ({segPop.names.length})</div>
-            {segPop.names.map((name, i) => (
-              <div key={i} className={i % 2 ? 'clm-pop-row-alt' : ''} style={{ display: 'flex', alignItems: 'center', padding: '6px 8px', borderRadius: 8, minWidth: 0 }}>
-                <Tooltip label={name} position="top" zIndex={700} disabled={name.length <= SEG_CUT}>
-                  <span className="clm-badge clm-badge-teal" style={{ whiteSpace: 'nowrap' }}>{cutSeg(name)}</span>
-                </Tooltip>
-              </div>
-            ))}
-          </div>
-        </>,
-        document.body
-      )}
+        <MasterScrollArea>
+          {loading ? (
+            tab === 'seg' ? <ClmTableSkeleton columns={libCols} /> : tab === 'glob' ? <ClmTableSkeleton columns={globCols} /> : <ClmTableSkeleton columns={catCols} />
+          ) : total === 0 ? empty
+            : tab === 'seg' ? <MasterTable columns={libCols} rows={libPage.slice} rowKey={r => r.id} rowClassName={r => (r.status === 'inactive' ? 'is-off' : undefined)} empty="" />
+              : tab === 'glob' ? <MasterTable columns={globCols} rows={globPage.slice} rowKey={r => r.category_id} rowClassName={r => (r.status === 'inactive' ? 'is-off' : undefined)} empty="" />
+                : <MasterTable columns={catCols} rows={catPage.slice} rowKey={r => r.id} rowClassName={r => (r.status === 'inactive' ? 'is-off' : undefined)} empty="" />}
+        </MasterScrollArea>
+        <TableFooter unit={unit}
+          total={total}
+          page={safePage}
+          pageSize={rpp}
+          onPage={setPage}
+          onPageSize={(n) => { setRpp(n); setPage(1); }}
+          pageSizeOptions={[10, 25, 50]}
+          loading={loading}
+        />
+      </MasterPanel>
 
       <ClmTncWizardModal
-        open={modalOpen}
-        existing={editing}
-        cats={cats}
+        open={libOpen}
+        existing={libEdit}
+        cats={activeCats}
         segments={segOpts}
-        library={rows}
-        nextCode={editing?.code ?? nextTncCode}
-        onClose={() => { setModalOpen(false); setEditing(null); }}
-        onSaved={() => { setModalOpen(false); setEditing(null); reload(); }}
+        library={lib}
+        nextCode={libEdit?.code ?? nextTncCode}
+        onClose={() => { setLibOpen(false); setLibEdit(null); }}
+        onSaved={() => { setLibOpen(false); setLibEdit(null); reload(); }}
       />
-    </div>
+      <ClmTncWizardModal
+        open={globOpen}
+        scope="global"
+        existing={globEdit ? { id: globEdit.id ?? 0, code: globEdit.code ?? '', segment: '', regulatory: null, category: globEdit.category, content: globEdit.content } : null}
+        cats={pickable}
+        segments={[]}
+        nextCode={nextTncCode}
+        onClose={closeGlob}
+        onSaved={() => { closeGlob(); reload(); }}
+      />
+
+    </MasterPage>
   );
 }
-

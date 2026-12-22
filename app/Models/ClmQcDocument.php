@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ClmQcDocument extends Model
 {
+    use \App\Models\Concerns\HasClmCreator;
+
     use BelongsToTenant;
     public const TYPE_CERT = 'cert';
     public const TYPE_COMP = 'comp';

@@ -10,7 +10,7 @@ import useDismissPopover from '../shared/useDismissPopover';
  * DCP table's AUTHORITIES column and the Agreement master's Applicable Party
  * column use, so KYC / DD / Trade Licence masters read (and behave) consistently.
  */
-export default function AuthorityBadges({ value, variant = 'teal' }: { value?: string | string[] | null; variant?: 'teal' | 'violet' }) {
+export default function AuthorityBadges({ value, variant = 'teal', plain, onMore }: { value?: string | string[] | null; variant?: 'teal' | 'violet'; plain?: boolean; onMore?: () => void }) {
   const list = Array.isArray(value)
     ? value.map(s => String(s).trim()).filter(Boolean)
     : String(value ?? '').split(',').map(s => s.trim()).filter(Boolean);
@@ -44,13 +44,16 @@ export default function AuthorityBadges({ value, variant = 'teal' }: { value?: s
 
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-      <Tooltip label={list[0]}><span className={badgeClass} style={{ maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block' }}>{cut(list[0])}</span></Tooltip>
+      {plain
+        ? <Tooltip label={list[0]} disabled={list[0].length <= CUT}><span className="clm-auth-plain">{cut(list[0])}</span></Tooltip>
+        : <Tooltip label={list[0]}><span className={badgeClass} style={{ maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block' }}>{cut(list[0])}</span></Tooltip>}
       {extra > 0 && (
         <Tooltip label="View all issuing authorities">
           <button
             type="button"
             aria-label={`+${extra} more issuing ${extra > 1 ? 'authorities' : 'authority'}`}
             onClick={e => {
+              if (onMore) { onMore(); return; }
               if (pop) { setPop(null); return; }
               const b = e.currentTarget.getBoundingClientRect();
               // Estimate the popover height (title + a row per authority, capped
@@ -69,7 +72,8 @@ export default function AuthorityBadges({ value, variant = 'teal' }: { value?: s
               const maxH = Math.max(120, Math.min(280, flipUp ? spaceAbove : spaceBelow));
               setPop({ x: b.left, y: flipUp ? b.top - 4 : b.bottom + 4, flipUp, maxH });
             }}
-            style={{
+            className={plain ? 'clm-auth-more' : undefined}
+            style={plain ? undefined : {
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               minWidth: 20, height: 20, padding: '0 6px', borderRadius: 20,
               background: chipBg,

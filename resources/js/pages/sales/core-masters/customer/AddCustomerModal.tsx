@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import '../../../../components/ui/DataTable.css';
@@ -36,14 +36,8 @@ import '../../../p2p/purchase-management/order/create-po/po-supplier-theme.css';
 const loadMasterQuickAdd = () => import('../../../p2p/p2p-master-management/product-management/ProductQuickAdd');
 const MasterQuickAdd = lazy(loadMasterQuickAdd);
 /* The CLM segment popup brings its own CLM styles (145 KB), so the form itself doesn't carry them. */
-const loadSegmentKit = () => Promise.all([
-  import('../../../clm/compliance/ClmSegmentPage'),
-  import('../../../clm/shared/clmShared'),
-]);
-type SegmentModalProps = ComponentProps<typeof import('../../../clm/compliance/ClmSegmentPage').SegmentModal>;
-const SegmentModal = lazy(() => loadSegmentKit().then(([m, s]) => ({
-  default: (p: SegmentModalProps) => <><style>{s.CLM_CSS}</style><m.SegmentModal {...p} /></>,
-})));
+const loadSegmentKit = () => import('../../../clm/compliance/ClmSegmentPage');
+const SegmentModal = lazy(() => loadSegmentKit().then(m => ({ default: m.SegmentModal })));
 type SegmentForm = import('../../../clm/compliance/ClmSegmentPage').SegmentForm;
 /* The master each "+" adds to, and the form field it fills. */
 const QUICK_ADD_MASTER = {
@@ -412,7 +406,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       return;
     }
     try {
-      const [{ data }, [kit]] = await Promise.all([
+      const [{ data }, kit] = await Promise.all([
         api.get<{ data: { code: string; name: string; regulatory_status?: string }[] }>('/clm/segments', { params: { lite: 1 } }),
         loadSegmentKit(),
       ]);

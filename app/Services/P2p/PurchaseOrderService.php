@@ -181,6 +181,8 @@ class PurchaseOrderService
                 DB::table($table)->where('client_id', $clientId), $segment
             )
             ->where($statusColumn, $statusValue)
+            // `status` is the Disable / Enable switch; a disabled row was still being offered.
+            ->where('status', 'active')
             ->get();
     }
 

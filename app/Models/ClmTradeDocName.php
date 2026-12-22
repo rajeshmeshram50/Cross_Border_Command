@@ -13,4 +13,5 @@ class ClmTradeDocName extends Model
     ];
 
     public function client(): BelongsTo { return $this->belongsTo(Client::class); }
+    public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
 }
