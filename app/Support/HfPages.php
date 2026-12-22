@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use Illuminate\Support\Facades\Storage;
+
 final class HfPages
 {
     public const LIMIT = 2000;
@@ -47,5 +49,40 @@ final class HfPages
     {
         $scope = self::scope($cfg);
         return $scope === 'first' || ($scope === 'custom' && self::pages($cfg) === [1]);
+    }
+
+    public static function firstHeader(array $cfg): ?array
+    {
+        $first = $cfg['first_page'] ?? null;
+        if (!is_array($first)) {
+            return null;
+        }
+        $path = trim((string) ($first['logo_path'] ?? ''));
+        return [
+            'title'       => (string) ($first['title'] ?? ''),
+            'subtitle'    => (string) ($first['subtitle'] ?? ''),
+            'show_logo'   => array_key_exists('show_logo', $first) ? (bool) $first['show_logo'] : true,
+            'show_title'  => array_key_exists('show_title', $first) ? (bool) $first['show_title'] : true,
+            'logo_path'   => $path !== '' ? $path : null,
+            'logo_height' => max(24, min(200, (int) ($first['logo_height'] ?? $cfg['logo_height'] ?? 62))),
+        ];
+    }
+
+    public static function logoBase64(?string $path): string
+    {
+        $path = trim((string) $path);
+        if ($path === '') {
+            return '';
+        }
+        foreach (array_unique([(string) config('filesystems.default'), 'public']) as $name) {
+            try {
+                $disk = Storage::disk($name);
+                if ($disk->exists($path)) {
+                    return base64_encode((string) $disk->get($path));
+                }
+            } catch (\Throwable $e) {
+            }
+        }
+        return '';
     }
 }
