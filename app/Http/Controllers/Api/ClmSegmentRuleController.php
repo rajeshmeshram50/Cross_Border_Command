@@ -65,9 +65,16 @@ class ClmSegmentRuleController extends Controller
         if (in_array($status = (string) $request->input('status', ''), ['active', 'inactive'], true)) {
             $query->whereRaw("LOWER(TRIM(COALESCE(status, 'active'))) = ?", [$status]);
         }
-        // Exact match for the popup's "is there already a rule for this segment" check.
+        // Exact match for the popup's "is there already a rule for this segment" check; a list of codes
+        // (the multi-select filter) matches any of them.
         if ($request->filled('segment_code')) {
-            $query->where('segment_code', trim((string) $request->input('segment_code')));
+            $codes = array_values(array_filter(array_map(
+                fn ($c) => is_scalar($c) ? trim((string) $c) : '',
+                (array) $request->input('segment_code'),
+            ), fn ($c) => $c !== ''));
+            if ($codes) {
+                count($codes) === 1 ? $query->where('segment_code', $codes[0]) : $query->whereIn('segment_code', $codes);
+            }
         }
         if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
             $like = '%' . addcslashes($search, '%_\\') . '%';
