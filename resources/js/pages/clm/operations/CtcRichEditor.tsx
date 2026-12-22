@@ -672,14 +672,6 @@ const FONT_FAMILIES: { label: string; value: string }[] = [
   { label: 'Times New Roman', value: "'Times New Roman', Times, serif" },
 ];
 
-export const TNC_FONT_FAMILIES: { label: string; value: string }[] = [
-  { label: 'Arial',           value: 'Arial, Helvetica, sans-serif' },
-  { label: 'Calibri',         value: "Calibri, 'Segoe UI', sans-serif" },
-  { label: 'Times New Roman', value: "'Times New Roman', Times, serif" },
-  { label: 'Georgia',         value: 'Georgia, serif' },
-  { label: 'Cambria',         value: 'Cambria, Georgia, serif' },
-];
-
 const FONT_SIZES = ['8', '9', '10', '11', '12', '14', '16', '18', '20', '24', '28', '36'];
 
 const TBL_BORDER = '1px solid #94A3B8';
