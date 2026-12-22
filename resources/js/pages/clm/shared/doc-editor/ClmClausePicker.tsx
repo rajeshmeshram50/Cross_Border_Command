@@ -4,6 +4,7 @@ import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import { MkSpin } from '../../../../components/master-kit';
 import Tooltip from '../../../../components/ui/Tooltip';
+import TableFooter from '../../../../components/ui/TableFooter';
 import { CdeSvg } from './ClmDocChrome';
 import './clm-clause-picker.css';
 
@@ -24,8 +25,6 @@ const I = {
   info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
   filter: '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
   list: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
-  prev: '<polyline points="15 18 9 12 15 6"/>',
-  next: '<polyline points="9 18 15 12 9 6"/>',
 };
 
 const escapeHtml = (s: string) => (s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -52,17 +51,6 @@ const headingsIn = (html: string) => {
     const text = m[1].replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
     out.add(norm(text));
   }
-  return out;
-};
-
-const pageList = (n: number, cur: number): (number | '…')[] => {
-  if (n <= 7) return Array.from({ length: n }, (_, i) => i + 1);
-  const keep = new Set([1, n, cur - 1, cur, cur + 1].filter(p => p >= 1 && p <= n));
-  const out: (number | '…')[] = [];
-  [...keep].sort((a, b) => a - b).forEach((p, i, arr) => {
-    if (i && p - arr[i - 1] > 1) out.push('…');
-    out.push(p);
-  });
   return out;
 };
 
@@ -159,9 +147,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
     return [c.id, { lines, text, words }];
   })), [rows]);
 
-  const pages = Math.max(1, Math.ceil(total / PER_PAGE));
   const from = total ? (page - 1) * PER_PAGE + 1 : 0;
-  const to = Math.min(page * PER_PAGE, total);
 
   const insert = (c: ClauseRow) => {
     onInsert(`${clauseHtml(c)}<p></p>`);
@@ -300,32 +286,24 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
               )}
             </div>
 
-            <div className="cdcl-sf">
-              <span>
-                Showing <b>{from}–{to}</b> of <b>{total}</b> clauses
-              </span>
-              <span className="cdcl-sf__r">
-                {type && (
-                  <span className="cdcl-chip" title={type}>
-                    Type: {type}
-                    <button type="button" onClick={() => setType('')} aria-label="Remove"><CdeSvg d={I.x} s={10} w={3} /></button>
-                  </span>
-                )}
-                {pages > 1 && (
-                  <span className="cdcl-pg">
-                    <button type="button" className="cdcl-pg__nv" disabled={page < 2} onClick={() => setPage(p => p - 1)} aria-label="Previous page">
-                      <CdeSvg d={I.prev} s={13} w={2.6} />Prev
-                    </button>
-                    {pageList(pages, page).map((p, i) => p === '…'
-                      ? <span key={`g${i}`} className="cdcl-pg__gap">…</span>
-                      : <button key={p} type="button" className={`cdcl-pg__b${p === page ? ' is-on' : ''}`} onClick={() => setPage(p)}>{p}</button>)}
-                    <button type="button" className="cdcl-pg__nv" disabled={page >= pages} onClick={() => setPage(p => p + 1)} aria-label="Next page">
-                      Next<CdeSvg d={I.next} s={13} w={2.6} />
-                    </button>
-                  </span>
-                )}
-              </span>
-            </div>
+            <TableFooter
+              plain
+              className="cdcl-sf"
+              total={total}
+              page={page}
+              pageSize={PER_PAGE}
+              onPage={setPage}
+              unit="clauses"
+              hideNavWhenSinglePage
+              loading={loading && !rows.length}
+              refetching={loading && rows.length > 0}
+              note={type ? (
+                <span className="cdcl-chip" title={type}>
+                  Type: {type}
+                  <button type="button" onClick={() => setType('')} aria-label="Remove"><CdeSvg d={I.x} s={10} w={3} /></button>
+                </span>
+              ) : undefined}
+            />
           </section>
         </div>
 
