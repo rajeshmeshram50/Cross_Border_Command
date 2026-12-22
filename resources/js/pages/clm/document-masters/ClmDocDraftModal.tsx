@@ -7,7 +7,7 @@ import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterStages, MasterFormGrid, MasterField, MasterInput,
   MasterAutoInput, MasterSelectField, MasterPicker, MasterIcon, MkPill, MkSpin, MkClip,
 } from '../../../components/master-kit';
-import ClmDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, capitalizeFirst, nextSeqCode, tdShownCode, type ClmTypeForm } from './ClmDocTypeModal';
+import ClmDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, agShownCode, capitalizeFirst, nextSeqCode, tdShownCode, type ClmTypeForm } from './ClmDocTypeModal';
 import { DRAFT_LABELS, type DraftKey, type DraftLabels } from './clmLibraryList';
 import { SegmentModal, nextSegmentCode, type SaveResult, type SegmentForm } from '../compliance/ClmSegmentPage';
 import '../shared/clm-wizard.css';
@@ -110,7 +110,7 @@ const KINDS: Record<DraftKey, DraftKind> = {
   },
   agreement: {
     ...DRAFT_LABELS.agreement,
-    libUrl: '/clm/agreement-library', typesUrl: '/clm/agreement-types', typeField: 'agreement_type', shownCode: c => c,
+    libUrl: '/clm/agreement-library', typesUrl: '/clm/agreement-types', typeField: 'agreement_type', shownCode: agShownCode,
     titlePh: 'e.g. Annual Supply Agreement — Basmati Rice', purposePh: 'e.g. Governs the annual supply of rice to overseas buyers',
     purposeMin: 10, partySep: ', ', supplierOk: v => v === 'Supplier-Material / Goods', extra: { signing: false, agr_status: 'Active' }, typePrefix: 'AT',
   },
