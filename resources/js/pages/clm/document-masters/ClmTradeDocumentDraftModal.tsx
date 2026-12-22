@@ -8,7 +8,7 @@ import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterStages, MasterFormGrid, MasterField, MasterInput,
   MasterAutoInput, MasterSelectField, MasterPicker, MasterIcon, MkPill, MkSpin, MkClip,
 } from '../../../components/master-kit';
-import TradeDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, nextTypeCode, tdShownCode } from './TradeDocTypeModal';
+import TradeDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, capitalizeFirst, nextTypeCode, tdShownCode } from './TradeDocTypeModal';
 import '../shared/clm-wizard.css';
 import './trade-doc-wizard.css';
 import ClmInsertPlaceholderModal from './ClmInsertPlaceholderModal';
@@ -971,7 +971,7 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
                 </MasterField>
                 <MasterField label="Trade Document Title" required error={errors.title} count={{ len: title.length, max: TITLE_MAX }}>
                   <MasterInput maxLength={TITLE_MAX} value={title} placeholder="e.g. Export Commercial Invoice — Basmati Rice"
-                    onChange={e => { setTitle(e.target.value.slice(0, TITLE_MAX)); clearErr('title'); }} />
+                    onChange={e => { setTitle(capitalizeFirst(e.target.value.slice(0, TITLE_MAX))); clearErr('title'); }} />
                 </MasterField>
                 <MasterField label="Document Type" required error={errors.docType}>
                   <MasterSelectField value={docType} invalid={!!errors.docType} placeholder="Select document type" options={docTypeOptions}
@@ -1082,8 +1082,8 @@ export default function ClmTradeDocumentDraftModal({ open, existing, names: init
             <span className={`tdwz-cta__tag${hasContent ? ' is-on' : ''}`}><i />{hasContent ? 'DRAFT IN PROGRESS' : 'NOT STARTED'}</span>
             <b className="tdwz-cta__t">Draft Document Content</b>
             <p className="tdwz-cta__s">
-              Write the body of <b>{title.trim() || 'this trade document'}</b> in a full page editor
-              {name && <> — {name}</>}{segments[0] && <> for {segments[0]}</>}. Your draft is kept when you come back here.
+              Write the body of <b><MkClip text={title.trim() || 'this trade document'} max={40} /></b> in a full page editor
+              {name && <> — <MkClip text={name} max={30} /></>}{segments[0] && <> for <MkClip text={segments[0]} max={30} /></>}. Your draft is kept when you come back here.
             </p>
             {!hasContent && (
               <div className="tdwz-cta__fs">

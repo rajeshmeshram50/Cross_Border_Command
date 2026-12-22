@@ -29,7 +29,7 @@ export type ClmListPaneProps<R> = {
 export default function ClmListPane<R extends { id: number }>({
   endpoint, reloadKey, params, tabs, subTabs, columns, isOff, searchName, placeholder, toSearch, unit, emptyIcon, addLabel, onAdd, onFirstPage, onTotal,
 }: ClmListPaneProps<R>) {
-  const { rows, total, booted, replacing, search, setSearch, page, setPage, rpp, setRpp, meta } = usePagedList<R>(endpoint, reloadKey, params);
+  const { rows, total, booted, loading, search, setSearch, page, setPage, rpp, setRpp, meta } = usePagedList<R>(endpoint, reloadKey, params);
   const [box, setBox] = useState(search);
 
   useEffect(() => {
@@ -39,7 +39,7 @@ export default function ClmListPane<R extends { id: number }>({
 
   const start = (page - 1) * rpp;
   const cols = columns(start);
-  const shimmer = !booted || replacing;
+  const shimmer = !booted || loading;
   const shimCols: MasterColumn<number>[] = cols.map(({ key, label, width, align, indent }) => ({
     key, label, width, align, indent,
     render: () => <Shimmer width={align === 'left' ? '80%' : '60%'} height={12} className="clp-shim" />,

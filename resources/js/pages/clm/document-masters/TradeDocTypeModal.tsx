@@ -12,7 +12,7 @@ const TYPE_ICON = (
   </svg>
 );
 
-const capitalizeFirst = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+export const capitalizeFirst = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 export const TD_NAMES_URL = '/clm/trade-doc-names';
 export const TD_LIBRARY_URL = '/clm/trade-doc-library';

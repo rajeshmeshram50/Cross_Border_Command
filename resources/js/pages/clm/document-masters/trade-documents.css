@@ -78,7 +78,9 @@
 [data-bs-theme="dark"] .tdl-dl-menu { border-color: rgba(255, 255, 255, .1); }
 [data-bs-theme="dark"] .tdl-dl-item:hover { background: rgba(34, 211, 238, .08); border-color: rgba(34, 211, 238, .25); }
 [data-bs-theme="dark"] .tdl-dl-item__t b { color: #e2e8f0; }
-
-.tdl-lazy { position: fixed; inset: 0; z-index: 1110; display: flex; align-items: center; justify-content: center; background: rgba(8, 47, 73, .35); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); color: #fff; }
-.tdl-lazy .mk-spin { width: 28px; height: 28px; }
-[data-bs-theme="dark"] .tdl-lazy { background: rgba(2, 8, 14, .6); }
+.tdl-sk { display: flex; flex-direction: column; gap: 8px; }
+.tdl-sk__steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tdl-sk__card { display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid #e3f1f5; border-radius: 16px; background: #fff; }
+.tdl-sk__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tdl-sk__f { display: flex; flex-direction: column; gap: 8px; }
+[data-bs-theme="dark"] .tdl-sk__card { border-color: rgba(34, 184, 207, .18); background: rgba(255, 255, 255, .03); }

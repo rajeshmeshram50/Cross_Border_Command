@@ -7,17 +7,47 @@ import MasterBackButton from '../../../components/ui/MasterBackButton';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterTabs, MasterSubTabs, MasterIcon,
   MasterPopup, MasterPopupButton, MasterPopupCard,
-  MkSr, MkCode, MkEntity, MkClip, MkLine, MkLineSep, MkTag, MkPill, MkBadge, MkSwitch, MkActions, MkAction, MkSpin,
+  MkSr, MkCode, MkEntity, MkClip, MkLine, MkLineSep, MkTag, MkPill, MkBadge, MkSwitch, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
 import { CLM_CSS, loadFailed, plural, clmDate } from '../shared/clmShared';
 import ClmListPane from '../shared/ClmListPane';
+import { Shimmer } from '../../../components/ui/Shimmer';
 import TradeDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, nextSeqCode, nextTypeCode, tdShownCode, tdStoredSearch } from './TradeDocTypeModal';
 import { PARTY_LABELS, PARTY_SUPPLIER_GROUPS } from './tradeDocParty';
 import './trade-documents.css';
 
 const loadDraftModal = () => import('./ClmTradeDocumentDraftModal');
 const ClmTradeDocumentDraftModal = lazy(loadDraftModal);
+
+function DraftSkeleton({ code, onClose }: { code: string | null; onClose: () => void }) {
+  const field = (key: number, label: string | number = '40%') => (
+    <div key={key} className="tdl-sk__f"><Shimmer width={label} height={10} /><Shimmer height={42} radius={12} /></div>
+  );
+  return (
+    <MasterPopup size="form" width={1240} icon={ICON.lib}
+      title={code ? `Edit Trade Document · ${code}` : 'Draft New Trade Document'}
+      sub="Step 1 of 2 · Document details & applicable parties"
+      onClose={onClose}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary disabled>Save &amp; Next{MasterIcon.chevronRight()}</MasterPopupButton>
+      </>}>
+      <div className="tdl-sk" role="status" aria-label="Opening the editor">
+        <div className="tdl-sk__steps"><Shimmer height={70} radius={14} /><Shimmer height={70} radius={14} /></div>
+        <div className="tdl-sk__card">
+          <Shimmer width={260} height={14} />
+          <div className="tdl-sk__grid">{[0, 1, 2, 3, 4, 5].map(i => field(i))}</div>
+          {field(6, '15%')}
+        </div>
+        <div className="tdl-sk__card">
+          <Shimmer width={220} height={14} />
+          <div className="tdl-sk__grid">{[0, 1, 2].map(i => <Shimmer key={i} height={56} radius={12} />)}</div>
+        </div>
+      </div>
+    </MasterPopup>
+  );
+}
 
 const LIST_VIEW = { view: 'list' } as const;
 const DL_MENU_H = 150;
@@ -411,7 +441,7 @@ export default function ClmTradeDocumentsPage() {
       )}
 
       {draft && (
-        <Suspense fallback={<div className="tdl-lazy" role="status" aria-label="Opening the editor"><MkSpin /></div>}>
+        <Suspense fallback={<DraftSkeleton code={draft.row ? tdShownCode(draft.row.code) : null} onClose={() => setDraft(null)} />}>
           <ClmTradeDocumentDraftModal
             open
             existing={draft.row}
