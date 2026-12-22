@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import {
-  MasterPanel, MasterToolbar, MasterSearch, MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter,
+  MasterPanel, MasterToolbar, MasterSearch, MasterScrollArea, MasterTable, MasterListEmpty, TableFooter,
   type MasterColumn,
 } from '../../../components/master-kit';
 import { usePagedList } from './clmShared';
@@ -21,13 +21,12 @@ export type ClmListPaneProps<R> = {
   unit: [string, string];
   emptyIcon: ReactNode;
   addLabel: string;
-  onAdd: () => void;
   onFirstPage?: (rows: R[]) => void;
   onTotal?: (total: number) => void;
 };
 
 export default function ClmListPane<R extends { id: number }>({
-  endpoint, reloadKey, params, tabs, subTabs, columns, isOff, searchName, placeholder, toSearch, unit, emptyIcon, addLabel, onAdd, onFirstPage, onTotal,
+  endpoint, reloadKey, params, tabs, subTabs, columns, isOff, searchName, placeholder, toSearch, unit, emptyIcon, addLabel, onFirstPage, onTotal,
 }: ClmListPaneProps<R>) {
   const { rows, total, booted, loading, search, setSearch, page, setPage, rpp, setRpp, meta } = usePagedList<R>(endpoint, reloadKey, params);
   const [box, setBox] = useState(search);
@@ -60,7 +59,7 @@ export default function ClmListPane<R extends { id: number }>({
           <MasterListEmpty icon={emptyIcon} title={search ? `No ${unit[1]} match` : `No ${unit[1]} yet`}>
             {search
               ? 'Try a different search.'
-              : <>Use <MasterListEmptyAction onClick={onAdd}>{addLabel}</MasterListEmptyAction> to create the first one.</>}
+              : <>Use <b>{addLabel}</b> to create the first one.</>}
           </MasterListEmpty>
         ) : (
           <MasterTable columns={cols} rows={rows} rowKey={r => r.id} rowClassName={r => (isOff?.(r) ? 'is-off' : undefined)} className="clp-tbl" empty="" />

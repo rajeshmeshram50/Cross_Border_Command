@@ -392,7 +392,6 @@ export default function ClmTradeDocumentsPage() {
           unit={['trade document type', 'trade document types']}
           emptyIcon={ICON.type}
           addLabel="Add Trade Document Type"
-          onAdd={() => setTypeForm({ row: null })}
         />
       ) : (
         <ClmListPane<TdLib>
@@ -424,7 +423,6 @@ export default function ClmTradeDocumentsPage() {
           unit={[`${scope} trade document`, `${scope} trade documents`]}
           emptyIcon={scope === 'domestic' ? ICON.home : ICON.globe}
           addLabel="Draft New Trade Document"
-          onAdd={openNew}
           onFirstPage={keepLibCodes}
           onTotal={setLibTotal}
         />
