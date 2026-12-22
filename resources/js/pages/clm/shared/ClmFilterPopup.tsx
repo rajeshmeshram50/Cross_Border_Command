@@ -38,7 +38,6 @@ type ClmFilterPopupBase = {
   chipGroups?: Record<string, string>;
   optionLabels?: Record<string, string>;
   quickCounts?: boolean;
-  countInButton?: boolean;
   onClose: () => void;
 };
 type ClmFilterPopupProps = ClmFilterPopupBase & (
@@ -47,7 +46,7 @@ type ClmFilterPopupProps = ClmFilterPopupBase & (
 );
 
 export default function ClmFilterPopup(props: ClmFilterPopupProps) {
-  const { title, sub, noun, nounPlural, optionsEndpoint, groups, quickIcons, quickCount = 4, fieldColumns = 2, width, chipGroups, optionLabels, quickCounts, countInButton, onClose } = props;
+  const { title, sub, noun, nounPlural, optionsEndpoint, groups, quickIcons, quickCount = 4, fieldColumns = 2, width, chipGroups, optionLabels, quickCounts, onClose } = props;
   const [draft, setDraft] = useState<MasterFilterValue>(() => props.multi
     ? Object.fromEntries(Object.entries(props.applied).filter(([, v]) => v?.length).map(([k, v]) => [k, [...v]]))
     : Object.fromEntries(Object.entries(props.applied).filter(([, v]) => v).map(([k, v]) => [k, [v]])));
@@ -175,7 +174,7 @@ export default function ClmFilterPopup(props: ClmFilterPopupProps) {
         )}>
           <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
           <MasterPopupButton primary onClick={() => { applyDraft(); onClose(); }}>
-            {MasterIcon.check(14, 2.6)}Show Results{countInButton && match != null ? ` (${match})` : ''}
+            {MasterIcon.check(14, 2.6)}Show Results
           </MasterPopupButton>
         </MasterPopupFooter>
       </MasterFormBox>

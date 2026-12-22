@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import TableFooter from "../../../components/ui/TableFooter";
 import api from '../../../api';
-import { ShimmerTable } from '../../../components/ui/Shimmer';
+import { Shimmer, ShimmerTable } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
 import { useSelectionLock } from '../../../hooks/useSelectionLock';
 import { bustAllMasterBundles } from '../../../utils/bustMasterBundles';
@@ -346,7 +346,6 @@ export default function ClmDcpPage() {
           chipGroups={{ type: 'Document Type' }}
           optionLabels={DCP_FILTER_LABELS}
           quickCounts
-          countInButton
           applied={{ ...dcpFilters, type: [tab] }}
           countFor={(d) => api.get<RulePage>('/clm/segment-rules', {
             params: { per_page: 1, document_type: one(d.type), q: search || undefined, ...filterParams(d) },
@@ -386,6 +385,14 @@ const SR_CATS: { key: keyof DocSelections; tab: string; title: string; icon: Rea
     icon: fxIco(<><rect x="3" y="3" width="18" height="18" rx="2" /><polyline points="8 12 11 15 16 9" /></>) },
 ];
 const SR_DOC_PAGE = 5;
+const DOC_SHIM: Record<string, [number | string, number, number]> = {
+  cb: [16, 16, 4], sr: [30, 22, 6], code: [86, 22, 999], name: ['72%', 12, 4], auth: ['60%', 12, 4], req: [170, 30, 999],
+};
+const DOC_SHIM_ROWS = Array.from({ length: SR_DOC_PAGE }, (_, i) => i);
+const docShimCell = (key: string, left?: boolean) => {
+  const [w, h, r] = DOC_SHIM[key] ?? ['60%', 12, 4];
+  return <Shimmer width={w} height={h} radius={r} style={left ? undefined : { margin: '0 auto' }} />;
+};
 const CAT_NOUN: Record<keyof DocSelections, string> = { kyc: 'KYC Document', dd: 'DD Document', tl: 'Trade License', qc: 'QC Document' };
 const CAT_URL: Record<keyof DocSelections, string> = {
   kyc: '/clm/kyc-documents', dd: '/clm/dd-documents', tl: '/clm/trade-licenses', qc: '/clm/qc-documents',
@@ -606,6 +613,11 @@ function SegmentRuleModal(props: {
         );
       } },
   ];
+  const docShimColumns: MasterColumn<number>[] = docColumns.map(c => ({
+    key: c.key, width: c.width, grow: c.grow, align: c.align,
+    label: c.key === 'cb' ? docShimCell('cb') : c.label,
+    render: () => docShimCell(c.key, c.align === 'left'),
+  }));
   const toggleAllDocs = () => {
     setDocSel(prev => {
       const cat = activeCat;
@@ -746,13 +758,15 @@ function SegmentRuleModal(props: {
                 placeholder={`Search ${CAT_LABELS[activeCat]} document name, code or authority...`}
                 onChange={v => { setDocSearch(prev => ({ ...prev, [activeCat]: v })); setDocPage(1); }} />
               <MasterPopupTableBox>
-                <MasterTable columns={docColumns} rows={pagedDocs} rowKey={r => r.d.id}
-                  rowClassName={r => (docSel[activeCat]?.[r.d.code] ? 'is-sel' : undefined)}
-                  empty={docLoading
-                    ? <MasterPopupEmpty title={`Loading ${CAT_LABELS[activeCat]} documents…`}>{null}</MasterPopupEmpty>
-                    : docQuery
-                    ? <MasterPopupEmpty title={`No ${CAT_LABELS[activeCat]} documents match`}>Try a different search.</MasterPopupEmpty>
-                    : <MasterPopupEmpty title={`No active ${CAT_LABELS[activeCat]} documents`}>Add them in the {CAT_LABELS[activeCat]} master first.</MasterPopupEmpty>} />
+                {docLoading ? (
+                  <MasterTable columns={docShimColumns} rows={DOC_SHIM_ROWS} rowKey={i => i} empty={null} />
+                ) : (
+                  <MasterTable columns={docColumns} rows={pagedDocs} rowKey={r => r.d.id}
+                    rowClassName={r => (docSel[activeCat]?.[r.d.code] ? 'is-sel' : undefined)}
+                    empty={docQuery
+                      ? <MasterPopupEmpty title={`No ${CAT_LABELS[activeCat]} documents match`}>Try a different search.</MasterPopupEmpty>
+                      : <MasterPopupEmpty title={`No active ${CAT_LABELS[activeCat]} documents`}>Add them in the {CAT_LABELS[activeCat]} master first.</MasterPopupEmpty>} />
+                )}
               </MasterPopupTableBox>
               {docTotal > 0 && (
                 <TableFooter plain total={docTotal} page={docPage} pageSize={SR_DOC_PAGE} onPage={setDocPage} unit="documents" loading={docLoading} />
