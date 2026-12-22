@@ -166,12 +166,8 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
     @page {
       margin-bottom: 22px;
       margin-top: {{ 25 + $headerReserve }}px;
-      margin-left:
-        {{ $marginL }}
-        px;
-      margin-right:
-        {{ $marginR }}
-        px;
+      margin-left: {{ $marginL }}px;
+      margin-right: {{ $marginR }}px;
     }
 
     .pdf-footer {
