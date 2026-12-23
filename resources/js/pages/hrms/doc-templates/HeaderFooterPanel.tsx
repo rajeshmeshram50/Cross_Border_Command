@@ -222,6 +222,7 @@ export default function HeaderFooterPanel({
   hfRequest,
   pageTotal,
   pageScope = false,
+  onSave,
   children,
 }: {
   header: HeaderConfig;
@@ -273,10 +274,12 @@ export default function HeaderFooterPanel({
   hfRequest?: { zone: 'header' | 'footer'; n: number; settings?: boolean };
   pageTotal?: number;
   pageScope?: boolean;
+  onSave?: () => Promise<boolean>;
   children: ReactNode;
 }) {
   const [openZone, setOpenZone] = useState<'header' | 'footer' | null>(null);
   const [hfMode, setHfMode] = useState<'header' | 'footer' | null>(null);
+  const [hfSaving, setHfSaving] = useState(false);
   const [editFirst, setEditFirst] = useState(false);
   const firstNoteRef = useRef<HTMLDivElement | null>(null);
   const footerRef = useRef<HTMLDivElement | null>(null);
@@ -681,6 +684,12 @@ export default function HeaderFooterPanel({
         </label>
       )}
       <button type="button" className="tpl-hf-bar__b" onClick={() => setOpenZone(zone)}>Options<i className="ri-arrow-down-s-line" /></button>
+      {onSave && (
+        <button type="button" className="tpl-hf-bar__b tpl-hf-bar__b--save" title="Save the draft" disabled={hfSaving}
+          onClick={async () => { setHfSaving(true); const ok = await onSave(); setHfSaving(false); if (ok) setHfMode(null); }}>
+          <i className="ri-save-3-line" />{hfSaving ? 'Saving…' : 'Save'}
+        </button>
+      )}
       <button type="button" className="tpl-hf-bar__b" title="Close header and footer (Esc)" onClick={() => setHfMode(null)}><i className="ri-close-line" />Close</button>
     </div>
   );

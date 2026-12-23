@@ -762,25 +762,26 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   // the last loaded snapshot (the editor is otherwise uncontrolled — QA #40).
   const goBack = () => { if (ted.editor) setContent(ted.editor.getHTML()); setStep(1); };
 
-  const handleSave = async (finish: boolean) => {
+  const handleSave = async (finish: boolean): Promise<boolean> => {
     if (!validateStep1()) {
       setStep(1);
-      return;
+      return false;
     }
-    if (!placeholdersFit()) return;
+    if (!placeholdersFit()) return false;
     const wasNew = !existing?.id;
     setSaving(true);
     setSavingAs(finish ? 'final' : 'draft');
     const ok = await persistDraft();
     setSaving(false);
     setSavingAs(null);
-    if (!ok) return;
+    if (!ok) return false;
     if (finish) {
       toast.success(`${kind.noun} ${wasNew ? 'submitted' : 'updated'}`, title.trim());
       onSaved();
     } else {
       toast.success('Draft saved', title.trim());
     }
+    return true;
   };
 
   const onAddNewName = async (form: ClmTypeForm) => {
@@ -887,7 +888,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       paneSub={(
         <span className="tdw-edpills">
           <TdwCharCounter textLength={textLength} />
-          {savedAt && <span className="tdw-saved">{MasterIcon.check(11, 3)}Draft saved · {savedAt}</span>}
+          {savedAt && !dirty && <span className="tdw-saved">{MasterIcon.check(11, 3)}Draft saved · {savedAt}</span>}
         </span>
       )}
       paneActions={(
@@ -936,8 +937,9 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       <div className="clm-editor-split">
         <div className="tdw-editor-scroll">
           <HeaderFooterPanel
-            header={headerConfig} setHeader={setHeaderConfig}
-            footer={footerConfig} setFooter={setFooterConfig}
+            header={headerConfig} setHeader={h => { setHeaderConfig(h); setDirty(true); }}
+            footer={footerConfig} setFooter={f => { setFooterConfig(f); setDirty(true); }}
+            onSave={() => handleSave(false)}
             uploadLogoEndpoint={`${kind.libUrl}/upload-header-logo`}
             pageWidth={clmPageSize(pageSetup).w}
             pageMargins={{ left: margins.left, right: margins.right }}
