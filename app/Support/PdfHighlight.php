@@ -10,7 +10,8 @@ class PdfHighlight
 
     public static function fix(?string $html): string
     {
-        $html = (string) $html;
+        // Last step before every PDF view prints user HTML: no <script> / PHP can reach DomPDF (isPhpEnabled).
+        $html = PdfHtml::stripScripts($html);
         if ($html === '' || stripos($html, 'background') === false) return $html;
 
         $doc = new \DOMDocument();

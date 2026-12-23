@@ -6,9 +6,24 @@ class PdfHtml
 {
     private const PARTS = ['td', 'th', 'tr', 'tbody', 'thead', 'tfoot', 'caption', 'colgroup', 'col'];
 
-    public static function repairTableMarkup(?string $html): string
+    /**
+     * User HTML must never carry code into a PDF: the CLM / PO / PI templates render with DomPDF's
+     * isPhpEnabled (for their own page-number script), so a <script type="text/php"> in the content
+     * would run on the server. Removes every <script> element (closed or not) and PHP open tags.
+     */
+    public static function stripScripts(?string $html): string
     {
         $html = (string) $html;
+        if ($html === '' || (stripos($html, '<script') === false && strpos($html, '<?') === false)) return $html;
+        $html = preg_replace('#<script\b[^>]*>.*?</script\s*>#is', '', $html) ?? '';
+        $html = preg_replace('#<script\b[^>]*>.*$#is', '', $html) ?? '';
+        $html = preg_replace('#<\?(?:php|=)?.*?(?:\?>|$)#is', '', $html) ?? '';
+        return $html;
+    }
+
+    public static function repairTableMarkup(?string $html): string
+    {
+        $html = self::stripScripts($html);
         if ($html === '' || !preg_match('/<\s*(td|th|tr|tbody|thead|tfoot)\b/i', $html)) {
             return $html;
         }
