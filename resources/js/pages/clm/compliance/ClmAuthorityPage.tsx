@@ -160,7 +160,7 @@ export default function ClmAuthorityPage() {
   const start = (page - 1) * rpp;
 
   const columns: MasterColumn<Authority>[] = [
-    { key: 'sr', label: 'Sr. No', width: 70, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'sr', label: 'Sr. No', width: 70, render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Authority ID', width: 130, align: 'left',
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="Authority created on" /> },
     { key: 'name', label: 'Authority', width: 320, align: 'left',

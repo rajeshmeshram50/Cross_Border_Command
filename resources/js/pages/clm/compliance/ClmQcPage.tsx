@@ -213,8 +213,8 @@ export default function ClmQcPage() {
   const start = (page - 1) * rpp;
 
   const columns: MasterColumn<Qc>[] = [
-    { key: 'sr', label: 'Sr. No', width: 58, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'QC ID', width: 108,
+    { key: 'sr', label: 'Sr. No', width: 58, render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'QC ID', width: 92,
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="QC document created on" /> },
     { key: 'name', label: 'QC Certificate Name', width: 270, align: 'left',
       render: r => (

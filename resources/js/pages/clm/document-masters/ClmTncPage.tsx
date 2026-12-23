@@ -293,7 +293,7 @@ export default function ClmTncPage() {
   const catCode = useMemo(() => new Map(cats.map(c => [c.name.trim().toLowerCase(), c.code])), [cats]);
   const segByName = useMemo(() => new Map(segs.map(x => [x.name.trim().toLowerCase(), x])), [segs]);
   const libCols: MasterColumn<Lib>[] = [
-    { key: 'sr', label: 'Sr. No', width: 40, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'sr', label: 'Sr. No', width: 40, render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'T&C ID', width: 84,
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="T&C created on" /> },
     { key: 'cat', label: 'Document Category', width: 250, align: 'left',
@@ -320,7 +320,7 @@ export default function ClmTncPage() {
       ) },
   ];
   const globCols: MasterColumn<GlobalTnc>[] = [
-    { key: 'sr', label: 'Sr. No', width: 40, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'sr', label: 'Sr. No', width: 40, render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'T&C ID', width: 84,
       render: r => <MkCode code={r.code ?? '—'} date={fmtIdDate(r.updated_at) || undefined} dateTitle="T&C last updated on" /> },
     { key: 'cat', label: 'Document Category', width: 290, align: 'left',
@@ -346,7 +346,7 @@ export default function ClmTncPage() {
       ) },
   ];
   const catCols: MasterColumn<Cat>[] = [
-    { key: 'sr', label: 'Sr. No', width: 40, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'sr', label: 'Sr. No', width: 40, render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Document Category ID', width: 130,
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="Category created on" /> },
     { key: 'name', label: 'Document Category', width: 900, align: 'left',

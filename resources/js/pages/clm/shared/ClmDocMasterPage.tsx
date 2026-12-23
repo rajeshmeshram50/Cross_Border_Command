@@ -215,7 +215,7 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
 
   const start = (page - 1) * rpp;
   const columns: MasterColumn<Doc>[] = [
-    { key: 'sr', label: 'Sr. No', width: 70, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'sr', label: 'Sr. No', width: 70, render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: cfg.idLabel, width: 140, align: 'left',
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle={`${cfg.Noun} created on`} /> },
     { key: 'name', label: cfg.nameLabel, width: 480, align: 'left',

@@ -327,7 +327,7 @@ export default function ClmSegmentPage() {
   const openAdd = () => { setEditing(null); setModalOpen(true); };
 
   const columns: MasterColumn<Segment>[] = [
-    { key: 'sr', label: 'Sr. No', width: 58, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'sr', label: 'Sr. No', width: 58, render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Segment ID', width: 108, align: 'left',
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="Segment created on" /> },
     { key: 'name', label: 'Segment', width: 574, align: 'left',
