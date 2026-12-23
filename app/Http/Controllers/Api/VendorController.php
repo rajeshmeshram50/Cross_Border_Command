@@ -144,7 +144,11 @@ class VendorController extends Controller
     ];
 
     private const LIGHT_EMBED = [
-        'primaryAddress' => ['cols' => ['id', 'vendor_id', 'country_id', 'contact_no', 'email'], 'with' => ['country' => ['cols' => ['id', 'name']]]],
+        'primaryAddress' => ['cols' => ['id', 'vendor_id', 'country_id', 'state_id', 'contact_no', 'email', 'contact_name'], 'with' => [
+            'country' => ['cols' => ['id', 'name']],
+            'state'   => ['cols' => ['id', 'name']],
+        ]],
+        'vendorType' => ['cols' => ['id', 'name']],
     ];
 
     /**
@@ -170,7 +174,7 @@ class VendorController extends Controller
         if ($request->boolean('light')) {
             $q = Vendor::query()
                 ->forUser($user, $request->integer('branch_id') ?: null)
-                ->select(['id', 'vendor_code', 'company_name', 'primary_email'])
+                ->select(['id', 'vendor_code', 'company_name', 'primary_email', 'vendor_type_id'])
                 ->orderBy('company_name');
             $rows = $this->getEmbedded($q, self::LIGHT_EMBED)
                 ->map(fn(Vendor $v) => [
@@ -181,6 +185,10 @@ class VendorController extends Controller
                     'country'       => $v->primaryAddress?->country?->name,
                     'mobile'        => $v->primaryAddress?->contact_no,
                     'primary_email' => $v->primary_email ?: $v->primaryAddress?->email,
+                    // For the CTC counterparty picker: Supplier Type, state and main contact.
+                    'type'           => $v->vendorType?->name,
+                    'state'          => $v->primaryAddress?->state?->name,
+                    'contact_person' => $v->primaryAddress?->contact_name,
                 ])
                 ->all();
 

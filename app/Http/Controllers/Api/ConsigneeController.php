@@ -31,7 +31,7 @@ class ConsigneeController extends Controller
         if ($request->boolean('light')) {
             $rows = Consignee::query()
                 ->forUser($user, $request->integer('branch_id') ?: null)
-                ->select(['id', 'consignee_code', 'company_name', 'same_as_customer'])
+                ->select(['id', 'consignee_code', 'company_name', 'same_as_customer', 'type'])
                 // Pickers that need real consignees only (CTC counterparties): leave out "Same as Customer" rows.
                 ->when($request->boolean('exclude_same_as_customer'), fn ($q) => $q->where('same_as_customer', false))
                 ->orderByDesc('id')
@@ -47,6 +47,10 @@ class ConsigneeController extends Controller
                     'phone'            => $c->primaryAddress?->cp_contact,
                     'email'            => $c->primaryAddress?->cp_email,
                     'same_as_customer' => (bool) $c->same_as_customer,
+                    // For the CTC counterparty picker: Customer Type, state and main contact.
+                    'type'             => $c->type,
+                    'state'            => $c->primaryAddress?->state,
+                    'contact_person'   => $c->primaryAddress?->cp_name,
                 ])
                 ->all();
 

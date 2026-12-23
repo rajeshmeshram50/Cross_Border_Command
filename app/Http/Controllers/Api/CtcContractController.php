@@ -1273,10 +1273,13 @@ class CtcContractController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $row  = $this->findFor($request, $id, true);
-        if ((int) $row->stage >= 3) $this->refuse('This agreement has been sent for signing and can no longer be edited.');
+        // A counterparty decline (or an expired signing request) voids the request and leaves the contract at
+        // stage 3: the drafter revises it (Save Draft here), then Resubmit sends it back for internal review.
+        $cpDeclined = (int) $row->stage === 3 && $row->cp_declined;
+        if ((int) $row->stage >= 3 && !$cpDeclined) $this->refuse('This agreement has been sent for signing and can no longer be edited.');
         // Under review (pending / clarification / approved) the approvers' draft must not change under them:
         // edits are for a rejected draft, then Resubmit starts the new version and round.
-        if ($row->approval_status !== 'rejected') {
+        if (!$cpDeclined && $row->approval_status !== 'rejected') {
             $this->refuse('This agreement is under review and cannot be edited now. You can edit it after a rejection, then resubmit it as a new version.');
         }
 
