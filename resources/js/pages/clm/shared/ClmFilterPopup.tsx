@@ -190,6 +190,7 @@ export default function ClmFilterPopup(props: ClmFilterPopupProps) {
 
 const CSS = `
 .clm-flt { --mk-form-w: 880px; }
+.clm-flt .mk-fx-tagv { display: block; line-height: 20px; }
 .clm-afp .mk-afp-bd { padding: 8px; }
 .clm-afp .mk-afp-sec { gap: 8px; }
 .clm-afp .mk-afp-cnt { margin-left: 0; }
