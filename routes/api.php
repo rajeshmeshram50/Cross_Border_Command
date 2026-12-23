@@ -433,6 +433,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::post  ('/clm/ctc-contracts',              [\App\Http\Controllers\Api\CtcContractController::class, 'store']);
     Route::get   ('/clm/ctc-contracts/sent',         [\App\Http\Controllers\Api\CtcContractController::class, 'sentIndex']);
     Route::get   ('/clm/ctc-contracts/to-approve',   [\App\Http\Controllers\Api\CtcContractController::class, 'toApproveIndex']);
+    Route::get   ('/clm/ctc-contracts/next-code',           [\App\Http\Controllers\Api\CtcContractController::class, 'nextCodePreview']);
     Route::get   ('/clm/ctc-contracts/approver-candidates', [\App\Http\Controllers\Api\CtcContractController::class, 'approverCandidates']);
     Route::get   ('/clm/ctc-contracts/contact-persons',     [\App\Http\Controllers\Api\CtcContractController::class, 'contactPersons']);
     Route::get   ('/clm/ctc-contracts/placeholder-values',  [\App\Http\Controllers\Api\CtcContractController::class, 'placeholderValues']);
@@ -444,6 +445,9 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::post  ('/clm/ctc-contracts/{id}/reject',  [\App\Http\Controllers\Api\CtcContractController::class, 'reject'])->whereNumber('id');
     Route::post  ('/clm/ctc-contracts/{id}/clarify', [\App\Http\Controllers\Api\CtcContractController::class, 'clarify'])->whereNumber('id');
     Route::post  ('/clm/ctc-contracts/{id}/respond', [\App\Http\Controllers\Api\CtcContractController::class, 'respond'])->whereNumber('id');
+    Route::post  ('/clm/ctc-contracts/{id}/notes',   [\App\Http\Controllers\Api\CtcContractController::class, 'addNote'])->whereNumber('id');
+    Route::post  ('/clm/ctc-contracts/{id}/clarifications/{cid}/resolve', [\App\Http\Controllers\Api\CtcContractController::class, 'resolveClarification'])->whereNumber('id')->whereNumber('cid');
+    Route::get   ('/clm/ctc-contracts/{id}/timeline', [\App\Http\Controllers\Api\CtcContractController::class, 'timelineIndex'])->whereNumber('id');
     Route::post  ('/clm/ctc-contracts/{id}/resubmit',          [\App\Http\Controllers\Api\CtcContractController::class, 'resubmit'])->whereNumber('id');
     Route::post  ('/clm/ctc-contracts/{id}/send-for-signing',  [\App\Http\Controllers\Api\CtcContractController::class, 'sendForSigning'])->whereNumber('id');
     Route::post  ('/clm/ctc-contracts/{id}/record-signature',  [\App\Http\Controllers\Api\CtcContractController::class, 'recordSignature'])->whereNumber('id');

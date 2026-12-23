@@ -825,6 +825,13 @@ class ClmSignatureController extends Controller
         ]);
 
         $c = CtcContract::where('client_id', $user->client_id)->findOrFail($data['contract_id']);
+        // Same rules as send-for-signing: approved first, and never a second Zoho request for one already sent.
+        if ($c->approval_status !== 'approved') {
+            return response()->json(['status' => false, 'message' => 'Agreement must be approved before sending for signing.'], 422);
+        }
+        if ((int) $c->stage >= 3) {
+            return response()->json(['status' => false, 'message' => 'This agreement has already been sent for signing.'], 422);
+        }
 
         $signers = [];
         foreach (array_values($data['signers']) as $i => $s) {
