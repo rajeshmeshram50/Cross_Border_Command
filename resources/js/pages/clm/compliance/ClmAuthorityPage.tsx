@@ -18,8 +18,10 @@ import { saveBlobResponse } from '../../../utils/downloadFile';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { PER_PAGE, clmBlobProblem, clmListLoad } from '../shared/clmShared';
-import { CLM_AUTH_NAME_MAX as CLM_NAME_MAX, CLM_AUTH_DESC_MAX as CLM_DESC_MAX } from '../shared/clmCommon';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
+
+const AUTH_NAME_MAX = 255;
+const AUTH_DESC_MAX = 500;
 
 type AuthStatus = 'active' | 'inactive';
 type Authority = {
@@ -325,10 +327,10 @@ export function AuthorityForm(props: { existing: Authority | null; nextCode: str
                 <ClmAutoCode label="Authority code" value={isEdit ? existing!.code : nextCode} />
               </MasterField>
               <MasterField label="Authority Name" required fieldKey="name" error={errors.name}
-                extra={<ClmCharCount len={name.length} max={CLM_NAME_MAX} />}>
+                extra={<ClmCharCount len={name.length} max={AUTH_NAME_MAX} />}>
                 <MasterInput
                   placeholder="e.g. FSSAI, DGFT, BIS"
-                  maxLength={CLM_NAME_MAX}
+                  maxLength={AUTH_NAME_MAX}
                   value={name}
                   autoFocus
                   tone={errors.name ? 'error' : undefined}
@@ -337,10 +339,10 @@ export function AuthorityForm(props: { existing: Authority | null; nextCode: str
                 />
               </MasterField>
               <MasterField label="Description" required fieldKey="desc" error={errors.desc} className="mk-span-full"
-                extra={<ClmCharCount len={desc.length} max={CLM_DESC_MAX} />}>
+                extra={<ClmCharCount len={desc.length} max={AUTH_DESC_MAX} />}>
                 <MasterTextarea
                   placeholder="e.g. Food Safety & Standards Authority of India"
-                  maxLength={CLM_DESC_MAX}
+                  maxLength={AUTH_DESC_MAX}
                   value={desc}
                   onChange={e => { setDesc(e.target.value); setErrors(p => ({ ...p, desc: '' })); }}
                 />

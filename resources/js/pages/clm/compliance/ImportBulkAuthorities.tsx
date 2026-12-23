@@ -7,12 +7,11 @@ import type { ImportCol } from '../../p2p/p2p-master-management/import-kit/impor
 import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/importPreview';
 import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
-import { CLM_AUTH_DESC_MAX as CLM_DESC_MAX, CLM_AUTH_NAME_MAX as CLM_NAME_MAX } from '../shared/clmCommon';
 import { clmCheckGuard, clmImportInChunks, clmImportWarning, clmTemplateGuard } from '../shared/clmShared';
 
 const COLS: ImportCol[] = [
-  { k: 'name', h: 'Authority Name', req: true, t: 'text', w: 34, s: 'auth', n: `Short name of the certifying or issuing authority, e.g. FSSAI — must not already exist in Authority Master. Max ${CLM_NAME_MAX} characters.` },
-  { k: 'desc', h: 'Description', req: true, t: 'text', w: 60, s: 'auth', n: `Full name or purpose of the authority, e.g. Food Safety & Standards Authority of India. Max ${CLM_DESC_MAX} characters.` },
+  { k: 'name', h: 'Authority Name', req: true, t: 'text', w: 34, s: 'auth', n: 'Short name of the certifying or issuing authority, e.g. FSSAI — must not already exist in Authority Master. Max 255 characters.' },
+  { k: 'desc', h: 'Description', req: true, t: 'text', w: 60, s: 'auth', n: 'Full name or purpose of the authority, e.g. Food Safety & Standards Authority of India. Max 500 characters.' },
   { k: 'status', h: 'Authority Status', req: false, l: 'status', w: 18, s: 'auth', n: 'Active or Inactive. Defaults to Active.' },
 ];
 const LISTS: Record<string, string[]> = { status: ['Active', 'Inactive'] };
@@ -62,10 +61,10 @@ function checkRow(line: number, v: SheetRow, existing: Set<string>, seen: Map<st
   const name = (v.name ?? '').trim().replace(/\s+/g, ' ');
   const desc = (v.desc ?? '').trim();
   if (!name) issues.push('Authority Name is required.');
-  else if (name.length > CLM_NAME_MAX) issues.push(`Authority Name must be ${CLM_NAME_MAX} characters or fewer.`);
+  else if (name.length > 255) issues.push('Authority Name must be 255 characters or fewer.');
   else if (/[<>]/.test(name)) issues.push('Authority Name cannot contain < or >.');
   if (!desc) issues.push('Description is required.');
-  else if (desc.length > CLM_DESC_MAX) issues.push(`Description must be ${CLM_DESC_MAX} characters or fewer.`);
+  else if (desc.length > 500) issues.push('Description must be 500 characters or fewer.');
   const stRaw = norm(v.status ?? '');
   const status = stRaw === 'inactive' ? 'Inactive' : 'Active';
   if (stRaw && stRaw !== 'active' && stRaw !== 'inactive') issues.push(`Authority Status "${v.status}" is not valid — use Active or Inactive.`);
