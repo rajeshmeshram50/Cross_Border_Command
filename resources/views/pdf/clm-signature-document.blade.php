@@ -279,6 +279,8 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
     }
 
     .page-header table {
+      width: 100%;
+      table-layout: fixed;
       border-collapse: collapse;
     }
 @if ($headerFixed)
@@ -345,6 +347,7 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
       text-align: left;
       font-size: 11px;
       line-height: 16px;
+      word-wrap: break-word;
     }
 
     .document-section {
