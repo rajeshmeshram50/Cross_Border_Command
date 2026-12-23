@@ -146,8 +146,9 @@ export default function ClmSegmentPage() {
   const bcFilter = JSON.stringify(filters);
   const hasFilters = Object.keys(filters).length > 0;
   const nFilters = Object.keys(filters).length;
+  const regFilter = filters.regulatory_status === 'highly' || filters.regulatory_status === 'less' ? filters.regulatory_status : null;
   const params = {
-    ...(tab !== 'all' ? { regulatory_status: tab } : {}),
+    ...(regFilter ? { regulatory_status: regFilter } : tab !== 'all' ? { regulatory_status: tab } : {}),
     ...segFilterParams(filters),
   };
   const { rows, total, loading, paramsPending, search, setSearch, page, setPage, rpp, setRpp, meta } =
@@ -169,9 +170,9 @@ export default function ClmSegmentPage() {
     return Number(data?.total ?? 0);
   };
   const applyFilters = (draft: ClmFilterValue) => {
-    const { regulatory_status: reg, ...rest } = draft;
+    const reg = draft.regulatory_status;
     if (reg === 'highly' || reg === 'less') setTab(reg);
-    setFilters(rest);
+    setFilters(draft);
     setPage(1);
   };
 
@@ -395,7 +396,11 @@ export default function ClmSegmentPage() {
             <MasterTabs<'all' | 'highly' | 'less'>
               ariaLabel="Regulatory status"
               value={tab}
-              onChange={(k) => { setTab(k); setPage(1); }}
+              onChange={(k) => {
+                setTab(k);
+                if (regFilter && k !== 'all' && k !== regFilter) setFilters(f => ({ ...f, regulatory_status: k }));
+                setPage(1);
+              }}
               tabs={tabs}
             />
           )}
