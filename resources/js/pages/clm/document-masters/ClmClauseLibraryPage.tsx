@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
-import { loadFailed, plural, usePagedList, clmDate } from '../shared/clmShared';
+import { loadFailed, plural, usePagedList, clmDate, clauseCode, clauseSearch } from '../shared/clmShared';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import Tooltip from '../../../components/ui/Tooltip';
@@ -46,8 +46,6 @@ type ClLib = Creator & {
 type ClauseSave = Pick<ClLib, 'clause_type' | 'name' | 'party' | 'clause_status'> & { content?: string };
 type RowStatus = 'active' | 'inactive';
 const creatorOf = (r: Creator) => r.creator?.name || r.created_by_name || undefined;
-const shownCode = (code: string) => code.replace(/^CLT-/i, 'CT-').replace(/^CL-/i, 'CLS-');
-const storedSearch = (q: string) => q.replace(/\bCLS(?=-|\d|$)/gi, 'CL').replace(/\bCT(?=-\d|\d)/gi, 'CLT').replace(/\bCT-$/i, 'CLT-');
 type Tab = 'types' | 'lib';
 type FormState = { kind: 'type'; row: ClType | null } | { kind: 'lib'; row: ClLib | null } | null;
 
@@ -111,10 +109,10 @@ export default function ClmClauseLibraryPage() {
     try {
       await api.put(`${kind === 'type' ? CLAUSE_TYPES_URL : CLAUSE_LIBRARY_URL}/${r.id}`, { status: next });
       setStatusNow(m => ({ ...m, [key]: next }));
-      toast.success(`${noun} ${shownCode(r.code)} ${next === 'active' ? 'activated' : 'deactivated'}`);
+      toast.success(`${noun} ${clauseCode(r.code)} ${next === 'active' ? 'activated' : 'deactivated'}`);
       reload();
     } catch (e: any) {
-      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${shownCode(r.code)}`, e?.response?.data?.message ?? 'Please try again.');
+      toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${clauseCode(r.code)}`, e?.response?.data?.message ?? 'Please try again.');
     } finally {
       setStatusBusy(null);
     }
@@ -168,7 +166,7 @@ export default function ClmClauseLibraryPage() {
 
   const typeColumns = (start: number): MasterColumn<ClType>[] => [
     { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Clause Type ID', width: 140, render: r => <MkCode code={shownCode(r.code)} date={clmDate(r.created_at)} /> },
+    { key: 'code', label: 'Clause Type ID', width: 140, render: r => <MkCode code={clauseCode(r.code)} date={clmDate(r.created_at)} /> },
     {
       key: 'type', label: 'Clause Type', width: 850, align: 'left', indent: true,
       render: r => (
@@ -201,7 +199,7 @@ export default function ClmClauseLibraryPage() {
 
   const clauseColumns = (start: number): MasterColumn<ClLib>[] => [
     { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Clause ID', width: 116, render: r => <MkCode code={shownCode(r.code)} date={clmDate(r.created_at)} /> },
+    { key: 'code', label: 'Clause ID', width: 116, render: r => <MkCode code={clauseCode(r.code)} date={clmDate(r.created_at)} /> },
     {
       key: 'name', label: 'Clause Name', width: 290, align: 'left', indent: true,
       render: r => (
@@ -215,7 +213,7 @@ export default function ClmClauseLibraryPage() {
       render: r => {
         const t = typeByName.get(r.clause_type.trim().toLowerCase());
         return (
-          <MkEntity size="lg" icon={ICON.type} title={r.clause_type} maxChars={22} extra={t && <MkTag>{shownCode(t.code)}</MkTag>}>
+          <MkEntity size="lg" icon={ICON.type} title={r.clause_type} maxChars={22} extra={t && <MkTag>{clauseCode(t.code)}</MkTag>}>
             <MkLine icon={ICON.clause}>{plural(t?.in_use ?? 0, 'clause')} in this type</MkLine>
           </MkEntity>
         );
@@ -291,7 +289,7 @@ export default function ClmClauseLibraryPage() {
       {form?.kind === 'type' && (
         <ClauseTypeModal
           existing={form.row}
-          code={shownCode(form.row?.code ?? nextSeqCode(types.map(t => t.code), 'CLT'))}
+          code={clauseCode(form.row?.code ?? nextSeqCode(types.map(t => t.code), 'CLT'))}
           types={types}
           onClose={() => setForm(null)}
           onSave={name => saveType(name, form.row?.id)}
@@ -301,7 +299,7 @@ export default function ClmClauseLibraryPage() {
         <ClauseLibModal
           existing={form.row}
           types={types}
-          nextCode={shownCode(nextSeqCode(clauseCodes.current, 'CL'))}
+          nextCode={clauseCode(nextSeqCode(clauseCodes.current, 'CL'))}
           onCreateType={name => writeType(name)}
           onClose={() => setForm(null)}
           onSave={f => saveClause(f, form.row?.id)}
@@ -349,7 +347,7 @@ function ClausePane<R extends { id: number; code: string }>({
   return (
     <MasterPanel>
       <MasterToolbar tabs={tabs}>
-        <MasterSearch name={searchName} value={box} onSearch={v => { setBox(v); setSearch(storedSearch(v)); }} placeholder={placeholder} />
+        <MasterSearch name={searchName} value={box} onSearch={v => { setBox(v); setSearch(clauseSearch(v)); }} placeholder={placeholder} />
       </MasterToolbar>
 
       <MasterScrollArea>
@@ -424,7 +422,7 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
   const [checking, setChecking] = useState(false);
   const [typeAdd, setTypeAdd] = useState(false);
   const [prevOpen, setPrevOpen] = useState(false);
-  const code = shownCode(existing?.code ?? nextCode);
+  const code = clauseCode(existing?.code ?? nextCode);
 
   const typeOptions = useMemo(() => {
     const active = types.filter(t => (t.status ?? 'active').toLowerCase() !== 'inactive');
@@ -565,7 +563,7 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
       {typeAdd && (
         <ClauseTypeModal
           existing={null}
-          code={shownCode(nextSeqCode(types.map(t => t.code), 'CLT'))}
+          code={clauseCode(nextSeqCode(types.map(t => t.code), 'CLT'))}
           types={types}
           onClose={() => setTypeAdd(false)}
           onSave={async newName => {

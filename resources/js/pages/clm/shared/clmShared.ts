@@ -2311,6 +2311,9 @@ body:has(:is(.clm-modal-bd, .clm-conf-bd, .tnw-overlay, .tdw-overlay, .dr-overla
 export const PER_PAGE = 10;
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+export const clauseCode = (code: string) => code.replace(/^CLT-/i, 'CT-').replace(/^CL-/i, 'CLS-');
+export const clauseSearch = (q: string) => q.replace(/\bCLS(?=-|\d|$)/gi, 'CL').replace(/\bCT(?=-\d|\d)/gi, 'CLT').replace(/\bCT-$/i, 'CLT-');
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const clmDate = (iso?: string | null) => {
   if (!iso) return undefined;

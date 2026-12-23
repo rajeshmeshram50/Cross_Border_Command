@@ -6,6 +6,7 @@ import Tooltip from '../../../../components/ui/Tooltip';
 import TableFooter from '../../../../components/ui/TableFooter';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import { CdeSvg } from './ClmDocChrome';
+import { clauseCode, clauseSearch } from '../clmShared';
 import './clm-clause-picker.css';
 
 type ClauseRow = { id: number; code: string; clause_type: string; name: string; content: string | null };
@@ -138,7 +139,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
     const token = ++req.current;
     setLoading(true);
     setFailed(false);
-    const filters = { status: 'active', ...(qd ? { search: qd } : {}), ...(type ? { clause_type: type } : {}) };
+    const filters = { status: 'active', ...(qd ? { search: clauseSearch(qd) } : {}), ...(type ? { clause_type: type } : {}) };
     api.get('/clm/clause-library', { params: use ? filters : { ...filters, page: serverPage, per_page: PER_PAGE } })
       .then(r => {
         if (token !== req.current) return;
@@ -211,7 +212,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
 
   const insert = (c: ClauseRow) => {
     onInsert(`${clauseHtml(c)}<p></p>`);
-    toast.success(`Clause ${c.code} inserted`, c.name);
+    toast.success(`Clause ${clauseCode(c.code)} inserted`, c.name);
   };
   const toggleOpen = (id: number) => setOpen(prev => {
     const next = new Set(prev);
@@ -308,7 +309,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
                               <div className="cdcl-cl__b">
                                 <b title={c.name}>{c.name || 'Untitled clause'}</b>
                                 <div className="cdcl-cl__m">
-                                  <span className="cdcl-tag">{c.code}</span>
+                                  <span className="cdcl-tag">{clauseCode(c.code)}</span>
                                   {used && <span className="cdcl-in"><CdeSvg d={I.check} s={9} w={3.2} />In draft</span>}
                                   <span className="cdcl-cl__s">{m.lines.length} line{m.lines.length === 1 ? '' : 's'} · {m.words} word{m.words === 1 ? '' : 's'}</span>
                                 </div>
@@ -318,7 +319,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
                           <td>
                             <div className="cdcl-ty">
                               <span className="cdcl-pill" title={c.clause_type}>{c.clause_type || '—'}</span>
-                              <b>{code || '—'}</b>
+                              <b>{code ? clauseCode(code) : '—'}</b>
                             </div>
                           </td>
                           <td className="l">
