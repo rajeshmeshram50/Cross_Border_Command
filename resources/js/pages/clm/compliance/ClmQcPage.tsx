@@ -395,8 +395,7 @@ function QcKitForm(props: {
         ],
         status: { label: a.status === 'inactive' ? 'Inactive' : 'Active', ok: a.status !== 'inactive' },
       };
-    })
-    .sort((x, y) => Number(picked.includes(y.value)) - Number(picked.includes(x.value)));
+    });
 
   const openAuthAdd = async () => {
     if (authLoading) return;
