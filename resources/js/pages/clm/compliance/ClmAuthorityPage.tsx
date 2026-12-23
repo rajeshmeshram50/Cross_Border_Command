@@ -161,7 +161,7 @@ export default function ClmAuthorityPage() {
 
   const columns: MasterColumn<Authority>[] = [
     { key: 'sr', label: 'Sr. No', width: 70, render: (_r, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Authority ID', width: 130, align: 'left',
+    { key: 'code', label: 'Authority ID', width: 104, align: 'left',
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="Authority created on" /> },
     { key: 'name', label: 'Authority', width: 320, align: 'left',
       render: r => (
@@ -169,7 +169,7 @@ export default function ClmAuthorityPage() {
           <MkLine teal icon={MasterIcon.user()}>Created by {creatorOf(r) || '—'}</MkLine>
         </MkEntity>
       ) },
-    { key: 'desc', label: 'Description', width: 420, align: 'left',
+    { key: 'desc', label: 'Description', width: 446, align: 'left',
       render: r => (r.description
         ? (r.description.length > 110
           ? <Tooltip label={r.description} maxWidth={460}><span className="auth-desc">{r.description}</span></Tooltip>
