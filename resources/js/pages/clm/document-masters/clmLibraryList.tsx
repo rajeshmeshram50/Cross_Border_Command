@@ -224,7 +224,7 @@ export function useClmDownload<R extends { id: number }>({ heading, url, fileNam
     }
   };
 
-  const node = menu && createPortal(
+  const node = busy ? createPortal(<div className="cdl-dl-lock" aria-hidden="true" />, document.body) : menu && createPortal(
     <>
       <div className="cdl-dl-backdrop" onClick={() => setMenu(null)} />
       <div className="cdl-dl-menu" style={{ top: menu.top, bottom: menu.bottom, right: menu.right }} role="menu">

@@ -25,6 +25,7 @@
 [data-bs-theme="dark"] .cdl-seg__sh { border-color: #0f1d25; }
 
 .cdl-dl-backdrop { position: fixed; inset: 0; z-index: 1090; }
+.cdl-dl-lock { position: fixed; inset: 0; z-index: 1090; cursor: progress; }
 .cdl-dl-menu {
   position: fixed;
   z-index: 1091;
