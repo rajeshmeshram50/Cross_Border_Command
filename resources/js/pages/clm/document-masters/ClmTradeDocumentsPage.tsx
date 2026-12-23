@@ -137,7 +137,7 @@ export default function ClmTradeDocumentsPage() {
       render: r => {
         return (
           <MkActions>
-            <MkAction icon={MasterIcon.edit(null)} disabled={actBusy} label="Edit Trade Document Type" onClick={() => setTypeForm({ row: r })} />
+            <MkAction icon={MasterIcon.edit(null, 2.3, { className: 'cdl-act-ico' })} disabled={actBusy} label="Edit Trade Document Type" onClick={() => setTypeForm({ row: r })} />
             <MkSwitch on={statusOf('types', r) === 'active'} label={statusOf('types', r) === 'active' ? 'Active' : 'Inactive'}
               busy={statusBusy === `types:${r.id}`} disabled={actBusy} onClick={() => toggleStatus('types', r)} />
           </MkActions>
@@ -171,14 +171,14 @@ export default function ClmTradeDocumentsPage() {
         const signed = !!r.is_signed;
         return (
           <MkActions>
-            <MkAction icon={MasterIcon.edit(null)} locked={signed} busy={openingId === r.id} disabled={actBusy && openingId !== r.id}
+            <MkAction icon={MasterIcon.edit(null, 2.3, { className: 'cdl-act-ico' })} locked={signed} busy={openingId === r.id} disabled={actBusy && openingId !== r.id}
               label={signed ? `${tdShownCode(r.code)} is signed — it can no longer be edited` : openingId === r.id ? 'Opening the draft…' : 'Edit Trade Document'}
               onClick={() => signed
                 ? toast.warning('Signed document', `${r.title} (${tdShownCode(r.code)}) has already been signed, so it can no longer be edited.`)
                 : void openEdit(r)} />
             <MkSwitch on={statusOf('lib', r) === 'active'} label={statusOf('lib', r) === 'active' ? 'Active' : 'Inactive'}
               busy={statusBusy === `lib:${r.id}`} disabled={actBusy} onClick={() => toggleStatus('lib', r)} />
-            <MkAction soft icon={MasterIcon.download(null)} label="Download document draft (PDF / Word)"
+            <MkAction soft icon={MasterIcon.download(null, 2.3, { className: 'cdl-act-ico' })} label="Download document draft (PDF / Word)"
               busy={dl.busyId === r.id} disabled={actBusy && dl.busyId !== r.id}
               onClick={() => { if (!actBusy) dl.open(r); }} />
           </MkActions>
@@ -188,7 +188,7 @@ export default function ClmTradeDocumentsPage() {
   ];
 
   return (
-    <MasterPage className="clm-page">
+    <MasterPage className="clm-page cdl-page">
       {draft && <style>{CLM_CSS}</style>}
       <MasterHeader
         icon={ICON.page}

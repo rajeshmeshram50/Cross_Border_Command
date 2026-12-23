@@ -69,3 +69,13 @@
 .cdl-hsub { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
 .cdl-hsub__n { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cdl-hsub__c { flex: none; white-space: nowrap; }
+.mk-act svg.cdl-act-ico { width: 15px; height: 15px; }
+.cdl-page .clp-tbl .mk-entity > .mk-body { gap: 5px; }
+.cdl-page .clp-tbl .mk-line--teal { align-items: center; gap: 5px; line-height: 1.2; }
+.cdl-page .clp-tbl .mk-line--teal svg { stroke-width: 2.2; }
+.cdl-page .clp-tbl .mk-pill { height: 22px; }
+.cdl-page .clp-tbl .mk-pill.has-dot { padding: 0 9px; }
+.cdl-page .clp-tbl .mk-title .mk-pill { flex-shrink: 0; }
+.cdl-page .clp-tbl .mk-tag { height: 20px; border-color: #a5e6f1; font-size: 10.5px; line-height: 18px; }
+.cdl-page .clp-tbl .mk-codepill { line-height: 1.25; }
+.cdl-page .clp-tbl .mk-act { border-radius: 12px; }
