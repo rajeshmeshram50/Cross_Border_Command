@@ -32,6 +32,8 @@ class ConsigneeController extends Controller
             $rows = Consignee::query()
                 ->forUser($user, $request->integer('branch_id') ?: null)
                 ->select(['id', 'consignee_code', 'company_name', 'same_as_customer'])
+                // Pickers that need real consignees only (CTC counterparties): leave out "Same as Customer" rows.
+                ->when($request->boolean('exclude_same_as_customer'), fn ($q) => $q->where('same_as_customer', false))
                 ->orderByDesc('id')
                 // The main contact inside the same query (see JsonRelations).
                 ->tap(fn ($q) => JsonRelations::select($q, ['primaryAddress']))

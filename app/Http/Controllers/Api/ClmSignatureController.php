@@ -1108,6 +1108,22 @@ class ClmSignatureController extends Controller
         if (!$this->zoho->isConfigured()) return response()->json(['status' => false, 'message' => 'Zoho Sign is not configured.'], 503);
         try {
             $this->zoho->remind($c->zoho_request_id);
+            // Timeline entry: who sent it, which signers were still pending, which reminder of this request, when.
+            $all     = array_values($c->signing_reminders ?? []);
+            $n       = collect($all)->where('zoho_request_id', $c->zoho_request_id)->count() + 1;
+            $pending = collect($c->signing_recipients ?? [])->filter(fn ($r) => is_array($r) && empty($r['signed']) && empty($r['declined']))
+                ->map(fn ($r) => ['name' => $r['name'] ?? null, 'email' => $r['email'] ?? null])->values()->all();
+            $all[] = [
+                'n'                    => $n,
+                'zoho_request_id'      => $c->zoho_request_id,
+                'signature_request_id' => $c->signature_request_id,
+                'by'                   => $user->name ?? null,
+                'by_user_id'           => $user->id,
+                'to'                   => $pending,
+                'at'                   => now()->format('d M Y H:i'),
+            ];
+            $c->signing_reminders = $all;
+            $c->save();
             if ($c->signature_request_id) {
                 $sr = ClmSignatureRequest::find($c->signature_request_id);
                 if ($sr) {
@@ -1116,7 +1132,8 @@ class ClmSignatureController extends Controller
                     $sr->save();
                 }
             }
-            return response()->json(['status' => true, 'message' => 'Reminder sent to the counterparty signers via Zoho Sign.']);
+            return response()->json(['status' => true, 'message' => 'Reminder sent to the counterparty signers via Zoho Sign.',
+                'data' => ['reminder_count' => $n, 'reminded' => $pending]]);
         } catch (\Throwable $e) {
             Log::error('CTC signing reminder failed', ['error' => $e->getMessage(), 'contract' => $id]);
             return response()->json(['status' => false, 'message' => 'Could not send reminder: ' . $e->getMessage()], 500);

@@ -113,6 +113,21 @@ class CtcContractController extends Controller
         if ($errors) throw ValidationException::withMessages($errors);
     }
 
+    /** A consignee marked "Same as Customer" is that customer: pick the customer instead (422 on counterparties). */
+    private function assertNoSameAsCustomerConsignee(?array $cps, int $clientId): void
+    {
+        foreach (array_values(is_array($cps) ? $cps : []) as $i => $cp) {
+            if (!is_array($cp) || strtolower((string) ($cp['source_type'] ?? '')) !== 'consignee') continue;
+            $q = \App\Models\Consignee::where('client_id', $clientId);
+            $row = !empty($cp['source_db_id']) ? (clone $q)->find((int) $cp['source_db_id'])
+                : (!empty($cp['source_id']) ? (clone $q)->where('consignee_code', $cp['source_id'])->first() : null);
+            if ($row && $row->same_as_customer) {
+                throw ValidationException::withMessages(["counterparties.$i" =>
+                    ($row->company_name ?: 'This consignee') . ' is marked "Same as Customer". Add the customer instead.']);
+            }
+        }
+    }
+
     /* ── Shapes shared by the lists, show and the actions ── */
 
     private function approversOut(CtcContract $c): array
@@ -287,11 +302,26 @@ class CtcContractController extends Controller
                 $events[] = ['type' => 'response', 'v' => null, 'clarification_id' => $q['id'], 'text' => $q['response'], 'by' => $q['responded_by'], 'remark' => null, 'at' => $q['response_date'], 'at_iso' => $q['response_date_iso']];
             }
         }
+        foreach (array_values($c->signing_reminders ?? []) as $r) {
+            if (!is_array($r)) continue;
+            $names = collect($r['to'] ?? [])->map(fn ($t) => $t['name'] ?? $t['email'] ?? null)->filter()->implode(', ');
+            $events[] = ['type' => 'reminder', 'v' => null, 'reminder_no' => (int) ($r['n'] ?? 0),
+                'text' => 'Reminder ' . (int) ($r['n'] ?? 0) . ' sent to ' . ($names !== '' ? $names : 'the pending signers'),
+                'reminded' => array_values($r['to'] ?? []), 'by' => $r['by'] ?? null, 'remark' => null,
+                'at' => !empty($r['at']) ? $this->istStr($r['at']) : null, 'at_iso' => $this->iso($r['at'] ?? null)];
+        }
         foreach ($this->notesOut($c) as $n) {
             $events[] = ['type' => 'note', 'v' => null, 'note_id' => $n['id'], 'text' => $n['text'], 'by' => $n['by'], 'remark' => null, 'at' => $n['date'], 'at_iso' => $n['date_iso']];
         }
         usort($events, fn ($a, $b) => strcmp((string) $a['at_iso'], (string) $b['at_iso']));
         return $events;
+    }
+
+    /** Reminders sent for the current signing request (a new request after a decline starts again at 0). */
+    private function reminderCount(CtcContract $c): int
+    {
+        if (!$c->zoho_request_id) return 0;
+        return collect($c->signing_reminders ?? [])->where('zoho_request_id', $c->zoho_request_id)->count();
     }
 
     /** Next free code of the client + branch (soft-deleted codes stay taken). */
@@ -1028,6 +1058,7 @@ class CtcContractController extends Controller
         $row->signers        = $signers;
         $row->draft_rounds   = $rounds;
         $row->events         = $timeline;
+        $row->reminder_count = $this->reminderCount($row);
         $row->agreement_type_code = $row->agreementType?->code;
         $row->can_edit       = $this->canEdit($user, $row);
         $row->is_approver    = $this->isApprover($row, $user);
@@ -1166,6 +1197,7 @@ class CtcContractController extends Controller
         ]);
 
         $this->assertApprovers($data['approvers'], (int) $user->client_id, (int) $user->id);
+        $this->assertNoSameAsCustomerConsignee($data['counterparties'] ?? [], (int) $user->client_id);
         if (isset($data['content'])) $data['content'] = \App\Support\PdfHtml::stripScripts($data['content']);
 
         $approvers = collect($data['approvers'] ?? [])->map(fn($a) => [
@@ -1264,6 +1296,7 @@ class CtcContractController extends Controller
         if ($eff && $end && \Illuminate\Support\Carbon::parse($end)->lt(\Illuminate\Support\Carbon::parse($eff))) {
             throw ValidationException::withMessages(['end_date' => 'The end date cannot be before the effective date.']);
         }
+        if (array_key_exists('counterparties', $data)) $this->assertNoSameAsCustomerConsignee($data['counterparties'], (int) $row->client_id);
         if (isset($data['content'])) $data['content'] = \App\Support\PdfHtml::stripScripts($data['content']);
         $row->update($data);
         $this->warmApproverPreview((int) $row->id);
@@ -1558,7 +1591,9 @@ class CtcContractController extends Controller
                 'currentVersion' => (int) $row->current_version, 'currentRound' => (int) $row->current_round,
                 'clarCount' => (int) $row->clar_total, 'clarOpen' => (int) $row->clar_open, 'noteCount' => (int) $row->note_count,
                 'lastMessageAt' => $row->last_message_at?->setTimezone(self::DISPLAY_TZ)->toIso8601String(),
+                'reminderCount' => $this->reminderCount($row),
             ],
+            'reminder_count' => $this->reminderCount($row),
         ]]);
     }
 
@@ -1606,6 +1641,7 @@ class CtcContractController extends Controller
         }
 
         if (!empty($data['approvers'])) $this->assertApprovers($data['approvers'], (int) $row->client_id, (int) $row->created_by);
+        if (array_key_exists('counterparties', $data)) $this->assertNoSameAsCustomerConsignee($data['counterparties'], (int) $row->client_id);
         if (array_key_exists('content', $data))         $row->content = \App\Support\PdfHtml::stripScripts($data['content']);
         if (array_key_exists('title', $data))           $row->title = $data['title'];
         if (array_key_exists('agreement_type', $data))  $row->agreement_type = $data['agreement_type'];
