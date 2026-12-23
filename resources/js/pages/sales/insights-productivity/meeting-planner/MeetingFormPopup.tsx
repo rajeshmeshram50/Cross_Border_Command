@@ -2,17 +2,18 @@
  * Add / Edit meeting. Add runs Step 1 (mode) → Step 2 (opportunity link) → the form;
  * Edit opens the form straight away. "With Opportunity ID" is shown but paused for now.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MasterPopup, MasterPopupCard, MasterPopupButton, MasterPopupNote,
   MasterFormGrid, MasterField, MasterInput, MasterTextarea, MasterSelectField, MasterDateField, MasterIcon,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import { meetingsApi } from '../salesTodoApi';
-import { ModeChoice, ModeChoices, OPTIONS_FAILED, TimeField, useMeetingOptions } from './MeetingBits';
+import { ModeChoice, ModeChoices, TimeField } from './MeetingBits';
+import { OPTIONS_FAILED, useMeetingOptions } from './meetingOptions';
 import {
-  AGENDA_MAX, DAY_END, DAY_START, EMAIL_RE, TIME_STEP, URL_RE,
-  apiErrors, apiMessage, dmy, fromMin, nextStepNow, phoneError, slot, textError, toMeeting, toMin, toPayload, todayIso,
+  AGENDA_MAX, addDays, DAY_END, DAY_START, EMAIL_RE, START_MAX, TIME_STEP, URL_RE,
+  agendaError, apiErrors, apiMessage, dmy, fromMin, nextStepNow, phoneError, slot, textError, toMeeting, toMin, toPayload, todayIso,
   type Meeting, type MeetingMode,
 } from './meetingModel';
 
@@ -39,13 +40,16 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
 }) {
   const toast = useToast();
   const today = todayIso();
+  /* After the last start slot (START_MAX) today has no times left, so a new meeting starts on tomorrow. */
+  const firstFreeDay = toMin(nextStepNow()) > toMin(START_MAX) ? addDays(today, 1) : today;
   const [step, setStep] = useState<Step>(editing ? 'form' : preset ? 'link' : 'mode');
   const [mode, setMode] = useState<MeetingMode | null>(editing?.mode ?? preset ?? null);
-  const [linked, setLinked] = useState<'with' | 'without' | null>(editing ? (editing.oppId ? 'with' : 'without') : null);
+  /* Step 2 offers "Without Opportunity ID" only ("With" is paused). A meeting saved from a lead keeps its opportunity on edit. */
+  const [linked, setLinked] = useState(!!editing);
 
   const [f, setF] = useState<Fields>(() => editing
     ? { name: editing.personName, email: editing.email, phone: editing.phone, platform: editing.platform, link: editing.link, venue: editing.venue, date: editing.date, start: editing.start, end: editing.end, agenda: editing.agenda }
-    : { name: '', email: '', phone: '', platform: '', link: '', venue: '', date: preDate && preDate >= today ? preDate : today, start: '', end: '', agenda: '' });
+    : { name: '', email: '', phone: '', platform: '', link: '', venue: '', date: preDate && preDate >= today ? preDate : firstFreeDay, start: '', end: '', agenda: '' });
   const [err, setErr] = useState<Partial<Record<FieldKey, string>>>({});
   const [saving, setSaving] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -60,11 +64,15 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
   const endMin = f.start ? fromMin(Math.min(toMin(f.start) + TIME_STEP, toMin(DAY_END))) : startMin;
 
   const lists = useMeetingOptions();
-  const options = useMemo(() => {
-    const list = (virt ? lists.options?.platforms : lists.options?.meeting_types) ?? [];
-    const all = editing?.platform && !list.includes(editing.platform) ? [editing.platform, ...list] : list;
-    return all.map(v => ({ value: v, label: v }));
-  }, [virt, editing, lists.options]);
+  const allowed = useMemo(() => (virt ? lists.options?.platforms : lists.options?.meeting_types) ?? [], [virt, lists.options]);
+  const options = useMemo(() => allowed.map(v => ({ value: v, label: v })), [allowed]);
+  /* A meeting saved with a platform / type the API no longer accepts: clear it and ask for a current one,
+     instead of letting the save fail on the server. */
+  useEffect(() => {
+    if (!editing?.platform || !allowed.length || allowed.includes(editing.platform)) return;
+    setF(p => (p.platform === editing.platform ? { ...p, platform: '' } : p));
+    setErr(p => ({ ...p, platform: `“${editing.platform}” is no longer offered. Select a current ${virt ? 'platform' : 'meeting type'}` }));
+  }, [editing, allowed, virt]);
 
   const onStart = (v: string) => {
     setF(p => {
@@ -82,11 +90,11 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
     else if (!EMAIL_RE.test(f.email.trim())) e.email = 'Enter a valid email';
     e.phone = phoneError(f.phone);
     if (virt) {
-      if (!f.platform) e.platform = 'Select a platform';
+      if (!f.platform) e.platform = err.platform || 'Select a platform';
       if (!f.link.trim()) e.link = 'Meeting link is required';
       else if (!URL_RE.test(f.link.trim())) e.link = 'Enter a valid link (https://…)';
     } else {
-      if (!f.platform) e.platform = 'Select a meeting type';
+      if (!f.platform) e.platform = err.platform || 'Select a meeting type';
       e.venue = textError(f.venue, 'Venue', 3, 1000);
     }
     if (!f.date) e.date = 'Pick a meeting date';
@@ -95,7 +103,7 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
     else if (f.date === today && !keepsSlot && toMin(f.start) < toMin(nextStepNow()) - TIME_STEP) e.start = 'This start time has already passed';
     if (!f.end) e.end = 'Select an end time';
     else if (f.start && toMin(f.end) <= toMin(f.start)) e.end = 'End time must be after start time';
-    e.agenda = textError(f.agenda, 'Agenda', 2, AGENDA_MAX);
+    e.agenda = agendaError(f.agenda);
     const clean = Object.fromEntries(Object.entries(e).filter(([, v]) => v)) as Partial<Record<FieldKey, string>>;
     setErr(clean);
     return clean;
@@ -167,12 +175,12 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
         footer={<>
           <MasterPopupButton onClick={() => setStep('mode')}>{MasterIcon.chevronLeft(14, 2.4)}Back</MasterPopupButton>
           <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-          <MasterPopupButton primary disabled={linked !== 'without'} onClick={() => setStep('form')}>Continue{MasterIcon.chevronRight(14, 2.4)}</MasterPopupButton>
+          <MasterPopupButton primary disabled={!linked} onClick={() => setStep('form')}>Continue{MasterIcon.chevronRight(14, 2.4)}</MasterPopupButton>
         </>}>
         <MasterPopupCard icon={MasterIcon.target(null)} title="Opportunity Link" sub="Schedule this meeting against a sales opportunity or as a general meeting">
           <ModeChoices>
             <ModeChoice icon={MasterIcon.target(null)} tag="Paused" title="With Opportunity ID" desc="Linked to a lead — contact details are fetched from the opportunity. Not available right now." selected={false} disabled onSelect={() => {}} />
-            <ModeChoice icon={MasterIcon.ban(null)} title="Without Opportunity ID" desc="A general meeting not tied to any lead" selected={linked === 'without'} onSelect={() => setLinked('without')} />
+            <ModeChoice icon={MasterIcon.ban(null)} title="Without Opportunity ID" desc="A general meeting not tied to any lead" selected={linked} onSelect={() => setLinked(true)} />
           </ModeChoices>
         </MasterPopupCard>
       </MasterPopup>
@@ -180,12 +188,12 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
   }
 
   /* ── Form ── */
-  const withOpp = linked === 'with';
+  const withOpp = !!editing?.oppId;
   const title = editing
     ? `Edit ${virt ? 'Virtual' : 'Physical'} Meeting · ${editing.code}`
     : `Add ${virt ? 'Virtual' : 'Physical'} Meeting · Without Opportunity ID`;
   return (
-    <MasterPopup size="form" width={900} icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={title}
+    <MasterPopup size="form" width={860} icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={title}
       sub={virt ? 'Schedule an online meeting and share the meeting link' : 'Schedule an in-person meeting at a venue'}
       busy={saving} onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
@@ -236,11 +244,11 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
               </MasterField>
             )}
             <MasterField label="Meeting Date" required fieldKey="date" error={err.date}>
-              <MasterDateField value={f.date} minDate={minDate} invalid={!!err.date} popupClassName="mk-mt-date-pop"
+              <MasterDateField value={f.date} minDate={minDate} invalid={!!err.date}
                 onChange={v => { set('date', v); setErr(p => ({ ...p, start: '' })); }} />
             </MasterField>
             <MasterField label="Start Time" required fieldKey="start" error={err.start}>
-              <TimeField value={f.start} onChange={onStart} minTime={startMin} invalid={!!err.start} placeholder="Select start time" />
+              <TimeField value={f.start} onChange={onStart} minTime={startMin} maxTime={START_MAX} invalid={!!err.start} placeholder="Select start time" />
             </MasterField>
             <MasterField label="End Time" required fieldKey="end" error={err.end}>
               <TimeField value={f.end} onChange={v => set('end', v)} minTime={endMin} invalid={!!err.end} placeholder="Select end time" />

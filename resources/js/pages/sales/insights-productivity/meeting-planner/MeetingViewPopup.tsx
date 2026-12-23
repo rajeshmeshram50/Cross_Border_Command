@@ -4,10 +4,14 @@ import {
 } from '../../../../components/master-kit';
 import { InfoGrid, InfoItem, OverdueTag, StatusPill } from './MeetingBits';
 import { dmy, hm12, isFinal, type Meeting } from './meetingModel';
+import { useAuth } from '../../../../contexts/AuthContext';
 
 export default function MeetingViewPopup({ m, canEdit, onClose, onEdit }: { m: Meeting; canEdit: boolean; onClose: () => void; onEdit: () => void }) {
   const virt = m.mode === 'virtual';
   const n = m.notes;
+  const { user } = useAuth();
+  /* Who cancelled: the stored name (older rows), the creator, or the signed-in user when it was them. */
+  const cancelBy = n.cancelBy || (n.cancelById && n.cancelById === user?.id ? user.name : '');
   const hist = n.postponed ?? [];
   const showHistory = hist.length > 0 || isFinal(m) || m.status === 'Postponed';
 
@@ -81,7 +85,7 @@ export default function MeetingViewPopup({ m, canEdit, onClose, onEdit }: { m: M
               <div className="mk-mt-hist__it">
                 <span className="mk-mt-hist__ic is-no">{MasterIcon.xCircle(13)}</span>
                 <div className="mk-mt-hist__b"><b>Cancelled{n.cancelReason ? ` · ${n.cancelReason}` : ''}</b>{n.cancelNote && <p>{n.cancelNote}</p>}</div>
-                <span className="mk-mt-hist__at">{dmy(n.cancelAt || m.date)}{n.cancelBy && <><br />{n.cancelBy}</>}</span>
+                <span className="mk-mt-hist__at">{dmy(n.cancelAt || m.date)}{cancelBy && <><br />{cancelBy}</>}</span>
               </div>
             )}
           </div>

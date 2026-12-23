@@ -2,14 +2,19 @@
  * Calendar view: month grid of day tiles (Monday first), status chips, a hover card and a
  * click card per meeting, drag-to-postpone, and the right panel (selected day's meetings,
  * a 7-day strip, and the next five meetings when the day is free).
+ *
+ * It loads only what it shows: the meetings of the visible grid (plus the 7-day strip past it), and the
+ * next upcoming meetings for "Up next". Both reload when the month, tab or search changes, or after a save.
  */
-import { useEffect, useMemo, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MasterIcon, MkCodeChip } from '../../../../components/master-kit';
-import '../../../../components/master-kit/MasterCalendar.css';
+import { MasterIcon, MasterListEmpty, MasterListEmptyAction, MkCodeChip } from '../../../../components/master-kit';
+import { meetingsApi, type MeetingQuery } from '../salesTodoApi';
+import CalendarShimmer from './CalendarShimmer';
+import './MeetingCalendar.css';
 import { MeetingActions, OverdueTag, StatusPill, lockLabel, type MeetingHandlers } from './MeetingBits';
 import {
-  MONTHS, STATUS_KEY, WEEKDAYS, dmy, initials, isFinal, isOverdue, isoOf, slot, startsAt, todayIso, hm12,
+  MONTHS, STATUS_KEY, WEEKDAYS, addDays, dmy, doneWait, initials, isFinal, isOverdue, isoOf, slot, startsAt, todayIso, hm12, toMeeting,
   type Meeting, type MeetingMode, type StatusFilter,
 } from './meetingModel';
 
@@ -21,14 +26,20 @@ type Handlers = MeetingHandlers & { onAdd: (date: string) => void };
 
 type Float = { id: number; rect: DOMRect };
 
-export default function MeetingCalendar({ rows, mode, sub, onSub, canAdd, canEdit, ...h }: Handlers & {
-  /** The tab's meetings after the search, before the status filter (the chips count these). */
-  rows: Meeting[];
+/** Upcoming meetings fetched for "Up next" (enough to skip completed / cancelled ones). */
+const UP_NEXT_FETCH = 50;
+
+export default function MeetingCalendar({ query, version, mode, sub, onSub, canAdd, denyEdit, ...h }: Handlers & {
+  /** Scope, tab and search of the page; the calendar adds the date range. */
+  query: MeetingQuery;
+  /** Changes after every save, so the month reloads. */
+  version: number;
   mode: MeetingMode;
   sub: StatusFilter;
   onSub: (k: StatusFilter) => void;
   canAdd: boolean;
-  canEdit: boolean;
+  /** Why this user can't change a meeting (no permission, not the owner), or ''. */
+  denyEdit: (m: Meeting) => string;
 }) {
   const today = todayIso();
   const [ym, setYm] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
@@ -39,6 +50,37 @@ export default function MeetingCalendar({ rows, mode, sub, onSub, canAdd, canEdi
   const [drag, setDrag] = useState<Meeting | null>(null);
   const [drop, setDrop] = useState<{ k: string; ok: boolean } | null>(null);
   const virt = mode === 'virtual';
+
+  /* The visible grid (Monday first, whole weeks) plus 6 days, so the side panel's 7-day strip has its counts. */
+  const first = new Date(ym.y, ym.m, 1);
+  const lead = (first.getDay() + 6) % 7;
+  const nDays = new Date(ym.y, ym.m + 1, 0).getDate();
+  const cells = Math.ceil((lead + nDays) / 7) * 7;
+  const from = isoOf(new Date(ym.y, ym.m, 1 - lead));
+  const to = addDays(from, cells + 6);
+
+  const [rows, setRows] = useState<Meeting[] | null>(null);
+  const [later, setLater] = useState<Meeting[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const qKey = JSON.stringify(query);
+  const reqRef = useRef(0);
+  const typeRef = useRef(query.type);
+  useEffect(() => {
+    const token = ++reqRef.current;
+    const q: MeetingQuery = JSON.parse(qKey);
+    setFailed(false);
+    // Another tab: drop the old tab's meetings (skeleton) instead of showing them under the new tab.
+    if (q.type !== typeRef.current) { typeRef.current = q.type; setRows(null); }
+    Promise.all([
+      meetingsApi.all({ ...q, date_from: from, date_to: to }),
+      meetingsApi.soonest({ ...q, date_from: today }, UP_NEXT_FETCH),
+    ]).then(([inRange, next]) => {
+      if (token !== reqRef.current) return;
+      setRows(inRange.map(toMeeting));
+      setLater(next.map(toMeeting));
+    }).catch(() => { if (token === reqRef.current) setFailed(true); });
+  }, [qKey, from, to, today, version, retry]);
 
   // A scroll anywhere moves the anchor: close the hover and click cards.
   useEffect(() => {
@@ -56,7 +98,8 @@ export default function MeetingCalendar({ rows, mode, sub, onSub, canAdd, canEdi
     return () => document.removeEventListener('mousedown', onDown, true);
   }, [peek]);
 
-  const shown = useMemo(() => rows.filter(x => (sub === 'all' || x.status === sub) && (!od || isOverdue(x))), [rows, sub, od]);
+  const all = useMemo(() => rows ?? [], [rows]);
+  const shown = useMemo(() => all.filter(x => (sub === 'all' || x.status === sub) && (!od || isOverdue(x))), [all, sub, od]);
   const byDay = useMemo(() => {
     const map = new Map<string, Meeting[]>();
     for (const x of shown) { const l = map.get(x.date); if (l) l.push(x); else map.set(x.date, [x]); }
@@ -65,22 +108,18 @@ export default function MeetingCalendar({ rows, mode, sub, onSub, canAdd, canEdi
   }, [shown]);
 
   const monthKey = `${ym.y}-${String(ym.m + 1).padStart(2, '0')}`;
-  const month = useMemo(() => rows.filter(x => x.date.slice(0, 7) === monthKey), [rows, monthKey]);
+  const month = useMemo(() => all.filter(x => x.date.slice(0, 7) === monthKey), [all, monthKey]);
   const count = (s: Meeting['status']) => month.filter(x => x.status === s).length;
 
-  const first = new Date(ym.y, ym.m, 1);
-  const lead = (first.getDay() + 6) % 7;
-  const nDays = new Date(ym.y, ym.m + 1, 0).getDate();
-  const cells = Math.ceil((lead + nDays) / 7) * 7;
-
-  const byId = (id: number) => rows.find(x => x.id === id);
+  const byId = (id: number) => all.find(x => x.id === id) ?? later.find(x => x.id === id);
   const selDate = new Date(`${sel}T00:00:00`);
   const selItems = byDay.get(sel) ?? [];
   const selPast = sel < today;
   const upNext = useMemo(() => {
     const now = Date.now();
-    return shown.filter(x => movable(x) && startsAt(x) >= now).sort((a, b) => startsAt(a) - startsAt(b)).slice(0, 5);
-  }, [shown]);
+    return later.filter(x => movable(x) && startsAt(x) >= now && (sub === 'all' || x.status === sub) && (!od || isOverdue(x)))
+      .sort((a, b) => startsAt(a) - startsAt(b)).slice(0, 5);
+  }, [later, sub, od]);
 
   const pick = (k: string) => { const d = new Date(`${k}T00:00:00`); setSel(k); setYm({ y: d.getFullYear(), m: d.getMonth() }); setTip(null); };
   const nav = (n: number) => {
@@ -93,8 +132,8 @@ export default function MeetingCalendar({ rows, mode, sub, onSub, canAdd, canEdi
   const stat = (k: StatusFilter) => { setOd(false); onSub(k); };
   const toggleOd = () => { const on = !od; setOd(on); if (on) onSub('all'); };
 
-  /* drag to postpone */
-  const canDrop = (k: string) => !!drag && k >= today && k !== drag.date;
+  /* drag to postpone: only to a later day than the meeting's own, and never before today (the API rejects an earlier slot) */
+  const canDrop = (k: string) => !!drag && k >= today && k > drag.date;
   const onOver = (e: DragEvent, k: string) => {
     if (!drag) return;
     const ok = canDrop(k);
@@ -105,7 +144,7 @@ export default function MeetingCalendar({ rows, mode, sub, onSub, canAdd, canEdi
     e.preventDefault();
     const m = drag;
     setDrag(null); setDrop(null);
-    if (m && k >= today && k !== m.date) h.onPost(m, k);
+    if (m && canDrop(k)) h.onPost(m, k);
   };
 
   const chip = (k: StatusFilter | 'od', label: string, n: number, cls: string) => {
@@ -141,7 +180,7 @@ export default function MeetingCalendar({ rows, mode, sub, onSub, canAdd, canEdi
         </div>
         <div className="mk-cal-c__ev">
           {items.slice(0, 3).map(x => {
-            const mv = canEdit && ((!past && movable(x)) || isOverdue(x));
+            const mv = !denyEdit(x) && ((!past && movable(x)) || isOverdue(x));
             return (
               <div key={x.id} className={`mk-cal-ev mk-cal-ev--${keyOf(x)}`} draggable={mv || undefined}
                 onDragStart={mv ? e => { setDrag(x); setTip(null); setPeek(null); try { e.dataTransfer.setData('text/plain', String(x.id)); e.dataTransfer.effectAllowed = 'move'; } catch { /* old browsers */ } } : undefined}
@@ -173,6 +212,16 @@ export default function MeetingCalendar({ rows, mode, sub, onSub, canAdd, canEdi
   const tipM = tip ? byId(tip.id) : undefined;
   const peekM = peek ? byId(peek.id) : undefined;
   const unit = virt ? 'virtual' : 'physical';
+
+  if (failed && !rows) {
+    return (
+      <MasterListEmpty icon={MasterIcon.calendar(null)} title="Meetings could not be loaded">
+        Check your connection and <MasterListEmptyAction onClick={() => setRetry(n => n + 1)}>try again</MasterListEmptyAction>.
+      </MasterListEmpty>
+    );
+  }
+  // First month only: later months keep the grid on screen while they load.
+  if (!rows) return <CalendarShimmer />;
 
   return (
     <div className={cx('mk-cal', drag && 'is-dragging')}>
@@ -239,7 +288,7 @@ export default function MeetingCalendar({ rows, mode, sub, onSub, canAdd, canEdi
                       <OverdueTag m={x} />
                     </div>
                     {!virt && x.venue && <div className="mk-cal-ag__ven">{MasterIcon.mapPin(11)}{x.venue}</div>}
-                    <div className="mk-cal-ag__a"><MeetingActions m={x} canEdit={canEdit} h={h} /></div>
+                    <div className="mk-cal-ag__a"><MeetingActions m={x} deny={denyEdit(x)} h={h} /></div>
                   </div>
                 </div>
               ))}
@@ -273,9 +322,9 @@ export default function MeetingCalendar({ rows, mode, sub, onSub, canAdd, canEdi
         )}
       </aside>
 
-      {tipM && tip && !peek && createPortal(<HoverCard m={tipM} rect={tip.rect} canEdit={canEdit} />, document.body)}
+      {tipM && tip && !peek && createPortal(<HoverCard m={tipM} rect={tip.rect} canEdit={!denyEdit(tipM)} />, document.body)}
       {peekM && peek && createPortal(
-        <PeekCard m={peekM} rect={peek.rect} canEdit={canEdit} onClose={() => setPeek(null)}
+        <PeekCard m={peekM} rect={peek.rect} deny={denyEdit(peekM)} onClose={() => setPeek(null)}
           run={fn => { setPeek(null); fn(peekM); }} h={h} />,
         document.body,
       )}
@@ -317,7 +366,7 @@ function HoverCard({ m, rect, canEdit }: { m: Meeting; rect: DOMRect; canEdit: b
   const f = useFloat(rect, 290, 8);
   const virt = m.mode === 'virtual';
   return (
-    <div ref={f.ref} className={cx('mk-cal-fl mk-cal-tip', `mk-cal-fl--${keyOf(m)}`, f.on && 'is-in')} style={f.style} role="tooltip">
+    <div ref={f.ref} className={cx('mk-cal-fl mk-cal-tip', f.on && 'is-in')} style={f.style} role="tooltip">
       <FloatHead m={m} />
       <div className="mk-cal-fl__row"><MkCodeChip>{m.code}</MkCodeChip><StatusPill m={m} /><OverdueTag m={m} /></div>
       <div className="mk-cal-fl__g">
@@ -332,21 +381,21 @@ function HoverCard({ m, rect, canEdit }: { m: Meeting; rect: DOMRect; canEdit: b
   );
 }
 
-function PeekCard({ m, rect, canEdit, onClose, run, h }: {
-  m: Meeting; rect: DOMRect; canEdit: boolean; onClose: () => void;
+function PeekCard({ m, rect, deny, onClose, run, h }: {
+  m: Meeting; rect: DOMRect; deny: string; onClose: () => void;
   run: (fn: (m: Meeting) => void) => void; h: Handlers;
 }) {
   const f = useFloat(rect, 340, 6);
   const virt = m.mode === 'virtual';
-  const fin = isFinal(m) || !canEdit;
-  const b = (label: string, icon: ReactNode, fn: (m: Meeting) => void, cls?: string) => (
-    <button type="button" className={cx('mk-cal-pk__b', cls)} disabled={fin} title={fin ? lockLabel(m, canEdit) : label}
+  const lock = lockLabel(m, deny);
+  const b = (label: string, icon: ReactNode, fn: (m: Meeting) => void, cls?: string, wait = '') => (
+    <button type="button" className={cx('mk-cal-pk__b', cls)} disabled={!!(lock || wait)} title={lock || wait || label}
       onClick={() => run(fn)}>
       <span className="mk-cal-pk__bi">{icon}</span><span>{label}</span>
     </button>
   );
   return (
-    <div ref={f.ref} className={cx('mk-cal-fl mk-cal-pk', `mk-cal-fl--${keyOf(m)}`, f.on && 'is-in')} style={f.style} role="dialog" aria-label={`${m.code} quick actions`}
+    <div ref={f.ref} className={cx('mk-cal-fl mk-cal-pk', f.on && 'is-in')} style={f.style} role="dialog" aria-label={`${m.code} quick actions`}
       onClick={e => e.stopPropagation()}>
       <FloatHead m={m}>
         <button type="button" className="mk-cal-pk__x" onClick={onClose} aria-label="Close">{MasterIcon.x(12, 2.6)}</button>
@@ -363,7 +412,7 @@ function PeekCard({ m, rect, canEdit, onClose, run, h }: {
         <button type="button" className="mk-cal-pk__view" onClick={() => run(h.onView)}>{MasterIcon.eye(15)}View Meeting Details</button>
         <div className="mk-cal-pk__acts">
           {b('Edit', MasterIcon.edit(15), h.onEdit)}
-          {b('Complete', MasterIcon.checkCircle(15), h.onDone, 'is-ok')}
+          {b('Complete', MasterIcon.checkCircle(15), h.onDone, 'is-ok', doneWait(m))}
           {b('Postpone', MasterIcon.postpone(15), x => h.onPost(x))}
           {b('Cancel', MasterIcon.xCircle(15), h.onCancel, 'is-x')}
         </div>

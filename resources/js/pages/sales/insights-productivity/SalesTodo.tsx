@@ -2,8 +2,10 @@
  * Sales Meeting Planner (/sales/todo): virtual and physical meetings in a list or a calendar,
  * filtered by status and search, with add / edit / view / complete / postpone / cancel.
  *
- * The API returns the user's whole meeting set in one call, so the tabs, status counts, search
- * and paging all run in memory, and a save patches the one changed row instead of refetching.
+ * The list is paged on the server: each request asks for one page of the tab + status + search (latest
+ * meeting date first). The tab and status counts load separately, on open and after each save
+ * (meetingsApi.counts). Pages already seen are kept, so going back to a tab
+ * shows it at once while it refreshes; the calendar loads its own month (MeetingCalendar).
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -13,15 +15,18 @@ import {
   MkSr, MkCode, MkDash, MkEntity, MkLine, MkStack, MkTwoLine,
   type MasterColumn,
 } from '../../../components/master-kit';
-import { Shimmer, ShimmerTable } from '../../../components/ui/Shimmer';
+import { ShimmerTable } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
-import { meetingsApi } from './salesTodoApi';
-import { MeetingActions, MeetingPopupShimmer, OverdueTag, StatusPill, loadMeetingOptions, platformIcon, typeIcon, type MeetingHandlers } from './meeting-planner/MeetingBits';
+import { meetingAccess, meetingsApi, type MeetingCounts, type MeetingQuery } from './salesTodoApi';
+import { MeetingActions, MeetingPopupShimmer, OverdueTag, StatusPill, platformIcon, typeIcon, type MeetingHandlers } from './meeting-planner/MeetingBits';
+import { loadMeetingOptions } from './meeting-planner/meetingOptions';
+import CalendarShimmer from './meeting-planner/CalendarShimmer';
 import {
-  dmy, initials, isFinal, slot, toMeeting,
+  TO_API, dmy, initials, isFinal, slot, toMeeting,
   type Meeting, type MeetingMode, type StatusFilter,
 } from './meeting-planner/meetingModel';
+import './meeting-planner/MeetingPlanner.css';
 
 /* Popups and the calendar load on first use, so the list paints with the smallest bundle. */
 const MeetingFormPopup = lazy(() => import('./meeting-planner/MeetingFormPopup'));
@@ -37,8 +42,7 @@ type Dialog =
   | { kind: 'edit' | 'view' | 'done' | 'cancel'; m: Meeting }
   | { kind: 'post'; m: Meeting; toDate?: string };
 
-/** How long the table shimmer shows on a tab / filter swap. */
-const SHIMMER_HOLD_MS = 300;
+type PageData = { rows: Meeting[]; total: number; mode: MeetingMode };
 
 const SUBS: { key: StatusFilter; label: (virt: boolean) => string; icon: () => ReactNode }[] = [
   { key: 'all', label: v => (v ? 'All Virtual Meetings' : 'All Physical Meetings'), icon: () => null },
@@ -48,28 +52,22 @@ const SUBS: { key: StatusFilter; label: (virt: boolean) => string; icon: () => R
   { key: 'Cancelled', label: () => 'Cancelled Meetings', icon: () => MasterIcon.xCircle(12) },
 ];
 
-/** Text the search box matches against, built once per meeting. */
-const haystack = (m: Meeting) =>
-  [m.code, m.oppId, m.customerName, m.personName, m.email, m.phone, m.platform, m.link, m.venue, dmy(m.date), m.date, m.agenda, m.status].join(' ').toLowerCase();
-
-const newestFirst = (a: Meeting, b: Meeting) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || b.id - a.id;
+/** Pages kept per visit, so tab / page swaps back are instant (oldest dropped first). */
+const CACHE_MAX = 30;
 
 export default function SalesTodo() {
   const toast = useToast();
   const { user } = useAuth();
 
-  /* Same permission model the page has always used (Sales Matrix → To-Do). */
-  const isSuperAdmin = user?.user_type === 'super_admin';
-  const perm = user?.permissions?.['sales.todo'];
-  const isRolloutUser = user?.user_type === 'branch_user' || user?.user_type === 'employee';
-  const canView = isSuperAdmin || isRolloutUser || perm?.can_view !== false;
-  const canAdd = isSuperAdmin || isRolloutUser || !!perm?.can_add;
-  const canEdit = isSuperAdmin || isRolloutUser || !!perm?.can_edit;
-  const scope: 'mine' | 'all' = isSuperAdmin || user?.user_type === 'client_admin' || user?.user_type === 'client_user' ? 'all' : 'mine';
+  /* The Productivity Tracker grants, the same rule the route guard and the API (SalesTodoController::authorizeMeetings)
+     apply. Super admins have every grant; branch users and employees still change only their own meetings (API). */
+  const access = useMemo(() => meetingAccess(user), [user]);
+  const { canView, canAdd } = access;
+  /** Why this user can't change the meeting (no permission, or someone else's in a branch user's list), or ''. */
+  const denyEdit = useCallback((m: Meeting) => access.denyEdit(m.ownerId), [access]);
+  /* Every meeting the user may see: the whole client for admins, the whole branch for branch users. */
+  const scope = 'all' as const;
 
-  const [rows, setRows] = useState<Meeting[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
   const [mode, setMode] = useState<MeetingMode>('virtual');
   const [sub, setSub] = useState<StatusFilter>('all');
   const [view, setView] = useState<'list' | 'cal'>('list');
@@ -78,23 +76,81 @@ export default function SalesTodo() {
   const [rpp, setRpp] = useState(10);
   const [dlg, setDlg] = useState<Dialog | null>(null);
 
+  const [data, setData] = useState<PageData | null>(null);
+  const [counts, setCounts] = useState<MeetingCounts | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  /* Bumped after every save, so the calendar reloads its month too. */
+  const [version, setVersion] = useState(0);
+
+  const query = useMemo(() => ({
+    scope, type: mode, status: sub === 'all' ? undefined : TO_API[sub], search: search || undefined,
+    page, per_page: rpp,
+  }), [scope, mode, sub, search, page, rpp]);
+  const key = JSON.stringify(query);
+
+  const cache = useRef(new Map<string, PageData>());
+  const remember = (k: string, d: PageData) => {
+    cache.current.delete(k); cache.current.set(k, d);
+    if (cache.current.size > CACHE_MAX) cache.current.delete(cache.current.keys().next().value!);
+  };
+
   const reqRef = useRef(0);
-  const load = useCallback(() => {
-    if (!canView) return;
+  const fetchPage = useCallback((q: typeof query, k: string, quiet = false) => {
     const token = ++reqRef.current;
-    setLoading(true); setFailed(false);
-    meetingsApi.list({ scope })
-      .then(list => { if (token === reqRef.current) setRows(list.map(toMeeting).sort(newestFirst)); })
+    if (!quiet) setFailed(false);
+    return meetingsApi.page(q)
+      .then(r => {
+        const d: PageData = { rows: r.data.map(toMeeting), total: r.total, mode: q.type };
+        remember(k, d);
+        if (token !== reqRef.current) return;
+        setFailed(false);
+        setData(d);
+        // The page ran past the end (rows removed, or a smaller result): go to the last page.
+        if (!d.rows.length && d.total > 0 && q.page > 1) setPage(Math.ceil(d.total / q.per_page));
+      })
       .catch(e => {
         if (token !== reqRef.current) return;
         setFailed(true);
         toast.error('Could not load meetings', e?.response?.data?.message || e?.message || 'Please try again.');
       })
       .finally(() => { if (token === reqRef.current) setLoading(false); });
-  }, [canView, scope, toast]);
-  useEffect(() => { load(); }, [load]);
+  }, [toast]);
+
+  /* List view: show the cached page at once; otherwise keep the rows on screen while the next page loads, and
+     show the shimmer only when there is nothing of this tab to show (first load, or the other tab not yet seen). */
+  useEffect(() => {
+    if (!canView || view !== 'list') return;
+    const hit = cache.current.get(key);
+    if (hit) { setData(hit); setLoading(false); }
+    else setLoading(d => d || !data || data.mode !== query.type);
+    void fetchPage(query, key, !!hit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canView, view, key, fetchPage]);
+
+  /* The other tab's first page, fetched once the first list is in, so switching tabs needs no shimmer. */
+  const prefetched = useRef(false);
+  useEffect(() => {
+    if (prefetched.current || !data || search) return;
+    prefetched.current = true;
+    const q = { ...query, type: data.mode === 'virtual' ? 'physical' as const : 'virtual' as const, status: undefined, page: 1 };
+    const k = JSON.stringify(q);
+    meetingsApi.page(q).then(r => remember(k, { rows: r.data.map(toMeeting), total: r.total, mode: q.type })).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
+  /* Tab and status counts: on load and after every save (version), not on paging, search or tab changes. */
+  useEffect(() => {
+    if (!canView) return;
+    let live = true;
+    meetingsApi.counts(scope).then(c => { if (live) setCounts(c); }, () => { /* the badges stay hidden */ });
+    return () => { live = false; };
+  }, [canView, scope, version]);
+
   /* The dropdown lists, fetched alongside the meetings so the popups open with them ready. */
   useEffect(() => { if (canView) loadMeetingOptions().catch(() => {}); }, [canView]);
+
+  const reload = () => { setLoading(true); void fetchPage(query, key); };
 
   /* ?add=1 (header quick action "Add Meeting") opens the add flow once. */
   const [params, setParams] = useSearchParams();
@@ -105,41 +161,21 @@ export default function SalesTodo() {
     setParams(next, { replace: true });
   }, [params, setParams, canAdd]);
 
-  /* ── Derived lists ── */
-  const hay = useMemo(() => new Map(rows.map(m => [m.id, haystack(m)])), [rows]);
-  const modeCount = useMemo(() => {
-    let v = 0; for (const m of rows) if (m.mode === 'virtual') v++;
-    return { virtual: v, physical: rows.length - v };
-  }, [rows]);
-  const modeRows = useMemo(() => rows.filter(m => m.mode === mode), [rows, mode]);
-  const searched = useMemo(() => {
-    const q = search.toLowerCase();
-    return q ? modeRows.filter(m => hay.get(m.id)!.includes(q)) : modeRows;
-  }, [modeRows, search, hay]);
-  const subCount = useMemo(() => {
-    const c: Record<StatusFilter, number> = { all: modeRows.length, Pending: 0, Completed: 0, Postponed: 0, Cancelled: 0 };
-    for (const m of modeRows) c[m.status]++;
-    return c;
-  }, [modeRows]);
-  const listed = useMemo(() => (sub === 'all' ? searched : searched.filter(m => m.status === sub)), [searched, sub]);
-  const pages = Math.max(1, Math.ceil(listed.length / rpp));
-  const curPage = Math.min(page, pages);
-  const start = (curPage - 1) * rpp;
-  const pageRows = useMemo(() => listed.slice(start, start + rpp), [listed, start, rpp]);
-
-  /* ── Changes ── */
-  const upsert = useCallback((m: Meeting) => {
-    setRows(prev => {
-      const i = prev.findIndex(x => x.id === m.id);
-      if (i < 0) return [m, ...prev];
-      const next = prev.slice(); next[i] = m; return next;
-    });
-  }, []);
-  const onSaved = (m: Meeting, created: boolean) => {
-    upsert(m); setDlg(null);
-    if (created) { setMode(m.mode); setSub('all'); setPage(1); }
+  /* ── After a save: patch the row on screen at once, then refresh the page and the counts quietly ── */
+  const refreshAfterSave = (m: Meeting) => {
+    cache.current.clear();
+    setVersion(v => v + 1);
+    setData(d => (d && d.mode === m.mode ? { ...d, rows: d.rows.map(x => (x.id === m.id ? m : x)) } : d));
   };
-  const onActed = (m: Meeting) => { upsert(m); setDlg(null); };
+  const onSaved = (m: Meeting, created: boolean) => {
+    setDlg(null);
+    refreshAfterSave(m);
+    if (created && (m.mode !== mode || sub !== 'all' || page !== 1 || search)) {
+      // Show the new meeting's tab from its first page (that query refetches); the toast names the meeting.
+      setMode(m.mode); setSub('all'); setPage(1); setSearch('');
+    } else void fetchPage(query, key, true);
+  };
+  const onActed = (m: Meeting) => { setDlg(null); refreshAfterSave(m); void fetchPage(query, key, true); };
 
   const h: MeetingHandlers & { onAdd: (date: string) => void } = useMemo(() => ({
     onView: m => setDlg({ kind: 'view', m }),
@@ -150,21 +186,19 @@ export default function SalesTodo() {
     onAdd: date => setDlg({ kind: 'add', preset: mode, date }),
   }), [mode]);
 
-  /* Tab / status filter swap: the list shows the table shimmer briefly, like the Vendors list (list view only,
-     so the calendar keeps its month and selected day). */
-  const [swapping, setSwapping] = useState(false);
-  const swapTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(swapTimer.current), []);
-  const swap = () => {
-    if (view !== 'list') return;
-    setSwapping(true);
-    window.clearTimeout(swapTimer.current);
-    swapTimer.current = window.setTimeout(() => setSwapping(false), SHIMMER_HOLD_MS);
-  };
-  const changeMode = (k: MeetingMode) => { if (k !== mode) swap(); setMode(k); setSub('all'); setPage(1); };
-  const changeSub = (k: StatusFilter) => { if (k !== sub) swap(); setSub(k); setPage(1); };
+  const changeMode = (k: MeetingMode) => { setMode(k); setSub('all'); setPage(1); };
+  const changeSub = (k: StatusFilter) => { setSub(k); setPage(1); };
   const virt = mode === 'virtual';
   const unit = virt ? 'virtual' : 'physical';
+
+  /* Rows of this tab only: while the other tab loads, its rows (other columns) are not shown. */
+  const shown = data && data.mode === mode ? data : null;
+  const rows = shown?.rows ?? [];
+  const total = shown?.total ?? 0;
+  const start = (page - 1) * rpp;
+
+  const modeCounts = counts?.[mode];
+  const subCount = (k: StatusFilter) => (modeCounts ? (k === 'all' ? modeCounts.total : modeCounts[TO_API[k]]) : undefined);
 
   /* ── Columns ── */
   const columns = useMemo<MasterColumn<Meeting>[]>(() => [
@@ -221,16 +255,15 @@ export default function SalesTodo() {
         return <StatusPill m={r} title={title} />;
       },
     },
-    { key: 'act', label: 'Action', width: 248, render: r => <MeetingActions m={r} canEdit={canEdit} h={h} /> },
-  ], [virt, start, canEdit, h]);
-
+    { key: 'act', label: 'Action', width: 248, render: r => <MeetingActions m={r} deny={denyEdit(r)} h={h} /> },
+  ], [virt, start, denyEdit, h]);
 
   if (!canView) {
     return (
       <MasterPage className="mk-mt-page">
         <MasterPanel>
           <MasterListEmpty icon={MasterIcon.lock(null)} title="No access">
-            You don't have permission to view the Sales Meeting Planner. Ask your branch admin to grant <b>can_view</b> on Sales Matrix → To-Do.
+            You don't have permission to view the Sales Meeting Planner. Ask your admin to grant <b>View</b> on Sales Matrix → Productivity Tracker.
           </MasterListEmpty>
         </MasterPanel>
       </MasterPage>
@@ -238,6 +271,7 @@ export default function SalesTodo() {
   }
 
   const subLabel = sub === 'all' ? '' : `${sub.toLowerCase()} `;
+  const calQuery: MeetingQuery = { scope, type: mode, search: search || undefined };
 
   return (
     <MasterPage className="mk-mt-page">
@@ -248,11 +282,11 @@ export default function SalesTodo() {
         actions={canAdd ? <MasterHeaderButton onClick={() => setDlg({ kind: 'add' })}>{MasterIcon.calendarPlus(14, 2.4)}Add Meeting</MasterHeaderButton> : undefined}
       />
 
-      <MasterPanel className="mk-mt-panel">
+      <MasterPanel>
         <MasterToolbar tabs={
           <MasterTabs<MeetingMode> ariaLabel="Meeting mode" value={mode} onChange={changeMode} tabs={[
-            { key: 'virtual', label: 'Virtual Meetings', icon: MasterIcon.video(15, 2.1), count: loading ? null : modeCount.virtual },
-            { key: 'physical', label: 'Physical Meetings', icon: MasterIcon.mapPin(15, 2.1), count: loading ? null : modeCount.physical },
+            { key: 'virtual', label: 'Virtual Meetings', icon: MasterIcon.video(15, 2.1), count: counts ? counts.virtual.total : null },
+            { key: 'physical', label: 'Physical Meetings', icon: MasterIcon.mapPin(15, 2.1), count: counts ? counts.physical.total : null },
           ]} />
         }>
           <MasterSearch name="meeting-planner-search" value={search} onSearch={v => { setSearch(v); setPage(1); }}
@@ -265,39 +299,37 @@ export default function SalesTodo() {
 
         <MasterSubTabs<StatusFilter> list ariaLabel="Meeting status" value={sub} onChange={changeSub}
           tabs={SUBS.map(s => ({
-            key: s.key, label: s.label(virt), count: loading ? undefined : subCount[s.key],
+            key: s.key, label: s.label(virt), count: subCount(s.key),
             icon: s.key === 'all' ? (virt ? MasterIcon.video(12) : MasterIcon.mapPin(12)) : s.icon(),
           }))} />
 
         <MasterScrollArea>
-          {loading || (swapping && view === 'list') ? (
-            view === 'cal' ? <CalendarShimmer /> : (
-              /* As the Customers list: ShimmerTable, one bar per column; at least 10 rows, up to the page size. */
-              <ShimmerTable rows={Math.max(10, Math.min(rpp, listed.length || rpp))} cols={columns.length} />
-            )
-          ) : failed ? (
-            <MasterListEmpty icon={MasterIcon.calendar(null)} title="Meetings could not be loaded">
-              Check your connection and <MasterListEmptyAction onClick={load}>try again</MasterListEmptyAction>.
-            </MasterListEmpty>
-          ) : view === 'cal' ? (
+          {view === 'cal' ? (
             <Suspense fallback={<CalendarShimmer />}>
-              <MeetingCalendar rows={searched} mode={mode} sub={sub} onSub={changeSub} canAdd={canAdd} canEdit={canEdit} {...h} />
+              <MeetingCalendar query={calQuery} version={version} mode={mode} sub={sub} onSub={changeSub} canAdd={canAdd} denyEdit={denyEdit} {...h} />
             </Suspense>
-          ) : listed.length === 0 ? (
+          ) : loading && !shown ? (
+            /* As the Customers list: ShimmerTable, one bar per column; at least 10 rows, up to the page size. */
+            <ShimmerTable rows={Math.max(10, rpp)} cols={columns.length} />
+          ) : failed && !shown ? (
+            <MasterListEmpty icon={MasterIcon.calendar(null)} title="Meetings could not be loaded">
+              Check your connection and <MasterListEmptyAction onClick={reload}>try again</MasterListEmptyAction>.
+            </MasterListEmpty>
+          ) : rows.length === 0 ? (
             <MasterListEmpty icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={search ? `No ${subLabel}${unit} meetings match “${search}”` : `No ${subLabel}${unit} meetings yet`}>
               {search
                 ? 'Try a different code, person, date or ' + (virt ? 'platform.' : 'venue.')
                 : `${virt ? 'Schedule an online meeting (Google Meet, Teams, Zoom) with a customer' : 'Schedule an in-person meeting or site visit with a customer'} — it will appear here in the list.`}
             </MasterListEmpty>
           ) : (
-            <MasterTable columns={columns} rows={pageRows} rowKey={r => r.id} className="mk-mt-tbl"
+            <MasterTable columns={columns} rows={rows} rowKey={r => r.id} className="mk-mt-tbl"
               rowClassName={r => (isFinal(r) ? 'is-fin' : undefined)} onRowClick={h.onView} empty="" />
           )}
         </MasterScrollArea>
 
-        {view === 'list' && !failed && (
-          <TableFooter unit={listed.length === 1 ? 'meeting' : 'meetings'} total={listed.length} page={curPage} pageSize={rpp}
-            onPage={setPage} onPageSize={n => { setRpp(n); setPage(1); }} pageSizeOptions={[10, 25, 50]} loading={loading && rows.length === 0} />
+        {view === 'list' && !(failed && !shown) && (
+          <TableFooter unit={total === 1 ? 'meeting' : 'meetings'} total={total} page={page} pageSize={rpp}
+            onPage={setPage} onPageSize={n => { setRpp(n); setPage(1); }} pageSizeOptions={[10, 25, 50]} loading={loading && !shown} />
         )}
       </MasterPanel>
 
@@ -310,36 +342,12 @@ export default function SalesTodo() {
           <MeetingFormPopup editing={dlg.m} onClose={() => setDlg(null)} onSaved={onSaved} />
         )}
         {dlg?.kind === 'view' && (
-          <MeetingViewPopup m={dlg.m} canEdit={canEdit} onClose={() => setDlg(null)} onEdit={() => setDlg({ kind: 'edit', m: dlg.m })} />
+          <MeetingViewPopup m={dlg.m} canEdit={!denyEdit(dlg.m)} onClose={() => setDlg(null)} onEdit={() => setDlg({ kind: 'edit', m: dlg.m })} />
         )}
         {dlg?.kind === 'done' && <CompletePopup m={dlg.m} onClose={() => setDlg(null)} onDone={onActed} />}
         {dlg?.kind === 'post' && <PostponePopup m={dlg.m} toDate={dlg.toDate} onClose={() => setDlg(null)} onDone={onActed} />}
         {dlg?.kind === 'cancel' && <CancelPopup m={dlg.m} onClose={() => setDlg(null)} onDone={onActed} />}
       </Suspense>
     </MasterPage>
-  );
-}
-
-
-/* ── Loading skeleton for the calendar view (project Shimmer) ── */
-/** Month grid + side panel skeleton: while meetings load in calendar view and while the calendar code downloads. */
-function CalendarShimmer() {
-  return (
-    <div className="mk-cal-shim" aria-busy="true" aria-label="Loading calendar">
-      <div className="mk-cal-shim__main">
-        <div className="mk-cal-shim__bar">
-          <Shimmer width={44} height={44} radius={13} />
-          <div className="mk-cal-shim__ttl"><Shimmer width={150} height={16} /><Shimmer width={110} height={9} /></div>
-          <Shimmer width={150} height={40} radius={12} />
-          <div className="mk-cal-shim__chips">{[56, 76, 90, 90, 84, 78].map((w, i) => <Shimmer key={i} width={w} height={24} radius={999} />)}</div>
-        </div>
-        <div className="mk-cal-shim__grid">{Array.from({ length: 35 }, (_, i) => <Shimmer key={i} height="100%" radius={14} />)}</div>
-      </div>
-      <div className="mk-cal-shim__side">
-        <Shimmer height={150} radius={18} />
-        {[0, 1, 2].map(i => <Shimmer key={i} height={112} radius={14} />)}
-        <Shimmer height={42} radius={13} />
-      </div>
-    </div>
   );
 }

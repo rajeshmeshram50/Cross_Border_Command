@@ -6,9 +6,10 @@ import {
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import { meetingsApi } from '../salesTodoApi';
-import { OPTIONS_FAILED, SummaryCard, TimeField, useMeetingOptions } from './MeetingBits';
+import { SummaryCard, TimeField } from './MeetingBits';
+import { OPTIONS_FAILED, useMeetingOptions } from './meetingOptions';
 import {
-  DAY_END, DAY_START, OUTCOME_MAX, REMARKS_MAX, TIME_STEP,
+  DAY_END, DAY_START, OUTCOME_MAX, REMARKS_MAX, START_MAX, TIME_STEP,
   addDays, apiErrors, apiMessage, dmy, fromMin, hm12, nextStepNow, startsAt, toMeeting, toMin, todayIso,
   type Meeting,
 } from './meetingModel';
@@ -82,8 +83,10 @@ export function PostponePopup({ m, toDate, onClose, onDone }: { m: Meeting; toDa
   const today = todayIso();
   const times = m.notes.postponed?.length ?? 0;
   const [date, setDate] = useState(toDate && toDate >= today ? toDate : addDays(m.date > today ? m.date : today, 1));
-  const [start, setStart] = useState(m.start);
-  const [end, setEnd] = useState(m.end);
+  /* Keep the current times when they still fit the picker (a start after START_MAX leaves no end time). */
+  const fits = !!m.start && toMin(m.start) <= toMin(START_MAX);
+  const [start, setStart] = useState(fits ? m.start : '');
+  const [end, setEnd] = useState(fits ? m.end : '');
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [err, setErr] = useState<{ date?: string; start?: string; end?: string; reason?: string; note?: string }>({});
@@ -113,7 +116,7 @@ export function PostponePopup({ m, toDate, onClose, onDone }: { m: Meeting; toDa
       return;
     }
     if (startsAt({ ...m, date, start }) <= startsAt(m)) {
-      setErr({ date: 'Must be later than the current schedule' });
+      setErr({ start: 'Must be later than the current schedule' });
       toast.warning('Postponed slot must be later than the current schedule', `Currently ${dmy(m.date)} · ${hm12(m.start)}`);
       return;
     }
@@ -144,10 +147,10 @@ export function PostponePopup({ m, toDate, onClose, onDone }: { m: Meeting; toDa
       <MasterPopupCard icon={MasterIcon.postpone(null)} title="New Schedule" sub="Pick the new slot and the reason for postponing">
         <MasterFormGrid cols={3}>
           <MasterField label="New Meeting Date" required fieldKey="date" error={err.date}>
-            <MasterDateField value={date} minDate={today} invalid={!!err.date} popupClassName="mk-mt-date-pop" onChange={v => { setDate(v); setErr(p => ({ ...p, date: '', start: '' })); }} />
+            <MasterDateField value={date} minDate={today} invalid={!!err.date} onChange={v => { setDate(v); setErr(p => ({ ...p, date: '', start: '' })); }} />
           </MasterField>
           <MasterField label="New Start Time" required fieldKey="start" error={err.start}>
-            <TimeField value={start} onChange={onStart} minTime={startMin} invalid={!!err.start} placeholder="Select start time" />
+            <TimeField value={start} onChange={onStart} minTime={startMin} maxTime={START_MAX} invalid={!!err.start} placeholder="Select start time" />
           </MasterField>
           <MasterField label="New End Time" required fieldKey="end" error={err.end}>
             <TimeField value={end} onChange={v => { setEnd(v); setErr(p => ({ ...p, end: '' })); }} minTime={endMin} invalid={!!err.end} placeholder="Select end time" />
@@ -189,8 +192,8 @@ export function CancelPopup({ m, onClose, onDone }: { m: Meeting; onClose: () =>
       busy={busy} onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>The meeting stays in the list as Cancelled</MasterPopupNote>}
       footer={<>
-        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary busy={busy} className="mk-mt-btn-danger" onClick={() => void run()}>{!busy && MasterIcon.x(14, 2.6)}{busy ? 'Cancelling…' : 'Cancel Meeting'}</MasterPopupButton>
+        <MasterPopupButton onClick={onClose}>Keep Meeting</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} className="mk-mt-btn-danger" onClick={() => void run()}>{!busy && MasterIcon.x(14, 2.6)}{busy ? 'Cancelling…' : 'Yes, Cancel Meeting'}</MasterPopupButton>
       </>}>
       <SummaryCard m={m} />
       <MasterPopupCard icon={MasterIcon.xCircle(null)} title="Cancellation Details" sub="Select why this meeting is being cancelled">

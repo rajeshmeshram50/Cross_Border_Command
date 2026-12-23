@@ -1,38 +1,10 @@
 /** Small pieces shared by the planner's list, calendar and popups. */
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import {
   MasterFieldSkeleton, MasterFormGrid, MasterIcon, MasterPopup, MasterPopupCard, MasterSelectField, MkAction, MkActions, MkCodeChip, MkPill,
 } from '../../../../components/master-kit';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { meetingsApi, type MeetingOptions } from '../salesTodoApi';
-import { DAY_END, DAY_START, STATUS_TONE, TIME_STEP, dmy, fromMin, hm12, isFinal, isOverdue, slot, toMin, type Meeting } from './meetingModel';
-
-/* ── Dropdown lists from the API ──
-   Loaded once per page visit and shared by every popup; a failed load is dropped so the next popup tries again. */
-let optionsReq: Promise<MeetingOptions> | null = null;
-let optionsCache: MeetingOptions | null = null;
-export const loadMeetingOptions = () => {
-  optionsReq ??= meetingsApi.options()
-    .then(o => (optionsCache = o))
-    .catch(e => { optionsReq = null; throw e; });
-  return optionsReq;
-};
-
-/** { options, loading, failed } for the platform / meeting type / reason dropdowns. */
-export function useMeetingOptions() {
-  const [options, setOptions] = useState<MeetingOptions | null>(optionsCache);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (optionsCache) return;
-    let live = true;
-    loadMeetingOptions().then(o => { if (live) setOptions(o); }, () => { if (live) setFailed(true); });
-    return () => { live = false; };
-  }, []);
-  return { options, loading: !options && !failed, failed };
-}
-
-/** Empty-list text for a dropdown whose options did not load. */
-export const OPTIONS_FAILED = 'Could not load the options. Close and open the popup to try again.';
+import { DAY_END, DAY_START, STATUS_TONE, TIME_STEP, dmy, doneWait, fromMin, hm12, isFinal, isOverdue, slot, toMin, type Meeting } from './meetingModel';
 
 export function StatusPill({ m, title }: { m: Pick<Meeting, 'status'>; title?: string }) {
   return <MkPill tone={STATUS_TONE[m.status]} dot title={title}>{m.status}</MkPill>;
@@ -43,8 +15,8 @@ export function OverdueTag({ m }: { m: Meeting }) {
 }
 
 /** Label / value tiles (details view and action popups). */
-export function InfoGrid({ cols = 3, children }: { cols?: 2 | 3; children: ReactNode }) {
-  return <div className={`mk-mt-info mk-mt-info--${cols}`}>{children}</div>;
+export function InfoGrid({ children }: { children: ReactNode }) {
+  return <div className="mk-mt-info">{children}</div>;
 }
 export function InfoItem({ label, span, children }: { label: string; span?: 2 | 'full'; children?: ReactNode }) {
   const empty = children == null || children === '';
@@ -82,17 +54,20 @@ export type MeetingHandlers = {
   onPost: (m: Meeting, toDate?: string) => void; onCancel: (m: Meeting) => void;
 };
 
-export const lockLabel = (m: Meeting, canEdit: boolean) =>
-  isFinal(m) ? `Locked — meeting is ${m.status.toLowerCase()}` : canEdit ? '' : 'You do not have permission to change meetings';
+/** Why the meeting's actions are off: completed / cancelled, or `deny` (no permission, or not the owner); '' when they are on. */
+export const lockLabel = (m: Meeting, deny: string) =>
+  isFinal(m) ? `Locked — meeting is ${m.status.toLowerCase()}` : deny;
 
-/** Edit · View · Complete · Postpone · Cancel. Completed / cancelled meetings keep View only. */
-export function MeetingActions({ m, canEdit, h }: { m: Meeting; canEdit: boolean; h: MeetingHandlers }) {
-  const lock = lockLabel(m, canEdit);
+/** Edit · View · Complete · Postpone · Cancel. Completed / cancelled meetings keep View only.
+ *  Complete waits for the meeting's start time (the API refuses it earlier). */
+export function MeetingActions({ m, deny, h }: { m: Meeting; deny: string; h: MeetingHandlers }) {
+  const lock = lockLabel(m, deny);
+  const early = lock ? '' : doneWait(m);
   return (
     <MkActions>
       <MkAction icon={MasterIcon.edit(null)} label={lock || 'Edit Meeting'} disabled={!!lock} onClick={() => h.onEdit(m)} />
       <MkAction soft icon={MasterIcon.eye(null)} label="View Meeting Details" onClick={() => h.onView(m)} />
-      <MkAction soft icon={MasterIcon.checkCircle(null)} label={lock || 'Mark as Completed'} disabled={!!lock} onClick={() => h.onDone(m)} />
+      <MkAction soft icon={MasterIcon.checkCircle(null)} label={lock || early || 'Mark as Completed'} disabled={!!(lock || early)} onClick={() => h.onDone(m)} />
       <MkAction soft icon={MasterIcon.postpone(null)} label={lock || 'Postpone Meeting'} disabled={!!lock} onClick={() => h.onPost(m)} />
       <MkAction soft icon={MasterIcon.xCircle(null)} label={lock || 'Cancel Meeting'} disabled={!!lock} onClick={() => h.onCancel(m)} />
     </MkActions>
@@ -118,11 +93,7 @@ export function TimeField({ value, onChange, invalid, minTime, maxTime = DAY_END
     return { value: t, label: hm12(t), disabled: off && t !== value, disabledReason: off ? 'Not available for this date' : undefined };
   });
   if (value && !SLOTS.includes(value)) options.unshift({ value, label: hm12(value), disabled: false, disabledReason: undefined });
-  return (
-    <div className="mk-mt-time">
-      <MasterSelectField value={value} options={options} onChange={onChange} invalid={invalid} placeholder={placeholder} searchable={false} />
-    </div>
-  );
+  return <MasterSelectField value={value} options={options} onChange={onChange} invalid={invalid} placeholder={placeholder} searchable={false} />;
 }
 
 /** Prototype "mode / link" option card: filled icon, title + description, round check on the right. */
@@ -170,7 +141,7 @@ function SkCard({ fields, cols = 3, tiles }: { fields?: number; cols?: 1 | 2 | 3
   return (
     <MasterPopupCard icon={SK_ICON} title={<Shimmer height={11} width={160} radius={4} />} sub={<Shimmer height={9} width={230} radius={4} />}>
       {tiles ? (
-        <div className="mk-mt-info mk-mt-info--3" aria-hidden="true">
+        <div className="mk-mt-info" aria-hidden="true">
           {Array.from({ length: tiles }, (_, i) => <Shimmer key={i} height={52} radius={11} />)}
         </div>
       ) : (
@@ -195,7 +166,7 @@ export function MeetingPopupShimmer({ kind, m, onClose }: { kind: PopupKind; m?:
   }
   if (kind === 'edit') {
     return (
-      <MasterPopup {...common} size="form" width={900} icon={modeIcon} title={`Edit ${virt ? 'Virtual' : 'Physical'} Meeting · ${m?.code ?? ''}`}>
+      <MasterPopup {...common} size="form" width={860} icon={modeIcon} title={`Edit ${virt ? 'Virtual' : 'Physical'} Meeting · ${m?.code ?? ''}`}>
         <SkCard fields={3} />
         <SkCard fields={6} />
       </MasterPopup>

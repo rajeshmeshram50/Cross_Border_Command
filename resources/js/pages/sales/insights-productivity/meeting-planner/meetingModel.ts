@@ -37,6 +37,8 @@ export type Meeting = {
   status: MeetingStatus;
   createdAt: string;
   createdBy: string;
+  /** created_by_user_id: branch users and employees may change only their own meetings. */
+  ownerId: number;
   /** Outcome, cancel details and postpone history, as the server stores them. */
   notes: MeetingNotes;
 };
@@ -50,7 +52,7 @@ export const TO_API: Record<MeetingStatus, ApiStatus> = {
 
 export const toMeeting = (m: ApiMeeting): Meeting => ({
   id: m.id,
-  code: displayCode(m.code),
+  code: m.code,
   mode: m.type === 'physical' ? 'physical' : 'virtual',
   oppId: m.opp_id ?? '',
   oppDate: (m.opp_date ?? '').slice(0, 10),
@@ -68,6 +70,7 @@ export const toMeeting = (m: ApiMeeting): Meeting => ({
   status: FROM_API[m.status] ?? 'Pending',
   createdAt: m.created_at,
   createdBy: m.creator?.name ?? '',
+  ownerId: m.created_by_user_id,
   notes: {
     postponed: (m.history ?? []).map(h => ({
       from: h.from_date, fromStart: (h.from_start ?? '').slice(0, 5), fromEnd: (h.from_end ?? '').slice(0, 5),
@@ -76,11 +79,14 @@ export const toMeeting = (m: ApiMeeting): Meeting => ({
     })),
     outcome: m.outcome ?? '', doneAt: m.done_at ?? '',
     cancelReason: m.cancel_reason ?? '', cancelNote: m.cancel_note ?? '',
-    cancelAt: m.cancelled_at ?? '', cancelBy: m.cancelled_by ?? '',
+    cancelAt: m.cancelled_at ?? '',
+    // Older rows hold the name; newer ones the user id, named here when it is the meeting's creator.
+    cancelBy: m.cancelled_by || (m.cancelled_by_user_id && m.cancelled_by_user_id === m.creator?.id ? m.creator.name : ''),
+    cancelById: m.cancelled_by_user_id ?? null,
   },
 });
 
-/** The full PUT body for a meeting, with `over` applied (an edit sends every field). */
+/** The PUT body for a meeting, with `over` applied: every field except the status, which only changes through PATCH /status. */
 export const toPayload = (m: Meeting, over: Partial<Meeting> = {}): MeetingPayload => {
   const x = { ...m, ...over };
   const virt = x.mode === 'virtual';
@@ -100,7 +106,6 @@ export const toPayload = (m: Meeting, over: Partial<Meeting> = {}): MeetingPaylo
     link: virt ? x.link : undefined,
     venue: virt ? undefined : x.venue,
     agenda: x.agenda,
-    status: TO_API[x.status],
   };
 };
 
@@ -110,6 +115,8 @@ export const toPayload = (m: Meeting, over: Partial<Meeting> = {}): MeetingPaylo
 export const DAY_START = '07:00';
 export const DAY_END = '21:00';
 export const TIME_STEP = 15;
+/** Latest start time: one step before DAY_END, so an end time is always left to pick. */
+export const START_MAX = '20:45';
 
 export const AGENDA_MAX = 1000;
 export const OUTCOME_MAX = 1000;
@@ -156,6 +163,21 @@ export const nextStepNow = () => {
 const at = (date: string, hhmm: string) => new Date(`${date}T00:00:00`).getTime() + toMin(hhmm || '00:00') * 60000;
 
 export const isFinal = (m: Pick<Meeting, 'status'>) => m.status === 'Completed' || m.status === 'Cancelled';
+
+/* The API checks "Done" against the clock in IST, whatever the browser's time zone. */
+const IST = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+/** Today and now in IST: { date: YYYY-MM-DD, time: HH:mm }. */
+export const istNow = () => {
+  const p = Object.fromEntries(IST.formatToParts(new Date()).map(x => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+};
+/** Why the meeting can't be marked Completed yet (its start time, IST, is still ahead), or ''. */
+export const doneWait = (m: { date: string; start: string }) => {
+  if (!m.date || !m.start) return '';
+  const n = istNow();
+  return m.date > n.date || (m.date === n.date && m.start > n.time)
+    ? `Can be marked Completed from ${hm12(m.start)} on ${dmy(m.date)}` : '';
+};
 /** Pending or postponed, and its end time has passed. */
 export const isOverdue = (m: Meeting, now = Date.now()) => !isFinal(m) && !!m.date && at(m.date, m.end || m.start) < now;
 export const startsAt = (m: Meeting) => at(m.date, m.start);
@@ -168,6 +190,7 @@ const SAFE = /^[A-Za-z0-9 ,.'\-&()/:]+$/;
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const URL_RE = /^https?:\/\/\S+\.\S+/;
 
+
 /** Plain-text field: letters, digits and , . ' - & ( ) / : only. */
 export const textError = (v: string, label: string, min: number, max: number, required = true) => {
   const t = v.trim();
@@ -176,6 +199,16 @@ export const textError = (v: string, label: string, min: number, max: number, re
   if (!/[A-Za-z]/.test(t)) return `${label} must contain letters`;
   if (t.length < min) return `${label} must be at least ${min} characters`;
   if (t.length > max) return `${label} cannot exceed ${max} characters`;
+  return '';
+};
+
+/** Agenda: free text on several lines, 2 to 1,000 characters, no < or > (the API's agenda rule). */
+export const agendaError = (v: string, label = 'Agenda') => {
+  const t = v.trim();
+  if (!t) return `${label} is required`;
+  if (/[<>]/.test(t)) return `< and > are not allowed in ${label}`;
+  if (t.length < 2) return `${label} must be at least 2 characters`;
+  if (t.length > AGENDA_MAX) return `${label} cannot exceed ${AGENDA_MAX} characters`;
   return '';
 };
 
@@ -206,10 +239,6 @@ export type PostponeEntry = { from: string; fromStart: string; fromEnd: string; 
 export type MeetingNotes = {
   postponed?: PostponeEntry[];
   outcome?: string; doneAt?: string;
-  cancelReason?: string; cancelNote?: string; cancelAt?: string; cancelBy?: string;
+  cancelReason?: string; cancelNote?: string; cancelAt?: string; cancelBy?: string; cancelById?: number | null;
 };
 
-/** The server now issues VM-001 / PM-001; rows saved before that still hold M-001 / P-001, shown the new way. */
-export function displayCode(code: string): string {
-  return code.replace(/^M-/, 'VM-').replace(/^P-/, 'PM-');
-}
