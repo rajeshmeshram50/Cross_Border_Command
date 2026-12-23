@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -48,7 +48,13 @@ const clauseLines = (html: string | null): string[] => {
   if (!html) return [];
   const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
   const blocks = [...doc.body.querySelectorAll('p, li, h1, h2, h3, h4, td')].filter(el => !el.querySelector('p, li'));
-  const lines = (blocks.length ? blocks.map(el => el.textContent ?? '') : [doc.body.textContent ?? ''])
+  const num = (el: Element) => {
+    const li = el.closest('li');
+    const ol = li?.parentElement;
+    if (!li || ol?.tagName !== 'OL') return '';
+    return `${Number(ol.getAttribute('start') ?? 1) + [...ol.children].indexOf(li)}. `;
+  };
+  const lines = (blocks.length ? blocks.map(el => num(el) + (el.textContent ?? '')) : [doc.body.textContent ?? ''])
     .map(t => t.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
   return lines;
@@ -68,6 +74,13 @@ const headingsIn = (html: string) => {
   return out;
 };
 
+type DraftUse = '' | 'in' | 'out';
+const USE_OPTIONS: { value: DraftUse; label: string }[] = [
+  { value: '', label: 'All clauses' },
+  { value: 'in', label: 'In draft' },
+  { value: 'out', label: 'Not used' },
+];
+
 type Props = {
   docCode?: string;
   docKind: string;
@@ -82,13 +95,17 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
   const [qd, setQd] = useState('');
   const [type, setType] = useState('');
   const [page, setPage] = useState(1);
-  const [rows, setRows] = useState<ClauseRow[]>([]);
-  const [total, setTotal] = useState(0);
+  const [use, setUse] = useState<DraftUse>('');
+  const [pageRows, setPageRows] = useState<ClauseRow[]>([]);
+  const [pageTotal, setPageTotal] = useState(0);
+  const [pool, setPool] = useState<ClauseRow[]>([]);
+  const [names, setNames] = useState<string[] | null>(null);
   const [allTotal, setAllTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [types, setTypes] = useState<TypeRow[]>([]);
   const [fpOpen, setFpOpen] = useState(false);
+  const [fpPos, setFpPos] = useState<CSSProperties>({});
   const [open, setOpen] = useState<Set<number>>(new Set());
   const req = useRef(0);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -102,7 +119,13 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
     return () => window.clearTimeout(t);
   }, [q]);
 
-  useEffect(() => { setPage(1); }, [qd, type]);
+  useEffect(() => { setPage(1); }, [qd, type, use]);
+
+  useEffect(() => {
+    api.get('/clm/clause-library', { params: { status: 'active', lite: 1 } })
+      .then(r => setNames((Array.isArray(r.data?.data) ? r.data.data as ClauseRow[] : []).map(c => c.name)))
+      .catch(() => setNames([]));
+  }, []);
 
   useEffect(() => {
     api.get('/clm/clause-types', { params: { with_clauses: 1, per_page: 200 } })
@@ -110,25 +133,26 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
       .catch(() => setTypes([]));
   }, []);
 
+  const serverPage = use ? 0 : page;
   useEffect(() => {
     const token = ++req.current;
     setLoading(true);
     setFailed(false);
-    api.get('/clm/clause-library', {
-      params: { status: 'active', page, per_page: PER_PAGE, ...(qd ? { search: qd } : {}), ...(type ? { clause_type: type } : {}) },
-    })
+    const filters = { status: 'active', ...(qd ? { search: qd } : {}), ...(type ? { clause_type: type } : {}) };
+    api.get('/clm/clause-library', { params: use ? filters : { ...filters, page: serverPage, per_page: PER_PAGE } })
       .then(r => {
         if (token !== req.current) return;
         const data = (Array.isArray(r.data?.data) ? r.data.data : []) as ClauseRow[];
-        const t = Number(r.data?.total ?? data.length);
-        setRows(data);
-        setTotal(t);
         setOpen(new Set());
+        if (use) { setPool(data); return; }
+        const t = Number(r.data?.total ?? data.length);
+        setPageRows(data);
+        setPageTotal(t);
         if (!qd && !type) setAllTotal(t);
       })
-      .catch(() => { if (token === req.current) { setRows([]); setTotal(0); setFailed(true); } })
+      .catch(() => { if (token === req.current) { setPageRows([]); setPageTotal(0); setPool([]); setFailed(true); } })
       .finally(() => { if (token === req.current) setLoading(false); });
-  }, [page, qd, type]);
+  }, [serverPage, qd, type, use]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -140,6 +164,17 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [fpOpen, onClose]);
+
+  useLayoutEffect(() => {
+    if (!fpOpen) return;
+    const place = () => {
+      const r = fbRef.current?.getBoundingClientRect();
+      if (r) setFpPos({ top: r.bottom + 4, right: window.innerWidth - r.right, maxHeight: window.innerHeight - r.bottom - 16 });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [fpOpen]);
 
   useEffect(() => {
     if (!fpOpen) return;
@@ -153,6 +188,16 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
   }, [fpOpen]);
 
   const inDraft = useMemo(() => headingsIn(documentHtml), [documentHtml]);
+  const usePool = useMemo(() => (use ? pool.filter(c => inDraft.has(norm(c.name)) === (use === 'in')) : null), [use, pool, inDraft]);
+  const rows = usePool ? usePool.slice((page - 1) * PER_PAGE, page * PER_PAGE) : pageRows;
+  const total = usePool ? usePool.length : pageTotal;
+  useEffect(() => {
+    if (usePool && page > 1 && (page - 1) * PER_PAGE >= usePool.length) setPage(Math.max(1, Math.ceil(usePool.length / PER_PAGE)));
+  }, [usePool, page]);
+  const inDraftCount = names ? names.filter(n => inDraft.has(norm(n))).length : 0;
+  const allCount = names ? names.length : allTotal ?? 0;
+  const useCount: Record<DraftUse, number> = { '': allCount, in: inDraftCount, out: allCount - inDraftCount };
+  const filterCount = (type ? 1 : 0) + (use ? 1 : 0);
   const typeCode = useMemo(() => new Map(types.map(t => [norm(t.name), t.code])), [types]);
   const meta = useMemo(() => new Map(rows.map(c => {
     const lines = clauseLines(c.content);
@@ -174,6 +219,8 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
     return next;
   });
   const pickType = (t: string) => { setType(t); setFpOpen(false); };
+  const pickUse = (u: DraftUse) => { setUse(u); setFpOpen(false); };
+  const resetFilters = () => { setType(''); setUse(''); setFpOpen(false); };
 
   const host = document.querySelector('.cde') ?? document.body;
 
@@ -202,17 +249,25 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
                 <input ref={searchRef} value={q} onChange={e => setQ(e.target.value)} placeholder="Search clause name, ID, type or text..." maxLength={100} autoComplete="off" />
               </label>
               <button type="button" ref={fbRef} className={`cdcl-fbtn${fpOpen ? ' is-open' : ''}`} onClick={() => setFpOpen(v => !v)}>
-                <CdeSvg d={I.filter} s={14} />Filters{type && <i>1</i>}
+                <CdeSvg d={I.filter} s={14} />Filters{filterCount > 0 && <i>{filterCount}</i>}
               </button>
             </div>
 
-            {fpOpen && (
-              <div className="cdcl-fp" ref={fpRef}>
+            {fpOpen && createPortal(
+              <div className="cdcl-fp" ref={fpRef} style={fpPos}>
                 <div className="cdcl-fp__hd">
                   <b>Filter clauses</b>
-                  <button type="button" className="cdcl-fp__rs" onClick={() => pickType('')}>Reset all</button>
+                  <button type="button" className="cdcl-fp__rs" onClick={resetFilters}>Reset all</button>
                 </div>
                 <div className="cdcl-fp__bd">
+                  <div className="cdcl-fp__g">
+                    <small>Status in this draft</small>
+                    {USE_OPTIONS.map(o => (
+                      <button key={o.value || 'all'} type="button" className={`cdcl-fo${use === o.value ? ' is-on' : ''}`} onClick={() => pickUse(o.value)}>
+                        <span className="cdcl-fo__r" /><span className="cdcl-fo__l">{o.label}</span><span className="cdcl-fo__n">{useCount[o.value]}</span>
+                      </button>
+                    ))}
+                  </div>
                   <div className="cdcl-fp__g">
                     <small>Clause type</small>
                     <button type="button" className={`cdcl-fo${type ? '' : ' is-on'}`} onClick={() => pickType('')}>
@@ -225,7 +280,8 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
                     ))}
                   </div>
                 </div>
-              </div>
+              </div>,
+              document.body,
             )}
 
             <div className="cdcl-tw">
@@ -310,11 +366,21 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
               hideNavWhenSinglePage
               loading={loading && !rows.length}
               refetching={loading && rows.length > 0}
-              note={type ? (
-                <span className="cdcl-chip" title={type}>
-                  Type: {type}
-                  <button type="button" onClick={() => setType('')} aria-label="Remove"><CdeSvg d={I.x} s={10} w={3} /></button>
-                </span>
+              note={filterCount > 0 ? (
+                <>
+                  {use && (
+                    <span className="cdcl-chip">
+                      Status: {USE_OPTIONS.find(o => o.value === use)?.label}
+                      <button type="button" onClick={() => setUse('')} aria-label="Remove"><CdeSvg d={I.x} s={10} w={3} /></button>
+                    </span>
+                  )}
+                  {type && (
+                    <span className="cdcl-chip" title={type}>
+                      Type: {type}
+                      <button type="button" onClick={() => setType('')} aria-label="Remove"><CdeSvg d={I.x} s={10} w={3} /></button>
+                    </span>
+                  )}
+                </>
               ) : undefined}
             />
           </section>
