@@ -498,37 +498,6 @@ class CtcContractController extends Controller
         return '';
     }
 
-    private function cpIsDomestic(array $cp): bool
-    {
-        return strtolower(trim((string) ($cp['country'] ?? ''))) === 'india';
-    }
-
-    private function assertCounterpartyCategories(?array $cps): void
-    {
-        $rows     = is_array($cps) ? $cps : [];
-        $customer = null;
-        $consignee = null;
-        foreach ($rows as $cp) {
-            if (!is_array($cp)) continue;
-            $label = $this->cpRoleLabel($cp);
-            if ($label === '') {
-                $badge = strtolower((string) ($cp['badge'] ?? ''));
-                if (str_contains($badge, 'consignee')) $label = 'Consignee';
-                elseif (str_contains($badge, 'buyer') || str_contains($badge, 'customer')) $label = 'Customer';
-            }
-            if ($label === 'Customer')  $customer  = $cp;
-            if ($label === 'Consignee') $consignee = $cp;
-        }
-        if ($customer === null || $consignee === null) return;
-        if ($this->cpIsDomestic($customer) !== $this->cpIsDomestic($consignee)) {
-            $custCat = $this->cpIsDomestic($customer) ? 'Domestic (India)' : 'International';
-            $consCat = $this->cpIsDomestic($consignee) ? 'Domestic (India)' : 'International';
-            throw ValidationException::withMessages([
-                'counterparties' => "Customer and Consignee must be in the same category. Customer is {$custCat} but Consignee is {$consCat}.",
-            ]);
-        }
-    }
-
     private function resolveCounterparties(CtcContract $c): array
     {
         $cps = is_array($c->counterparties) ? $c->counterparties : [];
@@ -1196,7 +1165,6 @@ class CtcContractController extends Controller
             'end_date.after_or_equal' => 'The end date cannot be before the effective date.',
         ]);
 
-        $this->assertCounterpartyCategories($data['counterparties'] ?? []);
         $this->assertApprovers($data['approvers'], (int) $user->client_id, (int) $user->id);
         if (isset($data['content'])) $data['content'] = \App\Support\PdfHtml::stripScripts($data['content']);
 
@@ -1295,9 +1263,6 @@ class CtcContractController extends Controller
         $end = array_key_exists('end_date', $data) ? $data['end_date'] : $row->end_date;
         if ($eff && $end && \Illuminate\Support\Carbon::parse($end)->lt(\Illuminate\Support\Carbon::parse($eff))) {
             throw ValidationException::withMessages(['end_date' => 'The end date cannot be before the effective date.']);
-        }
-        if (array_key_exists('counterparties', $data)) {
-            $this->assertCounterpartyCategories($data['counterparties'] ?? []);
         }
         if (isset($data['content'])) $data['content'] = \App\Support\PdfHtml::stripScripts($data['content']);
         $row->update($data);
@@ -1638,10 +1603,6 @@ class CtcContractController extends Controller
         $end = array_key_exists('end_date', $data) ? $data['end_date'] : $row->end_date;
         if ($eff && $end && \Illuminate\Support\Carbon::parse($end)->lt(\Illuminate\Support\Carbon::parse($eff))) {
             throw ValidationException::withMessages(['end_date' => 'The end date cannot be before the effective date.']);
-        }
-
-        if (array_key_exists('counterparties', $data)) {
-            $this->assertCounterpartyCategories($data['counterparties'] ?? []);
         }
 
         if (!empty($data['approvers'])) $this->assertApprovers($data['approvers'], (int) $row->client_id, (int) $row->created_by);
