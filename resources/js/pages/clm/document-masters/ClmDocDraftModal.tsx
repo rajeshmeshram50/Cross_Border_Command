@@ -101,18 +101,19 @@ type DraftKind = DraftLabels & {
   extra: Record<string, unknown>;
   typePrefix: string;
 };
+const docSupplierOk = (value: string) => value !== 'Supplier-FFD / Transporter';
 const KINDS: Record<DraftKey, DraftKind> = {
   trade: {
     ...DRAFT_LABELS.trade,
     libUrl: TD_LIBRARY_URL, typesUrl: TD_NAMES_URL, typeField: 'name', shownCode: tdShownCode,
     titlePh: 'e.g. Export Commercial Invoice — Basmati Rice', purposePh: 'e.g. Invoice raised to overseas buyers for rice exports',
-    purposeMin: 3, partySep: ',', supplierOk: v => v !== 'Supplier-FFD / Transporter', extra: {}, typePrefix: 'TDN',
+    purposeMin: 3, partySep: ',', supplierOk: docSupplierOk, extra: {}, typePrefix: 'TDN',
   },
   agreement: {
     ...DRAFT_LABELS.agreement,
     libUrl: '/clm/agreement-library', typesUrl: '/clm/agreement-types', typeField: 'agreement_type', shownCode: agShownCode,
     titlePh: 'e.g. Annual Supply Agreement — Basmati Rice', purposePh: 'e.g. Governs the annual supply of rice to overseas buyers',
-    purposeMin: 10, partySep: ', ', supplierOk: v => v === 'Supplier-Material / Goods', extra: { signing: false, agr_status: 'Active' }, typePrefix: 'AT',
+    purposeMin: 10, partySep: ', ', supplierOk: docSupplierOk, extra: { signing: false, agr_status: 'Active' }, typePrefix: 'AT',
   },
 };
 
@@ -823,7 +824,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     toast.success(zone === 'header' ? 'Header removed' : 'Footer removed');
   };
   const clearHeaderFooter = () => {
-    setHeaderConfig(h => ({ ...h, title: '', subtitle: '', show_logo: false }));
+    setHeaderConfig(h => ({ ...h, title: '', subtitle: '', title_html: undefined, subtitle_html: undefined, show_logo: false }));
     setFooterConfig(ft => ({ ...ft, text: '' }));
     setDirty(true);
   };

@@ -18,6 +18,8 @@ export interface HeaderConfig {
   logo_url: string | null;      // public URL (cached so we don't re-resolve)
   title: string;
   subtitle: string;
+  title_html?: string;
+  subtitle_html?: string;
   align: HeaderAlign;           // text alignment WITHIN the title block
   logo_pos: PointPct;           // free position inside the header (% of container, center anchor)
   title_pos: PointPct;
@@ -32,7 +34,7 @@ export interface HeaderConfig {
   first_page?: HfFirstPage;
 }
 
-export type HfFirstPage = Pick<HeaderConfig, 'title' | 'subtitle' | 'show_logo' | 'show_title' | 'logo_path' | 'logo_url' | 'logo_height'> & { note?: string };
+export type HfFirstPage = Pick<HeaderConfig, 'title' | 'subtitle' | 'title_html' | 'subtitle_html' | 'show_logo' | 'show_title' | 'logo_path' | 'logo_url' | 'logo_height'> & { note?: string; note_html?: string };
 export const HF_NOTE_MAX = 500;
 const hfAlignIn = (x: number, start: number, end: number): 'left' | 'center' | 'right' => {
   const rel = ((x - start) / Math.max(1, end - start)) * 100;
@@ -56,7 +58,8 @@ export function hfSetFirstPage(header: HeaderConfig, footer: FooterConfig, on: b
   const plainFooter: FooterConfig = hfSkipsFirst(footer) ? { ...footer, pages: 'all', custom_pages: '' } : footer;
   if (!on) return { header: plainHeader, footer: plainFooter };
   const first_page = current ?? {
-    title: header.title, subtitle: header.subtitle, show_logo: header.show_logo, show_title: header.show_title,
+    title: header.title, subtitle: header.subtitle, title_html: header.title_html, subtitle_html: header.subtitle_html,
+    show_logo: header.show_logo, show_title: header.show_title,
     logo_path: header.logo_path, logo_url: header.logo_url, logo_height: header.logo_height, note: '',
   };
   return { header: { ...plainHeader, pages: 'all', custom_pages: '', first_page }, footer: plainFooter };
@@ -157,6 +160,44 @@ export const HEADER_TEXT_MAX = 75;
 
 const HF_CLIP: React.CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
 const HF_WRAP: React.CSSProperties = { whiteSpace: 'pre-line', overflowWrap: 'anywhere' };
+
+const HF_COLOR = /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.]+%?\s*,\s*[\d.]+%?\s*,\s*[\d.]+%?\s*(,\s*[\d.]+\s*)?\))$/i;
+const hfEsc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const hfPlainHtml = (t: string) => hfEsc(t).replace(/\r\n|\r|\n/g, '<br>');
+
+function hfCleanHtml(root: HTMLElement): string {
+  let out = '';
+  const color = (v: string | null | undefined) => {
+    const c = (v || '').trim();
+    return HF_COLOR.test(c) && !/^rgba\([^)]*,\s*0\s*\)$/i.test(c) ? c : '';
+  };
+  const walk = (node: Node) => {
+    node.childNodes.forEach(n => {
+      if (n.nodeType === Node.TEXT_NODE) { out += hfEsc(n.textContent || ''); return; }
+      if (!(n instanceof HTMLElement)) return;
+      const tag = n.tagName;
+      if (tag === 'BR') { out += '<br>'; return; }
+      const block = tag === 'DIV' || tag === 'P';
+      if (block && out !== '' && !out.endsWith('<br>')) out += '<br>';
+      const st = n.style;
+      const weight = st.fontWeight;
+      const b = tag === 'B' || tag === 'STRONG' || weight === 'bold' || weight === 'bolder' || Number(weight) >= 600;
+      const i = tag === 'I' || tag === 'EM' || st.fontStyle === 'italic';
+      const u = tag === 'U' || /underline/.test(st.textDecoration || st.textDecorationLine || '');
+      const fg = color(tag === 'FONT' ? n.getAttribute('color') : null) || color(st.color);
+      const bg = color(st.backgroundColor);
+      const css = [fg && `color: ${fg}`, bg && `background-color: ${bg}`].filter(Boolean).join('; ');
+      const open = (css ? `<span style="${css}">` : '') + (b ? '<b>' : '') + (i ? '<i>' : '') + (u ? '<u>' : '');
+      const close = (u ? '</u>' : '') + (i ? '</i>' : '') + (b ? '</b>' : '') + (css ? '</span>' : '');
+      out += open;
+      walk(n);
+      out += close;
+    });
+  };
+  walk(root);
+  out = out.replace(/(<br>)+$/, '').replace(/<(b|i|u)><\/\1>|<span style="[^"]*"><\/span>/g, '');
+  return /<(b|i|u|span)\b/.test(out) ? out : '';
+}
 
 // ── Component ────────────────────────────────────────────────────────────────
 /**
@@ -356,6 +397,7 @@ export default function HeaderFooterPanel({
   const startDrag = (which: 'logo' | 'title') => (e: React.MouseEvent) => {
     if (readOnly || (pageChrome && hfMode !== 'header')) return;
     if (e.button !== 0) return;
+    draggedRef.current = false;
     e.preventDefault();
     // Stop the wrapper's onClick from interpreting this as "open settings".
     e.stopPropagation();
@@ -555,6 +597,8 @@ export default function HeaderFooterPanel({
   const firstLogoAlign = logoOnLeft ? leftAlign : rightAlign;
   const firstTitleAlign = logoOnLeft ? rightAlign : leftAlign;
   const editingFirst = !!first && editFirst && hfMode === 'header';
+  const firstNoteShown = !!first && (editingFirst || !!first.note);
+  const firstLogoShown = !!first?.show_logo && (!!firstLogo || editingFirst);
 
   const bandBg = (c: string) => (pageColor && /^#(fff|ffffff)$/i.test(c.trim()) ? pageColor : c);
 
@@ -606,7 +650,7 @@ export default function HeaderFooterPanel({
     };
     const onDown = (e: MouseEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest('.tpl-popover-backdrop, .tpl-hf-bar')) return;
+      if (t.closest('.tpl-popover-backdrop, .tpl-hf-bar, [data-hf-keep]')) return;
       const band = hfMode === 'header' ? headerRef.current : footerRef.current;
       if (band?.contains(t)) return;
       setHfMode(null);
@@ -773,11 +817,13 @@ export default function HeaderFooterPanel({
               )}
               <EditableText
                 value={header.title}
+                rich={pageChrome}
+                html={header.title_html}
                 placeholder={pageChrome ? '[Type here]' : 'Company Name'}
                 readOnly={readOnly || !editingHeader}
                 maxLength={HEADER_TEXT_MAX}
                 titleAttr={!pageChrome && (header.title || '').length > 18 ? header.title : undefined}
-                onChange={(v) => setHeader({ ...header, title: v.slice(0, HEADER_TEXT_MAX) })}
+                onChange={(v, h) => setHeader({ ...header, title: v.slice(0, HEADER_TEXT_MAX), title_html: h })}
                 /* Single-line with an ellipsis instead of wrapping to 2–3 lines in
                    the narrow title block; hover shows the full name. While editing,
                    contentEditable scrolls horizontally so the caret stays visible. */
@@ -785,11 +831,13 @@ export default function HeaderFooterPanel({
               />
               <EditableText
                 value={header.subtitle}
+                rich={pageChrome}
+                html={header.subtitle_html}
                 placeholder="Subtitle (optional)"
                 readOnly={readOnly || !editingHeader}
                 maxLength={HEADER_TEXT_MAX}
                 titleAttr={!pageChrome && (header.subtitle || '').length > 18 ? header.subtitle : undefined}
-                onChange={(v) => setHeader({ ...header, subtitle: v.slice(0, HEADER_TEXT_MAX) })}
+                onChange={(v, h) => setHeader({ ...header, subtitle: v.slice(0, HEADER_TEXT_MAX), subtitle_html: h })}
                 style={{ fontSize: 11.5, opacity: 0.7, marginTop: 2, maxWidth: '100%', ...(pageChrome ? HF_WRAP : HF_CLIP) }}
               />
             </div>
@@ -800,15 +848,19 @@ export default function HeaderFooterPanel({
             style={{
               position: 'absolute', top: 0, left: printMode ? pageML + 14 : 0, right: printMode ? pageMR + 14 : 0,
               minHeight: '100%', boxSizing: 'border-box', padding: `${pageChrome ? 14 : 32}px 0 12px`,
-              display: 'flex', flexDirection: logoOnLeft ? 'row' : 'row-reverse', alignItems: 'center',
+              display: 'flex', flexWrap: 'wrap', flexDirection: logoOnLeft ? 'row' : 'row-reverse', alignItems: 'center', alignContent: firstNoteShown ? 'flex-start' : 'center',
               background: bandBg(header.background),
             }}>
-            <div ref={firstNoteRef} style={{ width: `${100 - titleCellPct}%`, minWidth: 0, textAlign: firstLogoAlign }}>
-              {first.show_logo && (firstLogo || editingFirst) && (
+            <div style={{ width: `${100 - titleCellPct}%`, minWidth: 0, textAlign: firstLogoAlign }}>
+              {firstLogoShown && (
                 <span className="tpl-hf-first__logo" role={editingFirst ? 'button' : undefined}
-                  title={editingFirst ? 'Click to change the page 1 logo' : undefined}
-                  onClick={editingFirst ? () => chooseLogo('first') : undefined}
-                  style={{ display: 'block', width: 'max-content', maxWidth: '100%', cursor: editingFirst ? 'pointer' : 'default', margin: firstLogoAlign === 'right' ? '0 0 0 auto' : firstLogoAlign === 'center' ? '0 auto' : 0 }}>
+                  title={editingFirst ? 'Drag to move the logo, click to change the page 1 logo' : undefined}
+                  onMouseDown={editingFirst ? startDrag('logo') : undefined}
+                  onClick={editingFirst ? () => {
+                    if (draggedRef.current) { draggedRef.current = false; return; }
+                    chooseLogo('first');
+                  } : undefined}
+                  style={{ display: 'block', width: 'max-content', maxWidth: '100%', cursor: editingFirst ? 'grab' : 'default', margin: firstLogoAlign === 'right' ? '0 0 0 auto' : firstLogoAlign === 'center' ? '0 auto' : 0 }}>
                   {firstLogo ? (
                     <img src={firstLogo} alt="" draggable={false}
                       style={{ display: 'block', height: firstLogoPx, maxWidth: 'min(260px, 100%)', objectFit: 'contain' }} />
@@ -819,41 +871,51 @@ export default function HeaderFooterPanel({
                   )}
                 </span>
               )}
-              {(editingFirst || !!first.note) && (
-                <EditableText
-                  value={first.note ?? ''}
-                  placeholder="[Type here]"
-                  readOnly={readOnly || !editingFirst}
-                  maxLength={HF_NOTE_MAX}
-                  onChange={v => setHeader({ ...header, first_page: { ...first, note: v.slice(0, HF_NOTE_MAX) } })}
-                  style={{ ...HF_WRAP, marginTop: first.show_logo && (firstLogo || editingFirst) ? 6 : 0, fontSize: 11, lineHeight: 1.4 }}
-                />
-              )}
             </div>
-            <div style={{ width: `${titleCellPct}%`, minWidth: 0, textAlign: firstTitleAlign }}>
+            <div style={{
+              width: `${titleCellPct}%`, minWidth: 0, textAlign: firstTitleAlign,
+            }}>
               {first.show_title && (editingFirst || first.title || first.subtitle) && (
                 <div style={{ display: 'inline-block', maxWidth: '100%', textAlign: header.align === 'left' || header.align === 'center' ? header.align : 'right' }}>
                   <EditableText
                     value={first.title}
+                    rich={pageChrome}
+                    html={first.title_html}
                     placeholder="[Type here]"
                     readOnly={readOnly || !editingFirst}
                     maxLength={HEADER_TEXT_MAX}
-                    onChange={v => setHeader({ ...header, first_page: { ...first, title: v.slice(0, HEADER_TEXT_MAX) } })}
+                    onChange={(v, h) => setHeader({ ...header, first_page: { ...first, title: v.slice(0, HEADER_TEXT_MAX), title_html: h } })}
                     style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.3, maxWidth: '100%', ...HF_WRAP }}
                   />
                   {(editingFirst || !!first.subtitle) && (
                     <EditableText
                       value={first.subtitle}
+                      rich={pageChrome}
+                      html={first.subtitle_html}
                       placeholder="Subtitle (optional)"
                       readOnly={readOnly || !editingFirst}
                       maxLength={HEADER_TEXT_MAX}
-                      onChange={v => setHeader({ ...header, first_page: { ...first, subtitle: v.slice(0, HEADER_TEXT_MAX) } })}
+                      onChange={(v, h) => setHeader({ ...header, first_page: { ...first, subtitle: v.slice(0, HEADER_TEXT_MAX), subtitle_html: h } })}
                       style={{ fontSize: 11.5, opacity: 0.7, marginTop: 2, maxWidth: '100%', ...HF_WRAP }}
                     />
                   )}
                 </div>
               )}
             </div>
+            {firstNoteShown && (
+              <div ref={firstNoteRef} style={{ flex: '0 0 100%', order: 2, minWidth: 0, marginTop: 6, textAlign: 'left' }}>
+                <EditableText
+                  value={first.note ?? ''}
+                  rich={pageChrome}
+                  html={first.note_html}
+                  placeholder="[Type here]"
+                  readOnly={readOnly || !editingFirst}
+                  maxLength={HF_NOTE_MAX}
+                  onChange={(v, h) => setHeader({ ...header, first_page: { ...first, note: v.slice(0, HF_NOTE_MAX), note_html: h } })}
+                  style={{ ...HF_WRAP, fontSize: 11, lineHeight: 1.4 }}
+                />
+              </div>
+            )}
             {!editingFirst && !firstLogo && !first.note && !(first.show_title && (first.title || first.subtitle)) && !readOnly && (
               <span className="tpl-hf-first__hint">First page header · double-click to type</span>
             )}
@@ -1015,7 +1077,7 @@ function HeaderEditor({
             </HfCount>
           </div>
           <textarea rows={3} value={header.title} maxLength={HEADER_TEXT_MAX}
-            onChange={e => setHeader({ ...header, title: e.target.value.slice(0, HEADER_TEXT_MAX) })}
+            onChange={e => setHeader({ ...header, title: e.target.value.slice(0, HEADER_TEXT_MAX), title_html: undefined })}
             placeholder={'e.g. Inorbvict Healthcare\nNew Delhi Office'}
             className={clm ? 'mk-input' : 'tpl-popover-input'}
             style={clm ? undefined : { ...inputStyle, resize: 'vertical', minHeight: 64, lineHeight: 1.4 }} />
@@ -1028,7 +1090,7 @@ function HeaderEditor({
             </HfCount>
           </div>
           <textarea rows={3} value={header.subtitle} maxLength={HEADER_TEXT_MAX}
-            onChange={e => setHeader({ ...header, subtitle: e.target.value.slice(0, HEADER_TEXT_MAX) })}
+            onChange={e => setHeader({ ...header, subtitle: e.target.value.slice(0, HEADER_TEXT_MAX), subtitle_html: undefined })}
             placeholder={'e.g. Confidential\nDocument: Offer Letter'}
             className={clm ? 'mk-input' : 'tpl-popover-input'}
             style={clm ? undefined : { ...inputStyle, resize: 'vertical', minHeight: 64, lineHeight: 1.4 }} />
@@ -1328,12 +1390,14 @@ function PageScopeField({ cfg, onChange }: {
  * editing, so popover edits / external resets stay visible.
  */
 function EditableText({
-  value, placeholder, readOnly, onChange, style, maxLength, titleAttr,
+  value, html, rich, placeholder, readOnly, onChange, style, maxLength, titleAttr,
 }: {
   value: string;
+  html?: string;
+  rich?: boolean;
   placeholder?: string;
   readOnly?: boolean;
-  onChange: (next: string) => void;
+  onChange: (next: string, html?: string) => void;
   style?: React.CSSProperties;
   /* Native tooltip — shows the full text on hover when the field truncates. */
   titleAttr?: string;
@@ -1352,10 +1416,15 @@ function EditableText({
     const el = ref.current;
     if (!el) return;
     if (focused) return;
+    if (rich) {
+      const next = html || hfPlainHtml(value || '');
+      if (el.innerHTML !== next) el.innerHTML = next;
+      return;
+    }
     if ((el.innerText || '') !== (value || '')) {
       el.innerText = value || '';
     }
-  }, [value, focused]);
+  }, [value, html, rich, focused]);
 
   const stop = (e: React.MouseEvent | React.KeyboardEvent) => e.stopPropagation();
 
@@ -1374,6 +1443,11 @@ function EditableText({
         setFocused(false);
         const raw = e.currentTarget.innerText || '';
         const next = maxLength ? raw.slice(0, maxLength) : raw;
+        if (rich) {
+          const nextHtml = next === raw ? hfCleanHtml(e.currentTarget) : '';
+          if (next !== value || nextHtml !== (html || '')) onChange(next, nextHtml || undefined);
+          return;
+        }
         if (next !== value) onChange(next);
       }}
       /* Refuse a keystroke that would push the field past the cap. Only

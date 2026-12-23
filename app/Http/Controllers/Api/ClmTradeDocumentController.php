@@ -208,6 +208,7 @@ class ClmTradeDocumentController extends Controller
     public function namesStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
         $data = $request->validate(['name' => 'required|string|max:255']);
@@ -217,20 +218,20 @@ class ClmTradeDocumentController extends Controller
                 'errors' => ['name' => ['The name cannot contain HTML or < > characters.']]], 422);
         }
 
-        $result = DB::transaction(function () use ($user, $name) {
+        $result = DB::transaction(function () use ($user, $name, $saveBranch) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
 
             $dupe = ClmTradeDocName::query()
                 ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
-            MasterVisibility::applyReadScope($dupe, $user, $user->branch_id ?: null);
+            MasterVisibility::applyReadScope($dupe, $user, $saveBranch);
             if ($dupe->exists()) {
                 return ['dupe' => true];
             }
 
-            $code = $this->nextCode(ClmTradeDocName::class, $user->client_id, $user->branch_id, 'TDN-');
+            $code = $this->nextCode(ClmTradeDocName::class, $user->client_id, $saveBranch, 'TDN-');
             return ['row' => ClmTradeDocName::create([
                 'client_id'  => $user->client_id,
-                'branch_id'  => $user->branch_id,
+                'branch_id'  => $saveBranch,
                 'code'       => $code,
                 'name'       => $name,
                 'created_by' => $user->id,
@@ -405,6 +406,7 @@ class ClmTradeDocumentController extends Controller
     public function libraryStore(Request $request)
     {
         $user = $request->user(); if (!$user) abort(401);
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
         $this->normaliseScopeAlias($request);
@@ -431,14 +433,14 @@ class ClmTradeDocumentController extends Controller
         // No regulatory sent: take the segment's, so a highly regulated segment is not stored as 'less'.
         $data['regulatory'] = $data['regulatory'] ?? $this->singleSegmentRegulatory($user, $data['segment'], null) ?? ClmTradeDocLibrary::REG_LESS;
 
-        $result = DB::transaction(function () use ($user, $data) {
+        $result = DB::transaction(function () use ($user, $data, $saveBranch) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
             // Re-checked under the lock: two parallel creates both cleared the check before.
             if ($this->duplicateTitle($user, $data['title'], $data['name'])) return ['dupe' => true];
-            $code = $this->nextCode(ClmTradeDocLibrary::class, $user->client_id, $user->branch_id, 'TDL-');
+            $code = $this->nextCode(ClmTradeDocLibrary::class, $user->client_id, $saveBranch, 'TDL-');
             return ['row' => ClmTradeDocLibrary::create($data + [
                 'client_id'  => $user->client_id,
-                'branch_id'  => $user->branch_id,
+                'branch_id'  => $saveBranch,
                 'code'       => $code,
                 'regulatory' => $data['regulatory'] ?? ClmTradeDocLibrary::REG_LESS,
                 // Spelled out so the created row answers with its scope, not a null the column defaults away.

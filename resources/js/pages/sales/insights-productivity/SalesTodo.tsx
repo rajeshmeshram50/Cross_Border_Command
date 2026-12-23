@@ -17,9 +17,9 @@ import { Shimmer, ShimmerTable } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { meetingsApi } from './salesTodoApi';
-import { MeetingActions, OverdueTag, StatusPill, platformIcon, typeIcon, type MeetingHandlers } from './meeting-planner/MeetingBits';
+import { MeetingActions, MeetingPopupShimmer, OverdueTag, StatusPill, loadMeetingOptions, platformIcon, typeIcon, type MeetingHandlers } from './meeting-planner/MeetingBits';
 import {
-  dmy, initials, isFinal, notesOf, slot, toMeeting,
+  dmy, initials, isFinal, slot, toMeeting,
   type Meeting, type MeetingMode, type StatusFilter,
 } from './meeting-planner/meetingModel';
 
@@ -50,7 +50,7 @@ const SUBS: { key: StatusFilter; label: (virt: boolean) => string; icon: () => R
 
 /** Text the search box matches against, built once per meeting. */
 const haystack = (m: Meeting) =>
-  [m.code, m.oppId, m.personName, m.email, m.phone, m.platform, m.link, m.venue, dmy(m.date), m.date, m.agenda, m.status].join(' ').toLowerCase();
+  [m.code, m.oppId, m.customerName, m.personName, m.email, m.phone, m.platform, m.link, m.venue, dmy(m.date), m.date, m.agenda, m.status].join(' ').toLowerCase();
 
 const newestFirst = (a: Meeting, b: Meeting) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || b.id - a.id;
 
@@ -93,6 +93,8 @@ export default function SalesTodo() {
       .finally(() => { if (token === reqRef.current) setLoading(false); });
   }, [canView, scope, toast]);
   useEffect(() => { load(); }, [load]);
+  /* The dropdown lists, fetched alongside the meetings so the popups open with them ready. */
+  useEffect(() => { if (canView) loadMeetingOptions().catch(() => {}); }, [canView]);
 
   /* ?add=1 (header quick action "Add Meeting") opens the add flow once. */
   const [params, setParams] = useSearchParams();
@@ -213,7 +215,7 @@ export default function SalesTodo() {
     {
       key: 'status', label: 'Meeting Status', width: 132,
       render: r => {
-        const n = notesOf(r.id), last = n.postponed?.[n.postponed.length - 1];
+        const n = r.notes, last = n.postponed?.[n.postponed.length - 1];
         const title = r.status === 'Postponed' && last ? `${last.reason}${last.note ? ` — ${last.note}` : ''}`
           : r.status === 'Cancelled' && n.cancelReason ? `${n.cancelReason}${n.cancelNote ? ` — ${n.cancelNote}` : ''}` : undefined;
         return <StatusPill m={r} title={title} />;
@@ -270,8 +272,8 @@ export default function SalesTodo() {
         <MasterScrollArea>
           {loading || (swapping && view === 'list') ? (
             view === 'cal' ? <CalendarShimmer /> : (
-              /* Same skeleton as the Customers list: one row per row the page will show. */
-              <ShimmerTable rows={listed.length ? Math.min(rpp, listed.length) : loading ? rpp : 3} cols={10} />
+              /* As the Customers list: ShimmerTable, one bar per column; at least 10 rows, up to the page size. */
+              <ShimmerTable rows={Math.max(10, Math.min(rpp, listed.length || rpp))} cols={columns.length} />
             )
           ) : failed ? (
             <MasterListEmpty icon={MasterIcon.calendar(null)} title="Meetings could not be loaded">
@@ -295,11 +297,12 @@ export default function SalesTodo() {
 
         {view === 'list' && !failed && (
           <TableFooter unit={listed.length === 1 ? 'meeting' : 'meetings'} total={listed.length} page={curPage} pageSize={rpp}
-            onPage={setPage} onPageSize={n => { setRpp(n); setPage(1); }} pageSizeOptions={[10, 25, 50]} loading={loading} />
+            onPage={setPage} onPageSize={n => { setRpp(n); setPage(1); }} pageSizeOptions={[10, 25, 50]} loading={loading && rows.length === 0} />
         )}
       </MasterPanel>
 
-      <Suspense fallback={null}>
+      {/* Until a popup's code has loaded (first open), its skeleton shows in the same frame, like the Customers form. */}
+      <Suspense fallback={dlg ? <MeetingPopupShimmer kind={dlg.kind} m={'m' in dlg ? dlg.m : undefined} onClose={() => setDlg(null)} /> : null}>
         {dlg?.kind === 'add' && (
           <MeetingFormPopup preset={dlg.preset} preDate={dlg.date} onClose={() => setDlg(null)} onSaved={onSaved} />
         )}

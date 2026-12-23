@@ -20,6 +20,17 @@ class CtcAuditTime
         }
     }
 
+    /** The stored "d M Y H:i" (UTC) stamp as ISO 8601 in India time, for sorting and date-time display; null when empty. */
+    public static function iso(?string $s): ?string
+    {
+        if ($s === null || $s === '' || $s === '—') return null;
+        try {
+            return Carbon::parse($s, 'UTC')->setTimezone(self::DISPLAY_TZ)->toIso8601String();
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
     public static function entries($arr): array
     {
         return array_map(function ($e) {

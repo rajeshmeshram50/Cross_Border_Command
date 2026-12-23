@@ -159,7 +159,7 @@ export default function ClmAgreementsPage() {
         const used = (r.in_use ?? 0) > 0;
         return (
           <MkActions>
-            <MkAction icon={MasterIcon.edit(null)} locked={used} disabled={actBusy}
+            <MkAction icon={MasterIcon.edit(null, 2.3, { className: 'cdl-act-ico' })} locked={used} disabled={actBusy}
               label={used ? `${r.code} is used by ${plural(r.in_use ?? 0, 'agreement')} — it can no longer be edited` : 'Edit Agreement Type'}
               onClick={() => used
                 ? toast.warning('Agreement type in use', `${r.name} (${r.code}) is used by ${plural(r.in_use ?? 0, 'agreement')}, so it can no longer be edited.`)
@@ -173,14 +173,14 @@ export default function ClmAgreementsPage() {
   ];
 
   const libColumns = (start: number): MasterColumn<AgrLib>[] => [
-    { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Agreement ID', width: 150, render: r => <MkCode code={agShownCode(r.code)} date={clmDate(r.created_at)} /> },
+    { key: 'sr', label: 'Sr. No', width: 52, render: (_, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Agreement ID', width: 128, render: r => <MkCode code={agShownCode(r.code)} date={clmDate(r.created_at)} /> },
     {
-      key: 'title', label: 'Agreement Title', width: 310, align: 'left',
+      key: 'title', label: 'Agreement Title', width: 278, share: 22, align: 'left',
       render: r => <ClmLibTitleCell title={r.title || 'Untitled agreement'} used={!!(r.in_use || r.is_signed)} by={creatorOf(r)} />,
     },
     {
-      key: 'type', label: 'Agreement Type', width: 340, align: 'left',
+      key: 'type', label: 'Agreement Type', width: 230, share: 17, align: 'left',
       render: r => { const t = typeOf(r.agreement_type); return <ClmLibTypeCell name={r.agreement_type} code={t?.code} count={t?.in_use ?? 0} />; },
     },
     {
@@ -188,23 +188,23 @@ export default function ClmAgreementsPage() {
       render: r => <ClmLibSegmentCell segment={r.segment} regulatory={r.regulatory} segByName={segByName} />,
     },
     {
-      key: 'party', label: 'Applicable Parties', width: 300, align: 'left',
+      key: 'party', label: 'Applicable Parties', width: 260, share: 19, align: 'left',
       render: r => <ClmLibPartyCell party={r.party} onMore={() => setPartyView(r)} />,
     },
     {
-      key: 'act', label: 'Action', width: 150,
+      key: 'act', label: 'Action', width: 162,
       render: r => {
         const used = !!(r.in_use || r.is_signed);
         return (
           <MkActions>
-            <MkAction icon={MasterIcon.edit(null)} locked={used} busy={openingId === r.id} disabled={actBusy && openingId !== r.id}
+            <MkAction icon={MasterIcon.edit(null, 2.3, { className: 'cdl-act-ico' })} locked={used} busy={openingId === r.id} disabled={actBusy && openingId !== r.id}
               label={used ? `${agShownCode(r.code)} is in use — it can no longer be edited` : openingId === r.id ? 'Opening the agreement…' : 'Edit Agreement'}
               onClick={() => used
                 ? toast.warning('Agreement in use', `${r.title} (${agShownCode(r.code)}) is used by a live agreement, so it can no longer be edited.`)
                 : void openEdit(r)} />
             <MkSwitch on={statusOf('lib', r) === 'active'} label={statusOf('lib', r) === 'active' ? 'Active' : 'Inactive'}
               busy={statusBusy === `lib:${r.id}`} disabled={actBusy} onClick={() => toggleStatus('lib', r)} />
-            <MkAction soft icon={MasterIcon.download(null)} label="Download agreement draft (PDF / Word)"
+            <MkAction soft icon={MasterIcon.download(null, 2.3, { className: 'cdl-act-ico' })} label="Download agreement draft (PDF / Word)"
               busy={dl.busyId === r.id} disabled={actBusy && dl.busyId !== r.id}
               onClick={() => { if (!actBusy) dl.open(r); }} />
           </MkActions>
@@ -214,7 +214,7 @@ export default function ClmAgreementsPage() {
   ];
 
   return (
-    <MasterPage className="clm-page">
+    <MasterPage className="clm-page cdl-page">
       {wizard && <style>{CLM_CSS}</style>}
       <MasterHeader
         icon={ICON.users}

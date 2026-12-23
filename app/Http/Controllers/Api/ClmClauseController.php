@@ -68,10 +68,10 @@ class ClmClauseController extends Controller
     }
 
     /** A clause must point at a clause type that exists for this client, matched by name. */
-    private function clauseTypeExists($user, string $name): bool
+    private function clauseTypeExists($user, string $name, ?int $branch = null): bool
     {
         $q = ClmClauseType::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($name))]);
-        MasterVisibility::applyReadScope($q, $user, $user->branch_id ?: null);
+        MasterVisibility::applyReadScope($q, $user, $branch ?? ($user->branch_id ?: null));
         return $q->exists();
     }
 
@@ -150,6 +150,7 @@ class ClmClauseController extends Controller
     public function typesStore(Request $request)
     {
         $user = $request->user();
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         if (!$user) abort(401);
         if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
@@ -161,19 +162,19 @@ class ClmClauseController extends Controller
             'status'      => ['sometimes', Rule::in(['active', 'inactive'])],
         ]);
 
-        $row = DB::transaction(function () use ($user, $data) {
+        $row = DB::transaction(function () use ($user, $data, $saveBranch) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
             // Inside the lock: parallel creates of one name cannot all pass the check.
             $dup = ClmClauseType::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['name']))]);
-            MasterVisibility::applyReadScope($dup, $user, $user->branch_id ?: null);
+            MasterVisibility::applyReadScope($dup, $user, $saveBranch);
             if ($dup->exists()) {
                 throw new HttpResponseException(response()->json(
                     ['status' => false, 'message' => 'A clause type with this name already exists.'], 409));
             }
-            $code = $this->nextCode(ClmClauseType::class, $user->client_id, $user->branch_id, 'CLT');
+            $code = $this->nextCode(ClmClauseType::class, $user->client_id, $saveBranch, 'CLT');
             return ClmClauseType::create([
                 'client_id'   => $user->client_id,
-                'branch_id'   => $user->branch_id,
+                'branch_id'   => $saveBranch,
                 'code'        => $code,
                 'name'        => trim($data['name']),
                 'description' => trim($data['description'] ?? ''),
@@ -364,7 +365,9 @@ class ClmClauseController extends Controller
     private function clauseUsageSet(int $clientId): array
     {
         $sources = [
-            ['ctc_contracts', "coalesce(t.content, '') || ' ' || coalesce(t.versions::jsonb::text, '')"],
+            // Older version contents live in ctc_contract_versions (no longer in the versions JSON).
+            ['ctc_contracts', "coalesce(t.content, '')"],
+            ['ctc_contract_versions', "coalesce(t.content, '')"],
             ['clm_agreement_library', "coalesce(t.content, '')"],
             ['clm_tnc_library', "coalesce(t.content, '')"],
             ['clm_trade_doc_library', "coalesce(t.content, '')"],
@@ -404,7 +407,8 @@ class ClmClauseController extends Controller
         // The same Clause Library picker also inserts clauses into Agreement Library templates, T&C
         // entries and Trade Document drafts - a clause printed in any of them is in use too.
         $sources = [
-            ['ctc_contracts', "coalesce(content, '') || ' ' || coalesce(versions::jsonb::text, '')"],
+            ['ctc_contracts', "coalesce(content, '')"],
+            ['ctc_contract_versions', "coalesce(content, '')"],
             ['clm_agreement_library', "coalesce(content, '')"],
             ['clm_tnc_library', "coalesce(content, '')"],
             ['clm_trade_doc_library', "coalesce(content, '')"],
@@ -448,6 +452,7 @@ class ClmClauseController extends Controller
     public function libraryStore(Request $request)
     {
         $user = $request->user();
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         if (!$user) abort(401);
         if ($stop = $this->denied($user, 'add')) return $stop;
         if (!$user->client_id) return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
@@ -461,23 +466,23 @@ class ClmClauseController extends Controller
             'content'       => 'nullable|string|max:' . self::CONTENT_MAX,
             'status'        => ['sometimes', Rule::in(['active', 'inactive'])],
         ], ['content.max' => 'The clause is too long. Keep it under 256 KB.']);
-        if (!$this->clauseTypeExists($user, $data['clause_type'])) {
+        if (!$this->clauseTypeExists($user, $data['clause_type'], $saveBranch)) {
             return response()->json(['status' => false, 'message' => 'Pick one of the clause types.',
                 'errors' => ['clause_type' => ['That clause type was not found.']]], 422);
         }
 
-        $row = DB::transaction(function () use ($user, $data) {
+        $row = DB::transaction(function () use ($user, $data, $saveBranch) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
             $dup = ClmClauseLibrary::query()->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['name']))]);
-            MasterVisibility::applyReadScope($dup, $user, $user->branch_id ?: null);
+            MasterVisibility::applyReadScope($dup, $user, $saveBranch);
             if ($dup->exists()) {
                 throw new HttpResponseException(response()->json(
                     ['status' => false, 'message' => 'A clause with this name already exists.'], 409));
             }
-            $code = $this->nextCode(ClmClauseLibrary::class, $user->client_id, $user->branch_id, 'CL');
+            $code = $this->nextCode(ClmClauseLibrary::class, $user->client_id, $saveBranch, 'CL');
             return ClmClauseLibrary::create([
                 'client_id'     => $user->client_id,
-                'branch_id'     => $user->branch_id,
+                'branch_id'     => $saveBranch,
                 'code'          => $code,
                 'clause_type'   => trim($data['clause_type']),
                 'name'          => trim($data['name']),

@@ -39,6 +39,241 @@ class CtcContractController extends Controller
         return CtcAuditTime::entries($arr);
     }
 
+    private function iso(?string $s): ?string
+    {
+        return CtcAuditTime::iso($s);
+    }
+
+    /* ── Who may do what ──
+       Admin of the contract: client admin / client user / super admin, or the branch user of its branch.
+       Editor: the drafter (created_by) or an admin. Viewer: an editor, anyone of the same branch
+       (as the list), or one of its approvers. */
+    private function isAdminFor($user, CtcContract $c): bool
+    {
+        if (in_array($user->user_type, ['super_admin', 'client_admin', 'client_user'], true)) return true;
+        return $user->user_type === 'branch_user' && $user->branch_id && (int) $user->branch_id === (int) $c->branch_id;
+    }
+
+    private function canEdit($user, CtcContract $c): bool
+    {
+        return (int) $c->created_by === (int) $user->id || $this->isAdminFor($user, $c);
+    }
+
+    private function canView($user, CtcContract $c): bool
+    {
+        if ($this->canEdit($user, $c)) return true;
+        if (!$user->branch_id || (int) $c->branch_id === (int) $user->branch_id) return true;
+        return $this->isApprover($c, $user);
+    }
+
+    /** The contract of the user's client, 404 when it is not theirs to see, 403 when $edit and they may not edit it. */
+    private function findFor(Request $request, int $id, bool $edit = false): CtcContract
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $row = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
+        if (!$this->canView($user, $row)) abort(404);
+        if ($edit && !$this->canEdit($user, $row)) {
+            abort(response()->json(['status' => false, 'message' => 'Only the drafter or an admin can change this agreement.'], 403));
+        }
+        return $row;
+    }
+
+    private function refuse(string $message, int $code = 422)
+    {
+        abort(response()->json(['status' => false, 'message' => $message], $code));
+    }
+
+    /* ── Shapes shared by the lists, show and the actions ── */
+
+    private function approversOut(CtcContract $c): array
+    {
+        $approvers = array_values($c->approvers ?? []);
+        if (empty($approvers) && $c->primary_approver_name) {
+            $approvers = [['name' => $c->primary_approver_name, 'email' => $c->primary_approver_email, 'status' => $c->approval_status ?: 'pending']];
+        }
+        return array_map(fn ($a) => [
+            'user_id'     => $a['user_id'] ?? null,
+            'name'        => $a['name'] ?? '—',
+            'email'       => $a['email'] ?? null,
+            'role'        => $a['role'] ?? null,
+            'mandatory'   => (bool) ($a['mandatory'] ?? false),
+            'designation' => $a['designation'] ?? null,
+            'department'  => $a['department'] ?? null,
+            'status'      => $a['status'] ?? 'pending',
+            'acted_at'    => !empty($a['acted_at']) ? $this->istStr($a['acted_at']) : null,
+            'acted_at_iso' => $this->iso($a['acted_at'] ?? null),
+            'remark'      => $a['remark'] ?? null,
+        ], $approvers);
+    }
+
+    private function signersOut(CtcContract $c): array
+    {
+        return array_map(fn ($r) => [
+            'name'           => $r['name'] ?? '—',
+            'email'          => $r['email'] ?? null,
+            'role'           => $r['role'] ?? null,
+            'signed'         => !empty($r['signed']) && empty($r['declined']),
+            'signed_at'      => !empty($r['signed_at']) ? $this->istStr($r['signed_at']) : null,
+            'declined'       => !empty($r['declined']),
+            'decline_reason' => $r['decline_reason'] ?? null,
+        ], array_values(array_filter($c->signing_recipients ?? [], 'is_array')));
+    }
+
+    /** Counterparty as the lists show it: source_id is the party code, referred the "referred as" name. */
+    private function cpOut(array $cp): array
+    {
+        return [
+            'name'       => $cp['name'] ?? '—',
+            'code'       => $cp['source_id'] ?? null,
+            'type'       => $cp['source_type'] ?? null,
+            'badge'      => $cp['badge'] ?? null,
+            'referredAs' => $cp['referred'] ?? null,
+            'country'    => $cp['country'] ?? null,
+        ];
+    }
+
+    private function firstCp(CtcContract $c): ?array
+    {
+        $cp = collect($c->counterparties ?? [])->first(fn ($x) => is_array($x));
+        return $cp ? $this->cpOut($cp) : null;
+    }
+
+    private function clarificationsOut(CtcContract $c): array
+    {
+        return array_map(function ($x) {
+            $answered = trim((string) ($x['response'] ?? '')) !== '';
+            return [
+                'id'                => $x['id'] ?? null,
+                'query'             => $x['query'] ?? '',
+                'by'                => $x['by'] ?? null,
+                'by_email'          => $x['by_email'] ?? null,
+                'date'              => !empty($x['date']) ? $this->istStr($x['date']) : null,
+                'date_iso'          => $this->iso($x['date'] ?? null),
+                'response'          => $x['response'] ?? '',
+                'response_date'     => !empty($x['response_date']) ? $this->istStr($x['response_date']) : null,
+                'response_date_iso' => $this->iso($x['response_date'] ?? null),
+                'responded_by'      => $x['responded_by'] ?? null,
+                'resolved'          => (bool) ($x['resolved'] ?? false),
+                'resolved_at'       => !empty($x['resolved_at']) ? $this->istStr($x['resolved_at']) : null,
+                'resolved_by'       => $x['resolved_by'] ?? null,
+                'new_response'      => $answered && empty($x['resolved']),
+            ];
+        }, array_values(array_filter($c->clarifications ?? [], 'is_array')));
+    }
+
+    private function notesOut(CtcContract $c): array
+    {
+        return array_map(fn ($n) => [
+            'id'       => $n['id'] ?? null,
+            'text'     => $n['text'] ?? '',
+            'audience' => $n['audience'] ?? 'all',
+            'by'       => $n['by'] ?? null,
+            'by_email' => $n['by_email'] ?? null,
+            'by_role'  => $n['by_role'] ?? null,
+            'date'     => !empty($n['date']) ? $this->istStr($n['date']) : null,
+            'date_iso' => $this->iso($n['date'] ?? null),
+        ], array_values(array_filter($c->notes ?? [], 'is_array')));
+    }
+
+    /** List counters and the type code, the same on every list row. */
+    private function commonListFields(CtcContract $c): array
+    {
+        return [
+            'agreementTypeId'   => $c->agreement_type_id,
+            'agreementTypeCode' => $c->relationLoaded('agreementType') ? $c->agreementType?->code : null,
+            'currentVersion'    => (int) $c->current_version,
+            'currentRound'      => (int) $c->current_round,
+            'declined'          => (bool) $c->cp_declined,
+            'clarCount'         => (int) $c->clar_total,
+            'clarOpen'          => (int) $c->clar_open,
+            'noteCount'         => (int) $c->note_count,
+            'lastMessageAt'     => $c->last_message_at?->setTimezone(self::DISPLAY_TZ)->toIso8601String(),
+            'firstCp'           => $this->firstCp($c),
+            'submittedAt'       => ($c->submitted_at ?: $c->created_at)?->setTimezone(self::DISPLAY_TZ)->toIso8601String(),
+        ];
+    }
+
+    /**
+     * One row per draft (each "Under Review" entry starts one) with what became of it:
+     * Approved, Rejected, Resubmitted, Sent for Signing, Signed, Declined, Expired or Pending.
+     */
+    private function draftRounds(CtcContract $c): array
+    {
+        $outcomeOf = ['Approved' => 'Approved', 'Rejected' => 'Rejected', 'Sent for Signing' => 'Sent for Signing',
+            'Signed' => 'Signed', 'Declined' => 'Declined', 'Expired' => 'Expired'];
+        $rounds = [];
+        $cur = null;
+        foreach (array_values($c->versions ?? []) as $v) {
+            if (!is_array($v)) continue;
+            $st = (string) ($v['status'] ?? '');
+            $event = ['v' => (int) ($v['v'] ?? 0), 'status' => $st, 'label' => $v['label'] ?? '', 'by' => $v['by'] ?? null,
+                'date' => !empty($v['date']) ? $this->istStr($v['date']) : null, 'date_iso' => $this->iso($v['date'] ?? null), 'reason' => $v['reason'] ?? null];
+            if ($st === 'Under Review' || $cur === null) {
+                if ($cur) { $cur['outcome'] ??= 'Resubmitted'; $rounds[] = $cur; }
+                $cur = ['round' => count($rounds) + 1, 'v' => $event['v'], 'label' => $event['label'], 'by' => $event['by'],
+                    'submitted_at' => $event['date'], 'submitted_at_iso' => $event['date_iso'],
+                    'outcome' => null, 'outcome_at' => null, 'outcome_at_iso' => null, 'reason' => null, 'approved_v' => null,
+                    'last_v' => $event['v'], 'events' => []];
+                if ($st === 'Under Review') { $cur['events'][] = $event; continue; }
+            }
+            $cur['events'][] = $event;
+            $cur['last_v'] = $event['v'];
+            if (isset($outcomeOf[$st])) {
+                $cur['outcome'] = $outcomeOf[$st];
+                $cur['outcome_at'] = $event['date'];
+                $cur['outcome_at_iso'] = $event['date_iso'];
+                if ($st === 'Rejected') $cur['reason'] = $event['reason'];
+                if ($st === 'Approved' && !$cur['approved_v']) $cur['approved_v'] = $event['v'];
+            }
+        }
+        if ($cur) { $cur['outcome'] ??= 'Pending'; $rounds[] = $cur; }
+        return $rounds;
+    }
+
+    /** Everything that happened, oldest first: version entries, approver decisions (current round), clarifications, responses, notes. */
+    private function timeline(CtcContract $c): array
+    {
+        $typeOf = ['Approving' => 'approved', 'Approved' => 'approved_all', 'Rejected' => 'rejected', 'Sent for Signing' => 'sent_for_signing',
+            'Signed' => 'signed', 'Declined' => 'declined', 'Expired' => 'expired'];
+        $events = [];
+        $drafts = 0;
+        foreach (array_values($c->versions ?? []) as $v) {
+            if (!is_array($v)) continue;
+            $st = (string) ($v['status'] ?? '');
+            $type = $st === 'Under Review' ? ($drafts++ === 0 ? 'submitted' : 'resubmitted') : ($typeOf[$st] ?? 'status');
+            $events[] = ['type' => $type, 'v' => (int) ($v['v'] ?? 0), 'status' => $st, 'text' => $v['label'] ?? '', 'by' => $v['by'] ?? null,
+                'remark' => $v['remark'] ?? $v['reason'] ?? null, 'at' => !empty($v['date']) ? $this->istStr($v['date']) : null, 'at_iso' => $this->iso($v['date'] ?? null)];
+        }
+        foreach ($this->approversOut($c) as $a) {
+            if (!in_array($a['status'], ['approved', 'rejected'], true) || !$a['acted_at_iso']) continue;
+            $events[] = ['type' => 'approver_' . $a['status'], 'v' => null, 'status' => $a['status'], 'text' => $a['name'] . ' ' . $a['status'],
+                'by' => $a['name'], 'designation' => $a['designation'], 'department' => $a['department'], 'remark' => $a['remark'],
+                'at' => $a['acted_at'], 'at_iso' => $a['acted_at_iso']];
+        }
+        foreach ($this->clarificationsOut($c) as $q) {
+            $events[] = ['type' => 'clarification', 'v' => null, 'clarification_id' => $q['id'], 'text' => $q['query'], 'by' => $q['by'], 'remark' => null, 'at' => $q['date'], 'at_iso' => $q['date_iso']];
+            if ($q['response'] !== '') {
+                $events[] = ['type' => 'response', 'v' => null, 'clarification_id' => $q['id'], 'text' => $q['response'], 'by' => $q['responded_by'], 'remark' => null, 'at' => $q['response_date'], 'at_iso' => $q['response_date_iso']];
+            }
+        }
+        foreach ($this->notesOut($c) as $n) {
+            $events[] = ['type' => 'note', 'v' => null, 'note_id' => $n['id'], 'text' => $n['text'], 'by' => $n['by'], 'remark' => null, 'at' => $n['date'], 'at_iso' => $n['date_iso']];
+        }
+        usort($events, fn ($a, $b) => strcmp((string) $a['at_iso'], (string) $b['at_iso']));
+        return $events;
+    }
+
+    /** Next free code of the client + branch (soft-deleted codes stay taken). */
+    private function nextCode(int $clientId, $branchId): string
+    {
+        $max = (int) CtcContract::withTrashed()->where('client_id', $clientId)
+            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId), fn ($q) => $q->whereNull('branch_id'))
+            ->where('code', '~', '^CTC-[0-9]+$')
+            ->max(DB::raw('cast(substring(code from 5) as integer)'));
+        return sprintf('CTC-%03d', $max + 1);
+    }
+
     private function pushVersion(CtcContract $c, string $label, string $status, string $by, ?string $content = null, array $extra = []): void
     {
         $versions = array_values($c->versions ?? []);
@@ -52,11 +287,11 @@ class CtcContractController extends Controller
         ], $extra);
         $c->versions = $versions;
     }
-    private function broadcastApproval(CtcContract $c): void
+    private function broadcastApproval(CtcContract $c, string $action = 'updated'): void
     {
-        app()->terminating(function () use ($c) {
+        app()->terminating(function () use ($c, $action) {
             try {
-                broadcast(new CtcApprovalUpdated($c));
+                broadcast(new CtcApprovalUpdated($c, $action));
             } catch (\Throwable $e) {
                 report($e);
             }
@@ -104,7 +339,8 @@ class CtcContractController extends Controller
         $emails    = array_values($c->approver_emails ?? []);
         $primary   = strtolower(trim((string) $c->primary_approver_email));
 
-        if (empty($approvers) && empty($emails) && $primary === '') return true;
+        // A contract without approvers has no one to approve it (it was "everyone").
+        if (empty($approvers) && empty($emails) && $primary === '') return false;
         if ($email === '') return false;
 
         foreach ($approvers as $a) {
@@ -130,20 +366,6 @@ class CtcContractController extends Controller
             if ($name !== '' && strtolower(trim((string) ($cl['by'] ?? ''))) === $name) return true;
         }
         return false;
-    }
-
-    private function approverList(CtcContract $c): array
-    {
-        $approvers = array_values($c->approvers ?? []);
-        if (empty($approvers)) {
-            return $c->primary_approver_name
-                ? [['name' => $c->primary_approver_name, 'status' => $c->approval_status ?: 'pending']]
-                : [];
-        }
-        return array_map(fn($a) => [
-            'name'   => $a['name'] ?? '—',
-            'status' => $a['status'] ?? 'pending',
-        ], $approvers);
     }
 
     private function approvalRoundsShaped(CtcContract $c, string $approverName, string $approverEmail = ''): array
@@ -202,12 +424,11 @@ class CtcContractController extends Controller
             'date'           => $r['date'] ? $this->istStr($r['date']) : $this->fmt($c->submitted_at ?: $c->created_at),
             'createdBy'      => $c->created_by_name ?: '—',
             'approver'       => $c->primary_approver_name ?: $approverName,
-            'approvers'      => $this->approverList($c),
             'status'         => $r['status'],
-            'clarifications' => $this->istEntries($c->clarifications ?? []),
+            'clarifications' => $this->clarificationsOut($c),
             'expDate'        => $this->fmt($c->end_date),
             'rejReason'      => $r['reason'] ?? null,
-        ])->all();
+        ] + $this->approveExtra($c))->all();
     }
 
     private function listStatus(CtcContract $c): string
@@ -436,7 +657,10 @@ class CtcContractController extends Controller
             'createdBy'    => $c->created_by_name ?: '—',
             'approval'     => $approval,
             'cpSignedDate' => $this->fmt($c->cp_signed_date),
-        ];
+            'counterparties' => array_map(fn ($x) => $this->cpOut($x), array_values(array_filter($c->counterparties ?? [], 'is_array'))),
+            'approvers'    => $this->approversOut($c),
+            'signers'      => $this->signersOut($c),
+        ] + $this->commonListFields($c);
     }
 
     private function approvalProgress(CtcContract $c): array
@@ -473,10 +697,15 @@ class CtcContractController extends Controller
             'approvers'     => $this->istEntries($c->approvers ?? []),
             'approvedCount' => $approvedCount,
             'approverCount' => $approverCount,
-            'clarifications' => $this->istEntries($c->clarifications ?? []),
+            'clarifications' => $this->clarificationsOut($c),
+            'notes'     => $this->notesOut($c),
             'rejReason' => $c->rejection_reason,
             'expDate'   => $this->fmt($c->end_date),
-        ];
+            'type'      => $c->agreement_type ?: '—',
+            'stage'     => $c->stage,
+            'counterparties' => array_map(fn ($x) => $this->cpOut($x), array_values(array_filter($c->counterparties ?? [], 'is_array'))),
+            'signers'   => $this->signersOut($c),
+        ] + $this->commonListFields($c);
     }
 
     private function shapeApprove(CtcContract $c, string $approverName): array
@@ -489,10 +718,65 @@ class CtcContractController extends Controller
             'createdBy'      => $c->created_by_name ?: '—',
             'approver'       => $c->primary_approver_name ?: $approverName,
             'status'         => $c->approval_status ?: 'pending',
-            'clarifications' => $this->istEntries($c->clarifications ?? []),
+            'clarifications' => $this->clarificationsOut($c),
             'expDate'        => $this->fmt($c->end_date),
             'rejReason'      => $c->rejection_reason,
-        ];
+        ] + $this->approveExtra($c);
+    }
+
+    /** What the To Approve list and drawer show besides the status: type, parties, dates, approvers with designation and remark, notes. */
+    private function approveExtra(CtcContract $c): array
+    {
+        [$approvedCount, $approverCount] = $this->approvalProgress($c);
+        return [
+            'type'           => $c->agreement_type ?: '—',
+            'org'            => $c->org_name ?: '—',
+            'cp'             => $this->cpNamesFromStored($c, false) ?: ['—'],
+            'cpLabeled'      => $this->cpNamesFromStored($c, true) ?: ['—'],
+            'counterparties' => array_map(fn ($x) => $this->cpOut($x), array_values(array_filter($c->counterparties ?? [], 'is_array'))),
+            'effDate'        => $this->fmt($c->eff_date),
+            'endDate'        => $this->fmt($c->end_date),
+            'stage'          => $c->stage,
+            'approvers'      => $this->approversOut($c),
+            'approvedCount'  => $approvedCount,
+            'approverCount'  => $approverCount,
+            'notes'          => $this->notesOut($c),
+        ] + $this->commonListFields($c);
+    }
+
+    /** Title, code, organisation or drafter containing ?search (case-insensitive). */
+    private function applySearch($q, Request $request)
+    {
+        $term = trim((string) $request->query('search', ''));
+        if ($term === '') return $q;
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], mb_strtolower($term)) . '%';
+        return $q->where(function ($w) use ($like) {
+            $w->whereRaw('lower(title) like ?', [$like])->orWhereRaw('lower(code) like ?', [$like])
+              ->orWhereRaw('lower(org_name) like ?', [$like])->orWhereRaw('lower(created_by_name) like ?', [$like]);
+        });
+    }
+
+    /**
+     * The list reply. Without per_page: every row in data (as before). With per_page: one page in data
+     * plus meta {page, per_page, total, last_page}. counts (rows per tab, before the tab filter) are
+     * added when paging or when with_counts=1.
+     */
+    private function listReply(Request $request, $base, ?\Closure $tab, ?\Closure $counts, \Closure $shape)
+    {
+        $out = ['status' => true];
+        if ($counts && ($request->filled('per_page') || $request->boolean('with_counts'))) {
+            $out['counts'] = $counts(clone $base);
+        }
+        $q = $tab ? $tab(clone $base) : $base;
+        if ($request->filled('per_page')) {
+            $per = max(1, min(100, $request->integer('per_page')));
+            $page = $q->paginate($per, ['*'], 'page', max(1, $request->integer('page', 1)));
+            $out['data'] = collect($page->items())->map($shape)->values();
+            $out['meta'] = ['page' => $page->currentPage(), 'per_page' => $page->perPage(), 'total' => $page->total(), 'last_page' => $page->lastPage()];
+        } else {
+            $out['data'] = $q->get()->map($shape)->values();
+        }
+        return response()->json($out);
     }
 
     public function index(Request $request)
@@ -502,22 +786,50 @@ class CtcContractController extends Controller
 
         $branchFilter = ($user->branch_id ?: null) ?: ($request->integer('branch_id') ?: null);
 
-        $rows = CtcContract::where('client_id', $user->client_id)
-            ->when($branchFilter, fn($q) => $q->where('branch_id', $branchFilter))
-            ->orderByDesc('id')->get()
-            ->map(fn($c) => $this->shapeList($c));
-        return response()->json(['status' => true, 'data' => $rows]);
+        $base = CtcContract::select(CtcContract::LIST_COLUMNS)->with('agreementType:id,code,name')
+            ->where('client_id', $user->client_id)
+            ->when($branchFilter, fn($q) => $q->where('branch_id', $branchFilter));
+        $base = $this->applySearch($base, $request)->orderByDesc('id');
+
+        // Tabs as listStatus(): rejected / signed / inprogress.
+        $tab = match ((string) $request->query('status', '')) {
+            'rejected'   => fn ($q) => $q->where('approval_status', 'rejected'),
+            'signed'     => fn ($q) => $q->where('approval_status', '<>', 'rejected')->where(fn ($w) => $w->where('stage', '>=', 4)->orWhere('status', 'signed')),
+            'inprogress' => fn ($q) => $q->where(fn ($w) => $w->whereNull('approval_status')->orWhere('approval_status', '<>', 'rejected'))
+                                         ->where('stage', '<', 4)->where(fn ($w) => $w->whereNull('status')->orWhere('status', '<>', 'signed')),
+            default      => null,
+        };
+        $counts = fn ($q) => (array) $q->reorder()->toBase()->cloneWithout(['columns'])->selectRaw("
+                count(*) as \"all\",
+                count(*) filter (where approval_status = 'rejected') as rejected,
+                count(*) filter (where approval_status is distinct from 'rejected' and (stage >= 4 or status = 'signed')) as signed,
+                count(*) filter (where approval_status is distinct from 'rejected' and stage < 4 and status is distinct from 'signed') as inprogress")
+            ->first();
+
+        return $this->listReply($request, $base, $tab, fn ($q) => array_map('intval', $counts($q)), fn ($c) => $this->shapeList($c));
     }
 
     public function sentIndex(Request $request)
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $rows = CtcContract::where('client_id', $user->client_id)
-            ->where('created_by', $user->id)
-            ->orderByDesc('id')->get()
-            ->map(fn($c) => $this->shapeSent($c));
-        return response()->json(['status' => true, 'data' => $rows]);
+        $base = CtcContract::select(CtcContract::LIST_COLUMNS)->with('agreementType:id,code,name')
+            ->where('client_id', $user->client_id)
+            ->where('created_by', $user->id);
+        $base = $this->applySearch($base, $request)->orderByDesc('id');
+
+        $st = (string) $request->query('status', '');
+        $tab = in_array($st, ['pending', 'approved', 'rejected', 'clarification'], true)
+            ? fn ($q) => $st === 'pending' ? $q->where(fn ($w) => $w->whereNull('approval_status')->orWhere('approval_status', 'pending')) : $q->where('approval_status', $st)
+            : null;
+        $counts = fn ($q) => array_map('intval', (array) $q->reorder()->toBase()->cloneWithout(['columns'])->selectRaw("
+                count(*) as \"all\",
+                count(*) filter (where coalesce(approval_status, 'pending') = 'pending') as pending,
+                count(*) filter (where approval_status = 'approved') as approved,
+                count(*) filter (where approval_status = 'rejected') as rejected,
+                count(*) filter (where approval_status = 'clarification') as clarification")->first());
+
+        return $this->listReply($request, $base, $tab, $counts, fn ($c) => $this->shapeSent($c));
     }
 
     public function toApproveIndex(Request $request)
@@ -525,16 +837,33 @@ class CtcContractController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $email = strtolower((string) $user->email);
-        $rows = CtcContract::where('client_id', $user->client_id)
+        $q = CtcContract::select(array_merge(CtcContract::LIST_COLUMNS, ['versions']))->with('agreementType:id,code,name')
+            ->where('client_id', $user->client_id)
             ->where(function ($w) use ($email) {
                 $w->whereJsonContains('approver_emails', $email)
                     ->orWhere('primary_approver_email', $email);
-            })
-            ->orderByDesc('id')->get()
+            });
+        $rows = $this->applySearch($q, $request)->orderByDesc('id')->get()
             ->flatMap(fn($c) => $this->approvalRoundsShaped($c, $user->name ?? '', $user->email ?? ''))
             ->unique('id')
             ->values();
-        return response()->json(['status' => true, 'data' => $rows->values()]);
+
+        // My status per row is worked out here (it depends on who asks), so tabs and pages are cut after it.
+        $out = ['status' => true];
+        if ($request->filled('per_page') || $request->boolean('with_counts')) {
+            $out['counts'] = ['all' => $rows->count()] + collect(['pending', 'clarification', 'approved', 'rejected'])
+                ->mapWithKeys(fn ($s) => [$s => $rows->where('status', $s)->count()])->all();
+        }
+        $st = (string) $request->query('status', '');
+        if ($st !== '') $rows = $rows->where('status', $st)->values();
+        if ($request->filled('per_page')) {
+            $per = max(1, min(100, $request->integer('per_page')));
+            $page = max(1, $request->integer('page', 1));
+            $out['meta'] = ['page' => $page, 'per_page' => $per, 'total' => $rows->count(), 'last_page' => max(1, (int) ceil($rows->count() / $per))];
+            $rows = $rows->forPage($page, $per)->values();
+        }
+        $out['data'] = $rows;
+        return response()->json($out);
     }
 
     private function resolveOrgBranch(CtcContract $c): ?\App\Models\Branch
@@ -639,14 +968,31 @@ class CtcContractController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $row = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
+        $row = $this->findFor($request, $id);
+        $row->loadMissing('agreementType:id,code,name');
+        $rounds   = $this->draftRounds($row);
+        $timeline = $this->timeline($row);
+        $notes    = $this->notesOut($row);
+        $clars    = $this->clarificationsOut($row);
+        $appr     = $this->approversOut($row);
+        $signers  = $this->signersOut($row);
         $row->org_signature_url = $this->orgSignatureUrl($row);
         $row->signed_document_url = $this->signedDocumentUrl($row);
         $row->counterparties = $this->resolveCounterparties($row);
-        $row->content_preview = $this->previewContent($row);
+        // ?light=1 (drawer, chat): no rendered preview of the document.
+        if (!$request->boolean('light')) $row->content_preview = $this->previewContent($row);
         $row->versions       = $this->istEntries($row->versions ?? []);
-        $row->clarifications = $this->istEntries($row->clarifications ?? []);
-        $row->approvers      = $this->istEntries($row->approvers ?? []);
+        $row->clarifications = $clars;
+        $row->approvers      = $appr;
+        $row->notes          = $notes;
+        $row->signers        = $signers;
+        $row->draft_rounds   = $rounds;
+        $row->events         = $timeline;
+        $row->agreement_type_code = $row->agreementType?->code;
+        $row->can_edit       = $this->canEdit($user, $row);
+        $row->is_approver    = $this->isApprover($row, $user);
+        $row->my_status      = $this->myApproverStatus($row, (string) $user->email);
+        $row->unsetRelation('agreementType');
         return response()->json(['status' => true, 'data' => $row]);
     }
 
@@ -759,16 +1105,24 @@ class CtcContractController extends Controller
             'org_country'        => 'nullable|string|max:128',
             'counterparties'     => 'nullable|array',
             'eff_date'           => 'nullable|date',
-            'end_date'           => 'nullable|date',
+            'end_date'           => 'nullable|date|after_or_equal:eff_date',
             'auto_renewal'       => 'nullable|boolean',
             'renewal_type'       => 'nullable|string|max:16',
             'content'            => 'nullable|string',
             'header_config'      => 'nullable|array',
             'page_config'        => 'nullable|array',
             'footer_config'      => 'nullable|array',
-            'approvers'          => 'nullable|array',
-            'days_to_approve'    => 'nullable|integer',
-            'reminder_days'      => 'nullable|integer',
+            'approvers'             => 'required|array|min:1',
+            'approvers.*.name'      => 'required|string|max:255',
+            'approvers.*.email'     => 'required|email|max:255|distinct:ignore_case',
+            'approvers.*.role'      => 'nullable|string|max:128',
+            'approvers.*.mandatory' => 'nullable|boolean',
+            'days_to_approve'    => 'nullable|integer|min:0|max:365',
+            'reminder_days'      => 'nullable|integer|min:0|max:365',
+        ], [
+            'approvers.required' => 'Add at least one approver.',
+            'approvers.min'      => 'Add at least one approver.',
+            'end_date.after_or_equal' => 'The end date cannot be before the effective date.',
         ]);
 
         $this->assertCounterpartyCategories($data['counterparties'] ?? []);
@@ -780,16 +1134,15 @@ class CtcContractController extends Controller
             'mandatory' => (bool) ($a['mandatory'] ?? false),
             'status'    => 'pending',
             'acted_at'  => null,
+            'remark'    => null,
         ])->values();
+        $approvers = collect(CtcContract::enrichApprovers((int) $user->client_id, $approvers->all()));
         $primary = $approvers->first();
 
         $row = DB::transaction(function () use ($user, $data, $approvers, $primary) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
-            $seq  = CtcContract::withTrashed()
-                ->where('client_id', $user->client_id)
-                ->when($user->branch_id, fn($q) => $q->where('branch_id', $user->branch_id), fn($q) => $q->whereNull('branch_id'))
-                ->count() + 1;
-            $code = sprintf('CTC-%03d', $seq);
+            // Highest number + 1, not count + 1: a count reused a code once one was missing (5 duplicates on dev).
+            $code = $this->nextCode((int) $user->client_id, $user->branch_id);
 
             $v1 = [[
                 'v'       => 1,
@@ -836,8 +1189,9 @@ class CtcContractController extends Controller
             ]);
         });
 
-        $this->broadcastApproval($row);
+        $this->broadcastApproval($row, 'submitted');
         $this->warmApproverPreview((int) $row->id);
+        $row->load('agreementType:id,code,name');
         return response()->json(['status' => true, 'data' => $this->shapeList($row), 'code' => $row->code], 201);
     }
 
@@ -845,7 +1199,12 @@ class CtcContractController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $row  = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
+        $row  = $this->findFor($request, $id, true);
+        if ((int) $row->stage >= 3) $this->refuse('This agreement has been sent for signing and can no longer be edited.');
+        $anyApproved = collect($row->approvers ?? [])->contains(fn ($a) => ($a['status'] ?? '') === 'approved');
+        if ($row->approval_status !== 'rejected' && ($row->approval_status === 'approved' || $anyApproved)) {
+            $this->refuse('An approver has already approved this draft. Wait for the decision, or resubmit a revised draft after a rejection.');
+        }
 
         $data = $request->validate([
             'title'          => 'sometimes|string|max:255',
@@ -858,120 +1217,130 @@ class CtcContractController extends Controller
             'eff_date'       => 'nullable|date',
             'end_date'       => 'nullable|date',
         ]);
+        $eff = array_key_exists('eff_date', $data) ? $data['eff_date'] : $row->eff_date;
+        $end = array_key_exists('end_date', $data) ? $data['end_date'] : $row->end_date;
+        if ($eff && $end && \Illuminate\Support\Carbon::parse($end)->lt(\Illuminate\Support\Carbon::parse($eff))) {
+            throw ValidationException::withMessages(['end_date' => 'The end date cannot be before the effective date.']);
+        }
         if (array_key_exists('counterparties', $data)) {
             $this->assertCounterpartyCategories($data['counterparties'] ?? []);
         }
         $row->update($data);
         $this->warmApproverPreview((int) $row->id);
-        return response()->json(['status' => true, 'data' => $this->shapeList($row->fresh())]);
+        return response()->json(['status' => true, 'data' => $this->shapeList($row->fresh()->load('agreementType:id,code,name'))]);
     }
 
     public function destroy(Request $request, int $id)
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $row  = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
+        $row  = $this->findFor($request, $id, true);
+        if ((int) $row->stage >= 4) $this->refuse('A signed agreement in the repository cannot be deleted.');
         $row->delete();
         return response()->json(['status' => true]);
+    }
+
+    /** Approve, reject and clarify: only an approver of this contract, only while its approval is open. */
+    private function forApprover(Request $request, int $id): CtcContract
+    {
+        $user = $request->user();
+        $row  = $this->findFor($request, $id);
+        if (!$this->isApprover($row, $user)) {
+            $this->refuse('You are not an approver for this agreement.', 403);
+        }
+        if ((int) $row->stage >= 3) $this->refuse('This agreement has already been sent for signing.');
+        if ($row->approval_status === 'rejected') $this->refuse('This draft has been rejected. Wait for the revised draft.');
+        if ($row->approval_status === 'approved') $this->refuse('This agreement has already been approved.');
+        return $row;
+    }
+
+    /** Index of the user's own entry in approvers (by email, else the primary approver = first entry), or null. */
+    private function myApproverIndex(CtcContract $row, $user): ?int
+    {
+        $email = strtolower(trim((string) $user->email));
+        if ($email === '') return null;
+        foreach (array_values($row->approvers ?? []) as $i => $a) {
+            if (strtolower(trim((string) ($a['email'] ?? ''))) === $email) return $i;
+        }
+        return strtolower((string) $row->primary_approver_email) === $email && !empty($row->approvers) ? 0 : null;
+    }
+
+    private function approveReply(CtcContract $row, $user)
+    {
+        $row = $row->fresh()->load('agreementType:id,code,name');
+        $rows = $this->approvalRoundsShaped($row, $user->name ?? '', $user->email ?? '');
+        return response()->json(['status' => true, 'data' => $rows[0] ?? $this->shapeApprove($row, $user->name ?? '')]);
     }
 
     public function approve(Request $request, int $id)
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $row  = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
+        $row  = $this->forApprover($request, $id);
+        $data = $request->validate(['remark' => 'nullable|string|max:1000']);
+        $remark = trim((string) ($data['remark'] ?? '')) ?: null;
 
-        $email     = strtolower((string) $user->email);
         $approvers = array_values($row->approvers ?? []);
+        $i = $this->myApproverIndex($row, $user);
+        if ($i === null) $this->refuse('You are not an approver for this agreement.', 403);
+        if (($approvers[$i]['status'] ?? 'pending') === 'approved') $this->refuse('You have already approved this draft.');
 
-        if (empty($approvers)) {
-            $row->approval_status = 'approved';
-            $row->rejection_reason = null;
-            $this->pushVersion($row, 'Approved by ' . ($user->name ?? 'approver'), 'Approved', $user->name ?? '');
-            $row->save();
-            $this->broadcastApproval($row);
-            return response()->json(['status' => true, 'data' => $this->shapeApprove($row->fresh(), $user->name ?? '')]);
-        }
-
-        $matched = false;
-        foreach ($approvers as &$a) {
-            if (strtolower((string) ($a['email'] ?? '')) === $email && $email !== '') {
-                $a['status']   = 'approved';
-                $a['acted_at'] = now()->format('d M Y H:i');
-                $matched = true;
-            }
-        }
-        unset($a);
-        if (!$matched && $email !== '' && strtolower((string) $row->primary_approver_email) === $email) {
-            $approvers[0]['status']   = 'approved';
-            $approvers[0]['acted_at'] = now()->format('d M Y H:i');
-            $matched = true;
-        }
-        if (!$matched) {
-            return response()->json(['status' => false, 'message' => 'You are not an approver for this agreement.'], 403);
-        }
-
+        $approvers[$i]['status']   = 'approved';
+        $approvers[$i]['acted_at'] = now()->format('d M Y H:i');
+        $approvers[$i]['remark']   = $remark;
         $row->approvers = $approvers;
 
         $total    = count($approvers);
         $approved = collect($approvers)->filter(fn($a) => ($a['status'] ?? 'pending') === 'approved')->count();
-
-        $derived = $this->deriveApprovalStatus($row);
+        $derived  = $this->deriveApprovalStatus($row);
+        $extra    = $remark !== null ? ['remark' => $remark] : [];
 
         if ($approved >= $total && $derived === 'approved') {
             $row->rejection_reason = null;
-            $this->pushVersion($row, 'Approved by all ' . $total . ' approver' . ($total > 1 ? 's' : ''), 'Approved', $user->name ?? '');
+            $this->pushVersion($row, 'Approved by all ' . $total . ' approver' . ($total > 1 ? 's' : ''), 'Approved', $user->name ?? '', null, $extra);
         } else {
             $note = ($user->name ?? 'Approver') . ' approved (' . $approved . ' of ' . $total . ')'
                 . ($derived === 'clarification'
                     ? ' — awaiting a response to an open clarification'
                     : ' — awaiting remaining approvers');
-            $this->pushVersion($row, $note, 'Approving', $user->name ?? '');
+            $this->pushVersion($row, $note, 'Approving', $user->name ?? '', null, $extra);
         }
         $row->approval_status = $derived;
         $row->save();
-        $this->broadcastApproval($row);
-        return response()->json(['status' => true, 'data' => $this->shapeApprove($row->fresh(), $user->name ?? '')]);
+        $this->broadcastApproval($row, 'approved');
+        return $this->approveReply($row, $user);
     }
 
     public function reject(Request $request, int $id)
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $row  = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
-        if (!$this->isApprover($row, $user)) {
-            return response()->json(['status' => false, 'message' => 'You are not an approver for this agreement.'], 403);
-        }
+        $row  = $this->forApprover($request, $id);
         $data = $request->validate(['reason' => 'required|string|max:1000']);
 
-        $email = strtolower((string) $user->email);
         $approvers = array_values($row->approvers ?? []);
-        foreach ($approvers as &$a) {
-            if (strtolower((string) ($a['email'] ?? '')) === $email && $email !== '') {
-                $a['status']   = 'rejected';
-                $a['acted_at'] = now()->format('d M Y H:i');
-            }
+        $i = $this->myApproverIndex($row, $user);
+        if ($i !== null) {
+            $approvers[$i]['status']   = 'rejected';
+            $approvers[$i]['acted_at'] = now()->format('d M Y H:i');
+            $approvers[$i]['remark']   = $data['reason'];
+            $row->approvers = $approvers;
         }
-        unset($a);
-        if (!empty($approvers)) $row->approvers = $approvers;
 
         $row->approval_status = 'rejected';
         $row->status = 'inprogress';
         $row->rejection_reason = $data['reason'];
         $this->pushVersion($row, 'Rejected by ' . ($user->name ?? 'approver') . ' — ' . $data['reason'], 'Rejected', $user->name ?? '', null, ['reason' => $data['reason']]);
         $row->save();
-        $this->broadcastApproval($row);
-        return response()->json(['status' => true, 'data' => $this->shapeApprove($row->fresh(), $user->name ?? '')]);
+        $this->broadcastApproval($row, 'rejected');
+        return $this->approveReply($row, $user);
     }
 
     public function clarify(Request $request, int $id)
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $row  = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
-        if (!$this->isApprover($row, $user)) {
-            return response()->json(['status' => false, 'message' => 'You are not an approver for this agreement.'], 403);
-        }
+        $row  = $this->forApprover($request, $id);
         $data = $request->validate(['query' => 'required|string|max:2000']);
         $thread = $row->clarifications ?? [];
         $thread[] = [
@@ -985,8 +1354,8 @@ class CtcContractController extends Controller
         $row->clarifications = $thread;
         $row->approval_status = $this->deriveApprovalStatus($row);
         $row->save();
-        $this->broadcastApproval($row->fresh());
-        return response()->json(['status' => true, 'data' => $this->shapeApprove($row->fresh(), $user->name ?? '')]);
+        $this->broadcastApproval($row, 'clarification');
+        return $this->approveReply($row, $user);
     }
 
     private function deriveApprovalStatus(CtcContract $row): string
@@ -1014,27 +1383,130 @@ class CtcContractController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $row  = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
-        $data = $request->validate(['response' => 'required|string|max:2000']);
-        $thread = $row->clarifications ?? [];
+        $row  = $this->findFor($request, $id, true);
+        $data = $request->validate([
+            'response'         => 'required|string|max:2000',
+            // One clarification; without it every open one gets this response (as before).
+            'clarification_id' => 'nullable|integer|min:1',
+        ]);
+        $thread = array_values($row->clarifications ?? []);
         $answeredAt = now()->format('d M Y H:i');
+        $target = $data['clarification_id'] ?? null;
+        if ($target !== null) {
+            $hit = collect($thread)->search(fn ($e) => (int) ($e['id'] ?? 0) === (int) $target);
+            if ($hit === false) $this->refuse('Clarification not found.', 404);
+            if (trim((string) ($thread[$hit]['response'] ?? '')) !== '') $this->refuse('This clarification has already been answered.');
+        }
+        $answered = 0;
         foreach ($thread as $i => $entry) {
             if (trim((string) ($entry['response'] ?? '')) !== '') continue;
+            if ($target !== null && (int) ($entry['id'] ?? 0) !== (int) $target) continue;
             $thread[$i]['response'] = $data['response'];
             $thread[$i]['response_date'] = $answeredAt;
+            $thread[$i]['responded_by'] = $user->name ?? null;
+            $thread[$i]['resolved'] = false;
+            $answered++;
         }
+        if (!$answered) $this->refuse('There is no open clarification to answer.');
         $row->clarifications = $thread;
         $row->approval_status = $this->deriveApprovalStatus($row);
         $row->save();
-        $this->broadcastApproval($row->fresh());
-        return response()->json(['status' => true, 'data' => $this->shapeSent($row->fresh())]);
+        $this->broadcastApproval($row, 'response');
+        return response()->json(['status' => true, 'data' => $this->shapeSent($row->fresh()->load('agreementType:id,code,name'))]);
+    }
+
+    /** POST notes {text, audience?}: a note in the contract's chat, by the drafter, an approver or an admin. */
+    public function addNote(Request $request, int $id)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $row  = $this->findFor($request, $id);
+        $data = $request->validate([
+            'text'     => 'required|string|max:2000',
+            'audience' => 'nullable|in:all,approvers,drafter',
+        ]);
+        $role = (int) $row->created_by === (int) $user->id ? 'drafter' : ($this->isApprover($row, $user) ? 'approver' : 'admin');
+        $notes = array_values($row->notes ?? []);
+        $notes[] = [
+            'text'     => trim($data['text']),
+            'audience' => $data['audience'] ?? 'all',
+            'by'       => $user->name ?? null,
+            'by_email' => strtolower((string) $user->email),
+            'by_role'  => $role,
+            'date'     => now()->format('d M Y H:i'),
+        ];
+        $row->notes = $notes;
+        $row->save();
+        $this->broadcastApproval($row, 'note');
+        return response()->json(['status' => true, 'data' => [
+            'note'   => collect($this->notesOut($row))->last(),
+            'notes'  => $this->notesOut($row),
+            'noteCount' => (int) $row->note_count,
+            'lastMessageAt' => $row->last_message_at?->setTimezone(self::DISPLAY_TZ)->toIso8601String(),
+        ]], 201);
+    }
+
+    /** POST clarifications/{cid}/resolve {resolved?}: the approver who asked (or the drafter / an admin) marks the answer seen. */
+    public function resolveClarification(Request $request, int $id, int $cid)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $row  = $this->findFor($request, $id);
+        $data = $request->validate(['resolved' => 'nullable|boolean']);
+        $thread = array_values($row->clarifications ?? []);
+        $i = collect($thread)->search(fn ($e) => (int) ($e['id'] ?? 0) === $cid);
+        if ($i === false) $this->refuse('Clarification not found.', 404);
+        $asker = strtolower((string) ($thread[$i]['by_email'] ?? '')) === strtolower((string) $user->email);
+        if (!$asker && !$this->canEdit($user, $row)) $this->refuse('Only the approver who asked can resolve this clarification.', 403);
+        if (trim((string) ($thread[$i]['response'] ?? '')) === '') $this->refuse('This clarification has not been answered yet.');
+
+        $resolved = $data['resolved'] ?? true;
+        $thread[$i]['resolved']    = (bool) $resolved;
+        $thread[$i]['resolved_at'] = $resolved ? now()->format('d M Y H:i') : null;
+        $thread[$i]['resolved_by'] = $resolved ? ($user->name ?? null) : null;
+        $row->clarifications = $thread;
+        $row->save();
+        $this->broadcastApproval($row, 'resolved');
+        return response()->json(['status' => true, 'data' => [
+            'clarification'  => $this->clarificationsOut($row)[$i],
+            'clarifications' => $this->clarificationsOut($row),
+            'clarCount' => (int) $row->clar_total,
+            'clarOpen'  => (int) $row->clar_open,
+        ]]);
+    }
+
+    /** GET timeline: the drawer's event list and the rounds, without the document. */
+    public function timelineIndex(Request $request, int $id)
+    {
+        $row = $this->findFor($request, $id);
+        return response()->json(['status' => true, 'data' => [
+            'events'         => $this->timeline($row),
+            'draft_rounds'   => $this->draftRounds($row),
+            'approvers'      => $this->approversOut($row),
+            'clarifications' => $this->clarificationsOut($row),
+            'notes'          => $this->notesOut($row),
+            'counts'         => [
+                'currentVersion' => (int) $row->current_version, 'currentRound' => (int) $row->current_round,
+                'clarCount' => (int) $row->clar_total, 'clarOpen' => (int) $row->clar_open, 'noteCount' => (int) $row->note_count,
+                'lastMessageAt' => $row->last_message_at?->setTimezone(self::DISPLAY_TZ)->toIso8601String(),
+            ],
+        ]]);
+    }
+
+    /** GET next-code: the code a new agreement of this user's branch will get (shown on the form; store assigns it). */
+    public function nextCodePreview(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        return response()->json(['status' => true, 'data' => ['code' => $this->nextCode((int) $user->client_id, $user->branch_id)]]);
     }
 
     public function resubmit(Request $request, int $id)
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $row  = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
+        $row  = $this->findFor($request, $id, true);
+        if ((int) $row->stage >= 4) $this->refuse('A signed agreement cannot be resubmitted.');
 
         $data = $request->validate([
             'content'        => 'nullable|string',
@@ -1050,10 +1522,19 @@ class CtcContractController extends Controller
             'org_short_code' => 'nullable|string|max:64',
             'org_state'      => 'nullable|string|max:128',
             'org_country'    => 'nullable|string|max:128',
-            'approvers'         => 'nullable|array',
-            'days_to_approve'   => 'nullable|integer',
-            'reminder_days'     => 'nullable|integer',
+            'approvers'             => 'nullable|array',
+            'approvers.*.name'      => 'required_with:approvers|string|max:255',
+            'approvers.*.email'     => 'required_with:approvers|email|max:255|distinct:ignore_case',
+            'approvers.*.role'      => 'nullable|string|max:128',
+            'approvers.*.mandatory' => 'nullable|boolean',
+            'days_to_approve'   => 'nullable|integer|min:0|max:365',
+            'reminder_days'     => 'nullable|integer|min:0|max:365',
         ]);
+        $eff = array_key_exists('eff_date', $data) ? $data['eff_date'] : $row->eff_date;
+        $end = array_key_exists('end_date', $data) ? $data['end_date'] : $row->end_date;
+        if ($eff && $end && \Illuminate\Support\Carbon::parse($end)->lt(\Illuminate\Support\Carbon::parse($eff))) {
+            throw ValidationException::withMessages(['end_date' => 'The end date cannot be before the effective date.']);
+        }
 
         if (array_key_exists('counterparties', $data)) {
             $this->assertCounterpartyCategories($data['counterparties'] ?? []);
@@ -1085,7 +1566,9 @@ class CtcContractController extends Controller
                 'mandatory' => (bool) ($a['mandatory'] ?? false),
                 'status'    => 'pending',
                 'acted_at'  => null,
+                'remark'    => null,
             ])->values();
+            $approvers = collect(CtcContract::enrichApprovers((int) $row->client_id, $approvers->all()));
             $row->approvers              = $approvers->all();
             $row->approver_emails        = $approvers->pluck('email')->filter()->values()->all();
             $primary                     = $approvers->first();
@@ -1096,6 +1579,7 @@ class CtcContractController extends Controller
                 $a = (array) $a;
                 $a['status']   = 'pending';
                 $a['acted_at'] = null;
+                $a['remark']   = null;
                 return $a;
             })->values()->all();
         }
@@ -1115,7 +1599,7 @@ class CtcContractController extends Controller
         $this->pushVersion($row, $label, 'Under Review', $user->name ?? '');
         $row->save();
 
-        $this->broadcastApproval($row);
+        $this->broadcastApproval($row, 'resubmitted');
         $this->warmApproverPreview((int) $row->id);
         return response()->json(['status' => true, 'data' => $row->fresh()]);
     }
@@ -1124,7 +1608,8 @@ class CtcContractController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $row  = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
+        $row  = $this->findFor($request, $id, true);
+        if ((int) $row->stage >= 3) $this->refuse('This agreement has already been sent for signing.');
 
         if ($row->approval_status !== 'approved') {
             return response()->json(['status' => false, 'message' => 'Agreement must be approved before sending for signing.'], 422);
@@ -1154,6 +1639,7 @@ class CtcContractController extends Controller
         $row->status = 'inprogress';
         $this->pushVersion($row, 'Agreement sent to counterparty for signature & negotiation', 'Sent for Signing', $user->name ?? '');
         $row->save();
+        $this->broadcastApproval($row, 'sent_for_signing');
 
         return response()->json(['status' => true, 'data' => $row->fresh()]);
     }
@@ -1162,7 +1648,7 @@ class CtcContractController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $row  = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
+        $row  = $this->findFor($request, $id, true);
 
         $data = $request->validate([
             'index' => 'nullable|integer|min:0',
@@ -1215,7 +1701,8 @@ class CtcContractController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $row  = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
+        $row  = $this->findFor($request, $id, true);
+        if ((int) $row->stage >= 4) $this->refuse('This agreement is already in the repository.');
 
         $recipients = array_values($row->signing_recipients ?? []);
         $allSigned  = count($recipients) > 0 && collect($recipients)->every(fn($r) => !empty($r['signed']));
@@ -1236,8 +1723,12 @@ class CtcContractController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $row  = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
-        return response()->json(['status' => true, 'data' => $this->istEntries($row->versions ?? [])]);
+        $row  = $this->findFor($request, $id);
+        $stored  = array_values($row->versions ?? []);
+        $entries = $this->istEntries(array_map(fn ($v) => array_diff_key((array) $v, ['content' => 1]), $stored));
+        // date is shown in IST; date_iso is worked out from the stored UTC value.
+        foreach ($stored as $i => $v) $entries[$i]['date_iso'] = $this->iso($v['date'] ?? null);
+        return response()->json(['status' => true, 'data' => $entries, 'drafts' => $this->draftRounds($row)]);
     }
 
     public function downloadVersion(Request $request, int $id, int $v)
@@ -1247,17 +1738,19 @@ class CtcContractController extends Controller
 
         $user = $request->user();
         if (!$user) abort(401);
-        $row  = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
+        $row  = $this->findFor($request, $id);
 
         $versions = array_values($row->versions ?? []);
         $entry = collect($versions)->firstWhere('v', $v);
         if (!$entry) abort(404);
 
-        $html = trim((string) ($entry['content'] ?? $row->content));
+        $html = trim((string) ($row->contentAtVersion($v) ?? ''));
         if ($html === '') $html = '<p><em>No content saved for this version.</em></p>';
         $processedHtml = $this->normaliseEditorHtml($html);
 
-        $approved = $row->approval_status === 'approved' || (int) $row->stage >= 3;
+        // Signed only when this version's draft was approved by then (an older or rejected draft prints unsigned).
+        $round = collect($this->draftRounds($row))->first(fn ($r) => $v >= $r['v'] && $v <= $r['last_v']);
+        $approved = $round && $round['approved_v'] !== null && $round['approved_v'] <= $v;
         $sigUri = $approved ? $this->orgSignatureDataUri($row) : null;
         $sigHtml = $sigUri
             ? '<img src="' . $sigUri . '" alt="Authorised Signatory" style="display:block;max-height:80px;max-width:210px;object-fit:contain;margin:8px 0 6px;" />'
@@ -1308,8 +1801,10 @@ class CtcContractController extends Controller
         $cachePath = $cacheDir . '/v' . $v . '-' . $fingerprint . '.pdf';
         $disk = Storage::disk('local');
 
+        // ?inline=1: shown in the viewer instead of saved.
+        $disposition = $request->boolean('inline') ? 'inline' : 'attachment';
         if ($disk->exists($cachePath)) {
-            return response()->download($disk->path($cachePath), $fileName, ['Content-Type' => 'application/pdf']);
+            return response()->download($disk->path($cachePath), $fileName, ['Content-Type' => 'application/pdf'], $disposition);
         }
 
         $processedHtml = \App\Support\PdfHtml::repairTableMarkup($processedHtml);
@@ -1341,7 +1836,8 @@ class CtcContractController extends Controller
         return response()->streamDownload(
             fn() => print($bytes),
             $fileName,
-            ['Content-Type' => 'application/pdf']
+            ['Content-Type' => 'application/pdf'],
+            $disposition
         );
     }
 

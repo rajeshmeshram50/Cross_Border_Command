@@ -1,7 +1,38 @@
 /** Small pieces shared by the planner's list, calendar and popups. */
-import type { ReactNode } from 'react';
-import { MasterIcon, MasterPopupCard, MasterSelectField, MkAction, MkActions, MkCodeChip, MkPill } from '../../../../components/master-kit';
+import { useEffect, useState, type ReactNode } from 'react';
+import {
+  MasterFieldSkeleton, MasterFormGrid, MasterIcon, MasterPopup, MasterPopupCard, MasterSelectField, MkAction, MkActions, MkCodeChip, MkPill,
+} from '../../../../components/master-kit';
+import { Shimmer } from '../../../../components/ui/Shimmer';
+import { meetingsApi, type MeetingOptions } from '../salesTodoApi';
 import { DAY_END, DAY_START, STATUS_TONE, TIME_STEP, dmy, fromMin, hm12, isFinal, isOverdue, slot, toMin, type Meeting } from './meetingModel';
+
+/* ── Dropdown lists from the API ──
+   Loaded once per page visit and shared by every popup; a failed load is dropped so the next popup tries again. */
+let optionsReq: Promise<MeetingOptions> | null = null;
+let optionsCache: MeetingOptions | null = null;
+export const loadMeetingOptions = () => {
+  optionsReq ??= meetingsApi.options()
+    .then(o => (optionsCache = o))
+    .catch(e => { optionsReq = null; throw e; });
+  return optionsReq;
+};
+
+/** { options, loading, failed } for the platform / meeting type / reason dropdowns. */
+export function useMeetingOptions() {
+  const [options, setOptions] = useState<MeetingOptions | null>(optionsCache);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (optionsCache) return;
+    let live = true;
+    loadMeetingOptions().then(o => { if (live) setOptions(o); }, () => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, []);
+  return { options, loading: !options && !failed, failed };
+}
+
+/** Empty-list text for a dropdown whose options did not load. */
+export const OPTIONS_FAILED = 'Could not load the options. Close and open the popup to try again.';
 
 export function StatusPill({ m, title }: { m: Pick<Meeting, 'status'>; title?: string }) {
   return <MkPill tone={STATUS_TONE[m.status]} dot title={title}>{m.status}</MkPill>;
@@ -128,3 +159,65 @@ const TYPE_ICON: Record<string, keyof typeof MasterIcon> = {
   'Negotiation Meeting': 'handshake',
 };
 export const typeIcon = (t: string): ReactNode => MasterIcon[TYPE_ICON[t] ?? 'mapPin'](15, 2.2);
+
+/* ── Popup loading state ──
+   Shown while a popup's code loads (first open only), like the Customers form's skeleton: the same frame,
+   size and title as the real popup, with shimmer cards, fields and footer buttons in place of the content. */
+export type PopupKind = 'add' | 'edit' | 'view' | 'done' | 'post' | 'cancel';
+
+const SK_ICON = <Shimmer width={30} height={30} radius={9} />;
+function SkCard({ fields, cols = 3, tiles }: { fields?: number; cols?: 1 | 2 | 3; tiles?: number }) {
+  return (
+    <MasterPopupCard icon={SK_ICON} title={<Shimmer height={11} width={160} radius={4} />} sub={<Shimmer height={9} width={230} radius={4} />}>
+      {tiles ? (
+        <div className="mk-mt-info mk-mt-info--3" aria-hidden="true">
+          {Array.from({ length: tiles }, (_, i) => <Shimmer key={i} height={52} radius={11} />)}
+        </div>
+      ) : (
+        <MasterFormGrid cols={cols}>{Array.from({ length: fields ?? 3 }, (_, i) => <MasterFieldSkeleton key={i} />)}</MasterFormGrid>
+      )}
+    </MasterPopupCard>
+  );
+}
+
+export function MeetingPopupShimmer({ kind, m, onClose }: { kind: PopupKind; m?: Meeting; onClose: () => void }) {
+  const virt = m ? m.mode === 'virtual' : true;
+  const modeIcon = virt ? MasterIcon.video(null) : MasterIcon.mapPin(null);
+  const btns = (n: number) => <>{Array.from({ length: n }, (_, i) => <Shimmer key={i} width={i === n - 1 ? 150 : 96} height={40} radius={12} />)}</>;
+  const common = { busy: true, onClose, sub: 'Loading…', footer: btns(2) };
+
+  if (kind === 'add') {
+    return (
+      <MasterPopup {...common} size="medium" width={860} icon={MasterIcon.calendarPlus(null)} title="Add Meeting">
+        <div className="mk-mt-chs" aria-hidden="true"><Shimmer height={96} radius={14} /><Shimmer height={96} radius={14} /></div>
+      </MasterPopup>
+    );
+  }
+  if (kind === 'edit') {
+    return (
+      <MasterPopup {...common} size="form" width={900} icon={modeIcon} title={`Edit ${virt ? 'Virtual' : 'Physical'} Meeting · ${m?.code ?? ''}`}>
+        <SkCard fields={3} />
+        <SkCard fields={6} />
+      </MasterPopup>
+    );
+  }
+  if (kind === 'view') {
+    return (
+      <MasterPopup {...common} size="form" width={860} icon={modeIcon} title={`Meeting Details · ${m?.code ?? ''}`} footer={btns(1)}>
+        <SkCard tiles={6} />
+        <SkCard tiles={9} />
+      </MasterPopup>
+    );
+  }
+  const act = {
+    done: { width: 720, icon: MasterIcon.check(null), title: `Mark ${m?.code ?? ''} as Completed?`, cls: 'mk-mt-act', cols: 1 as const, fields: 1 },
+    post: { width: 760, icon: MasterIcon.postpone(null), title: `Postpone Meeting ${m?.code ?? ''}`, cls: 'mk-mt-act', cols: 3 as const, fields: 5 },
+    cancel: { width: 720, icon: MasterIcon.xCircle(null), title: `Cancel Meeting ${m?.code ?? ''}?`, cls: 'mk-mt-act mk-mt-red', cols: 1 as const, fields: 2 },
+  }[kind];
+  return (
+    <MasterPopup {...common} size="medium" width={act.width} className={act.cls} icon={act.icon} title={act.title}>
+      <SkCard tiles={8} />
+      <SkCard fields={act.fields} cols={act.cols} />
+    </MasterPopup>
+  );
+}

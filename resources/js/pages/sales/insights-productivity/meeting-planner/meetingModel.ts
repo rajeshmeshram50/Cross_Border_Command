@@ -17,6 +17,10 @@ export type Meeting = {
   code: string;
   mode: MeetingMode;
   oppId: string;
+  /** YYYY-MM-DD, or empty. */
+  oppDate: string;
+  /** The customer / company; empty when it is only the person (no opportunity). */
+  customerName: string;
   personName: string;
   email: string;
   phone: string;
@@ -33,6 +37,8 @@ export type Meeting = {
   status: MeetingStatus;
   createdAt: string;
   createdBy: string;
+  /** Outcome, cancel details and postpone history, as the server stores them. */
+  notes: MeetingNotes;
 };
 
 const FROM_API: Record<ApiStatus, MeetingStatus> = {
@@ -47,7 +53,9 @@ export const toMeeting = (m: ApiMeeting): Meeting => ({
   code: displayCode(m.code),
   mode: m.type === 'physical' ? 'physical' : 'virtual',
   oppId: m.opp_id ?? '',
-  personName: m.customer ?? '',
+  oppDate: (m.opp_date ?? '').slice(0, 10),
+  customerName: m.person_name && m.customer !== m.person_name ? m.customer : '',
+  personName: m.person_name || m.customer || '',
   email: m.email ?? '',
   phone: m.contact ?? '',
   platform: m.platform ?? '',
@@ -60,16 +68,29 @@ export const toMeeting = (m: ApiMeeting): Meeting => ({
   status: FROM_API[m.status] ?? 'Pending',
   createdAt: m.created_at,
   createdBy: m.creator?.name ?? '',
+  notes: {
+    postponed: (m.history ?? []).map(h => ({
+      from: h.from_date, fromStart: (h.from_start ?? '').slice(0, 5), fromEnd: (h.from_end ?? '').slice(0, 5),
+      to: h.to_date, toStart: (h.to_start ?? '').slice(0, 5), toEnd: (h.to_end ?? '').slice(0, 5),
+      reason: h.reason ?? '', note: h.note ?? '', by: h.by ?? '', at: h.at ?? '',
+    })),
+    outcome: m.outcome ?? '', doneAt: m.done_at ?? '',
+    cancelReason: m.cancel_reason ?? '', cancelNote: m.cancel_note ?? '',
+    cancelAt: m.cancelled_at ?? '', cancelBy: m.cancelled_by ?? '',
+  },
 });
 
-/** The full PUT body for a meeting, with `over` applied (edit and postpone both send all fields). */
+/** The full PUT body for a meeting, with `over` applied (an edit sends every field). */
 export const toPayload = (m: Meeting, over: Partial<Meeting> = {}): MeetingPayload => {
   const x = { ...m, ...over };
   const virt = x.mode === 'virtual';
   return {
     type: x.mode,
     opp_id: x.oppId || undefined,
-    customer: x.personName,
+    opp_date: x.oppDate || undefined,
+    // The API requires customer; without an opportunity there is no company, so it carries the person.
+    customer: x.customerName || x.personName,
+    person_name: x.personName,
     email: x.email,
     contact: x.phone,
     platform: x.platform,
@@ -83,11 +104,7 @@ export const toPayload = (m: Meeting, over: Partial<Meeting> = {}): MeetingPaylo
   };
 };
 
-/* ── Option lists (prototype) ── */
-export const PLATFORMS = ['Google Meet', 'Microsoft Teams', 'Zoom', 'Webex', 'Skype', 'WhatsApp Video', 'Other'];
-export const MEETING_TYPES = ['Client Office Visit', 'Our Office Meeting', 'Site / Factory Visit', 'Product Demo', 'Trade Show / Exhibition', 'Business Lunch / Dinner', 'Negotiation Meeting', 'Other'];
-export const POSTPONE_REASONS = ['Customer requested reschedule', 'Customer unavailable on this date', 'Our team member unavailable', 'Travel / logistics issue', 'Technical / connectivity issue', 'Awaiting documents or information', 'Public holiday / local event', 'Other'];
-export const CANCEL_REASONS = ['Customer not interested anymore', 'Requirement already fulfilled', 'Opportunity lost / disqualified', 'Customer not reachable', 'Duplicate meeting scheduled', 'Meeting no longer required', 'Other'];
+/* Platforms, meeting types and reasons come from the API (GET /sales/meetings/options): see useMeetingOptions in MeetingBits. */
 
 /** Meeting window and step of the time pickers. */
 export const DAY_START = '07:00';
@@ -184,24 +201,15 @@ export const apiMessage = (e: unknown, fallback: string) => {
   return first || d?.message || fallback;
 };
 
-/* ── What the API does not store yet ──
-   Postpone / cancel reasons, remarks, the completion outcome and the postpone history have no
-   columns in sales_meetings. They are kept for this browser session only, so the popups and the
-   details view can show them until the page is reloaded. */
+/* ── Status details (from sales_meetings: outcome, cancel_*, history) ── */
 export type PostponeEntry = { from: string; fromStart: string; fromEnd: string; to: string; toStart: string; toEnd: string; reason: string; note: string; by: string; at: string };
 export type MeetingNotes = {
   postponed?: PostponeEntry[];
   outcome?: string; doneAt?: string;
   cancelReason?: string; cancelNote?: string; cancelAt?: string; cancelBy?: string;
 };
-const NOTES = new Map<number, MeetingNotes>();
-export const notesOf = (id: number): MeetingNotes => NOTES.get(id) ?? {};
-export const addNotes = (id: number, patch: MeetingNotes) => {
-  const cur = notesOf(id);
-  NOTES.set(id, { ...cur, ...patch, postponed: patch.postponed ? [...(cur.postponed ?? []), ...patch.postponed] : cur.postponed });
-};
 
-/** Prototype codes: virtual VM-001, physical PM-001 (the server stores M-001 / P-001). Display only. */
+/** The server now issues VM-001 / PM-001; rows saved before that still hold M-001 / P-001, shown the new way. */
 export function displayCode(code: string): string {
   return code.replace(/^M-/, 'VM-').replace(/^P-/, 'PM-');
 }

@@ -507,7 +507,8 @@ class AccessRequestController extends CredVaultController
      *  shows it instead of reloading the list with a second request after the action. */
     protected function listPart(Request $request, User $u): array
     {
-        $l = $this->listAlong($request, $u);
+        // An access request's steps change no list tab or badge count.
+        $l = $this->listAlong($request, $u, ['add' => []]);
 
         return $l === null ? [] : ['list' => $l];
     }

@@ -69,3 +69,27 @@
 .cdl-hsub { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
 .cdl-hsub__n { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cdl-hsub__c { flex: none; white-space: nowrap; }
+.mk-act svg.cdl-act-ico { width: 15px; height: 15px; }
+.cdl-page .clp-tbl .mk-entity > .mk-body { gap: 5px; }
+.cdl-page .clp-tbl .mk-line--teal { align-items: center; gap: 5px; line-height: 1.2; }
+.cdl-page .clp-tbl .mk-line--teal svg { stroke-width: 2.2; }
+.cdl-page .clp-tbl .mk-pill { height: 22px; font-size: 10px; font-weight: 800; letter-spacing: .1px; }
+.cdl-page .clp-tbl .mk-pill.has-dot { padding: 0 9px; }
+.cdl-page .clp-tbl .mk-title :is(.mk-pill, .mk-tag) { flex-shrink: 0; }
+.cdl-page .clp-tbl .mk-pill.is-amber > i { box-shadow: 0 0 0 3px rgba(245, 158, 11, .18); }
+.cdl-page .clp-tbl .mk-tag { height: 20px; border-color: #a5e6f1; line-height: 18px; }
+.cdl-page .clp-tbl .mk-codepill { font-size: 11px; line-height: 1.25; }
+.cdl-page .clp-tbl .mk-code { gap: 8px; }
+.cdl-page .clp-tbl .mk-code__date { line-height: 12px; letter-spacing: normal; }
+.cdl-page .clp-tbl .mk-act { border-radius: 12px; }
+.cdl-page .clp-tbl .mk-tbl { letter-spacing: normal; }
+.cdl-page .clp-tbl .mk-tbl tbody tr { animation-fill-mode: backwards; }
+.cdl-page .clp-tbl .mk-badge { letter-spacing: normal; }
+.cdl-page .clp-tbl .mk-tbl th { height: 43px; padding: 12px 6px; }
+.cdl-page .clp-tbl .mk-tbl td:not(.mk-empty) { padding: 10px 6px; }
+.cdl-page .clp-tbl .mk-tbl :is(th, td:not(.mk-empty)).is-left { padding-left: 12px; }
+.cdl-page .clp-tbl .mk-tbl :is(th, td:not(.mk-empty)):last-child { padding-right: 12px; }
+.cdl-page .clp-tbl .mk-entity { gap: 8px; }
+.cdl-page .clp-tbl .mk-title { gap: 8px; }
+.cdl-page .clp-tbl .mk-acts { gap: 8px; }
+.cdl-page .clp-tbl .mk-title > b { font-size: 12.5px; line-height: 1.3; }

@@ -123,6 +123,7 @@ class ClmAuthorityController extends Controller
     public function store(Request $request)
     {
         $user = $request->user();
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         if (!$user) abort(401);
         if ($msg = ClmMasterAccess::accessDenial($user, 'clm.authority', 'add')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
@@ -137,19 +138,19 @@ class ClmAuthorityController extends Controller
 
         $name = trim($data['name']);
         $row = $this->clmCreateLocked((int) $user->client_id,
-            function () use ($user, $name) {
-                $dupe = $this->clmNameScope(ClmAuthority::class, (int) $user->client_id, $user->branch_id ?: null)
+            function () use ($user, $name, $saveBranch) {
+                $dupe = $this->clmNameScope(ClmAuthority::class, (int) $user->client_id, $saveBranch)
                     ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
                 if ($dupe->exists()) {
                     throw ValidationException::withMessages(['name' => "An authority named \"{$name}\" already exists."]);
                 }
                 return null;
             },
-            function () use ($user, $data, $name) {
+            function () use ($user, $data, $name, $saveBranch) {
                 return ClmAuthority::create([
                     'client_id'   => $user->client_id,
-                    'branch_id'   => $user->branch_id,
-                    'code'        => $this->nextCode($user->client_id, $user->branch_id),
+                    'branch_id'   => $saveBranch,
+                    'code'        => $this->nextCode($user->client_id, $saveBranch),
                     'name'        => $name,
                     'description' => trim($data['description']),
                     'status'      => $data['status'] ?? ClmAuthority::STATUS_ACTIVE,
@@ -560,17 +561,24 @@ class ClmAuthorityController extends Controller
                 ['clm_segment_rules']
             )));
 
-            $map = [];
-            try {
-                $rows = DB::table('information_schema.columns')
-                    ->whereRaw('table_schema = current_schema()')
-                    ->whereIn('table_name', $tables)
-                    ->get(['table_name', 'column_name']);
-                foreach ($rows as $r) {
-                    $map[$r->table_name . '.' . $r->column_name] = true;
+            // Schema only changes on deploy, so the map is cached; a failed read is not cached.
+            $key = 'clm:schema:map:' . md5(implode(',', $tables));
+            $map = \Illuminate\Support\Facades\Cache::get($key);
+            if ($map === null) {
+                try {
+                    $built = [];
+                    $rows = DB::table('information_schema.columns')
+                        ->whereRaw('table_schema = current_schema()')
+                        ->whereIn('table_name', $tables)
+                        ->get(['table_name', 'column_name']);
+                    foreach ($rows as $r) {
+                        $built[$r->table_name . '.' . $r->column_name] = true;
+                    }
+                    \Illuminate\Support\Facades\Cache::forever($key, $built);
+                    $map = $built;
+                } catch (\Throwable $e) {
+                    $map = false;
                 }
-            } catch (\Throwable $e) {
-                $map = false;
             }
         }
 

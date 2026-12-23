@@ -149,6 +149,7 @@ class ClmQcController extends Controller
     public function store(Request $request)
     {
         $user = $request->user();
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
         if (!$user) abort(401);
         if ($msg = ClmMasterAccess::accessDenial($user, 'clm.quality_docs', 'add')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
@@ -167,8 +168,8 @@ class ClmQcController extends Controller
 
         $name = trim($data['name']);
         $row = $this->clmCreateLocked((int) $user->client_id,
-            function () use ($user, $name) {
-                $dupe = $this->clmNameScope(ClmQcDocument::class, (int) $user->client_id, $user->branch_id ?: null)
+            function () use ($user, $name, $saveBranch) {
+                $dupe = $this->clmNameScope(ClmQcDocument::class, (int) $user->client_id, $saveBranch)
                     ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)]);
                 if ($dupe->exists()) {
                     $msg = "A QC document named \"{$name}\" already exists. Pick a different name.";
@@ -176,12 +177,12 @@ class ClmQcController extends Controller
                 }
                 return null;
             },
-            function () use ($user, $data, $name) {
-                $issuedBy = $this->checkIssuedBy((string) ($data['issued_by'] ?? ''), $user);
+            function () use ($user, $data, $name, $saveBranch) {
+                $issuedBy = $this->checkIssuedBy((string) ($data['issued_by'] ?? ''), $user, $saveBranch);
                 return ClmQcDocument::create([
                     'client_id'    => $user->client_id,
-                    'branch_id'    => $user->branch_id,
-                    'code'         => $this->nextCode($user->client_id, $user->branch_id),
+                    'branch_id'    => $saveBranch,
+                    'code'         => $this->nextCode($user->client_id, $saveBranch),
                     'name'         => $name,
                     'purpose'      => trim($data['purpose']),
                     'issued_by'    => $issuedBy,
@@ -391,16 +392,16 @@ class ClmQcController extends Controller
     }
 
     /** Rejects unknown or inactive authorities instead of saving only the valid ones. */
-    private function checkIssuedBy(string $raw, $user): string
+    private function checkIssuedBy(string $raw, $user, ?int $branch = null): string
     {
         $unknown = [];
         foreach (array_filter(array_map('trim', explode(',', $raw)), fn ($t) => $t !== '') as $tok) {
-            if (ClmAuthority::normalizeIds($tok, $user->client_id, $user->branch_id) === '') $unknown[] = $tok;
+            if (ClmAuthority::normalizeIds($tok, $user->client_id, $branch ?? $user->branch_id) === '') $unknown[] = $tok;
         }
         if ($unknown) {
             throw ValidationException::withMessages(['issued_by' => 'Authority not found: ' . implode(', ', $unknown)]);
         }
-        $ids = ClmAuthority::normalizeIds($raw, $user->client_id, $user->branch_id);
+        $ids = ClmAuthority::normalizeIds($raw, $user->client_id, $branch ?? $user->branch_id);
         if ($ids === '') {
             throw ValidationException::withMessages(['issued_by' => 'Select a valid authority.']);
         }

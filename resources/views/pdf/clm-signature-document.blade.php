@@ -62,6 +62,7 @@
     'show_title' => $headerShowTitle,
     'title' => $headerTitle,
     'subtitle' => $headerSubtitle,
+    'note' => '',
   ]];
   if ($firstHeader) {
     $headerBands['first'] = [
@@ -70,9 +71,11 @@
       'show_title' => $firstHeader['show_title'],
       'title' => $firstHeader['title'],
       'subtitle' => $firstHeader['subtitle'],
+      'note' => $firstHeader['note'],
     ];
   }
   $headerReserve = 0;
+  $firstReserve = 0;
   if ($headerFixed) {
     $titleCellW = (794 - $marginL - $marginR - 28) * (($logoOnLeft ? 100 - $splitPct : $splitPct) / 100);
     $wrapLines = function (string $text, float $charW) use ($titleCellW): int {
@@ -83,13 +86,24 @@
       }
       return $lines;
     };
-    foreach ($headerBands as $band) {
+    $notePerLine = max(1, (int) floor((794 - $marginL - $marginR - 28) / 5.9));
+    $headerReserves = [];
+    foreach ($headerBands as $bandKey => $band) {
+      $noteBlock = 0;
+      if ($band['note'] !== '') {
+        foreach (preg_split('/\r\n|\r|\n/', $band['note']) as $line) {
+          $noteBlock += max(1, (int) ceil(mb_strlen($line) / $notePerLine));
+        }
+        $noteBlock = $noteBlock * 16 + 6;
+      }
       $titleBlock = $band['show_title']
         ? $wrapLines($band['title'], 10.0) * 21 + ($band['subtitle'] !== '' ? $wrapLines($band['subtitle'], 6.6) * 16 : 0) + 4
         : 0;
       $logoBlock = $band['logo'] !== '' ? $band['height'] : 0;
-      $headerReserve = max($headerReserve, max($logoBlock, $titleBlock) + 20 + 12);
+      $headerReserves[$bandKey] = max($logoBlock, $titleBlock) + $noteBlock + 20 + 12;
     }
+    $headerReserve = $headerReserves['main'];
+    $firstReserve = $headerReserves['first'] ?? $headerReserve;
   }
 
   if (!empty($processedHtml) && preg_match('/[\x{2190}-\x{21FF}\x{2500}-\x{25FF}]/u', $processedHtml)) {
@@ -188,6 +202,12 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
       margin-left: {{ $marginL }}px;
       margin-right: {{ $marginR }}px;
     }
+@if ($firstHeader)
+
+    @page :first {
+      margin-top: {{ 25 + $firstReserve }}px;
+    }
+@endif
 
     .pdf-footer {
       position: fixed;
@@ -276,11 +296,21 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
 
     .page-header.is-first {
       position: absolute;
-      top: -{{ $headerReserve }}px;
+      top: -{{ $firstReserve }}px;
       left: 0;
       right: 0;
-      height: {{ $headerReserve - 32 }}px;
+      height: {{ $firstReserve - 32 }}px;
       margin: 0;
+      z-index: 3;
+    }
+
+    .page-header-cover {
+      position: absolute;
+      top: -{{ 25 + $firstReserve }}px;
+      left: 0;
+      right: 0;
+      height: {{ 25 + $firstReserve }}px;
+      background: #ffffff;
       z-index: 2;
     }
 @endif
@@ -308,6 +338,13 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
       font-size: 11px;
       opacity: 0.7;
       margin-top: 2px;
+    }
+
+    .page-header td.header-note {
+      padding-top: 6px;
+      text-align: left;
+      font-size: 11px;
+      line-height: 16px;
     }
 
     .document-section {
@@ -570,6 +607,11 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
             </td>
           @endif
         </tr>
+        @if ($band['note'] !== '')
+          <tr>
+            <td colspan="2" class="header-note">{!! nl2br(e($band['note'])) !!}</td>
+          </tr>
+        @endif
       </table>
 @php $headerTables[$bandKey] = ob_get_clean(); @endphp
 @endforeach
@@ -578,6 +620,7 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
     <div class="page-header is-fixed">{!! $headerTable !!}</div>
   @endif
   @isset ($headerTables['first'])
+    <div class="page-header-cover"></div>
     <div class="page-header is-first">{!! $headerTables['first'] !!}</div>
   @endisset
 
