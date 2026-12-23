@@ -375,7 +375,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                       disabled={categoryLocked}
                       placeholder="Select document type"
                       searchable={false}
-                      menuClassName="clm-tick-menu"
+                      menuClassName="clm-tick-menu tnw-sel-menu"
                       options={[{ value: 'Domestic', label: 'Domestic' }, { value: 'International', label: 'International' }]}
                       onChange={(v) => changeDocType(v as DocType)}
                     />
@@ -420,7 +420,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                         value={regulatory}
                         placeholder="Select regulatory status"
                         searchable={false}
-                        menuClassName="clm-tick-menu"
+                        menuClassName="clm-tick-menu tnw-sel-menu"
                         options={[{ value: 'highly', label: 'High Regulatory' }, { value: 'less', label: 'Low Regulatory' }]}
                         onChange={(v) => { if (v === 'highly' || v === 'less') { changeRegulatory(v); setErrors(p => (p.regulatory ? { ...p, regulatory: '' } : p)); } }}
                       />
@@ -579,9 +579,10 @@ const TNW_KIT_CSS = `
 .tnw-kit .mk-pick__trig { min-height: 42px; border-width: 1.5px; }
 :root:not([data-bs-theme="dark"]) .tnw-kit .mk-pick__trig:not(.is-open):not(:hover):not(:disabled) { border-color: #dfeaf0; background: #fbfdfe; box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04); }
 .tnw-kit :is(.mk-pick__one > b, .mk-auto__in, .mk-select .master-select-value-text) { font-weight: 600; }
-.tnw-kit .mk-pick__one > b { color: #0f172a; }
+.tnw-kit .mk-pick__one > b { color: var(--vz-heading-color, var(--vz-body-color)); }
 .tnw-pick-menu .mk-pick__t > b { font-weight: 600; }
-[data-bs-theme="dark"] .tnw-kit .mk-pick__one > b { color: #e2e8f0; }
+.master-select-menu.mk-select-menu.tnw-sel-menu .master-select-item.master-select-item { font-size: 12px !important; font-weight: 600; color: #0c2c3a !important; }
+[data-bs-theme="dark"] .master-select-menu.mk-select-menu.tnw-sel-menu .master-select-item.master-select-item { color: #e2e8f0 !important; }
 .tnw-kit .tnw-kit__ta { display: block; width: 100%; box-sizing: border-box; height: max(300px, calc(100vh - 454px)); min-height: 220px; padding: 14px 16px; resize: vertical; font: 500 13px/1.7 var(--mk-font, 'DM Sans', sans-serif); color: #1e293b; white-space: pre-wrap; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #67d8ea #eef8fb; }
 .tnw-kit .tnw-kit__ta::placeholder { white-space: pre-wrap; }
 .tnw-kit .tnw-kit__ta::-webkit-scrollbar { width: 8px; }
