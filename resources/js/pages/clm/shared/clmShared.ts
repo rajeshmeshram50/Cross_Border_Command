@@ -826,7 +826,7 @@ body:not(:has(.clm-mc)) .clm-table-fill { max-height: none !important; }
 .clm-mc .clm-tscroll {
   flex: 1 1 0; min-height: 0; min-width: 0;
   overflow: auto; overscroll-behavior: contain;
-  scrollbar-width: thin; scrollbar-color: #a5e8f5 transparent;
+  scrollbar-width: thin;
 }
 /* Empty list: the rows box holds only the <thead>, and the empty state
    (flex: 1) beside it claims the free height. With the rows box also at
@@ -838,7 +838,6 @@ body:not(:has(.clm-mc)) .clm-table-fill { max-height: none !important; }
 .clm-mc .clm-tscroll::-webkit-scrollbar-track { background: transparent; }
 .clm-mc .clm-tscroll::-webkit-scrollbar-thumb { background: #a5e8f5; border-radius: 8px; }
 .clm-mc .clm-tscroll::-webkit-scrollbar-thumb:hover { background: #67e8f9; }
-[data-bs-theme="dark"] .clm-mc .clm-tscroll { scrollbar-color: rgba(255, 255, 255, .22) transparent; }
 [data-bs-theme="dark"] .clm-mc .clm-tscroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .22); }
 /* From the CLM menu: the sideways scroll belongs to the rows, not the card.
    The wrap used to scroll horizontally with the pager inside it, so on zoom /
@@ -849,12 +848,11 @@ body:not(:has(.clm-mc)) .clm-table-fill { overflow-x: hidden; }
 body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll {
   flex: 0 0 auto; min-width: 0; max-width: 100%;
   overflow-x: auto; overflow-y: hidden;
-  scrollbar-width: thin; scrollbar-color: #a5e8f5 transparent;
+  scrollbar-width: thin;
 }
 body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll::-webkit-scrollbar { height: 8px; }
 body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll::-webkit-scrollbar-track { background: transparent; }
 body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll::-webkit-scrollbar-thumb { background: #a5e8f5; border-radius: 8px; }
-[data-bs-theme="dark"] body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll { scrollbar-color: rgba(255, 255, 255, .22) transparent; }
 [data-bs-theme="dark"] body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .22); }
 /* Master Control Center header insets, as on the Master lists: 12px sides
  * plus 6px before the icon, the What We Are Doing Here strip lined up under it. */
