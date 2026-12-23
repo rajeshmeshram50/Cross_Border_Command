@@ -172,6 +172,8 @@
   transition: all .15s;
 }
 .tdwz-card.is-on .tdwz-chk { border: 0; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2); }
+.tdwz-parties.is-err .tdwz-card:not(.is-on, .is-dis),
+.tdwz-parties.is-err .tdwz-card:not(.is-on, .is-dis) :is(.tdwz-radio, .tdwz-chk) { border-color: #ef4444; }
 
 .tdwz-inc {
   display: inline-flex;
@@ -320,6 +322,8 @@
 [data-bs-theme="dark"] .tdwz-cta__f span { background: rgba(8, 145, 178, .14); color: #67e8f9; }
 [data-bs-theme="dark"] .tdwz-card:not(.is-on) .tdwz-radio,
 [data-bs-theme="dark"] .tdwz-card:not(.is-on) .tdwz-chk { background: transparent; border-color: rgba(148, 163, 184, .45); }
+[data-bs-theme="dark"] .tdwz-parties.is-err .tdwz-card:not(.is-on, .is-dis),
+[data-bs-theme="dark"] .tdwz-parties.is-err .tdwz-card:not(.is-on, .is-dis) :is(.tdwz-radio, .tdwz-chk) { border-color: #f87171; }
 [data-bs-theme="dark"] .tdwz-sec__tx b { color: #67e8f9; }
 [data-bs-theme="dark"] .tdwz-seginfo { color: #67e8f9; }
 [data-bs-theme="dark"] .tdwz-sec.is-lock .tdwz-sec__ic { background: rgba(148, 163, 184, .16); color: #94a3b8; }
