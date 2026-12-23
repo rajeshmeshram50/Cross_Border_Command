@@ -256,6 +256,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   // on a successful save. Download/Export are blocked while dirty so the user
   // never downloads a stale (last-saved) version of edits they can still see.
   const [dirty, setDirty] = useState(false);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   // Rich-text engine — TipTap (same as the CTC / Agreement editors), replacing
   // the old contentEditable + document.execCommand that froze the tab when
   // formatting large (200-300 page) trade documents. HTML in / HTML out, so the
@@ -477,6 +478,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     }
     // Fresh load — no unsaved changes yet (the editor re-seed doesn't fire onChange).
     setDirty(false);
+    setSavedAt(null);
     syncedToEditor.current = false;
   }, [open, existing]);
 
@@ -729,6 +731,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       }
       savedHtml.current = html;   // the server now holds this content
       setDirty(false);   // saved — download/export now reflect the current content
+      setSavedAt(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
       return true;
     } catch (e: any) {
       const fieldErrs = serverFieldErrors(e?.response?.data?.errors);
@@ -823,7 +826,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   const custLabel = custPick ? CUST_SIDES.find(c => c.key === custPick)?.title : '';
   const partySub = [custLabel, supCount ? `${supCount} ${supCount === 1 ? 'supplier' : 'suppliers'}` : ''].filter(Boolean).join(' · ');
   const editorChips: ClmDocChip[] = [
-    { icon: WZ_ICON.idCard, label: `${kind.word} ID`, value: headerCode, sub: editingId ? 'Saved draft' : 'Auto generated' },
+    { icon: WZ_ICON.idCard, label: `${kind.word} ID`, value: headerCode, sub: 'Auto generated' },
     { icon: WZ_ICON.docSm, label: kind.typeLabel, value: name, sub: typeRow?.code, accent: true },
     { icon: WZ_ICON.globe, label: 'Document Type', value: docType, sub: docType ? 'Segment rule' : null },
     { icon: WZ_ICON.layers, label: 'Segment', value: segments[0], sub: segInfo?.code },
@@ -884,7 +887,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       paneSub={(
         <span className="tdw-edpills">
           <TdwCharCounter textLength={textLength} />
-          {editingId && !dirty && <span className="tdw-saved">{MasterIcon.check()}Saved</span>}
+          {savedAt && <span className="tdw-saved">{MasterIcon.check(11, 3)}Draft saved · {savedAt}</span>}
         </span>
       )}
       paneActions={(
@@ -1226,7 +1229,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
 const TDW_CSS = `
 .tdw-edpills { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tdw-saved {
-  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px;
+  display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 9px;
   border-radius: 999px; background: #d1fae5; border: 1px solid #a7f3d0; color: #047857;
   font: 700 10.5px/1 'DM Sans', sans-serif; white-space: nowrap;
 }
