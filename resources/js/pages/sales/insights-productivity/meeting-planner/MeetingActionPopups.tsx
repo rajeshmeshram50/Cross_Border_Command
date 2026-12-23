@@ -5,12 +5,11 @@ import {
   MasterTextarea, MasterSelectField, MasterDateField, MasterIcon,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
-import { useAuth } from '../../../../contexts/AuthContext';
 import { meetingsApi } from '../salesTodoApi';
-import { SummaryCard, TimeField } from './MeetingBits';
+import { OPTIONS_FAILED, SummaryCard, TimeField, useMeetingOptions } from './MeetingBits';
 import {
-  CANCEL_REASONS, DAY_END, DAY_START, OUTCOME_MAX, POSTPONE_REASONS, REMARKS_MAX, TIME_STEP,
-  addDays, addNotes, apiErrors, apiMessage, dmy, fromMin, hm12, nextStepNow, notesOf, startsAt, toMeeting, toMin, toPayload, todayIso,
+  DAY_END, DAY_START, OUTCOME_MAX, REMARKS_MAX, TIME_STEP,
+  addDays, apiErrors, apiMessage, dmy, fromMin, hm12, nextStepNow, startsAt, toMeeting, toMin, todayIso,
   type Meeting,
 } from './meetingModel';
 
@@ -26,8 +25,7 @@ export function CompletePopup({ m, onClose, onDone }: { m: Meeting; onClose: () 
   const run = async () => {
     setBusy(true);
     try {
-      const next = toMeeting(await meetingsApi.setStatus(m.id, 'Done'));
-      addNotes(m.id, { outcome: outcome.trim(), doneAt: new Date().toISOString() });
+      const next = toMeeting(await meetingsApi.setStatus(m.id, 'Done', { outcome: outcome.trim() || undefined }));
       toast.success(`Meeting ${m.code} completed`, m.personName);
       onDone(next);
     } catch (e) {
@@ -54,14 +52,16 @@ export function CompletePopup({ m, onClose, onDone }: { m: Meeting; onClose: () 
 }
 
 /* Reason + remarks (remarks required when the reason is Other). */
-function ReasonFields({ label, reasons, reason, note, err, onReason, onNote, notePlaceholder, wide, menuClassName, noCount }: {
-  label: string; reasons: string[]; reason: string; note: string; err: { reason?: string; note?: string };
+function ReasonFields({ label, kind, reason, note, err, onReason, onNote, notePlaceholder, wide, menuClassName, noCount }: {
+  label: string; kind: 'cancel' | 'postpone'; reason: string; note: string; err: { reason?: string; note?: string };
   onReason: (v: string) => void; onNote: (v: string) => void; notePlaceholder: string; wide?: boolean; menuClassName?: string; noCount?: boolean;
 }) {
+  const lists = useMeetingOptions();
+  const reasons = (kind === 'cancel' ? lists.options?.cancel_reasons : lists.options?.postpone_reasons) ?? [];
   return (
     <>
       <MasterField label={label} required fieldKey="reason" error={err.reason} className={wide ? 'mk-span-full' : undefined}>
-        <MasterSelectField value={reason} options={reasonOptions(reasons)} placeholder="Select a reason" invalid={!!err.reason} onChange={onReason} menuClassName={menuClassName} />
+        <MasterSelectField value={reason} options={reasonOptions(reasons)} placeholder="Select a reason" loading={lists.loading} emptyText={lists.failed ? OPTIONS_FAILED : undefined} invalid={!!err.reason} onChange={onReason} menuClassName={menuClassName} />
       </MasterField>
       <MasterField label="Remarks" hint={reason === 'Other' ? undefined : '(required if reason is Other)'} required={reason === 'Other'}
         fieldKey="note" error={err.note} className={wide ? 'mk-span-full' : undefined} count={noCount ? undefined : { len: note.length, max: REMARKS_MAX }}>
@@ -79,9 +79,8 @@ const reasonErrors = (reason: string, note: string) => ({
 /* ── Postpone ── */
 export function PostponePopup({ m, toDate, onClose, onDone }: { m: Meeting; toDate?: string; onClose: () => void; onDone: Done }) {
   const toast = useToast();
-  const { user } = useAuth();
   const today = todayIso();
-  const times = notesOf(m.id).postponed?.length ?? 0;
+  const times = m.notes.postponed?.length ?? 0;
   const [date, setDate] = useState(toDate && toDate >= today ? toDate : addDays(m.date > today ? m.date : today, 1));
   const [start, setStart] = useState(m.start);
   const [end, setEnd] = useState(m.end);
@@ -120,13 +119,14 @@ export function PostponePopup({ m, toDate, onClose, onDone }: { m: Meeting; toDa
     }
     setBusy(true);
     try {
-      const next = toMeeting(await meetingsApi.update(m.id, toPayload(m, { date, start, end, status: 'Postponed' })));
-      addNotes(m.id, { postponed: [{ from: m.date, fromStart: m.start, fromEnd: m.end, to: date, toStart: start, toEnd: end, reason, note: note.trim(), by: user?.name ?? 'You', at: new Date().toISOString() }] });
+      const next = toMeeting(await meetingsApi.setStatus(m.id, 'Postponed', {
+        reason, note: note.trim() || undefined, new_date: date, new_start_time: start, new_end_time: end,
+      }));
       toast.success(`Meeting ${m.code} postponed`, `New slot ${dmy(date)} · ${hm12(start)}`);
       onDone(next);
     } catch (ex) {
       const a = apiErrors(ex);
-      setErr(p => ({ ...p, date: a.date, start: a.start_time, end: a.end_time }));
+      setErr(p => ({ ...p, date: a.new_date || a.date, start: a.new_start_time || a.start_time, end: a.new_end_time || a.end_time, reason: a.reason, note: a.note }));
       toast.error(`Could not postpone ${m.code}`, apiMessage(ex, 'Please try again.'));
     } finally { setBusy(false); }
   };
@@ -152,7 +152,7 @@ export function PostponePopup({ m, toDate, onClose, onDone }: { m: Meeting; toDa
           <MasterField label="New End Time" required fieldKey="end" error={err.end}>
             <TimeField value={end} onChange={v => { setEnd(v); setErr(p => ({ ...p, end: '' })); }} minTime={endMin} invalid={!!err.end} placeholder="Select end time" />
           </MasterField>
-          <ReasonFields wide label="Reason for Postponing" reasons={POSTPONE_REASONS} reason={reason} note={note} err={err}
+          <ReasonFields wide label="Reason for Postponing" kind="postpone" reason={reason} note={note} err={err}
             onReason={v => { setReason(v); setErr(p => ({ ...p, reason: '', note: '' })); }} onNote={v => { setNote(v); setErr(p => ({ ...p, note: '' })); }}
             notePlaceholder="Add details about the postponement (required when reason is Other)" />
         </MasterFormGrid>
@@ -164,7 +164,6 @@ export function PostponePopup({ m, toDate, onClose, onDone }: { m: Meeting; toDa
 /* ── Cancel ── */
 export function CancelPopup({ m, onClose, onDone }: { m: Meeting; onClose: () => void; onDone: Done }) {
   const toast = useToast();
-  const { user } = useAuth();
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [err, setErr] = useState<{ reason?: string; note?: string }>({});
@@ -175,11 +174,12 @@ export function CancelPopup({ m, onClose, onDone }: { m: Meeting; onClose: () =>
     if (e.reason || e.note) { setErr(e); return; }
     setBusy(true);
     try {
-      const next = toMeeting(await meetingsApi.setStatus(m.id, 'Cancelled'));
-      addNotes(m.id, { cancelReason: reason, cancelNote: note.trim(), cancelAt: new Date().toISOString(), cancelBy: user?.name ?? 'You' });
+      const next = toMeeting(await meetingsApi.setStatus(m.id, 'Cancelled', { reason, note: note.trim() || undefined }));
       toast.success(`Meeting ${m.code} cancelled`, reason === 'Other' ? note.trim() : reason);
       onDone(next);
     } catch (ex) {
+      const a = apiErrors(ex);
+      if (a.reason || a.note) setErr({ reason: a.reason, note: a.note });
       toast.error(`Could not cancel ${m.code}`, apiMessage(ex, 'Please try again.'));
     } finally { setBusy(false); }
   };
@@ -195,7 +195,7 @@ export function CancelPopup({ m, onClose, onDone }: { m: Meeting; onClose: () =>
       <SummaryCard m={m} />
       <MasterPopupCard icon={MasterIcon.xCircle(null)} title="Cancellation Details" sub="Select why this meeting is being cancelled">
         <MasterFormGrid cols={1}>
-          <ReasonFields label="Reason for Cancellation" reasons={CANCEL_REASONS} reason={reason} note={note} err={err}
+          <ReasonFields label="Reason for Cancellation" kind="cancel" reason={reason} note={note} err={err}
             onReason={v => { setReason(v); setErr({}); }} onNote={v => { setNote(v); setErr(p => ({ ...p, note: '' })); }}
             notePlaceholder="Add details about the cancellation (required when reason is Other)" menuClassName="mk-mt-red-menu" noCount />
         </MasterFormGrid>

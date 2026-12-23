@@ -1,13 +1,13 @@
-/** Read-only meeting details, with the status history this session knows about. */
+/** Read-only meeting details, with the status history the server keeps. */
 import {
   MasterPopup, MasterPopupCard, MasterPopupButton, MasterPopupNote, MasterIcon, MkCodeChip,
 } from '../../../../components/master-kit';
 import { InfoGrid, InfoItem, OverdueTag, StatusPill } from './MeetingBits';
-import { dmy, hm12, isFinal, notesOf, type Meeting } from './meetingModel';
+import { dmy, hm12, isFinal, type Meeting } from './meetingModel';
 
 export default function MeetingViewPopup({ m, canEdit, onClose, onEdit }: { m: Meeting; canEdit: boolean; onClose: () => void; onEdit: () => void }) {
   const virt = m.mode === 'virtual';
-  const n = notesOf(m.id);
+  const n = m.notes;
   const hist = n.postponed ?? [];
   const showHistory = hist.length > 0 || isFinal(m) || m.status === 'Postponed';
 
@@ -22,8 +22,8 @@ export default function MeetingViewPopup({ m, canEdit, onClose, onEdit }: { m: M
       <MasterPopupCard icon={MasterIcon.user(null)} title="Opportunity & Attendee" sub="Linked opportunity and the person you are meeting">
         <InfoGrid>
           <InfoItem label="Opportunity ID">{m.oppId && <MkCodeChip>{m.oppId}</MkCodeChip>}</InfoItem>
-          <InfoItem label="Opportunity Date" />
-          <InfoItem label="Customer">{m.oppId ? m.personName : ''}</InfoItem>
+          <InfoItem label="Opportunity Date">{dmy(m.oppDate)}</InfoItem>
+          <InfoItem label="Customer">{m.customerName}</InfoItem>
           <InfoItem label="Person Name">{m.personName}</InfoItem>
           <InfoItem label="Email">{m.email}</InfoItem>
           <InfoItem label="Contact No.">{m.phone}</InfoItem>
@@ -74,14 +74,14 @@ export default function MeetingViewPopup({ m, canEdit, onClose, onEdit }: { m: M
               <div className="mk-mt-hist__it">
                 <span className="mk-mt-hist__ic is-ok">{MasterIcon.check(13, 2.6)}</span>
                 <div className="mk-mt-hist__b"><b>Completed</b>{n.outcome ? <p>{n.outcome}</p> : <small>No outcome notes added</small>}</div>
-                <span className="mk-mt-hist__at">{dmy(n.doneAt ?? m.date)}</span>
+                <span className="mk-mt-hist__at">{dmy(n.doneAt || m.date)}</span>
               </div>
             )}
             {m.status === 'Cancelled' && (
               <div className="mk-mt-hist__it">
                 <span className="mk-mt-hist__ic is-no">{MasterIcon.xCircle(13)}</span>
                 <div className="mk-mt-hist__b"><b>Cancelled{n.cancelReason ? ` · ${n.cancelReason}` : ''}</b>{n.cancelNote && <p>{n.cancelNote}</p>}</div>
-                <span className="mk-mt-hist__at">{dmy(n.cancelAt ?? m.date)}{n.cancelBy && <><br />{n.cancelBy}</>}</span>
+                <span className="mk-mt-hist__at">{dmy(n.cancelAt || m.date)}{n.cancelBy && <><br />{n.cancelBy}</>}</span>
               </div>
             )}
           </div>

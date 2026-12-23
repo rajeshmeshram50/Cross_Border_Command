@@ -960,6 +960,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get   ('/sales/meetings',                  [SalesTodoController::class, 'listMeetings']);
     Route::get   ('/sales/meetings/next-code',        [SalesTodoController::class, 'nextMeetingCode']);
+    Route::get   ('/sales/meetings/options',          [SalesTodoController::class, 'meetingOptions']);
     Route::post  ('/sales/meetings',                  [SalesTodoController::class, 'storeMeeting']);
     Route::put   ('/sales/meetings/{id}',             [SalesTodoController::class, 'updateMeeting']);
     Route::patch ('/sales/meetings/{id}/status',      [SalesTodoController::class, 'setMeetingStatus']);

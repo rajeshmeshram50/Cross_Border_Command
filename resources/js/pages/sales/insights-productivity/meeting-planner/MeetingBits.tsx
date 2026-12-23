@@ -1,7 +1,35 @@
 /** Small pieces shared by the planner's list, calendar and popups. */
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { MasterIcon, MasterPopupCard, MasterSelectField, MkAction, MkActions, MkCodeChip, MkPill } from '../../../../components/master-kit';
+import { meetingsApi, type MeetingOptions } from '../salesTodoApi';
 import { DAY_END, DAY_START, STATUS_TONE, TIME_STEP, dmy, fromMin, hm12, isFinal, isOverdue, slot, toMin, type Meeting } from './meetingModel';
+
+/* ── Dropdown lists from the API ──
+   Loaded once per page visit and shared by every popup; a failed load is dropped so the next popup tries again. */
+let optionsReq: Promise<MeetingOptions> | null = null;
+let optionsCache: MeetingOptions | null = null;
+export const loadMeetingOptions = () => {
+  optionsReq ??= meetingsApi.options()
+    .then(o => (optionsCache = o))
+    .catch(e => { optionsReq = null; throw e; });
+  return optionsReq;
+};
+
+/** { options, loading, failed } for the platform / meeting type / reason dropdowns. */
+export function useMeetingOptions() {
+  const [options, setOptions] = useState<MeetingOptions | null>(optionsCache);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (optionsCache) return;
+    let live = true;
+    loadMeetingOptions().then(o => { if (live) setOptions(o); }, () => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, []);
+  return { options, loading: !options && !failed, failed };
+}
+
+/** Empty-list text for a dropdown whose options did not load. */
+export const OPTIONS_FAILED = 'Could not load the options. Close and open the popup to try again.';
 
 export function StatusPill({ m, title }: { m: Pick<Meeting, 'status'>; title?: string }) {
   return <MkPill tone={STATUS_TONE[m.status]} dot title={title}>{m.status}</MkPill>;

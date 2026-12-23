@@ -17,9 +17,9 @@ import { Shimmer, ShimmerTable } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { meetingsApi } from './salesTodoApi';
-import { MeetingActions, OverdueTag, StatusPill, platformIcon, typeIcon, type MeetingHandlers } from './meeting-planner/MeetingBits';
+import { MeetingActions, OverdueTag, StatusPill, loadMeetingOptions, platformIcon, typeIcon, type MeetingHandlers } from './meeting-planner/MeetingBits';
 import {
-  dmy, initials, isFinal, notesOf, slot, toMeeting,
+  dmy, initials, isFinal, slot, toMeeting,
   type Meeting, type MeetingMode, type StatusFilter,
 } from './meeting-planner/meetingModel';
 
@@ -50,7 +50,7 @@ const SUBS: { key: StatusFilter; label: (virt: boolean) => string; icon: () => R
 
 /** Text the search box matches against, built once per meeting. */
 const haystack = (m: Meeting) =>
-  [m.code, m.oppId, m.personName, m.email, m.phone, m.platform, m.link, m.venue, dmy(m.date), m.date, m.agenda, m.status].join(' ').toLowerCase();
+  [m.code, m.oppId, m.customerName, m.personName, m.email, m.phone, m.platform, m.link, m.venue, dmy(m.date), m.date, m.agenda, m.status].join(' ').toLowerCase();
 
 const newestFirst = (a: Meeting, b: Meeting) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || b.id - a.id;
 
@@ -93,6 +93,8 @@ export default function SalesTodo() {
       .finally(() => { if (token === reqRef.current) setLoading(false); });
   }, [canView, scope, toast]);
   useEffect(() => { load(); }, [load]);
+  /* The dropdown lists, fetched alongside the meetings so the popups open with them ready. */
+  useEffect(() => { if (canView) loadMeetingOptions().catch(() => {}); }, [canView]);
 
   /* ?add=1 (header quick action "Add Meeting") opens the add flow once. */
   const [params, setParams] = useSearchParams();
@@ -213,7 +215,7 @@ export default function SalesTodo() {
     {
       key: 'status', label: 'Meeting Status', width: 132,
       render: r => {
-        const n = notesOf(r.id), last = n.postponed?.[n.postponed.length - 1];
+        const n = r.notes, last = n.postponed?.[n.postponed.length - 1];
         const title = r.status === 'Postponed' && last ? `${last.reason}${last.note ? ` — ${last.note}` : ''}`
           : r.status === 'Cancelled' && n.cancelReason ? `${n.cancelReason}${n.cancelNote ? ` — ${n.cancelNote}` : ''}` : undefined;
         return <StatusPill m={r} title={title} />;

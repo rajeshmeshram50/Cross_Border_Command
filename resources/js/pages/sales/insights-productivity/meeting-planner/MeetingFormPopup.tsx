@@ -9,9 +9,9 @@ import {
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import { meetingsApi } from '../salesTodoApi';
-import { ModeChoice, ModeChoices, TimeField } from './MeetingBits';
+import { ModeChoice, ModeChoices, OPTIONS_FAILED, TimeField, useMeetingOptions } from './MeetingBits';
 import {
-  AGENDA_MAX, DAY_END, DAY_START, EMAIL_RE, MEETING_TYPES, PLATFORMS, TIME_STEP, URL_RE,
+  AGENDA_MAX, DAY_END, DAY_START, EMAIL_RE, TIME_STEP, URL_RE,
   apiErrors, apiMessage, dmy, fromMin, nextStepNow, phoneError, slot, textError, toMeeting, toMin, toPayload, todayIso,
   type Meeting, type MeetingMode,
 } from './meetingModel';
@@ -22,7 +22,7 @@ type FieldKey = keyof Fields;
 
 /** API field → form field, for 422 errors. */
 const API_FIELD: Record<string, FieldKey> = {
-  customer: 'name', email: 'email', contact: 'phone', platform: 'platform', link: 'link', venue: 'venue',
+  customer: 'name', person_name: 'name', email: 'email', contact: 'phone', platform: 'platform', link: 'link', venue: 'venue',
   date: 'date', start_time: 'start', end_time: 'end', agenda: 'agenda',
 };
 
@@ -59,11 +59,12 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
   const startMin = f.date === today && !keepsSlot ? maxHm(DAY_START, nextStepNow()) : DAY_START;
   const endMin = f.start ? fromMin(Math.min(toMin(f.start) + TIME_STEP, toMin(DAY_END))) : startMin;
 
+  const lists = useMeetingOptions();
   const options = useMemo(() => {
-    const list = virt ? PLATFORMS : MEETING_TYPES;
+    const list = (virt ? lists.options?.platforms : lists.options?.meeting_types) ?? [];
     const all = editing?.platform && !list.includes(editing.platform) ? [editing.platform, ...list] : list;
     return all.map(v => ({ value: v, label: v }));
-  }, [virt, editing]);
+  }, [virt, editing, lists.options]);
 
   const onStart = (v: string) => {
     setF(p => {
@@ -122,7 +123,7 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
       const row = editing
         ? await meetingsApi.update(editing.id, toPayload(editing, values))
         : await meetingsApi.create({
-            type: mode, customer: values.personName, email: values.email, contact: values.phone, platform: values.platform,
+            type: mode, customer: values.personName, person_name: values.personName, email: values.email, contact: values.phone, platform: values.platform,
             date: values.date, start_time: values.start, end_time: values.end, agenda: values.agenda,
             ...(virt ? { link: values.link } : { venue: values.venue }),
           });
@@ -220,6 +221,7 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
           <MasterFormGrid cols={3}>
             <MasterField label={virt ? 'Platform' : 'Meeting Type / Format'} required fieldKey="platform" error={err.platform}>
               <MasterSelectField value={f.platform} options={options} placeholder={virt ? 'Select platform' : 'Select meeting type'}
+                loading={lists.loading} emptyText={lists.failed ? OPTIONS_FAILED : undefined}
                 invalid={!!err.platform} onChange={v => set('platform', v)} />
             </MasterField>
             {virt ? (

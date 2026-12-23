@@ -204,6 +204,19 @@ class SalesTodoController extends Controller
         ]);
     }
 
+    /** The dropdown lists the meeting form and the status popups offer; the same lists the validation accepts. */
+    public function meetingOptions(Request $request)
+    {
+        if (!$request->user()) abort(401);
+
+        return response()->json([
+            'platforms'        => SalesMeeting::PLATFORMS,
+            'meeting_types'    => SalesMeeting::MEETING_TYPES,
+            'cancel_reasons'   => SalesMeeting::CANCEL_REASONS,
+            'postpone_reasons' => SalesMeeting::POSTPONE_REASONS,
+        ]);
+    }
+
     public function storeMeeting(Request $request)
     {
         $user = $request->user();

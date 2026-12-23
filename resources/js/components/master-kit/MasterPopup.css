@@ -499,9 +499,9 @@
 .mk-mt-hist__ic.is-no { color: #dc2626; background: #fef2f2; border-color: #fecaca; }
 .mk-mt-hist__b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .mk-mt-hist__b b { font: 700 12.5px/1.3 var(--mk-font); color: #0f172a; }
-.mk-mt-hist__b small { font: 600 11px/1.4 var(--mk-font); color: #45707f; }
-.mk-mt-hist__b p { margin: 2px 0 0; font: 600 12px/1.45 var(--mk-font); color: #334155; }
-.mk-mt-hist__at { font: 600 11px/1.4 var(--mk-font); color: #45707f; text-align: right; white-space: nowrap; }
+.mk-mt-hist__b small { font: 500 11px/1.4 var(--mk-font); color: #45707f; }
+.mk-mt-hist__b p { margin: 2px 0 0; font: 500 12px/1.45 var(--mk-font); color: #334155; }
+.mk-mt-hist__at { font: 500 11px/1.4 var(--mk-font); color: #45707f; text-align: right; white-space: nowrap; }
 /* Cancel popup: red theme */
 /* Action popups (Complete / Postpone / Cancel): cards stacked with the kit's 8px gap. */
 .mk-pop.mk-mt-act .mk-pop-bd { display: flex; flex-direction: column; gap: var(--mk-gap); }
@@ -512,7 +512,6 @@
 /* Prototype: a soft ring with a lighter inside, half off the right edge of the header. */
 .mk-pop.mk-mt-red .mk-pop-hd::after { top: -70px; right: -50px; width: 240px; height: 240px; background: radial-gradient(circle, rgba(255, 255, 255, .14), rgba(255, 255, 255, .06) 70%); border: 26px solid rgba(255, 255, 255, .1); }
 .mk-pop.mk-mt-red .mk-pop-hd__ico { width: 48px; height: 48px; border-radius: 14px; }
-.mk-pop.mk-mt-red .mk-pop-hd__title { font-size: 18px; }
 .mk-pop.mk-mt-red .mk-pop-hd__ico { color: #e11d48; background: #fff; box-shadow: 0 8px 18px -8px rgba(127, 29, 29, .6); }
 .mk-pop.mk-mt-red .mk-pop-hd__x { color: #fff; background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .4); }
 .mk-pop.mk-mt-red .mk-pop-hd__x:hover { background: rgba(255, 255, 255, .28); }
@@ -524,7 +523,7 @@
 .mk-pop.mk-mt-red .mk-pop-card__title { color: #be123c; }
 .mk-pop.mk-mt-red .mk-mt-info__it { gap: 6px; padding: 8px 11px; border-radius: 12px; background: #fffafa; border-color: #ffe4e6; }
 .mk-pop.mk-mt-red .mk-mt-info__it > span { line-height: 1; letter-spacing: .665px; color: #9f5466; }
-.mk-pop.mk-mt-red .mk-mt-info__it > b { font: 600 12.5px/1.3 var(--mk-font); color: #0f172a; }
+.mk-pop.mk-mt-red .mk-mt-info__it > b { color: #0f172a; }
 .mk-pop.mk-mt-red .mk-codechip { color: #be123c; background: #fff1f2; border-color: #fecdd3; }
 .mk-pop.mk-mt-red .mk-mt-clip { color: #be123c; }
 .mk-pop.mk-mt-red .mk-f__label { color: #9f1239; }
@@ -556,9 +555,9 @@ div.master-select-menu.mk-select-menu.mk-mt-red-menu.dropdown-menu { border-colo
 .mk-mt-ch__ic { width: 46px; height: 46px; flex: 0 0 46px; border-radius: 13px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600)); box-shadow: 0 8px 16px -8px rgba(8, 145, 178, .8); }
 .mk-mt-ch__ic svg { width: 22px; height: 22px; }
 .mk-mt-ch__t { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
-.mk-mt-ch__t b { display: flex; align-items: center; gap: 6px; font: 800 13.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #0c4a6e; }
-.mk-mt-ch__t small { font: 500 11px/1.4 var(--mk-font, 'DM Sans', sans-serif); color: #5b7a88; }
-.mk-mt-ch__tag { font: 700 9.5px/1 var(--mk-font, 'DM Sans', sans-serif); font-style: normal; padding: 3px 8px; border-radius: 999px; color: #b45309; background: #fef3c7; border: 1px solid #fde68a; }
+.mk-mt-ch__t b { display: flex; align-items: center; gap: 6px; font: 800 15px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #0c4a6e; }
+.mk-mt-ch__t small { font: 500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #5b7a88; }
+.mk-mt-ch__tag { font: 800 10px/1 var(--mk-font, 'DM Sans', sans-serif); font-style: normal; padding: 3px 8px; border-radius: 999px; color: #b45309; background: #fef3c7; border: 1px solid #fde68a; }
 .mk-mt-ch__ck { width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%; border: 1.5px solid #cbe4ea; display: flex; align-items: center; justify-content: center; color: transparent; }
 .mk-mt-ch.is-on .mk-mt-ch__ck { background: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600)); border-color: var(--mk-teal-600); color: #fff; }
 @media (max-width: 575px) { .mk-mt-chs { grid-template-columns: 1fr; } }

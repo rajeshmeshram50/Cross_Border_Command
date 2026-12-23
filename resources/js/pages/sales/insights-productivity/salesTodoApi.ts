@@ -43,9 +43,13 @@ export interface ApiMeeting {
   branch_id: number | null;
   created_by_user_id: number;
   employee_id: number | null;
-  code: string;                        // M-001 / P-001
+  code: string;                        // VM-001 / PM-001 (older rows: M-001 / P-001)
   opp_id: string | null;
+  opp_date?: string | null;            // YYYY-MM-DD
+  /** The customer / company. Without an opportunity it holds the person's name. */
   customer: string;
+  /** The person met; null on rows saved before the field existed (customer holds the name then). */
+  person_name?: string | null;
   email: string | null;
   contact: string | null;
   platform: string | null;
@@ -57,9 +61,36 @@ export interface ApiMeeting {
   agenda: string | null;
   status: MeetingStatus;
   type: MeetingType;
+  /** Done: the optional outcome and when it was marked. */
+  outcome?: string | null;
+  done_at?: string | null;
+  /** Postponed: how many times, and every reschedule (oldest first). */
+  postponed_count?: number | null;
+  history?: ApiMeetingPostpone[] | null;
+  /** Cancelled: the reason, remarks, when and by whom (a name). */
+  cancel_reason?: string | null;
+  cancel_note?: string | null;
+  cancelled_at?: string | null;
+  cancelled_by?: string | null;
   created_at: string;
   updated_at: string;
   creator?: { id: number; name: string; email: string };
+}
+
+export interface ApiMeetingPostpone {
+  from_date: string; from_start: string; from_end: string;
+  to_date: string; to_start: string; to_end: string;
+  reason: string; note: string | null; at: string; by: string;
+}
+
+/** Extra fields PATCH /status takes: outcome (Done), reason + note (Cancelled, Postponed), the new slot (Postponed). */
+export interface MeetingStatusExtra {
+  outcome?: string;
+  reason?: string;
+  note?: string;
+  new_date?: string;         // YYYY-MM-DD
+  new_start_time?: string;   // HH:mm
+  new_end_time?: string;     // HH:mm
 }
 
 /* ── REMINDERS ─────────────────────────────────────────────────────── */
@@ -128,7 +159,9 @@ function buildReminderForm(p: ReminderPayload): FormData {
 export interface MeetingPayload {
   type: MeetingType;
   opp_id?: string;
+  opp_date?: string;                   // YYYY-MM-DD
   customer: string;
+  person_name?: string;
   email?: string;
   contact?: string;
   platform?: string;
@@ -141,10 +174,38 @@ export interface MeetingPayload {
   status?: MeetingStatus;
 }
 
+/** GET /sales/meetings/options: the dropdown lists, the same ones the API validates against. */
+export interface MeetingOptions {
+  platforms: string[];        // virtual meetings
+  meeting_types: string[];    // physical meetings (saved in platform)
+  cancel_reasons: string[];
+  postpone_reasons: string[];
+}
+
 export const meetingsApi = {
-  async list(params?: { scope?: 'mine' | 'all'; type?: MeetingType; status?: MeetingStatus; search?: string }): Promise<ApiMeeting[]> {
+  /** One page: { data, count, total }. Default 10 per page, max 200. */
+  async page(params: { scope?: 'mine' | 'all'; type?: MeetingType; status?: MeetingStatus; search?: string; date_from?: string; date_to?: string; page?: number; per_page?: number }): Promise<{ data: ApiMeeting[]; total: number }> {
     const r = await api.get('/sales/meetings', { params });
-    return (Array.isArray(r.data) ? r.data : r.data?.data) ?? [];
+    const data: ApiMeeting[] = (Array.isArray(r.data) ? r.data : r.data?.data) ?? [];
+    return { data, total: Number(r.data?.total ?? data.length) };
+  },
+
+  /** Every meeting in scope: pages of 200 (the API maximum), the rest fetched together after the first. */
+  async list(params?: { scope?: 'mine' | 'all'; type?: MeetingType; status?: MeetingStatus; search?: string }): Promise<ApiMeeting[]> {
+    const per_page = 200;
+    const first = await meetingsApi.page({ ...params, page: 1, per_page });
+    const pages = Math.ceil(first.total / per_page);
+    if (pages <= 1) return first.data;
+    const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => meetingsApi.page({ ...params, page: i + 2, per_page })));
+    // A row added or removed between page requests can repeat across pages; keep one per id.
+    const seen = new Set<number>();
+    return [first, ...rest].flatMap(p => p.data).filter(m => !seen.has(m.id) && !!seen.add(m.id));
+  },
+
+  async options(): Promise<MeetingOptions> {
+    const r = await api.get('/sales/meetings/options');
+    const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+    return { platforms: list(r.data?.platforms), meeting_types: list(r.data?.meeting_types), cancel_reasons: list(r.data?.cancel_reasons), postpone_reasons: list(r.data?.postpone_reasons) };
   },
 
   async nextCode(type: MeetingType): Promise<string> {
@@ -162,8 +223,8 @@ export const meetingsApi = {
     return r.data;
   },
 
-  async setStatus(id: number, status: MeetingStatus): Promise<ApiMeeting> {
-    const r = await api.patch(`/sales/meetings/${id}/status`, { status });
+  async setStatus(id: number, status: MeetingStatus, extra: MeetingStatusExtra = {}): Promise<ApiMeeting> {
+    const r = await api.patch(`/sales/meetings/${id}/status`, { status, ...extra });
     return r.data;
   },
 
