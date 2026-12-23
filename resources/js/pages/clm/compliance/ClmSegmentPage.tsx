@@ -1,11 +1,11 @@
 import { useClmPermissions } from '../shared/useClmPermissions';
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import TableFooter from "../../../components/ui/TableFooter";
 import {
   MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch, MasterHeaderButton, MasterIcon, MkSwitch, MkSpin,
   MkSr, MkCode, MkEntity, MkLine, MkActions, MkAction, MkPill,
   MasterPage, MasterHeader, MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction,
-  MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupHeader, MasterPopupFooter,
+  MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupHeader, MasterPopupFooter,
   MasterFormOverlay, MasterFormBox, MasterFormBody,
   MasterFormGrid, MasterField, MasterInput, MasterSelectField, MasterFieldNote,
   type MasterColumn,
@@ -14,7 +14,7 @@ import { lazyPage } from '../../../utils/lazyPage';
 import { saveBlobResponse } from '../../../utils/downloadFile';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import api from '../../../api';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import '../../../../css/master.css';
 import '../../p2p/p2p-common.css';
 import '../../inventory-management/warehouse/warehouse-master.css';
@@ -243,6 +243,8 @@ export default function ClmSegmentPage() {
 
   const [editing, setEditing]     = useState<Segment | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [ruleAsk, setRuleAsk]     = useState<Segment | null>(null);
+  const navigate = useNavigate();
 
   const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
@@ -254,13 +256,24 @@ export default function ClmSegmentPage() {
 
   const onSave = async (form: SegmentForm, id?: number): Promise<SaveResult> => {
     try {
+      let created: Segment | null = null;
       if (id) { await api.put(`/clm/segments/${id}`, form); toast.success('Updated', `${clipName(form.name)} saved`); }
       else {
-        await api.post('/clm/segments', form);
+        const res = await api.post<{ data?: Partial<Segment> }>('/clm/segments', form);
+        const row = res.data?.data;
+        if (row?.code) {
+          created = {
+            id: Number(row.id), code: String(row.code), name: String(row.name ?? form.name),
+            regulatory_status: (row.regulatory_status ?? form.regulatory_status) as Reg,
+            buyer_consignee: (row.buyer_consignee ?? form.buyer_consignee) as BC,
+            status: (row.status ?? form.status) as SegStatus,
+          };
+        }
         toast.success('Added', `${clipName(form.name)} added`);
       }
       bustSegmentConsumerBundles();
       setModalOpen(false); setEditing(null); reload();
+      if (created) setRuleAsk(created);
 
       return { ok: true };
     } catch (e: any) {
@@ -405,6 +418,18 @@ export default function ClmSegmentPage() {
         />
       )}
 
+      {ruleAsk && (
+        <SegmentRulePrompt
+          segment={ruleAsk}
+          onLater={() => setRuleAsk(null)}
+          onAdd={() => {
+            const seg = ruleAsk;
+            setRuleAsk(null);
+            navigate('/clm/document-panel', { state: { openRuleForSegment: { id: seg.id, code: seg.code, name: seg.name } } });
+          }}
+        />
+      )}
+
       {drawerOpen && (
         <ClmFilterPopup
           title="Filter Segments"
@@ -431,6 +456,104 @@ export default function ClmSegmentPage() {
         </Suspense>
       )}
     </MasterPage>
+  );
+}
+
+const SRP_ICO = (children: React.ReactNode) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const SRP_DOC = SRP_ICO(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" /></>);
+const SRP_ARROW = SRP_ICO(<><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></>);
+const SRP_STEPS = ['Choose document type', 'Pick CLM documents', 'Mark mandatory / optional'];
+
+/** Shown after a new segment is saved: offers to set up its document rule in the Document Control Panel. */
+function SegmentRulePrompt({ segment, onLater, onAdd }: { segment: Segment; onLater: () => void; onAdd: () => void }) {
+  const high = segment.regulatory_status === 'highly';
+  const ccAllowed = segment.buyer_consignee === 'allowed';
+  return (
+    <MasterPopup
+      size="narrow"
+      width={660}
+      formHeader
+      className="srp"
+      icon={MasterIcon.edit(null)}
+      title="Add Segment Rule?"
+      sub={<>Segment {segment.code} has been created successfully</>}
+      onClose={onLater}
+      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Can be added later in Document Control Panel</MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onLater}>Later</MasterPopupButton>
+        <MasterPopupButton primary autoFocus onClick={onAdd}>{MasterIcon.plus(13, 2.6)}Add Segment Rule</MasterPopupButton>
+      </>}
+    >
+      <style>{`
+        .srp-card { position: relative; border: 1px solid var(--mk-line-soft); border-radius: 14px; background: var(--mk-surface);
+          padding: 8px 8px 8px 12px; overflow: hidden; box-shadow: 0 6px 20px -14px rgba(var(--mk-teal-rgb), .55); }
+        .srp-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--mk-grad-accent); }
+        .srp-q { display: flex; gap: 12px; align-items: flex-start; }
+        .srp-q__ico { flex: 0 0 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: #fff;
+          background: var(--mk-grad-icon); box-shadow: var(--mk-shadow-icon); }
+        .srp-q__ico svg { width: 22px; height: 22px; }
+        .srp-q__title { font-size: 15px; font-weight: 700; color: var(--mk-ink-strong); line-height: 1.35; }
+        .srp-q__sub { margin-top: 4px; font-size: 12.5px; color: #64748b; line-height: 1.55; }
+        .srp-seg { margin-top: 8px; display: flex; align-items: center; gap: 12px; padding: 8px;
+          border: 1px solid var(--mk-line-soft); border-radius: 12px; background: linear-gradient(180deg, #f8feff, #fff); }
+        .srp-seg__ico { flex: 0 0 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: #fff; background: var(--mk-grad-icon); }
+        .srp-seg__ico svg { width: 18px; height: 18px; }
+        .srp-seg__txt { flex: 1; min-width: 0; }
+        .srp-seg__name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+        .srp-seg__name b { font-size: 14px; font-weight: 700; color: var(--mk-ink-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .srp-seg__code { flex: none; font-size: 11.5px; font-weight: 700; color: var(--mk-teal-700); padding: 3px 9px; border-radius: 7px;
+          border: 1px solid var(--mk-line); background: #ecfeff; }
+        .srp-seg__cc { margin-top: 4px; font-size: 12px; color: #64748b; }
+        .srp-seg__cc b { font-weight: 700; color: var(--mk-teal-700); }
+        .srp-steps { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px;
+          border: 1px dashed #8fdcea; border-radius: 12px; background: #f0fdff; }
+        .srp-step { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--mk-teal-700); white-space: nowrap; }
+        .srp-step i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+          font-size: 11px; border: 1px solid #8fdcea; background: #fff; }
+        .srp-steps > svg { flex: none; width: 13px; height: 13px; color: var(--mk-teal-400); }
+        :is(.seg-kit, .srp) .mk-pill.is-red > i { box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
+        [data-bs-theme="dark"] .srp-q__sub, [data-bs-theme="dark"] .srp-seg__cc { color: var(--mk-sub); }
+        [data-bs-theme="dark"] .srp-seg, [data-bs-theme="dark"] .srp-steps { background: rgba(255, 255, 255, .03); border-color: var(--mk-line); }
+        [data-bs-theme="dark"] .srp-seg__code, [data-bs-theme="dark"] .srp-step i { background: transparent; color: var(--mk-label); }
+        [data-bs-theme="dark"] .srp-step, [data-bs-theme="dark"] .srp-seg__cc b { color: var(--mk-label); }
+        @media (max-width: 600px) { .srp-steps { flex-wrap: wrap; justify-content: flex-start; } .srp-steps > svg { display: none; } }
+      `}</style>
+      <div className="srp-card">
+        <div className="srp-q">
+          <span className="srp-q__ico">{SRP_DOC}</span>
+          <div>
+            <div className="srp-q__title">Do you want to add the segment rule for this segment?</div>
+            <div className="srp-q__sub">
+              A segment rule decides which Due Diligence, KYC, Trade Licence and Quality &amp; Compliance documents
+              contracts in this segment need — and which are mandatory.
+            </div>
+          </div>
+        </div>
+
+        <div className="srp-seg">
+          <span className="srp-seg__ico">{MasterIcon.grid(null)}</span>
+          <div className="srp-seg__txt">
+            <div className="srp-seg__name">
+              <b title={segment.name}>{clipName(segment.name, 48)}</b>
+              <span className="srp-seg__code">{segment.code}</span>
+            </div>
+            <div className="srp-seg__cc">Customer ≠ Consignee: <b>{ccAllowed ? 'Allowed' : 'Not Allowed'}</b></div>
+          </div>
+          {high ? <MkPill tone="red" dot>High Regulatory</MkPill> : <MkPill tone="green" dot>Low Regulatory</MkPill>}
+        </div>
+
+        <div className="srp-steps" aria-label="Steps to add a segment rule">
+          {SRP_STEPS.map((s, i) => (
+            <Fragment key={s}>
+              {i > 0 && SRP_ARROW}
+              <span className="srp-step"><i>{i + 1}</i>{s}</span>
+            </Fragment>
+          ))}
+        </div>
+      </div>
+    </MasterPopup>
   );
 }
 
