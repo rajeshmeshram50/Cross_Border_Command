@@ -64,7 +64,7 @@ export function useByName<T extends { name: string }>(rows: T[]) {
 }
 
 export const ClmLibTitleCell = ({ title, used, by }: { title: string; used: boolean; by?: string }) => (
-  <MkEntity size="lg" icon={ICON.type} title={title} maxChars={21}
+  <MkEntity size="lg" icon={ICON.type} title={title} fit
     extra={<MkPill tone={used ? 'green' : 'amber'} dot>{used ? 'Used' : 'Draft'}</MkPill>}>
     <ByLine verb="Drafted" name={by} />
   </MkEntity>

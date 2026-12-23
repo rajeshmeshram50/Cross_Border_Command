@@ -39,8 +39,8 @@ export default function ClmListPane<R extends { id: number }>({
   const start = (page - 1) * rpp;
   const cols = columns(start);
   const shimmer = !booted || loading;
-  const shimCols: MasterColumn<number>[] = cols.map(({ key, label, width, align, indent }) => ({
-    key, label, width, align, indent,
+  const shimCols: MasterColumn<number>[] = cols.map(({ key, label, width, grow, share, align, indent }) => ({
+    key, label, width, grow, share, align, indent,
     render: () => <Shimmer width={align === 'left' ? '80%' : '60%'} height={12} className="clp-shim" />,
   }));
 
