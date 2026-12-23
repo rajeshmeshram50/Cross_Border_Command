@@ -1183,73 +1183,12 @@ function HeaderEditor({
             <ToggleChip on={header.show_title} setOn={(v) => setHeader({ ...header, show_title: v })} label="Title" />
           </div>
         </div>
-        {pageScope && header.first_page && (
-          <FirstPageFields first={header.first_page} uploading={uploading}
-            onChange={first_page => setHeader({ ...header, first_page })} onChooseLogo={() => onChooseLogo('first')} />
-        )}
         {pageScope && !header.first_page && <PageScopeField cfg={header} onChange={(pages, custom_pages) => setHeader({ ...header, pages, custom_pages })} />}
       </div>
       <HfFoot onClick={guardedClose} disabled={uploading}
         style={uploading ? { opacity: 0.55, cursor: 'wait' } : undefined}
         title={uploading ? 'Please wait — the logo is still uploading' : undefined} />
     </PopoverFrame>
-  );
-}
-
-function FirstPageFields({ first, onChange, onChooseLogo, uploading }: {
-  first: HfFirstPage;
-  onChange: (next: HfFirstPage) => void;
-  onChooseLogo: () => void;
-  uploading: boolean;
-}) {
-  const clm = useContext(HfSkin);
-  const set = (patch: Partial<HfFirstPage>) => onChange({ ...first, ...patch });
-  const size = clamp(first.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX);
-  return (
-    <>
-      <div className={clm ? 'col-12 hfc-div' : 'tpl-popover-divider col-12'} style={clm ? undefined : { marginTop: 4, paddingTop: 10, borderTop: '1px dashed #e5e7eb' }}>
-        <HfLabel mb={2}>First Page Header</HfLabel>
-        <HfHint>Shown on page 1 only. Type its title and text right on page 1; the header above stays on every other page.</HfHint>
-      </div>
-      <div className="col-md-6">
-        <HfLabel>Logo</HfLabel>
-        <div className="d-flex align-items-center gap-2">
-          <button type="button" onClick={onChooseLogo} disabled={uploading}
-            className={clm ? 'mk-pop-btn mk-pop-btn--primary hfc-btn' : 'tpl-logo-upload'}>
-            {uploading
-              ? <><span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true" style={{ width: 13, height: 13, borderWidth: 2 }} />Uploading…</>
-              : <><i className="ri-upload-2-line" />{first.logo_url ? 'Replace Logo' : 'Upload Logo'}</>}
-          </button>
-          {first.logo_url && (
-            <button type="button" onClick={() => set({ logo_path: null, logo_url: null })}
-              className={clm ? 'mk-pop-btn mk-pop-btn--ghost hfc-btn hfc-btn--danger' : 'tpl-logo-remove'}>
-              Remove
-            </button>
-          )}
-        </div>
-        <div className="mt-2">
-          <div className="d-flex align-items-center justify-content-between mb-1">
-            <HfLabel mb={0} span>Logo Size</HfLabel>
-            <HfCount plain>{size} px</HfCount>
-          </div>
-          <div className="d-flex align-items-center gap-2">
-            <input type="range" min={LOGO_HEIGHT_MIN} max={LOGO_HEIGHT_MAX} step={2} value={size}
-              onChange={e => set({ logo_height: clamp(Number(e.target.value) || LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX) })}
-              className={clm ? 'hfc-range' : 'tpl-logo-size-range'} />
-            <HfChip kind="mini" title="Reset to default" onClick={() => set({ logo_height: LOGO_HEIGHT_DEFAULT })}>
-              <i className="ri-restart-line" />
-            </HfChip>
-          </div>
-        </div>
-      </div>
-      <div className="col-md-6 d-flex flex-column">
-        <HfLabel>Visibility</HfLabel>
-        <div className={clm ? 'hfc-segs' : 'd-flex gap-2 mt-1'}>
-          <ToggleChip on={first.show_logo} setOn={v => set({ show_logo: v })} label="Logo" />
-          <ToggleChip on={first.show_title} setOn={v => set({ show_title: v })} label="Title" />
-        </div>
-      </div>
-    </>
   );
 }
 
