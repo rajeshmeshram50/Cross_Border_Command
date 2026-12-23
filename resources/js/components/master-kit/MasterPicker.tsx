@@ -22,7 +22,7 @@ export type MasterPickOption = {
   /** Pill after the code; amber = warning. */
   tag?: { label: string; icon?: ReactNode; title?: string; tone?: 'amber' };
   /** Detail line items; empty ones are skipped. */
-  meta?: { icon?: ReactNode; text?: string | null }[];
+  meta?: { icon?: ReactNode; text?: string | null; value?: { text: string; ok?: boolean } }[];
   status?: { label: string; ok: boolean };
   /** Extra words the search should match. */
   keywords?: string;
@@ -68,7 +68,7 @@ function Meta({ o }: { o: MasterPickOption }) {
       {items.map((m, i) => (
         <Fragment key={i}>
           {i > 0 && <i />}
-          <span>{m.icon}{m.text}</span>
+          <span>{m.icon}{m.text}{m.value && <strong className={m.value.ok ? 'is-ok' : undefined}>{m.value.text}</strong>}</span>
         </Fragment>
       ))}
     </span>
@@ -147,7 +147,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   const picked = selected.map(v => byValue.get(v)).filter((o): o is MasterPickOption => !!o);
   const needle = q.trim().toLowerCase();
   const list = needle && !onSearch
-    ? options.filter(o => [o.title, o.code, o.tag?.label, o.keywords, ...(o.meta ?? []).map(m => m.text)].join(' ').toLowerCase().includes(needle))
+    ? options.filter(o => [o.title, o.code, o.tag?.label, o.keywords, ...(o.meta ?? []).map(m => `${m.text} ${m.value?.text ?? ''}`)].join(' ').toLowerCase().includes(needle))
     : options;
   const [shown, setShown] = useState(pageSize ?? 0);
   useEffect(() => { setShown(pageSize ?? 0); }, [q, open, pageSize]);
@@ -316,7 +316,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
           {searchCount ? (
             <div className="mk-pick__hd">
               {searchBox}
-              <span className="mk-pick__hd-n">{list.length} {noun}{list.length === 1 ? '' : 's'}</span>
+              {!hideCount && <span className="mk-pick__hd-n">{list.length} {noun}{list.length === 1 ? '' : 's'}</span>}
             </div>
           ) : searchBox}
           <div className="mk-pick__list" style={{ maxHeight: listH }}
