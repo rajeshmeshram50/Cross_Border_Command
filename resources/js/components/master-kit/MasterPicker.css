@@ -318,3 +318,15 @@
 .mk-pick__loadmore:hover { color: #0891b2; }
 [data-bs-theme="dark"] .mk-pick__loadmore { color: #94a3b8; }
 [data-bs-theme="dark"] .mk-pick__loadmore:hover { color: #67e8f9; }
+
+.mk-pick__hd { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid #e6f3f7; background: #f7fdfe; }
+.mk-pick__menu .mk-pick__hd > .mk-pick__search,
+.mk-pick__menu .mk-pick__hd > .mk-pick__search:focus-within { flex: 1; min-width: 0; height: 36px; margin: 0; padding: 0 10px; border: 1px solid #dfeaf0; border-radius: 10px; background: #fff; color: #94a3b8; box-shadow: none; }
+.mk-pick__menu .mk-pick__hd > .mk-pick__search svg { width: 14px; height: 14px; }
+.mk-pick__menu .mk-pick__hd > .mk-pick__search input { font-size: 12.5px; font-weight: 500; color: #0f172a; }
+.mk-pick__hd-n { flex-shrink: 0; display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; font-size: 10.5px; font-weight: 700; line-height: 1; color: #0e7490; white-space: nowrap; }
+.mk-pick__hd + .mk-pick__list { padding: 6px; }
+[data-bs-theme="dark"] .mk-pick__hd { background: rgba(255, 255, 255, .02); border-bottom-color: var(--mk-d-line); }
+[data-bs-theme="dark"] .mk-pick__menu .mk-pick__hd > .mk-pick__search { background: var(--mk-d-field); border-color: var(--mk-d-field-line); }
+[data-bs-theme="dark"] .mk-pick__menu .mk-pick__hd > .mk-pick__search input { color: #e2e8f0; }
+[data-bs-theme="dark"] .mk-pick__hd-n { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }
