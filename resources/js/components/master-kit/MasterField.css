@@ -70,7 +70,8 @@
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
   transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
 }
-textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; font-size: 11.5px; line-height: 1.45; resize: vertical; }
+textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; font-size: 12px; line-height: 1.45; resize: vertical; }
+textarea.mk-input::placeholder { font-size: 12px; }
 .mk-input::placeholder { color: #9fb0bf; font-size: 12.5px; font-weight: 600; opacity: 1; }
 .mk-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: var(--mk-field-hover); background: #fff; box-shadow: 0 2px 6px rgba(8, 145, 178, .08); }
 .mk-input:focus { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-focus-ring); }
@@ -156,7 +157,7 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
 .master-select-menu.mk-select-menu .master-select-list::-webkit-scrollbar-thumb { background: #bfe3ec; }
 .master-select-menu.mk-select-menu .master-select-item {
   display: flex !important; align-items: center; gap: 8px; padding: 9px 10px !important; border-radius: 9px !important;
-  font-size: 12.5px !important; font-weight: 600; color: var(--vz-heading-color, var(--vz-body-color)) !important;
+  font-size: 12.5px !important; font-weight: 650; color: var(--vz-heading-color, var(--vz-body-color)) !important;
 }
 .master-select-menu.mk-select-menu .master-select-item:is(:hover, :focus) { background: #ecfeff !important; color: #0e7490 !important; }
 .master-select-menu.mk-select-menu .master-select-item.active { background: linear-gradient(135deg, #e0f7fb, #ecfeff) !important; color: #0c4a5e !important; font-weight: 800; }

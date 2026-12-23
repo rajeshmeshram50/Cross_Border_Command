@@ -119,7 +119,7 @@ export function TooltipPill({
         background: palette.background,
         color: palette.color,
         fontFamily: "var(--mk-font, 'DM Sans', sans-serif)",
-        fontSize: 11.5,
+        fontSize: 12,
         fontWeight: 500,
         letterSpacing: 'normal',
         lineHeight: 1.45,
