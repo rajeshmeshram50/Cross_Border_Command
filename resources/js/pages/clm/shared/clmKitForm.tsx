@@ -14,7 +14,7 @@ const CSS = `
   .clm-kf-tg.is-locked:hover { border-color: inherit; background: inherit; }
   .clm-kf-tg:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
   .clm-kf-tg.is-on { border-style: solid; border-color: #bfe9f1; background: linear-gradient(135deg,#ecfeff,#f0fdfa); }
-  .clm-kf-tg__st { font: 700 12px/1 'DM Sans', sans-serif; color: #64748b; }
+  .clm-kf-tg__st { font: 700 12.5px/1 var(--font-sans); color: #64748b; }
   .clm-kf-tg.is-on .clm-kf-tg__st { color: #0e7490; }
   .clm-kf-sw {
     position: relative; display: block; flex: 0 0 38px; width: 38px; height: 22px; border-radius: 999px;
@@ -29,17 +29,12 @@ const CSS = `
   .clm-kf-tg.is-on .clm-kf-sw { background: linear-gradient(135deg,#22d3ee,#0891b2 60%,#0e7490); box-shadow: inset 0 1px 2px rgba(0,0,0,.15); }
   .clm-kf-tg.is-on .clm-kf-sw > span { transform: translateX(16px); }
   .clm-kf-tg.is-on .clm-kf-sw > span::after { background: #0891b2; }
-  .mk-form .mk-pop-card + .mk-pop-card { margin-top: 12px; }
   [data-bs-theme="dark"] .clm-kf-tg { background: rgba(255,255,255,.03); border-color: rgba(34,211,238,.3); }
   [data-bs-theme="dark"] .clm-kf-tg.is-on { background: rgba(6,182,212,.12); }
   [data-bs-theme="dark"] .clm-kf-tg__st { color: #cbd5e1; }
   [data-bs-theme="dark"] .clm-kf-tg.is-on .clm-kf-tg__st { color: #67e8f9; }
   [data-bs-theme="dark"] .clm-kf-sw { background: #334155; }
 
-.master-select-menu.clm-tick-menu .master-select-list { scrollbar-gutter: auto; padding: 6px; }
-.master-select-menu.clm-tick-menu .master-select-item:last-child { margin-bottom: 0; }
-.master-select-menu.clm-tick-menu .master-select-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.master-select-menu.clm-tick-menu .master-select-item.active::after { content: ''; flex-shrink: 0; width: 16px; height: 16px; border-radius: 50%; background: linear-gradient(135deg,#22d3ee,#0891b2) border-box; -webkit-mask: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E"), linear-gradient(135deg,#22d3ee,#0891b2); background-size: 10px 10px, cover; background-position: center; background-repeat: no-repeat; }
 .mk-form:is(.seg-form, .auth-form, .qc-form, .cdm-form) > .mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; background: none; border: 26px solid rgba(255, 255, 255, .08); }
 `;
 

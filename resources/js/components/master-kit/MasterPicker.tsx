@@ -83,7 +83,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true }: {
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -138,6 +138,10 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   searchCount?: boolean;
   /** A wider menu lines up with the box's left edge instead, unless it would then cross the popup's or the screen's right edge. */
   menuStart?: boolean;
+  /** Show the search box at the top of the list (default true); turn off for a short fixed list. */
+  searchable?: boolean;
+  /** Show the icon (or initials) tile at the start of each list row (default true). */
+  rowIcon?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -172,7 +176,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     const r = trigRef.current?.getBoundingClientRect();
     if (!r) return;
     const hint = (keys && !searchCount ? (menuRef.current?.querySelector<HTMLElement>('.mk-pick__keys')?.offsetHeight ?? 36) : 0)
-      + (footer && !single ? 48 : 0);
+      + (footer && !single ? 60 : 0);
     const below = window.innerHeight - r.bottom - 16;
     const menu = menuRef.current;
     const gh = searchCount ? 0 : (menu?.querySelector<HTMLElement>('.mk-pick__gh')?.offsetHeight ?? 36) + 6;
@@ -319,12 +323,12 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
 
       {open && createPortal(
         <div ref={menuRef} className={cx('mk-pick__menu', flat && 'is-flat', menuClassName)} style={pos} role="listbox" aria-multiselectable={!single}>
-          {searchCount ? (
+          {searchable && (searchCount ? (
             <div className="mk-pick__hd">
               {searchBox}
               <span className="mk-pick__hd-n">{list.length} {noun}{list.length === 1 ? '' : 's'}</span>
             </div>
-          ) : searchBox}
+          ) : searchBox)}
           <div className="mk-pick__list" style={{ maxHeight: listH }}
             onScroll={more ? (e) => {
               const el = e.currentTarget;
@@ -350,7 +354,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                     <button type="button" role="option" aria-selected={on} className={cx('mk-pick__opt', on && 'is-on', keys && i === act && 'is-act')}
                       onClick={() => toggle(o.value)} onMouseMove={keys ? () => setAct(i) : undefined}>
                       {!single && <span className="mk-pick__box">{CHECK}</span>}
-                      <span className={cx('mk-pick__av mk-pick__av--lg', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>
+                      {rowIcon && <span className={cx('mk-pick__av mk-pick__av--lg', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>}
                       <span className="mk-pick__b"><Title o={o} softCode={softCode} />{o.desc && <span className="mk-pick__d" title={o.desc}>{o.desc}</span>}<Meta o={o} /></span>
                       {rowStatus && <Status o={o} />}
                       {o.end != null && <span className="mk-pick__end">{o.end}</span>}

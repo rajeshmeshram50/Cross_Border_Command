@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MasterFormOverlay, MasterFormBox, MasterFormBody, MasterPopupHeader, MasterPopupFooter, MasterPopupCard, MasterPopupNote,
-  MasterPopupButton, MasterFormGrid, MasterField, MasterFieldNote, MasterSelectField, MasterTextarea, MasterPicker, MasterStages, MasterIcon, MkPill,
+  MasterPopupButton, MasterFormGrid, MasterField, MasterFieldNote, MasterTextarea, MasterPicker, MasterStages, MasterIcon, MkPill,
   MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell,
   type MasterPickOption, type MasterStageItem,
 } from '../../../components/master-kit';
@@ -369,15 +369,19 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                     <ClmAutoCode label="T&C ID" value={headerCode || 'Generated on save'} />
                   </MasterField>
                   <MasterField label="Document Type" required fieldKey="docType" error={errors.docType}>
-                    <MasterSelectField
-                      value={docType}
-                      invalid={!!errors.docType}
+                    <MasterPicker
+                      options={DOC_TYPE_OPTIONS}
+                      selected={docType ? [docType] : []}
+                      onChange={(v) => { if (v[0] === 'Domestic' || v[0] === 'International') changeDocType(v[0]); }}
+                      single
+                      flat
+                      hideCount
+                      searchable={false}
+                      rowIcon={false}
                       disabled={categoryLocked}
                       placeholder="Select document type"
-                      searchable={false}
-                      menuClassName="clm-tick-menu tnw-sel-menu"
-                      options={[{ value: 'Domestic', label: 'Domestic' }, { value: 'International', label: 'International' }]}
-                      onChange={(v) => changeDocType(v as DocType)}
+                      groupTitle="Document types"
+                      noun="document type"
                     />
                   </MasterField>
                   <MasterField label="Document Category" required fieldKey="category" error={errors.category}
@@ -416,13 +420,18 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                 <MasterPopupCard icon={TNW_IC.shield} title="Regulatory & Segment" sub="Segments are filtered by the selected regulatory status">
                   <MasterFormGrid cols={2}>
                     <MasterField label="Regulatory Status" required fieldKey="regulatory" error={errors.regulatory}>
-                      <MasterSelectField
-                        value={regulatory}
-                        placeholder="Select regulatory status"
+                      <MasterPicker
+                        options={REG_OPTIONS}
+                        selected={regulatory ? [regulatory] : []}
+                        onChange={(v) => { if (v[0] === 'highly' || v[0] === 'less') { changeRegulatory(v[0]); setErrors(p => (p.regulatory ? { ...p, regulatory: '' } : p)); } }}
+                        single
+                        flat
+                        hideCount
                         searchable={false}
-                        menuClassName="clm-tick-menu tnw-sel-menu"
-                        options={[{ value: 'highly', label: 'High Regulatory' }, { value: 'less', label: 'Low Regulatory' }]}
-                        onChange={(v) => { if (v === 'highly' || v === 'less') { changeRegulatory(v); setErrors(p => (p.regulatory ? { ...p, regulatory: '' } : p)); } }}
+                        rowIcon={false}
+                        placeholder="Select regulatory status"
+                        groupTitle="Regulatory status"
+                        noun="regulatory status"
                       />
                     </MasterField>
                     <MasterField label="Segment" required fieldKey="segment" error={errors.segment}
@@ -573,22 +582,21 @@ const TNW_IC = {
   cart: tnwIco(<><circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" /><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" /></>),
   shield: tnwIco(<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />),
 };
+const DOC_TYPE_OPTIONS: MasterPickOption[] = [
+  { value: 'Domestic', title: 'Domestic' },
+  { value: 'International', title: 'International' },
+];
+const REG_OPTIONS: MasterPickOption[] = [
+  { value: 'highly', title: 'High Regulatory', end: <MkPill tone="red" dot>High</MkPill> },
+  { value: 'less', title: 'Low Regulatory', end: <MkPill tone="green" dot>Low</MkPill> },
+];
 const TNW_KIT_CSS = `
 .tnw-kit { --mk-form-w: 1160px; position: relative; }
 .tnw-kit .mk-f__label { height: 18px; flex-wrap: nowrap; }
-.tnw-kit .mk-pick__trig { min-height: 42px; border-width: 1.5px; }
-:root:not([data-bs-theme="dark"]) .tnw-kit .mk-f:not(.has-error) .mk-pick__trig:not(.is-open):not(:hover):not(:disabled) { border-color: #dfeaf0; background: #fbfdfe; box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04); }
-.tnw-kit :is(.mk-auto__in, .mk-select .master-select-value-text) { font-weight: 600; }
-.master-select-menu.mk-select-menu.tnw-sel-menu .master-select-item.master-select-item { font-size: 12px !important; font-weight: 800; color: #0c2c3a !important; }
-[data-bs-theme="dark"] .master-select-menu.mk-select-menu.tnw-sel-menu .master-select-item.master-select-item { color: #e2e8f0 !important; }
-.tnw-kit .tnw-kit__ta { display: block; width: 100%; box-sizing: border-box; height: max(300px, calc(100vh - 454px)); min-height: 220px; padding: 14px 16px; resize: vertical; font: 500 13px/1.7 var(--mk-font, 'DM Sans', sans-serif); color: #1e293b; white-space: pre-wrap; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #67d8ea #eef8fb; }
+.tnw-kit .tnw-kit__ta { display: block; width: 100%; box-sizing: border-box; height: max(300px, calc(100vh - 454px)); min-height: 220px; padding: 14px 16px; resize: vertical; font: 500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: var(--vz-heading-color, var(--vz-body-color)); white-space: pre-wrap; overflow-y: auto; }
 .tnw-kit .tnw-kit__ta::placeholder { white-space: pre-wrap; }
-.tnw-kit .tnw-kit__ta::-webkit-scrollbar { width: 8px; }
-.tnw-kit .tnw-kit__ta::-webkit-scrollbar-track { background: #eef8fb; border-radius: 8px; }
-.tnw-kit .tnw-kit__ta::-webkit-scrollbar-thumb { background: linear-gradient(180deg, #22d3ee, #0891b2); border-radius: 8px; }
 .tnw-kit .tnw-kit__ta.is-err { border-color: #fca5a5; }
-[data-bs-theme="dark"] .tnw-kit .tnw-kit__ta { color: #e2e8f0; scrollbar-color: #0891b2 rgba(255,255,255,.06); }
-[data-bs-theme="dark"] .tnw-kit .tnw-kit__ta::-webkit-scrollbar-track { background: rgba(255,255,255,.06); }
+[data-bs-theme="dark"] .tnw-kit .tnw-kit__ta { color: var(--vz-heading-color, var(--vz-body-color)); }
 .tnw-kit .tnw-kit__cnt { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 9px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; font: 600 11px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
 .tnw-kit .tnw-kit__cnt i { width: 6px; height: 6px; border-radius: 50%; background: #06b6d4; box-shadow: 0 0 0 3px rgba(6,182,212,.18); }
 .tnw-kit .tnw-kit__cnt b { font-weight: 800; }

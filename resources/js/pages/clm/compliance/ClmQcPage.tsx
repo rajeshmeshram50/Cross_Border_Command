@@ -457,11 +457,9 @@ function QcKitForm(props: {
         <style>{`
           .qc-form { --mk-form-w: 860px; }
           .qc-form .mk-f__label { height: 18px; flex-wrap: nowrap; }
-          .qc-form .mk-pick__trig { min-height: 42px; border-width: 1.5px; }
           .qc-pick-menu .mk-pick__t > b { max-width: 36ch; }
           .qc-pick-menu .mk-pick__opt { padding: 8px 12px 8px 8px; }
           .qc-pick-menu .mk-pick__gh { padding-left: 17px; }
-          :root:not([data-bs-theme="dark"]) .qc-form .mk-f:not(.has-error) .mk-pick__trig:not(.is-open):not(:hover):not(:disabled) { border-color: #dfeaf0; background: #fbfdfe; box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04); }
           .qc-form textarea.qc-ta { height: 84px; min-height: 84px; resize: vertical; line-height: 1.45; }
         `}</style>
         <MasterPopupHeader form

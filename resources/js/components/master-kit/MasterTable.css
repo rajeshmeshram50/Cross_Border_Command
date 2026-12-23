@@ -15,16 +15,7 @@
 /* maxRows: the extra rows scroll inside the table; the column header stays put. */
 .mk-tblwrap.is-capped { overflow-y: auto; overscroll-behavior: contain; }
 .mk-tblwrap.is-capped .mk-tbl thead th { position: sticky; top: 0; z-index: 2; }
-/* Every table's own scrollbars (the sideways one too) are the thin teal bar, never the browser's grey one.
-   app.css sets scrollbar-width/-color on *, which makes Chrome ignore ::-webkit-scrollbar; reset them. */
-.mk-tblwrap, [data-bs-theme="dark"] .mk-tblwrap { scrollbar-width: auto; scrollbar-color: auto; }
-.mk-tblwrap::-webkit-scrollbar { width: 6px; height: 6px; }
-.mk-tblwrap::-webkit-scrollbar-track { background: transparent; }
-.mk-tblwrap::-webkit-scrollbar-thumb { border-radius: 99px; background: #b6e3ec; }
-.mk-tblwrap::-webkit-scrollbar-thumb:hover { background: #7cc9da; }
-.mk-tblwrap::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-.mk-tblwrap::-webkit-scrollbar-corner { background: transparent; }
-[data-bs-theme="dark"] .mk-tblwrap::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
+/* Scrollbar look: .mk-scrollbar in tokens.css. */
 /* Capped: the vertical bar starts under the column header. */
 .mk-tblwrap.is-capped::-webkit-scrollbar-track { margin-top: var(--mk-hd, 44px); }
 /* Header band painted on the scroll box (which stays put) so it also spans the scrollbar lane. */
@@ -61,12 +52,8 @@
     linear-gradient(rgba(8, 145, 178, .1), rgba(8, 145, 178, .1)) 0 0 / 100% var(--mk-scroll-hd, 44px) no-repeat,
     linear-gradient(#0f1d25, #0f1d25) 0 0 / 100% var(--mk-scroll-hd, 44px) no-repeat;
 }
-/* Teal bar, starting under the column header (reset app.css so ::-webkit-scrollbar applies). */
-.mk-scroll, [data-bs-theme="dark"] .mk-scroll { scrollbar-width: auto; scrollbar-color: auto; }
-.mk-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
-.mk-scroll::-webkit-scrollbar-track { margin-top: var(--mk-scroll-hd, 44px); background: transparent; }
-.mk-scroll::-webkit-scrollbar-thumb { border-radius: 99px; background: #b6e3ec; }
-[data-bs-theme="dark"] .mk-scroll::-webkit-scrollbar-thumb { background: rgba(103, 232, 249, .3); }
+/* The bar (.mk-scrollbar) starts under the column header. */
+.mk-scroll::-webkit-scrollbar-track { margin-top: var(--mk-scroll-hd, 44px); }
 
 .mk-tbl {
   width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0;

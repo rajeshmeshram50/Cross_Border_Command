@@ -76,7 +76,7 @@ export function MasterScrollArea({ scrollRef, children }: { scrollRef?: RefObjec
   }, [ref]);
 
   return (
-    <div ref={ref} className="mk-scroll">
+    <div ref={ref} className="mk-scroll mk-scrollbar">
       <ScrollShield scrollerRef={ref} />
       {children}
     </div>
@@ -145,7 +145,7 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
   }, [capped, maxRows, rows.length]);
 
   return (
-    <div ref={wrapRef} className={cx('mk-tblwrap', refetching && 'is-refetching', (capped || scrolls) && 'is-capped', className)}>
+    <div ref={wrapRef} className={cx('mk-tblwrap mk-scrollbar', refetching && 'is-refetching', (capped || scrolls) && 'is-capped', className)}>
       <table className="mk-tbl" style={{ minWidth }}>
         <colgroup>
           {columns.map(c => <col key={c.key} style={c.grow ? undefined : { width: c.share ? `${c.share}%` : c.width }} />)}

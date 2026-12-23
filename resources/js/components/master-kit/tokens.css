@@ -92,3 +92,16 @@
   background: linear-gradient(90deg, var(--mk-shim) 0%, var(--mk-shim-shine) 50%, var(--mk-shim) 100%);
   background-size: 520px 100%;
 }
+
+/* One scrollbar for every kit scroll area (tables, textareas): thin teal bar.
+   app.css sets scrollbar-width/-color on *, which makes Chrome ignore ::-webkit-scrollbar; reset them. */
+.mk-scrollbar, [data-bs-theme="dark"] .mk-scrollbar { scrollbar-width: auto; scrollbar-color: auto; }
+.mk-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+.mk-scrollbar::-webkit-scrollbar-track { background: transparent; }
+/* A textarea has rounded corners: keep the bar clear of them so its ends stay round. */
+textarea.mk-scrollbar::-webkit-scrollbar-track { margin: 10px 0; }
+.mk-scrollbar::-webkit-scrollbar-thumb { border-radius: 99px; background: #a9d3e0; }
+.mk-scrollbar::-webkit-scrollbar-thumb:hover { background: #7f9ca6; }
+.mk-scrollbar::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.mk-scrollbar::-webkit-scrollbar-corner { background: transparent; }
+[data-bs-theme="dark"] .mk-scrollbar::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }

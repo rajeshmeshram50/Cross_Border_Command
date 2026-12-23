@@ -10,6 +10,7 @@ import { Shimmer } from '../ui/Shimmer';
 import { useToast } from '../../contexts/ToastContext';
 import { resolveFileUrl } from '../../utils/resolveFileUrl';
 import { useMasterFormLock } from './MasterForm';
+import './tokens.css';
 import './MasterField.css';
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
@@ -117,7 +118,7 @@ export function MasterFieldNote({ tone = 'info', icon, children }: { tone?: 'inf
 }
 
 export function MasterTextarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...rest} className={cx('mk-input', className)} />;
+  return <textarea {...rest} className={cx('mk-input mk-scrollbar', className)} />;
 }
 
 /** The shared MasterSelect with kit styling. */

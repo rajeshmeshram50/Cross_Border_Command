@@ -7,8 +7,9 @@ import {
   MasterPage, MasterHeader, MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction,
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupHeader, MasterPopupFooter,
   MasterFormOverlay, MasterFormBox, MasterFormBody,
-  MasterFormGrid, MasterField, MasterInput, MasterSelectField, MasterFieldNote,
+  MasterFormGrid, MasterField, MasterInput, MasterPicker, MasterFieldNote,
   type MasterColumn,
+  type MasterPickOption,
 } from '../../../components/master-kit';
 import { lazyPage } from '../../../utils/lazyPage';
 import { saveBlobResponse } from '../../../utils/downloadFile';
@@ -88,6 +89,10 @@ function bustSegmentConsumerBundles(): void {
 const clipName = (s?: string | null, n = 40) => (s && s.length > n ? s.slice(0, n) + '…' : (s ?? ''));
 
 export type Reg = 'highly' | 'less';
+const SEG_REG_OPTIONS: MasterPickOption[] = [
+  { value: 'highly', title: 'High Regulatory', end: <MkPill tone="red" dot>High</MkPill> },
+  { value: 'less', title: 'Low Regulatory', end: <MkPill tone="green" dot>Low</MkPill> },
+];
 export type BC  = 'allowed' | 'not_allowed';
 export type SegStatus = 'active' | 'inactive';
 
@@ -538,7 +543,7 @@ function SegmentRulePrompt({ segment, busy, onLater, onAdd }: { segment: Segment
         .srp-q__ico { flex: 0 0 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: #fff;
           background: var(--mk-grad-icon); box-shadow: var(--mk-shadow-icon); }
         .srp-q__ico svg { width: 22px; height: 22px; }
-        .srp-q__title { font-size: 15px; font-weight: 700; color: var(--mk-ink-strong); line-height: 1.35; }
+        .srp-q__title { font-size: 15px; font-weight: 600; color: var(--vz-heading-color, var(--vz-body-color)); line-height: 1.35; }
         .srp-q__sub { margin-top: 4px; font-size: 12.5px; color: #64748b; line-height: 1.55; }
         .srp-seg { margin-top: 8px; display: flex; align-items: center; gap: 12px; padding: 8px;
           border: 1px solid var(--mk-line-soft); border-radius: 12px; background: linear-gradient(180deg, #f8feff, #fff); }
@@ -546,7 +551,7 @@ function SegmentRulePrompt({ segment, busy, onLater, onAdd }: { segment: Segment
         .srp-seg__ico svg { width: 18px; height: 18px; }
         .srp-seg__txt { flex: 1; min-width: 0; }
         .srp-seg__name { display: flex; align-items: center; gap: 8px; min-width: 0; }
-        .srp-seg__name b { font-size: 14px; font-weight: 700; color: var(--mk-ink-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .srp-seg__name b { font-size: 14px; font-weight: 600; color: var(--vz-heading-color, var(--vz-body-color)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .srp-seg__code { flex: none; font-size: 11.5px; font-weight: 700; color: var(--mk-teal-700); padding: 3px 9px; border-radius: 7px;
           border: 1px solid var(--mk-line); background: #ecfeff; }
         .srp-seg__cc { margin-top: 4px; font-size: 12px; color: #64748b; }
@@ -704,15 +709,19 @@ export function SegmentModal(props: {
       >
         <MasterFormGrid cols={2}>
           <MasterField label="Regulatory Status" required fieldKey="reg" error={errors.reg}>
-            <MasterSelectField
-              value={reg}
-              invalid={!!errors.reg}
+            <MasterPicker
+              options={SEG_REG_OPTIONS}
+              selected={reg ? [reg] : []}
+              onChange={(v) => { if (v[0] === 'highly' || v[0] === 'less') { setReg(v[0]); setErrors(p => ({ ...p, reg: '' })); } }}
+              single
+              flat
+              hideCount
+              searchable={false}
+              rowIcon={false}
               disabled={inUse}
               placeholder="Select regulatory status"
-              options={[{ value: 'highly', label: 'High Regulatory' }, { value: 'less', label: 'Low Regulatory' }]}
-              searchable={false}
-              menuClassName="clm-tick-menu"
-              onChange={(v) => { setReg(v as Reg); setErrors(p => ({ ...p, reg: '' })); }}
+              groupTitle="Regulatory status"
+              noun="regulatory status"
             />
           </MasterField>
           <MasterField label="Customer ≠ Consignee" fieldKey="bc" error={errors.bc}>

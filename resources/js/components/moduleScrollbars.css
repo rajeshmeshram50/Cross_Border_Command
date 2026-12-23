@@ -1,5 +1,5 @@
-html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]):not([data-bs-theme="dark"]) *:not(.mk-scroll, .mk-tblwrap, .mk-pop-tw, .mk-afp-tw) { scrollbar-color: #a9d3e0 transparent; }
-html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"])[data-bs-theme="dark"] *:not(.mk-scroll, .mk-tblwrap, .mk-pop-tw, .mk-afp-tw) { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]):not([data-bs-theme="dark"]) *:not(.mk-scroll, .mk-tblwrap, .mk-pop-tw, .mk-afp-tw, .mk-scrollbar) { scrollbar-color: #a9d3e0 transparent; }
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"])[data-bs-theme="dark"] *:not(.mk-scroll, .mk-tblwrap, .mk-pop-tw, .mk-afp-tw, .mk-scrollbar) { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
 html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]) .mk-scroll::-webkit-scrollbar-thumb,
 html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]) .mk-tblwrap::-webkit-scrollbar-thumb,
 html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]) .mk-pop-tw.is-capped::-webkit-scrollbar-thumb,

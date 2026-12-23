@@ -66,7 +66,7 @@ export default function ClmAuthListPopup({ code, docName, noun, tokens, names = 
         const by = creatorName(a);
         if (!by && loadingBy && a.id > 0) return <Shimmer width={110} height={12} radius={4} />;
         return by
-          ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 12.5 }}><span style={{ display: 'inline-flex', color: 'var(--mk-teal-700)' }}>{MasterIcon.user(12)}</span><MkClip text={by} max={24} /></span>
+          ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 11.5 }}><span style={{ display: 'inline-flex', color: 'var(--mk-teal-700)' }}>{MasterIcon.user(12)}</span><MkClip text={by} max={24} /></span>
           : <MkDash />;
       } },
     { key: 'st', label: 'Status', width: 110,

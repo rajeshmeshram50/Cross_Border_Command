@@ -84,7 +84,7 @@ function TextCell({ html, written }: { html?: string | null; written?: boolean }
   if (!plain) return <span className="tnc-nil">Not written yet</span>;
   return (
     <Tooltip label={plain} maxWidth={460}>
-      <span className="tnc-txt">{plain.length > 260 ? `${plain.slice(0, 260)}…` : plain}</span>
+      <span className="tnc-txt">{plain.slice(0, 600)}</span>
     </Tooltip>
   );
 }
@@ -413,7 +413,7 @@ export default function ClmTncPage() {
         .tnc-kit .mk-line--teal { align-items: center; gap: 5px; }
         [data-bs-theme="dark"] .tnc-kit .tnc-chip { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }
         [data-bs-theme="dark"] .tnc-kit .tnc-ibadge { border-color: #09141a; }
-        .tnc-kit .tnc-txt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font: 500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #334155; }
+        .tnc-kit .tnc-txt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font: 500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #334155; }
         .tnc-kit .tnc-nil { font: 600 11.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #94a3b8; }
         .tnc-kit .tnc-segs { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 5px; }
         .tnc-kit .tnc-segs__row { display: inline-flex; align-items: center; gap: 5px; }
