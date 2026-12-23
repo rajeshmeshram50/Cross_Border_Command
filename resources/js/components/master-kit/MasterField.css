@@ -71,6 +71,8 @@
   transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
 }
 textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; line-height: 1.5; resize: vertical; }
+textarea.mk-input { scrollbar-width: thin; scrollbar-color: #bfe3ec transparent; }
+[data-bs-theme="dark"] textarea.mk-input { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
 .mk-input::placeholder { color: #9fb0bf; font-size: 12.5px; font-weight: 600; opacity: 1; }
 .mk-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: var(--mk-field-hover); background: #fff; box-shadow: 0 2px 6px rgba(8, 145, 178, .08); }
 .mk-input:focus { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-focus-ring); }
