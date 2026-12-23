@@ -78,13 +78,11 @@ function QcAuthCell({ r }: { r: Qc }) {
   );
 }
 
-const QC_TIP_FONT = { font: "500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif)", letterSpacing: 'normal' } as const;
-
 function QcText({ text }: { text?: string | null }) {
   const s = String(text ?? '').trim();
   if (!s) return <span className="qc-nil">—</span>;
   return s.length > 70
-    ? <Tooltip label={<span style={QC_TIP_FONT}>{s}</span>} maxWidth={420}><span className="qc-txt">{s}</span></Tooltip>
+    ? <Tooltip label={s} maxWidth={420}><span className="qc-txt">{s}</span></Tooltip>
     : <span className="qc-txt">{s}</span>;
 }
 
