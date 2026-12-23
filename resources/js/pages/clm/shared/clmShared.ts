@@ -269,21 +269,6 @@ export const CLM_CSS = `
 }
 .clm-add-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(8,145,178,.55), inset 0 1px 0 rgba(255,255,255,.18); }
 
-/* Inline "+" quick-add button — sits to the right of a MasterSelect to
- * spawn a SimpleNameModal/SimpleDescModal without leaving the form. */
-.clm-quick-add-btn {
-  width: 34px; height: 34px; flex-shrink: 0;
-  border: none; border-radius: 9px; cursor: pointer;
-  background: linear-gradient(135deg, #0891b2, #0e7490);
-  color: #fff;
-  display: inline-flex; align-items: center; justify-content: center;
-  box-shadow: 0 3px 10px rgba(8,145,178,.35);
-  transition: transform 180ms cubic-bezier(0.34,1.56,0.64,1), box-shadow .22s ease, filter 180ms ease;
-}
-.clm-quick-add-btn:hover { transform: translateY(-1px) scale(1.06); filter: brightness(1.08); box-shadow: 0 8px 20px rgba(8,145,178,.50); }
-.clm-quick-add-btn:active { transform: translateY(0) scale(0.97); box-shadow: 0 4px 12px rgba(8,145,178,.4); }
-[data-bs-theme="dark"] .clm-quick-add-btn { box-shadow: 0 3px 10px rgba(8,145,178,.55); }
-
 /* ──────────────────────────────────────────────────────────
  * BREF-BOX — "What We Are Doing Here" expandable info panel.
  * Mirrors the prototype's "Card 2" block on every page.
@@ -899,13 +884,6 @@ body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll::-webkit-scrollbar-thumb 
 .clm-td-name { font-weight: 700; color: #0c4a6e; letter-spacing: -.15px; text-align: left; font-size: 13.5px; text-transform: capitalize; overflow-wrap: anywhere; word-break: break-word; }
 .clm-td-desc { font-size: 12px; color: #475569; text-transform: capitalize; overflow-wrap: anywhere; word-break: break-word; }
 .clm-td-desc::first-letter { text-transform: uppercase; }
-/* Single-line truncation with ellipsis — keeps long Purpose text on one
- * line so the row height stays compact; full text shows in the native
- * title tooltip on hover. */
-/* Truncating cell: the ellipsis lives on an inner block <div> (text-overflow
-   doesn't work on a display:table-cell), while the cell caps its own width so
-   long Purpose text truncates instead of wrapping and expanding the row. */
-.clm-td-trunc-cell { max-width: 260px; }
 /* Single-line ellipsis for the (bold) Trade Document Title — keeps its
    .clm-td-name weight/colour but stops long titles wrapping like Purpose. */
 /* inline-block, so the text box is as wide as its text and no wider. As a
@@ -1182,7 +1160,7 @@ body:has(.clm-modal-bd) { -webkit-user-select: none; user-select: none; }
 /* Full-page drafting mode portals the editor shell OUT to <body> (a sibling of
    .clm-modal-bd), so it doesn't inherit the re-enable above — restore selection
    on the editor shells explicitly so the TipTap content stays selectable. */
-.agw-editor-shell, .tdw-editor-shell, .tnw-editor-shell {
+.tnw-editor-shell {
   -webkit-user-select: text; user-select: text;
 }
 /* MasterSelect portals its dropdown menu to <body> at z-index 11000.
@@ -1211,7 +1189,6 @@ body > .dropdown-menu.master-select-menu,
   border: 1px solid rgba(6,182,212,.25);
   animation: clmSlideUp .24s cubic-bezier(.22,1,.36,1) both;
 }
-.clm-modal-wide { max-width: 820px; }
 @keyframes clmSlideUp { from { opacity: 0; transform: translateY(24px) scale(.96) } to { opacity: 1; transform: none } }
 
 .clm-modal-head {
@@ -1236,115 +1213,6 @@ body > .dropdown-menu.master-select-menu,
   width: 120px; height: 120px; border-radius: 50%;
   background: rgba(255,255,255,.05); pointer-events: none;
 }
-.clm-modal-head-left { display: flex; align-items: center; gap: 14px; position: relative; z-index: 1; min-width: 0; }
-.clm-modal-head-ico {
-  width: 46px; height: 46px; border-radius: 13px; flex-shrink: 0;
-  background: rgba(255,255,255,.15);
-  border: 1.5px solid rgba(255,255,255,.28);
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 4px 12px rgba(0,0,0,.15), inset 0 1px 0 rgba(255,255,255,.2);
-}
-.clm-modal-head-title { font-size: 16px; font-weight: 500; color: #fff; letter-spacing: -.3px; line-height: 1.2; }
-.clm-modal-head-sub   { font-size: 10.5px; color: rgba(255,255,255,.7); margin-top: 4px; font-weight: 500; line-height: 1.4; }
-.clm-modal-close {
-  position: relative; z-index: 1; flex-shrink: 0;
-  width: 32px; height: 32px; border-radius: 9px;
-  background: rgba(255,255,255,.12);
-  border: 1.5px solid rgba(255,255,255,.25);
-  display: flex; align-items: center; justify-content: center;
-  color: rgba(255,255,255,.9);
-  cursor: pointer;
-  font-size: 16px; font-weight: 300;
-  font-family: inherit; line-height: 1;
-  transition: background .15s, border-color .15s, color .15s, transform .15s;
-}
-/* Hover — turn red with a subtle lift so the close affordance reads as
- * the destructive action it is. Cursor is already pointer above; we
- * re-assert it here for forms where a wrapper element resets it. */
-.clm-modal-close:hover,
-.clm-modal-close:focus-visible {
-  background: rgba(239,68,68,.92);
-  border-color: #ef4444;
-  color: #fff;
-  cursor: pointer;
-  transform: translateY(-1px);
-}
-.clm-modal-close:active { transform: translateY(0); background: #dc2626; }
-
-.clm-modal-body {
-  background: linear-gradient(160deg, #f0fdff 0%, #e8f9fd 50%, #f0f9ff 100%);
-  /* 10 on every side, matching the head and the footer. */
-  padding: 10px;
-  /* 12 between fields, against 3 inside one (.clm-field) — see the note there.
-     It was 14; 12 takes ~10px off a five-field form while keeping the 4:1
-     ratio that makes a label group with its own input. */
-  display: flex; flex-direction: column; gap: 12px;
-  overflow-y: auto;
-}
-
-/* Interaction blocker shown over the whole modal card while a save is in
- * flight. Without it every CLM form left its fields fully editable mid-save —
- * the user could keep typing (or open a nested quick-add) into a form whose
- * payload had already been posted, so what they saw no longer matched what was
- * being written. Covers head + body + footer, so the ✕ and Cancel are blocked
- * too; the buttons still carry their own 'disabled' as the real guard.
- * Faint teal wash to match the CLM palette (P2P's equivalent uses white). */
-.clm-saving-veil {
-  position: absolute; inset: 0; z-index: 50;
-  background: rgba(240, 253, 255, .45);
-  cursor: progress; border-radius: inherit;
-}
-[data-bs-theme="dark"] .clm-saving-veil { background: rgba(7, 30, 50, .45); }
-
-/* MasterSelect / native select trigger inside a CLM modal must read
- * solid white — the modal body has a light cyan gradient which would
- * otherwise tint Velzon's --vz-card-bg variable on certain themes. */
-.clm-modal-body .master-select-toggle,
-.clm-modal-body .clm-select,
-.clm-modal-body .clm-input,
-.clm-modal-body .clm-textarea { background-color: #fff; }
-.clm-modal-body .master-select-toggle {
-  height: 34px;
-  border-radius: 9px;
-  border-color: rgba(6,182,212,.25);
-  font-size: 12.5px;
-}
-.clm-modal-body .master-select-wrap.show .master-select-toggle {
-  border-color: #0891b2 !important;
-  box-shadow: 0 0 0 3px rgba(8,145,178,.14) !important;
-}
-.clm-modal-body .master-select-wrap.show .master-select-chev { color: #0891b2; }
-[data-bs-theme="dark"] .clm-modal-body .master-select-toggle,
-[data-bs-theme="dark"] .clm-modal-body .clm-select,
-[data-bs-theme="dark"] .clm-modal-body .clm-input,
-[data-bs-theme="dark"] .clm-modal-body .clm-textarea { background-color: #1e293b; }
-
-/* MasterMultiSelect (authority pickers) wears the same field skin as
-   .clm-input inside a CLM modal, instead of its own grey/indigo look. */
-.clm-modal-body .mms-toggle {
-  min-height: 34px; padding: 4px 34px 4px 12px;
-  border: 1.5px solid rgba(6,182,212,.25); border-radius: 9px;
-  background: #fff; color: #0c4a6e; font-size: 12.5px;
-  box-shadow: 0 1px 4px rgba(6,182,212,.08), inset 0 1px 0 rgba(255,255,255,.9);
-}
-.clm-modal-body .mms-toggle:hover:not(.is-disabled) { border-color: rgba(8,145,178,.45); }
-.clm-modal-body .mms-toggle.is-open { border-color: #0891b2; box-shadow: 0 0 0 3.5px rgba(8,145,178,.14), inset 0 1px 0 rgba(255,255,255,.9); }
-.clm-modal-body .mms-toggle.is-invalid { border-color: #ef4444; }
-.clm-modal-body .mms-toggle.is-open .mms-chev { color: #0891b2; }
-.clm-modal-body .mms-placeholder { color: #94A3B8; }
-[data-bs-theme="dark"] .clm-modal-body .mms-toggle { background: #1e293b; border-color: rgba(6,182,212,.25); color: #e2e8f0; box-shadow: none; }
-.clm-modal-body .mms-chip { background: linear-gradient(135deg, #ecfeff 0%, #cffafe 100%); border-color: #a5f3fc; color: #0e7490; }
-/* 500, not the component's 700. The × is a control, not a word — at bold it
-   carried more ink than the name it removes. */
-.clm-modal-body .mms-chip-x { background: rgba(8,145,178,.12); color: #0e7490; font-weight: 500; }
-/* The chip's own label likewise: 600 set every selected authority in
-   semi-bold, so a toggle holding six of them read as a row of headings. */
-.clm-modal-body .mms-chip { font-weight: 500; }
-.clm-modal-body .mms-chip-x:hover { background: #0891b2; color: #fff; }
-.clm-modal-body .mms-more { background: #ecfeff; border-color: #a5f3fc; color: #0e7490; }
-.clm-modal-body .mms-more:hover { background: #cffafe; border-color: #67e8f9; }
-[data-bs-theme="dark"] .clm-modal-body .mms-chip { background: rgba(8,145,178,.22); border-color: rgba(34,211,238,.4); color: #a5f3fc; }
-[data-bs-theme="dark"] .clm-modal-body .mms-chip-x { background: rgba(165,243,252,.16); color: #a5f3fc; }
 
 /* The dropdown is portalled to <body>, so it is themed through the
    clm-mms-menu class CLM forms pass as menuClassName. */
@@ -1384,30 +1252,6 @@ body > .dropdown-menu.master-select-menu,
 .clm-mms-menu .mms-done:hover { background: #0e7490; }
 [data-bs-theme="dark"] .clm-mms-menu .mms-item.is-on { background: rgba(6,182,212,.18); color: #67e8f9; }
 [data-bs-theme="dark"] .clm-mms-menu .mms-item:hover { background: rgba(6,182,212,.10); }
-
-/* Auto code strip — same logic: parent body gap handles spacing below */
-.clm-autocode {
-  display: flex; align-items: center; gap: 8px;
-  background: linear-gradient(110deg, #e0f9fd, #caf5fa);
-  border: 1.5px solid rgba(6,182,212,.25);
-  border-radius: 10px;
-  padding: 6px 12px;
-  margin-bottom: 0;
-}
-.clm-autocode-ico {
-  width: 26px; height: 26px; border-radius: 7px; flex-shrink: 0;
-  background: linear-gradient(135deg, #06b6d4, #0891b2);
-  color: #fff;
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 2px 6px rgba(8,145,178,.28);
-}
-.clm-autocode-text { flex: 1; min-width: 0; }
-.clm-autocode-label { font-size: 8px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: #0891b2; opacity: .7; margin-bottom: 2px; }
-.clm-autocode-val {
-  font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 14px; font-weight: 500; color: #0c4a6e;
-  letter-spacing: .06em; line-height: 1;
-}
 /* Hairline divider under the auto-code strip (matches Figma seg-modal-divider).
  * The negative margin is the point: this is a flex child of .clm-modal-body,
  * so it collects a FULL gap on each side — 14 + 1 + 14 = 29px between the
@@ -1419,46 +1263,7 @@ body > .dropdown-menu.master-select-menu,
   height: 1px; background: linear-gradient(90deg, transparent, rgba(6,182,212,.2), transparent);
   margin-top: -7.5px; margin-bottom: -7.5px;
 }
-
-/* Form field — relies on .clm-modal-body's flex gap for inter-field
- * spacing (no margin-bottom) so we don't stack double space between rows. */
-/* 5px from a label to its own control, against the 14px between one field and
-   the next (.clm-modal-body). It was 1px against 6: at those sizes the two
-   gaps read as the same measure, so a label never grouped with the input it
-   names and the body came out as one even stack of lines instead of five
-   fields. Proximity is the only thing saying which label belongs to which
-   box, and it needs a clear ratio to say it. */
-/* 3, not 5. The label ROW got taller when the character count moved into it:
-   it now holds three type sizes — the 8.5px label, the 13px required asterisk
-   and the 10px count — and align-items: center makes the row as tall as the
-   largest, so the label text picked up dead space under it before the gap
-   even started. line-height: 1 on the row stops each of those adding its own
-   leading on top; 3 then measures like the 5 did before. */
-.clm-field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 0; }
-.clm-field-label {
-  font-size: 8.5px; font-weight: 500; letter-spacing: .13em; text-transform: uppercase;
-  color: #0e7490; display: flex; align-items: center; gap: 5px; line-height: 1;
-}
-.clm-req { color: #EF4444; font-size: 13px; line-height: 1; font-weight: 700; }
-/* The character count, on the LABEL's line rather than under the control.
-   Below the input it was a third row inside the field, so the distance to the
-   next field measured 14px of gap PLUS the counter's own line — the fields
-   that had a counter looked further apart than the ones that did not, which
-   is the uneven rhythm the 14px gap exists to prevent.
-   Up here it costs no height at all: the label row has space to its right and
-   nothing else in it. Its own type, not the label's — a number reads as data,
-   not as a heading, so no tracking and no uppercasing. */
-.clm-count {
-  margin-left: auto;
-  font-size: 10px; font-weight: 500; letter-spacing: 0; text-transform: none;
-  color: #64748b; font-variant-numeric: tabular-nums;
-  /* No leading of its own — it is the tallest text in the row after the
-     asterisk, and any extra pushes the label away from its input. */
-  line-height: 1;
-}
-.clm-count.is-full { color: #dc2626; font-weight: 700; }
-[data-bs-theme="dark"] .clm-count { color: #94a3b8; }
-.clm-input, .clm-textarea, .clm-select {
+.clm-select {
   /* 6px of vertical padding, down from 7. Two pixels a control, and a form
      like QC carries five of them. The 12.5px text still clears the border. */
   width: 100%; padding: 6px 12px;
@@ -1469,105 +1274,17 @@ body > .dropdown-menu.master-select-menu,
   box-shadow: 0 1px 4px rgba(6,182,212,.08), inset 0 1px 0 rgba(255,255,255,.9);
   box-sizing: border-box;
 }
-/* 44px, down from 50 — still two lines of 12.5px text at 1.45, which is what
-   these fields are for, but the two textareas on the QC form were the single
-   biggest block of empty height in it. They drag on resize if more is wanted. */
-.clm-textarea { resize: vertical; line-height: 1.45; min-height: 44px; }
-.clm-input:focus, .clm-textarea:focus, .clm-select:focus {
+.clm-select:focus {
   border-color: #0891b2; box-shadow: 0 0 0 3.5px rgba(8,145,178,.14), inset 0 1px 0 rgba(255,255,255,.9);
 }
-.clm-input::placeholder, .clm-textarea::placeholder { color: #94A3B8; }
 .clm-select {
   appearance: none; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%230891b2' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 13px center;
   padding-right: 36px;
 }
-.clm-input-err { border-color: #ef4444 !important; }
-.clm-err { font-size: 10.5px; color: #ef4444; overflow-wrap: anywhere; word-break: break-word; }
 .clm-dup-alert { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
 [data-bs-theme="dark"] .clm-dup-alert { background: rgba(239, 68, 68, .12); border-color: rgba(248, 113, 113, .35); color: #fca5a5; }
-.clm-field-hint { font-size: 10px; color: #0891b2; opacity: .7; margin-top: 3px; }
-
-/* Modal footer */
-.clm-modal-foot {
-  background: #f0f9ff; /* the colour the body's wash ends on, so body and footer meet without a band */
-  border-top: 1px solid rgba(6,182,212,.15);
-  /* 10 on every side, matching the head and the body. */
-  padding: 10px;
-  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
-  flex-shrink: 0;
-}
-/* 40px, stated. Cancel and Save were sized by padding alone (7px + 12px text
-   ≈ 30), so the footer's two buttons were shorter than every other control in
-   the dialog and than the 40px Add button that opens it. A stated height also
-   keeps them equal to each other whatever text or icon they carry — Save has
-   an icon and a label that changes to "Saving…", Cancel has neither. */
-.clm-btn-cancel {
-  height: 40px; box-sizing: border-box;
-  display: inline-flex; align-items: center; justify-content: center;
-  /* Radius 10 and 12.5px-700, matching .clm-add-btn and the Create CTC
-     Agreement button it is drawn from. These ran 9px on 12px type. */
-  padding: 0 18px; border-radius: 10px;
-  /* Border lifted from #d1d5db to a stronger slate + a subtle shadow — the
-     old border was too faint to identify against the white modal surface in
-     light mode (QA report). Matches the .apm-btn-ghost / .avm-btn-ghost
-     cancel-button treatment in the product & vendor modals. */
-  border: 1.5px solid #94a3b8;
-  background: #fff; font-family: inherit;
-  font-size: 12.5px; font-weight: 700; color: #334155;
-  cursor: pointer;
-  box-shadow: 0 1px 2px rgba(15,23,42,.06);
-  transition: background .18s ease, border-color .18s ease, color .18s ease, transform .18s ease, box-shadow .22s ease;
-}
-.clm-btn-cancel:hover:not(:disabled) {
-  border-color: #0891b2;
-  color: #0891b2;
-  background: #f0fdff;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(8,145,178,.18);
-}
-.clm-btn-save {
-  position: relative; overflow: hidden;
-  height: 40px; box-sizing: border-box;
-  /* Same 0 18px / radius 10 as Cancel beside it and .clm-add-btn. */
-  padding: 0 18px; border-radius: 10px;
-  border: none; cursor: pointer; font-family: inherit;
-  background: linear-gradient(135deg, #06b6d4 0%, #0891b2 55%, #0e7490 100%);
-  font-size: 12.5px; font-weight: 700; color: #fff;
-  box-shadow: 0 4px 14px rgba(8,145,178,.40), inset 0 1px 0 rgba(255,255,255,.18);
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  transition: transform .18s ease, box-shadow .22s ease;
-}
-.clm-btn-save::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 50%;
-  background: linear-gradient(180deg, rgba(255,255,255,.14), transparent);
-  border-radius: 10px 10px 0 0; pointer-events: none;
-}
-.clm-btn-save:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 26px rgba(8,145,178,.55), inset 0 1px 0 rgba(255,255,255,.22);
-}
-.clm-btn-cancel:disabled { opacity: .55; cursor: not-allowed; transform: none; box-shadow: none; }
-/* Save button is only ever disabled while a submit is in flight, so keep it
-   near-full opacity (not dimmed like Cancel) so the spinner + "Saving…" read
-   as an active operation, with a progress cursor. */
-.clm-btn-save:disabled { opacity: .9; cursor: progress; transform: none; box-shadow: none; }
-/* Inline loader on the Save / Update button while a submit is in flight.
-   Every CLM Add/Edit modal disables its save button only while saving
-   (disabled={saving}) and swaps the label to "Saving…", so keying the spinner
-   off :disabled lights it up in exactly that window — no per-modal JSX change
-   needed. Hide the static save-disk glyph and drop a spinning ring in its
-   place (order:-1 puts it before the label in the inline-flex row). */
-.clm-btn-save:disabled > svg { display: none; }
-.clm-btn-save:disabled::after {
-  content: ''; order: -1; flex-shrink: 0;
-  width: 14px; height: 14px;
-  border: 2px solid rgba(255,255,255,.45);
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: clmSpin .6s linear infinite;
-}
 
 /* ──────────────────────────────────────────────────────────
  * 2-STAGE STEPPER MODAL — used by T&C Library "Add T&C".
@@ -1668,106 +1385,9 @@ body > .dropdown-menu.master-select-menu,
 /* Back button — left-side in stage 2 footer */
 .clm-btn-back { display: inline-flex; align-items: center; gap: 5px; padding: 9px 18px; border: 1.5px solid rgba(6,182,212,.25); border-radius: 10px; font-family: inherit; font-size: 12.5px; font-weight: 600; color: #0891b2; cursor: pointer; background: #fff; transition: all .15s; }
 .clm-btn-back:hover { background: rgba(240,253,255,.9); border-color: #0891b2; }
-.clm-modal-foot.split { justify-content: space-between; }
 
 /* Inline field hint variant for stepper modal (smaller, blue-tinted) */
 .clm-field-hint-sm { font-size: 9.5px; color: #0891b2; margin-top: 3px; opacity: .75; }
-
-/* ──────────────────────────────────────────────────────────
- * DELETE CONFIRM — redesigned to match the CLM master palette.
- *   - cyan-tinted card border + soft cyan shadow (like other CLM modals)
- *   - 4px gradient accent stripe at top (red, signals destructive intent)
- *   - 64px icon ring with soft red gradient + inset highlight
- *   - mono-styled code pill inside the subtitle for the item code
- *   - existing red Delete button + cyan-tinted Cancel button
- * ────────────────────────────────────────────────────────── */
-.clm-conf-bd {
-  position: fixed; inset: 0; z-index: 210000;
-  background: rgba(7,30,50,.55); backdrop-filter: blur(6px);
-  display: flex; align-items: center; justify-content: center; padding: 16px;
-  animation: clmFadeIn .15s ease-out;
-}
-.clm-conf {
-  width: min(420px, 100%);
-  background: #fff;
-  border: 1.5px solid rgba(6,182,212,.22);
-  border-radius: 16px;
-  padding: 26px 24px 18px;
-  text-align: center;
-  box-shadow:
-    0 28px 70px rgba(15,23,42,.32),
-    0 12px 32px rgba(6,182,212,.16),
-    0 0 0 1px rgba(255,255,255,.04);
-  animation: clmSlideUp .22s cubic-bezier(.22,1,.36,1);
-  position: relative; overflow: hidden;
-}
-/* Red gradient stripe at the very top — destructive intent signal. */
-.clm-conf::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
-  background: linear-gradient(90deg, #dc2626 0%, #f87171 50%, #dc2626 100%);
-}
-.clm-conf-ico {
-  width: 64px; height: 64px; margin: 4px auto 14px;
-  background:
-    radial-gradient(circle at 30% 30%, rgba(254,242,242,1) 0%, rgba(254,226,226,.85) 50%, rgba(239,68,68,.12) 100%);
-  border: 1.5px solid rgba(239,68,68,.22);
-  border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  box-shadow:
-    0 4px 14px rgba(239,68,68,.18),
-    inset 0 1px 0 rgba(255,255,255,.9);
-}
-.clm-conf-ico svg { width: 26px; height: 26px; }
-.clm-conf-title {
-  font-size: 16px; font-weight: 600; color: #0c4a6e;
-  margin-bottom: 8px; letter-spacing: -.2px; line-height: 1.25;
-}
-.clm-conf-sub {
-  font-size: 12.5px; color: #475569; line-height: 1.5;
-  margin-bottom: 4px;
-  /* Wrap long record names (e.g. a pasted agreement title) instead of
-     overflowing — .clm-conf has overflow:hidden, so an unbroken string
-     would otherwise clip and break the popup layout. */
-  overflow-wrap: anywhere; word-break: break-word;
-}
-/* Inline code pill inside the subtitle — auto-wrapped by JSX
- * around any parenthesised CODE pattern. Uses the same monospace
- * Geist Mono + cyan tint as the other CLM code pills for visual
- * consistency. */
-.clm-conf-code {
-  display: inline-flex; align-items: center;
-  font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px; font-weight: 600; color: #0891b2;
-  background: linear-gradient(135deg, rgba(8,145,178,.10), rgba(6,182,212,.06));
-  border: 1px solid rgba(6,182,212,.25);
-  padding: 1px 7px; border-radius: 6px;
-  letter-spacing: .04em;
-  margin: 0 2px;
-}
-.clm-conf-hint  { font-size: 10.5px; color: #94a3b8; margin-bottom: 20px; font-style: italic; }
-.clm-conf-btns { display: flex; justify-content: center; gap: 10px; }
-.clm-btn-del {
-  padding: 9px 22px; border: none; cursor: pointer; border-radius: 10px;
-  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
-  color: #fff; font-family: inherit;
-  font-size: 12.5px; font-weight: 600; letter-spacing: .01em;
-  box-shadow: 0 4px 14px rgba(239,68,68,.36), inset 0 1px 0 rgba(255,255,255,.18);
-  transition: transform .18s ease, box-shadow .22s ease, filter .18s ease;
-  display: inline-flex; align-items: center; gap: 6px;
-  position: relative; overflow: hidden;
-}
-.clm-btn-del::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 50%;
-  background: linear-gradient(180deg, rgba(255,255,255,.14), transparent);
-  border-radius: 10px 10px 0 0; pointer-events: none;
-}
-.clm-btn-del:hover:not(:disabled) {
-  filter: brightness(1.06);
-  transform: translateY(-1px);
-  box-shadow: 0 8px 22px rgba(239,68,68,.46), inset 0 1px 0 rgba(255,255,255,.18);
-}
-.clm-btn-del:disabled { opacity: .65; cursor: not-allowed; transform: none; box-shadow: 0 2px 6px rgba(239,68,68,.18); }
-.clm-spin { animation: clmSpin .8s linear infinite; }
 @keyframes clmSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
 /* ── Dark mode ── */
@@ -1923,38 +1543,18 @@ body > .dropdown-menu.master-select-menu,
   color: #fff; border-color: transparent;
 }
 [data-bs-theme="dark"] .clm-modal { background: #0f172a; }
-/* Flat, the footer's own colour: the teal wash that faded down the body
-   left it a shade lighter than the footer, so the two read as separate bands. */
-[data-bs-theme="dark"] .clm-modal-body { background: #0f172a; }
-[data-bs-theme="dark"] .clm-modal-foot { background: #0f172a; border-top-color: rgba(6,182,212,.18); }
 /* Use background-color (not shorthand) so we don't reset the
    chevron background-image + no-repeat set in the base rule.
    Bug: shorthand "background: #1e293b" was clearing background-repeat
    to default (repeat), causing the chevron icon to tile across the
    whole width and produce a "v v v v v" pattern in dark mode. */
-[data-bs-theme="dark"] .clm-input,
-[data-bs-theme="dark"] .clm-textarea,
 [data-bs-theme="dark"] .clm-select { background-color: #1e293b; border-color: rgba(6,182,212,.30); color: #e2e8f0; }
 /* The light field's lit top edge (inset 0 1px 0 white .9, at rest AND on
    focus) was never cleared in dark, so every CLM form field - the KYC name,
    which opens focused, most visibly - drew a white line along its top. Dark
    gets a .05 sheen, a dark drop, and the teal ring on focus. */
-[data-bs-theme="dark"] .clm-input,
-[data-bs-theme="dark"] .clm-textarea,
 [data-bs-theme="dark"] .clm-select { box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 1px 3px rgba(0,0,0,.25); }
-[data-bs-theme="dark"] .clm-input:focus,
-[data-bs-theme="dark"] .clm-textarea:focus,
 [data-bs-theme="dark"] .clm-select:focus { border-color: #22d3ee; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 0 0 3px rgba(34,211,238,.18); }
-[data-bs-theme="dark"] .clm-input::placeholder,
-[data-bs-theme="dark"] .clm-textarea::placeholder { color: #64748b; }
-[data-bs-theme="dark"] .clm-btn-cancel { background: #1e293b; border-color: #334155; color: #cbd5e1; }
-[data-bs-theme="dark"] .clm-btn-cancel:hover:not(:disabled) { background: rgba(8,145,178,.16); border-color: #0891b2; color: #67e8f9; box-shadow: 0 4px 12px rgba(8,145,178,.28); }
-
-[data-bs-theme="dark"] .clm-autocode { background: linear-gradient(110deg, rgba(8,145,178,.18), rgba(6,182,212,.08)); border-color: rgba(6,182,212,.25); }
-[data-bs-theme="dark"] .clm-autocode-val { color: #67e8f9; }
-[data-bs-theme="dark"] .clm-conf { background: #0f172a; }
-[data-bs-theme="dark"] .clm-conf-title { color: #67e8f9; }
-[data-bs-theme="dark"] .clm-conf-sub { color: #94a3b8; }
 [data-bs-theme="dark"] .clm-pill-group { background: rgba(15,23,42,.55); border-color: rgba(6,182,212,.30); }
 [data-bs-theme="dark"] .clm-pill { color: #67e8f9; }
 [data-bs-theme="dark"] .clm-pill-ico { background: rgba(8,145,178,.18); border-color: rgba(8,145,178,.32); color: #67e8f9; }
@@ -1977,13 +1577,9 @@ body > .dropdown-menu.master-select-menu,
 [data-bs-theme="dark"] .clm-bref-toggle { background: rgba(15,23,42,.65); border-color: rgba(8,145,178,.32); color: #67e8f9; box-shadow: 0 1px 4px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.06); }
 [data-bs-theme="dark"] .clm-bref-head:hover .clm-bref-toggle { background: rgba(8,145,178,.22); border-color: rgba(8,145,178,.55); box-shadow: 0 2px 8px rgba(6,182,212,.25), inset 0 1px 0 rgba(255,255,255,.08); }
 [data-bs-theme="dark"] .clm-status { color: #64748b; }
-[data-bs-theme="dark"] .clm-field-label { color: #67e8f9; }
-[data-bs-theme="dark"] .clm-field-hint  { color: #7dd3fc; }
-[data-bs-theme="dark"] .clm-autocode-label { color: #67e8f9; }
 [data-bs-theme="dark"] .clm-modal-divider { background: linear-gradient(90deg, transparent, rgba(6,182,212,.32), transparent); }
 [data-bs-theme="dark"] .clm-tab-body  { background: #0f172a; }
 [data-bs-theme="dark"] .clm-modal-bd  { background: rgba(2,8,23,.78); }
-[data-bs-theme="dark"] .clm-conf-bd   { background: rgba(2,8,23,.78); }
 [data-bs-theme="dark"] .clm-badge-slate { background: rgba(100,116,139,.16); color: #cbd5e1; border-color: rgba(148,163,184,.32); }
 [data-bs-theme="dark"] .clm-badge-teal,
 [data-bs-theme="dark"] .clm-badge-emerald,
@@ -2049,7 +1645,6 @@ body > .dropdown-menu.master-select-menu,
      here before, which was the old slab's filled label.) */
   .clm-subhead-text { flex: 1; }
   .clm-modal { max-width: 100%; max-height: 100vh; border-radius: 0; }
-  .clm-modal-wide { max-width: 100%; }
   .clm-pag { flex-direction: column; align-items: stretch; gap: 8px; }
   .clm-pag-btns { flex-wrap: wrap; justify-content: center; }
 }
@@ -2059,9 +1654,6 @@ body > .dropdown-menu.master-select-menu,
   .clm-bref-body { grid-template-columns: 1fr; }
   .clm-head-strip-title { font-size: 14px; }
   .clm-modal-head { padding: 12px 14px; }
-  .clm-modal-head-ico { width: 38px; height: 38px; }
-  .clm-modal-body { padding: 12px 14px; }
-  .clm-modal-foot { padding: 10px 14px; }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════

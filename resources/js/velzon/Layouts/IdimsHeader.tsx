@@ -993,7 +993,7 @@ export default function IdimsHeader() {
               {searchQuery
                 ? <button type="button" className="idims-search-clear" aria-label="Clear search"
                     onClick={() => { setSearchQuery(''); setSearchOpen(false); }}>{IC.close}</button>
-                : <span className="idims-search-kbd">⌘K</span>}
+                : <span className="idims-search-kbd" aria-hidden="true"><span className="kbd-cmd">⌘</span><span>K</span></span>}
               {searchOpen && searchQuery.trim() && (
                 <div className="idims-search-results">
                   {searchResults.length === 0 ? (
