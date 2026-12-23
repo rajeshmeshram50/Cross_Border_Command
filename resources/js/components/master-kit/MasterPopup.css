@@ -116,6 +116,10 @@
 :is(.mk-pop--form, .mk-pop--wide) .mk-pop-bd { display: flex; flex-direction: column; gap: 8px; }
 /* Cards keep full height so the body scrolls; shrinking overflow-hidden cards hides their fields. */
 :is(.mk-pop--form, .mk-pop--wide) .mk-pop-bd > * { flex-shrink: 0; }
+.mk-pop.has-stages { display: flex; flex-direction: column; max-height: calc(100vh - 80px); }
+.mk-pop.has-stages > :is(.mk-pop-hd, .mk-pop-ft) { flex: 0 0 auto; }
+.mk-pop-stages { display: contents; }
+.mk-pop.has-stages > .mk-pop-bd { flex: 1 1 auto; min-height: 0; max-height: none; }
 /* Saving: the body is inert; the wait cursor says why nothing responds. */
 .mk-pop-bd[inert] { cursor: progress; }
 

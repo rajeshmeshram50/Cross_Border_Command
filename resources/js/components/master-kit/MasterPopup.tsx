@@ -26,7 +26,7 @@ export function MasterPopupButton({ primary, busy, disabled, className, children
   );
 }
 
-export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHeader, width, zIndex, busy, onClose, footerStart, footer, className, children }: {
+export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHeader, width, zIndex, busy, onClose, stages, footerStart, footer, className, children }: {
   /** Use the taller form header on a list-size popup. */
   formHeader?: boolean;
   /** Stacking order of the overlay, for a popup opened over another full-screen layer. */
@@ -42,6 +42,7 @@ export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHea
   /** Saving: body and footer are inert, Close / Escape are disabled. */
   busy?: boolean;
   onClose: () => void;
+  stages?: ReactNode;
   /** Left side of the footer (a pager, a note). */
   footerStart?: ReactNode;
   /** Footer buttons; omit both footer props for a popup without a footer. */
@@ -75,8 +76,9 @@ export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHea
 
   return createPortal(
     <div ref={ovRef} className={cx('mk-pop-ov', isForm && 'is-form')} style={zIndex ? { zIndex } : undefined}>
-      <div className={cx('mk-pop', size !== 'list' && `mk-pop--${size}`, className)} style={width ? { maxWidth: `min(${width}px, calc(100vw - 32px))` } : undefined} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={cx('mk-pop', size !== 'list' && `mk-pop--${size}`, !!stages && 'has-stages', className)} style={width ? { maxWidth: `min(${width}px, calc(100vw - 32px))` } : undefined} role="dialog" aria-modal="true" aria-label={title}>
         <MasterPopupHeader form={isForm || formHeader} icon={icon} title={titleTag ? <span className="mk-pop-hd__tline">{title}{titleTag}</span> : title} sub={sub} onClose={onClose} busy={busy} />
+        {stages && <div className="mk-pop-stages" inert={busy || undefined}>{stages}</div>}
         {/* inert: while saving, nothing in the body takes a click, focus or key (not even a scrolled-down row). */}
         <div className="mk-pop-bd" inert={busy || undefined}>
           {children}

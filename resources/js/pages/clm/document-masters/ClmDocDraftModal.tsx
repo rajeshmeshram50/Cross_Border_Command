@@ -1004,6 +1004,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
         sub={step === 1 ? `Step 1 of 2 · ${kind.word} details & applicable parties` : `Step 2 of 2 · Draft the ${word} content with placeholders`}
         busy={saving || fullPage}
         onClose={onClose}
+        stages={<MasterStages className="clm-stages" steps={steps} current={step} reached={editingId ? 2 : step} onGoto={n => (n === 1 ? goBack() : void goNext())} />}
         footerStart={<MasterPopupNote icon={MasterIcon.info()}>{step === 1 ? `${kind.noun} ID ${headerCode} is generated automatically` : `Step 2 of 2 · Draft ${kind.word} Content`}</MasterPopupNote>}
         footer={step === 1 ? (
           <>
@@ -1017,8 +1018,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
             <MasterPopupButton primary busy={saving && savingAs === 'final'} onClick={() => void handleSave(true)}>{MasterIcon.save()}{existing ? `Update ${kind.noun}` : `Submit ${kind.noun}`}</MasterPopupButton>
           </>
         )}>
-        <MasterStages className="clm-stages" steps={steps} current={step} reached={editingId ? 2 : step} onGoto={n => (n === 1 ? goBack() : void goNext())} />
-
         {step === 1 ? (
           <>
             <MasterPopupCard icon={WZ_ICON.doc} title={`${kind.noun} Details`} subInline
