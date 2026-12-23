@@ -629,8 +629,18 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     setFullPage(false);
   };
 
+  const placeholdersFit = () => {
+    const html = ted.editor?.getHTML() ?? content;
+    const access = placeholderAccess(parties);
+    const misfit = PH_SCOPED.filter(([k]) => !access[k] && new RegExp(`\\{\\{\\s*${k}\\.`).test(html)).map(([, label]) => label);
+    if (!misfit.length) return true;
+    toast.error('Check the placeholders and Applicable Parties', `The draft has ${misfit.join(' & ')} placeholders that these Applicable Parties do not allow. Remove them, or change the Applicable Parties.`);
+    return false;
+  };
+
   const saveAndReturn = async () => {
     if (!validateStep1()) { closeFullPage(); setStep(1); return; }
+    if (!placeholdersFit()) return;
     setSaving(true);
     const ok = await persistDraft();
     setSaving(false);
@@ -638,13 +648,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     toast.success('Draft saved', title.trim());
     closeFullPage();
   };
-
-  const partyScroll = useRef(false);
-  useEffect(() => {
-    if (!partyScroll.current || step !== 1 || !errors.party) return;
-    partyScroll.current = false;
-    document.querySelector('.mk-pop [data-field="party"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [errors, step]);
 
   const validateStep1 = () => {
     const next: Record<string, string> = {};
@@ -659,13 +662,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     if (!regulatory) next.reg = 'Select a regulatory status';
     if (segments.length === 0) next.segment = 'Select a segment';
     if (parties.size === 0) next.party = 'Select the customer side or at least one supplier category';
-    else {
-      const html = ted.editor?.getHTML() ?? content;
-      const access = placeholderAccess(parties);
-      const misfit = PH_SCOPED.filter(([k]) => !access[k] && new RegExp(`\\{\\{\\s*${k}\\.`).test(html)).map(([, label]) => label);
-      if (misfit.length) next.party = `The draft has ${misfit.join(' & ')} placeholders that these Applicable Parties do not allow. Check the placeholders and Applicable Parties.`;
-    }
-    partyScroll.current = Object.keys(next).length === 1 && !!next.party;
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -768,6 +764,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       setStep(1);
       return;
     }
+    if (!placeholdersFit()) return;
     const wasNew = !existing?.id;
     setSaving(true);
     setSavingAs(finish ? 'final' : 'draft');
