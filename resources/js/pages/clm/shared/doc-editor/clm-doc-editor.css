@@ -759,10 +759,10 @@
 .cde-ph-i__tx { flex: 1; min-width: 0; }
 .cde-ph-i__tx b { display: block; font: 700 12.5px/1.25 'DM Sans', sans-serif; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cde-ph-i__tx code { display: inline-flex; align-items: center; max-width: 100%; height: 20px; margin-top: 3px; padding: 0 8px; border-radius: 7px; box-sizing: border-box; background: #ecfeff; border: 1px solid #bfe9f1; color: #0e7490; font: 700 10px/1 'DM Sans', sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cde-ph-i__a { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; gap: 4px; height: 26px; padding: 0 8px; border-radius: 8px; color: #0891b2; background: #ecfeff; box-shadow: inset 0 0 0 1px #cdeef5; transition: all .15s; }
+.cde-ph-i__a { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; gap: 4px; height: 26px; padding: 0 8px; border-radius: 8px; color: #0891b2; background: #ecfeff; box-shadow: inset 0 0 0 1px #cdeef5; transition: background-color .15s, box-shadow .15s; }
 .cde-ph-i__a em { display: none; font: 700 10.5px/1 'DM Sans', sans-serif; font-style: normal; }
 .cde-ph-i:hover:not(:disabled, .is-used) .cde-ph-i__a { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: 0 4px 10px -5px rgba(8, 145, 178, .35); }
-.cde-ph-i.is-used .cde-ph-i__a { color: #fff; background: linear-gradient(135deg, #34d399, #10b981); box-shadow: none; }
+.cde-ph-i.is-used .cde-ph-i__a { color: #fff; background: linear-gradient(135deg, #34d399, #10b981); box-shadow: none; transition: none; }
 .cde-ph-i.is-used .cde-ph-i__a em, .cde-ph-i:hover:not(:disabled) .cde-ph-i__a em { display: inline; }
 .cde-ph-note { display: flex; gap: 6px; margin: 0 8px 8px; padding: 8px; border-radius: 10px; background: #f8fdfe; border: 1px dashed #cdeef5; font: 500 10.5px/1.45 'DM Sans', sans-serif; color: #64748b; }
 .cde-ph-note svg { flex-shrink: 0; margin-top: 2px; }
