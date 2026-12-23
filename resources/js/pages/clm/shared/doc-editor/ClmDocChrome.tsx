@@ -168,6 +168,14 @@ type Entry = Item | '-';
 type Level = { items?: Entry[]; panel?: ReactNode; x: number; y: number; minW?: number; cls?: string };
 
 const run = (editor: Editor) => editor.chain().focus() as any;
+const hfField = () => {
+  const a = document.activeElement;
+  return a instanceof HTMLElement && a.isContentEditable && a.classList.contains('tpl-editable') ? a : null;
+};
+type HfMarks = { b: boolean; i: boolean; u: boolean };
+const hfMarks = (): HfMarks | null => hfField()
+  ? { b: document.queryCommandState('bold'), i: document.queryCommandState('italic'), u: document.queryCommandState('underline') }
+  : null;
 const hasDocKit = (editor: Editor | null) => !!editor?.extensionManager.extensions.some(x => x.name === 'docStyle');
 const styleOf = (e: Editor | null) => {
   if (!e) return 'Normal text';
@@ -198,7 +206,7 @@ function MenuLevel({ level, depth, onHover }: { level: Level; depth: number; onH
     });
   }, [level]);
   return (
-    <div ref={ref} className={`cde-mn${level.cls ? ` ${level.cls}` : ''}`} data-depth={depth}
+    <div ref={ref} className={`cde-mn${level.cls ? ` ${level.cls}` : ''}`} data-depth={depth} data-hf-keep=""
       style={{ left: pos.x / pos.z, top: pos.y / pos.z, minWidth: level.minW }} onMouseDown={e => { if (!(e.target as HTMLElement).closest('input')) e.preventDefault(); }}>
       {level.panel ?? level.items?.map((it, i) => it === '-'
         ? <div key={`s${i}`} className="cde-mn__sep" />
@@ -342,6 +350,26 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
   const [findOpen, setFindOpen] = useState(false);
   const [paint, setPaint] = useState<null | { marks: { type: string; attrs: Record<string, unknown> }[] }>(null);
   const [, bump] = useState(0);
+  const [hfSel, setHfSel] = useState<HfMarks | null>(null);
+  const syncHf = useCallback(() => {
+    const n = hfMarks();
+    setHfSel(prev => (!n || !prev ? n : prev.b === n.b && prev.i === n.i && prev.u === n.u ? prev : n));
+  }, []);
+  useEffect(() => {
+    document.addEventListener('selectionchange', syncHf);
+    document.addEventListener('focusin', syncHf);
+    document.addEventListener('input', syncHf);
+    return () => {
+      document.removeEventListener('selectionchange', syncHf);
+      document.removeEventListener('focusin', syncHf);
+      document.removeEventListener('input', syncHf);
+    };
+  }, [syncHf]);
+  const hfDo = (cmd: string, val?: string) => {
+    document.execCommand('styleWithCSS', false, 'true');
+    document.execCommand(cmd, false, val);
+    syncHf();
+  };
   const sizeRef = useRef<HTMLInputElement>(null);
   const anchorRef = useRef<HTMLElement | null>(null);
   const [sizeDraft, setSizeDraft] = useState<string | null>(null);
@@ -568,6 +596,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
   }));
 
   const clearFormatting = () => {
+    if (hfField()) { hfDo('removeFormat'); return; }
     if (!editor) return;
     run(editor).unsetAllMarks().clearNodes().unsetTextAlign().unsetLineHeight().run();
   };
@@ -583,6 +612,11 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
   const colorPanel = (kind: 'fore' | 'back') => {
     const cur = editor ? String(editor.getAttributes('textStyle')[kind === 'fore' ? 'color' : 'backgroundColor'] ?? '') : '';
     const apply = (c: string | null) => {
+      if (hfField()) {
+        hfDo(kind === 'fore' ? 'foreColor' : 'hiliteColor', c ?? (kind === 'fore' ? 'inherit' : 'transparent'));
+        closeMenus();
+        return;
+      }
       if (!editor) return;
       const ch = run(editor);
       if (kind === 'fore') (c ? ch.setColor(c) : ch.unsetColor()).run();
@@ -689,9 +723,9 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
       ]),
       Format: lock([
         { t: 'Text', ic: 'text', dis: !has, sub: [
-          { t: 'Bold', ic: 'bold', k: 'Ctrl+B', on: e?.isActive('bold'), fn: () => e && run(e).toggleBold().run() },
-          { t: 'Italic', ic: 'italic', k: 'Ctrl+I', on: e?.isActive('italic'), fn: () => e && run(e).toggleItalic().run() },
-          { t: 'Underline', ic: 'underline', k: 'Ctrl+U', on: e?.isActive('underline'), fn: () => e && run(e).toggleUnderline().run() },
+          { t: 'Bold', ic: 'bold', k: 'Ctrl+B', on: hfSel ? hfSel.b : e?.isActive('bold'), fn: () => hfField() ? hfDo('bold') : e && run(e).toggleBold().run() },
+          { t: 'Italic', ic: 'italic', k: 'Ctrl+I', on: hfSel ? hfSel.i : e?.isActive('italic'), fn: () => hfField() ? hfDo('italic') : e && run(e).toggleItalic().run() },
+          { t: 'Underline', ic: 'underline', k: 'Ctrl+U', on: hfSel ? hfSel.u : e?.isActive('underline'), fn: () => hfField() ? hfDo('underline') : e && run(e).toggleUnderline().run() },
           { t: 'Strikethrough', ic: 'strike', k: 'Alt+Shift+5', on: e?.isActive('strike'), fn: () => e && run(e).toggleStrike().run() },
           { t: 'Superscript', ic: 'sup', k: 'Ctrl+.', on: e?.isActive('superscript'), fn: () => e && run(e).unsetSubscript().toggleSuperscript().run() },
           { t: 'Subscript', ic: 'sub', k: 'Ctrl+,', on: e?.isActive('subscript'), fn: () => e && run(e).unsetSuperscript().toggleSubscript().run() },
@@ -811,10 +845,11 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
   const alignIc: IconName = e?.isActive({ textAlign: 'center' }) ? 'ac' : e?.isActive({ textAlign: 'right' }) ? 'ar' : e?.isActive({ textAlign: 'justify' }) ? 'aj' : 'al';
   const isOpen = (k: string) => openKey === k && menusOpen;
   const ed = !!e && !ro;
+  const bodyEd = ed && !hfSel;
 
 
   const menuBar = (
-    <div className="cde-mb" role="menubar">
+    <div className="cde-mb" role="menubar" data-hf-keep="">
       {MENU_NAMES.map(n => (
         <button key={n} type="button" role="menuitem" data-cde-trig="" className={`cde-mb__b${openKey === `mb:${n}` && menusOpen ? ' is-on' : ''}`}
           onMouseDown={ev => { ev.preventDefault(); if (openKey === `mb:${n}`) closeMenus(); else openMenu(n, ev.currentTarget); }}
@@ -826,26 +861,26 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
   );
 
   const toolbar = (
-    <div className={`cde-tb${paint ? ' is-paint' : ''}`}>
+    <div className={`cde-tb${paint ? ' is-paint' : ''}`} data-hf-keep="">
       <TbBtn trig n="search" title="Search the menus" dis={!e} on={isOpen('ms')} onClick={el => openAt('ms', el, { panel: searchPanel(), cls: 'cde-mn--ms' })} />
-      <TbBtn n="undo" title="Undo (Ctrl+Z)" dis={!ed || !e?.can().undo()} onClick={() => e && run(e).undo().run()} />
-      <TbBtn n="redo" title="Redo (Ctrl+Y)" dis={!ed || !e?.can().redo()} onClick={() => e && run(e).redo().run()} />
+      <TbBtn n="undo" title="Undo (Ctrl+Z)" dis={!bodyEd || !e?.can().undo()} onClick={() => e && run(e).undo().run()} />
+      <TbBtn n="redo" title="Redo (Ctrl+Y)" dis={!bodyEd || !e?.can().redo()} onClick={() => e && run(e).redo().run()} />
       <TbBtn n="print" title="Print (Ctrl+P)" dis={!e} onClick={print} />
       <TbBtn n="spell" title="Spelling and grammar check" dis={!e} on={spell} onClick={() => setSpell(v => !v)} />
-      <TbBtn n="paint" title="Paint format" dis={!ed} on={!!paint} onClick={startPaint} />
+      <TbBtn n="paint" title="Paint format" dis={!bodyEd} on={!!paint} onClick={startPaint} />
       <i className="cde-tb__sep" />
       <TbDD cls="z" title="Zoom" dis={!e} open={isOpen('zoom')} onOpen={(el, items, minW) => openAt('zoom', el, { items: wrapFns(items), minW })} label={zoomLabel(zoom)} minW={110}
         items={() => ZOOMS.map(z => ({ t: zoomLabel(z), on: zoom === z, fn: () => setZoom(z) }))} />
       <i className="cde-tb__sep" />
-      <TbDD cls="s" title="Styles" dis={!ed} open={isOpen('sty')} onOpen={(el, items, minW) => openAt('sty', el, { items: wrapFns(items), minW })} label={style} minW={230}
+      <TbDD cls="s" title="Styles" dis={!bodyEd} open={isOpen('sty')} onOpen={(el, items, minW) => openAt('sty', el, { items: wrapFns(items), minW })} label={style} minW={230}
         items={styleItems} />
       <i className="cde-tb__sep" />
-      <TbDD cls="f" title="Font" dis={!ed} open={isOpen('font')} onOpen={(el, items, minW) => openAt('font', el, { items: wrapFns(items), minW })} label={font} minW={210}
+      <TbDD cls="f" title="Font" dis={!bodyEd} open={isOpen('font')} onOpen={(el, items, minW) => openAt('font', el, { items: wrapFns(items), minW })} label={font} minW={210}
         items={() => FONTS.map(f => ({ t: f, on: font === f, st: { fontFamily: `'${f}'` }, fn: () => e && run(e).setFontFamily(f).run() }))} />
       <i className="cde-tb__sep" />
       <div className="cde-sz">
-        <TbBtn n="minus" title="Decrease font size (Ctrl+Shift+,)" dis={!ed} onClick={() => setSize(size - 1)} />
-        <input ref={sizeRef} className="cde-sz__in" title="Font size" disabled={!ed} data-cde-trig=""
+        <TbBtn n="minus" title="Decrease font size (Ctrl+Shift+,)" dis={!bodyEd} onClick={() => setSize(size - 1)} />
+        <input ref={sizeRef} className="cde-sz__in" title="Font size" disabled={!bodyEd} data-cde-trig=""
           value={sizeDraft ?? String(size)}
           onFocus={ev => { setSizeDraft(String(size)); ev.currentTarget.select(); openAt('size', ev.currentTarget, { items: SIZES.map(v => ({ t: String(v), on: size === v, fn: () => { setSize(v); setSizeDraft(null); closeMenus(); } })), minW: 70 }); }}
           onBlur={() => setSizeDraft(null)}
@@ -854,12 +889,12 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
             if (ev.key === 'Enter') { ev.preventDefault(); closeMenus(); setSize(parseFloat(sizeDraft ?? '')); setSizeDraft(null); sizeRef.current?.blur(); }
             if (ev.key === 'Escape') { ev.stopPropagation(); closeMenus(); setSizeDraft(null); sizeRef.current?.blur(); }
           }} />
-        <TbBtn n="plus" title="Increase font size (Ctrl+Shift+.)" dis={!ed} onClick={() => setSize(size + 1)} />
+        <TbBtn n="plus" title="Increase font size (Ctrl+Shift+.)" dis={!bodyEd} onClick={() => setSize(size + 1)} />
       </div>
       <i className="cde-tb__sep" />
-      <TbBtn n="bold" title="Bold (Ctrl+B)" dis={!ed} on={e?.isActive('bold')} onClick={() => e && run(e).toggleBold().run()} />
-      <TbBtn n="italic" title="Italic (Ctrl+I)" dis={!ed} on={e?.isActive('italic')} onClick={() => e && run(e).toggleItalic().run()} />
-      <TbBtn n="underline" title="Underline (Ctrl+U)" dis={!ed} on={e?.isActive('underline')} onClick={() => e && run(e).toggleUnderline().run()} />
+      <TbBtn n="bold" title="Bold (Ctrl+B)" dis={!ed} on={hfSel ? hfSel.b : e?.isActive('bold')} onClick={() => hfField() ? hfDo('bold') : e && run(e).toggleBold().run()} />
+      <TbBtn n="italic" title="Italic (Ctrl+I)" dis={!ed} on={hfSel ? hfSel.i : e?.isActive('italic')} onClick={() => hfField() ? hfDo('italic') : e && run(e).toggleItalic().run()} />
+      <TbBtn n="underline" title="Underline (Ctrl+U)" dis={!ed} on={hfSel ? hfSel.u : e?.isActive('underline')} onClick={() => hfField() ? hfDo('underline') : e && run(e).toggleUnderline().run()} />
       <button type="button" className={`cde-tb__b cde-tb__col${isOpen('fc') ? ' is-on' : ''}`} title="Text colour" disabled={!ed} data-cde-trig=""
         onMouseDown={ev => ev.preventDefault()} onClick={ev => openAt('fc', ev.currentTarget, { panel: colorPanel('fore'), cls: 'cde-mn--pal' })}>
         <Ic n="color" /><i style={{ background: fc }} />
@@ -869,19 +904,19 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
         <Ic n="hilite" /><i style={{ background: hc }} />
       </button>
       <i className="cde-tb__sep" />
-      <TbBtn n="link" title="Insert link (Ctrl+K)" dis={!ed} on={e?.isActive('link') || dialog === 'link'} onClick={openLink} />
-      <TbBtn trig n="table" title="Insert table" dis={!ed} on={isOpen('tbl')} onClick={el => openAt('tbl', el, { panel: tablePanel() })} />
-      <TbBtn n="pb" title="Insert page break (Ctrl+Enter)" dis={!ed} onClick={() => e && run(e).setPageBreak().run()} />
+      <TbBtn n="link" title="Insert link (Ctrl+K)" dis={!bodyEd} on={e?.isActive('link') || dialog === 'link'} onClick={openLink} />
+      <TbBtn trig n="table" title="Insert table" dis={!bodyEd} on={isOpen('tbl')} onClick={el => openAt('tbl', el, { panel: tablePanel() })} />
+      <TbBtn n="pb" title="Insert page break (Ctrl+Enter)" dis={!bodyEd} onClick={() => e && run(e).setPageBreak().run()} />
       <i className="cde-tb__sep" />
-      <TbDD cls="i" title="Align & indent" dis={!ed} open={isOpen('align')} onOpen={(el, items, minW) => openAt('align', el, { items: wrapFns(items), minW })} label={<span className="cde-tb__ic"><Ic n={alignIc} /></span>} minW={230}
+      <TbDD cls="i" title="Align & indent" dis={!bodyEd} open={isOpen('align')} onOpen={(el, items, minW) => openAt('align', el, { items: wrapFns(items), minW })} label={<span className="cde-tb__ic"><Ic n={alignIc} /></span>} minW={230}
         items={() => (buildMenus().Format[2] as Item).sub as Entry[]} />
-      <TbDD cls="i" title="Line & paragraph spacing" dis={!ed} open={isOpen('lh')} onOpen={(el, items, minW) => openAt('lh', el, { items: wrapFns(items), minW })} label={<span className="cde-tb__ic"><Ic n="lh" /></span>} minW={250}
+      <TbDD cls="i" title="Line & paragraph spacing" dis={!bodyEd} open={isOpen('lh')} onOpen={(el, items, minW) => openAt('lh', el, { items: wrapFns(items), minW })} label={<span className="cde-tb__ic"><Ic n="lh" /></span>} minW={250}
         items={() => spacingItems(e ? String(blockOf(e).lineHeight || '') : '')} />
-      <TbBtn n="tick" title="Checklist (Ctrl+Shift+9)" dis={!ed || !hasDocKit(e)} on={e?.isActive('taskList')} onClick={() => e && run(e).toggleTaskList().run()} />
-      <TbBtn n="ul" title="Bulleted list (Ctrl+Shift+8)" dis={!ed} on={e?.isActive('bulletList')} onClick={() => e && run(e).toggleBulletList().run()} />
-      <TbBtn n="ol" title="Numbered list (Ctrl+Shift+7)" dis={!ed} on={e?.isActive('orderedList')} onClick={() => e && run(e).toggleOrderedList().run()} />
-      <TbBtn n="out" title="Decrease indent (Ctrl+[)" dis={!ed} onClick={() => e && ctcChangeIndent(e, -1)} />
-      <TbBtn n="ind" title="Increase indent (Ctrl+])" dis={!ed} onClick={() => e && ctcChangeIndent(e, 1)} />
+      <TbBtn n="tick" title="Checklist (Ctrl+Shift+9)" dis={!bodyEd || !hasDocKit(e)} on={e?.isActive('taskList')} onClick={() => e && run(e).toggleTaskList().run()} />
+      <TbBtn n="ul" title="Bulleted list (Ctrl+Shift+8)" dis={!bodyEd} on={e?.isActive('bulletList')} onClick={() => e && run(e).toggleBulletList().run()} />
+      <TbBtn n="ol" title="Numbered list (Ctrl+Shift+7)" dis={!bodyEd} on={e?.isActive('orderedList')} onClick={() => e && run(e).toggleOrderedList().run()} />
+      <TbBtn n="out" title="Decrease indent (Ctrl+[)" dis={!bodyEd} onClick={() => e && ctcChangeIndent(e, -1)} />
+      <TbBtn n="ind" title="Increase indent (Ctrl+])" dis={!bodyEd} onClick={() => e && ctcChangeIndent(e, 1)} />
       <TbBtn n="clear" title="Clear formatting (Ctrl+\)" dis={!ed} onClick={clearFormatting} />
     </div>
   );
@@ -932,6 +967,10 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
     if (ev.altKey && ev.code === 'KeyH') { setShowOutline(v => !v); return true; }
     if (ev.shiftKey && ev.code === 'KeyC') { setDialog('wc'); return true; }
     if (k === 'p') { print(); return true; }
+    if (hfField()) {
+      if (k === '\\') hfDo('removeFormat');
+      return k === '\\' || k === 'enter' || k === 'k' || (ev.shiftKey && (ev.code === 'Period' || ev.code === 'Comma'));
+    }
     if (ro && (k === 'k' || k === 'enter' || k === '\\')) return true;
     if (k === 'h' || k === 'f') {
       if (findOpen) { const q = document.getElementById('cdeFindQ') as HTMLInputElement | null; q?.focus(); q?.select(); }
