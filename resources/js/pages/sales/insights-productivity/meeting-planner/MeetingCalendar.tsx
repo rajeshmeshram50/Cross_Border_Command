@@ -82,6 +82,19 @@ export default function MeetingCalendar({ query, version, mode, sub, onSub, canA
     }).catch(() => { if (token === reqRef.current) setFailed(true); });
   }, [qKey, from, to, today, version, retry]);
 
+  /* The page scrolls inside the planner's scroll area, not the window: size the sticky side panel to that area
+     (less the 12px top offset and 12px air below), so it never outgrows it and slides under the toolbar. */
+  const [side, setSide] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const box = side?.closest<HTMLElement>('.mk-scroll');
+    if (!side || !box) return;
+    const fit = () => side.style.setProperty('--mk-cal-side-h', `${Math.max(box.clientHeight - 24, 320)}px`);
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [side]);
+
   // A scroll anywhere moves the anchor: close the hover and click cards.
   useEffect(() => {
     const off = () => { setTip(null); setPeek(null); };
@@ -258,7 +271,7 @@ export default function MeetingCalendar({ query, version, mode, sub, onSub, canA
         </div>
       </div>
 
-      <aside className="mk-cal-side">
+      <aside className="mk-cal-side" ref={setSide}>
         <div className="mk-cal-side__hd">
           <div className="mk-cal-side__top">
             <span className="mk-cal-side__ic"><b>{selDate.getDate()}</b><small>{MONTHS[selDate.getMonth()].slice(0, 3)}</small></span>
