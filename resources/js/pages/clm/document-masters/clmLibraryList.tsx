@@ -19,7 +19,7 @@ import './clm-library.css';
 
 export type ClmLibScope = 'domestic' | 'international';
 export type ClmLibMeta = { scope_counts?: Partial<Record<ClmLibScope, number>> };
-export type ClmLibSeg = { id: number; code: string; name: string; regulatory_status: 'highly' | 'less'; buyer_consignee?: 'allowed' | 'not_allowed' };
+export type ClmLibSeg = { id: number; code: string; name: string; regulatory_status: 'highly' | 'less'; buyer_consignee?: 'allowed' | 'not_allowed'; rule_types?: string[] };
 export type ClmDlKind = 'pdf' | 'docx';
 
 export const CLM_LIB_LIST = { view: 'list' } as const;

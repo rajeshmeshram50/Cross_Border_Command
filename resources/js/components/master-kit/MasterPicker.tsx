@@ -22,7 +22,7 @@ export type MasterPickOption = {
   /** Pill after the code; amber = warning. */
   tag?: { label: string; icon?: ReactNode; title?: string; tone?: 'amber' };
   /** Detail line items; empty ones are skipped. */
-  meta?: { icon?: ReactNode; text?: string | null }[];
+  meta?: { icon?: ReactNode; text?: string | null; value?: { text: string; ok?: boolean } }[];
   status?: { label: string; ok: boolean };
   /** Extra words the search should match. */
   keywords?: string;
@@ -68,7 +68,7 @@ function Meta({ o }: { o: MasterPickOption }) {
       {items.map((m, i) => (
         <Fragment key={i}>
           {i > 0 && <i />}
-          <span>{m.icon}{m.text}</span>
+          <span>{m.icon}{m.text}{m.value && <strong className={m.value.ok ? 'is-ok' : undefined}>{m.value.text}</strong>}</span>
         </Fragment>
       ))}
     </span>
@@ -79,7 +79,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart }: {
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -130,6 +130,10 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   menuClassName?: string;
   /** The list shows this many rows first and adds as many again each time it is scrolled to its end. */
   pageSize?: number;
+  /** The match count sits in a pill beside the search box, in place of the list heading and the keys hint line. */
+  searchCount?: boolean;
+  /** A wider menu lines up with the box's left edge instead, unless it would then cross the popup's or the screen's right edge. */
+  menuStart?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -143,7 +147,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   const picked = selected.map(v => byValue.get(v)).filter((o): o is MasterPickOption => !!o);
   const needle = q.trim().toLowerCase();
   const list = needle && !onSearch
-    ? options.filter(o => [o.title, o.code, o.tag?.label, o.keywords, ...(o.meta ?? []).map(m => m.text)].join(' ').toLowerCase().includes(needle))
+    ? options.filter(o => [o.title, o.code, o.tag?.label, o.keywords, ...(o.meta ?? []).map(m => `${m.text} ${m.value?.text ?? ''}`)].join(' ').toLowerCase().includes(needle))
     : options;
   const [shown, setShown] = useState(pageSize ?? 0);
   useEffect(() => { setShown(pageSize ?? 0); }, [q, open, pageSize]);
@@ -163,11 +167,11 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   const place = () => {
     const r = trigRef.current?.getBoundingClientRect();
     if (!r) return;
-    const hint = (keys ? (menuRef.current?.querySelector<HTMLElement>('.mk-pick__keys')?.offsetHeight ?? 36) : 0)
+    const hint = (keys && !searchCount ? (menuRef.current?.querySelector<HTMLElement>('.mk-pick__keys')?.offsetHeight ?? 36) : 0)
       + (footer && !single ? 48 : 0);
     const below = window.innerHeight - r.bottom - 16;
     const menu = menuRef.current;
-    const gh = (menu?.querySelector<HTMLElement>('.mk-pick__gh')?.offsetHeight ?? 36) + 6;
+    const gh = searchCount ? 0 : (menu?.querySelector<HTMLElement>('.mk-pick__gh')?.offsetHeight ?? 36) + 6;
     const rowH = (menu?.querySelector<HTMLElement>('.mk-pick__opt')?.offsetHeight ?? 64) + 6;
     const downRoom = below - 6 - 64 - hint;
     const up = r.top > below && (rows ? downRoom < gh + rowH * 1.5 : below < 300 + hint);
@@ -180,7 +184,11 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     const popZ = ov ? Number(getComputedStyle(ov).zIndex) || 0 : 0;
     setPos({
       ...(menuMinWidth && menuMinWidth > r.width
-        ? (() => { const w = Math.min(menuMinWidth, window.innerWidth - 24); return { left: Math.max(12, r.right - w), width: w }; })()
+        ? (() => {
+          const w = Math.min(menuMinWidth, window.innerWidth - 24);
+          const edge = Math.min(window.innerWidth - 16, trigRef.current?.closest('.mk-pop')?.getBoundingClientRect().right ?? Infinity);
+          return { left: Math.max(12, menuStart && r.left + w <= edge ? r.left : r.right - w), width: w };
+        })()
         : { left: r.left, width: r.width }),
       ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
       ...(popZ >= 1120 ? { zIndex: popZ + 1 } : {}),
@@ -240,6 +248,13 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     };
   }, [open]);
 
+  const searchBox = (
+    <label className={cx('mk-pick__search', snug && 'is-snug')}>
+      {SEARCH}
+      <input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} onKeyDown={onSearchKey} placeholder={searchPlaceholder ?? 'Search…'} autoComplete="off" />
+    </label>
+  );
+
   return (
     <>
       {/* Opens while loading too: the menu says so, instead of a dead box that ignores the click. */}
@@ -298,10 +313,12 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
 
       {open && createPortal(
         <div ref={menuRef} className={cx('mk-pick__menu', flat && 'is-flat', menuClassName)} style={pos} role="listbox" aria-multiselectable={!single}>
-          <label className={cx('mk-pick__search', snug && 'is-snug')}>
-            {SEARCH}
-            <input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} onKeyDown={onSearchKey} placeholder={searchPlaceholder ?? 'Search…'} autoComplete="off" />
-          </label>
+          {searchCount ? (
+            <div className="mk-pick__hd">
+              {searchBox}
+              {!hideCount && <span className="mk-pick__hd-n">{list.length} {noun}{list.length === 1 ? '' : 's'}</span>}
+            </div>
+          ) : searchBox}
           <div className="mk-pick__list" style={{ maxHeight: listH }}
             onScroll={more ? (e) => {
               const el = e.currentTarget;
@@ -309,11 +326,11 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
             } : undefined}>
             {list.length ? (
               <>
-                <div className={cx('mk-pick__gh', (groupIcon != null || snug) && 'is-tight')}>
+                {!searchCount && <div className={cx('mk-pick__gh', (groupIcon != null || snug) && 'is-tight')}>
                   {groupIcon != null && <span className="mk-pick__gh-ic">{groupIcon}</span>}
                   {groupTitle}{!hideCount && <span className="mk-pick__gh-n">{onSearch && total != null ? total : list.length}</span>}
                   {!single && !footer && <button type="button" className="mk-pick__all" onClick={toggleAll}>{allOn ? 'Deselect all' : 'Select all'}</button>}
-                </div>
+                </div>}
                 {visible.map((o, i) => {
                   const on = selected.includes(o.value);
                   const head = o.group && o.group !== visible[i - 1]?.group ? (
@@ -351,7 +368,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
               </div>
             )}
           </div>
-          {keys && list.length > 0 && <div className="mk-pick__keys">{KEYS_HINT}</div>}
+          {keys && !searchCount && list.length > 0 && <div className="mk-pick__keys">{KEYS_HINT}</div>}
           {footer && !single && (
             <div className="mk-pick__ft">
               <span className="mk-pick__ft-n"><b>{picked.length}</b> selected</span>

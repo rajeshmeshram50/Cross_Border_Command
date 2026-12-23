@@ -1,0 +1,18 @@
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]):not([data-bs-theme="dark"]) *:not(.mk-scroll, .mk-tblwrap, .mk-pop-tw, .mk-afp-tw) { scrollbar-color: #a9d3e0 transparent; }
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"])[data-bs-theme="dark"] *:not(.mk-scroll, .mk-tblwrap, .mk-pop-tw, .mk-afp-tw) { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]) .mk-scroll::-webkit-scrollbar-thumb,
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]) .mk-tblwrap::-webkit-scrollbar-thumb,
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]) .mk-pop-tw.is-capped::-webkit-scrollbar-thumb,
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]) .mk-afp-tw::-webkit-scrollbar-thumb { background: #a9d3e0; }
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]) .mk-scroll::-webkit-scrollbar-thumb:hover,
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]) .mk-tblwrap::-webkit-scrollbar-thumb:hover,
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]) .mk-pop-tw.is-capped::-webkit-scrollbar-thumb:hover,
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"]) .mk-afp-tw::-webkit-scrollbar-thumb:hover { background: #7f9ca6; }
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"])[data-bs-theme="dark"] .mk-scroll::-webkit-scrollbar-thumb,
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"])[data-bs-theme="dark"] .mk-tblwrap::-webkit-scrollbar-thumb,
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"])[data-bs-theme="dark"] .mk-pop-tw.is-capped::-webkit-scrollbar-thumb,
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"])[data-bs-theme="dark"] .mk-afp-tw::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"])[data-bs-theme="dark"] .mk-scroll::-webkit-scrollbar-thumb:hover,
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"])[data-bs-theme="dark"] .mk-tblwrap::-webkit-scrollbar-thumb:hover,
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"])[data-bs-theme="dark"] .mk-pop-tw.is-capped::-webkit-scrollbar-thumb:hover,
+html[data-cbc-module]:is([data-cbc-module="clm"], [data-cbc-module="sales"])[data-bs-theme="dark"] .mk-afp-tw::-webkit-scrollbar-thumb:hover { background: rgba(34, 211, 238, .5); }

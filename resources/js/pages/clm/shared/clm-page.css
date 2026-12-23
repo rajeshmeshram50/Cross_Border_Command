@@ -1,1 +1,3 @@
 .mk-page.clm-page :is(.mk-strip__right, .mk-tabs) { gap: 8px; }
+html[data-cbc-module="clm"] .mk-f__plus { margin: -2px 0 0 4px; }
+html[data-cbc-module="clm"] .mk-pop .mk-tblwrap tbody tr { animation-name: fadeIn; }

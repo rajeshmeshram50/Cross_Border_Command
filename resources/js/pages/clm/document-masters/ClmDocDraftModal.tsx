@@ -47,7 +47,7 @@ export type TdLib = {
   footer_config?: FooterConfig | null;
 };
 
-export type TdSegment = { name: string; code?: string; regulatory_status: 'highly' | 'less'; buyer_consignee?: 'allowed' | 'not_allowed' };
+export type TdSegment = { name: string; code?: string; regulatory_status: 'highly' | 'less'; buyer_consignee?: 'allowed' | 'not_allowed'; rule_types?: string[] };
 
 const svg = (size: number, children: ReactNode, stroke = 2.2) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
@@ -121,6 +121,7 @@ const loadPreview = () => import('../shared/doc-editor/ClmDocPreviewModal');
 const ClmDocPreviewModal = lazy(loadPreview);
 
 const DOC_TYPES = ['Domestic', 'International'] as const;
+const ruleLabel = (t: string) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
 const SERVER_FIELD: Record<string, string> = {
   name: 'name', agreement_type: 'name', title: 'title', document_scope: 'docType', doc_type: 'docType',
   regulatory: 'reg', segment: 'segment', purpose: 'purpose', party: 'party',
@@ -1009,7 +1010,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                   <MasterAutoInput value={headerCode} label={`${kind.noun} ID`} />
                 </MasterField>
                 <MasterField label={kind.typeLabel} required error={errors.name} onAdd={() => setQuickAddOpen(true)} addTitle={`Add ${kind.typeLabel}`}>
-                  <MasterPicker single showIcon flat softCode keys noun="type" menuMinWidth={460} rows={6}
+                  <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart menuClassName="tdwz-pk" noun="type" menuMinWidth={420} rows={5}
                     placeholder={`Select ${kind.typeLabel}`}
                     searchPlaceholder={`Search ${kind.typeLabel.toLowerCase()} or ID`}
                     groupTitle={`${kind.typeLabel}s`}
@@ -1031,15 +1032,18 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                 </MasterField>
                 <MasterField label="Segment" required error={errors.segment} onAdd={() => setSegAddOpen(true)} addTitle="Add Segment"
                   badge={regulatory ? `${segmentOptions.length} available` : undefined}>
-                  <MasterPicker single showIcon rowStatus keys noun="segment" menuMinWidth={560} rows={4} hideCount
+                  <MasterPicker single showIcon flat softCode rowStatus keys searchCount hideCount menuStart menuClassName="tdwz-pk is-seg" noun="segment" menuMinWidth={460} rows={5}
                     disabled={!regulatory}
                     placeholder={regulatory ? `Select ${regLabel.toLowerCase()} segment` : 'Select regulatory status first'}
-                    searchPlaceholder="Search segment name or code"
+                    searchPlaceholder="Search segment name or SG code"
                     groupTitle={`${regLabel} Segments · Segment Master`}
                     selected={segments.slice(0, 1)}
                     options={segmentOptions.map(sg => ({
                       value: sg.name, title: sg.name, code: sg.code, icon: WZ_ICON.grid,
-                      meta: sg.buyer_consignee ? [{ text: `Customer ≠ Consignee: ${sg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}` }] : undefined,
+                      meta: sg.buyer_consignee ? [
+                        { text: 'Customer ≠ Consignee:', value: sg.buyer_consignee === 'allowed' ? { text: 'Allowed', ok: true } : { text: 'Not Allowed' } },
+                        { text: sg.rule_types && (sg.rule_types.length ? `Rules: ${sg.rule_types.map(ruleLabel).join(' · ')}` : 'No segment rule yet') },
+                      ] : undefined,
                       status: { label: sg.regulatory_status === 'highly' ? 'High Regulatory' : 'Low Regulatory', ok: sg.regulatory_status !== 'highly' },
                     }))}
                     onChange={v => pickSegment(v[0] ?? '')} />

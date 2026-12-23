@@ -423,7 +423,7 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
   const [saving, setSaving] = useState(false);
   const [checking, setChecking] = useState(false);
   const [typeAdd, setTypeAdd] = useState(false);
-  const [prevOpen, setPrevOpen] = useState(true);
+  const [prevOpen, setPrevOpen] = useState(false);
   const code = shownCode(existing?.code ?? nextCode);
 
   const typeOptions = useMemo(() => {
