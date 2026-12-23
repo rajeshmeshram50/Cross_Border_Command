@@ -195,6 +195,8 @@ const CSS = `
 .clm-afp .mk-afp-sec { gap: 8px; }
 .clm-afp .mk-afp-cnt { margin-left: 0; }
 .clm-afp .mk-afp-ft { gap: 8px; padding: 8px; }
+.clm-afp .mk-afp-del:hover { color: #dc2626; border-color: transparent; background: #fee2e2; box-shadow: 0 3px 9px rgba(220, 38, 38, .22); }
+[data-bs-theme="dark"] .clm-afp .mk-afp-del:hover { color: #fca5a5; border-color: transparent; background: rgba(220, 38, 38, .16); box-shadow: none; }
 .mk-form.clm-flt > .mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; background: none; border: 26px solid rgba(255, 255, 255, .08); }
 .clm-flt__hint { display: flex; align-items: center; gap: 7px; padding: 9px 18px; border-bottom: 1px solid #e6f3f7; background: #fff; font: 600 11.5px/1.3 var(--mk-font, 'DM Sans', sans-serif); color: #475569; }
 .clm-flt__hint svg { width: 13px; height: 13px; color: #0891b2; flex-shrink: 0; }
