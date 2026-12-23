@@ -285,7 +285,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
               document.body,
             )}
 
-            <div className="cdcl-tw">
+            <div className="cdcl-tw mk-scrollbar">
               {rows.length > 0 || shim ? (
                 <table className={`cdcl-tb${shim ? ' mk-scope' : ''}`} aria-busy={shim || undefined}>
                   <colgroup>
