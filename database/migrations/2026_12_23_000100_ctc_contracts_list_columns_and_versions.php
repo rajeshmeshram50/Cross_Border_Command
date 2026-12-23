@@ -50,7 +50,7 @@ return new class extends Migration
             if (!Schema::hasColumn('ctc_contracts', 'clar_total'))      $t->unsignedSmallInteger('clar_total')->default(0);
             if (!Schema::hasColumn('ctc_contracts', 'clar_open'))       $t->unsignedSmallInteger('clar_open')->default(0);
             if (!Schema::hasColumn('ctc_contracts', 'note_count'))      $t->unsignedSmallInteger('note_count')->default(0);
-            if (!Schema::hasColumn('ctc_contracts', 'last_message_at')) $t->timestampTz('last_message_at')->nullable();
+            if (!Schema::hasColumn('ctc_contracts', 'last_message_at')) $t->timestamp('last_message_at')->nullable();
             if (!Schema::hasColumn('ctc_contracts', 'cp_declined'))     $t->boolean('cp_declined')->default(false);
         });
 

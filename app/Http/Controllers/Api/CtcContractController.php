@@ -79,6 +79,12 @@ class CtcContractController extends Controller
         return $row;
     }
 
+    /** Same access rule for the signing APIs (ClmSignatureController): 404 when not theirs to see, 403 when $edit and not theirs to change. */
+    public function contractFor(Request $request, int $id, bool $edit = false): CtcContract
+    {
+        return $this->findFor($request, $id, $edit);
+    }
+
     private function refuse(string $message, int $code = 422)
     {
         abort(response()->json(['status' => false, 'message' => $message], $code));
@@ -368,56 +374,59 @@ class CtcContractController extends Controller
         return false;
     }
 
-    private function approvalRoundsShaped(CtcContract $c, string $approverName, string $approverEmail = ''): array
+    /**
+     * My status on the latest draft round of a contract (the To Approve row): status, date, reason.
+     * Cheap (versions JSON only), so the list can count, filter and page before building rows.
+     */
+    private function myRound(CtcContract $c, string $approverName, string $approverEmail = ''): array
     {
         $reasonFromLabel = function (string $label): ?string {
             return preg_match('/—\s*(.+)$/u', $label, $m) ? trim($m[1]) : null;
         };
-        $rounds = [];
+        $last = null;
         $cur = null;
         foreach (array_values($c->versions ?? []) as $v) {
             $st = $v['status'] ?? '';
             if ($st === 'Under Review') {
-                if ($cur) $rounds[] = $cur;
+                if ($cur) $last = $cur;
                 $cur = ['status' => 'pending', 'date' => $v['date'] ?? null, 'reason' => null];
             } elseif ($st === 'Rejected') {
                 $entry = ['status' => 'rejected', 'date' => $v['date'] ?? ($cur['date'] ?? null), 'reason' => $v['reason'] ?? $reasonFromLabel((string) ($v['label'] ?? ''))];
-                $rounds[] = $cur ? array_merge($cur, $entry) : $entry;
+                $last = $cur ? array_merge($cur, $entry) : $entry;
                 $cur = null;
             } elseif ($st === 'Approved') {
                 $entry = ['status' => 'approved', 'date' => $v['date'] ?? ($cur['date'] ?? null), 'reason' => null];
-                $rounds[] = $cur ? array_merge($cur, $entry) : $entry;
+                $last = $cur ? array_merge($cur, $entry) : $entry;
                 $cur = null;
             }
         }
+        $mine = $this->myApproverStatus($c, $approverEmail);
         if ($cur) {
-            $mine = $this->myApproverStatus($c, $approverEmail);
             if ($mine === 'approved')     $cur['status'] = 'approved';
             elseif ($mine === 'rejected') $cur['status'] = 'rejected';
-            $rounds[] = $cur;
+            $last = $cur;
         }
-        if (empty($rounds)) {
-            $shaped = $this->shapeApprove($c, $approverName);
-            $mine = $this->myApproverStatus($c, $approverEmail);
-            if ($mine === 'approved')     $shaped['status'] = 'approved';
-            elseif ($mine === 'rejected') $shaped['status'] = 'rejected';
-            elseif ($shaped['status'] === 'clarification' && !$this->hasMyOpenClarification($c, $approverEmail, $approverName)) {
-                $shaped['status'] = 'pending';
-            }
-            return [$shaped];
+        if ($last === null) {
+            // No version entries: the contract's own status, adjusted to mine.
+            $status = $c->approval_status ?: 'pending';
+            if ($mine === 'approved')     $status = 'approved';
+            elseif ($mine === 'rejected') $status = 'rejected';
+            elseif ($status === 'clarification' && !$this->hasMyOpenClarification($c, $approverEmail, $approverName)) $status = 'pending';
+            return ['status' => $status, 'date' => null, 'reason' => $c->rejection_reason, 'fallback' => true];
         }
-
-        $ordered = array_reverse($rounds);
-
-        if (
-            !empty($ordered)
-            && $ordered[0]['status'] !== 'rejected'
-            && $this->hasMyOpenClarification($c, $approverEmail, $approverName)
-        ) {
-            $ordered[0]['status'] = 'clarification';
+        if ($last['status'] !== 'rejected' && $this->hasMyOpenClarification($c, $approverEmail, $approverName)) {
+            $last['status'] = 'clarification';
         }
+        return $last + ['fallback' => false];
+    }
 
-        return collect($ordered)->map(fn($r) => [
+    /** The To Approve row for my latest round. */
+    private function shapeMyRound(CtcContract $c, string $approverName, array $r): array
+    {
+        if ($r['fallback']) {
+            return ['status' => $r['status']] + $this->shapeApprove($c, $approverName);
+        }
+        return [
             'id'             => $c->code,
             'dbId'           => $c->id,
             'title'          => $c->title,
@@ -428,7 +437,13 @@ class CtcContractController extends Controller
             'clarifications' => $this->clarificationsOut($c),
             'expDate'        => $this->fmt($c->end_date),
             'rejReason'      => $r['reason'] ?? null,
-        ] + $this->approveExtra($c))->all();
+        ] + $this->approveExtra($c);
+    }
+
+    /** Kept for the action replies: one row, my latest round (the list showed only that one anyway). */
+    private function approvalRoundsShaped(CtcContract $c, string $approverName, string $approverEmail = ''): array
+    {
+        return [$this->shapeMyRound($c, $approverName, $this->myRound($c, $approverName, $approverEmail))];
     }
 
     private function listStatus(CtcContract $c): string
@@ -517,7 +532,22 @@ class CtcContractController extends Controller
         return preg_match('/(\d+)\s*$/', (string) $id, $m) ? (clone $q)->find((int) $m[1]) : null;
     }
 
+    /** Once per request: detail and preview looked up the same branch and parties twice (17 queries → 9). */
+    private function memo(string $key, \Closure $fn)
+    {
+        $bag = request()->attributes;
+        $key = 'ctc_memo:' . $key;
+        if (!$bag->has($key)) $bag->set($key, $fn());
+        return $bag->get($key);
+    }
+
     private function partyByRef($q, $id, string $codeCol, $dbId = null, $branchId = null)
+    {
+        $key = 'party:' . md5($q->toSql() . json_encode($q->getBindings()) . json_encode(array_keys($q->getEagerLoads())) . "|$codeCol|$id|$dbId|$branchId");
+        return $this->memo($key, fn () => $this->partyByRefUncached($q, $id, $codeCol, $dbId, $branchId));
+    }
+
+    private function partyByRefUncached($q, $id, string $codeCol, $dbId = null, $branchId = null)
     {
         if ($dbId !== null && $dbId !== '' && (int) $dbId > 0) {
             $row = (clone $q)->find((int) $dbId);
@@ -837,36 +867,41 @@ class CtcContractController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $email = strtolower((string) $user->email);
+        $name  = $user->name ?? '';
         $q = CtcContract::select(array_merge(CtcContract::LIST_COLUMNS, ['versions']))->with('agreementType:id,code,name')
             ->where('client_id', $user->client_id)
             ->where(function ($w) use ($email) {
                 $w->whereJsonContains('approver_emails', $email)
                     ->orWhere('primary_approver_email', $email);
             });
-        $rows = $this->applySearch($q, $request)->orderByDesc('id')->get()
-            ->flatMap(fn($c) => $this->approvalRoundsShaped($c, $user->name ?? '', $user->email ?? ''))
-            ->unique('id')
+        // My status first (cheap), so counts, the tab and the page are cut before any row is built.
+        $mine = $this->applySearch($q, $request)->orderByDesc('id')->get()
+            ->map(fn ($c) => [$c, $this->myRound($c, $name, $email)])
             ->values();
 
-        // My status per row is worked out here (it depends on who asks), so tabs and pages are cut after it.
         $out = ['status' => true];
         if ($request->filled('per_page') || $request->boolean('with_counts')) {
-            $out['counts'] = ['all' => $rows->count()] + collect(['pending', 'clarification', 'approved', 'rejected'])
-                ->mapWithKeys(fn ($s) => [$s => $rows->where('status', $s)->count()])->all();
+            $out['counts'] = ['all' => $mine->count()] + collect(['pending', 'clarification', 'approved', 'rejected'])
+                ->mapWithKeys(fn ($s) => [$s => $mine->filter(fn ($x) => $x[1]['status'] === $s)->count()])->all();
         }
         $st = (string) $request->query('status', '');
-        if ($st !== '') $rows = $rows->where('status', $st)->values();
+        if ($st !== '') $mine = $mine->filter(fn ($x) => $x[1]['status'] === $st)->values();
         if ($request->filled('per_page')) {
             $per = max(1, min(100, $request->integer('per_page')));
             $page = max(1, $request->integer('page', 1));
-            $out['meta'] = ['page' => $page, 'per_page' => $per, 'total' => $rows->count(), 'last_page' => max(1, (int) ceil($rows->count() / $per))];
-            $rows = $rows->forPage($page, $per)->values();
+            $out['meta'] = ['page' => $page, 'per_page' => $per, 'total' => $mine->count(), 'last_page' => max(1, (int) ceil($mine->count() / $per))];
+            $mine = $mine->forPage($page, $per)->values();
         }
-        $out['data'] = $rows;
+        $out['data'] = $mine->map(fn ($x) => $this->shapeMyRound($x[0], $name, $x[1]))->values();
         return response()->json($out);
     }
 
     private function resolveOrgBranch(CtcContract $c): ?\App\Models\Branch
+    {
+        return $this->memo('branch:' . $c->client_id . ':' . $c->branch_id . ':' . md5((string) $c->org_name), fn () => $this->resolveOrgBranchUncached($c));
+    }
+
+    private function resolveOrgBranchUncached(CtcContract $c): ?\App\Models\Branch
     {
         $orgName = trim((string) ($c->org_name ?? ''));
         $branch = $orgName !== ''
@@ -976,11 +1011,12 @@ class CtcContractController extends Controller
         $clars    = $this->clarificationsOut($row);
         $appr     = $this->approversOut($row);
         $signers  = $this->signersOut($row);
+        // Preview first: it reads the stored counterparties, the same lookups resolveCounterparties then reuses (memo).
+        // ?light=1 (drawer, chat): no rendered preview of the document.
+        if (!$request->boolean('light')) $row->content_preview = $this->previewContent($row);
         $row->org_signature_url = $this->orgSignatureUrl($row);
         $row->signed_document_url = $this->signedDocumentUrl($row);
         $row->counterparties = $this->resolveCounterparties($row);
-        // ?light=1 (drawer, chat): no rendered preview of the document.
-        if (!$request->boolean('light')) $row->content_preview = $this->previewContent($row);
         $row->versions       = $this->istEntries($row->versions ?? []);
         $row->clarifications = $clars;
         $row->approvers      = $appr;
@@ -1425,7 +1461,9 @@ class CtcContractController extends Controller
             'text'     => 'required|string|max:2000',
             'audience' => 'nullable|in:all,approvers,drafter',
         ]);
-        $role = (int) $row->created_by === (int) $user->id ? 'drafter' : ($this->isApprover($row, $user) ? 'approver' : 'admin');
+        $role = (int) $row->created_by === (int) $user->id ? 'drafter'
+            : ($this->isApprover($row, $user) ? 'approver' : ($this->isAdminFor($user, $row) ? 'admin' : null));
+        if ($role === null) $this->refuse('Only the drafter, an approver or an admin can add a note to this agreement.', 403);
         $notes = array_values($row->notes ?? []);
         $notes[] = [
             'text'     => trim($data['text']),

@@ -777,7 +777,7 @@ class ClmSignatureController extends Controller
             'footer_config_override' => 'nullable|array',
             'content_override'       => 'nullable|string',
         ]);
-        $c = CtcContract::where('client_id', $user->client_id)->findOrFail($data['contract_id']);
+        $c = app(CtcContractController::class)->contractFor($request, (int) $data['contract_id']);
 
         $isFinishedDocument = ($data['header_config_override'] ?? null) === null
             && ($data['footer_config_override'] ?? null) === null
@@ -824,7 +824,7 @@ class ClmSignatureController extends Controller
             'content_override'       => 'nullable|string',
         ]);
 
-        $c = CtcContract::where('client_id', $user->client_id)->findOrFail($data['contract_id']);
+        $c = app(CtcContractController::class)->contractFor($request, (int) $data['contract_id'], true);
         // Same rules as send-for-signing: approved first, and never a second Zoho request for one already sent.
         if ($c->approval_status !== 'approved') {
             return response()->json(['status' => false, 'message' => 'Agreement must be approved before sending for signing.'], 422);
@@ -989,8 +989,10 @@ class ClmSignatureController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $c = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
-        if ($c->zoho_request_id) {
+        $c = app(CtcContractController::class)->contractFor($request, $id);
+        // Zoho is asked at most once per 30 s per agreement (the form polls); ?force=1 for a manual refresh.
+        $askZoho = $c->zoho_request_id && ($request->boolean('force') || Cache::add('ctc_sync:' . $c->id, 1, 30));
+        if ($askZoho) {
             try {
                 $details   = $this->zoho->getRequest($c->zoho_request_id);
                 $reqStatus = strtolower((string) data_get($details, 'requests.request_status', 'inprogress'));
@@ -1083,15 +1085,8 @@ class ClmSignatureController extends Controller
                 Log::warning('CTC signature sync failed: ' . $e->getMessage());
             }
         }
-        $c = $c->fresh();
-        $branch = $c->branch_id ? Branch::find($c->branch_id) : null;
-        $c->org_signature_url = $branch?->signature_url;
-        $c->signed_document_url = $this->ctcSignedDocumentUrl($c);
-        $c->content_preview = $c->content ? $this->resolveCtcContent((string) $c->content, $c, true) : '';
-        $c->versions       = $this->istCtcEntries($c->versions ?? []);
-        $c->clarifications = $this->istCtcEntries($c->clarifications ?? []);
-        $c->approvers      = $this->istCtcEntries($c->approvers ?? []);
-        return response()->json(['status' => true, 'data' => $c]);
+        // Same reply as GET /clm/ctc-contracts/{id} (signers, events, draft_rounds, can_edit, my_status ...), so the form can replace its record. ?light=1 works too.
+        return app(CtcContractController::class)->show($request, $id);
     }
 
     private function ctcSignedDocumentUrl(CtcContract $c): ?string
@@ -1108,7 +1103,7 @@ class ClmSignatureController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $c = CtcContract::where('client_id', $user->client_id)->findOrFail($id);
+        $c = app(CtcContractController::class)->contractFor($request, $id, true);
         if (!$c->zoho_request_id) return response()->json(['status' => false, 'message' => 'No active signature request to remind.'], 422);
         if (!$this->zoho->isConfigured()) return response()->json(['status' => false, 'message' => 'Zoho Sign is not configured.'], 503);
         try {
