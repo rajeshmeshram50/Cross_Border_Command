@@ -156,7 +156,8 @@ export default function ClmSegmentPage() {
   const narrowed = !!search.trim() || hasFilters;
 
   const countFor = async (draft: ClmFilterValue) => {
-    const { regulatory_status: reg, ...rest } = draft;
+    const { regulatory_status: picked, ...rest } = draft;
+    const reg = picked || (tab !== 'all' ? tab : '');
     const { data } = await api.get<{ total?: number }>('/clm/segments', {
       params: {
         ...(reg ? { regulatory_status: reg } : {}),
@@ -169,7 +170,7 @@ export default function ClmSegmentPage() {
   };
   const applyFilters = (draft: ClmFilterValue) => {
     const { regulatory_status: reg, ...rest } = draft;
-    setTab(reg === 'highly' || reg === 'less' ? reg : 'all');
+    if (reg === 'highly' || reg === 'less') setTab(reg);
     setFilters(rest);
     setPage(1);
   };
@@ -477,7 +478,7 @@ export default function ClmSegmentPage() {
           groups={SEG_FILTER_GROUPS}
           quickIcons={SEG_QUICK_ICONS}
           optionLabels={{ 'buyer_consignee:allowed': 'Allowed', 'buyer_consignee:not_allowed': 'Not Allowed' }}
-          applied={tab !== 'all' ? { ...filters, regulatory_status: tab } : filters}
+          applied={filters}
           countFor={countFor}
           onApply={applyFilters}
           onClose={() => setDrawerOpen(false)}

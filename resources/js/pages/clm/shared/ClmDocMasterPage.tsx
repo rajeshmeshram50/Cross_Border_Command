@@ -400,8 +400,7 @@ function DocForm(props: {
         { icon: MasterIcon.user(), text: a.creator?.name || a.created_by_name || (a.created_by != null && authUser && a.created_by === authUser.id ? authUser.name : '') },
       ],
       status: { label: a.status === 'inactive' ? 'Inactive' : 'Active', ok: a.status !== 'inactive' },
-    }))
-    .sort((x, y) => Number(picked.includes(y.value)) - Number(picked.includes(x.value)));
+    }));
 
   const openAuthAdd = async () => {
     if (authLoading) return;
