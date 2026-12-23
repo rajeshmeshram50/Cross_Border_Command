@@ -508,7 +508,7 @@ function QcKitForm(props: {
                   snug
                   hideCount
                   groupIcon={AUTH_ICO}
-                  menuClassName="qc-pick-menu"
+                  menuClassName="qc-pick-menu mk-pick-mono"
                   pageSize={50}
                   chipIcon={AUTH_ICO}
                 />

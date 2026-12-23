@@ -493,6 +493,7 @@ function DocForm(props: {
                   softCode
                   pageSize={50}
                   noun="authority"
+                  menuClassName="mk-pick-mono"
                 />
               </MasterField>
             </MasterFormGrid>
