@@ -4,7 +4,7 @@ import TableFooter from '../../../components/ui/TableFooter';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterToolbarTitle, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkActions, MkAction, MkSwitch, MkSpin,
+  MkSr, MkCode, MkEntity, MkLine, MkClip, MkActions, MkAction, MkSwitch, MkSpin,
   MasterFormOverlay, MasterFormBox, MasterFormBody, MasterPopupHeader, MasterPopupFooter, MasterPopupCard,
   MasterPopupNote, MasterPopupButton, MasterFormGrid, MasterField, MasterInput, MasterTextarea, MasterPicker,
   type MasterPickOption,
@@ -213,19 +213,19 @@ export default function ClmQcPage() {
   const start = (page - 1) * rpp;
 
   const columns: MasterColumn<Qc>[] = [
-    { key: 'sr', label: 'Sr. No', width: 70, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'QC ID', width: 128, align: 'left',
+    { key: 'sr', label: 'Sr. No', width: 58, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'QC ID', width: 108, align: 'left',
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="QC document created on" /> },
-    { key: 'name', label: 'QC Certificate Name', width: 250, align: 'left',
+    { key: 'name', label: 'QC Certificate Name', width: 270, align: 'left',
       render: r => (
-        <MkEntity size="lg" icon={QC_ICO} title={r.name} maxChars={36}>
-          <MkLine teal icon={MasterIcon.user()}>Created by {creatorOf(r) || '—'}</MkLine>
+        <MkEntity size="lg" icon={QC_ICO} title={r.name} maxChars={39}>
+          <MkLine teal icon={MasterIcon.user()}>Created by {creatorOf(r) ? <MkClip text={creatorOf(r)} max={22} /> : '—'}</MkLine>
         </MkEntity>
       ) },
     { key: 'auth', label: 'Issuing Authority', width: 170, align: 'left', render: r => <QcAuthCell r={r} /> },
-    { key: 'purpose', label: 'Purpose', width: 220, align: 'left', render: r => <QcText text={r.purpose} /> },
-    { key: 'params', label: 'QA Testing Parameter', width: 220, align: 'left', render: r => <QcText text={r.qa_params} /> },
-    { key: 'crit', label: 'Minimum Acceptance Criteria', width: 220, align: 'left', render: r => <QcText text={r.min_criteria} /> },
+    { key: 'purpose', label: 'Purpose', width: 230, align: 'left', render: r => <QcText text={r.purpose} /> },
+    { key: 'params', label: 'QA Testing Parameter', width: 230, align: 'left', render: r => <QcText text={r.qa_params} /> },
+    { key: 'crit', label: 'Minimum Acceptance Criteria', width: 230, align: 'left', render: r => <QcText text={r.min_criteria} /> },
     { key: 'act', label: 'Action', width: 130,
       render: r => (
         <MkActions>
@@ -384,9 +384,12 @@ function QcKitForm(props: {
         value: String(a.id),
         title: a.name,
         initials: (a.name.match(/[A-Za-z0-9]+/g) ?? []).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?',
+        icon: AUTH_ICO,
         code: a.code,
+        sub: a.description,
+        keywords: a.description ?? undefined,
         meta: [
-          { text: a.description },
+          { text: a.description ? clip(a.description, 20) : a.description },
           { icon: MasterIcon.file(), text: n ? `${n} QC document${n > 1 ? 's' : ''} linked` : 'Not linked yet' },
           { icon: MasterIcon.user(), text: by },
         ],
@@ -454,6 +457,12 @@ function QcKitForm(props: {
         <ClmKitFormStyles />
         <style>{`
           .qc-form { --mk-form-w: 860px; }
+          .qc-form .mk-f__label { height: 18px; flex-wrap: nowrap; }
+          .qc-form .mk-pick__trig { min-height: 42px; border-width: 1.5px; }
+          .qc-pick-menu .mk-pick__t > b { max-width: 36ch; }
+          .qc-pick-menu .mk-pick__opt { padding: 8px 12px 8px 8px; }
+          .qc-pick-menu .mk-pick__gh { padding-left: 17px; }
+          :root:not([data-bs-theme="dark"]) .qc-form .mk-f:not(.has-error) .mk-pick__trig:not(.is-open):not(:hover):not(:disabled) { border-color: #dfeaf0; background: #fbfdfe; box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04); }
           .qc-form textarea.qc-ta { height: 84px; min-height: 84px; resize: vertical; line-height: 1.45; }
         `}</style>
         <MasterPopupHeader form
@@ -493,6 +502,11 @@ function QcKitForm(props: {
                   noun="authority"
                   menuMinWidth={620}
                   single
+                  showIcon
+                  softCode
+                  flat
+                  snug
+                  menuClassName="qc-pick-menu"
                   pageSize={50}
                   chipIcon={AUTH_ICO}
                 />

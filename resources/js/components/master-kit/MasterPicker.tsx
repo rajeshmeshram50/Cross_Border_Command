@@ -19,6 +19,8 @@ export type MasterPickOption = {
   group?: string;
   groupIcon?: ReactNode;
   code?: string;
+  /** Second line under the title in a single-select field once this option is picked. */
+  sub?: string | null;
   /** Pill after the code; amber = warning. */
   tag?: { label: string; icon?: ReactNode; title?: string; tone?: 'amber' };
   /** Detail line items; empty ones are skipped. */
@@ -249,9 +251,11 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
           {!picked.length
             ? <span className="mk-pick__ph">{loading && !options.length ? 'Loading…' : placeholder}</span>
             : single ? (
-              <span className="mk-pick__one" title={picked[0].title}>
-                {showIcon && picked[0].icon && <span className="mk-pick__one-ic">{picked[0].icon}</span>}
-                <b>{picked[0].title}</b>
+              <span className={cx('mk-pick__one', !!picked[0].sub && 'has-sub')} title={picked[0].title}>
+                {showIcon && (picked[0].icon ?? chipIcon) && <span className="mk-pick__one-ic">{picked[0].icon ?? chipIcon}</span>}
+                {picked[0].sub
+                  ? <span className="mk-pick__one-t"><b>{picked[0].title}</b><small>{picked[0].sub}</small></span>
+                  : <b>{picked[0].title}</b>}
                 {picked[0].code && <span className="mk-pick__code is-soft">{picked[0].code}</span>}
               </span>
             )

@@ -63,7 +63,7 @@
 }
 .mk-pick__search {
   display: flex; align-items: center; gap: 8px;
-  height: 40px; margin: 10px; padding: 0 12px;
+  height: 40px; margin: 8px; padding: 0 12px;
   border: 1px solid #d7eef4; border-radius: 10px; background: #f5fdfe; color: #0891b2;
 }
 .mk-pick__search:focus-within { border-color: #22d3ee; background: #fff; }
@@ -255,11 +255,17 @@
 [data-bs-theme="dark"] .mk-pick__val:has(.mk-pick__chip.is-ico) .mk-pick__more { background: none; box-shadow: none; color: #67e8f9; }
 .mk-pick__end { flex-shrink: 0; margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 .mk-pick__one { min-width: 0; display: inline-flex; align-items: center; gap: 8px; }
-.mk-pick__one > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 800; color: #0c2c3a; }
+.mk-pick__one > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--vz-heading-color, var(--vz-body-color)); }
 .mk-pick__one > .mk-pick__code { flex-shrink: 0; }
+.mk-pick__one.has-sub { flex: 1 1 auto; display: flex; }
+.mk-pick__one.has-sub > .mk-pick__code { margin-left: auto; }
+.mk-pick__one-t { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mk-pick__one-t > :is(b, small) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-pick__one-t > b { font-size: 12.5px; font-weight: 600; line-height: 1.25; color: var(--vz-heading-color, var(--vz-body-color)); }
+.mk-pick__one-t > small { font-size: 10.5px; font-weight: 500; line-height: 1.25; color: #64748b; }
+[data-bs-theme="dark"] .mk-pick__one-t > small { color: #94a3b8; }
 .mk-pick__one-ic { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; width: 28px; height: 28px; border-radius: 8px; color: #fff; background: linear-gradient(140deg, #22d3ee, #0891b2 55%, #0e7490); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .7); }
 .mk-pick__one-ic svg { width: 14px; height: 14px; }
-[data-bs-theme="dark"] .mk-pick__one > b { color: #f1f5f9; }
 
 .mk-pick__gh-ic { display: inline-flex; }
 .mk-pick__gh-ic > svg { width: 12px; height: 12px; }
