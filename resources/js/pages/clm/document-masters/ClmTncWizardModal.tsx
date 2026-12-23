@@ -573,6 +573,8 @@ const TNW_IC = {
 };
 const TNW_KIT_CSS = `
 .tnw-kit { --mk-form-w: 1160px; position: relative; }
+.tnw-kit .mk-f__label { height: 18px; flex-wrap: nowrap; }
+.tnw-kit .mk-pick__trig { min-height: 42px; }
 .tnw-kit .tnw-kit__ta { display: block; width: 100%; box-sizing: border-box; height: max(300px, calc(100vh - 454px)); min-height: 220px; padding: 14px 16px; resize: vertical; font: 500 13px/1.7 var(--mk-font, 'DM Sans', sans-serif); color: #1e293b; white-space: pre-wrap; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #67d8ea #eef8fb; }
 .tnw-kit .tnw-kit__ta::placeholder { white-space: pre-wrap; }
 .tnw-kit .tnw-kit__ta::-webkit-scrollbar { width: 8px; }
