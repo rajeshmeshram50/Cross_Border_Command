@@ -27,6 +27,7 @@ import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
 
 const PH_GROUP_LABEL = { customer: 'Customer', consignee: 'Consignee', supplier: 'Supplier', standard: 'Standard' } as const;
+const LabelCount = ({ len, max }: { len: number; max: number }) => <span className={len >= max ? 'tdwz-cnt is-max' : 'tdwz-cnt'}>{len}/{max}</span>;
 const PH_SCOPED = [['customer', 'Customer'], ['consignee', 'Consignee'], ['supplier', 'Supplier'], ['product', 'Product'], ['service', 'Service']] as const;
 
 export type TdName = { id: number; code: string; name: string; in_use?: number; status?: string; creator?: { name?: string | null } | null; created_by_name?: string };
@@ -1030,7 +1031,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                     options={typeOptions}
                     onChange={v => { setName(v[0] ?? ''); clearErr('name'); }} />
                 </MasterField>
-                <MasterField label={`${kind.noun} Title`} required error={errors.title} count={{ len: title.length, max: TITLE_MAX }}>
+                <MasterField label={`${kind.noun} Title`} required error={errors.title} extra={<LabelCount len={title.length} max={TITLE_MAX} />}>
                   <MasterInput maxLength={TITLE_MAX} value={title} placeholder={kind.titlePh}
                     onChange={e => { setTitle(capitalizeFirst(e.target.value.slice(0, TITLE_MAX))); clearErr('title'); }} />
                 </MasterField>
@@ -1060,7 +1061,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                     }))}
                     onChange={v => pickSegment(v[0] ?? '')} />
                 </MasterField>
-                <MasterField label={`${kind.noun} Purpose`} required error={errors.purpose} count={{ len: purpose.length, max: PURPOSE_MAX }} className="tdwz-span3">
+                <MasterField label={`${kind.noun} Purpose`} required error={errors.purpose} extra={<LabelCount len={purpose.length} max={PURPOSE_MAX} />} className="tdwz-span3">
                   <MasterInput maxLength={PURPOSE_MAX} value={purpose} placeholder={kind.purposePh}
                     onChange={e => { setPurpose(e.target.value.slice(0, PURPOSE_MAX)); clearErr('purpose'); }} />
                 </MasterField>
