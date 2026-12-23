@@ -399,6 +399,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                       hideCount
                       searchPlaceholder="Search category name or code"
                       noun="category"
+                      menuClassName="tnw-pick-menu"
                     />
                   </MasterField>
                 </MasterFormGrid>
@@ -448,6 +449,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                         searchPlaceholder="Search segment name or code"
                         chipIcon={TNW_IC.grid}
                         noun="segment"
+                        menuClassName="tnw-pick-menu"
                       />
                     </MasterField>
                   </MasterFormGrid>
@@ -574,7 +576,12 @@ const TNW_IC = {
 const TNW_KIT_CSS = `
 .tnw-kit { --mk-form-w: 1160px; position: relative; }
 .tnw-kit .mk-f__label { height: 18px; flex-wrap: nowrap; }
-.tnw-kit .mk-pick__trig { min-height: 42px; }
+.tnw-kit .mk-pick__trig { min-height: 42px; border-width: 1.5px; }
+:root:not([data-bs-theme="dark"]) .tnw-kit .mk-pick__trig:not(.is-open):not(:hover):not(:disabled) { border-color: #dfeaf0; background: #fbfdfe; box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04); }
+.tnw-kit :is(.mk-pick__one > b, .mk-auto__in, .mk-select .master-select-value-text) { font-weight: 600; }
+.tnw-kit .mk-pick__one > b { color: #0f172a; }
+.tnw-pick-menu .mk-pick__t > b { font-weight: 600; }
+[data-bs-theme="dark"] .tnw-kit .mk-pick__one > b { color: #e2e8f0; }
 .tnw-kit .tnw-kit__ta { display: block; width: 100%; box-sizing: border-box; height: max(300px, calc(100vh - 454px)); min-height: 220px; padding: 14px 16px; resize: vertical; font: 500 13px/1.7 var(--mk-font, 'DM Sans', sans-serif); color: #1e293b; white-space: pre-wrap; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #67d8ea #eef8fb; }
 .tnw-kit .tnw-kit__ta::placeholder { white-space: pre-wrap; }
 .tnw-kit .tnw-kit__ta::-webkit-scrollbar { width: 8px; }
