@@ -134,10 +134,7 @@ const partyColumns = (sup: boolean) => (start: number): MasterColumn<string>[] =
       </MkEntity>
     ) },
   { key: 'side', label: 'Side', width: 140,
-    render: v => {
-      const s = isSupplier(v);
-      return <MkPill tone={s ? 'teal' : v === 'Consignee' ? 'sky' : 'cyan'} dot>{s ? 'Supplier' : 'Customer'} side</MkPill>;
-    } },
+    render: v => <MkPill tone="cyan" dot>{isSupplier(v) ? 'Supplier' : 'Customer'} side</MkPill> },
 ];
 
 function ClmHeadSub({ name, count }: { name: string; count: string }) {
@@ -166,7 +163,7 @@ export function ClmLibPartyPopup({ code, title, party, editLabel, onClose }: {
   const tokens = splitList(party);
   const sup = tokens.some(isSupplier);
   return (
-    <MasterPopup formHeader width={780} icon={ICON.users}
+    <MasterPopup formHeader width={780} icon={ICON.users} className="cdl-pp"
       title={`Applicable Parties · ${code}`}
       sub={<ClmHeadSub name={title} count={sup ? countOf(tokens.length, 'supplier category', 'supplier categories') : countOf(tokens.length, 'party', 'parties')} />}
       onClose={onClose}
