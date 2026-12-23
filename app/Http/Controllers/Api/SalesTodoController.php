@@ -15,6 +15,8 @@ use Illuminate\Validation\ValidationException;
 
 class SalesTodoController extends Controller
 {
+    private const LOCKED_MESSAGE = 'This meeting is Done or Cancelled and is locked. It cannot be edited or reopened.';
+
     private const ATTACH_MAX_KB = 20 * 1024;
     private const ATTACH_MIMES  = 'png,jpg,jpeg,webp,pdf';
 
@@ -163,7 +165,11 @@ class SalesTodoController extends Controller
                 $w->where('customer', 'ilike', $like)
                   ->orWhere('opp_id', 'ilike', $like)
                   ->orWhere('code', 'ilike', $like)
-                  ->orWhere('agenda', 'ilike', $like);
+                  ->orWhere('agenda', 'ilike', $like)
+                  ->orWhere('person_name', 'ilike', $like)
+                  ->orWhere('email', 'ilike', $like)
+                  ->orWhere('venue', 'ilike', $like)
+                  ->orWhere('platform', 'ilike', $like);
             });
         }
         if ($request->filled('date_from')) {
@@ -221,11 +227,19 @@ class SalesTodoController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'sales.productivity_tracker', 'add')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
 
         $data = $this->validateMeetingPayload($request);
+        if (($data['status'] ?? SalesMeeting::STATUS_IN_PROGRESS) !== SalesMeeting::STATUS_IN_PROGRESS) {
+            throw ValidationException::withMessages(['status' => ['A new meeting starts as In Progress. Use the status action to change it.']]);
+        }
+        $saveBranch = \App\Support\ClmMasterAccess::saveBranchId($request, $user);
 
-        return DB::transaction(function () use ($user, $data) {
-            [$clientId, $branchId] = $this->resolveOwnership($user);
+        return DB::transaction(function () use ($user, $data, $saveBranch) {
+            [$clientId] = $this->resolveOwnership($user);
+            $branchId = $saveBranch;
             $employeeId = $user->employee_id;
 
             $this->assertNoScheduleConflict($data, $clientId, $branchId);
@@ -264,12 +278,18 @@ class SalesTodoController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'sales.productivity_tracker', 'edit')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
 
         $row = $this->findMeetingOrFail($user, $id);
         if ($this->isMeetingLocked($row)) {
             throw ValidationException::withMessages([
-                'status' => ['This meeting is locked. Revert it to In Progress to edit.'],
+                'status' => [self::LOCKED_MESSAGE],
             ]);
+        }
+        if ($request->filled('status') && $request->input('status') !== $row->status) {
+            throw ValidationException::withMessages(['status' => ['Use the status action to change a meeting\'s status.']]);
         }
         $data = $this->validateMeetingPayload($request, $id);
 
@@ -278,7 +298,7 @@ class SalesTodoController extends Controller
             $row->code = $this->allocateMeetingCode($data['type'], $row->client_id, $row->branch_id);
         }
 
-        foreach (['opp_id','customer','person_name','opp_date','email','contact','platform','start_time','end_time','link','venue','agenda','status'] as $f) {
+        foreach (['opp_id','customer','person_name','opp_date','email','contact','platform','start_time','end_time','link','venue','agenda'] as $f) {
             if (array_key_exists($f, $data)) $row->{$f} = $data[$f];
         }
         if (isset($data['date'])) $row->date = $data['date'];
@@ -303,6 +323,9 @@ class SalesTodoController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'sales.productivity_tracker', 'edit')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         $row = $this->findMeetingOrFail($user, $id);
         $data = $request->validate([
             'status'         => ['required', Rule::in(SalesMeeting::STATUSES)],
@@ -316,7 +339,7 @@ class SalesTodoController extends Controller
 
         $target = $data['status'];
         if ($target === SalesMeeting::STATUS_IN_PROGRESS && $this->isMeetingLocked($row)) {
-            throw ValidationException::withMessages(['status' => ['A Done or Cancelled meeting cannot be reopened.']]);
+            throw ValidationException::withMessages(['status' => [self::LOCKED_MESSAGE]]);
         }
         if ($target === SalesMeeting::STATUS_IN_PROGRESS) {
             $row->update([
@@ -326,17 +349,22 @@ class SalesTodoController extends Controller
                 'cancel_note'   => null,
                 'cancelled_at'  => null,
                 'cancelled_by'  => null,
+                'cancelled_by_user_id' => null,
             ]);
             return $this->meetingResponse($row);
         }
 
         if ($this->isMeetingLocked($row)) {
             throw ValidationException::withMessages([
-                'status' => ['This meeting is locked. Revert it to In Progress first.'],
+                'status' => [self::LOCKED_MESSAGE],
             ]);
         }
 
         if ($target === SalesMeeting::STATUS_DONE) {
+            $start = Carbon::parse($row->date->toDateString() . ' ' . $row->start_time, 'Asia/Kolkata');
+            if (now('Asia/Kolkata')->lt($start)) {
+                throw ValidationException::withMessages(['status' => ['A meeting can be marked Done only after its scheduled time (' . $start->format('d M Y, H:i') . ' IST).']]);
+            }
             $row->fill([
                 'status'  => $target,
                 'outcome' => trim((string) ($data['outcome'] ?? '')) ?: null,
@@ -349,7 +377,8 @@ class SalesTodoController extends Controller
                 'cancel_reason' => $data['reason'],
                 'cancel_note'   => trim((string) ($data['note'] ?? '')) ?: null,
                 'cancelled_at'  => now(),
-                'cancelled_by'  => $user->name,
+                'cancelled_by'  => null,
+                'cancelled_by_user_id' => $user->id,
             ]);
         } else {
             $this->postponeMeeting($row, $data, $user);
@@ -373,7 +402,7 @@ class SalesTodoController extends Controller
         $newStart = Carbon::parse($newDate . ' ' . $data['new_start_time']);
         $newEnd   = Carbon::parse($newDate . ' ' . $data['new_end_time']);
 
-        if ($newDate < now()->toDateString() || ($newDate === now()->toDateString() && $newStart->lte(now()))) {
+        if ($newDate < now('Asia/Kolkata')->toDateString() || ($newDate === now('Asia/Kolkata')->toDateString() && $newStart->lte(now('Asia/Kolkata')))) {
             throw ValidationException::withMessages(['new_date' => ['The new slot must be in the future.']]);
         }
         if ($newEnd->lte($newStart)) {
@@ -444,7 +473,13 @@ class SalesTodoController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
+        if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'sales.productivity_tracker', 'delete')) {
+            return response()->json(['status' => false, 'message' => $msg], 403);
+        }
         $row = $this->findMeetingOrFail($user, $id);
+        if (in_array($row->status, [SalesMeeting::STATUS_DONE, SalesMeeting::STATUS_CANCELLED], true)) {
+            return response()->json(['status' => false, 'message' => 'A Done or Cancelled meeting cannot be deleted. It is kept as a record.'], 422);
+        }
         $row->delete();
         return response()->json(['message' => 'Meeting deleted', 'id' => $id]);
     }
@@ -496,7 +531,7 @@ class SalesTodoController extends Controller
                 // An edit may keep its existing past date; any other date must be today or later.
                 $day = Carbon::parse($value)->toDateString();
                 if ($editingId && SalesMeeting::whereKey($editingId)->value('date')?->toDateString() === $day) return;
-                if ($day < now()->toDateString()) $fail('The meeting date cannot be in the past.');
+                if ($day < now('Asia/Kolkata')->toDateString()) $fail('The meeting date cannot be in the past.');
             }],
             'start_time' => ['required','date_format:H:i'],
             'end_time'   => ['required','date_format:H:i','after:start_time'],
@@ -508,7 +543,7 @@ class SalesTodoController extends Controller
                                       $closure($attribute, $value, $fail);
                                   }
                               }],
-            'agenda'     => ['required','string','max:1000', $this->safeTextRule(2, 1000)],
+            'agenda'     => ['required','string','min:2','max:1000','regex:/^[^<>]*$/'],
             'status'     => ['nullable', Rule::in(SalesMeeting::STATUSES)],
         ], [
             'end_time.after' => 'End Time must be greater than Start Time.',
@@ -614,7 +649,8 @@ class SalesTodoController extends Controller
         }
 
         $scope = $scope === 'all' ? 'all' : 'mine';
-        if ($scope === 'all' && in_array($user->user_type, ['super_admin', 'client_admin', 'client_user'], true)) {
+        // "all" lists every row in the caller's scope; a branch user's scope is their own branch.
+        if ($scope === 'all') {
             return;
         }
         $q->where('created_by_user_id', $user->id);
@@ -674,44 +710,26 @@ class SalesTodoController extends Controller
     private function allocateMeetingCode(string $type, ?int $clientId, ?int $branchId): string
     {
         $prefix = $type === SalesMeeting::TYPE_PHYSICAL ? 'PM-' : 'VM-';
-
-        return DB::transaction(function () use ($prefix, $clientId, $branchId) {
-            $q = SalesMeeting::withTrashed()
-                ->where('code', 'like', $prefix . '%')
-                ->lockForUpdate();
-            if ($clientId !== null) $q->where('client_id', $clientId);
-            else                    $q->whereNull('client_id');
-            if ($branchId !== null) $q->where('branch_id', $branchId);
-            else                    $q->whereNull('branch_id');
-
-            $rows = $q->pluck('code');
-            $maxN = 0;
-            foreach ($rows as $code) {
-                if (preg_match('/^' . preg_quote($prefix, '/') . '(\d+)$/', $code, $m)) {
-                    $maxN = max($maxN, (int) $m[1]);
-                }
-            }
-            return $prefix . str_pad((string) ($maxN + 1), 3, '0', STR_PAD_LEFT);
-        });
+        return $prefix . $this->nextMeetingNumber($prefix, $clientId, $branchId);
     }
 
-    private function peekNextCode(string $type, ?int $clientId, ?int $branchId): string
+    /* Highest number already used for this prefix in the tenant, in one query. The unique index on
+       (client, branch, code) still refuses a duplicate if two saves race. */
+    private function nextMeetingNumber(string $prefix, ?int $clientId, ?int $branchId): string
     {
-        $prefix = $type === SalesMeeting::TYPE_PHYSICAL ? 'PM-' : 'VM-';
         $q = SalesMeeting::withTrashed()->where('code', 'like', $prefix . '%');
         if ($clientId !== null) $q->where('client_id', $clientId);
         else                    $q->whereNull('client_id');
         if ($branchId !== null) $q->where('branch_id', $branchId);
         else                    $q->whereNull('branch_id');
+        $max = (int) $q->selectRaw('MAX(CAST(SUBSTR(code, ?) AS INTEGER)) AS n', [strlen($prefix) + 1])->value('n');
+        return str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
+    }
 
-        $rows = $q->pluck('code');
-        $maxN = 0;
-        foreach ($rows as $code) {
-            if (preg_match('/^' . preg_quote($prefix, '/') . '(\d+)$/', $code, $m)) {
-                $maxN = max($maxN, (int) $m[1]);
-            }
-        }
-        return $prefix . str_pad((string) ($maxN + 1), 3, '0', STR_PAD_LEFT);
+    private function peekNextCode(string $type, ?int $clientId, ?int $branchId): string
+    {
+        $prefix = $type === SalesMeeting::TYPE_PHYSICAL ? 'PM-' : 'VM-';
+        return $prefix . $this->nextMeetingNumber($prefix, $clientId, $branchId);
     }
 
     private function storeAttachment($file, ?int $clientId, string $kind, int $rowId): array

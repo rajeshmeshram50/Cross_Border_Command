@@ -69,7 +69,7 @@ class SalesMeeting extends Model
         'status', 'type',
         'outcome', 'done_at',
         'postponed_count', 'history',
-        'cancel_reason', 'cancel_note', 'cancelled_at', 'cancelled_by',
+        'cancel_reason', 'cancel_note', 'cancelled_at', 'cancelled_by', 'cancelled_by_user_id',
     ];
 
     protected $casts = [
