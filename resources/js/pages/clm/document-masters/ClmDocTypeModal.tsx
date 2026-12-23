@@ -9,9 +9,9 @@ import type { DraftKey } from './clmLibraryList';
 export type TdTypeRow = { id: number; code: string; name: string; description?: string | null };
 export type ClmTypeForm = { name: string; description?: string };
 
-const TYPE_ICON = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" />
+const typeIcon = (strokeWidth: number) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="12" x2="12" y2="18" /><line x1="9" y1="15" x2="15" y2="15" />
   </svg>
 );
 const AGREEMENT_ICON = (
@@ -26,6 +26,7 @@ const DESC_MAX = 255;
 type TypeKind = {
   noun: string;
   icon: ReactNode;
+  cardIcon?: ReactNode;
   addSub: string;
   editSub: string;
   card: string;
@@ -39,7 +40,7 @@ type TypeKind = {
 };
 const TYPE_KINDS: Record<DraftKey, TypeKind> = {
   trade: {
-    noun: 'Trade Document Type', icon: TYPE_ICON,
+    noun: 'Trade Document Type', icon: typeIcon(2), cardIcon: typeIcon(2.2),
     addSub: 'Define a trade document type used when drafting shipment & contract papers',
     editSub: 'Define a trade document type used when drafting shipment & contract papers',
     card: 'Trade Document Type Details', cardSub: 'ID is generated automatically — name the document type',
@@ -129,10 +130,10 @@ export default function ClmDocTypeModal({ kind: kindKey = 'trade', existing, cod
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are generated and locked</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary busy={saving} onClick={() => void save()}>{MasterIcon.save()}{existing ? 'Update' : 'Save'} {kind.save}</MasterPopupButton>
+        <MasterPopupButton primary busy={saving} onClick={() => void save()}>{MasterIcon.check(14, 2.6)}{existing ? 'Update' : 'Save'} {kind.save}</MasterPopupButton>
       </>}>
       {kind.desc && <ClmKitFormStyles />}
-      <MasterPopupCard icon={kind.icon} title={kind.card} sub={kind.cardSub}>
+      <MasterPopupCard icon={kind.cardIcon ?? kind.icon} title={kind.card} sub={kind.cardSub}>
         <MasterFormGrid cols={2}>
           <MasterField label={kind.idLabel}>
             <MasterAutoInput value={code} label={kind.idLabel} />
