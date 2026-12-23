@@ -79,7 +79,7 @@ export default function ClmAuthorityPage() {
   }, [searchParams, setSearchParams]);
 
   const reqRef = useRef(0);
-  const reload = () => {
+  const reload = (quiet = false) => {
     const token = ++reqRef.current;
     const apply = (data: ListBody) => {
       if (token !== reqRef.current) return;
@@ -94,7 +94,7 @@ export default function ClmAuthorityPage() {
     });
     if (hit) apply(hit);
     if (!fresh) { setLoading(false); return; }
-    setLoading(!hit);
+    setLoading(!hit && !quiet);
     fresh.then(apply)
       .catch(() => { if (token === reqRef.current && !hit) toast.error('Load failed', 'Could not load authorities'); })
       .finally(() => { if (token === reqRef.current) setLoading(false); });
@@ -116,7 +116,7 @@ export default function ClmAuthorityPage() {
       await api.put(`/clm/authorities/${r.id}`, { status: next });
       setStatusNow(m => ({ ...m, [r.id]: next }));
       toast.success(`Authority ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, r.name);
-      reload();
+      reload(true);
     } catch (e: any) {
       toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, e?.response?.data?.message ?? 'Please try again.');
     } finally {

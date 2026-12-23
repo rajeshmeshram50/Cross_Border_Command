@@ -18,6 +18,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { PER_PAGE, clmBlobProblem, clmFetchAll, clmListLoad } from './clmShared';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from './clmKitForm';
+import { clip } from './clmCommon';
 import { AuthorityForm } from '../compliance/ClmAuthorityPage';
 import ClmAuthListPopup, { AUTH_ICO, findAuth, splitList, type ClmAuthority } from './ClmAuthListPopup';
 
@@ -137,7 +138,7 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
   }, [searchParams, setSearchParams]);
 
   const reqRef = useRef(0);
-  const reload = () => {
+  const reload = (quiet = false) => {
     const token = ++reqRef.current;
     const apply = (data: ListBody) => {
       if (token !== reqRef.current) return;
@@ -152,7 +153,7 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
     });
     if (hit) apply(hit);
     if (!fresh) { setLoading(false); return; }
-    setLoading(!hit);
+    setLoading(!hit && !quiet);
     fresh.then(apply)
       .catch(() => { if (token === reqRef.current && !hit) toast.error('Load failed', `Could not load ${cfg.nounPlural}`); })
       .finally(() => { if (token === reqRef.current) setLoading(false); });
@@ -173,8 +174,8 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
     try {
       await api.put(`${cfg.endpoint}/${r.id}`, { status: next });
       setStatusNow(m => ({ ...m, [r.id]: next }));
-      toast.success(`${cfg.Noun} ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, r.name);
-      reload();
+      toast.success(`${cfg.Noun} ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, clip(r.name));
+      reload(true);
     } catch (e: any) {
       toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, e?.response?.data?.message ?? 'Please try again.');
     } finally {

@@ -21,6 +21,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { PER_PAGE, clmApiProblem, clmBlobProblem, clmFetchAll, clmListLoad } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
+import { clip } from '../shared/clmCommon';
 import { AuthorityForm } from './ClmAuthorityPage';
 
 export type Qc = {
@@ -134,7 +135,7 @@ export default function ClmQcPage() {
   }, [searchParams, setSearchParams]);
 
   const reqRef = useRef(0);
-  const reload = () => {
+  const reload = (quiet = false) => {
     const token = ++reqRef.current;
     const apply = (data: ListBody) => {
       if (token !== reqRef.current) return;
@@ -149,7 +150,7 @@ export default function ClmQcPage() {
     });
     if (hit) apply(hit);
     if (!fresh) { setLoading(false); return; }
-    setLoading(!hit);
+    setLoading(!hit && !quiet);
     fresh.then(apply)
       .catch(() => { if (token === reqRef.current && !hit) toast.error('Load failed', 'Could not load QC documents'); })
       .finally(() => { if (token === reqRef.current) setLoading(false); });
@@ -170,8 +171,8 @@ export default function ClmQcPage() {
     try {
       await api.put(`/clm/qc-documents/${r.id}`, { status: next });
       setStatusNow(m => ({ ...m, [r.id]: next }));
-      toast.success(`QC document ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, r.name);
-      reload();
+      toast.success(`QC document ${r.code} ${next === 'active' ? 'activated' : 'deactivated'}`, clip(r.name));
+      reload(true);
     } catch (e: any) {
       toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${r.code}`, e?.response?.data?.message ?? 'Please try again.');
     } finally {
