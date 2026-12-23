@@ -200,6 +200,8 @@
 .tdwz-inc svg,
 .tdwz-frz svg { width: 10px; height: 10px; }
 
+.tdwz-cnt { margin-left: auto; font: 700 10px/1 'DM Sans', sans-serif; color: #94a3b8; letter-spacing: 0; text-transform: none; }
+.tdwz-cnt.is-max { color: #ea580c; }
 .tdwz-err { margin-top: 8px; font-size: 11.5px; font-weight: 600; color: #dc2626; }
 
 .tdwz-cta {
@@ -326,6 +328,8 @@
 [data-bs-theme="dark"] .tdwz-parties.is-err .tdwz-card:not(.is-on, .is-dis) :is(.tdwz-radio, .tdwz-chk) { border-color: #f87171; }
 [data-bs-theme="dark"] .tdwz-sec__tx b { color: #67e8f9; }
 [data-bs-theme="dark"] .tdwz-seginfo { color: #67e8f9; }
+[data-bs-theme="dark"] .tdwz-cnt { color: #64748b; }
+[data-bs-theme="dark"] .tdwz-cnt.is-max { color: #fb923c; }
 [data-bs-theme="dark"] .tdwz-sec.is-lock .tdwz-sec__ic { background: rgba(148, 163, 184, .16); color: #94a3b8; }
 [data-bs-theme="dark"] .tdwz-sec.is-lock .tdwz-sec__tx b { color: #94a3b8; }
 [data-bs-theme="dark"] .tdwz-card.is-on .tdwz-card__tx b { color: #67e8f9; }
