@@ -24,6 +24,7 @@ import { canAccessPath } from '../utils/routeAccess';
 import { startIdlePrefetch } from '../utils/routePrefetch';
 import { FEATURE_FLAGS } from '../constants';
 import AppErrorBoundary from './AppErrorBoundary';
+import './moduleScrollbars.css';
 const Login = lazyPage(() => import('../pages/auth/Login'));
 const ForgotPassword = lazyPage(() => import('../pages/auth/ForgotPassword'));
 const VerifyOTP = lazyPage(() => import('../pages/auth/VerifyOTP'));
@@ -916,6 +917,23 @@ function ScrollToTop() {
   return null;
 }
 
+const MODULE_ROUTES: [RegExp, string][] = [
+  [/^\/(clm|master\/clm|master\/segments)(\/|$)/, 'clm'],
+  [/^\/(sales|master\/lead-ack)(\/|$)/, 'sales'],
+];
+
+function ModuleScope() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    const module = MODULE_ROUTES.find(([re]) => re.test(pathname))?.[1];
+    if (module) document.documentElement.setAttribute('data-cbc-module', module);
+    else document.documentElement.removeAttribute('data-cbc-module');
+  }, [pathname]);
+
+  return null;
+}
+
 export default function App() {
   return (
     <ReduxProvider store={velzonStore}>
@@ -927,6 +945,7 @@ export default function App() {
               <SettingsProvider>
                 <BrowserRouter>
                   <ScrollToTop />
+                  <ModuleScope />
                   <AppErrorBoundary>
                     <Router />
                   </AppErrorBoundary>
