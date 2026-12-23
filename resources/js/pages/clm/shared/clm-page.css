@@ -1,1 +1,24 @@
 .mk-page.clm-page :is(.mk-strip__right, .mk-tabs) { gap: 8px; }
+.mk-page.clm-page .mk-tbl { letter-spacing: normal; }
+.mk-page.clm-page .mk-tbl tbody tr { animation-fill-mode: backwards; }
+.mk-page.clm-page .mk-tbl th { height: 43px; padding: 12px 6px; }
+.mk-page.clm-page .mk-tbl th.is-indent { padding-left: 52px; }
+.mk-page.clm-page .mk-tbl td:not(.mk-empty) { padding: 10px 6px; }
+.mk-page.clm-page .mk-tbl :is(th:not(.is-indent), td:not(.mk-empty)).is-left { padding-left: 12px; }
+.mk-page.clm-page .mk-tbl :is(th, td:not(.mk-empty)):last-child { padding-right: 12px; }
+.mk-page.clm-page .mk-tbl .mk-entity { gap: 8px; }
+.mk-page.clm-page .mk-tbl .mk-entity:not(.has-kicker) > .mk-body { gap: 5px; }
+.mk-page.clm-page .mk-tbl .mk-title { gap: 8px; }
+.mk-page.clm-page .mk-tbl .mk-title :is(.mk-pill, .mk-tag) { flex-shrink: 0; }
+.mk-page.clm-page .mk-tbl .mk-line--teal { align-items: center; gap: 5px; line-height: 1.2; }
+.mk-page.clm-page .mk-tbl .mk-line--teal svg { stroke-width: 2.2; }
+.mk-page.clm-page .mk-tbl .mk-pill { height: 22px; font-size: 10px; font-weight: 800; letter-spacing: .1px; }
+.mk-page.clm-page .mk-tbl .mk-pill.has-dot { padding: 0 9px; }
+.mk-page.clm-page .mk-tbl .mk-pill.is-amber > i { box-shadow: 0 0 0 3px rgba(245, 158, 11, .18); }
+.mk-page.clm-page .mk-tbl .mk-tag { height: 20px; border-color: #a5e6f1; line-height: 18px; }
+.mk-page.clm-page .mk-tbl .mk-codepill { font-size: 11px; line-height: 1.25; }
+.mk-page.clm-page .mk-tbl .mk-code { gap: 8px; }
+.mk-page.clm-page .mk-tbl .mk-code__date { line-height: 12px; letter-spacing: normal; }
+.mk-page.clm-page .mk-tbl .mk-badge { letter-spacing: normal; }
+.mk-page.clm-page .mk-tbl .mk-acts { gap: 8px; }
+.mk-page.clm-page .mk-tbl .mk-act { border-radius: 12px; }

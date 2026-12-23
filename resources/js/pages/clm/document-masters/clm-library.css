@@ -70,3 +70,7 @@
 .cdl-hsub__n { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cdl-hsub__c { flex: none; white-space: nowrap; }
 :is(.cdl-ent, .cdl-seg) .mk-title > :not(b) { flex-shrink: 0; }
+.mk-act svg.cdl-act-ico { width: 15px; height: 15px; }
+.cdl-page .clp-tbl .mk-title > b { font-size: 12.5px; line-height: 1.3; }
+.cdl-page .clp-tbl .mk-line--teal > .mk-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cdl-page .clp-tbl .mk-line--teal > .mk-badge { flex-shrink: 0; }

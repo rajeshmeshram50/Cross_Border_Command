@@ -137,7 +137,7 @@ export default function ClmTradeDocumentsPage() {
       render: r => {
         return (
           <MkActions>
-            <MkAction icon={MasterIcon.edit(null)} disabled={actBusy} label="Edit Trade Document Type" onClick={() => setTypeForm({ row: r })} />
+            <MkAction icon={MasterIcon.edit(null, 2.3, { className: 'cdl-act-ico' })} disabled={actBusy} label="Edit Trade Document Type" onClick={() => setTypeForm({ row: r })} />
             <MkSwitch on={statusOf('types', r) === 'active'} label={statusOf('types', r) === 'active' ? 'Active' : 'Inactive'}
               busy={statusBusy === `types:${r.id}`} disabled={actBusy} onClick={() => toggleStatus('types', r)} />
           </MkActions>
@@ -147,38 +147,38 @@ export default function ClmTradeDocumentsPage() {
   ];
 
   const libColumns = (start: number): MasterColumn<TdLib>[] => [
-    { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Trade Document ID', width: 150, render: r => <MkCode code={tdShownCode(r.code)} date={clmDate(r.created_at)} /> },
+    { key: 'sr', label: 'Sr. No', width: 52, render: (_, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Trade Document ID', width: 128, render: r => <MkCode code={tdShownCode(r.code)} date={clmDate(r.created_at)} /> },
     {
-      key: 'title', label: 'Trade Document Title', width: 310, grow: true, align: 'left',
+      key: 'title', label: 'Trade Document Title', width: 278, share: 22, align: 'left',
       render: r => <ClmLibTitleCell title={r.title || 'Untitled document'} used={!!r.is_signed} by={creatorOf(r)} />,
     },
     {
-      key: 'type', label: 'Trade Document Type', width: 340, align: 'left',
+      key: 'type', label: 'Trade Document Type', width: 230, share: 17, align: 'left',
       render: r => { const t = typeOf(r.name); return <ClmLibTypeCell name={r.name} code={t?.code} count={t?.in_use ?? 0} />; },
     },
     {
-      key: 'seg', label: 'Segment', width: 230, align: 'left',
+      key: 'seg', label: 'Segment', width: 230, grow: true, align: 'left',
       render: r => <ClmLibSegmentCell segment={r.segment} regulatory={r.regulatory} segByName={segByName} />,
     },
     {
-      key: 'party', label: 'Applicable Parties', width: 300, align: 'left',
+      key: 'party', label: 'Applicable Parties', width: 260, share: 19, align: 'left',
       render: r => <ClmLibPartyCell party={r.party} onMore={() => setPartyView(r)} />,
     },
     {
-      key: 'act', label: 'Action', width: 150,
+      key: 'act', label: 'Action', width: 162,
       render: r => {
         const signed = !!r.is_signed;
         return (
           <MkActions>
-            <MkAction icon={MasterIcon.edit(null)} locked={signed} busy={openingId === r.id} disabled={actBusy && openingId !== r.id}
+            <MkAction icon={MasterIcon.edit(null, 2.3, { className: 'cdl-act-ico' })} locked={signed} busy={openingId === r.id} disabled={actBusy && openingId !== r.id}
               label={signed ? `${tdShownCode(r.code)} is signed — it can no longer be edited` : openingId === r.id ? 'Opening the draft…' : 'Edit Trade Document'}
               onClick={() => signed
                 ? toast.warning('Signed document', `${r.title} (${tdShownCode(r.code)}) has already been signed, so it can no longer be edited.`)
                 : void openEdit(r)} />
             <MkSwitch on={statusOf('lib', r) === 'active'} label={statusOf('lib', r) === 'active' ? 'Active' : 'Inactive'}
               busy={statusBusy === `lib:${r.id}`} disabled={actBusy} onClick={() => toggleStatus('lib', r)} />
-            <MkAction soft icon={MasterIcon.download(null)} label="Download document draft (PDF / Word)"
+            <MkAction soft icon={MasterIcon.download(null, 2.3, { className: 'cdl-act-ico' })} label="Download document draft (PDF / Word)"
               busy={dl.busyId === r.id} disabled={actBusy && dl.busyId !== r.id}
               onClick={() => { if (!actBusy) dl.open(r); }} />
           </MkActions>
@@ -188,7 +188,7 @@ export default function ClmTradeDocumentsPage() {
   ];
 
   return (
-    <MasterPage className="clm-page">
+    <MasterPage className="clm-page cdl-page">
       {draft && <style>{CLM_CSS}</style>}
       <MasterHeader
         icon={ICON.page}

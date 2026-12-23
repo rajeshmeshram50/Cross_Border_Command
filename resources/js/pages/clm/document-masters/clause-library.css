@@ -1,6 +1,7 @@
 .cll-tbl.is-shim tbody tr { pointer-events: none; }
 .cll-tbl .cll-shim { margin: 0 auto; }
 .cll-tbl td.is-left .cll-shim { margin: 0; }
+.mk-page.clm-page .cll-tbl .mk-tbl th.is-indent { padding-left: 56px; }
 
 .cll-preview {
   display: -webkit-box;

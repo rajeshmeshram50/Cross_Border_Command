@@ -65,7 +65,7 @@ export function useByName<T extends { name: string }>(rows: T[]) {
 
 export const ClmLibTitleCell = ({ title, used, by }: { title: string; used: boolean; by?: string }) => (
   <div className="cdl-ent">
-    <MkEntity size="lg" icon={ICON.doc} title={title} fit
+    <MkEntity size="lg" icon={ICON.type} title={title} fit
       extra={<MkPill tone={used ? 'green' : 'amber'} dot>{used ? 'Used' : 'Draft'}</MkPill>}>
       <ByLine verb="Drafted" name={by} />
     </MkEntity>
@@ -75,7 +75,7 @@ export const ClmLibTitleCell = ({ title, used, by }: { title: string; used: bool
 export const ClmLibTypeCell = ({ name, code, count }: { name?: string | null; code?: string; count: number }) => (
   <div className="cdl-ent">
     <MkEntity size="lg" icon={ICON.type} title={name || '—'} fit extra={code && <MkTag>{code}</MkTag>}>
-      <MkLine teal icon={ICON.doc}>{plural(count, 'record')} of this type</MkLine>
+      <MkLine teal icon={ICON.type}>{plural(count, 'record')} of this type</MkLine>
     </MkEntity>
   </div>
 );
