@@ -48,11 +48,21 @@ class SalesMeeting extends Model
         'Other',
     ];
 
+    public const PLATFORMS = [
+        'Google Meet', 'Microsoft Teams', 'Zoom', 'Webex', 'Skype', 'WhatsApp Video', 'Other',
+    ];
+
+    /* Physical meetings send their meeting type in the platform field (same list as the form). */
+    public const MEETING_TYPES = [
+        'Client Office Visit', 'Our Office Meeting', 'Site / Factory Visit', 'Product Demo',
+        'Trade Show / Exhibition', 'Business Lunch / Dinner', 'Negotiation Meeting', 'Other',
+    ];
+
     protected $fillable = [
         'client_id', 'branch_id',
         'created_by_user_id', 'employee_id',
         'code',
-        'opp_id', 'customer', 'email', 'contact',
+        'opp_id', 'opp_date', 'customer', 'person_name', 'email', 'contact',
         'platform',
         'date', 'start_time', 'end_time',
         'link', 'venue', 'agenda',
@@ -64,6 +74,7 @@ class SalesMeeting extends Model
 
     protected $casts = [
         'date'            => 'date:Y-m-d',
+        'opp_date'        => 'date:Y-m-d',
         'done_at'         => 'datetime',
         'cancelled_at'    => 'datetime',
         'postponed_count' => 'integer',

@@ -62,6 +62,7 @@
     'show_title' => $headerShowTitle,
     'title' => $headerTitle,
     'subtitle' => $headerSubtitle,
+    'note' => '',
   ]];
   if ($firstHeader) {
     $headerBands['first'] = [
@@ -70,6 +71,7 @@
       'show_title' => $firstHeader['show_title'],
       'title' => $firstHeader['title'],
       'subtitle' => $firstHeader['subtitle'],
+      'note' => $firstHeader['note'],
     ];
   }
   $headerReserve = 0;
@@ -83,12 +85,20 @@
       }
       return $lines;
     };
+    $notePerLine = max(1, (int) floor((794 - $marginL - $marginR - 28) / 5.9));
     foreach ($headerBands as $band) {
+      $noteBlock = 0;
+      if ($band['note'] !== '') {
+        foreach (preg_split('/\r\n|\r|\n/', $band['note']) as $line) {
+          $noteBlock += max(1, (int) ceil(mb_strlen($line) / $notePerLine));
+        }
+        $noteBlock = $noteBlock * 16 + 6;
+      }
       $titleBlock = $band['show_title']
         ? $wrapLines($band['title'], 10.0) * 21 + ($band['subtitle'] !== '' ? $wrapLines($band['subtitle'], 6.6) * 16 : 0) + 4
         : 0;
       $logoBlock = $band['logo'] !== '' ? $band['height'] : 0;
-      $headerReserve = max($headerReserve, max($logoBlock, $titleBlock) + 20 + 12);
+      $headerReserve = max($headerReserve, max($logoBlock, $titleBlock) + $noteBlock + 20 + 12);
     }
   }
 
@@ -308,6 +318,13 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
       font-size: 11px;
       opacity: 0.7;
       margin-top: 2px;
+    }
+
+    .page-header td.header-note {
+      padding-top: 6px;
+      text-align: left;
+      font-size: 11px;
+      line-height: 16px;
     }
 
     .document-section {
@@ -570,6 +587,11 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
             </td>
           @endif
         </tr>
+        @if ($band['note'] !== '')
+          <tr>
+            <td colspan="2" class="header-note">{!! nl2br(e($band['note'])) !!}</td>
+          </tr>
+        @endif
       </table>
 @php $headerTables[$bandKey] = ob_get_clean(); @endphp
 @endforeach

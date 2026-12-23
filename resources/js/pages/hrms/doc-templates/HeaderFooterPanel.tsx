@@ -356,6 +356,7 @@ export default function HeaderFooterPanel({
   const startDrag = (which: 'logo' | 'title') => (e: React.MouseEvent) => {
     if (readOnly || (pageChrome && hfMode !== 'header')) return;
     if (e.button !== 0) return;
+    draggedRef.current = false;
     e.preventDefault();
     // Stop the wrapper's onClick from interpreting this as "open settings".
     e.stopPropagation();
@@ -555,6 +556,8 @@ export default function HeaderFooterPanel({
   const firstLogoAlign = logoOnLeft ? leftAlign : rightAlign;
   const firstTitleAlign = logoOnLeft ? rightAlign : leftAlign;
   const editingFirst = !!first && editFirst && hfMode === 'header';
+  const firstNoteShown = !!first && (editingFirst || !!first.note);
+  const firstLogoShown = !!first?.show_logo && (!!firstLogo || editingFirst);
 
   const bandBg = (c: string) => (pageColor && /^#(fff|ffffff)$/i.test(c.trim()) ? pageColor : c);
 
@@ -800,15 +803,19 @@ export default function HeaderFooterPanel({
             style={{
               position: 'absolute', top: 0, left: printMode ? pageML + 14 : 0, right: printMode ? pageMR + 14 : 0,
               minHeight: '100%', boxSizing: 'border-box', padding: `${pageChrome ? 14 : 32}px 0 12px`,
-              display: 'flex', flexDirection: logoOnLeft ? 'row' : 'row-reverse', alignItems: 'center',
+              display: 'flex', flexWrap: 'wrap', flexDirection: logoOnLeft ? 'row' : 'row-reverse', alignItems: 'center', alignContent: firstNoteShown ? 'flex-start' : 'center',
               background: bandBg(header.background),
             }}>
-            <div ref={firstNoteRef} style={{ width: `${100 - titleCellPct}%`, minWidth: 0, textAlign: firstLogoAlign }}>
-              {first.show_logo && (firstLogo || editingFirst) && (
+            <div style={{ width: `${100 - titleCellPct}%`, minWidth: 0, textAlign: firstLogoAlign }}>
+              {firstLogoShown && (
                 <span className="tpl-hf-first__logo" role={editingFirst ? 'button' : undefined}
-                  title={editingFirst ? 'Click to change the page 1 logo' : undefined}
-                  onClick={editingFirst ? () => chooseLogo('first') : undefined}
-                  style={{ display: 'block', width: 'max-content', maxWidth: '100%', cursor: editingFirst ? 'pointer' : 'default', margin: firstLogoAlign === 'right' ? '0 0 0 auto' : firstLogoAlign === 'center' ? '0 auto' : 0 }}>
+                  title={editingFirst ? 'Drag to move the logo, click to change the page 1 logo' : undefined}
+                  onMouseDown={editingFirst ? startDrag('logo') : undefined}
+                  onClick={editingFirst ? () => {
+                    if (draggedRef.current) { draggedRef.current = false; return; }
+                    chooseLogo('first');
+                  } : undefined}
+                  style={{ display: 'block', width: 'max-content', maxWidth: '100%', cursor: editingFirst ? 'grab' : 'default', margin: firstLogoAlign === 'right' ? '0 0 0 auto' : firstLogoAlign === 'center' ? '0 auto' : 0 }}>
                   {firstLogo ? (
                     <img src={firstLogo} alt="" draggable={false}
                       style={{ display: 'block', height: firstLogoPx, maxWidth: 'min(260px, 100%)', objectFit: 'contain' }} />
@@ -819,18 +826,10 @@ export default function HeaderFooterPanel({
                   )}
                 </span>
               )}
-              {(editingFirst || !!first.note) && (
-                <EditableText
-                  value={first.note ?? ''}
-                  placeholder="[Type here]"
-                  readOnly={readOnly || !editingFirst}
-                  maxLength={HF_NOTE_MAX}
-                  onChange={v => setHeader({ ...header, first_page: { ...first, note: v.slice(0, HF_NOTE_MAX) } })}
-                  style={{ ...HF_WRAP, marginTop: first.show_logo && (firstLogo || editingFirst) ? 6 : 0, fontSize: 11, lineHeight: 1.4 }}
-                />
-              )}
             </div>
-            <div style={{ width: `${titleCellPct}%`, minWidth: 0, textAlign: firstTitleAlign }}>
+            <div style={{
+              width: `${titleCellPct}%`, minWidth: 0, textAlign: firstTitleAlign,
+            }}>
               {first.show_title && (editingFirst || first.title || first.subtitle) && (
                 <div style={{ display: 'inline-block', maxWidth: '100%', textAlign: header.align === 'left' || header.align === 'center' ? header.align : 'right' }}>
                   <EditableText
@@ -854,6 +853,18 @@ export default function HeaderFooterPanel({
                 </div>
               )}
             </div>
+            {firstNoteShown && (
+              <div ref={firstNoteRef} style={{ flex: '0 0 100%', order: 2, minWidth: 0, marginTop: 6, textAlign: 'left' }}>
+                <EditableText
+                  value={first.note ?? ''}
+                  placeholder="[Type here]"
+                  readOnly={readOnly || !editingFirst}
+                  maxLength={HF_NOTE_MAX}
+                  onChange={v => setHeader({ ...header, first_page: { ...first, note: v.slice(0, HF_NOTE_MAX) } })}
+                  style={{ ...HF_WRAP, fontSize: 11, lineHeight: 1.4 }}
+                />
+              </div>
+            )}
             {!editingFirst && !firstLogo && !first.note && !(first.show_title && (first.title || first.subtitle)) && !readOnly && (
               <span className="tpl-hf-first__hint">First page header · double-click to type</span>
             )}

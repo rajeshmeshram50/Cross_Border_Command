@@ -338,3 +338,4 @@
 [data-bs-theme="dark"] .tdwz-sec.is-lock .tdwz-sec__tx b { color: #94a3b8; }
 [data-bs-theme="dark"] .tdwz-card.is-on .tdwz-card__tx b { color: #67e8f9; }
 [data-bs-theme="dark"] .tdwz-frz { border-color: rgba(148, 163, 184, .28); background: rgba(255, 255, 255, .05); }
+.tdwz .mk-pick__trig { height: 42px; min-height: 42px; padding: 0 8px 0 13px; font-size: 12.5px; }

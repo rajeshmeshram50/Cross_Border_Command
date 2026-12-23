@@ -227,6 +227,8 @@ class SalesTodoController extends Controller
                 'code'               => $code,
                 'opp_id'             => $data['opp_id'] ?? null,
                 'customer'           => $data['customer'],
+                'person_name'        => $data['person_name'] ?? null,
+                'opp_date'           => $data['opp_date'] ?? null,
                 'email'              => $data['email'] ?? null,
                 'contact'            => $data['contact'] ?? null,
                 'platform'           => $data['platform'] ?? null,
@@ -263,7 +265,7 @@ class SalesTodoController extends Controller
             $row->code = $this->allocateMeetingCode($data['type'], $row->client_id, $row->branch_id);
         }
 
-        foreach (['opp_id','customer','email','contact','platform','start_time','end_time','link','venue','agenda','status'] as $f) {
+        foreach (['opp_id','customer','person_name','opp_date','email','contact','platform','start_time','end_time','link','venue','agenda','status'] as $f) {
             if (array_key_exists($f, $data)) $row->{$f} = $data[$f];
         }
         if (isset($data['date'])) $row->date = $data['date'];
@@ -300,6 +302,9 @@ class SalesTodoController extends Controller
         ]);
 
         $target = $data['status'];
+        if ($target === SalesMeeting::STATUS_IN_PROGRESS && $this->isMeetingLocked($row)) {
+            throw ValidationException::withMessages(['status' => ['A Done or Cancelled meeting cannot be reopened.']]);
+        }
         if ($target === SalesMeeting::STATUS_IN_PROGRESS) {
             $row->update([
                 'status'        => $target,
@@ -374,7 +379,7 @@ class SalesTodoController extends Controller
             'date'       => $newDate,
             'start_time' => $data['new_start_time'],
             'end_time'   => $data['new_end_time'],
-        ], $row->client_id, $row->branch_id, $row->id);
+        ], $row->client_id, $row->branch_id, $row->id, 'new_start_time', 'new_start_time');
 
         $history = $row->history ?? [];
         $history[] = [
@@ -464,14 +469,16 @@ class SalesTodoController extends Controller
             'type'       => ['required', Rule::in(SalesMeeting::TYPES)],
             'opp_id'     => 'nullable|string|max:60',
             'customer'   => ['required','string','max:255', $this->safeTextRule(3, 255)],
-            'email'      => 'nullable|email|max:191',
+            'person_name' => ['nullable','string','max:255', $this->safeTextRule(3, 255)],
+            'opp_date'   => ['nullable','date_format:Y-m-d'],
+            'email'      => ['required','email','max:191'],
             'contact'    => ['required','string','max:50','regex:/^\+?[\d\s\-]{10,20}$/',
                               function (string $attribute, $value, $fail) {
                                   $digits = preg_replace('/\D/', '', (string) $value);
                                   if (strlen($digits) < 10) $fail('Contact number must be at least 10 digits.');
                                   if (strlen($digits) > 15) $fail('Contact number cannot exceed 15 digits.');
                               }],
-            'platform'   => ['required','string','max:100'],
+            'platform'   => ['required', Rule::in($request->input('type') === SalesMeeting::TYPE_PHYSICAL ? SalesMeeting::MEETING_TYPES : SalesMeeting::PLATFORMS)],
             'date'       => ['required','date', function (string $attribute, $value, $fail) use ($editingId) {
                 // An edit may keep its existing past date; any other date must be today or later.
                 $day = Carbon::parse($value)->toDateString();
@@ -495,7 +502,7 @@ class SalesTodoController extends Controller
         ]);
     }
 
-    private function assertNoScheduleConflict(array $data, $clientId, $branchId, ?int $ignoreId = null): void
+    private function assertNoScheduleConflict(array $data, $clientId, $branchId, ?int $ignoreId = null, string $venueField = 'venue', string $timeField = 'start_time'): void
     {
         $type  = $data['type'] ?? null;
         $venue = trim((string) ($data['venue'] ?? ''));
@@ -520,7 +527,7 @@ class SalesTodoController extends Controller
             if ($venueConflict) {
                 throw new HttpResponseException(response()->json([
                     'message' => 'Time and venue conflict identified',
-                    'errors'  => ['venue' => ['Time and venue conflict identified']],
+                    'errors'  => [$venueField => ['Time and venue conflict identified']],
                 ], 422));
             }
         }
@@ -548,7 +555,7 @@ class SalesTodoController extends Controller
         if ($conflict) {
             throw new HttpResponseException(response()->json([
                 'message' => 'Time Conflict: A meeting is already scheduled for this time slot.',
-                'errors'  => ['start_time' => ['Time Conflict: A meeting is already scheduled for this time slot.']],
+                'errors'  => [$timeField => ['Time Conflict: A meeting is already scheduled for this time slot.']],
             ], 422));
         }
     }
@@ -653,7 +660,7 @@ class SalesTodoController extends Controller
 
     private function allocateMeetingCode(string $type, ?int $clientId, ?int $branchId): string
     {
-        $prefix = $type === SalesMeeting::TYPE_PHYSICAL ? 'P-' : 'M-';
+        $prefix = $type === SalesMeeting::TYPE_PHYSICAL ? 'PM-' : 'VM-';
 
         return DB::transaction(function () use ($prefix, $clientId, $branchId) {
             $q = SalesMeeting::withTrashed()
@@ -677,7 +684,7 @@ class SalesTodoController extends Controller
 
     private function peekNextCode(string $type, ?int $clientId, ?int $branchId): string
     {
-        $prefix = $type === SalesMeeting::TYPE_PHYSICAL ? 'P-' : 'M-';
+        $prefix = $type === SalesMeeting::TYPE_PHYSICAL ? 'PM-' : 'VM-';
         $q = SalesMeeting::withTrashed()->where('code', 'like', $prefix . '%');
         if ($clientId !== null) $q->where('client_id', $clientId);
         else                    $q->whereNull('client_id');

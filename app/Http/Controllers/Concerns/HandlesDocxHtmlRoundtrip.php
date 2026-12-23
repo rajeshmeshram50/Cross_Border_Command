@@ -459,7 +459,8 @@ trait HandlesDocxHtmlRoundtrip
             }
             $showLogo  = $cfg['show_logo']  ?? true;
             $showTitle = $cfg['show_title'] ?? true;
-            if (!$showLogo && !$showTitle) continue;
+            $note = $firstHeader && $type === \PhpOffice\PhpWord\Element\Header::FIRST ? $firstHeader['note'] : '';
+            if (!$showLogo && !$showTitle && $note === '') continue;
             $header = $section->addHeader($type);
             $hAlign = $align($cfg['align'] ?? 'right', 'right');
             $logoX = $cfg['logo_pos']['x'] ?? null;
@@ -517,6 +518,11 @@ trait HandlesDocxHtmlRoundtrip
                     if ($sub !== '') {
                         $header->addText(htmlspecialchars($sub, ENT_QUOTES), ['size' => 9, 'color' => '888888'], ['alignment' => $hAlign]);
                     }
+                }
+            }
+            if ($note !== '') {
+                foreach (preg_split('/\r\n|\r|\n/', $note) as $line) {
+                    $header->addText(htmlspecialchars($line, ENT_QUOTES), ['size' => 8, 'color' => $color], ['alignment' => 'left', 'spaceBefore' => 60, 'spaceAfter' => 0]);
                 }
             }
         }
