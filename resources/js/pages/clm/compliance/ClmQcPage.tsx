@@ -222,7 +222,7 @@ export default function ClmQcPage() {
           <MkLine teal icon={MasterIcon.user()}>Created by {creatorOf(r) ? <MkClip text={creatorOf(r)} max={22} /> : '—'}</MkLine>
         </MkEntity>
       ) },
-    { key: 'auth', label: 'Issuing Authority', width: 170, align: 'left', render: r => <QcAuthCell r={r} /> },
+    { key: 'auth', label: 'Issuing Authority', width: 170, render: r => <QcAuthCell r={r} /> },
     { key: 'purpose', label: 'Purpose', width: 230, align: 'left', render: r => <QcText text={r.purpose} /> },
     { key: 'params', label: 'QA Testing Parameter', width: 230, align: 'left', render: r => <QcText text={r.qa_params} /> },
     { key: 'crit', label: 'Minimum Acceptance Criteria', width: 230, align: 'left', render: r => <QcText text={r.min_criteria} /> },

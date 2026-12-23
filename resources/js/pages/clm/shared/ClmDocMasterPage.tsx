@@ -224,7 +224,7 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
           <MkLine teal icon={MasterIcon.user()}>Created by {creatorOf(r) || '—'}</MkLine>
         </MkEntity>
       ) },
-    { key: 'auth', label: 'Issuing Authority', width: 320, align: 'left', render: r => <AuthCell names={splitList(r.authority_names)} onMore={() => openAuthView(r)} /> },
+    { key: 'auth', label: 'Issuing Authority', width: 320, render: r => <AuthCell names={splitList(r.authority_names)} onMore={() => openAuthView(r)} /> },
     { key: 'act', label: 'Action', width: 130,
       render: r => (
         <MkActions>
