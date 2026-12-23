@@ -480,7 +480,6 @@ span.mk-count:hover { transform: none; filter: none; }
 .mk-mt-tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font: 800 10px/1.3 var(--mk-font); color: var(--mk-teal-700); background: #ecfeff; border: 1px solid #a5e8f2; white-space: nowrap; }
 .mk-mt-tag--od { color: #be123c; background: #fff1f2; border-color: #fecdd3; }
 /* Calendar loading skeleton: month grid + side panel. */
-.mk-mt-page .shimmer { animation-duration: 3s; }
 .mk-cal-shim { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--mk-gap); padding: var(--mk-gap); align-items: start; }
 .mk-cal-shim__main { display: flex; flex-direction: column; gap: var(--mk-gap); min-width: 0; }
 .mk-cal-shim__bar { display: flex; align-items: center; gap: var(--mk-gap); min-width: 0; }
