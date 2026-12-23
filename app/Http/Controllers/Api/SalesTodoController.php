@@ -206,7 +206,8 @@ class SalesTodoController extends Controller
 
         [$clientId, $branchId] = $this->resolveOwnership($user);
         return response()->json([
-            'code' => $this->peekNextCode($type, $clientId, $branchId),
+            'status' => true,
+            'data'   => ['code' => $this->peekNextCode($type, $clientId, $branchId)],
         ]);
     }
 
@@ -216,10 +217,13 @@ class SalesTodoController extends Controller
         if (!$request->user()) abort(401);
 
         return response()->json([
-            'platforms'        => SalesMeeting::PLATFORMS,
-            'meeting_types'    => SalesMeeting::MEETING_TYPES,
-            'cancel_reasons'   => SalesMeeting::CANCEL_REASONS,
-            'postpone_reasons' => SalesMeeting::POSTPONE_REASONS,
+            'status' => true,
+            'data'   => [
+                'platforms'        => SalesMeeting::PLATFORMS,
+                'meeting_types'    => SalesMeeting::MEETING_TYPES,
+                'cancel_reasons'   => SalesMeeting::CANCEL_REASONS,
+                'postpone_reasons' => SalesMeeting::POSTPONE_REASONS,
+            ],
         ]);
     }
 
@@ -270,7 +274,7 @@ class SalesTodoController extends Controller
             ]);
 
             $row->refresh()->load('creator:id,name,email');
-            return response()->json($row, 201);
+            return response()->json(['status' => true, 'data' => $row], 201);
         });
     }
 
@@ -315,7 +319,7 @@ class SalesTodoController extends Controller
         $row->save();
 
         $row->load('creator:id,name,email');
-        return response()->json($row);
+        return $this->meetingResponse($row);
     }
 
     public function setMeetingStatus(Request $request, int $id)
@@ -465,7 +469,7 @@ class SalesTodoController extends Controller
     private function meetingResponse(SalesMeeting $row)
     {
         $row->load('creator:id,name,email');
-        return response()->json($row);
+        return response()->json(['status' => true, 'data' => $row]);
     }
 
     public function destroyMeeting(Request $request, int $id)
@@ -481,7 +485,7 @@ class SalesTodoController extends Controller
             return response()->json(['status' => false, 'message' => 'A Done or Cancelled meeting cannot be deleted. It is kept as a record.'], 422);
         }
         $row->delete();
-        return response()->json(['message' => 'Meeting deleted', 'id' => $id]);
+        return response()->json(['status' => true, 'message' => 'Meeting deleted', 'data' => ['id' => $id]]);
     }
 
     private function safeTextRule(int $min, int $max): \Closure
