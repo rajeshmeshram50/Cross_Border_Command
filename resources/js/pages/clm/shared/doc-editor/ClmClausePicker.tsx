@@ -356,19 +356,19 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
               )}
             </div>
 
-            <TableFooter
-              plain
-              className="cdcl-sf"
-              total={total}
-              page={page}
-              pageSize={PER_PAGE}
-              onPage={setPage}
-              unit="clauses"
-              hideNavWhenSinglePage
-              loading={loading && !rows.length}
-              refetching={loading && rows.length > 0}
-              note={filterCount > 0 ? (
-                <>
+            <div className="cdcl-sf">
+              <TableFooter
+                plain
+                total={total}
+                page={page}
+                pageSize={PER_PAGE}
+                onPage={setPage}
+                unit="clauses"
+                hideNavWhenSinglePage
+                loading={loading && !rows.length}
+              />
+              {filterCount > 0 && (
+                <span className="cdcl-sf__c">
                   {use && (
                     <span className="cdcl-chip">
                       Status: {USE_OPTIONS.find(o => o.value === use)?.label}
@@ -381,9 +381,9 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
                       <button type="button" onClick={() => setType('')} aria-label="Remove"><CdeSvg d={I.x} s={10} w={3} /></button>
                     </span>
                   )}
-                </>
-              ) : undefined}
-            />
+                </span>
+              )}
+            </div>
           </section>
         </div>
 
