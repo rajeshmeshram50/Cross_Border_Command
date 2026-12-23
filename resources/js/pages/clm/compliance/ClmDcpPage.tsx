@@ -347,9 +347,9 @@ export default function ClmDcpPage() {
           chipGroups={{ type: 'Document Type' }}
           optionLabels={DCP_FILTER_LABELS}
           quickCounts
-          applied={{ ...dcpFilters, type: [tab] }}
+          applied={dcpFilters}
           countFor={(d) => api.get<RulePage>('/clm/segment-rules', {
-            params: { per_page: 1, document_type: one(d.type), q: search || undefined, ...filterParams(d) },
+            params: { per_page: 1, document_type: one(d.type) ?? tab, q: search || undefined, ...filterParams(d) },
           }).then(({ data }) => data.total ?? 0)}
           onApply={(d) => {
             const t = d.type ?? [];
