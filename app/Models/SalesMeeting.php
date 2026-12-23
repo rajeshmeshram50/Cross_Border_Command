@@ -52,6 +52,12 @@ class SalesMeeting extends Model
         'Google Meet', 'Microsoft Teams', 'Zoom', 'Webex', 'Skype', 'WhatsApp Video', 'Other',
     ];
 
+    /* Physical meetings send their meeting type in the platform field (same list as the form). */
+    public const MEETING_TYPES = [
+        'Client Office Visit', 'Our Office Meeting', 'Site / Factory Visit', 'Product Demo',
+        'Trade Show / Exhibition', 'Business Lunch / Dinner', 'Negotiation Meeting', 'Other',
+    ];
+
     protected $fillable = [
         'client_id', 'branch_id',
         'created_by_user_id', 'employee_id',

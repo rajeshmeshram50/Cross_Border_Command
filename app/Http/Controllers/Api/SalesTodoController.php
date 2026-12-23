@@ -478,7 +478,7 @@ class SalesTodoController extends Controller
                                   if (strlen($digits) < 10) $fail('Contact number must be at least 10 digits.');
                                   if (strlen($digits) > 15) $fail('Contact number cannot exceed 15 digits.');
                               }],
-            'platform'   => ['required', Rule::in(SalesMeeting::PLATFORMS)],
+            'platform'   => ['required', Rule::in($request->input('type') === SalesMeeting::TYPE_PHYSICAL ? SalesMeeting::MEETING_TYPES : SalesMeeting::PLATFORMS)],
             'date'       => ['required','date', function (string $attribute, $value, $fail) use ($editingId) {
                 // An edit may keep its existing past date; any other date must be today or later.
                 $day = Carbon::parse($value)->toDateString();
