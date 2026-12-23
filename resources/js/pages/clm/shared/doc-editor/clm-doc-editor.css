@@ -365,6 +365,7 @@
 .cde .tpl-page-shell.is-hfe-header .tpl-page-header.is-first-edit { border-bottom-color: transparent; }
 .cde .tpl-page-shell.is-hfe-header > .tpl-page-header, .cde .tpl-hf-first.is-edit { box-shadow: 0 12px 0 var(--cde-pc, #fff); }
 .cde .tpl-page-shell.is-hfe-footer > .tpl-page-footer { box-shadow: 0 -12px 0 var(--cde-pc, #fff); }
+.cde .tpl-editable :is(b, strong) { font-weight: 700; }
 .cde .tpl-page-shell.is-hfe-footer .tpl-page-footer { border-top: 1px dashed #22b8cf; }
 .cde .tpl-page-shell.is-page > .tpl-page-header { position: sticky !important; top: 0; z-index: 30; background: var(--cde-pc, #fff); }
 .cde .tpl-page-shell.is-page > .tpl-page-footer { position: sticky !important; bottom: 0; z-index: 30; background: var(--cde-pc, #fff); }

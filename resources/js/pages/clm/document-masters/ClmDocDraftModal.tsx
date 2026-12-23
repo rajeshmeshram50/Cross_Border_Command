@@ -824,7 +824,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     toast.success(zone === 'header' ? 'Header removed' : 'Footer removed');
   };
   const clearHeaderFooter = () => {
-    setHeaderConfig(h => ({ ...h, title: '', subtitle: '', show_logo: false }));
+    setHeaderConfig(h => ({ ...h, title: '', subtitle: '', title_html: undefined, subtitle_html: undefined, show_logo: false }));
     setFooterConfig(ft => ({ ...ft, text: '' }));
     setDirty(true);
   };
