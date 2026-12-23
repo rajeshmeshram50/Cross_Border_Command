@@ -27,6 +27,7 @@ import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
 
 const PH_GROUP_LABEL = { customer: 'Customer', consignee: 'Consignee', supplier: 'Supplier', standard: 'Standard' } as const;
+const PH_SCOPED = [['customer', 'Customer'], ['consignee', 'Consignee'], ['supplier', 'Supplier'], ['product', 'Product'], ['service', 'Service']] as const;
 
 export type TdName = { id: number; code: string; name: string; in_use?: number; status?: string; creator?: { name?: string | null } | null; created_by_name?: string };
 
@@ -638,6 +639,13 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     closeFullPage();
   };
 
+  const partyScroll = useRef(false);
+  useEffect(() => {
+    if (!partyScroll.current || step !== 1 || !errors.party) return;
+    partyScroll.current = false;
+    document.querySelector('.mk-pop [data-field="party"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [errors, step]);
+
   const validateStep1 = () => {
     const next: Record<string, string> = {};
     if (!name.trim())    next.name    = `Select ${kindKey === 'agreement' ? 'an' : 'a'} ${kind.typeLabel.toLowerCase()}`;
@@ -651,6 +659,13 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     if (!regulatory) next.reg = 'Select a regulatory status';
     if (segments.length === 0) next.segment = 'Select a segment';
     if (parties.size === 0) next.party = 'Select the customer side or at least one supplier category';
+    else {
+      const html = ted.editor?.getHTML() ?? content;
+      const access = placeholderAccess(parties);
+      const misfit = PH_SCOPED.filter(([k]) => !access[k] && new RegExp(`\\{\\{\\s*${k}\\.`).test(html)).map(([, label]) => label);
+      if (misfit.length) next.party = `The draft has ${misfit.join(' & ')} placeholders that these Applicable Parties do not allow. Check the placeholders and Applicable Parties.`;
+    }
+    partyScroll.current = Object.keys(next).length === 1 && !!next.party;
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -1062,10 +1077,10 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
               )}
             </MasterPopupCard>
 
-            <MasterPopupCard icon={WZ_ICON.users} title="Applicable Parties" subInline invalid={!!errors.party} fieldKey="party"
+            <MasterPopupCard icon={WZ_ICON.users} title="Applicable Parties" subInline invalid={!!errors.party && parties.size > 0} fieldKey="party"
               sub="Choose either the customer side or supplier categories — not both"
               actions={<MkPill tone="cyan" dot>{parties.size} selected</MkPill>}>
-              <div className="tdwz-parties">
+              <div className={`tdwz-parties${errors.party && !parties.size ? ' is-err' : ''}`}>
                 <section className={`tdwz-sec${supCount ? ' is-lock' : ''}`}>
                   <header className="tdwz-sec__hd">
                     <span className="tdwz-sec__ic">{WZ_ICON.user}</span>
