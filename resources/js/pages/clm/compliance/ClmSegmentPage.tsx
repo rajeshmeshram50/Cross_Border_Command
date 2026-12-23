@@ -14,7 +14,7 @@ import { lazyPage } from '../../../utils/lazyPage';
 import { saveBlobResponse } from '../../../utils/downloadFile';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import api from '../../../api';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import '../../../../css/master.css';
 import '../../p2p/p2p-common.css';
 import '../../inventory-management/warehouse/warehouse-master.css';
@@ -28,6 +28,10 @@ import Tooltip from '../../../components/ui/Tooltip';
 import { bustCustomerMasterBundle } from '../../sales/core-masters/customer/customerBundleCache';
 import { bustProductMasterBundle } from '../../p2p/p2p-master-management/product-management/productBundleCache';
 import { bustVendorMasterBundle } from '../../p2p/p2p-master-management/supplier-management/vendorBundleCache';
+
+const loadRuleForm = () => import('./ClmDcpPage');
+type RuleFormMod = Awaited<ReturnType<typeof loadRuleForm>>;
+type RuleFormOpen = { Form: RuleFormMod['SegmentRuleQuickAdd']; authorities: Parameters<RuleFormMod['SegmentRuleQuickAdd']>[0]['authorities']; code: string };
 
 const loadImport = () => import('./ImportBulkSegments');
 const ImportBulkSegments = lazyPage(loadImport);
@@ -60,12 +64,12 @@ const segFilterParams = (f: ClmFilterValue): Record<string, string | number> => 
   ...(f.created_by ? { created_by: Number(f.created_by) } : {}),
 });
 
+const SEG_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /></svg>;
+
 const TAB_ICONS = {
   all: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>,
   highly: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>,
   less: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></svg>,
-const SEG_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /></svg>;
-
 };
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -246,7 +250,31 @@ export default function ClmSegmentPage() {
   const [editing, setEditing]     = useState<Segment | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [ruleAsk, setRuleAsk]     = useState<Segment | null>(null);
-  const navigate = useNavigate();
+  const [ruleOpening, setRuleOpening] = useState(false);
+  const [ruleForm, setRuleForm]   = useState<RuleFormOpen | null>(null);
+  // Start fetching the form's code and authority options as soon as the prompt shows.
+  const rulePrep = useRef<Promise<[RuleFormMod, RuleFormOpen['authorities']]> | null>(null);
+  const prepRuleForm = () => {
+    if (!rulePrep.current) {
+      rulePrep.current = loadRuleForm().then(m => Promise.all([m, m.loadRuleAuthorities()]));
+      rulePrep.current.catch(() => { rulePrep.current = null; });
+    }
+    return rulePrep.current;
+  };
+  useEffect(() => { if (ruleAsk) void prepRuleForm().catch(() => {}); }, [ruleAsk]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openRuleForm = async () => {
+    if (!ruleAsk || ruleOpening) return;
+    setRuleOpening(true);
+    try {
+      const [m, authorities] = await prepRuleForm();
+      setRuleForm({ Form: m.SegmentRuleQuickAdd, authorities, code: ruleAsk.code });
+      setRuleAsk(null);
+    } catch {
+      toast.error('Load failed', 'Could not open the segment rule form. Please try again.');
+    } finally {
+      setRuleOpening(false);
+    }
+  };
 
   const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
@@ -423,12 +451,18 @@ export default function ClmSegmentPage() {
       {ruleAsk && (
         <SegmentRulePrompt
           segment={ruleAsk}
+          busy={ruleOpening}
           onLater={() => setRuleAsk(null)}
-          onAdd={() => {
-            const seg = ruleAsk;
-            setRuleAsk(null);
-            navigate('/clm/document-panel', { state: { openRuleForSegment: { id: seg.id, code: seg.code, name: seg.name } } });
-          }}
+          onAdd={() => void openRuleForm()}
+        />
+      )}
+
+      {ruleForm && (
+        <ruleForm.Form
+          segmentCode={ruleForm.code}
+          authorities={ruleForm.authorities}
+          onClose={() => setRuleForm(null)}
+          onSaved={reload}
         />
       )}
 
@@ -469,7 +503,7 @@ const SRP_ARROW = SRP_ICO(<><line x1="5" y1="12" x2="19" y2="12" /><polyline poi
 const SRP_STEPS = ['Choose document type', 'Pick CLM documents', 'Mark mandatory / optional'];
 
 /** Shown after a new segment is saved: offers to set up its document rule in the Document Control Panel. */
-function SegmentRulePrompt({ segment, onLater, onAdd }: { segment: Segment; onLater: () => void; onAdd: () => void }) {
+function SegmentRulePrompt({ segment, busy, onLater, onAdd }: { segment: Segment; busy?: boolean; onLater: () => void; onAdd: () => void }) {
   const high = segment.regulatory_status === 'highly';
   const ccAllowed = segment.buyer_consignee === 'allowed';
   return (
@@ -482,10 +516,11 @@ function SegmentRulePrompt({ segment, onLater, onAdd }: { segment: Segment; onLa
       title="Add Segment Rule?"
       sub={<>Segment {segment.code} has been created successfully</>}
       onClose={onLater}
+      busy={busy}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Can be added later in Document Control Panel</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onLater}>Later</MasterPopupButton>
-        <MasterPopupButton primary autoFocus onClick={onAdd}>{MasterIcon.plus(13, 2.6)}Add Segment Rule</MasterPopupButton>
+        <MasterPopupButton primary autoFocus busy={busy} onClick={onAdd}>{!busy && MasterIcon.plus(13, 2.6)}{busy ? 'Opening…' : 'Add Segment Rule'}</MasterPopupButton>
       </>}
     >
       <style>{`

@@ -88,6 +88,54 @@ const one = (v?: string[]) => (v?.length === 1 ? v[0] : undefined);
 const oneOrList = (v?: string[]) => (v && v.length > 1 ? v : one(v));
 const filterParams = (f: MasterFilterValue) => ({ regulatory_status: one(f.reg), segment_code: oneOrList(f.seg), buyer_consignee: one(f.cc) });
 type RuleFieldErrors = { seg?: string; reg?: string; conflict?: boolean };
+type RuleForm = { segment_code: string; regulatory_status: 'highly'|'less'; document_type: DocType; doc_selections: DocSelections };
+
+/** Saves a segment rule with the toasts both entry points share. true = saved; otherwise the errors for the form. */
+async function saveSegmentRule(toast: ReturnType<typeof useToast>, form: RuleForm, id?: number): Promise<true | RuleFieldErrors | void> {
+  try {
+    if (id) { await api.put(`/clm/segment-rules/${id}`, form); toast.success('Updated', `${form.segment_code} rules saved`); }
+    else    { await api.post('/clm/segment-rules', form);     toast.success('Added',   `${form.segment_code} rules created`); }
+    bustAllMasterBundles();
+    return true;
+  } catch (e: any) {
+    if (e?.response?.status === 409) {
+      toast.info('Rule already exists', 'The form now updates the existing rule. Click Update Segment Rule to save your selection.');
+      return { conflict: true };
+    }
+    const fieldErrs = e?.response?.status === 422 ? e.response.data?.errors : undefined;
+    const seg = fieldErrs?.segment_code?.[0];
+    const reg = fieldErrs?.regulatory_status?.[0];
+    if (seg || reg) return { seg, reg };
+    toast.error('Save failed', e?.response?.data?.message ?? 'Could not save');
+  }
+}
+
+/** Authority options the rule form needs; the Segment page loads them before opening the form. */
+export const loadRuleAuthorities = () =>
+  api.get<{ data: ClmAuthority[] }>('/clm/authorities', { params: { view: 'options' } }).then(({ data }) => data.data ?? []);
+
+/** The Add Segment Rule form on its own, for another page (Segment Master) to open in place for a segment. */
+export function SegmentRuleQuickAdd({ segmentCode, authorities, onClose, onSaved }: {
+  segmentCode: string; authorities: ClmAuthority[]; onClose: () => void; onSaved?: () => void;
+}) {
+  const toast = useToast();
+  return (
+    <>
+      <style>{CLM_CSS}</style>
+      <SegmentRuleModal
+        prefillSegmentCode={segmentCode}
+        existing={null}
+        authorities={authorities}
+        onClose={onClose}
+        onSave={async (form, ruleId) => {
+          const res = await saveSegmentRule(toast, form, ruleId);
+          if (res === true) { onSaved?.(); onClose(); return; }
+          return res;
+        }}
+      />
+    </>
+  );
+}
 const docCountOf = (r: SegRule, key: keyof DocSelections) =>
   r.doc_counts?.[key] ?? Object.keys(r.doc_selections?.[key] ?? {}).length;
 
@@ -177,7 +225,7 @@ export default function ClmDcpPage() {
     Promise.all([
       authorities
         ? Promise.resolve(authorities)
-        : api.get<{ data: ClmAuthority[] }>('/clm/authorities', { params: { view: 'options' } }).then(({ data }) => data.data ?? []),
+        : loadRuleAuthorities(),
       editing ? api.get<{ data: SegRule }>(`/clm/segment-rules/${editing.id}`).then(({ data }) => data.data) : Promise.resolve(null),
     ]).then(([a, rule]) => { if (live) { setAuthorities(a); setEditFull(rule); } })
       .catch(() => { if (live) { toast.error('Load failed', 'Could not load the segment rule form'); setModalOpen(false); setEditing(null); } });
@@ -241,24 +289,11 @@ export default function ClmDcpPage() {
       ) },
   ];
 
-  const onSave = async (form: { segment_code: string; regulatory_status: 'highly'|'less'; document_type: DocType; doc_selections: DocSelections }, id?: number): Promise<RuleFieldErrors | void> => {
-    try {
-      if (id) { await api.put(`/clm/segment-rules/${id}`, form); toast.success('Updated', `${form.segment_code} rules saved`); }
-      else    { await api.post('/clm/segment-rules', form);     toast.success('Added',   `${form.segment_code} rules created`); }
-      bustAllMasterBundles();
-      finishRuleSave();
-    } catch (e: any) {
-      if (e?.response?.status === 409) {
-        toast.info('Rule already exists', 'The form now updates the existing rule. Click Update Segment Rule to save your selection.');
-        reload();
-        return { conflict: true };
-      }
-      const fieldErrs = e?.response?.status === 422 ? e.response.data?.errors : undefined;
-      const seg = fieldErrs?.segment_code?.[0];
-      const reg = fieldErrs?.regulatory_status?.[0];
-      if (seg || reg) return { seg, reg };
-      toast.error('Save failed', e?.response?.data?.message ?? 'Could not save');
-    }
+  const onSave = async (form: RuleForm, id?: number): Promise<RuleFieldErrors | void> => {
+    const res = await saveSegmentRule(toast, form, id);
+    if (res === true) { finishRuleSave(); return; }
+    if (res?.conflict) reload();
+    return res;
   };
 
   const tabWord = tab === 'domestic' ? 'domestic' : 'international';
