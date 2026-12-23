@@ -61,6 +61,7 @@ final class HfPages
         return [
             'title'       => (string) ($first['title'] ?? ''),
             'subtitle'    => (string) ($first['subtitle'] ?? ''),
+            'note'        => trim((string) ($first['note'] ?? '')),
             'show_logo'   => array_key_exists('show_logo', $first) ? (bool) $first['show_logo'] : true,
             'show_title'  => array_key_exists('show_title', $first) ? (bool) $first['show_title'] : true,
             'logo_path'   => $path !== '' ? $path : null,
