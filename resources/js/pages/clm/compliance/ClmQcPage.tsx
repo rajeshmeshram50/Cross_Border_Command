@@ -78,11 +78,13 @@ function QcAuthCell({ r }: { r: Qc }) {
   );
 }
 
+const QC_TIP_FONT = { font: "500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif)", letterSpacing: 'normal' } as const;
+
 function QcText({ text }: { text?: string | null }) {
   const s = String(text ?? '').trim();
   if (!s) return <span className="qc-nil">—</span>;
   return s.length > 70
-    ? <Tooltip label={s} maxWidth={420}><span className="qc-txt">{s}</span></Tooltip>
+    ? <Tooltip label={<span style={QC_TIP_FONT}>{s}</span>} maxWidth={420}><span className="qc-txt">{s}</span></Tooltip>
     : <span className="qc-txt">{s}</span>;
 }
 
@@ -214,7 +216,7 @@ export default function ClmQcPage() {
 
   const columns: MasterColumn<Qc>[] = [
     { key: 'sr', label: 'Sr. No', width: 58, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'QC ID', width: 108, align: 'left',
+    { key: 'code', label: 'QC ID', width: 108,
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="QC document created on" /> },
     { key: 'name', label: 'QC Certificate Name', width: 270, align: 'left',
       render: r => (
@@ -247,6 +249,7 @@ export default function ClmQcPage() {
     <MasterPage className="clm-page qc-kit" busy={exporting}>
       <style>{`
         .qc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
+        [data-bs-theme="dark"] .qc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .28); }
         .qc-kit .qc-txt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font: 500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #334155; }
         .qc-kit .qc-nil { font: 600 11.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #94a3b8; }
         .qc-kit .qc-auths { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; }
@@ -387,10 +390,9 @@ function QcKitForm(props: {
         icon: AUTH_ICO,
         code: a.code,
         sub: a.description,
-        keywords: a.description ?? undefined,
+        desc: a.description,
         meta: [
-          { text: a.description ? clip(a.description, 20) : a.description },
-          { icon: MasterIcon.file(), text: n ? `${n} QC document${n > 1 ? 's' : ''} linked` : 'Not linked yet' },
+          { icon: MasterIcon.link(), text: n ? `${n} QC document${n > 1 ? 's' : ''} linked` : 'Not linked yet' },
           { icon: MasterIcon.user(), text: by },
         ],
         status: { label: a.status === 'inactive' ? 'Inactive' : 'Active', ok: a.status !== 'inactive' },
@@ -506,6 +508,8 @@ function QcKitForm(props: {
                   softCode
                   flat
                   snug
+                  hideCount
+                  groupIcon={AUTH_ICO}
                   menuClassName="qc-pick-menu"
                   pageSize={50}
                   chipIcon={AUTH_ICO}

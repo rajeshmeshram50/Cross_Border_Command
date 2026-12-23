@@ -55,7 +55,7 @@ export default function ClmAuthListPopup({ code, docName, noun, tokens, names = 
   const columns = (start: number): MasterColumn<ClmAuthority>[] => [
     { key: 'sr', label: 'Sr. No', width: 60, render: (_a, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Authority ID', width: 120, render: a => <MkCode code={a.code} /> },
-    { key: 'name', label: 'Authority', width: 320, align: 'left', indent: true,
+    { key: 'name', label: 'Authority', width: 320, align: 'left',
       render: a => (
         <MkEntity title={a.name} maxChars={40}>
           {a.description && <MkLine><MkClip text={a.description} max={46} /></MkLine>}

@@ -246,6 +246,7 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
     <MasterPage className="clm-page cdm-kit" busy={exporting}>
       <style>{`
         .cdm-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
+        [data-bs-theme="dark"] .cdm-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .28); }
         .cdm-kit .cdm-nil { font: 600 11.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #94a3b8; }
         .cdm-kit .cdm-auths { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; }
         .cdm-kit .cdm-auth { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfe9f1; font: 700 10.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); letter-spacing: .1px; color: #0e7490; white-space: nowrap; }
@@ -367,6 +368,24 @@ function DocForm(props: {
   const [authAdd, setAuthAdd] = useState<{ nextCode: string } | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
+  const [linked, setLinked] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let alive = true;
+    clmFetchAll<{ authority?: string | null }>(cfg.endpoint, { next_code: 0 })
+      .then((docs) => {
+        if (!alive) return;
+        const m: Record<string, number> = {};
+        for (const d of docs) for (const tok of splitList(d.authority)) m[tok] = (m[tok] ?? 0) + 1;
+        setLinked(m);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [cfg.endpoint]);
+  const linkedText = (a: Authority) => {
+    const n = linked[String(a.id)] ?? 0;
+    return n ? `${n} ${n > 1 ? cfg.nounPlural : cfg.noun} linked` : 'Not linked yet';
+  };
+
   const authOptions: MasterPickOption[] = authorities
     .filter(a => a.status !== 'inactive' || picked.includes(String(a.id)))
     .map(a => ({
@@ -375,8 +394,9 @@ function DocForm(props: {
       icon: AUTH_ICO,
       code: a.code,
       end: a.status === 'inactive' ? <MkPill tone="grey" dot>Inactive</MkPill> : <MkPill tone="green" dot>Active</MkPill>,
+      desc: a.description,
       meta: [
-        { text: a.description && a.description.length > 60 ? `${a.description.slice(0, 60).trimEnd()}…` : a.description },
+        { icon: MasterIcon.link(), text: linkedText(a) },
         { icon: MasterIcon.user(), text: a.creator?.name || a.created_by_name || (a.created_by != null && authUser && a.created_by === authUser.id ? authUser.name : '') },
       ],
       status: { label: a.status === 'inactive' ? 'Inactive' : 'Active', ok: a.status !== 'inactive' },

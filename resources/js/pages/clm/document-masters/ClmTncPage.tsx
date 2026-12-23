@@ -393,6 +393,7 @@ export default function ClmTncPage() {
       <style>{`
         .tnc-kit .mk-pill.is-red > i { box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
         .tnc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
+        [data-bs-theme="dark"] .tnc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .28); }
         .tnc-kit .mk-entity__ico { position: relative; overflow: visible; }
         .tnc-kit .tnc-ibadge { box-sizing: border-box; position: absolute; right: -4px; bottom: -4px; width: 15px; height: 15px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 50%; color: #fff; }
         .tnc-kit .tnc-ibadge svg { width: 8px; height: 8px; fill: none; stroke: #fff; stroke-width: 2.8; }

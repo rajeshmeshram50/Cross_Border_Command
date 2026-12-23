@@ -21,6 +21,8 @@ export type MasterPickOption = {
   code?: string;
   /** Second line under the title in a single-select field once this option is picked. */
   sub?: string | null;
+  /** Own line between the title and the detail line in the dropdown list. */
+  desc?: string | null;
   /** Pill after the code; amber = warning. */
   tag?: { label: string; icon?: ReactNode; title?: string; tone?: 'amber' };
   /** Detail line items; empty ones are skipped. */
@@ -145,7 +147,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   const picked = selected.map(v => byValue.get(v)).filter((o): o is MasterPickOption => !!o);
   const needle = q.trim().toLowerCase();
   const list = needle && !onSearch
-    ? options.filter(o => [o.title, o.code, o.tag?.label, o.keywords, ...(o.meta ?? []).map(m => m.text)].join(' ').toLowerCase().includes(needle))
+    ? options.filter(o => [o.title, o.code, o.desc, o.tag?.label, o.keywords, ...(o.meta ?? []).map(m => m.text)].join(' ').toLowerCase().includes(needle))
     : options;
   const [shown, setShown] = useState(pageSize ?? 0);
   useEffect(() => { setShown(pageSize ?? 0); }, [q, open, pageSize]);
@@ -332,7 +334,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                       onClick={() => toggle(o.value)} onMouseMove={keys ? () => setAct(i) : undefined}>
                       {!single && <span className="mk-pick__box">{CHECK}</span>}
                       <span className={cx('mk-pick__av mk-pick__av--lg', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>
-                      <span className="mk-pick__b"><Title o={o} softCode={softCode} /><Meta o={o} /></span>
+                      <span className="mk-pick__b"><Title o={o} softCode={softCode} />{o.desc && <span className="mk-pick__d" title={o.desc}>{o.desc}</span>}<Meta o={o} /></span>
                       {rowStatus && <Status o={o} />}
                       {o.end != null && <span className="mk-pick__end">{o.end}</span>}
                       {flat && single && on && <span className="mk-pick__tick">{CHECK}</span>}

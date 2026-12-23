@@ -360,16 +360,7 @@ class ClmAuthorityController extends Controller
         }
 
         $oldName = $row->name;
-        $wasStatus = $row->status;
         $data['updated_by'] = $user->id;
-
-        // An authority in use cannot be switched off: the save is refused, not just flagged.
-        if (($data['status'] ?? null) === 'inactive' && $wasStatus !== 'inactive') {
-            $used = $this->authorityUseCount((int) $row->client_id, (int) $row->id);
-            if ($used > 0) {
-                return response()->json(['status' => false, 'message' => "This authority is used by {$used} document(s) (QC, KYC, DD or Trade Licence). Remove or reassign them before setting it inactive."], 409);
-            }
-        }
 
         DB::transaction(function () use ($row, $data, $oldName) {
             $row->update($data);
@@ -379,18 +370,6 @@ class ClmAuthorityController extends Controller
         });
 
         return response()->json(['status' => true, 'data' => $row->fresh()]);
-    }
-
-    /** How many QC, KYC, DD and Trade Licence rows reference the authority id. */
-    private function authorityUseCount(int $clientId, int $id): int
-    {
-        $needle = '%,' . $id . ',%';
-        $n = 0;
-        foreach ([['clm_qc_documents', 'issued_by'], ['clm_kyc_documents', 'authority'], ['clm_dd_documents', 'authority'], ['clm_trade_licenses', 'authority']] as [$table, $col]) {
-            $n += DB::table($table)->where('client_id', $clientId)
-                ->whereRaw("(',' || replace({$col}, ' ', '') || ',') like ?", [$needle])->count();
-        }
-        return $n;
     }
 
     public function destroy(Request $request, $id)

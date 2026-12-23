@@ -327,12 +327,12 @@ export default function ClmSegmentPage() {
   const openAdd = () => { setEditing(null); setModalOpen(true); };
 
   const columns: MasterColumn<Segment>[] = [
-    { key: 'sr', label: 'Sr. No', width: 70, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Segment ID', width: 130, align: 'left',
+    { key: 'sr', label: 'Sr. No', width: 58, align: 'left', render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Segment ID', width: 108, align: 'left',
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="Segment created on" /> },
-    { key: 'name', label: 'Segment', width: 540, align: 'left',
+    { key: 'name', label: 'Segment', width: 574, align: 'left',
       render: r => (
-        <MkEntity size="lg" icon={SEG_ICO} title={r.name} maxChars={84}>
+        <MkEntity size="lg" icon={SEG_ICO} title={r.name} maxChars={100}>
           <MkLine teal icon={MasterIcon.user()}>Created by {creatorOf(r) || '—'}</MkLine>
         </MkEntity>
       ) },
@@ -366,6 +366,7 @@ export default function ClmSegmentPage() {
       <style>{`
         :is(.seg-kit, .ibp-rtbl) .mk-pill.is-red > i { box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
         .seg-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
+        [data-bs-theme="dark"] .seg-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .28); }
       `}</style>
 
       <MasterHeader
