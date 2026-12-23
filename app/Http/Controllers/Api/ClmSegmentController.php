@@ -129,9 +129,18 @@ class ClmSegmentController extends Controller
         }
         // Pickers (lite=1, no per_page, or view=options) need every row, not the 10-row page.
         if ($request->input('view') === 'options' || ($request->boolean('lite') && !$request->filled('per_page'))) {
+            $rows = $q->toBase()->get(['id', 'code', 'name', 'regulatory_status', 'status', 'buyer_consignee']);
+            // Document types with a rule for each segment (active rules only), in one query for the page.
+            $types = $rows->isEmpty() ? collect() : DB::table('clm_segment_rules')
+                ->where('client_id', (int) $user->client_id)
+                ->whereIn('segment_id', $rows->pluck('id'))
+                ->where('status', 'active')
+                ->select('segment_id', 'document_type')->distinct()->get()
+                ->groupBy('segment_id')->map(fn ($g) => $g->pluck('document_type')->sort()->values()->all());
+            $rows = $rows->map(fn ($r) => tap($r, fn ($x) => $x->rule_types = $types[$x->id] ?? []));
             return response()->json([
                 'status' => true,
-                'data'   => $q->toBase()->get(['id', 'code', 'name', 'regulatory_status', 'status']),
+                'data'   => $rows->values(),
             ]);
         }
         $cq = (clone $q)->reorder()->toBase()->selectRaw(
