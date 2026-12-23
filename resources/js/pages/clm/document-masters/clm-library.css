@@ -22,6 +22,7 @@
 .cdl-reg.is-hi svg { color: #ef4444; }
 .cdl-pp .mk-pill { height: 22px; padding: 0 9px 0 8px; border-color: #a5e6f1; letter-spacing: normal; }
 .cdl-pp .mk-pill > i { background: #06b6d4; box-shadow: 0 0 0 3px rgba(6, 182, 212, .18); }
+.cdl-pp .mk-tbl tbody tr:nth-child(even):not(:hover) td { background: none; }
 [data-bs-theme="dark"] .cdl-seg__sh { border-color: #0f1d25; }
 
 .cdl-dl-backdrop { position: fixed; inset: 0; z-index: 1090; }
