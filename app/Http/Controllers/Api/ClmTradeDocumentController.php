@@ -823,7 +823,11 @@ class ClmTradeDocumentController extends Controller
             ], 422);
         }
 
-        $processedHtml = preg_replace('/\{\{[^{}]*\}\}/', '', $html);
+        $processedHtml = preg_replace_callback(
+            '/(<[^>]*>)|\{\{\s*([^{}]+?)\s*\}\}/',
+            fn ($m) => $m[1] !== '' ? $m[1] : '<span style="color:#0e7490;background:#ecfeff;border:1px solid #a5e6f1;border-radius:5px;padding:0 4px;font-size:9pt">{{' . $m[2] . '}}</span>',
+            $html
+        );
 
         $client       = Client::find($user->client_id);
         $headerConfig = $data['header_config'] ?? (is_array($row->header_config ?? null) ? $row->header_config : []);
