@@ -87,7 +87,12 @@ const Ic = ({ n, s = 16, w = 2.2 }: { n: IconName; s?: number; w?: number }) => 
 
 const THEME = ['#083344', '#0e7490', '#0891b2', '#06b6d4', '#22d3ee', '#a5f3fc', '#047857', '#10b981', '#dc2626', '#f59e0b'];
 const PALETTE = ['#000000', '#434343', '#666666', '#999999', '#b7b7b7', '#cccccc', '#d9d9d9', '#efefef', '#f3f3f3', '#ffffff', '#980000', '#ff0000', '#ff9900', '#ffff00', '#00ff00', '#00ffff', '#4a86e8', '#0000ff', '#9900ff', '#ff00ff', '#e6b8af', '#f4cccc', '#fce5cd', '#fff2cc', '#d9ead3', '#d0e0e3', '#c9daf8', '#cfe2f3', '#d9d2e9', '#ead1dc', '#dd7e6b', '#ea9999', '#f9cb9c', '#ffe599', '#b6d7a8', '#a2c4c9', '#a4c2f4', '#9fc5e8', '#b4a7d6', '#d5a6bd', '#cc4125', '#e06666', '#f6b26b', '#ffd966', '#93c47d', '#76a5af', '#6d9eeb', '#6fa8dc', '#8e7cc3', '#c27ba0', '#a61c00', '#cc0000', '#e69138', '#f1c232', '#6aa84f', '#45818e', '#3c78d8', '#3d85c6', '#674ea7', '#a64d79', '#85200c', '#990000', '#b45f06', '#bf9000', '#38761d', '#134f5c', '#1155cc', '#0b5394', '#351c75', '#741b47'];
-const FONTS = ['Arial', 'DM Sans', 'Calibri', 'Cambria', 'Courier New', 'Georgia', 'Helvetica', 'Roboto', 'Times New Roman', 'Trebuchet MS', 'Verdana'];
+const FONTS = [
+  'Arial', 'Arial Black', 'Bahnschrift', 'Book Antiqua', 'Bookman Old Style', 'Calibri', 'Calibri Light', 'Cambria',
+  'Candara', 'Century Gothic', 'Comic Sans MS', 'Consolas', 'Constantia', 'Corbel', 'Courier New', 'DM Sans',
+  'Franklin Gothic Medium', 'Garamond', 'Georgia', 'Helvetica', 'Impact', 'Lucida Console', 'Lucida Sans Unicode',
+  'Palatino Linotype', 'Roboto', 'Segoe UI', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana',
+];
 const SIZES = [8, 9, 10, 11, 12, 14, 18, 24, 30, 36, 48, 60, 72, 96];
 const ZOOMS: ClmZoom[] = ['fit', 0.5, 0.75, 0.9, 1, 1.25, 1.5, 2];
 const zoomLabel = (z: ClmZoom) => (z === 'fit' ? 'Fit' : `${Math.round(z * 100)}%`);
@@ -875,7 +880,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
       <TbDD cls="s" title="Styles" dis={!bodyEd} open={isOpen('sty')} onOpen={(el, items, minW) => openAt('sty', el, { items: wrapFns(items), minW })} label={style} minW={230}
         items={styleItems} />
       <i className="cde-tb__sep" />
-      <TbDD cls="f" title="Font" dis={!bodyEd} open={isOpen('font')} onOpen={(el, items, minW) => openAt('font', el, { items: wrapFns(items), minW })} label={font} minW={210}
+      <TbDD cls="f" title="Font" dis={!bodyEd} open={isOpen('font')} onOpen={(el, items, minW) => openAt('font', el, { items: wrapFns(items), minW, cls: 'cde-mn--font' })} label={font} minW={210}
         items={() => FONTS.map(f => ({ t: f, on: font === f, st: { fontFamily: `'${f}'` }, fn: () => e && run(e).setFontFamily(f).run() }))} />
       <i className="cde-tb__sep" />
       <div className="cde-sz">
