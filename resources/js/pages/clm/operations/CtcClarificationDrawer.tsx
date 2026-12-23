@@ -1,0 +1,306 @@
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { MasterIcon } from '../../../components/master-kit';
+import { useTyping } from '../../../hooks/useTyping';
+import { TypingIndicator } from '../../../components/TypingIndicator';
+import { inits, type Clarification } from './clmOpsData';
+import { IC, dashDate, type CtcState } from './ctcListKit';
+import CtcDrawer, { CtcDrawerTile } from './CtcDrawer';
+import './ctc.css';
+
+type Entry = Clarification & { by_email?: string; response_date?: string };
+type Person = { name: string; status?: string; role?: string; desig?: string; acted_at?: string };
+
+export type CtcClarificationDrawerProps = {
+  mode: 'owner' | 'approver';
+  code: string;
+  title: string;
+  type?: string;
+  typeCode?: string;
+  version?: number;
+  state?: CtcState;
+  counterparty?: string;
+  moreCounterparties?: number;
+  onMoreCounterparties?: () => void;
+  referred?: string;
+  from?: string;
+  to?: string;
+  sent?: string;
+  approvers?: Person[];
+  createdBy?: string;
+  me?: string;
+  clarifications: Entry[];
+  canSend: boolean;
+  onSend: (text: string, followUpOf?: number) => Promise<void>;
+  onView?: () => void;
+  onClose: () => void;
+  zIndex?: number;
+};
+
+type Item =
+  | { kind: 'msg'; at: number; time: string; day: string; mine: boolean; who: string; role: string; tag: string; text: string; quote?: string; quoteHead?: string; pending?: boolean }
+  | { kind: 'event'; at: number; time: string; day: string; who: string; text: string; tone: 'ok' | 'x' };
+
+const MAX = 2000;
+const STATE_LABEL: Record<CtcState, string> = { ok: 'Fully approved', p: 'Approval pending', x: 'Rejected', c: 'Clarification' };
+const svg = (d: ReactNode, w = 2.2) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
+);
+const BUBBLE = svg(<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />, 2.1);
+const REPLY = svg(<><polyline points="9 10 4 15 9 20" /><path d="M20 4v7a4 4 0 0 1-4 4H4" /></>, 2.4);
+const SEEN = svg(<><polyline points="18 7 9.5 15.5 6 12" /><polyline points="22 7 13.5 15.5" /></>, 2.4);
+const BULB = svg(<><path d="M9 18h6" /><path d="M10 22h4" /><path d="M12 2a7 7 0 0 0-4 12.74V17h8v-2.26A7 7 0 0 0 12 2z" /></>, 2.2);
+const ARROW = svg(<><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></>, 2.4);
+
+const stamp = (s?: string): { at: number; time: string; day: string } => {
+  const raw = String(s ?? '').trim();
+  const at = Date.parse(raw);
+  const parts = raw.split(/\s+/);
+  const time = parts.find(p => /^\d{1,2}:\d{2}/.test(p)) ?? '';
+  return { at: Number.isNaN(at) ? 0 : at, time: time.slice(0, 5), day: parts.length >= 3 ? dashDate(parts.slice(0, 3).join(' ')) : '' };
+};
+const same = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+const FU_RE = /^Follow-up on #(\d+):\s*/;
+const SUGGEST = [
+  'Please confirm whether price escalation is capped at 5% per annum.',
+  'Who bears freight and insurance up to the delivery point?',
+  'Can the payment terms be extended to 45 days?',
+];
+
+export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
+  const { mode, code, title, clarifications: list, approvers = [], createdBy, me } = p;
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [err, setErr] = useState('');
+  const [toPick, setToPick] = useState(0);
+  const [fuPick, setFuPick] = useState(0);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const { typingName, notifyTyping, stopTyping } = useTyping(code, { expect: [createdBy, ...approvers.map(a => a.name), ...list.map(c => c.by)] });
+
+  const waiting = list.filter(c => !c.response).length;
+  const drafter = createdBy || 'Drafter';
+
+  const items: Item[] = [];
+  list.forEach((c, i) => {
+    const n = i + 1;
+    const asker = c.by || 'Approver';
+    const q = stamp(c.date);
+    const askedByMe = mode === 'approver' && same(asker, me);
+    const fu = FU_RE.exec(c.query || '');
+    const fuOf = fu ? Number(fu[1]) : 0;
+    const parent = fuOf ? list[fuOf - 1] : undefined;
+    items.push({
+      kind: 'msg', ...q, mine: askedByMe, who: askedByMe ? 'You' : asker, role: 'Approver', tag: `#${n} · ${fuOf ? 'Follow-up' : 'Question'}`,
+      text: fu ? c.query.slice(fu[0].length) : c.query, pending: !c.response,
+      ...(parent ? { quoteHead: `Follow-up on #${fuOf}`, quote: (parent.query || '').replace(FU_RE, '') } : {}),
+    });
+    if (c.response) {
+      const r = stamp(c.response_date || c.date);
+      items.push({
+        kind: 'msg', at: r.at || q.at + 1, time: r.time, day: r.day || q.day, mine: mode === 'owner', who: mode === 'owner' ? 'You' : drafter,
+        role: 'Drafter', tag: `#${n} · Response`, text: c.response,
+        quoteHead: `Re: ${askedByMe ? 'your' : `${asker}'s`} ${fuOf ? 'follow-up' : 'question'} · #${n}`, quote: fu ? c.query.slice(fu[0].length) : c.query,
+      });
+    }
+  });
+  approvers.forEach(a => {
+    const s = String(a.status ?? '').toLowerCase();
+    if ((s !== 'approved' && s !== 'rejected') || !a.acted_at) return;
+    items.push({ kind: 'event', ...stamp(a.acted_at), who: a.name, text: `${s} this contract`, tone: s === 'approved' ? 'ok' : 'x' });
+  });
+  items.sort((x, y) => x.at - y.at);
+
+  useLayoutEffect(() => { const el = bodyRef.current; if (el) el.scrollTop = el.scrollHeight; }, [items.length]);
+
+  const close = () => { if (sending) return; stopTyping(); p.onClose(); };
+
+  const send = async () => {
+    if (sending || !p.canSend) return;
+    const value = text.trim();
+    if (!value) { setErr(mode === 'owner' ? 'Type your response before sending.' : 'Type your clarification before sending.'); return; }
+    setSending(true);
+    stopTyping();
+    try { await p.onSend(value, mode === 'approver' && fuPick ? fuPick : undefined); setText(''); setFuPick(0); } catch { setErr('Not sent. Please try again.'); } finally { setSending(false); }
+  };
+
+  const members: { name: string; you: boolean; role: string; label: string; tone: 'd' | 'ok' | 'x' | 'p' }[] = [
+    { name: mode === 'owner' ? (me || drafter) : drafter, you: mode === 'owner', role: 'Contract Owner', label: 'Drafter', tone: 'd' },
+    ...approvers.map(a => {
+      const s = String(a.status ?? '').toLowerCase();
+      const tone = s === 'approved' ? 'ok' as const : s === 'rejected' ? 'x' as const : 'p' as const;
+      return {
+        name: a.name, you: mode === 'approver' && same(a.name, me), role: a.desig || a.role || 'Internal Approver',
+        label: tone === 'ok' ? 'Approved' : tone === 'x' ? 'Rejected' : s.startsWith('clarif') ? 'On hold' : 'Pending', tone,
+      };
+    }),
+  ];
+  const open = list.map((c, i) => ({ n: i + 1, by: c.by || 'Approver', done: !!c.response })).filter(c => !c.done);
+  const to = open.find(o => o.n === toPick);
+  const fuList = mode === 'approver' ? list.map((c, i) => ({ n: i + 1, by: c.by || 'Approver', resolved: !!c.resolved })).filter(c => !c.resolved) : [];
+  const fuOn = fuList.find(f => f.n === fuPick);
+  const clip = (t: string) => (t.length > 28 ? `${t.slice(0, 27)}…` : t);
+  const answer = (n: number) => { setToPick(n); inputRef.current?.focus(); };
+  const hint = !p.canSend
+    ? (mode === 'owner' ? 'There is no open clarification to respond to.' : 'Clarifications can be raised only while the contract awaits your decision.')
+    : mode === 'owner'
+      ? `${open.length > 1 ? `Answers all ${open.length} open clarifications (${open.map(o => `#${o.n}`).join(', ')})` : `Answers #${open[0]?.n ?? 1}`} · visible to all internal approvers · Enter to send · Shift+Enter for new line`
+      : 'Visible to the drafter and all internal approvers · Enter to send · Shift+Enter for new line';
+
+  const avatar = (who: string, mine: boolean) => <span className={`ccd-av${mine ? ' is-me' : ''}`}>{mine ? 'You' : inits(who)}</span>;
+
+  const more = `+${p.moreCounterparties ?? 0} more counterpart${p.moreCounterparties === 1 ? 'y' : 'ies'}`;
+
+  let lastDay = '';
+  return (
+    <CtcDrawer label="Clarification responses" zIndex={p.zIndex} icon={BUBBLE} code={code} title={title}
+      eyebrow={mode === 'owner' ? 'Clarification Responses' : 'Clarifications'}
+      meta={(p.type || p.version) ? [p.type, p.typeCode, p.version ? `V${p.version}` : ''].filter(Boolean).join(' · ') : undefined}
+      state={p.state ? { cls: `is-${p.state}`, text: STATE_LABEL[p.state] } : null} closeDisabled={sending}
+      cards={<>
+        <CtcDrawerTile icon={IC.users} label="Counterparty" value={p.counterparty || '—'} sub={p.moreCounterparties
+          ? (p.onMoreCounterparties
+            ? <button type="button" className="ccd-c__more" onClick={p.onMoreCounterparties}>{more}</button>
+            : more)
+          : undefined} />
+        <CtcDrawerTile icon={IC.tag} label="Referred As" value={p.referred || '—'} sub="in this contract" />
+        <CtcDrawerTile icon={IC.calendar} label="Contract Period" value={dashDate(p.from)} sub={`to ${dashDate(p.to)}`} />
+        <CtcDrawerTile icon={IC.inbox} label="Sent for Approval" value={stamp(p.sent).day || dashDate(p.sent)} sub={stamp(p.sent).time ? `at ${stamp(p.sent).time} hrs` : undefined} />
+        <CtcDrawerTile icon={BUBBLE} label="Clarifications" value={`${list.length} received`} sub={waiting ? `${waiting} awaiting reply` : (list.length ? 'all responded' : 'none raised')} hot />
+      </>}
+      footIcon={BUBBLE}
+      footSub={waiting
+        ? `${waiting} clarification${waiting === 1 ? '' : 's'} awaiting ${mode === 'owner' ? 'your response' : 'the drafter’s response'}`
+        : list.length ? 'All clarifications responded' : (mode === 'owner' ? 'No clarifications received' : 'No clarifications raised')}
+      footActions={p.onView && (
+        <button type="button" className="ccd-btn is-primary" disabled={sending} onClick={() => { const view = p.onView; close(); view?.(); }}>{MasterIcon.eye()}View Contract</button>
+      )}
+      onClose={close}>
+
+        <div className="ccd-grp">
+          <span className="ccd-stack">
+            {members.slice(0, 8).map((m, i) => (
+              <span className="ccd-sa" key={i} tabIndex={0} aria-label={m.you ? `${m.name} (You)` : m.name}>
+                {avatar(m.name, m.you)}
+                <span className="ccd-tip" role="tooltip" style={{ '--ax': `${30 * i + 17}px` } as CSSProperties}>
+                  <b>{m.name}{m.you && <em> (You)</em>}</b>
+                  <small>{m.role}</small>
+                  <span className={`ccd-tip__st is-${m.tone}`}><i />{m.label}</span>
+                </span>
+              </span>
+            ))}
+          </span>
+          <div className="ccd-grp__t">
+            <b>Clarification Group · {members.length} member{members.length === 1 ? '' : 's'}</b>
+            <small>{mode === 'owner' ? 'You (Drafter)' : `${drafter} (Drafter)`} + {approvers.length} internal approver{approvers.length === 1 ? '' : 's'} · {list.length} clarification{list.length === 1 ? '' : 's'} · {waiting} awaiting response</small>
+          </div>
+        </div>
+
+        <div className="ccd-body" ref={bodyRef}>
+          {items.length === 0 && (
+            <div className="ccd-empty">
+              <div className="ccd-empty__ring"><span>{BUBBLE}</span></div>
+              <span className="ccd-empty__pill"><i />{mode === 'owner' ? 'No messages yet' : 'No clarifications yet'}</span>
+              <b>{mode === 'owner' ? 'Group conversation with your approvers' : 'Start the group conversation'}</b>
+              <small>{mode === 'owner'
+                ? 'Clarifications raised by any internal approver, and your responses, appear here for everyone.'
+                : `Your question goes to ${drafter} and is visible to every internal approver on this contract.`}</small>
+              {mode === 'approver' && p.canSend && (
+                <div className="ccd-sug">
+                  {SUGGEST.map(s => (
+                    <button type="button" key={s} onClick={() => { setText(s); setErr(''); inputRef.current?.focus(); }}>
+                      <span>{BULB}</span><em>{s}</em><i>{ARROW}</i>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {items.map((it, i) => {
+            const sep = it.day && it.day !== lastDay ? <div className="ccd-day"><span>{it.day}</span></div> : null;
+            if (it.day) lastDay = it.day;
+            if (it.kind === 'event') {
+              return (
+                <div className="ccd-item" key={i}>
+                  {sep}
+                  <div className={`ccd-ev is-${it.tone}`}><span><i /><b>{it.who}</b>{it.text}{it.time ? ` · ${it.time}` : ''}</span></div>
+                </div>
+              );
+            }
+            const ref = it.tag.split(' ')[0];
+            return (
+              <div className="ccd-item" key={i}>
+                {sep}
+                <div className={`ccd-row ${it.mine ? 'is-me' : 'is-them'}`}>
+                  {avatar(it.who, it.mine)}
+                  <div className="ccd-col">
+                    <div className="ccd-mt">
+                      <b>{it.mine ? 'You' : it.who}</b>
+                      {!it.mine && <span className="ccd-chip"><i />{it.role}</span>}
+                      <span className="ccd-chip is-tag"><i />{it.tag}</span>
+                    </div>
+                    <div className="ccd-line">
+                      <div className="ccd-bb">
+                        {it.quote && (
+                          <div className="ccd-quote">
+                            <span className="ccd-quote__ic">{REPLY}</span>
+                            <div className="ccd-quote__t"><b>{it.quoteHead}</b><span>{it.quote}</span></div>
+                          </div>
+                        )}
+                        <p>{it.text}</p>
+                        {it.time && <span className="ccd-time">{it.time}{it.mine && SEEN}</span>}
+                      </div>
+                      {it.pending && mode === 'owner' && p.canSend && (
+                        <button type="button" className="ccd-wt__go" onClick={() => answer(Number(ref.slice(1)) || 0)}>{REPLY}Respond</button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          <TypingIndicator name={typingName} color="#0891b2" />
+        </div>
+
+        <div className="ccd-comp">
+          <div className="ccd-to">
+            <small>Send as</small>
+            {mode === 'approver' && (
+              <>
+                <button type="button" className={`ccd-to__c${fuOn ? '' : ' is-on'}`} disabled={!p.canSend || sending} onClick={() => { setFuPick(0); inputRef.current?.focus(); }}><i />New clarification</button>
+                {fuList.map(f => (
+                  <button type="button" key={f.n} className={`ccd-to__c${fuOn?.n === f.n ? ' is-on' : ''}`} disabled={!p.canSend || sending} title={`Follow-up on #${f.n} · ${f.by}`}
+                    onClick={() => { setFuPick(f.n); inputRef.current?.focus(); }}><i />Follow-up #{f.n} · {same(f.by, me) ? 'yours' : clip(f.by)}</button>
+                ))}
+              </>
+            )}
+            {mode === 'owner' && (
+              <span className="ccd-to__c is-on" title={to ? `Respond #${to.n} · ${to.by}` : undefined}>
+                <i />{!open.length ? 'No open clarification' : to ? `Respond #${to.n} · ${clip(to.by)}` : 'Everyone'}
+              </span>
+            )}
+          </div>
+          <div className="ccd-comp__row">
+            <div className={`ccd-inp${err ? ' is-err' : ''}${!p.canSend ? ' is-off' : ''}`}>
+              <span className="ccd-inp__ic">{BUBBLE}</span>
+              <textarea
+                className="mk-scrollbar"
+                ref={inputRef}
+                rows={1}
+                value={text}
+                maxLength={fuOn ? MAX - 24 : MAX}
+                disabled={!p.canSend || sending}
+                placeholder={mode === 'owner' ? (to ? `Type your response to ${to.by} on #${to.n}…` : 'Type your response for the approvers…') : (fuOn ? `Type your follow-up on #${fuOn.n}…` : `Ask ${drafter} a new clarification…`)}
+                onChange={e => { setText(e.target.value); setErr(''); notifyTyping(); }}
+                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
+              />
+            </div>
+            <button type="button" className="ccd-send" onClick={() => void send()} disabled={!p.canSend || sending} aria-label="Send" title="Send to group">
+              {sending ? <span className="mk-spin" aria-hidden="true" /> : IC.send}
+            </button>
+          </div>
+          <div className={`ccd-hint${err ? ' is-err' : ''}`}>{err || hint}</div>
+        </div>
+    </CtcDrawer>
+  );
+}
