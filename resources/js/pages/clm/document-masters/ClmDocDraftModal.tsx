@@ -84,7 +84,7 @@ const WZ_ICON = {
   penMd: svg(20, P.pen),
   idCard: svg(14, <><rect x="2" y="5" width="20" height="14" rx="2" /><circle cx="8" cy="12" r="2" /><line x1="13" y1="10" x2="18" y2="10" /><line x1="13" y1="14" x2="17" y2="14" /></>),
   globe: svg(14, <><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></>),
-  layers: svg(14, <><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></>),
+  seg: svg(14, <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>),
   shield: svg(14, <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />),
   usersSm: svg(14, P.users),
   tagMd: svg(16, <><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>),
@@ -830,7 +830,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     { icon: WZ_ICON.idCard, label: `${kind.word} ID`, value: headerCode, sub: 'Auto generated' },
     { icon: WZ_ICON.docSm, label: kind.typeLabel, value: name, sub: typeRow?.code, accent: true },
     { icon: WZ_ICON.globe, label: 'Document Type', value: docType, sub: docType ? 'Segment rule' : null },
-    { icon: WZ_ICON.layers, label: 'Segment', value: segments[0], sub: segInfo?.code },
+    { icon: WZ_ICON.seg, label: 'Segment', value: segments[0], sub: segInfo?.code },
     { icon: WZ_ICON.shield, label: 'Regulatory Status', value: regulatory ? regLabel : null, sub: segInfo ? `Customer ≠ Consignee: ${ccBlocked ? 'Not Allowed' : 'Allowed'}` : null },
     { icon: WZ_ICON.usersSm, label: 'Applicable Parties', value: parties.size ? `${parties.size} selected` : null, sub: partySub || null },
   ];
