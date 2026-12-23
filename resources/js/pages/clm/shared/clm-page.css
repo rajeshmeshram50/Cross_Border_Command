@@ -23,3 +23,4 @@
 .mk-page.clm-page .mk-tbl .mk-acts { gap: 8px; }
 .mk-page.clm-page .mk-tbl .mk-act { border-radius: 12px; }
 html[data-cbc-module="clm"] .mk-f__plus { margin: -2px 0 0 4px; }
+html[data-cbc-module="clm"] .mk-pop .mk-tblwrap tbody tr { animation-name: fadeIn; }
