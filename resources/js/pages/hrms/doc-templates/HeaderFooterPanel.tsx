@@ -656,12 +656,12 @@ export default function HeaderFooterPanel({
       setHfMode(null);
     };
     window.addEventListener('keydown', onKey, true);
-    document.addEventListener('mousedown', onDown, true);
+    if (skin !== 'clm') document.addEventListener('mousedown', onDown, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
       document.removeEventListener('mousedown', onDown, true);
     };
-  }, [hfMode, openZone]);
+  }, [hfMode, openZone, skin]);
 
   const hfBar = (zone: 'header' | 'footer') => (
     <div className={`tpl-hf-bar tpl-hf-bar--${zone === 'header' ? 'h' : 'f'}`} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
