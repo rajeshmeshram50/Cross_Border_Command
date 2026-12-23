@@ -96,6 +96,12 @@ class SalesMeeting extends Model
         return $this->belongsTo(User::class, 'created_by_user_id');
     }
 
+    /* Who cancelled: the logged-in user at the time, so the name shows even when an admin cancels another user's meeting. */
+    public function canceller(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cancelled_by_user_id');
+    }
+
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class);

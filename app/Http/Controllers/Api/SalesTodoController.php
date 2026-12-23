@@ -17,6 +17,12 @@ class SalesTodoController extends Controller
 {
     private const LOCKED_MESSAGE = 'This meeting is Done or Cancelled and is locked. It cannot be edited or reopened.';
 
+    /* Same window the meeting form offers (DAY_START / DAY_END in meetingModel.ts). */
+    private const DAY_START = '07:00';
+    private const DAY_END   = '21:00';
+    private const EMAIL_PATTERN = '/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/';
+    private const LINK_PATTERN  = '/^https?:\/\/\S+\.\S+$/';
+
     private const ATTACH_MAX_KB = 20 * 1024;
     private const ATTACH_MIMES  = 'png,jpg,jpeg,webp,pdf';
 
@@ -143,8 +149,13 @@ class SalesTodoController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
+        // Any grant on the module lets the user list it, even without add/edit/delete.
+        if (!in_array(true, \App\Support\ClmMasterAccess::allowedActions($user, 'sales.productivity_tracker'), true)) {
+            return response()->json(['status' => false, 'message' => 'You do not have permission to view meetings. Ask an administrator to grant it under Permissions.'], 403);
+        }
+
         $q = SalesMeeting::query()
-            ->with(['creator:id,name,email']);
+            ->with(['creator:id,name,email', 'canceller:id,name,email']);
 
         $this->applyMeetingScope($q, $user, $request->query('scope', 'mine'), $request->integer('branch_id') ?: null);
 
@@ -246,9 +257,11 @@ class SalesTodoController extends Controller
             $branchId = $saveBranch;
             $employeeId = $user->employee_id;
 
+            $this->assertStartNotPast($data['date'], $data['start_time']);
             $this->assertNoScheduleConflict($data, $clientId, $branchId);
 
             $code = $this->allocateMeetingCode($data['type'], $clientId, $branchId);
+            $isVirtual = $data['type'] === SalesMeeting::TYPE_VIRTUAL;
 
             $row = SalesMeeting::create([
                 'client_id'          => $clientId,
@@ -266,8 +279,8 @@ class SalesTodoController extends Controller
                 'date'               => $data['date'],
                 'start_time'         => $data['start_time'] ?? null,
                 'end_time'           => $data['end_time'] ?? null,
-                'link'               => $data['link'] ?? null,
-                'venue'              => $data['venue'] ?? null,
+                'link'               => $isVirtual ? ($data['link'] ?? null) : null,
+                'venue'              => $isVirtual ? null : ($data['venue'] ?? null),
                 'agenda'             => $data['agenda'] ?? null,
                 'status'             => $data['status'] ?? SalesMeeting::STATUS_IN_PROGRESS,
                 'type'               => $data['type'],
@@ -297,21 +310,29 @@ class SalesTodoController extends Controller
         }
         $data = $this->validateMeetingPayload($request, $id);
 
-        if (isset($data['type']) && $data['type'] !== $row->type) {
-            $row->type = $data['type'];
-            $row->code = $this->allocateMeetingCode($data['type'], $row->client_id, $row->branch_id);
-        }
+        // The code is issued once and kept when the type changes; the prefix is only the type at creation.
+        if (isset($data['type'])) $row->type = $data['type'];
 
         foreach (['opp_id','customer','person_name','opp_date','email','contact','platform','start_time','end_time','link','venue','agenda'] as $f) {
             if (array_key_exists($f, $data)) $row->{$f} = $data[$f];
         }
         if (isset($data['date'])) $row->date = $data['date'];
+        // A virtual meeting has no venue and a physical one has no link, so a type switch drops the old one.
+        if ($row->type === SalesMeeting::TYPE_VIRTUAL) $row->venue = null;
+        else                                           $row->link = null;
+
+        $dateStr = $row->date instanceof \Carbon\Carbon ? $row->date->toDateString() : (string) $row->date;
+        if ($row->isDirty(['date', 'start_time'])) {
+            $this->assertStartNotPast($dateStr, (string) $row->start_time);
+        }
 
         $this->assertNoScheduleConflict([
             'opp_id'     => $row->opp_id,
             'type'       => $row->type,
             'venue'      => $row->venue,
-            'date'       => $row->date instanceof \Carbon\Carbon ? $row->date->toDateString() : $row->date,
+            'email'      => $row->email,
+            'contact'    => $row->contact,
+            'date'       => $dateStr,
             'start_time' => $row->start_time,
             'end_time'   => $row->end_time,
         ], $row->client_id, $row->branch_id, $row->id);
@@ -381,7 +402,7 @@ class SalesTodoController extends Controller
                 'cancel_reason' => $data['reason'],
                 'cancel_note'   => trim((string) ($data['note'] ?? '')) ?: null,
                 'cancelled_at'  => now(),
-                'cancelled_by'  => null,
+                'cancelled_by'  => $user->name,
                 'cancelled_by_user_id' => $user->id,
             ]);
         } else {
@@ -403,17 +424,18 @@ class SalesTodoController extends Controller
         }
 
         $newDate  = Carbon::parse($data['new_date'])->toDateString();
-        $newStart = Carbon::parse($newDate . ' ' . $data['new_start_time']);
-        $newEnd   = Carbon::parse($newDate . ' ' . $data['new_end_time']);
+        // Every wall-clock time here is IST; the app timezone is UTC, so the zone is passed explicitly.
+        $newStart = Carbon::parse($newDate . ' ' . $data['new_start_time'], 'Asia/Kolkata');
+        $newEnd   = Carbon::parse($newDate . ' ' . $data['new_end_time'], 'Asia/Kolkata');
 
-        if ($newDate < now('Asia/Kolkata')->toDateString() || ($newDate === now('Asia/Kolkata')->toDateString() && $newStart->lte(now('Asia/Kolkata')))) {
-            throw ValidationException::withMessages(['new_date' => ['The new slot must be in the future.']]);
-        }
+        $this->assertInDayWindow($data['new_start_time'], 'new_start_time');
+        $this->assertInDayWindow($data['new_end_time'], 'new_end_time');
+        $this->assertStartNotPast($newDate, $data['new_start_time'], 'new_start_time');
         if ($newEnd->lte($newStart)) {
             throw ValidationException::withMessages(['new_end_time' => ['End Time must be greater than Start Time.']]);
         }
 
-        $currentStart = Carbon::parse($row->date->toDateString() . ' ' . $row->start_time);
+        $currentStart = Carbon::parse($row->date->toDateString() . ' ' . $row->start_time, 'Asia/Kolkata');
         if ($newStart->lte($currentStart)) {
             throw ValidationException::withMessages(['new_start_time' => ['The new slot must be later than the current schedule.']]);
         }
@@ -422,6 +444,8 @@ class SalesTodoController extends Controller
             'opp_id'     => $row->opp_id,
             'type'       => $row->type,
             'venue'      => $row->venue,
+            'email'      => $row->email,
+            'contact'    => $row->contact,
             'date'       => $newDate,
             'start_time' => $data['new_start_time'],
             'end_time'   => $data['new_end_time'],
@@ -468,7 +492,7 @@ class SalesTodoController extends Controller
 
     private function meetingResponse(SalesMeeting $row)
     {
-        $row->load('creator:id,name,email');
+        $row->load(['creator:id,name,email', 'canceller:id,name,email']);
         return response()->json(['status' => true, 'data' => $row]);
     }
 
@@ -494,8 +518,9 @@ class SalesTodoController extends Controller
             $v = trim((string) $value);
             if ($v === '') { return; }
             $label = ucfirst(str_replace('_', ' ', $attribute));
-            if (!preg_match('/^[A-Za-z0-9 ,.\'\-&()\/:]+$/u', $v)) { $fail("Special characters are not allowed in $label."); return; }
-            if (!preg_match('/[A-Za-z]/u', $v)) { $fail("$label must contain letters."); return; }
+            // Letters include accents (José, Müller); marks cover combining accents.
+            if (!preg_match('/^[\p{L}\p{M}\p{N} ,.\'\-&()\/:]+$/u', $v)) { $fail("Special characters are not allowed in $label."); return; }
+            if (!preg_match('/\p{L}/u', $v)) { $fail("$label must contain letters."); return; }
             if (mb_strlen($v) < $min) { $fail("$label must be at least $min characters."); return; }
             if (mb_strlen($v) > $max) { $fail("$label cannot exceed $max characters."); return; }
         };
@@ -523,7 +548,7 @@ class SalesTodoController extends Controller
             'customer'   => ['required','string','max:255', $this->safeTextRule(3, 255)],
             'person_name' => ['nullable','string','max:255', $this->safeTextRule(3, 255)],
             'opp_date'   => ['nullable','date_format:Y-m-d'],
-            'email'      => ['required','email','max:191'],
+            'email'      => ['required','string','max:191', $this->patternRule(self::EMAIL_PATTERN, 'Enter a valid email address.')],
             'contact'    => ['required','string','max:50','regex:/^\+?[\d\s\-]{10,20}$/',
                               function (string $attribute, $value, $fail) {
                                   $digits = preg_replace('/\D/', '', (string) $value);
@@ -537,9 +562,9 @@ class SalesTodoController extends Controller
                 if ($editingId && SalesMeeting::whereKey($editingId)->value('date')?->toDateString() === $day) return;
                 if ($day < now('Asia/Kolkata')->toDateString()) $fail('The meeting date cannot be in the past.');
             }],
-            'start_time' => ['required','date_format:H:i'],
-            'end_time'   => ['required','date_format:H:i','after:start_time'],
-            'link'       => ['nullable','string','max:2048','required_if:type,virtual','url'],
+            'start_time' => ['required','date_format:H:i', $this->dayWindowRule()],
+            'end_time'   => ['required','date_format:H:i','after:start_time', $this->dayWindowRule()],
+            'link'       => ['nullable','string','max:2048','required_if:type,virtual','url:http,https', $this->patternRule(self::LINK_PATTERN, 'Enter a valid link starting with http:// or https://.')],
             'venue'      => ['nullable','string','max:1000','required_if:type,physical',
                               function (string $attribute, $value, $fail) use ($request) {
                                   if ($request->input('type') === 'physical') {
@@ -584,6 +609,10 @@ class SalesTodoController extends Controller
             }
         }
 
+        if (!empty($data['date']) && !empty($data['start_time']) && !empty($data['end_time'])) {
+            $this->assertPersonFree($data, $clientId, $branchId, $ignoreId, $timeField);
+        }
+
         $oppId = $data['opp_id'] ?? null;
         if (!$oppId || empty($data['date']) || empty($data['start_time']) || empty($data['end_time'])) {
             return;
@@ -610,6 +639,74 @@ class SalesTodoController extends Controller
                 'errors'  => [$timeField => ['Time Conflict: A meeting is already scheduled for this time slot.']],
             ], 422));
         }
+    }
+
+    /* A person is the email or phone on the meeting; two live meetings may not overlap for the same one. */
+    private function assertPersonFree(array $data, $clientId, $branchId, ?int $ignoreId, string $timeField): void
+    {
+        $email  = strtolower(trim((string) ($data['email'] ?? '')));
+        $digits = preg_replace('/\D/', '', (string) ($data['contact'] ?? ''));
+        if ($email === '' && $digits === '') return;
+
+        $overlaps = SalesMeeting::query()
+            ->where('client_id', $clientId)
+            ->when(
+                $branchId === null,
+                fn ($q) => $q->whereNull('branch_id'),
+                fn ($q) => $q->where('branch_id', $branchId),
+            )
+            ->whereDate('date', $data['date'])
+            ->where('status', '!=', SalesMeeting::STATUS_CANCELLED)
+            ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
+            ->where('start_time', '<', $data['end_time'])
+            ->where('end_time', '>', $data['start_time'])
+            ->get(['email', 'contact']);
+
+        $taken = $overlaps->contains(fn ($m) =>
+            ($email !== '' && strtolower(trim((string) $m->email)) === $email)
+            || ($digits !== '' && preg_replace('/\D/', '', (string) $m->contact) === $digits));
+
+        if ($taken) {
+            $msg = 'This person already has a meeting at this time.';
+            throw new HttpResponseException(response()->json([
+                'message' => $msg,
+                'errors'  => [$timeField => [$msg]],
+            ], 422));
+        }
+    }
+
+    /* Refuses a start time that is already behind the clock (IST), for a meeting on that date. */
+    private function assertStartNotPast(string $date, string $startTime, string $field = 'start_time'): void
+    {
+        if (Carbon::parse($date . ' ' . $startTime, 'Asia/Kolkata')->lt(now('Asia/Kolkata'))) {
+            throw ValidationException::withMessages([$field => ['This start time has already passed.']]);
+        }
+    }
+
+    private function assertInDayWindow(string $time, string $field): void
+    {
+        if ($time < self::DAY_START || $time > self::DAY_END) {
+            throw ValidationException::withMessages([$field => ['Meeting times must be between ' . self::DAY_START . ' and ' . self::DAY_END . '.']]);
+        }
+    }
+
+    /* A closure, not 'regex:', because a comma in the pattern would split a string rule. */
+    private function patternRule(string $pattern, string $message): \Closure
+    {
+        return function (string $attribute, $value, $fail) use ($pattern, $message) {
+            if (!preg_match($pattern, (string) $value)) $fail($message);
+        };
+    }
+
+    /* Used on the time fields in validateMeetingPayload; the format rule runs first, so the value is HH:mm. */
+    private function dayWindowRule(): \Closure
+    {
+        return function (string $attribute, $value, $fail) {
+            if (!preg_match('/^\d{2}:\d{2}$/', (string) $value)) return;
+            if ($value < self::DAY_START || $value > self::DAY_END) {
+                $fail('Meeting times must be between ' . self::DAY_START . ' and ' . self::DAY_END . '.');
+            }
+        };
     }
 
     private function resolveOwnership($user): array
