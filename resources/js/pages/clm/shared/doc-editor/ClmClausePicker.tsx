@@ -109,11 +109,9 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
   const [fpPos, setFpPos] = useState<CSSProperties>({});
   const [open, setOpen] = useState<Set<number>>(new Set());
   const req = useRef(0);
-  const searchRef = useRef<HTMLInputElement>(null);
   const fpRef = useRef<HTMLDivElement>(null);
   const fbRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => { const t = window.setTimeout(() => searchRef.current?.focus(), 40); return () => window.clearTimeout(t); }, []);
 
   useEffect(() => {
     const t = window.setTimeout(() => setQd(q.trim()), 300);
@@ -247,7 +245,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
               </div>
               <label className="cdcl-search">
                 <CdeSvg d={I.search} s={14} />
-                <input ref={searchRef} value={q} onChange={e => setQ(e.target.value)} placeholder="Search clause name, ID, type or text..." maxLength={100} autoComplete="off" />
+                <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search clause name, ID, type or text..." maxLength={100} autoComplete="off" />
               </label>
               <button type="button" ref={fbRef} className={`cdcl-fbtn${fpOpen ? ' is-open' : ''}`} onClick={() => setFpOpen(v => !v)}>
                 <CdeSvg d={I.filter} s={14} />Filters{filterCount > 0 && <i>{filterCount}</i>}
