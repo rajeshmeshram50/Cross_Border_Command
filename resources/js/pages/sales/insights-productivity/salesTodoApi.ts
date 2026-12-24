@@ -1,51 +1,57 @@
-import api from '../../../api';
+import api, { activeBranchParam } from '../../../api';
+import type { AuthUser } from '../../../types';
 
 /**
- * Thin REST helpers for Sales Matrix → Productivity Tracker
- * (/sales/reminders + /sales/meetings). Mirrors the shape used by
- * leavePlansApi.ts so the page code reads like local CRUD.
- *
- * Backend stores dates as YYYY-MM-DD; this helper converts to the SPA's
- * canonical dd/mm/yyyy display format and back. Times stay HH:mm.
+ * REST helpers for /sales/meetings (Sales Meeting Planner and the lead's Meetings dialogs).
+ * Dates go over the wire as YYYY-MM-DD and times as HH:mm.
  */
 
-export type ReminderStatus = 'In Progress' | 'Done';
-export type MeetingType    = 'virtual' | 'physical';
-export type MeetingStatus  = 'In Progress' | 'Done' | 'Postponed' | 'Cancelled';
+/** Permission module for meetings: the menu, the route guard and the API (SalesTodoController) use the same slug. */
+export const MEETING_MODULE = 'sales.productivity_tracker';
 
-/* Shapes returned by the API — fields mirror the Eloquent column names
- * (snake_case) and are normalised to display-friendly shapes by the
- * caller. */
-export interface ApiReminder {
-  id: number;
-  client_id: number | null;
-  branch_id: number | null;
-  created_by_user_id: number;
-  employee_id: number | null;
-  opp_id: string | null;
-  opp_date: string | null;             // YYYY-MM-DD
-  subject: string;
-  set_date: string;                    // YYYY-MM-DD
-  tat: string;
-  remark: string | null;
-  attachment_path: string | null;
-  attachment_original_name: string | null;
-  attachment_url: string | null;
-  status: ReminderStatus;
-  created_at: string;
-  updated_at: string;
-  creator?: { id: number; name: string; email: string };
+/* Admins pass every meeting check without permission rows (ClmMasterAccess::accessDenial). */
+const MEETING_ADMINS = ['super_admin', 'client_admin', 'client_user'];
+
+/**
+ * What the user may do with meetings, as the API decides it:
+ * - admins: everything, on any meeting in their scope;
+ * - branch users and employees: what their Productivity Tracker grant allows, and changes only to the
+ *   meetings they created (the API returns 403 for anyone else's).
+ * denyEdit / denyDelete give the reason a meeting can't be changed, or '' when it can.
+ */
+export function meetingAccess(user: AuthUser | null | undefined) {
+  const admin = !!user && MEETING_ADMINS.includes(user.user_type);
+  const p = user?.permissions?.[MEETING_MODULE];
+  const can = (k: 'can_view' | 'can_add' | 'can_edit' | 'can_delete') => admin || !!p?.[k];
+  const notOwner = (ownerId: number) => !admin && ownerId !== user?.id;
+  const OWN_ONLY = 'You can change only the meetings you created';
+  return {
+    canView: can('can_view'),
+    canAdd: can('can_add'),
+    denyEdit: (ownerId: number) =>
+      !can('can_edit') ? 'You do not have permission to change meetings' : notOwner(ownerId) ? OWN_ONLY : '',
+    denyDelete: (ownerId: number) =>
+      !can('can_delete') ? 'You do not have permission to delete meetings' : notOwner(ownerId) ? OWN_ONLY : '',
+  };
 }
 
+export type MeetingType   = 'virtual' | 'physical';
+export type MeetingStatus = 'In Progress' | 'Done' | 'Postponed' | 'Cancelled';
+
+/* Shape returned by the API: the sales_meetings columns (snake_case). */
 export interface ApiMeeting {
   id: number;
   client_id: number | null;
   branch_id: number | null;
   created_by_user_id: number;
   employee_id: number | null;
-  code: string;                        // M-001 / P-001
+  code: string;                        // VM-001 / PM-001 (older rows: M-001 / P-001)
   opp_id: string | null;
+  opp_date?: string | null;            // YYYY-MM-DD
+  /** The customer / company. Without an opportunity it holds the person's name. */
   customer: string;
+  /** The person met; null on rows saved before the field existed (customer holds the name then). */
+  person_name?: string | null;
   email: string | null;
   contact: string | null;
   platform: string | null;
@@ -57,78 +63,46 @@ export interface ApiMeeting {
   agenda: string | null;
   status: MeetingStatus;
   type: MeetingType;
+  /** Done: the optional outcome and when it was marked. */
+  outcome?: string | null;
+  done_at?: string | null;
+  /** Postponed: how many times, and every reschedule (oldest first). */
+  postponed_count?: number | null;
+  history?: ApiMeetingPostpone[] | null;
+  /** Cancelled: the reason, remarks, when, and who (a user id; older rows hold a name in cancelled_by instead). */
+  cancel_reason?: string | null;
+  cancel_note?: string | null;
+  cancelled_at?: string | null;
+  cancelled_by?: string | null;
+  cancelled_by_user_id?: number | null;
   created_at: string;
   updated_at: string;
   creator?: { id: number; name: string; email: string };
 }
 
-/* ── REMINDERS ─────────────────────────────────────────────────────── */
-
-export interface ReminderPayload {
-  opp_id?: string;
-  opp_date?: string | null;            // YYYY-MM-DD
-  subject: string;
-  set_date: string;                    // YYYY-MM-DD
-  tat?: string;
-  remark?: string;
-  status?: ReminderStatus;
-  attachment?: File | null;
+export interface ApiMeetingPostpone {
+  from_date: string; from_start: string; from_end: string;
+  to_date: string; to_start: string; to_end: string;
+  reason: string; note: string | null; at: string; by: string;
 }
 
-export const remindersApi = {
-  async list(params?: { scope?: 'mine' | 'all'; status?: ReminderStatus; search?: string }): Promise<ApiReminder[]> {
-    const r = await api.get('/sales/reminders', { params });
-    return (Array.isArray(r.data) ? r.data : r.data?.data) ?? [];
-  },
-
-  async create(payload: ReminderPayload): Promise<ApiReminder> {
-    const r = await api.post('/sales/reminders', buildReminderForm(payload), {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-    return r.data;
-  },
-
-  async update(id: number, payload: ReminderPayload): Promise<ApiReminder> {
-    // Laravel can't parse multipart bodies on PUT, so we route through
-    // POST with `_method=PUT`. The backend's update endpoint is wired to
-    // accept POST at /sales/reminders/{id} for exactly this reason.
-    const fd = buildReminderForm(payload);
-    fd.append('_method', 'PUT');
-    const r = await api.post(`/sales/reminders/${id}`, fd, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-    return r.data;
-  },
-
-  async setStatus(id: number, status: ReminderStatus): Promise<ApiReminder> {
-    const r = await api.patch(`/sales/reminders/${id}/status`, { status });
-    return r.data;
-  },
-
-  async destroy(id: number): Promise<void> {
-    await api.delete(`/sales/reminders/${id}`);
-  },
-};
-
-function buildReminderForm(p: ReminderPayload): FormData {
-  const fd = new FormData();
-  if (p.opp_id !== undefined)   fd.append('opp_id', p.opp_id);
-  if (p.opp_date !== undefined && p.opp_date !== null) fd.append('opp_date', p.opp_date);
-  fd.append('subject',  p.subject);
-  fd.append('set_date', p.set_date);
-  if (p.tat)               fd.append('tat', p.tat);
-  if (p.remark !== undefined) fd.append('remark', p.remark);
-  if (p.status)            fd.append('status', p.status);
-  if (p.attachment instanceof File) fd.append('attachment', p.attachment);
-  return fd;
+/** Extra fields PATCH /status takes: outcome (Done), reason + note (Cancelled, Postponed), the new slot (Postponed). */
+export interface MeetingStatusExtra {
+  outcome?: string;
+  reason?: string;
+  note?: string;
+  new_date?: string;         // YYYY-MM-DD
+  new_start_time?: string;   // HH:mm
+  new_end_time?: string;     // HH:mm
 }
 
-/* ── MEETINGS ──────────────────────────────────────────────────────── */
-
+/** POST / PUT body. Status is not part of it: status changes go through PATCH /status. */
 export interface MeetingPayload {
   type: MeetingType;
   opp_id?: string;
+  opp_date?: string;                   // YYYY-MM-DD
   customer: string;
+  person_name?: string;
   email?: string;
   contact?: string;
   platform?: string;
@@ -138,56 +112,108 @@ export interface MeetingPayload {
   link?: string;
   venue?: string;
   agenda?: string;
-  status?: MeetingStatus;
 }
 
+/** GET /sales/meetings/options: the dropdown lists, the same ones the API validates against. */
+export interface MeetingOptions {
+  platforms: string[];        // virtual meetings
+  meeting_types: string[];    // physical meetings (saved in platform)
+  cancel_reasons: string[];
+  postpone_reasons: string[];
+}
+
+/** Per type, the total and the count per status, for the whole scope (no status / search filter). */
+export type MeetingCounts = Record<MeetingType, { total: number } & Record<MeetingStatus, number>>;
+
+export interface MeetingQuery {
+  scope?: 'mine' | 'all';
+  type?: MeetingType;
+  status?: MeetingStatus;
+  search?: string;
+  date_from?: string;                  // YYYY-MM-DD
+  date_to?: string;                    // YYYY-MM-DD
+}
+/* The list always comes latest meeting date first (then newest id); the API takes no sort parameter. */
+
+const STATUSES: MeetingStatus[] = ['In Progress', 'Done', 'Postponed', 'Cancelled'];
+
+/** Success bodies are { status: true, data }; the list adds count and total. Errors are { status: false, message } or a Laravel 422. */
+type Ok<T> = { status: true; data: T };
+
 export const meetingsApi = {
-  async list(params?: { scope?: 'mine' | 'all'; type?: MeetingType; status?: MeetingStatus; search?: string }): Promise<ApiMeeting[]> {
+  /** One page (default 10 per page, max 200) and the total that matches. */
+  async page(params: MeetingQuery & { page?: number; per_page?: number }): Promise<{ data: ApiMeeting[]; total: number }> {
     const r = await api.get('/sales/meetings', { params });
-    return (Array.isArray(r.data) ? r.data : r.data?.data) ?? [];
+    const data: ApiMeeting[] = r.data?.data ?? [];
+    return { data, total: Number(r.data?.total ?? data.length) };
   },
 
-  async nextCode(type: MeetingType): Promise<string> {
-    const r = await api.get('/sales/meetings/next-code', { params: { type } });
-    return r.data?.code ?? (type === 'physical' ? 'P-001' : 'M-001');
+  /** The tab and status counts: one row per type and status (per_page=1), only the totals are read. 8 small requests in parallel. */
+  async counts(scope: MeetingQuery['scope']): Promise<MeetingCounts> {
+    const types: MeetingType[] = ['virtual', 'physical'];
+    const totals = await Promise.all(types.flatMap(type => STATUSES.map(status =>
+      meetingsApi.page({ scope, type, status, per_page: 1 }).then(r => r.total))));
+    const out = {} as MeetingCounts;
+    types.forEach((type, t) => {
+      const per = Object.fromEntries(STATUSES.map((st, i) => [st, totals[t * STATUSES.length + i]])) as Record<MeetingStatus, number>;
+      out[type] = { ...per, total: STATUSES.reduce((n, st) => n + per[st], 0) };
+    });
+    return out;
   },
 
+  /** The (up to) `n` earliest matching meetings. The list runs latest date first, so they sit on its last pages:
+   *  one request when everything fits in `n`, otherwise the last two pages. Returned earliest first. */
+  async soonest(params: MeetingQuery, n = 50): Promise<ApiMeeting[]> {
+    const first = await meetingsApi.page({ ...params, page: 1, per_page: n });
+    let rows = first.data;
+    if (first.total > n) {
+      const last = Math.ceil(first.total / n);
+      const tail = await Promise.all([last - 1, last].filter(p => p > 1).map(p => meetingsApi.page({ ...params, page: p, per_page: n })));
+      rows = tail.flatMap(p => p.data);
+    }
+    const key = (m: ApiMeeting) => `${m.date.slice(0, 10)} ${m.start_time ?? ''}`;
+    return [...rows].sort((a, b) => key(a).localeCompare(key(b))).slice(0, n);
+  },
+
+  /** Every matching meeting: pages of 200 (the API maximum), the rest fetched together after the first.
+   *  For bounded sets only (one calendar month, one opportunity), never the whole list. */
+  async all(params: MeetingQuery): Promise<ApiMeeting[]> {
+    const per_page = 200;
+    const first = await meetingsApi.page({ ...params, page: 1, per_page });
+    const pages = Math.ceil(first.total / per_page);
+    if (pages <= 1) return first.data;
+    const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => meetingsApi.page({ ...params, page: i + 2, per_page })));
+    // A row added or removed between page requests can repeat across pages; keep one per id.
+    const seen = new Set<number>();
+    return [first, ...rest].flatMap(p => p.data).filter(m => !seen.has(m.id) && !!seen.add(m.id));
+  },
+
+  async options(): Promise<MeetingOptions> {
+    const r = await api.get<Ok<MeetingOptions>>('/sales/meetings/options');
+    const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+    const d = r.data?.data;
+    return { platforms: list(d?.platforms), meeting_types: list(d?.meeting_types), cancel_reasons: list(d?.cancel_reasons), postpone_reasons: list(d?.postpone_reasons) };
+  },
+
+  /** An admin's meeting is saved under the branch picked in the switcher (the API reads branch_id from the body). */
   async create(payload: MeetingPayload): Promise<ApiMeeting> {
-    const r = await api.post('/sales/meetings', payload);
-    return r.data;
+    const r = await api.post<Ok<ApiMeeting>>('/sales/meetings', { ...payload, ...activeBranchParam() });
+    return r.data.data;
   },
 
   async update(id: number, payload: MeetingPayload): Promise<ApiMeeting> {
-    const r = await api.put(`/sales/meetings/${id}`, payload);
-    return r.data;
+    const r = await api.put<Ok<ApiMeeting>>(`/sales/meetings/${id}`, payload);
+    return r.data.data;
   },
 
-  async setStatus(id: number, status: MeetingStatus): Promise<ApiMeeting> {
-    const r = await api.patch(`/sales/meetings/${id}/status`, { status });
-    return r.data;
+  async setStatus(id: number, status: MeetingStatus, extra: MeetingStatusExtra = {}): Promise<ApiMeeting> {
+    const r = await api.patch<Ok<ApiMeeting>>(`/sales/meetings/${id}/status`, { status, ...extra });
+    return r.data.data;
   },
 
-  async destroy(id: number): Promise<void> {
-    await api.delete(`/sales/meetings/${id}`);
+  /** Used by the lead's Meetings list. Done and Cancelled meetings are kept as records (the API refuses with 422). Returns the deleted id. */
+  async destroy(id: number): Promise<number> {
+    const r = await api.delete<Ok<{ id: number }>>(`/sales/meetings/${id}`);
+    return Number(r.data?.data?.id ?? id);
   },
-};
-
-/* ── Date format helpers — bridge backend YYYY-MM-DD ↔ display dd/mm/yyyy. */
-export const isoToDisplay = (iso: string | null | undefined): string => {
-  if (!iso) return '';
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-  if (!m) return iso;
-  return `${m[3]}/${m[2]}/${m[1]}`;
-};
-
-export const displayToIso = (display: string | null | undefined): string => {
-  if (!display) return '';
-  const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(display);
-  if (!m) return display;
-  return `${m[3]}-${m[2]}-${m[1]}`;
-};
-
-export const hmsToHm = (t: string | null | undefined): string => {
-  if (!t) return '';
-  return t.length >= 5 ? t.slice(0, 5) : t;
 };

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
+import { meetingsApi } from '../../insights-productivity/salesTodoApi';
+import { OPTIONS_FAILED, useMeetingOptions } from '../../insights-productivity/meeting-planner/meetingOptions';
+import { EMAIL_RE, URL_RE, agendaError, apiErrors, apiMessage, phoneError, textError } from '../../insights-productivity/meeting-planner/meetingModel';
 import { MasterSelect } from '../../../../components/ui/MasterSelect';
 import { MasterDatePicker } from '../../../../components/ui/MasterDatePicker';
 import { MasterTimePicker } from '../../../../components/ui/MasterTimePicker';
@@ -13,14 +15,17 @@ import '../../insights-productivity/SalesTodo.css';
  * Mirrors the Productivity Tracker (SalesTodo) Add Meeting form so the
  * UX is consistent across both pages. Auto-fetches Opportunity ID +
  * Date from the current lead (read-only chips at top), then captures
- * the meeting details and posts to /sales/meetings.
+ * the meeting details and posts to /sales/meetings. Platforms / meeting types come from
+ * GET /sales/meetings/options and the field checks are the planner's (the API's rules).
  * ───────────────────────────────────────────────────────────────────────── */
 
 type MeetingType   = 'virtual' | 'physical';
-type MeetingStatus = 'In Progress' | 'Done' | 'Postponed' | 'Cancelled';
 
-const VIRTUAL_PLATFORMS  = ['Zoom', 'Google Meet', 'Microsoft Teams', 'Webex', 'Phone Call'];
-const PHYSICAL_PLATFORMS = ['Office Visit', 'Client Site', 'Trade Fair', 'Conference', 'Factory Visit', 'Port Visit'];
+/** API field → form field, for 422 errors. */
+const API_FIELD: Record<string, string> = {
+  customer: 'customer', person_name: 'customer', email: 'email', contact: 'contact', platform: 'platform', link: 'link',
+  venue: 'venue', date: 'date', start_time: 'startTime', end_time: 'endTime', agenda: 'agenda',
+};
 
 function toIsoDate(input: string | undefined | null): string | undefined {
   if (!input) return undefined;
@@ -70,6 +75,7 @@ export default function MeetingsForLeadModal({
   open, oppId, oppDate, defaultCustomer, defaultContact, defaultEmail, onClose,
 }: Props) {
   const toast = useToast();
+  const lists = useMeetingOptions();
 
   const [type, setType]           = useState<MeetingType>('virtual');
   const [customer, setCustomer]   = useState('');
@@ -90,7 +96,6 @@ export default function MeetingsForLeadModal({
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime]     = useState('');
   const [agenda, setAgenda]       = useState('');
-  const [status, setStatus]       = useState<MeetingStatus>('In Progress');
   const [saving, setSaving]       = useState(false);
   const [formError, setFormError] = useState('');
   /* Per-field inline errors — every empty/invalid required field is flagged
@@ -113,7 +118,6 @@ export default function MeetingsForLeadModal({
     setStartTime('');
     setEndTime('');
     setAgenda('');
-    setStatus('In Progress');
     setFormError('');
     setErrors({});
   }, [open, defaultCustomer, defaultContact, defaultEmail]);
@@ -129,18 +133,14 @@ export default function MeetingsForLeadModal({
     const e: Record<string, string> = {};
 
     const cust = customer.trim();
-    if (!cust) e.customer = 'Person Name is required.';
-    else if (!/[A-Za-z]/.test(cust)) e.customer = 'Person Name must contain letters.';
-    else if (!/^[A-Za-z][A-Za-z0-9 .,'&()\-]{1,99}$/.test(cust)) e.customer = 'Invalid characters or length.';
-
     const contactRaw = contact.trim();
-    if (!contactRaw) e.contact = 'Contact Number is required.';
-    else {
-      const digits = contactRaw.replace(/\D/g, '');
-      if (digits.length < 10) e.contact = 'Must be at least 10 digits.';
-      else if (digits.length > 15) e.contact = 'Cannot be more than 15 digits.';
-      else if (!/^\+?[\d\s\-]+$/.test(contactRaw)) e.contact = 'Only digits, spaces, dashes and a leading +.';
-    }
+    const emailRaw = email.trim();
+    // Same rules as the API (and the Sales Meeting Planner form).
+    const put = (k: string, msg: string) => { if (msg) e[k] = msg; };
+    put('customer', textError(cust, 'Person Name', 3, 255));
+    put('contact', phoneError(contactRaw));
+    if (!emailRaw) e.email = 'Person Email is required.';
+    else if (!EMAIL_RE.test(emailRaw)) e.email = 'Email is invalid.';
 
     if (!platform) e.platform = type === 'physical' ? 'Meeting Type is required.' : 'Platform is required.';
 
@@ -149,16 +149,9 @@ export default function MeetingsForLeadModal({
     const venueRaw  = venue.trim();
     if (isVirtual) {
       if (!linkRaw) e.link = 'Meeting Link is required.';
-      else {
-        try {
-          const u = new URL(linkRaw);
-          if (!/^https?:$/.test(u.protocol)) throw new Error();
-        } catch { e.link = 'Must be a valid http(s) URL (e.g. https://meet.google.com/abc-def-ghi).'; }
-      }
+      else if (!URL_RE.test(linkRaw)) e.link = 'Must be a valid http(s) URL (e.g. https://meet.google.com/abc-def-ghi).';
     } else {
-      if (!venueRaw) e.venue = 'Place / Venue is required.';
-      else if (!/[A-Za-z]/.test(venueRaw)) e.venue = 'Must contain letters, not just symbols or digits.';
-      else if (venueRaw.length < 3 || venueRaw.length > 200) e.venue = 'Must be between 3 and 200 characters.';
+      put('venue', textError(venueRaw, 'Place / Venue', 3, 1000));
     }
 
     if (!date)      e.date = 'Meeting Date is required.';
@@ -173,43 +166,37 @@ export default function MeetingsForLeadModal({
     else if (startTime && toMin(endTime) - toMin(startTime) < 15) e.endTime = 'Meeting must be at least 15 minutes long (End ≥ Start + 15 min).';
 
     const agendaRaw = agenda.trim();
-    if (!agendaRaw) e.agenda = 'Meeting Agenda is required.';
-    else if (agendaRaw.length < 2) e.agenda = 'Must be at least 2 characters.';
-    else if (agendaRaw.length > 1000) e.agenda = 'Cannot exceed 1000 characters.';
-
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) e.email = 'Email is invalid.';
+    put('agenda', agendaError(agendaRaw, 'Meeting Agenda'));
 
     if (Object.keys(e).length) { setErrors(e); return; }
     setErrors({});
 
     setSaving(true);
     try {
-      await api.post('/sales/meetings', {
+      await meetingsApi.create({
         type,
         opp_id: oppId,
+        opp_date: toIsoDate(oppDate),
         customer: cust,
-        email: email.trim() || undefined,
+        person_name: cust,
+        email: emailRaw,
         contact: contactRaw,
         platform,
-        date: toIsoDate(date),
+        date: toIsoDate(date) ?? date,
         start_time: startTime,
         end_time: endTime,
         link: isVirtual ? linkRaw : undefined,
         venue: isVirtual ? undefined : venueRaw,
         agenda: agendaRaw,
-        status,
       });
       toast.success('Meeting added', 'Saved to this opportunity');
       onClose();
-    } catch (e: any) {
-      const status = e?.response?.status;
-      const errors = e?.response?.data?.errors as Record<string, string[]> | undefined;
-      const firstErr = errors ? Object.values(errors)[0]?.[0] : undefined;
-      if (status === 413) {
-        setFormError('Attachment is too large.');
-      } else {
-        setFormError(firstErr ?? e?.response?.data?.message ?? 'Could not save meeting');
-      }
+    } catch (ex) {
+      // Field errors go under their fields; anything else shows in the banner.
+      const byField = apiErrors(ex);
+      const mapped = Object.fromEntries(Object.entries(byField).filter(([k]) => API_FIELD[k]).map(([k, v]) => [API_FIELD[k], v]));
+      if (Object.keys(mapped).length) setErrors(mapped);
+      else setFormError(apiMessage(ex, 'Could not save meeting'));
     } finally {
       setSaving(false);
     }
@@ -283,7 +270,7 @@ export default function MeetingsForLeadModal({
           <div className="td-form-row">
             {fld('Person Name', 'customer', true,
               <input className={`td-inp ${errors.customer ? 'td-inp-err' : ''}`} value={customer} onChange={e => { setCustomer(e.target.value); clearErr('customer'); }} placeholder="Person name" />)}
-            {fld('Person Email', 'email', false,
+            {fld('Person Email', 'email', true,
               <input className={`td-inp ${errors.email ? 'td-inp-err' : ''}`} type="email" value={email} onChange={e => { setEmail(e.target.value); clearErr('email'); }} placeholder="Email address" />)}
           </div>
           <div className="td-form-row">
@@ -307,7 +294,9 @@ export default function MeetingsForLeadModal({
               <MasterSelect
                 value={platform}
                 onChange={(v) => { setPlatform(v); clearErr('platform'); }}
-                options={(type === 'physical' ? PHYSICAL_PLATFORMS : VIRTUAL_PLATFORMS).map(p => ({ value: p, label: p }))}
+                options={((type === 'physical' ? lists.options?.meeting_types : lists.options?.platforms) ?? []).map(p => ({ value: p, label: p }))}
+                loading={lists.loading}
+                emptyText={lists.failed ? OPTIONS_FAILED : undefined}
                 placeholder={type === 'physical' ? 'Select type' : 'Select platform'}
                 invalid={!!errors.platform}
               />)}

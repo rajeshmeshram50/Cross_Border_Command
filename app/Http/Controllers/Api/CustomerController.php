@@ -37,7 +37,7 @@ class CustomerController extends Controller
             $user = $request->user();
             $rows = Customer::query()
                 ->forUser($user, $request->integer('branch_id') ?: null)
-                ->select(['id', 'customer_code', 'company_name'])
+                ->select(['id', 'customer_code', 'company_name', 'type'])
                 ->orderByDesc('id')
                 // The main contact inside the same query (see JsonRelations).
                 ->tap(fn ($q) => JsonRelations::select($q, ['primaryAddress']))
@@ -50,6 +50,10 @@ class CustomerController extends Controller
                     'country' => $c->primaryAddress?->country,
                     'phone'   => $c->primaryAddress?->cp_contact,
                     'email'   => $c->primaryAddress?->cp_email,
+                    // For the CTC counterparty picker: Customer Type, state and main contact.
+                    'type'           => $c->type,
+                    'state'          => $c->primaryAddress?->state,
+                    'contact_person' => $c->primaryAddress?->cp_name,
                 ])
                 ->all();
 

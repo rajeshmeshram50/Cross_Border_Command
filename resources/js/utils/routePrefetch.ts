@@ -1,4 +1,5 @@
 import { pendingCount } from '../api';
+import { FEATURE_FLAGS } from '../constants';
 
 const ROUTES: Record<string, () => Promise<unknown>> = {
   '/branches/users':                        () => import('../pages/UsersPage'),
@@ -118,6 +119,8 @@ const ROUTES: Record<string, () => Promise<unknown>> = {
   '/settings':                              () => import('../pages/Settings'),
   '/suppliers':                             () => import('../pages/p2p/p2p-master-management/supplier-management/Vendors'),
 };
+// Case to Case and its two lists are switched off: their links fall through to the CLM stub (pattern below).
+if (!FEATURE_FLAGS.clmCaseToCase) ['/clm/case-to-case', '/clm/agreements-sent', '/clm/agreements-to-approve'].forEach(p => { delete ROUTES[p]; });
 
 const PATTERNS: [RegExp, string, () => Promise<unknown>][] = [
   [/^\/master\/[^/]+$/,                      'master',        () => import('../pages/master/MasterPage')],

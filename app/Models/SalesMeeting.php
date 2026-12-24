@@ -27,19 +27,58 @@ class SalesMeeting extends Model
         self::STATUS_CANCELLED,
     ];
 
+    public const POSTPONE_REASONS = [
+        'Customer requested reschedule',
+        'Customer unavailable on this date',
+        'Our team member unavailable',
+        'Travel / logistics issue',
+        'Technical / connectivity issue',
+        'Awaiting documents or information',
+        'Public holiday / local event',
+        'Other',
+    ];
+
+    public const CANCEL_REASONS = [
+        'Customer not interested anymore',
+        'Requirement already fulfilled',
+        'Opportunity lost / disqualified',
+        'Customer not reachable',
+        'Duplicate meeting scheduled',
+        'Meeting no longer required',
+        'Other',
+    ];
+
+    public const PLATFORMS = [
+        'Google Meet', 'Microsoft Teams', 'Zoom', 'Webex', 'Skype', 'WhatsApp Video', 'Other',
+    ];
+
+    /* Physical meetings send their meeting type in the platform field (same list as the form). */
+    public const MEETING_TYPES = [
+        'Client Office Visit', 'Our Office Meeting', 'Site / Factory Visit', 'Product Demo',
+        'Trade Show / Exhibition', 'Business Lunch / Dinner', 'Negotiation Meeting', 'Other',
+    ];
+
     protected $fillable = [
         'client_id', 'branch_id',
         'created_by_user_id', 'employee_id',
         'code',
-        'opp_id', 'customer', 'email', 'contact',
+        'opp_id', 'opp_date', 'customer', 'person_name', 'email', 'contact',
         'platform',
         'date', 'start_time', 'end_time',
         'link', 'venue', 'agenda',
         'status', 'type',
+        'outcome', 'done_at',
+        'postponed_count', 'history',
+        'cancel_reason', 'cancel_note', 'cancelled_at', 'cancelled_by', 'cancelled_by_user_id',
     ];
 
     protected $casts = [
-        'date' => 'date',
+        'date'            => 'date:Y-m-d',
+        'opp_date'        => 'date:Y-m-d',
+        'done_at'         => 'datetime',
+        'cancelled_at'    => 'datetime',
+        'postponed_count' => 'integer',
+        'history'         => 'array',
     ];
 
     public function client(): BelongsTo
@@ -55,6 +94,12 @@ class SalesMeeting extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by_user_id');
+    }
+
+    /* Who cancelled: the logged-in user at the time, so the name shows even when an admin cancels another user's meeting. */
+    public function canceller(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cancelled_by_user_id');
     }
 
     public function employee(): BelongsTo

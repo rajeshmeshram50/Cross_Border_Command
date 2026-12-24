@@ -365,7 +365,9 @@ class ClmClauseController extends Controller
     private function clauseUsageSet(int $clientId): array
     {
         $sources = [
-            ['ctc_contracts', "coalesce(t.content, '') || ' ' || coalesce(t.versions::jsonb::text, '')"],
+            // Older version contents live in ctc_contract_versions (no longer in the versions JSON).
+            ['ctc_contracts', "coalesce(t.content, '')"],
+            ['ctc_contract_versions', "coalesce(t.content, '')"],
             ['clm_agreement_library', "coalesce(t.content, '')"],
             ['clm_tnc_library', "coalesce(t.content, '')"],
             ['clm_trade_doc_library', "coalesce(t.content, '')"],
@@ -405,7 +407,8 @@ class ClmClauseController extends Controller
         // The same Clause Library picker also inserts clauses into Agreement Library templates, T&C
         // entries and Trade Document drafts - a clause printed in any of them is in use too.
         $sources = [
-            ['ctc_contracts', "coalesce(content, '') || ' ' || coalesce(versions::jsonb::text, '')"],
+            ['ctc_contracts', "coalesce(content, '')"],
+            ['ctc_contract_versions', "coalesce(content, '')"],
             ['clm_agreement_library', "coalesce(content, '')"],
             ['clm_tnc_library', "coalesce(content, '')"],
             ['clm_trade_doc_library', "coalesce(content, '')"],
