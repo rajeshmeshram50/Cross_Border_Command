@@ -6,13 +6,13 @@ import { saveApiBlob } from '../../../utils/downloadFile';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import Tooltip from '../../../components/ui/Tooltip';
 import {
-  MasterIcon, MasterPopup, MasterPopupButton, MasterPopupNote, MasterMapCard, MasterPopupCard, MasterFormGrid, MasterStagesSkeleton,
+  MasterIcon, MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTableBox, MasterTable, MasterFormGrid, MasterStagesSkeleton,
   MkSr, MkEntity, MkLine, MkLineSep, MkClip, MkTag, MkPill, MkBadge,
   type MasterColumn,
 } from '../../../components/master-kit';
 import { plural } from '../shared/clmShared';
 import { CLM_ICON as ICON, ByLine, countOf, splitList } from '../shared/clmMasterList';
-import { PARTY_HINTS, PARTY_LABELS, PARTY_SUPPLIER_GROUPS } from './tradeDocParty';
+import { PARTY_HINTS, PARTY_LABELS, PARTY_SUPPLIER_GROUPS, PARTY_TITLES } from './tradeDocParty';
 import '../shared/clm-wizard.css';
 import './trade-doc-wizard.css';
 import './clm-library.css';
@@ -126,11 +126,11 @@ export function ClmLibPartyCell({ party, onMore }: { party?: string | null; onMo
   );
 }
 
-const partyColumns = (sup: boolean) => (start: number): MasterColumn<string>[] => [
-  { key: 'sr', label: 'Sr. No', width: 70, render: (_v, i) => <MkSr n={start + i + 1} /> },
+const partyColumns = (sup: boolean): MasterColumn<string>[] => [
+  { key: 'sr', label: 'Sr. No', width: 70, render: (_v, i) => <MkSr n={i + 1} /> },
   { key: 'party', label: sup ? 'Supplier Category' : 'Party', width: 360, grow: true, align: 'left', indent: true,
     render: v => (
-      <MkEntity icon={isSupplier(v) ? ICON.truck : v === 'Consignee' ? ICON.home : ICON.user} title={PARTY_LABELS[v] ?? v} fit>
+      <MkEntity icon={isSupplier(v) ? ICON.truck : v === 'Consignee' ? ICON.home : ICON.user} title={PARTY_TITLES[v] ?? PARTY_LABELS[v] ?? v} fit>
         {PARTY_HINTS[v] && <MkLine><MkClip text={PARTY_HINTS[v]} max={44} /></MkLine>}
       </MkEntity>
     ) },
@@ -170,9 +170,11 @@ export function ClmLibPartyPopup({ code, title, party, editLabel, onClose }: {
       onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Read-only · change from {editLabel}</MasterPopupNote>}
       footer={<MasterPopupButton primary onClick={onClose}>Close</MasterPopupButton>}>
-      <MasterMapCard icon={sup ? ICON.truck : ICON.users} cardTitle={sup ? 'Supplier Categories' : 'Customer Side Parties'}
-        rows={tokens} rowKey={v => v} columns={partyColumns(sup)} searchable={false}
-        unit={sup ? 'categories' : 'parties'} emptyTitle="No applicable parties" />
+      <MasterPopupCard icon={sup ? ICON.truck : ICON.users} title={sup ? 'Supplier Categories' : 'Customer Side Parties'} count={tokens.length}>
+        <MasterPopupTableBox>
+          <MasterTable columns={partyColumns(sup)} rows={tokens} rowKey={v => v} maxRows={5} empty="No applicable parties" />
+        </MasterPopupTableBox>
+      </MasterPopupCard>
     </MasterPopup>
   );
 }

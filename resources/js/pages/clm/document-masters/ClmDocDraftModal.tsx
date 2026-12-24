@@ -21,7 +21,7 @@ import HeaderFooterPanel, {
   type HeaderConfig, type FooterConfig,
 } from '../../hrms/doc-templates/HeaderFooterPanel';
 import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
-import { PARTY_SUPPLIER, expandParty } from './tradeDocParty';
+import { PARTY_HINTS, PARTY_SUPPLIER, PARTY_TITLES, expandParty } from './tradeDocParty';
 import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { ClmWordImportDialog, DEFAULT_PAGE_SETUP, WORD_IMPORT_ACCEPT, clmPageSize, wordImportExt, type ClmPageSetup, type ClmWordImportMode } from '../shared/doc-editor/ClmDocChrome';
 
@@ -157,17 +157,17 @@ const custSideOf = (parties: Set<string>): CustSide | '' => {
   return buyer && cons ? 'both' : buyer ? 'customer' : cons ? 'consignee' : '';
 };
 
-const SUPPLIER_META: Record<string, { title: string; desc: string; icon: ReactNode }> = {
-  'Supplier-Material / Goods': { title: 'Material / Goods Supplier', desc: 'Raw material & finished goods', icon: svg(17, P.box, 2) },
-  'Supplier-FFD / Transporter': { title: 'FFD / Transporter Supplier', desc: 'Freight forwarding & transport', icon: svg(17, P.truck, 2) },
-  'Supplier-Soft Service': { title: 'Soft Services Supplier', desc: 'Housekeeping, support & soft services', icon: svg(17, <path d="M12 2l3 6 6 1-4.5 4.5L18 20l-6-3-6 3 1.5-6.5L3 9l6-1z" />, 2) },
-  'Supplier-Trackable': { title: 'Trackable Services Supplier', desc: 'Services tracked by milestones', icon: svg(17, <><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></>, 2) },
-  'Supplier-Consumable': { title: 'Consumable Services Supplier', desc: 'Consumables & recurring supplies', icon: svg(17, <><path d="M6 2h12v4H6z" /><path d="M6 6l1 16h10l1-16" /></>, 2) },
-  'Supplier-Professional': { title: 'Professional Services Supplier', desc: 'Consulting, legal & audit', icon: svg(17, <><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></>, 2) },
-  'Supplier-Utility': { title: 'Utility Services Supplier', desc: 'Power, water & utilities', icon: svg(17, <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />, 2) },
-  'Supplier-Facility': { title: 'Facility Services Supplier', desc: 'Facility & premises management', icon: svg(17, <><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M10 22v-4h4v4" /></>, 2) },
-  'Supplier-Maintenance': { title: 'Maintenance Services Supplier', desc: 'Repair & upkeep services', icon: svg(17, <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />, 2) },
-  'Supplier-Outsourcing': { title: 'Outsourcing Services Supplier', desc: 'Manpower & outsourced operations', icon: svg(17, <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><polyline points="16 11 18 13 22 9" /></>, 2) },
+const SUPPLIER_ICON: Record<string, ReactNode> = {
+  'Supplier-Material / Goods': svg(17, P.box, 2),
+  'Supplier-FFD / Transporter': svg(17, P.truck, 2),
+  'Supplier-Soft Service': svg(17, <path d="M12 2l3 6 6 1-4.5 4.5L18 20l-6-3-6 3 1.5-6.5L3 9l6-1z" />, 2),
+  'Supplier-Trackable': svg(17, <><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></>, 2),
+  'Supplier-Consumable': svg(17, <><path d="M6 2h12v4H6z" /><path d="M6 6l1 16h10l1-16" /></>, 2),
+  'Supplier-Professional': svg(17, <><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></>, 2),
+  'Supplier-Utility': svg(17, <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />, 2),
+  'Supplier-Facility': svg(17, <><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M10 22v-4h4v4" /></>, 2),
+  'Supplier-Maintenance': svg(17, <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />, 2),
+  'Supplier-Outsourcing': svg(17, <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><polyline points="16 11 18 13 22 9" /></>, 2),
 };
 
 const TITLE_MIN = 3;
@@ -1117,7 +1117,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                   {custPick && <div className="tdwz-lock">{WZ_ICON.lock}Customer side is selected — clear the customer selection to choose suppliers.</div>}
                   <div className="tdwz-sup">
                     {PARTY_SUPPLIER.map(p => {
-                      const meta = SUPPLIER_META[p.value];
                       const on = parties.has(p.value);
                       const blocked = !kind.supplierOk(p.value) && !on;
                       const off = !!custPick || blocked;
@@ -1125,8 +1124,8 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                         <button key={p.value} type="button" role="checkbox" aria-checked={on} disabled={off}
                           title={blocked && !custPick ? `Not available for ${nounLc}s` : undefined}
                           className={`tdwz-card tdwz-card--s${on ? ' is-on' : ''}${off ? ' is-dis' : ''}`} onClick={() => toggleParty(p.value)}>
-                          <span className="tdwz-card__ic">{meta?.icon ?? WZ_ICON.box}</span>
-                          <span className="tdwz-card__tx"><b>{meta?.title ?? p.label}</b><small>{meta?.desc ?? ''}</small></span>
+                          <span className="tdwz-card__ic">{SUPPLIER_ICON[p.value] ?? WZ_ICON.box}</span>
+                          <span className="tdwz-card__tx"><b>{PARTY_TITLES[p.value] ?? p.label}</b><small>{PARTY_HINTS[p.value] ?? ''}</small></span>
                           <span className="tdwz-chk">{MasterIcon.check(11, 3.2)}</span>
                         </button>
                       );

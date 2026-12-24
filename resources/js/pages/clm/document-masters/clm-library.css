@@ -23,7 +23,13 @@
 .cdl-pp .mk-pill { height: 22px; padding: 0 9px 0 8px; border-color: #a5e6f1; letter-spacing: normal; }
 .cdl-pp .mk-pill > i { background: #06b6d4; box-shadow: 0 0 0 3px rgba(6, 182, 212, .18); }
 .cdl-pp .mk-tbl tbody tr:nth-child(even):not(:hover) td { background: none; }
+.cdl-pp .mk-entity { align-items: center; gap: 12px; }
+.cdl-pp .mk-entity__ico { flex-basis: 34px; width: 34px; height: 34px; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); }
+.cdl-pp .mk-entity > .mk-body { gap: 3px; }
+.cdl-pp .mk-title > b { font-size: 13px; font-weight: 700; line-height: 1.25; color: #0f172a; }
+.cdl-pp .mk-line { line-height: 1.3; }
 [data-bs-theme="dark"] .cdl-seg__sh { border-color: #0f1d25; }
+[data-bs-theme="dark"] .cdl-pp .mk-title > b { color: #f1f5f9; }
 
 .cdl-dl-backdrop { position: fixed; inset: 0; z-index: 1090; }
 .cdl-dl-lock { position: fixed; inset: 0; z-index: 1090; cursor: progress; }
