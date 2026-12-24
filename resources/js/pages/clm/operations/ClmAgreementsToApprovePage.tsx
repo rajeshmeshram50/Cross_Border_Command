@@ -19,14 +19,17 @@ import CtcViewPopup from './CtcViewPopup';
 import {
   IC, saveBlob, useCtcLookups, useCtcExtras,
   CtcTypeCell, CtcPartyCell, CtcOrgCell, CtcTermCell, CtcApprovalBar, CtcCounterpartiesPopup, CtcApproversPopup, CtcDownloadMenu,
-  type CtcState,
+  type CtcState, type DraftRound,
 } from './ctcListKit';
-import CtcClarificationDrawer from './CtcClarificationDrawer';
+import CtcClarificationDrawer, { type CtcNote } from './CtcClarificationDrawer';
 import './ctc.css';
 import TableFooter from '../../../components/ui/TableFooter';
 import { clmApiProblem, paginate } from '../shared/clmShared';
 
-type AtaRow = AtaContract & { dbId: number };
+type AtaRow = AtaContract & {
+  dbId: number; notes?: CtcNote[]; agreementTypeCode?: string | null;
+  counterparties?: { code?: string | null; referredAs?: string | null }[];
+};
 
 const dateTimeParts = (s: string): { date: string; time: string } => {
   if (!s || s === '—') return { date: s || '—', time: '' };
@@ -71,12 +74,24 @@ const rejectedBy = (r: AtaRow, me?: string | null): string | null => {
   const who = (r.approvers ?? []).find(a => String(a.status).toLowerCase() === 'rejected');
   return who && me && norm(who.name) !== norm(me) ? who.name : null;
 };
-const myLine = (r: AtaRow, me?: string | null): [string, CtcState] => {
+type Me = { name?: string | null; email?: string | null } | null | undefined;
+/** A clarification I raised: matched by email, by name when it has no email (same as the backend). */
+const raisedByMe = (c: { by?: string | null; by_email?: string | null }, me: Me): boolean => {
+  const byEmail = norm(c.by_email);
+  if (byEmail) return !!me?.email && byEmail === norm(me.email);
+  return !!me?.name && norm(c.by) === norm(me.name);
+};
+const myLine = (r: AtaRow, me: Me): [string, CtcState] => {
   if (r.status === 'approved') return ['Approved by you', 'ok'];
-  if (r.status === 'rejected') { const by = rejectedBy(r, me); return [by ? `Rejected by ${by}` : 'Rejected by you', 'x']; }
-  if (r.status === 'clarification') return [(r.clarifications ?? []).some(c => c.response && !c.resolved) ? 'Response received' : 'Awaiting response', 'c'];
+  if (r.status === 'rejected') { const by = rejectedBy(r, me?.name); return [by ? `Rejected by ${by}` : 'Rejected by you', 'x']; }
+  if (r.status === 'clarification') {
+    const mine = (r.clarifications ?? []).filter(c => raisedByMe(c, me));
+    return [mine.some(c => c.response && !c.resolved) ? 'Response received' : 'Awaiting response', 'c'];
+  }
   return ['Awaiting your approval', 'p'];
 };
+/** The chip in the Approve / Reject popups (prototype wording). */
+const decideLine = (r: AtaRow, me: Me): [string, CtcState] => (r.status === 'clarification' ? ['Clarification raised', 'c'] : myLine(r, me));
 
 export default function ClmAgreementsToApprovePage() {
   const toast = useToast();
@@ -89,7 +104,7 @@ export default function ClmAgreementsToApprovePage() {
   const [menuFor, setMenuFor] = useState<{ id: string; left: number; top: number } | null>(null);
   const [cpsFor, setCpsFor] = useState<AtaRow | null>(null);
   const [apprFor, setApprFor] = useState<AtaRow | null>(null);
-  const [verFor, setVerFor] = useState<{ code: string; dbId: number; versions: CtcVersion[] } | null>(null);
+  const [verFor, setVerFor] = useState<{ code: string; dbId: number; versions: CtcVersion[]; rounds: DraftRound[]; by: string } | null>(null);
   const [verBusy, setVerBusy] = useState<string | null>(null);
   const [clarId, setClarId] = useState<string | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
@@ -174,8 +189,9 @@ export default function ClmAgreementsToApprovePage() {
     if (!row.dbId || verBusy) return;
     setVerBusy(row.id);
     try {
-      const res = await api.get<{ data?: { code?: string; versions?: CtcVersion[] } }>(`/clm/ctc-contracts/${row.dbId}`);
-      setVerFor({ code: String(res.data?.data?.code ?? row.id), dbId: row.dbId, versions: res.data?.data?.versions ?? [] });
+      const res = await api.get<{ data?: { code?: string; versions?: CtcVersion[]; draft_rounds?: DraftRound[]; created_by_name?: string | null } }>(`/clm/ctc-contracts/${row.dbId}`);
+      const d = res.data?.data;
+      setVerFor({ code: String(d?.code ?? row.id), dbId: row.dbId, versions: d?.versions ?? [], rounds: d?.draft_rounds ?? [], by: String(d?.created_by_name ?? '') });
     } catch (e) {
       toast.error('Could not load', clmApiProblem(e, 'Failed to fetch the version history.'));
     } finally {
@@ -195,17 +211,29 @@ export default function ClmAgreementsToApprovePage() {
     setApproveId(null); setReviewId(null);
     load();
   };
-  const raise = async (row: AtaRow, text: string, followUpOf?: number) => {
+  const raise = async (row: AtaRow, text: string, followUp?: { n: number; id?: number }) => {
     try {
-      await api.post(`/clm/ctc-contracts/${row.dbId}/clarify`, followUpOf
-        ? { query: `Follow-up on #${followUpOf}: ${text}`, follow_up_of: followUpOf }
-        : { query: text });
-      toast.info(followUpOf ? `Follow-up sent on clarification #${followUpOf}` : 'Clarification raised', 'Sent to initiator');
+      // The link is sent as follow_up_of (the clarification's id); the text stays plain.
+      await api.post(`/clm/ctc-contracts/${row.dbId}/clarify`, followUp?.id
+        ? { query: text, follow_up_of: followUp.id }
+        : followUp ? { query: `Follow-up on #${followUp.n}: ${text}` } : { query: text });
+      toast.info(followUp ? `Follow-up sent on clarification #${followUp.n}` : 'Clarification raised', 'Sent to initiator');
       const r = await api.get('/clm/ctc-contracts/to-approve');
       setAta(r.data?.data ?? []);
     } catch (e: any) {
       const err = e?.response?.data;
       toast.error('Could not raise clarification', err?.errors?.query?.[0] || err?.message || 'Please try again.');
+      throw e;
+    }
+  };
+  const resolveClar = async (row: AtaRow, cid: number) => {
+    try {
+      await api.post(`/clm/ctc-contracts/${row.dbId}/clarifications/${cid}/resolve`, { resolved: true });
+      toast.success('Marked as resolved', 'The drafter’s response is marked as seen.');
+      const r = await api.get('/clm/ctc-contracts/to-approve');
+      setAta(r.data?.data ?? []);
+    } catch (e) {
+      toast.error('Could not resolve', clmApiProblem(e, 'Please try again.'));
       throw e;
     }
   };
@@ -239,10 +267,11 @@ export default function ClmAgreementsToApprovePage() {
     if (tab !== 'all' && myTab(r) !== tab) return false;
     if (!q) return true;
     const b = basics[r.dbId];
-    const hay = [r.id, r.title, r.createdBy, r.approver, b?.type, b?.org, ...(b?.cpLabeled ?? b?.cp ?? []), ...(r.approvers ?? []).map(a => a.name), r.date, r.rejReason]
-      .join(' ').toLowerCase();
+    const hay = [r.id, r.title, r.createdBy, r.approver, b?.type, r.agreementTypeCode || (b?.type ? typeCodes[b.type.trim().toLowerCase()] : ''), b?.org,
+      ...(b?.cpLabeled ?? b?.cp ?? []), ...(r.counterparties ?? []).flatMap(c => [c.code, c.referredAs]), ...(r.approvers ?? []).map(a => a.name), r.date, r.rejReason]
+      .filter(Boolean).join(' ').toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
-  }), [ata, tab, q, basics]);
+  }), [ata, tab, q, basics, typeCodes]);
   const pg = paginate(shown, page, rpp);
   const extra = useCtcExtras(pg.slice.map(r => r.dbId));
   const tabs = useMemo(() => ATA_TABS.map(x => ({ ...x, count: loading ? null : (x.key === 'all' ? ata.length : ata.filter(r => myTab(r) === x.key).length) })), [ata, loading]);
@@ -278,7 +307,7 @@ export default function ClmAgreementsToApprovePage() {
           <MkLine teal icon={IC.inbox}>From {r.createdBy || '—'} · {dateTimeParts(r.date).date}</MkLine>
         </MkEntity>
       ) },
-    { key: 'type', label: 'Agreement Type', width: 190,
+    { key: 'type', label: 'Agreement Type', width: 210, align: 'left',
       render: r => { const i = infoOf(r); return <CtcTypeCell type={i.type} code={i.typeCode} />; } },
     { key: 'cps', label: 'Counterparties', width: 280, align: 'left',
       render: r => { const i = infoOf(r); return <CtcPartyCell names={i.names} labeled={i.labeled} extra={extra[r.dbId]} onMore={() => setCpsFor(r)} />; } },
@@ -288,7 +317,7 @@ export default function ClmAgreementsToApprovePage() {
     { key: 'appr', label: 'Internal Approval Status', width: 190,
       render: r => {
         const list = r.approvers ?? [];
-        const my = myLine(r, user?.name);
+        const my = myLine(r, user);
         return (
           <span className="ata-stc">
             <CtcApprovalBar state={barState(r)} n={list.length}
@@ -310,7 +339,7 @@ export default function ClmAgreementsToApprovePage() {
         return (
           <MkActions>
             <MkAction icon={MasterIcon.eye()} label="View Contract" onClick={() => setReviewId(r.id)} />
-            <MkAction soft icon={IC.history} label="Document Version History" busy={verBusy === r.id} disabled={!!verBusy && verBusy !== r.id} onClick={() => void openVersions(r)} />
+            <MkAction soft icon={IC.history} label={extra[r.dbId]?.round && extra[r.dbId]?.version ? `Document Version History · Round ${extra[r.dbId].round} · V${extra[r.dbId].version}` : 'Document Version History'} busy={verBusy === r.id} disabled={!!verBusy && verBusy !== r.id} onClick={() => void openVersions(r)} />
             <span className={`aws-clar is-ata${fresh ? ' is-new' : ''}`}>
               <MkAction soft icon={IC.bubble} label={clarLabel} disabled={!open && !n} onClick={() => setClarId(r.id)} />
               {n > 0 && <em>{n}</em>}
@@ -387,10 +416,15 @@ export default function ClmAgreementsToApprovePage() {
       )}
       {apprFor && (
         <CtcApproversPopup code={apprFor.id} title={apprFor.title} sent={dateTimeParts(apprFor.date).date} state={barState(apprFor)}
-          approvers={(apprFor.approvers ?? []).map(a => ({ name: a.name, status: String(a.status) }))}
+          approvers={apprFor.approvers ?? []}
           rejReason={apprFor.rejReason} onClose={() => setApprFor(null)} />
       )}
-      {verFor && <CtcVersionsPopup code={verFor.code} dbId={verFor.dbId} versions={verFor.versions} onClose={() => setVerFor(null)} />}
+      {verFor && (() => {
+        const n = verFor.versions.filter(v => (v.status || '').toLowerCase() === 'under review').length;
+        const last = verFor.rounds[verFor.rounds.length - 1];
+        const sub = last ? `Versions shared by ${verFor.by || 'the drafter'} for approval · currently Round ${last.round} with Contract V${n || 1}` : undefined;
+        return <CtcVersionsPopup code={verFor.code} dbId={verFor.dbId} versions={verFor.versions} rounds={verFor.rounds} sub={sub} onClose={() => setVerFor(null)} />;
+      })()}
 
       {reviewContract && (() => {
         const i = infoOf(reviewContract);
@@ -414,21 +448,22 @@ export default function ClmAgreementsToApprovePage() {
             type={i.type} typeCode={i.typeCode} version={x?.version}
             counterparty={i.names?.[0]} moreCounterparties={Math.max(0, (i.names?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarRow)} referred={x?.referred}
             from={i.from} to={i.to} sent={clarRow.date}
-            approvers={(clarRow.approvers ?? []).map(a => ({ name: a.name, status: String(a.status) }))}
+            approvers={(clarRow.approvers ?? []).map(a => ({ ...a, status: String(a.status) }))}
             createdBy={clarRow.createdBy} me={user?.name}
-            clarifications={clarRow.clarifications ?? []} canSend={open}
-            onSend={(text, fu) => raise(clarRow, text, fu)} onView={() => setReviewId(clarRow.id)} onClose={() => setClarId(null)} />
+            myStatus={(() => { const [label, tone] = myLine(clarRow, user); return { label, tone, acted: clarRow.status === 'approved' ? 'approved' as const : clarRow.status === 'rejected' ? 'rejected' as const : undefined }; })()}
+            clarifications={clarRow.clarifications ?? []} notes={clarRow.notes} canSend={open}
+            onSend={(text, fu) => raise(clarRow, text, fu)} onResolve={cid => resolveClar(clarRow, cid)} onView={() => setReviewId(clarRow.id)} onClose={() => setClarId(null)} />
         );
       })()}
       {rejectRow && (
         <CtcRejectPopup code={rejectRow.id} title={rejectRow.title} type={infoOf(rejectRow).type} from={rejectRow.createdBy}
-          counterparties={infoOf(rejectRow).names?.length} status={myLine(rejectRow, user?.name)}
+          counterparties={infoOf(rejectRow).names?.length} status={decideLine(rejectRow, user)}
           me={user?.name} meRole={user?.employee_designation || user?.designation || undefined}
           onSubmit={(reason) => reject(rejectRow, reason)} onClose={() => setRejectId(null)} />
       )}
       {approveRow && (
         <CtcRejectPopup mode="approve" code={approveRow.id} title={approveRow.title} type={infoOf(approveRow).type} from={approveRow.createdBy}
-          counterparties={infoOf(approveRow).names?.length} status={myLine(approveRow, user?.name)}
+          counterparties={infoOf(approveRow).names?.length} status={decideLine(approveRow, user)}
           me={user?.name} meRole={user?.employee_designation || user?.designation || undefined}
           onSubmit={(remark) => doApprove(approveRow, remark)} onClose={() => setApproveId(null)} />
       )}
