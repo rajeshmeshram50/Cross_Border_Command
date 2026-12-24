@@ -181,6 +181,7 @@ class ClmSegmentController extends Controller
             'count'  => $rows->count(),
             'total'  => $total ?? $rows->count(),
             'counts' => $counts,
+            'next_code' => $request->query('next_code') === '0' ? null : $this->segmentCodes((int) $user->client_id)[0],
         ]);
     }
 
@@ -485,24 +486,13 @@ class ClmSegmentController extends Controller
             try {
                 DB::transaction(function () use ($user, $valid, &$imported) {
                     DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
-                    $q = ClmSegment::where('client_id', $user->client_id);
-                    $user->branch_id ? $q->where('branch_id', $user->branch_id) : $q->whereNull('branch_id');
-                    $maxN  = 0;
-                    $taken = [];
-                    foreach ($q->pluck('code') as $c) {
-                        if (preg_match('/^SG?-(\d+)$/', (string) $c, $m) && (int) $m[1] > $maxN) $maxN = (int) $m[1];
-                        $taken[(string) $c] = true;
-                    }
+                    $codes = $this->segmentCodes((int) $user->client_id, count($valid));
 
                     $now = now();
-                    $n   = $maxN;
                     foreach (array_chunk($valid, 500) as $chunk) {
                         $insert = [];
                         foreach ($chunk as $v) {
-                            do {
-                                $n++;
-                                $code = sprintf('SG-%03d', $n);
-                            } while (isset($taken[$code]));
+                            $code = array_shift($codes);
                             $insert[] = [
                                 'client_id'         => $user->client_id,
                                 'branch_id'         => $user->branch_id,
@@ -836,23 +826,31 @@ class ClmSegmentController extends Controller
     private function nextCode(int $clientId, ?int $branchId): string
     {
         DB::table('clients')->where('id', $clientId)->lockForUpdate()->first();
-        $segQuery = ClmSegment::where('client_id', $clientId);
-        $branchId === null ? $segQuery->whereNull('branch_id') : $segQuery->where('branch_id', $branchId);
-        $codes = $segQuery->pluck('code')->all();
+        return $this->segmentCodes($clientId)[0];
+    }
+
+    /**
+     * The next $count free SG codes, numbered across the whole client: a client admin lists every
+     * branch's segments, so a number reused by a branch would show twice in their list.
+     */
+    private function segmentCodes(int $clientId, int $count = 1): array
+    {
         $maxN  = 0;
         $taken = [];
-        foreach ($codes as $c) {
-            if (preg_match('/^SG?-(\d+)$/', (string) $c, $m)) {
-                $n = (int) $m[1];
-                if ($n > $maxN) $maxN = $n;
-            }
+        foreach (ClmSegment::where('client_id', $clientId)->pluck('code') as $c) {
+            if (preg_match('/^SG?-(\d+)$/', (string) $c, $m) && (int) $m[1] > $maxN) $maxN = (int) $m[1];
             $taken[(string) $c] = true;
         }
+        $out = [];
         $n = $maxN;
-        do {
-            $n++;
-            $code = sprintf('SG-%03d', $n);
-        } while (isset($taken[$code]));
-        return $code;
+        while (count($out) < max(1, $count)) {
+            do {
+                $n++;
+                $code = sprintf('SG-%03d', $n);
+            } while (isset($taken[$code]));
+            $taken[$code] = true;
+            $out[] = $code;
+        }
+        return $out;
     }
 }
