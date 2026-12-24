@@ -36,7 +36,7 @@ export default function CtcResendPopup({ code, title, version, nextVersion, roun
     ['Resend for Internal Approval', `The same ${approverCount} approver${approverCount === 1 ? ' is' : 's are'} pre-selected; every approval restarts as Pending`],
   ];
   return (
-    <MasterPopup formHeader width={660} zIndex={zIndex} className="ctc-rs"
+    <MasterPopup formHeader width={660} zIndex={zIndex} className="ctc-pop ctc-rs"
       title={`Edit & Resend for Internal Approval · ${code}`}
       sub={`${title || 'Untitled contract'}${version ? ` · Contract V${version}` : ''}`}
       icon={svg(PEN)} onClose={onClose}
