@@ -15,7 +15,7 @@
 .mk-pick__trig:disabled:has(.mk-pick__ph) { opacity: 1; background: #eef2f6; box-shadow: none; }
 .has-error .mk-pick__trig { border-color: #ef4444; }
 .mk-pick__val { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
-.mk-pick__ph { font-size: 12.5px; font-weight: 600; line-height: 1.2; color: #9fb0bf; }
+.mk-pick__ph { font-size: 11.5px; font-weight: 700; line-height: 1.2; color: #9fb0bf; }
 .mk-pick__chev {
   flex: 0 0 26px; width: 26px; height: 26px; border-radius: 8px;
   display: flex; align-items: center; justify-content: center;
@@ -50,7 +50,7 @@
   box-shadow: 0 8px 16px -8px rgba(8, 145, 178, .85), inset 0 1px 0 rgba(255, 255, 255, .35);
 }
 .mk-pick__av.is-ico { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 6px 14px -6px rgba(8, 145, 178, .6); }
-.mk-pick__av--lg.is-ico > svg { width: 18px; height: 18px; }
+.mk-pick__av--lg.is-ico > svg { width: 15px; height: 15px; }
 .mk-pick__av--sm.is-ico > svg { width: 14px; height: 14px; }
 .mk-pick__av--sm { width: 28px; height: 28px; border-radius: 8px; font-size: 10.5px; background: linear-gradient(140deg, #22d3ee, #0891b2); box-shadow: 0 5px 10px -6px rgba(8, 145, 178, .8); }
 .mk-pick__av--xs { width: 22px; height: 22px; border-radius: 50%; font-size: 9px; background: linear-gradient(140deg, #22d3ee, #0891b2); box-shadow: 0 5px 10px -6px rgba(8, 145, 178, .8); }
@@ -70,13 +70,14 @@
 .mk-pick__search:focus-within { border-color: #22d3ee; background: #fff; }
 .mk-pick__search svg { flex-shrink: 0; width: 13px; height: 13px; }
 .mk-pick__search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; font: 600 12px var(--mk-font); color: var(--vz-heading-color, var(--vz-body-color)); }
+.mk-pick__search input::placeholder { font-weight: 500; }
 .mk-pick__list { overflow-y: auto; padding: 0 8px 8px; overscroll-behavior: contain; }
 .mk-pick__gh {
   position: sticky; top: 0; z-index: 1;
   display: flex; align-items: center; gap: 6px;
   margin: 0 -8px 6px; padding: 12px 14px 10px;
   background: #fff; box-shadow: 0 6px 10px -8px rgba(8, 60, 80, .25);
-  font-size: 9.5px; font-weight: 800; line-height: 1; letter-spacing: .7px; text-transform: uppercase; color: #0e7490;
+  font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: .8px; text-transform: uppercase; color: #0e7490;
 }
 .mk-pick__gh-n {
   display: inline-flex; align-items: center; height: 16px; padding: 0 5px;
@@ -115,7 +116,8 @@
 /* Body: title row (name, code, tag) and detail line */
 .mk-pick__b { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .mk-pick__t { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.mk-pick__t > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 650; line-height: 1.3; color: var(--vz-heading-color, var(--vz-body-color)); }
+.mk-pick__t > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 700; line-height: 1.3; color: #1e293b; }
+.mk-pick__opt .mk-pick__code { font-weight: 700; }
 .mk-pick__code {
   flex-shrink: 0; display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 7px;
   font-size: 10px; font-weight: 800; line-height: 1; letter-spacing: .3px; color: #fff; white-space: nowrap;
@@ -130,7 +132,7 @@
   font-size: 9.5px; font-weight: 800; line-height: 1; letter-spacing: .1px; color: #0e7490;
 }
 .mk-pick__tag svg { width: 10px; height: 10px; }
-.mk-pick__m { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; font-size: 10.5px; font-weight: 600; line-height: 1.3; color: #64748b; white-space: nowrap; }
+.mk-pick__m { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; font-size: 10.5px; font-weight: 500; line-height: 1.3; color: #64748b; white-space: nowrap; }
 .mk-pick__m > span { display: inline-flex; align-items: center; gap: 5px; }
 .mk-pick__d { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; font-weight: 500; line-height: 1.3; color: #334155; }
 .mk-pick__b:has(> .mk-pick__d) { gap: 0; }
@@ -162,7 +164,7 @@
 }
 .mk-pick__empty svg { flex-shrink: 0; width: 18px; height: 18px; color: #0891b2; }
 .mk-pick__sel-hd { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
-.mk-pick__sel-hd b { font-size: 9.5px; font-weight: 800; line-height: 1; letter-spacing: .7px; text-transform: uppercase; color: #0e7490; }
+.mk-pick__sel-hd b { font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: .8px; text-transform: uppercase; color: #0e7490; }
 .mk-pick__clr { padding: 0; border: 0; background: none; cursor: pointer; font: 700 10.5px/1 var(--mk-font); color: #dc2626; }
 .mk-pick__sel { display: flex; flex-direction: column; gap: 8px; max-height: 236px; overflow-y: auto; }
 .mk-pick__row {
@@ -266,13 +268,13 @@
 [data-bs-theme="dark"] .mk-pick__val:has(.mk-pick__chip.is-ico) .mk-pick__more { background: none; box-shadow: none; color: #67e8f9; }
 .mk-pick__end { flex-shrink: 0; margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 .mk-pick__one { min-width: 0; display: inline-flex; align-items: center; gap: 8px; }
-.mk-pick__one > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 500; line-height: 1.3; color: var(--vz-heading-color, var(--vz-body-color)); }
+.mk-pick__one > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 650; line-height: 1.3; color: #0f172a; }
 .mk-pick__one > .mk-pick__code { flex-shrink: 0; }
 .mk-pick__one.has-sub { flex: 1 1 auto; display: flex; }
 .mk-pick__one.has-sub > .mk-pick__code { margin-left: auto; }
 .mk-pick__one-t { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .mk-pick__one-t > :is(b, small) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mk-pick__one-t > b { font-size: 12.5px; font-weight: 500; line-height: 1.25; color: var(--vz-heading-color, var(--vz-body-color)); }
+.mk-pick__one-t > b { font-size: 11.5px; font-weight: 650; line-height: 1.25; color: #0f172a; }
 .mk-pick__one-t > small { font-size: 10.5px; font-weight: 500; line-height: 1.25; color: #64748b; }
 [data-bs-theme="dark"] .mk-pick__one-t > small { color: #94a3b8; }
 .mk-pick__one-ic { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; width: 28px; height: 28px; border-radius: 8px; color: #fff; background: linear-gradient(140deg, #22d3ee, #0891b2 55%, #0e7490); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .7); }
@@ -280,7 +282,7 @@
 
 .mk-pick__gh-ic { display: inline-flex; }
 .mk-pick__gh-ic > svg { width: 12px; height: 12px; }
-.mk-pick__sub { display: flex; align-items: center; gap: 7px; padding: 2px 6px 8px; font-size: 9.5px; font-weight: 800; line-height: 1; letter-spacing: .7px; text-transform: uppercase; color: #0e7490; }
+.mk-pick__sub { display: flex; align-items: center; gap: 7px; padding: 2px 6px 8px; font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: .8px; text-transform: uppercase; color: #0e7490; }
 .mk-pick__sub > svg { flex-shrink: 0; width: 12px; height: 12px; }
 .mk-pick__sub-n { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 18px; padding: 0 7px; border: 1px solid #bfeaf2; border-radius: 999px; background: #ecfeff; font-size: 9.5px; letter-spacing: 0; }
 [data-bs-theme="dark"] .mk-pick__sub { color: #67e8f9; }
@@ -334,3 +336,5 @@
 [data-bs-theme="dark"] .mk-pick__menu .mk-pick__hd > .mk-pick__search { background: var(--mk-d-field); border-color: var(--mk-d-field-line); }
 [data-bs-theme="dark"] .mk-pick__menu .mk-pick__hd > .mk-pick__search input { color: var(--vz-heading-color, var(--vz-body-color)); }
 [data-bs-theme="dark"] .mk-pick__hd-n { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }
+/* Option and picked-value names use fixed light-theme colours; dark mode keeps the theme heading colour. */
+[data-bs-theme="dark"] :is(.mk-pick__t > b, .mk-pick__one > b, .mk-pick__one-t > b) { color: var(--vz-heading-color, #e2e8f0); }

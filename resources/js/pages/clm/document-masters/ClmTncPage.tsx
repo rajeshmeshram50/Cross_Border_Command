@@ -392,6 +392,7 @@ export default function ClmTncPage() {
     <MasterPage className="clm-page tnc-kit">
       <style>{`
         .tnc-kit .mk-pill.is-red > i { box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
+        .tnc-kit .mk-tbl .mk-title > b { font-size: 12px; font-weight: 700; }
         .tnc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
         [data-bs-theme="dark"] .tnc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .28); }
         .tnc-kit .mk-entity__ico { position: relative; overflow: visible; }

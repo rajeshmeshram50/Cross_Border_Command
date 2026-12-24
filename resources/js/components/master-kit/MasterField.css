@@ -16,23 +16,23 @@
 .mk-f__label {
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
   min-height: 18px; margin: 0; white-space: nowrap;
-  font: 800 9.5px/18px var(--font-sans); letter-spacing: .07em; text-transform: uppercase;
+  font: 700 10px/18px var(--font-sans); letter-spacing: .8px; text-transform: uppercase;
   color: #45707f;
 }
-.mk-f__req { margin-left: 0; font-weight: 600; color: #e11d48; }
+.mk-f__req { margin-left: 0; font-size: 9.5px; font-weight: 600; color: #e11d48; }
 /* Hint after a label: normal case, small grey. */
 .mk-f__hint { margin-left: 2px; font: 600 9.5px/1 var(--font-sans); letter-spacing: 0; text-transform: none; color: #94a3b8; }
 /* "+" quick-add next to a label; the -1px margins keep the label row at 18px, so its box lines up with its neighbours. */
 .mk-f__plus {
-  width: 20px; height: 20px; padding: 0; margin: -1px 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: none; border-radius: 6px; cursor: pointer;
+  width: 20px; height: 20px; padding: 0; margin: -1px 0 -1px -1px;
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  border: 0; border-radius: 999px; cursor: pointer;
   font-size: 15px; font-weight: 600; line-height: 1; color: #fff;
-  background: linear-gradient(135deg, #22d3ee, #0891b2 55%, #0e7490);
-  box-shadow: 0 2px 5px rgba(8, 145, 178, .35), 0 1px 0 rgba(255, 255, 255, .28) inset;
+  background: linear-gradient(135deg, #22d3ee, #0891b2);
+  box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6);
   transition: box-shadow .15s, transform .12s;
 }
-.mk-f__plus:hover:not(:disabled) { box-shadow: 0 3px 8px rgba(8, 145, 178, .48), 0 1px 0 rgba(255, 255, 255, .35) inset; }
+.mk-f__plus:hover:not(:disabled) { box-shadow: 0 6px 12px -4px rgba(8, 145, 178, .7); }
 .mk-f__plus:active:not(:disabled) { transform: translateY(1px); }
 .mk-f__plus:disabled { opacity: .85; cursor: progress; }
 .mk-f__error {
@@ -41,12 +41,14 @@
 }
 .mk-f__error i { font-size: 13px; color: #ef4444; }
 /* Pill after a label */
+/* Label badge ("N available"): the list badge look, a teal dot with its halo before the text. */
 .mk-f__badge {
-  display: inline-flex; align-items: center; height: 18px; padding: 0 8px; margin-left: 2px;
-  border: 1px solid #67e8f9; border-radius: 999px;
-  background: linear-gradient(135deg, #cffafe, #a5f3fc); color: #0e7490;
-  font-size: 8.5px; font-weight: 800; line-height: 1; letter-spacing: .425px;
+  display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 9px; margin: -1px 0 -1px 2px;
+  border: 1px solid #bfe9f1; border-radius: 999px;
+  background: #ecfeff; color: #0e7490;
+  font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: .02em; text-transform: none;
 }
+.mk-f__badge::before { content: ''; flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: #06b6d4; box-shadow: 0 0 0 3px rgba(6, 182, 212, .18); }
 /* Line under a box */
 .mk-f__note { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 10.5px; font-weight: 600; line-height: 1.3; letter-spacing: .02em; }
 .mk-f__note svg { flex-shrink: 0; width: 12px; height: 12px; }
@@ -66,13 +68,13 @@
   width: 100%; height: 42px; min-height: 42px; padding: 0 13px;
   border: 1.5px solid #dfeaf0; border-radius: 12px; outline: none;
   background: #fbfdfe; color: var(--vz-heading-color, var(--vz-body-color));
-  font: 500 12.5px var(--font-sans);
+  font: 500 11.5px var(--font-sans);
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
   transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
 }
-textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; font-size: 12px; line-height: 1.45; resize: vertical; }
-textarea.mk-input::placeholder { font-size: 12px; }
-.mk-input::placeholder { color: #9fb0bf; font-size: 12.5px; font-weight: 600; opacity: 1; }
+textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; font-size: 11.5px; line-height: 1.45; resize: vertical; }
+textarea.mk-input::placeholder { font-size: 11.5px; }
+.mk-input::placeholder { color: #9fb0bf; font-size: 11.5px; font-weight: 500; opacity: 1; }
 .mk-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: var(--mk-field-hover); background: #fff; box-shadow: 0 2px 6px rgba(8, 145, 178, .08); }
 .mk-input:focus { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-focus-ring); }
 /* Read-only look (a value the form fills itself) */
@@ -87,7 +89,8 @@ textarea.mk-input::placeholder { font-size: 12px; }
 .mk-input:-webkit-autofill:focus { box-shadow: inset 0 0 0 100px #fff, var(--mk-field-focus-ring); }
 
 /* ── Date: the shared MasterDatePicker, as tall as the other kit fields ── */
-.mk-date .master-datepicker-toggle { height: 42px; min-height: 42px; }
+.mk-date .master-datepicker-toggle { height: 42px; min-height: 42px; font: 500 11.5px var(--font-sans); }
+.mk-date .master-datepicker-value { font-weight: 500; }
 
 /* Input with a fixed prefix */
 .mk-input-pre { display: flex; align-items: stretch; width: 100%; }
@@ -109,7 +112,7 @@ textarea.mk-input::placeholder { font-size: 12px; }
   height: 42px; min-height: 42px; padding: 0 8px 0 13px;
   border: 1.5px solid #dfeaf0; border-radius: 12px;
   background: #fbfdfe; color: var(--vz-heading-color, var(--vz-body-color));
-  font: 500 12.5px var(--font-sans);
+  font: 500 11.5px var(--font-sans);
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
 }
 .mk-select .master-select-placeholder { color: #9fb0bf; font-size: 12.5px; font-weight: 600; opacity: 1; }
@@ -237,7 +240,7 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
 
 /* Character counter (MasterField count), bottom-right inside the box. */
 .mk-f__box { position: relative; }
-.mk-f__count { position: absolute; right: 12px; bottom: 5px; pointer-events: none; font: 700 9.5px/1 var(--font-sans); color: #94a3b8; }
+.mk-f__count { position: absolute; right: 12px; bottom: 5px; pointer-events: none; font: 600 11px/1 var(--font-sans); color: #94a3b8; }
 .mk-f__count.is-full { color: #ef4444; }
 .mk-f__box > .mk-input { padding-right: 64px; }
 /* Textarea: clear of the resize handle; block avoids a baseline gap under it. */
@@ -255,13 +258,13 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
   display: block; width: 100%; height: 42px; box-sizing: border-box; padding: 0 64px 0 13px;
   border: 1.5px solid #bfe9f1; border-radius: 12px; outline: none;
   background: linear-gradient(135deg, #ecfeff, #f0fdfa);
-  color: #0e7490; font: 700 12.5px/1.4 'DM Sans', sans-serif; letter-spacing: .3px;
+  color: #0c4a5e; font: 700 11.5px/1.4 'DM Sans', sans-serif; letter-spacing: normal;
   cursor: default; user-select: none; caret-color: transparent;
 }
 .mk-auto__tag {
   position: absolute; right: 9px; top: 50%; transform: translateY(-50%); pointer-events: none;
-  padding: 4px 10px; border-radius: 20px;
-  font: 800 8.5px/1.2 var(--font-sans); letter-spacing: .05em; text-transform: uppercase; color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 12px; border: 0; border-radius: 999px;
+  font: 700 9px/1.2 var(--font-sans); letter-spacing: .05em; text-transform: uppercase; color: #fff;
   background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: 0 3px 8px rgba(8, 145, 178, .35);
 }
 [data-bs-theme="dark"] .mk-auto__in { color: #67e8f9; background: rgba(6, 182, 212, .1); border-color: rgba(34, 211, 238, .3); }

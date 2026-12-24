@@ -8,7 +8,7 @@
   background: var(--wl-pg-band, linear-gradient(180deg, #f7fdfe, #fff));
   transition: opacity .14s ease;
 }
-.wl-pg__info { font-size: 12px; font-weight: 600; color: #64748b; }
+.wl-pg__info { font-size: 12px; font-weight: 700; color: #64748b; }
 .wl-pg__info b { font-weight: 800; color: var(--tcwl-text, #0e7490); }
 .wl-pg__ctrls { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
@@ -20,7 +20,7 @@
   cursor: pointer; transition: background .14s, border-color .14s, color .14s, filter .14s;
 }
 .wl-pg__btn { padding: 0 14px; }
-.wl-pg__num { padding: 0 8px; color: #5b7585; border-color: var(--wl-pg-num-border, #e2edf0); }
+.wl-pg__num { padding: 0 8px; font-weight: 700; color: #5b7585; border-color: var(--wl-pg-num-border, #e2edf0); }
 .wl-pg__btn:hover:not(:disabled), .wl-pg__num:hover { border-color: var(--tcwl-accent, #22d3ee); color: var(--tcwl-text, #0e7490); filter: brightness(.99); }
 .wl-pg__btn:disabled { opacity: .4; cursor: not-allowed; }
 .wl-pg__num.is-active { color: #fff; background: var(--tcwl-range-bg, linear-gradient(135deg, #22d3ee, #0891b2)); border: 0; box-shadow: 0 3px 9px -3px var(--tcwl-glow, rgba(8, 145, 178, .55)); }
@@ -31,11 +31,11 @@
 .wl-pg.is-plain { margin: 10px 0 0; padding: 8px 4px; border-top: 1px dashed var(--wl-pg-plain-line, #d8eef4); background: none; }
 
 /* Rows per page: label + the shared picker as plain text and arrow, no box. */
-.wl-pg__rows { display: inline-flex; align-items: center; gap: 8px; margin-right: 4px; font-size: 12px; font-weight: 600; color: #64748b; }
+.wl-pg__rows { display: inline-flex; align-items: center; gap: 8px; margin-right: 4px; font-size: 12px; font-weight: 700; color: #64748b; }
 .wl-pg__rows .rpp-wrap { color: var(--tcwl-accent, #0891b2); }
 .wl-pg__rows .rpp-btn,
 .wl-pg__rows .rpp-btn:hover,
-.wl-pg__rows .rpp-btn.is-open { height: 40px; min-width: 0; padding: 0 4px; gap: 6px; border: 0; background: none; box-shadow: none; font-size: 12px; font-weight: 800; color: var(--tcwl-text, #0e7490); }
+.wl-pg__rows .rpp-btn.is-open { height: 40px; min-width: 0; padding: 0 4px; gap: 6px; border: 0; background: none; box-shadow: none; font-size: 12px; font-weight: 700; color: var(--tcwl-text, #0e7490); }
 .wl-pg__rows .rpp-menu { padding: 4px; border-radius: 10px; }
 .wl-pg__rows .rpp-opt { padding: 6px 12px; font-weight: 700; }
 
