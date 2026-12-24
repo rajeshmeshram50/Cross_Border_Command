@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../../../api';
-import { MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterRequiredMark, MasterField, MasterPicker } from '../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterIcon, MasterField, MasterPicker } from '../../../components/master-kit';
 import type { MasterPickOption } from '../../../components/master-kit/MasterPicker';
 
-type Person = { key: string; name: string; email: string; role: string; dept: string; desig: string; branch: string; status?: string };
+type Person = { key: string; name: string; email: string; role: string; dept: string; desig: string; branch: string; code?: string; status?: string };
 export type CtcApprovalInitial = { name?: string; email?: string; role?: string; status?: string };
 export type CtcApprovalData = { approvers: { name: string; email: string; role: string; mandatory: boolean }[]; days: number; reminder: number };
 
@@ -15,7 +15,6 @@ const I = {
   dept: <><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="22" x2="9" y2="18" /><line x1="15" y1="22" x2="15" y2="18" /><line x1="8" y1="6" x2="8.01" y2="6" /><line x1="16" y1="6" x2="16.01" y2="6" /><line x1="8" y1="10" x2="8.01" y2="10" /><line x1="16" y1="10" x2="16.01" y2="10" /></>,
   user: <><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>,
   shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />,
-  x: <><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>,
 };
 const initials = (s: string) => (s || '').trim().split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?';
 const dmy = (iso?: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
@@ -27,21 +26,12 @@ function fromRow(e: Record<string, unknown>): Person {
   const dept = e.department ? String(e.department) : '';
   const name = String(e.name ?? 'User');
   const email = String(e.email ?? '');
+  const code = String(e.emp_code ?? e.employee_code ?? '');
   return {
-    key: keyOf(name, email), name, email, dept, desig,
+    key: keyOf(name, email), name, email, dept, desig, code,
     role: ut === 'branch_user' ? 'Director / CEO' : ut === 'client_admin' ? 'Client Administrator' : (desig || 'Employee'),
     branch: e.branch_name ? String(e.branch_name) : '',
   };
-}
-
-function Meta({ p }: { p: Person }) {
-  const parts = [p.dept && [I.dept, p.dept], p.desig && [I.user, p.desig], p.branch && [I.shield, p.branch]].filter(Boolean) as [React.ReactNode, string][];
-  if (!parts.length) parts.push([I.user, p.email || '—']);
-  return (
-    <span className="ctca-l2">
-      {parts.map(([ic, tx], i) => <span key={i}>{i > 0 && <i />}{svg(ic, 2.2)}{tx}</span>)}
-    </span>
-  );
 }
 
 export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDate, version, mode = 'submit', initial, zIndex, onClose, onSubmit }: {
@@ -87,8 +77,10 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
     return {
       value: p.key, title: p.name, initials: initials(p.name),
       tag: at > -1 ? { label: `Approver ${at + 1}` } : undefined,
-      meta: [{ icon: svg(I.dept, 2.2), text: p.dept || null }, { icon: svg(I.user, 2.2), text: p.desig || null }, { icon: svg(I.shield, 2.2), text: p.role || null }],
-      keywords: [p.email, p.branch, p.role].filter(Boolean).join(' '),
+      status: p.status === 'approved' ? { label: 'Approved', ok: true } : p.status === 'rejected' ? { label: 'Rejected', ok: false } : undefined,
+      code: p.code || undefined,
+      meta: [{ icon: svg(I.dept, 2.2), text: p.dept || '—' }, { icon: svg(I.user, 2.2), text: p.desig || '—' }, { icon: svg(I.shield, 2.2), text: p.role || '—' }],
+      keywords: [p.code, p.email, p.branch, p.role].filter(Boolean).join(' '),
     };
   });
 
@@ -107,11 +99,11 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
   const go = resubmit ? (n > 1 ? `Resubmit to ${n} Approvers` : 'Resubmit for Approval') : (n > 1 ? `Send to ${n} Approvers` : 'Send for Approval');
 
   return (
-    <MasterPopup formHeader width={720} zIndex={zIndex} busy={busy} className="ctca"
+    <MasterPopup formHeader width={720} zIndex={zIndex} busy={busy} className="ctc-pop ctca"
       title={`${resubmit ? 'Resubmit for Approval' : 'Send for Internal Approval'} · ${code || 'New'}`}
       sub={resubmit ? 'Keep, remove or add internal approvers for the revised draft' : 'Select one or more internal approvers for this contract'}
       icon={svg(I.send, 2.2)} onClose={onClose}
-      footerStart={<MasterPopupNote>Fields marked <MasterRequiredMark /> are required</MasterPopupNote>}
+      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onClose} disabled={busy}>Cancel</MasterPopupButton>
         <MasterPopupButton primary busy={busy} disabled={!n} onClick={submit}>{!busy && svg(I.send, 2.2)}{busy ? (resubmit ? 'Resubmitting…' : 'Sending…') : go}</MasterPopupButton>
@@ -126,32 +118,10 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
         <div className="ctca-card">
           <MasterField label="Internal Approvers" required error={tried && !n ? 'Select at least one internal approver' : undefined}>
             <MasterPicker options={options} selected={sel} onChange={setSel} loading={loading} noun="approver"
+              tick flat snug softCode hideCount footer showCount pageSize={50} groupIcon={svg(I.users)} chipIcon={svg(I.users)}
               placeholder={loading ? 'Loading…' : (people.length ? 'Select internal approvers' : 'No internal approvers available')}
-              groupTitle="Internal approvers" searchPlaceholder="Search by name, department, designation or role…" />
+              groupTitle="Active internal approvers · Employee Master" searchPlaceholder="Search by name, code, department, designation or role…" />
           </MasterField>
-          {n > 0 && (
-            <div className="ctca-picked">
-              <div className="ctca-sh"><b>{n} approver{n === 1 ? '' : 's'} selected</b><button type="button" className="ctca-clr" onClick={() => setSel([])} disabled={busy}>Clear all</button></div>
-              <div className="ctca-sel">
-                {picked.map((p, i) => (
-                  <div key={p.key} className="ctca-row">
-                    <span className="ctca-av">{initials(p.name)}</span>
-                    <div className="ctca-row__b">
-                      <span className="ctca-n">
-                        <b>{p.name}</b>
-                        <em className="ctca-ord">Approver {i + 1}</em>
-                        {p.status === 'approved' && <em className="ctca-st is-ok">Approved</em>}
-                        {p.status === 'rejected' && <em className="ctca-st is-x">Rejected</em>}
-                      </span>
-                      <Meta p={p} />
-                    </div>
-                    <button type="button" className="ctca-rm" title="Remove" aria-label={`Remove ${p.name}`} disabled={busy}
-                      onClick={() => setSel(s => s.filter(k => k !== p.key))}>{svg(I.x, 2.4)}</button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </MasterPopupCard>
     </MasterPopup>

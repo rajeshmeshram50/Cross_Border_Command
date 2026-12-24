@@ -83,7 +83,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, tick }: {
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -110,6 +110,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   showCount?: boolean;
   /** One pick only: choosing a row replaces the pick and closes the menu. */
   single?: boolean;
+  /** Multi-select rows without the checkbox: a picked row shows the tick on the right instead. */
+  tick?: boolean;
   /** Single pick: the picked option's icon is shown in a teal tile before its title. */
   showIcon?: boolean;
   /** Code pills in the dropdown rows use the light outlined style instead of the filled one. */
@@ -353,12 +355,12 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                     {head}
                     <button type="button" role="option" aria-selected={on} className={cx('mk-pick__opt', on && 'is-on', keys && i === act && 'is-act')}
                       onClick={() => toggle(o.value)} onMouseMove={keys ? () => setAct(i) : undefined}>
-                      {!single && <span className="mk-pick__box">{CHECK}</span>}
+                      {!single && !tick && <span className="mk-pick__box">{CHECK}</span>}
                       {rowIcon && <span className={cx('mk-pick__av mk-pick__av--lg', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>}
                       <span className="mk-pick__b"><Title o={o} softCode={softCode} />{o.desc && <span className="mk-pick__d" title={o.desc}>{o.desc}</span>}<Meta o={o} /></span>
                       {rowStatus && <Status o={o} />}
                       {o.end != null && <span className="mk-pick__end">{o.end}</span>}
-                      {flat && single && on && <span className="mk-pick__tick">{CHECK}</span>}
+                      {((flat && single) || tick) && on && <span className="mk-pick__tick">{CHECK}</span>}
                     </button>
                     </Fragment>
                   );
