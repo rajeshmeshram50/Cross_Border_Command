@@ -135,7 +135,7 @@ class ClmKycController extends Controller
                 return null;
             },
             function () use ($user, $data, $name, $saveBranch) {
-                $authority = ClmAuthority::normalizeIds($data['authority'] ?? null, $user->client_id, $saveBranch);
+                $authority = ClmAuthority::normalizeIds($data['authority'] ?? null, $user->client_id, ClmAuthority::scopeFor($user, $saveBranch));
                 if ($authority === '') {
                     throw ValidationException::withMessages(['authority' => 'Select at least one valid authority.']);
                 }
@@ -219,7 +219,7 @@ class ClmKycController extends Controller
 
         if (isset($data['name'])) $data['name'] = trim($data['name']);
         if (isset($data['authority'])) {
-            $data['authority'] = ClmAuthority::normalizeIds($data['authority'], $user->client_id, $user->branch_id);
+            $data['authority'] = ClmAuthority::normalizeIds($data['authority'], $user->client_id, ClmAuthority::scopeFor($user, $row->branch_id === null ? null : (int) $row->branch_id));
             if ($data['authority'] === '') {
                 throw ValidationException::withMessages(['authority' => 'Select at least one valid authority.']);
             }

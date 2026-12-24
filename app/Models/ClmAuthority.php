@@ -136,6 +136,22 @@ class ClmAuthority extends Model
             ->orderBy('name')->pluck('name')->all();
     }
 
+    /**
+     * The authority scope for saving a row in $rowBranch. A client admin or client user may name any
+     * authority of the client: their picker lists every branch's authorities. Branch users keep
+     * their branch's authorities plus the client-level ones.
+     */
+    public static function scopeFor($user, ?int $rowBranch)
+    {
+        if (in_array($user?->user_type, ['super_admin', 'client_admin', 'client_user'], true)) {
+            return self::ANY_BRANCH;
+        }
+        return $rowBranch;
+    }
+
+    public const ANY_BRANCH = '*';
+
+    /** $branchId: the row's branch (its authorities plus client-level ones), or ANY_BRANCH for the whole client. */
     public static function normalizeIds(?string $input, ?int $clientId, $branchId = null): string
     {
         if ($input === null || trim($input) === '' || !$clientId) return '';
@@ -151,7 +167,7 @@ class ClmAuthority extends Model
 
         $byId = $byName = [];
         $q = static::where('client_id', $clientId)
-            ->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $branchId))
+            ->when($branchId !== self::ANY_BRANCH, fn ($b) => $b->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $branchId)))
             ->where(function ($w) use ($ids, $names) {
             if ($ids)   $w->orWhereIn('id', $ids);
             if ($names) {

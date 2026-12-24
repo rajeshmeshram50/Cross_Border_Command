@@ -11,8 +11,9 @@ class ClmDocCode
     {
         $branchKey = (int) ($branchId ?? 0);
 
+        // Numbered across the whole client: a client admin lists every branch's rows, so a code
+        // reused in another branch shows up as a duplicate there. The per-branch unique index still holds.
         $q = $modelClass::query()->where('client_id', $clientId);
-        $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
 
         $maxRow = 0;
         $taken  = [];
@@ -46,6 +47,8 @@ class ClmDocCode
             } else {
                 $n = max((int) $row->last_n, $maxRow);
             }
+            $n = max($n, (int) DB::table('clm_doc_code_counters')
+                ->where(['client_id' => $clientId, 'prefix' => $prefix])->max('last_n'));
         }
 
         $codes = [];
@@ -76,9 +79,8 @@ class ClmDocCode
     {
         if (DB::transactionLevel() === 0) {
             $codes = $modelClass::query()->where('client_id', $clientId);
-            $branchId === null ? $codes->whereNull('branch_id') : $codes->where('branch_id', $branchId);
             $counter = DB::table('clm_doc_code_counters')
-                ->where(['client_id' => $clientId, 'branch_key' => (int) ($branchId ?? 0), 'prefix' => $prefix])
+                ->where(['client_id' => $clientId, 'prefix' => $prefix])
                 ->select([DB::raw("'n' AS k"), DB::raw('NULL AS code'), 'last_n']);
             try {
                 $rows = $codes->toBase()->select([DB::raw("'c' AS k"), 'code', DB::raw('NULL AS last_n')])->unionAll($counter)->get();
@@ -91,7 +93,7 @@ class ClmDocCode
                 $last = null;
                 foreach ($rows as $r) {
                     if ($r->k === 'n') {
-                        if ($last === null) $last = $r->last_n;
+                        $last = max((int) $last, (int) $r->last_n);
                         continue;
                     }
                     $c = (string) $r->code;
@@ -112,7 +114,6 @@ class ClmDocCode
         }
 
         $q = $modelClass::query()->where('client_id', $clientId);
-        $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
 
         $n = 0;
         $taken = [];
@@ -126,8 +127,8 @@ class ClmDocCode
 
         if (Schema::hasTable('clm_doc_code_counters')) {
             $last = DB::table('clm_doc_code_counters')
-                ->where(['client_id' => $clientId, 'branch_key' => (int) ($branchId ?? 0), 'prefix' => $prefix])
-                ->value('last_n');
+                ->where(['client_id' => $clientId, 'prefix' => $prefix])
+                ->max('last_n');
             $n = max($n, (int) $last);
         }
 
