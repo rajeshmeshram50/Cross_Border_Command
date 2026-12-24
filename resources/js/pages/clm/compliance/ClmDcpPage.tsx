@@ -595,7 +595,7 @@ function SegmentRuleModal(props: {
     if (hit) { setDocRes({ key: docKey, ...hit }); return; }
     const cat = activeCat, q = docQuery, key = docKey;
     api.get<{ data: DocItem[]; total: number }>(CAT_URL[cat], {
-      params: { per_page: SR_DOC_PAGE, page: docPage, q: q || undefined, sort: 'oldest', lite: 1 },
+      params: { per_page: SR_DOC_PAGE, page: docPage, q: q || undefined, sort: 'oldest', lite: 1, status: 'active' },
     }).then(({ data }) => {
       const res = { rows: data.data ?? [], total: data.total ?? 0 };
       docCache.current.set(key, res);
