@@ -20,14 +20,19 @@ import {
   CtcTypeCell, CtcPartyCell, CtcOrgCell, CtcTermCell, CtcApprovalBar, CtcCounterpartiesPopup, CtcApproversPopup, CtcDownloadMenu,
   type Approver, type Detail,
 } from './ctcListKit';
-import CtcClarificationDrawer from './CtcClarificationDrawer';
+import CtcClarificationDrawer, { type CtcNote } from './CtcClarificationDrawer';
 import CtcViewPopup from './CtcViewPopup';
 import './ctc.css';
 
 type SentRow = AwsContract & {
-  dbId: number; approver: string; clarifications: Clarification[]; rejReason?: string; expDate: string;
+  dbId: number; approver: string; clarifications: Clarification[]; notes?: CtcNote[]; rejReason?: string; expDate: string;
   approvers?: Approver[]; approvedCount?: number; approverCount?: number;
-  type?: string; typeCode?: string; version?: number;
+  type?: string; typeCode?: string; agreementTypeCode?: string | null; version?: number;
+  /** ISO time the contract was sent for approval (IST offset). */
+  submittedAt?: string | null;
+  counterparties?: { code?: string | null; referredAs?: string | null }[];
+  /** The counterparty declined to sign: the contract goes back for revision and re-approval. */
+  declined?: boolean;
 };
 type TabKey = 'all' | 'ok' | 'p' | 'x';
 
@@ -47,7 +52,25 @@ const EMPTY_TITLE: Record<TabKey, string> = {
 const stateOf = (c: SentRow): Exclude<TabKey, 'all'> =>
   (c.status === 'rejected' || c.approval === 'rejected' ? 'x' : c.status === 'approved' ? 'ok' : 'p');
 const signedByAll = (c: SentRow): boolean => !!c.cpSent && (c.cpTotal ?? 0) > 0 && c.cpSigned === c.cpTotal;
-const lockWhy = (c: SentRow): '' | 'signed' | 'approved' => (signedByAll(c) ? 'signed' : stateOf(c) === 'ok' ? 'approved' : '');
+// Edit opens the contract form (all stages) until it is signed by all parties, as on Case to Case.
+// Under review or approved, the form is view only: fields change only after a rejection or a counterparty decline.
+type LockWhy = '' | 'signed';
+const lockWhy = (c: SentRow): LockWhy => (!c.declined && signedByAll(c) ? 'signed' : '');
+const LOCK_LABEL: Record<Exclude<LockWhy, ''>, string> = {
+  signed: 'signed contracts are locked and cannot be edited',
+};
+const LOCK_TOAST: Record<Exclude<LockWhy, ''>, string> = {
+  signed: 'It is signed by all parties. Signed contracts are locked.',
+};
+/** Why the form opens view only, for the Edit tooltip ('' when the fields can be changed). */
+const viewOnlyWhy = (c: SentRow): string => (c.declined ? ''
+  : stateOf(c) === 'ok' ? 'opens view only · internally approved'
+  : stateOf(c) === 'p' ? 'opens view only while internal approval is pending · editable once rejected' : '');
+const typeCodeOf = (c: SentRow): string | undefined => c.agreementTypeCode || c.typeCode || undefined;
+/** "HH:mm" of the sent time, read from the ISO string so the browser timezone does not shift it. */
+const sentTimeOf = (c: SentRow): string | undefined => /T(\d{2}:\d{2})/.exec(c.submittedAt ?? '')?.[1];
+/** Notes go to the approvers only while their decision is pending. */
+const canNote = (c: SentRow): boolean => stateOf(c) === 'p' && !c.declined;
 const openClars = (c: SentRow): number => (c.clarifications ?? []).filter(x => !x.response).length;
 
 export default function ClmAgreementsSentPage() {
@@ -110,13 +133,17 @@ export default function ClmAgreementsSentPage() {
   }), [rows]);
 
   const q = search.trim().toLowerCase();
-  const shown = useMemo(() => rows.filter(r => {
+  // Newest sent first.
+  const sorted = useMemo(() => [...rows].sort((a, b) => (Date.parse(b.submittedAt ?? '') || 0) - (Date.parse(a.submittedAt ?? '') || 0) || b.dbId - a.dbId), [rows]);
+  const shown = useMemo(() => sorted.filter(r => {
     if (tab !== 'all' && stateOf(r) !== tab) return false;
     if (!q) return true;
-    const hay = [r.id, r.title, r.type ?? basics[r.dbId]?.type, r.org, ...(r.cpLabeled ?? r.cp ?? []), ...(r.approvers ?? []).map(a => a.name), r.approver]
-      .join(' ').toLowerCase();
+    const type = r.type ?? basics[r.dbId]?.type;
+    const hay = [r.id, r.title, type, typeCodeOf(r) || (type ? typeCodes[type.trim().toLowerCase()] : ''), r.org, ...(r.cpLabeled ?? r.cp ?? []),
+      ...(r.counterparties ?? []).flatMap(c => [c.code, c.referredAs]), ...(r.approvers ?? []).map(a => a.name), r.approver]
+      .filter(Boolean).join(' ').toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
-  }), [rows, tab, q, basics]);
+  }), [sorted, tab, q, basics, typeCodes]);
   const pg = paginate(shown, page, rpp);
 
   const extra = useCtcExtras(pg.slice.map(r => r.dbId));
@@ -152,13 +179,25 @@ export default function ClmAgreementsSentPage() {
     }
   };
 
-  const respond = async (c: SentRow, text: string) => {
+  const respond = async (c: SentRow, text: string, target?: { id?: number }) => {
     try {
-      await api.post(`/clm/ctc-contracts/${c.dbId}/respond`, { response: text });
+      // With a target, only that clarification is answered; without, every open one.
+      await api.post(`/clm/ctc-contracts/${c.dbId}/respond`, { response: text, ...(target?.id ? { clarification_id: target.id } : {}) });
       toast.success('Clarification submitted', `Response sent to ${c.approver || 'the approver'}`);
       load(true);
     } catch (e) {
       toast.error('Could not submit', clmApiProblem(e));
+      throw e;
+    }
+  };
+
+  const note = async (c: SentRow, text: string) => {
+    try {
+      await api.post(`/clm/ctc-contracts/${c.dbId}/notes`, { text, audience: 'approvers' });
+      toast.success('Note sent', 'Shared with all internal approvers.');
+      load(true);
+    } catch (e) {
+      toast.error('Could not send note', clmApiProblem(e));
       throw e;
     }
   };
@@ -169,7 +208,7 @@ export default function ClmAgreementsSentPage() {
 
   const columns: MasterColumn<SentRow>[] = [
     { key: 'sr', label: 'Sr. No', width: 60, align: 'left', render: (_r, i) => <MkSr n={pg.start + i + 1} /> },
-    { key: 'code', label: 'CTC ID', width: 104, align: 'left',
+    { key: 'code', label: 'CTC ID', width: 104,
       render: r => <MkCode code={r.id} date={dashDate(r.date)} dateTitle="Sent for internal approval on" /> },
     { key: 'title', label: 'Contract Title', width: 300, align: 'left',
       render: r => (
@@ -177,10 +216,10 @@ export default function ClmAgreementsSentPage() {
           <MkLine teal icon={IC.send}>Sent {dashDate(r.date)}{(r.version ?? extra[r.dbId]?.version) ? ` · Contract V${r.version ?? extra[r.dbId]?.version}` : ''}</MkLine>
         </MkEntity>
       ) },
-    { key: 'type', label: 'Agreement Type', width: 190,
+    { key: 'type', label: 'Agreement Type', width: 210, align: 'left',
       render: r => {
         const type = r.type ?? basics[r.dbId]?.type ?? extra[r.dbId]?.type;
-        return <CtcTypeCell type={type} code={r.typeCode || (type ? typeCodes[type.trim().toLowerCase()] : undefined)} />;
+        return <CtcTypeCell type={type} code={typeCodeOf(r) || (type ? typeCodes[type.trim().toLowerCase()] : undefined)} />;
       } },
     { key: 'cps', label: 'Counterparties', width: 280, align: 'left',
       render: r => <CtcPartyCell names={r.cp} labeled={r.cpLabeled} extra={extra[r.dbId]} onMore={() => setCpsFor(r)} /> },
@@ -203,21 +242,23 @@ export default function ClmAgreementsSentPage() {
         const n = (r.clarifications ?? []).length;
         const wait = openClars(r);
         const editLabel = why
-          ? `Edit CTC Contract · ${why === 'signed' ? 'signed' : 'internally approved'} contracts are locked and cannot be edited`
-          : 'Edit CTC Contract';
+          ? `Edit CTC Contract · ${LOCK_LABEL[why]}`
+          : r.declined ? 'Edit & Resend for Approval · declined by the counterparty' : viewOnlyWhy(r) ? `Edit CTC Contract · ${viewOnlyWhy(r)}` : 'Edit CTC Contract';
+        // With no clarification, the drawer still opens while approval is pending, to share a note with the approvers.
+        const noteOnly = !n && canNote(r);
         const clarLabel = n
           ? (wait ? `Share Response on Clarification · ${wait} awaiting your response` : `Share Response on Clarification · all ${n} responded`)
-          : 'Share Response on Clarification · no clarifications raised';
+          : noteOnly ? 'Share a Note with Approvers · no clarifications raised' : 'Share Response on Clarification · no clarifications raised';
         return (
           <MkActions>
             <MkAction icon={why ? IC.lock : MasterIcon.edit()} label={editLabel} locked={!!why}
               onClick={() => {
-                if (why) { toast.info(`${r.id} cannot be edited`, why === 'signed' ? 'It is signed by all parties. Signed contracts are locked.' : 'It is internally approved. Approved contracts are locked.'); return; }
-                navigate(`/clm/case-to-case?edit=${r.dbId}`);
+                if (why) { toast.info(`${r.id} cannot be edited`, LOCK_TOAST[why]); return; }
+                navigate(`/clm/case-to-case?edit=${r.dbId}&back=sent`);
               }} />
             <MkAction soft icon={MasterIcon.eye()} label="View Contract" onClick={() => setViewFor(r)} />
             <span className="aws-clar">
-              <MkAction soft icon={IC.chat} label={clarLabel} disabled={!n} onClick={() => setClarId(r.id)} />
+              <MkAction soft icon={IC.chat} label={clarLabel} disabled={!n && !noteOnly} onClick={() => setClarId(r.id)} />
               {wait > 0 && <em>{wait}</em>}
             </span>
             <span onClickCapture={(e) => {
@@ -283,24 +324,24 @@ export default function ClmAgreementsSentPage() {
       )}
 
       {cpsFor && <CtcCounterpartiesPopup code={cpsFor.id} title={cpsFor.title} dbId={cpsFor.dbId} names={cpsFor.cp} labeled={cpsFor.cpLabeled} onClose={() => setCpsFor(null)} />}
-      {apprFor && <CtcApproversPopup code={apprFor.id} title={apprFor.title} sent={apprFor.date} state={stateOf(apprFor)} approvers={apprFor.approvers ?? []} rejReason={apprFor.rejReason} onClose={() => setApprFor(null)} />}
+      {apprFor && <CtcApproversPopup code={apprFor.id} title={apprFor.title} sent={apprFor.date} sentTime={sentTimeOf(apprFor)} state={stateOf(apprFor)} approvers={apprFor.approvers ?? []} rejReason={apprFor.rejReason} onClose={() => setApprFor(null)} />}
       {viewFor && (
         <CtcViewPopup code={viewFor.id} title={viewFor.title} dbId={viewFor.dbId} type={viewType}
-          typeCode={viewFor.typeCode || (viewType ? typeCodes[viewType.trim().toLowerCase()] : undefined)}
+          typeCode={typeCodeOf(viewFor) || (viewType ? typeCodes[viewType.trim().toLowerCase()] : undefined)}
           from={viewFor.effDate} to={viewFor.endDate} org={viewFor.org} createdBy={viewFor.createdBy}
           onShare={() => { setClarId(viewFor.id); setViewFor(null); }}
-          onEdit={lockWhy(viewFor) ? undefined : () => navigate(`/clm/case-to-case?edit=${viewFor.dbId}`)}
+          onEdit={lockWhy(viewFor) ? undefined : () => navigate(`/clm/case-to-case?edit=${viewFor.dbId}&back=sent`)}
           onClose={() => setViewFor(null)} />
       )}
       {clarRow && (
         <CtcClarificationDrawer mode="owner" code={clarRow.id} title={clarRow.title} state={stateOf(clarRow)}
-          type={clarType} typeCode={clarRow.typeCode || (clarType ? typeCodes[clarType.trim().toLowerCase()] : undefined)}
+          type={clarType} typeCode={typeCodeOf(clarRow) || (clarType ? typeCodes[clarType.trim().toLowerCase()] : undefined)}
           version={clarRow.version ?? extra[clarRow.dbId]?.version}
           counterparty={clarRow.cp?.[0]} moreCounterparties={Math.max(0, (clarRow.cp?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarRow)} referred={extra[clarRow.dbId]?.referred}
           from={clarRow.effDate} to={clarRow.endDate} sent={extra[clarRow.dbId]?.sentAt ?? clarRow.date}
           approvers={clarRow.approvers ?? []} createdBy={clarRow.createdBy} me={user?.name}
-          clarifications={clarRow.clarifications ?? []} canSend={openClars(clarRow) > 0}
-          onSend={(t) => respond(clarRow, t)} onView={() => setViewFor(clarRow)} onClose={() => setClarId(null)} />
+          clarifications={clarRow.clarifications ?? []} notes={clarRow.notes} canSend={openClars(clarRow) > 0}
+          onSend={(t, target) => respond(clarRow, t, target)} onNote={canNote(clarRow) ? (t) => note(clarRow, t) : undefined} onView={() => setViewFor(clarRow)} onClose={() => setClarId(null)} />
       )}
     </MasterPage>
   );
