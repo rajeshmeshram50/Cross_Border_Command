@@ -2,6 +2,9 @@ import type { MenuItem, MenuGroup, UserRole } from './types';
 
 export const FEATURE_FLAGS = {
   hrAttendance: true,
+  // CLM Case to Case, Agreements We Sent and Agreements To Approve: off for now. Their links show the CLM stub
+  // page instead (the /clm/:slug route). Set back to true to turn the three screens on again.
+  clmCaseToCase: false,
 };
 
 export const PF_WAGE_CEILING = 25000;

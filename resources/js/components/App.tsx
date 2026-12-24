@@ -808,9 +808,13 @@ function DashboardRoutesInner({ user }: { user: any }) {
               <Route path="/clm/diagnosis-resolution" element={<ClmDiagnosisResolutionPage />} />
               <Route path="/clm/regulatory-defense"   element={<ClmRegulatoryDefenseFilePage />} />
               <Route path="/clm/analytics"             element={<ClmAnalyticsPage />} />
-              <Route path="/clm/case-to-case"          element={<ClmCaseToCasePage />} />
-              <Route path="/clm/agreements-sent"       element={<ClmAgreementsSentPage />} />
-              <Route path="/clm/agreements-to-approve" element={<ClmAgreementsToApprovePage />} />
+              {FEATURE_FLAGS.clmCaseToCase && (
+                <>
+                  <Route path="/clm/case-to-case"          element={<ClmCaseToCasePage />} />
+                  <Route path="/clm/agreements-sent"       element={<ClmAgreementsSentPage />} />
+                  <Route path="/clm/agreements-to-approve" element={<ClmAgreementsToApprovePage />} />
+                </>
+              )}
               <Route path="/clm/:slug" element={<ClmStubPage />} />
               <Route path="/hr" element={<HrDashboard />} />
               <Route path="/hr/overview" element={<HrOverview />} />
