@@ -4,7 +4,7 @@ import { TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { Mark } from '@tiptap/pm/model';
 import {
   LINE_HEIGHTS, PARA_SPACE, ROW_HEIGHTS, ctcInsertTable, withRowHeight, findKey, collectMatches,
-  ctcApplyBorders, ctcChangeIndent, ctcDressNewCells, ctcOuterOrderedList, ctcToggleLegalList, ctcPageCount, type FindMatch, type CtcMargins,
+  ctcApplyBorders, ctcChangeIndent, ctcDressNewCells, ctcOuterOrderedList, ctcToggleLegalList, ctcPageCount, isBoldOn, toggleBold, type FindMatch, type CtcMargins,
 } from '../../operations/CtcRichEditor';
 import { MasterField, MasterInput, MasterPicker, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MkSpin, type MasterPickOption } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -733,7 +733,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
       ]),
       Format: lock([
         { t: 'Text', ic: 'text', dis: !has, sub: [
-          { t: 'Bold', ic: 'bold', k: 'Ctrl+B', on: hfSel ? hfSel.b : e?.isActive('bold'), fn: () => hfField() ? hfDo('bold') : e && run(e).toggleBold().run() },
+          { t: 'Bold', ic: 'bold', k: 'Ctrl+B', on: hfSel ? hfSel.b : e ? isBoldOn(e) : false, fn: () => hfField() ? hfDo('bold') : e && toggleBold(e) },
           { t: 'Italic', ic: 'italic', k: 'Ctrl+I', on: hfSel ? hfSel.i : e?.isActive('italic'), fn: () => hfField() ? hfDo('italic') : e && run(e).toggleItalic().run() },
           { t: 'Underline', ic: 'underline', k: 'Ctrl+U', on: hfSel ? hfSel.u : e?.isActive('underline'), fn: () => hfField() ? hfDo('underline') : e && run(e).toggleUnderline().run() },
           { t: 'Strikethrough', ic: 'strike', k: 'Alt+Shift+5', on: e?.isActive('strike'), fn: () => e && run(e).toggleStrike().run() },
@@ -902,7 +902,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
         <TbBtn n="plus" title="Increase font size (Ctrl+Shift+.)" dis={!bodyEd} onClick={() => setSize(size + 1)} />
       </div>
       <i className="cde-tb__sep" />
-      <TbBtn n="bold" title="Bold (Ctrl+B)" dis={!ed} on={hfSel ? hfSel.b : e?.isActive('bold')} onClick={() => hfField() ? hfDo('bold') : e && run(e).toggleBold().run()} />
+      <TbBtn n="bold" title="Bold (Ctrl+B)" dis={!ed} on={hfSel ? hfSel.b : e ? isBoldOn(e) : false} onClick={() => hfField() ? hfDo('bold') : e && toggleBold(e)} />
       <TbBtn n="italic" title="Italic (Ctrl+I)" dis={!ed} on={hfSel ? hfSel.i : e?.isActive('italic')} onClick={() => hfField() ? hfDo('italic') : e && run(e).toggleItalic().run()} />
       <TbBtn n="underline" title="Underline (Ctrl+U)" dis={!ed} on={hfSel ? hfSel.u : e?.isActive('underline')} onClick={() => hfField() ? hfDo('underline') : e && run(e).toggleUnderline().run()} />
       <button type="button" className={`cde-tb__b cde-tb__col${isOpen('fc') ? ' is-on' : ''}`} title="Text colour" disabled={!ed} data-cde-trig=""

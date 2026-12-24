@@ -726,6 +726,43 @@ export function withBorders(style: string | null | undefined, spec: BorderSpec):
 export const LINE_HEIGHTS = ['1', '1.15', '1.5', '2', '2.5', '3'];
 export const PARA_SPACE = '13px';
 
+export const isBoldOn = (editor: Editor) =>
+  editor.isActive('bold') || (editor.isActive('heading') && !editor.isActive('textStyle', { fontWeight: 'normal' }));
+
+export function toggleBold(editor: Editor) {
+  const heading = editor.isActive('heading');
+  const chain = editor.chain().focus();
+  if (isBoldOn(editor)) {
+    chain.unsetBold();
+    if (heading) chain.setMark('textStyle', { fontWeight: 'normal' });
+  } else {
+    if (editor.isActive('textStyle', { fontWeight: 'normal' })) chain.setMark('textStyle', { fontWeight: null }).removeEmptyTextStyle();
+    if (!heading) chain.setBold();
+  }
+  return chain.run();
+}
+
+const FontWeight = Extension.create({
+  name: 'fontWeight',
+  priority: 101,
+  addGlobalAttributes() {
+    return [{
+      types: ['textStyle'],
+      attributes: {
+        fontWeight: {
+          default: null,
+          parseHTML: (element: HTMLElement) => element.style.fontWeight || null,
+          renderHTML: (attributes: { fontWeight?: string | null }) =>
+            attributes.fontWeight ? { style: `font-weight: ${attributes.fontWeight}` } : {},
+        },
+      },
+    }];
+  },
+  addKeyboardShortcuts() {
+    return { 'Mod-b': () => toggleBold(this.editor) };
+  },
+});
+
 const LineHeight = Extension.create({
   name: 'lineHeight',
   addOptions() { return { types: ['paragraph', 'heading'] as string[] }; },
@@ -1394,6 +1431,7 @@ export function ctcExtensions(opts?: {
     FindReplace,
     TextStyle,
     FontSize,
+    FontWeight,
     FontFamily,
     Color,
     BackgroundColor,
@@ -1716,7 +1754,7 @@ export function CtcToolbar({ editor, dark, hidePageBreak, hideColor, fonts = FON
   useEffect(() => {
     if (!editor) return;
     const sign = () => [
-      editor.isActive('bold'), editor.isActive('italic'), editor.isActive('underline'),
+      isBoldOn(editor), editor.isActive('italic'), editor.isActive('underline'),
       editor.isActive('strike'), editor.isActive('superscript'), editor.isActive('subscript'),
       editor.isActive('link'), editor.isActive('bulletList'), editor.isActive('orderedList'),
       editor.isActive('listItem'), editor.isActive('table'),
@@ -1960,7 +1998,7 @@ export function CtcToolbar({ editor, dark, hidePageBreak, hideColor, fonts = FON
       </div>
       <span className="ctcte-div" />
       <div className="ctcte-grp">
-      <TB active={editor.isActive('bold')}      onClick={() => editor.chain().focus().toggleBold().run()}      title="Bold"><b>B</b></TB>
+      <TB active={isBoldOn(editor)}      onClick={() => toggleBold(editor)}      title="Bold"><b>B</b></TB>
       <TB active={editor.isActive('italic')}    onClick={() => editor.chain().focus().toggleItalic().run()}    title="Italic"><i>I</i></TB>
       <TB active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Underline"><u>U</u></TB>
       <TB active={editor.isActive('strike')}    onClick={() => editor.chain().focus().toggleStrike().run()}    title="Strikethrough"><s>S</s></TB>
