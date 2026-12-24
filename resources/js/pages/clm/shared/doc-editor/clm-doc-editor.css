@@ -943,8 +943,10 @@
 .hfc-pop { display: flex; flex-direction: column; max-width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 40px); }
 .hfc-pop .mk-pop-hd__ico i { font-size: 22px; line-height: 1; }
 .hfc-pop .mk-pop-hd__x i { font-size: 16px; line-height: 1; }
-.hfc-pop > .hfc-bd.row { --vz-gutter-x: 8px; --vz-gutter-y: 8px; flex: 1 1 auto; min-height: 0; margin: 0; padding: 4px 12px 12px; overflow-x: hidden; overflow-y: auto; background: linear-gradient(#f6fdfe, #fff 18%); }
-.hfc-bd > [class*="col"] > .mk-f__label { margin-bottom: 4px; }
+.hfc-pop > .hfc-bd.row { --vz-gutter-x: 8px; --vz-gutter-y: 8px; flex: 1 1 auto; min-height: 0; margin: 0; padding: 0 8px 8px; overflow-x: hidden; overflow-y: auto; background: linear-gradient(#f6fdfe, #fff 18%); }
+.hfc-bd [class*="col"] > .mk-f__label { margin-bottom: 4px; }
+.hfc-bd .mk-pop-card > .row { --vz-gutter-x: 8px; --vz-gutter-y: 8px; }
+.hfc-bd .mk-pop-card__ico i { font-size: 15px; line-height: 1; }
 .hfc-bd textarea.mk-input { height: 60px; min-height: 42px; resize: vertical; }
 .hfc-count { font: 700 10.5px/18px var(--mk-font); color: #94a3b8; }
 .hfc-count.is-over { color: #e11d48; }
@@ -953,12 +955,13 @@
 .hfc-seg i { font-size: 14px; line-height: 1; }
 .hfc-seg:hover { background: #f0fdff; border-color: #a5e6f1; color: #0e7490; }
 .hfc-seg.is-on, .hfc-seg.is-on:hover { border-color: #67d8ea; color: #fff; background: linear-gradient(135deg, #0e7490 0, #0891b2 55%, #22d3ee 100%); box-shadow: 0 6px 14px -8px rgba(8, 145, 178, .55); }
-.hfc-seg--reset { border-color: #fde68a; background: #fffbeb; color: #92400e; }
-.hfc-seg--reset:hover { border-color: #fcd34d; background: #fef3c7; color: #92400e; }
+.hfc-seg--reset { border-style: dashed; border-color: #a5e6f1; background: #f0fdff; color: #0e7490; }
 .hfc-seg--mini { flex: none; width: 40px; padding: 0; }
 .hfc-btn i { font-size: 15px; line-height: 1; }
 .hfc-btn--danger, .hfc-btn--danger:hover:not(:disabled) { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
-.hfc-range { flex: 1; min-width: 0; accent-color: #0891b2; }
+.hfc-range { flex: 1; min-width: 0; height: 6px; margin: 0; border-radius: 6px; background: linear-gradient(90deg, #0891b2 var(--hfc-p, 50%), #d7eaf0 var(--hfc-p, 50%)); -webkit-appearance: none; appearance: none; outline: 0; cursor: pointer; }
+.hfc-range::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 3px solid #0891b2; box-shadow: 0 2px 6px rgba(8, 145, 178, .4); }
+.hfc-range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid #0891b2; }
 .hfc-color { display: flex; align-items: center; gap: 8px; }
 .hfc-swatch { flex: none; width: 42px; height: 42px; padding: 3px; border: 1.5px solid #dfeaf0; border-radius: 12px; background: #fbfdfe; cursor: pointer; }
 .hfc-hex { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -972,7 +975,8 @@
 [data-bs-theme="dark"] .hfc-seg { border-color: rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .04); color: #cbd5e1; }
 [data-bs-theme="dark"] .hfc-seg:hover { border-color: rgba(103, 232, 249, .45); background: rgba(34, 211, 238, .1); color: #e2f3f7; }
 [data-bs-theme="dark"] .hfc-seg.is-on, [data-bs-theme="dark"] .hfc-seg.is-on:hover { border-color: #67d8ea; color: #fff; background: linear-gradient(135deg, #0e7490 0, #0891b2 55%, #22d3ee 100%); }
-[data-bs-theme="dark"] .hfc-seg--reset { border-color: rgba(245, 158, 11, .4); background: rgba(245, 158, 11, .14); color: #fbbf24; }
+[data-bs-theme="dark"] .hfc-seg--reset { border-color: rgba(103, 232, 249, .4); background: rgba(34, 211, 238, .08); color: #67e8f9; }
+[data-bs-theme="dark"] .hfc-range { background: linear-gradient(90deg, #22d3ee var(--hfc-p, 50%), rgba(255, 255, 255, .14) var(--hfc-p, 50%)); }
 [data-bs-theme="dark"] .hfc-btn--danger, [data-bs-theme="dark"] .hfc-btn--danger:hover:not(:disabled) { border-color: rgba(248, 113, 113, .35); background: rgba(248, 113, 113, .14); color: #fca5a5; }
 [data-bs-theme="dark"] .hfc-swatch { border-color: rgba(103, 232, 249, .2); background: rgba(255, 255, 255, .04); }
 [data-bs-theme="dark"] .hfc-div { border-top-color: rgba(103, 232, 249, .18); }
