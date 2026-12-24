@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterPopupEmpty, MasterIcon,
+  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterIcon,
 } from '../../../components/master-kit';
 import api from '../../../api';
+import { Shimmer } from '../../../components/ui/Shimmer';
 import { IC } from './ctcListKit';
 import './ctc.css';
 
@@ -17,14 +18,17 @@ export type CtcCounterpartyPickerProps = {
   code?: string;
   usedTypes?: string[];
   taken?: { buyer?: string; consignee?: string };
-  requiredDomestic?: boolean | null;
   initial?: CtcPickedParty | null;
   zIndex?: number;
   onClose: () => void;
   onPick: (party: CtcPickedParty) => void;
 };
 
-type Entry = { id: string; dbId: number; name: string; initials: string; country: string; phone: string; email: string; grad: string; sameAsCustomer?: boolean };
+type Entry = {
+  id: string; dbId: number; name: string; initials: string; country: string; phone: string; email: string; grad: string;
+  /** Second line, as in the prototype: party type, state + country, contact person (when the list sends them). */
+  type?: string; state?: string; contact?: string;
+};
 
 const KINDS: PartyKind[] = ['buyer', 'supplier', 'consignee'];
 const LABEL: Record<PartyKind, [string, string]> = { buyer: ['Customer', 'Customers'], supplier: ['Supplier', 'Suppliers'], consignee: ['Consignee', 'Consignees'] };
@@ -42,9 +46,13 @@ const svg = (d: ReactNode, w = 2) => (
 const KIND_ICON: Record<PartyKind, ReactNode> = {
   buyer: svg(<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>),
   supplier: svg(<><rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></>),
-  consignee: svg(<><path d="M3 21h18" /><path d="M5 21V8l7-5 7 5v13" /><path d="M9 21v-6h6v6" /></>),
+  consignee: svg(<><path d="M3 21V9l9-6 9 6v12" /><path d="M9 21v-7h6v7" /></>),
 };
 const GLOBE = svg(<><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></>);
+const COPY = svg(<><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>, 2.2);
+const TYPE_IC = svg(<><rect x="3" y="4" width="18" height="16" rx="2" /><line x1="3" y1="9" x2="21" y2="9" /></>);
+const PIN = svg(<><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></>);
+const USER = svg(<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>);
 const MAIL = svg(<><rect x="2" y="4" width="20" height="16" rx="2" /><polyline points="22 6 12 13 2 6" /></>);
 const PHONE = svg(<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" />);
 const NEXT = svg(<polyline points="9 18 15 12 9 6" />, 2.6);
@@ -54,12 +62,17 @@ const TICK = svg(<polyline points="20 6 9 17 4 12" />, 3);
 const isDomestic = (country?: string | null): boolean => (country ?? '').trim().toLowerCase() === 'india';
 const has = (v?: string) => !!v && v !== '—';
 const initialsOf = (name: string): string => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '—';
-const entry = (name: unknown, country: unknown, phone: unknown, email: unknown, id: unknown, i: number, dbId?: unknown): Entry => ({
+/** A place may come as a name or as { name }. */
+const nameOf = (v: unknown): string => (typeof v === 'string' ? v : (v && typeof v === 'object' && 'name' in v ? String((v as { name?: unknown }).name ?? '') : ''));
+const entry = (name: unknown, country: unknown, phone: unknown, email: unknown, id: unknown, i: number, dbId?: unknown, more?: { type?: unknown; state?: unknown; contact?: unknown }): Entry => ({
   id: String(id ?? i), dbId: Number(dbId ?? 0), name: String(name || '—'), initials: initialsOf(String(name || '')),
-  country: String(country || '—'), phone: String(phone || '—'), email: String(email || '—'), grad: GRADS[i % GRADS.length],
+  country: nameOf(country) || '—', phone: String(phone || '—'), email: String(email || '—'), grad: GRADS[i % GRADS.length],
+  type: nameOf(more?.type) || undefined, state: nameOf(more?.state) || undefined, contact: nameOf(more?.contact) || undefined,
 });
+/** Customer / consignee light row: type, state and contact person are read when the backend sends them. */
+const partyMore = (x: Record<string, unknown>) => ({ type: x.type ?? x.category ?? x.customer_type, state: x.state, contact: x.contact_person ?? x.cp_name });
 
-export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}, requiredDomestic = null, initial = null, zIndex, onClose, onPick }: CtcCounterpartyPickerProps) {
+export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}, initial = null, zIndex, onClose, onPick }: CtcCounterpartyPickerProps) {
   const initialKind = initial && (KINDS as string[]).includes(initial.sourceType) ? initial.sourceType as PartyKind : null;
   const used = new Set(usedTypes.map(s => s.toLowerCase()));
   const [kind, setKind] = useState<PartyKind>(initialKind ?? KINDS.find(k => !used.has(k)) ?? 'buyer');
@@ -71,6 +84,10 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
   const [referred, setReferred] = useState(initial?.referred ?? '');
   const [dir, setDir] = useState<Record<PartyKind, Entry[]>>({ buyer: [], consignee: [], supplier: [] });
   const [ready, setReady] = useState<Record<PartyKind, boolean>>({ buyer: false, consignee: false, supplier: false });
+  // Customer name -> code of its "Same as Customer" consignee, for the "Used for Consignee" badge.
+  const [usedAs, setUsedAs] = useState<Map<string, string[]>>(new Map());
+
+  const norm = (s: string) => s.trim().toLowerCase();
 
   useEffect(() => {
     let alive = true;
@@ -78,35 +95,48 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
     const settle = (k: PartyKind, rows: Entry[]) => { if (alive) { setDir(p => ({ ...p, [k]: rows })); setReady(p => ({ ...p, [k]: true })); } };
     const done = (k: PartyKind) => () => { if (alive) setReady(p => ({ ...p, [k]: true })); };
     api.get('/customers', { params: { light: 1 } })
-      .then(r => settle('buyer', rowsOf(r.data).map((x, i) => entry(x.company ?? x.company_name, x.country, x.phone, x.email, x.id, i, x.db_id ?? x.id))))
+      .then(r => settle('buyer', rowsOf(r.data).map((x, i) => entry(x.company ?? x.company_name, x.country, x.phone, x.email, x.id, i, x.db_id ?? x.id, partyMore(x)))))
       .catch(done('buyer'));
+    // One request, split here: "Same as Customer" consignees are the customer itself, so they are not offered
+    // as consignees (the backend refuses them too); they only mark their customer "Used for Consignee".
     api.get('/consignees', { params: { light: 1 } })
-      .then(r => settle('consignee', rowsOf(r.data).map((x, i) => ({ ...entry(x.company ?? x.company_name, x.country, x.phone, x.email, x.id, i, x.db_id ?? x.id), sameAsCustomer: !!x.same_as_customer }))))
+      .then(r => {
+        const rows = rowsOf(r.data);
+        if (alive) {
+          const m = new Map<string, string[]>();
+          rows.filter(x => x.same_as_customer).forEach(x => {
+            const k = String(x.company ?? x.company_name ?? '').trim().toLowerCase();
+            m.set(k, [...(m.get(k) ?? []), String(x.id ?? '')]);
+          });
+          setUsedAs(m);
+        }
+        settle('consignee', rows.filter(x => !x.same_as_customer)
+          .map((x, i) => entry(x.company ?? x.company_name, x.country, x.phone, x.email, x.id, i, x.db_id ?? x.id, partyMore(x))));
+      })
       .catch(done('consignee'));
     api.get('/vendors', { params: { light: 1 } })
       .then(r => settle('supplier', rowsOf(r.data).map((x, i) => {
         const a = (x.primaryAddress ?? x.primary_address) as Record<string, unknown> | undefined;
         const ac = a?.country as { name?: string } | string | null | undefined;
         const country = (typeof ac === 'object' && ac ? ac.name : (typeof ac === 'string' ? ac : undefined)) ?? (x.country as string | undefined);
-        return entry(x.company_name ?? x.vendor_name, country ?? a?.city, a?.contact_no ?? x.mobile, x.primary_email ?? a?.email, x.vendor_code ?? x.id, i, x.db_id ?? x.id);
+        return entry(x.company_name ?? x.vendor_name, country ?? a?.city, a?.contact_no ?? x.mobile, x.primary_email ?? a?.email, x.vendor_code ?? x.id, i, x.db_id ?? x.id,
+          { type: x.vendor_type ?? x.type, state: a?.state ?? x.state, contact: a?.contact_name ?? x.contact_person });
       })))
       .catch(done('supplier'));
     return () => { alive = false; };
   }, []);
 
-  const norm = (s: string) => s.trim().toLowerCase();
   const pickable = (k: PartyKind): Entry[] => {
-    const excluded = k === 'buyer' ? taken.consignee : undefined;
+    // The same party can't be both the customer and the consignee of one contract.
+    const excluded = k === 'buyer' ? taken.consignee : k === 'consignee' ? taken.buyer : undefined;
     return dir[k].filter(p => {
-      if (k === 'consignee' && p.sameAsCustomer) return false;
       if (excluded && norm(p.name) === norm(excluded)) return false;
-      if (requiredDomestic !== null && isDomestic(p.country) !== requiredDomestic) return false;
       return true;
     });
   };
   const all = pickable(kind);
   const q = norm(search);
-  const shown = q ? all.filter(p => [p.name, p.id, p.email, p.country, p.phone].join(' ').toLowerCase().includes(q)) : all;
+  const shown = q ? all.filter(p => [p.name, p.id, p.email, p.country, p.phone, p.type, p.state, p.contact].join(' ').toLowerCase().includes(q)) : all;
   const groups: [string, Entry[]][] = [
     [`Domestic ${LABEL[kind][1]}`, shown.filter(p => isDomestic(p.country))],
     [`International ${LABEL[kind][1]}`, shown.filter(p => !isDomestic(p.country))],
@@ -127,14 +157,21 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
   const row = (p: Entry, picked: boolean, click?: () => void) => (
     <div key={p.id} className={`ccp-row${picked ? ' is-on' : ''}${click ? '' : ' is-static'}`} role={click ? 'radio' : undefined} aria-checked={click ? picked : undefined}
       tabIndex={click ? 0 : undefined} onClick={click} onKeyDown={click ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); click(); } } : undefined}>
-      {click && <span className="ccp-radio">{picked && TICK}</span>}
+      {click && <span className="ccp-radio" />}
       <span className="ccp-av">{p.initials}</span>
       <div className="ccp-main">
-        <div className="ccp-l1"><span className="ccp-code">{p.id}</span><b title={p.name}>{p.name}</b></div>
+        <div className="ccp-l1"><span className="ccp-code">{p.id}</span><b title={p.name}>{p.name}</b>
+          {kind === 'buyer' && (() => { const u = usedAs.get(norm(p.name)); return u?.length ? <span className="ccp-use" title={`Already used as the Same as Customer source for ${u.join(', ')}`}>{COPY}Used for Consignee – {u[0]}{u.length > 1 ? ` +${u.length - 1}` : ''}</span> : null; })()}</div>
         <div className="ccp-l2">
-          <span title={p.country}>{GLOBE}{has(p.country) ? p.country : 'No country'}</span>
-          {has(p.email) && <><i /><span title={p.email}>{MAIL}{p.email}</span></>}
-          {has(p.phone) && <><i /><span>{PHONE}{p.phone}</span></>}
+          {/* Prototype: type · state, country · contact person. Email / phone only when the list has no contact person. */}
+          {p.type && <><span title={p.type}>{TYPE_IC}{p.type}</span><i /></>}
+          <span>{PIN}{[p.state, has(p.country) ? p.country : ''].filter(Boolean).join(', ') || 'No location'}</span>
+          {p.contact
+            ? <><i /><span title={p.contact}>{USER}{p.contact}</span></>
+            : <>
+              {has(p.email) && <><i /><span title={p.email}>{MAIL}{p.email}</span></>}
+              {has(p.phone) && <><i /><span>{PHONE}{p.phone}</span></>}
+            </>}
         </div>
       </div>
       <span className="ccp-scope">{GLOBE}{isDomestic(p.country) ? 'Domestic' : 'International'}</span>
@@ -142,17 +179,20 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
   );
 
   return (
-    <MasterPopup
+    <MasterPopup className="ctc-pop"
       size="medium"
-      width={780}
+      width={860}
       zIndex={zIndex}
       icon={step === 1 ? IC.users : IC.pen}
       title={`${step === 1 ? 'Add Counterparty' : 'Contract Reference'}${code ? ` · ${code}` : ''}`}
       sub={step === 1 ? 'Pick one customer, supplier or consignee — add more counterparties one at a time' : 'How do you want this counterparty to be referred to in the contract?'}
       onClose={onClose}
       footerStart={step === 1
-        ? <MasterPopupNote icon={MasterIcon.info()}>{selected ? `${selected.id} · ${selected.name}` : 'Select one counterparty to add'}</MasterPopupNote>
-        : <MasterPopupButton className="ccp-back" onClick={() => setStep(1)}>{PREV}Back</MasterPopupButton>}
+        ? (selected
+          ? <MasterPopupNote icon={<span className="ccp-ftok">{MasterIcon.check(12, 3)}</span>}>Selected<b>{selected.id}</b><span className="ccp-ftnm" title={selected.name}>· {selected.name}</span></MasterPopupNote>
+          // Prototype: plain text until a counterparty is picked.
+          : <MasterPopupNote icon={<></>}>Select one counterparty to add</MasterPopupNote>)
+        : <MasterPopupButton onClick={() => setStep(1)}>{PREV}Back</MasterPopupButton>}
       footer={step === 1 ? (
         <>
           <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
@@ -180,9 +220,13 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
                     <span className="ccp-type__ic">{KIND_ICON[k]}</span>
                     <span className="ccp-type__t">
                       <b>{LABEL[k][1]}</b>
-                      <small>{isUsed ? 'Already added' : ready[k] ? `${list.length} in master` : 'Loading…'}</small>
-                      {!isUsed && ready[k] && <em>{GLOBE}{dom} Domestic<i />{list.length - dom} International</em>}
+                      <small>{isUsed ? 'Already added' : ready[k] ? `${list.length} in master` : <Shimmer width={64} height={9} radius={5} />}</small>
+                      {!isUsed && (ready[k]
+                        ? <em>{GLOBE}{dom} Domestic<i />{list.length - dom} International</em>
+                        : <em><Shimmer width={130} height={10} radius={5} /></em>)}
                     </span>
+                    {/* Prototype: a "Selected" ribbon once a row of this type is picked. */}
+                    {on && selected && <span className="ccp-type__sel">Selected</span>}
                     <span className="ccp-type__r">{on && TICK}</span>
                   </button>
                 );
@@ -191,19 +235,33 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
           </MasterPopupCard>
 
           <MasterPopupCard icon={IC.users} title={`Select ${one}`}
-            sub={loading ? 'Loading…' : `${shown.length} of ${all.length} ${LABEL[kind][1].toLowerCase()} shown`}
+            sub={loading ? <Shimmer width={120} height={9} radius={5} /> : `${shown.length} of ${all.length} ${LABEL[kind][1].toLowerCase()} shown`}
             actions={<MasterPopupSearch value={search} onChange={setSearch} placeholder="Search name, code, location, contact..." />}>
-            {requiredDomestic !== null && (
-              <div className="ccp-rule">{MasterIcon.info()}<span>This contract is <b>{requiredDomestic ? 'Domestic (India)' : 'International'}</b> — only {requiredDomestic ? 'Domestic' : 'International'} parties are listed.</span></div>
-            )}
+            <div className="ccp-menu">
             <div className="ccp-list" role="radiogroup" aria-label={`Select ${one}`}>
-              {loading && <MasterPopupEmpty title={`Loading ${LABEL[kind][1].toLowerCase()}…`} />}
+              {loading && (
+                <div className="ccp-grp" aria-busy="true" aria-label={`Loading ${LABEL[kind][1].toLowerCase()}`}>
+                  <div className="ccp-grp__hd"><Shimmer width={130} height={9} radius={5} /></div>
+                  {Array.from({ length: 5 }, (_, i) => (
+                    <div className="ccp-row is-static" key={i}>
+                      <Shimmer width={18} height={18} radius={999} />
+                      <Shimmer width={36} height={36} radius={11} />
+                      <div className="ccp-main">
+                        <span className="ccp-l1"><Shimmer width={48} height={18} radius={6} /><Shimmer width={150 - i * 12} height={12} radius={6} /></span>
+                        <span className="ccp-l1"><Shimmer width={220 - i * 18} height={10} radius={5} /></span>
+                      </div>
+                      <Shimmer width={84} height={22} radius={999} />
+                    </div>
+                  ))}
+                </div>
+              )}
               {!loading && !shown.length && (
-                <MasterPopupEmpty icon={IC.search} title={`No ${LABEL[kind][1].toLowerCase()} found`}>
-                  {q ? 'Try a different name, code or location.'
-                    : requiredDomestic !== null ? `Only ${requiredDomestic ? 'Domestic' : 'International'} parties can be added to this contract.`
-                      : `There are no ${LABEL[kind][1].toLowerCase()} to pick yet.`}
-                </MasterPopupEmpty>
+                <div className="ccp-empty">
+                  <span>{IC.search}</span>
+                  <b>{q ? `No ${LABEL[kind][1].toLowerCase()} match` : `No ${LABEL[kind][1].toLowerCase()} found`}</b>
+                  <small>{q ? 'Try a different search or scope.'
+                    : `There are no ${LABEL[kind][1].toLowerCase()} to pick yet.`}</small>
+                </div>
               )}
               {!loading && groups.map(([label, rows]) => rows.length > 0 && (
                 <div className="ccp-grp" key={label}>
@@ -211,6 +269,7 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
                   {rows.map(p => row(p, selected?.id === p.id, () => setSelected(p)))}
                 </div>
               ))}
+            </div>
             </div>
           </MasterPopupCard>
         </div>
