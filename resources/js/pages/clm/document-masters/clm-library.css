@@ -28,8 +28,10 @@
 .cdl-pp .mk-entity > .mk-body { gap: 3px; }
 .cdl-pp .mk-title > b { font-size: 13px; font-weight: 700; line-height: 1.25; color: #0f172a; }
 .cdl-pp .mk-line { line-height: 1.3; }
+.cdl-pp .mk-pop-card::after { content: ''; display: block; margin-top: 10px; border-top: 1px dashed #d8eef4; }
 [data-bs-theme="dark"] .cdl-seg__sh { border-color: #0f1d25; }
 [data-bs-theme="dark"] .cdl-pp .mk-title > b { color: #f1f5f9; }
+[data-bs-theme="dark"] .cdl-pp .mk-pop-card::after { border-top-color: rgba(34, 211, 238, .16); }
 
 .cdl-dl-backdrop { position: fixed; inset: 0; z-index: 1090; }
 .cdl-dl-lock { position: fixed; inset: 0; z-index: 1090; cursor: progress; }
