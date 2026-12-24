@@ -86,7 +86,7 @@
 .mk-prev-cell.is-span3 { grid-column: span 3; }
 .mk-prev-cell__k { margin-bottom: 3px; font-size: 8.5px; font-weight: 800; line-height: 1.2; letter-spacing: .05em; text-transform: uppercase; color: #7c97a8; }
 /* One line per value (truncated, full text in tooltip) so rows keep one height. */
-.mk-prev-cell__v { display: block; overflow: hidden; font-size: 12px; font-weight: 700; line-height: 1.35; color: #0f2a38; white-space: nowrap; text-overflow: ellipsis; }
+.mk-prev-cell__v { display: block; overflow: hidden; font-size: 12px; font-weight: 650; line-height: 1.35; color: #0f2a38; white-space: nowrap; text-overflow: ellipsis; }
 .mk-prev-cell__v.is-empty { font-weight: 600; font-style: italic; color: #b6c2cc; }
 .mk-prev-cell__v.is-link { color: #0e7490; text-decoration: underline; text-underline-offset: 2px; }
 .mk-prev-cell__suffix { color: #64748b; font-weight: 600; }

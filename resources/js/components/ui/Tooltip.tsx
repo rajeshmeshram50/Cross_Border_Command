@@ -82,7 +82,7 @@ export function TooltipPill({
       }
     : {
         background: 'linear-gradient(180deg, #ffffff 0%, #f3f4f6 100%)',
-        color: TEXT,
+        color: '#64748b',
         border: '1px solid #e5e7eb',
         boxShadow: '0 12px 26px -6px rgba(15,23,42,0.18), 0 4px 10px rgba(15,23,42,0.10), 0 0 0 1px rgba(15,23,42,0.04)',
         arrow: '#f3f4f6',
@@ -119,8 +119,8 @@ export function TooltipPill({
         background: palette.background,
         color: palette.color,
         fontFamily: "var(--mk-font, 'DM Sans', sans-serif)",
-        fontSize: 12,
-        fontWeight: 500,
+        fontSize: 11.5,
+        fontWeight: 400,
         letterSpacing: 'normal',
         lineHeight: 1.45,
         padding: '7px 14px',

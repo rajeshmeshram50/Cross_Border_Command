@@ -12,16 +12,16 @@
 /* ── Scope tabs ── */
 .mk-tabs {
   flex: 0 1 auto; display: flex; align-items: stretch; gap: 5px;
-  height: 48px; padding: 3px;
+  height: 54px; padding: 6px;
   border: 1px solid #e3edf1; border-radius: 16px;
   background: linear-gradient(#f8fbfc, #eff5f8);
   box-shadow: inset 0 1px 3px rgba(15, 58, 77, .05);
 }
 .mk-tab {
   display: flex; align-items: center; gap: 9px;
-  height: 40px; padding: 0 12px 0 8px;
+  height: 40px; padding: 0 12px 0 6px;
   border: 0; border-radius: 11px; background: transparent;
-  font: 800 12.5px/1 var(--mk-font); letter-spacing: -.1px; white-space: nowrap;
+  font: 700 12px/1 var(--mk-font); letter-spacing: -.1px; white-space: nowrap;
   color: #5f7d8b; cursor: pointer;
   /* Colour snaps with the gradient (which can't animate), so dark text never shows on the teal tab. */
   transition: box-shadow .15s;
@@ -34,7 +34,7 @@
   box-shadow: 0 3px 9px -2px rgba(var(--mk-teal-rgb), .45);
   transition: transform .15s;
 }
-.mk-tab__ico svg { width: 15.5px; height: 15.5px; }
+.mk-tab__ico svg { width: 14px; height: 14px; }
 .mk-tab:hover .mk-tab__ico { transform: scale(1.06); }
 .mk-tab__sub { margin-left: 4px; font-size: 11px; font-weight: 700; opacity: .72; }
 .mk-tab.is-on .mk-tab__sub { opacity: .85; }
@@ -42,7 +42,7 @@
   display: flex; align-items: center; justify-content: center;
   min-width: 18px; height: 17px; padding: 0 6px;
   border: 1px solid #bdf0f7; border-radius: 999px; background: #e0fbff;
-  font-size: 10px; font-weight: 800; line-height: 1; color: var(--mk-teal-700);
+  font-size: 10px; font-weight: 600; line-height: 1; color: var(--mk-teal-700);
 }
 .mk-tab.is-on {
   color: #fff;
@@ -55,10 +55,10 @@
 /* ── Filters button ── */
 .mk-fbtn {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 10px;
-  height: 48px; padding: 0 18px 0 7px;
+  height: 54px; padding: 0 18px 0 7px;
   border: 1px solid #d4f3f9; border-radius: 12px; background: var(--mk-surface);
   box-shadow: 0 1px 2px rgba(var(--mk-teal-rgb), .06);
-  font: 800 12.5px/1 var(--mk-font); color: var(--mk-teal-700); cursor: pointer;
+  font: 700 12px/1 var(--mk-font); color: var(--mk-teal-700); cursor: pointer;
   transition: background .15s, border-color .15s, box-shadow .15s;
 }
 .mk-fbtn:hover { background: #f0fcfe; border-color: #a5e6f1; box-shadow: 0 4px 12px -6px rgba(var(--mk-teal-rgb), .35); }
@@ -80,7 +80,7 @@
 /* ── Search ── */
 .mk-search {
   flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 9px;
-  height: 48px; padding: 0 14px 0 16px;
+  height: 54px; padding: 0 14px 0 16px;
   /* Inset shadow instead of a border, so the input fills the full height. */
   border: 0; border-radius: 12px; background: var(--mk-surface);
   box-shadow: inset 0 0 0 1px #d8eef4;
@@ -91,7 +91,7 @@
 .mk-search__input {
   flex: 1 1 0; min-width: 0; height: 100%; padding: 0;
   border: 0; outline: 0; background: transparent;
-  font: 400 12.5px var(--mk-font); color: var(--mk-ink-strong);
+  font: 400 12px var(--mk-font); color: var(--mk-ink-strong);
 }
 .mk-search__input::placeholder { color: #94a3b8; }
 /* type="search": the kit draws its own clear button, so hide the browser's. */
@@ -102,7 +102,7 @@
 .mk-search__clear {
   flex: 0 0 auto; width: 26px; height: 26px; padding: 0;
   display: flex; align-items: center; justify-content: center;
-  border: 0; border-radius: 8px; background: #ecfeff; color: var(--mk-teal-600); cursor: pointer;
+  border: 0; border-radius: 8px; background: #ecfeff; color: #7393a3; cursor: pointer;
 }
 .mk-search__clear:hover { background: #cffafe; }
 .mk-search__clear[hidden] { display: flex; visibility: hidden; }
@@ -144,7 +144,7 @@
 .mk-stab {
   position: relative; flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px;
   height: 40px; padding: 0 2px; border: 0; background: transparent; cursor: pointer; white-space: nowrap;
-  font: 700 12.5px/1 var(--mk-font); letter-spacing: 0; color: #64748b; transition: color .18s ease;
+  font: 700 12px/1 var(--mk-font); letter-spacing: 0; color: #64748b; transition: color .18s ease;
 }
 .mk-stab::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: transparent; transition: background .2s ease; }
 .mk-stab:hover { color: #0e7490; }
@@ -159,7 +159,7 @@
 .mk-stab__ico svg { width: 12px; height: 12px; }
 .mk-stab:hover .mk-stab__ico { background: #e0f7fb; color: #0891b2; }
 .mk-stab.is-on .mk-stab__ico { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5); }
-.mk-stab__n { padding: 3px 9px; border: 1px solid #dde6ea; border-radius: 999px; background: #eef3f5; font-size: 8.5px; font-weight: 800; letter-spacing: .06em; color: #84a0ab; }
+.mk-stab__n { padding: 3px 9px; border: 1px solid #dde6ea; border-radius: 999px; background: #eef3f5; font-size: 9px; font-weight: 600; letter-spacing: .06em; color: #84a0ab; }
 .mk-stab.is-on .mk-stab__n { border: 1.5px solid #67e8f9; background: linear-gradient(135deg, #d0fbff, #a8f1fa); color: #0e7490; box-shadow: 0 2px 6px -1px rgba(8, 145, 178, .32); }
 [data-bs-theme="dark"] .mk-stabs { box-shadow: inset 0 -1px 0 rgba(34, 211, 238, .14); }
 [data-bs-theme="dark"] .mk-stab { color: #6b86a0; }
