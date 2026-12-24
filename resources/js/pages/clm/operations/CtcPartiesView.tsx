@@ -189,7 +189,7 @@ export function CtcPartyTable({ parties, locked, zIndex, onEdit, onRemove }: Com
         </div>
       </div>
       {viewing && viewIdx != null && (
-        <MasterPopup size="medium" width={520} zIndex={zIndex} icon={I.users}
+        <MasterPopup className="ctc-pop" size="medium" width={520} zIndex={zIndex} icon={I.users}
           title={`Counterparty · ${viewing.sourceId ?? ''}`} sub={`${kindOf(viewing)} on this contract`}
           onClose={() => setViewIdx(null)}
           footerStart={<MasterPopupNote icon={MasterIcon.info()}>Read-only · details come from the {kindOf(viewing).toLowerCase()} master</MasterPopupNote>}
