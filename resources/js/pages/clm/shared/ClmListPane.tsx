@@ -21,12 +21,15 @@ export type ClmListPaneProps<R> = {
   unit: [string, string];
   emptyIcon: ReactNode;
   addLabel: string;
+  emptyLead: string;
+  emptyTail?: ReactNode;
+  searchHint: string;
   onFirstPage?: (rows: R[]) => void;
   onTotal?: (total: number) => void;
 };
 
 export default function ClmListPane<R extends { id: number }>({
-  endpoint, reloadKey, params, tabs, subTabs, columns, isOff, searchName, placeholder, toSearch, unit, emptyIcon, addLabel, onFirstPage, onTotal,
+  endpoint, reloadKey, params, tabs, subTabs, columns, isOff, searchName, placeholder, toSearch, unit, emptyIcon, addLabel, emptyLead, emptyTail, searchHint, onFirstPage, onTotal,
 }: ClmListPaneProps<R>) {
   const { rows, total, booted, loading, search, setSearch, page, setPage, rpp, setRpp, meta } = usePagedList<R>(endpoint, reloadKey, params);
   const [box, setBox] = useState(search);
@@ -56,10 +59,10 @@ export default function ClmListPane<R extends { id: number }>({
         {shimmer ? (
           <MasterTable columns={shimCols} rows={Array.from({ length: rpp }, (_, i) => i)} rowKey={i => i} className="clp-tbl is-shim" empty="" />
         ) : rows.length === 0 ? (
-          <MasterListEmpty icon={emptyIcon} title={search ? `No ${unit[1]} match` : `No ${unit[1]} yet`}>
+          <MasterListEmpty icon={emptyIcon} title={search ? `No ${unit[1]} match` : `No ${unit[1]} set up yet`}>
             {search
-              ? 'Try a different search.'
-              : <>Use <b>{addLabel}</b> to create the first one.</>}
+              ? searchHint
+              : <>{emptyLead} Use <b>{addLabel}</b>{emptyTail ?? ' to create the first one.'}</>}
           </MasterListEmpty>
         ) : (
           <MasterTable columns={cols} rows={rows} rowKey={r => r.id} rowClassName={r => (isOff?.(r) ? 'is-off' : undefined)} className="clp-tbl" empty="" />

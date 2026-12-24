@@ -13,7 +13,7 @@ import { CLM_ICON as ICON, ByLine, creatorOf, splitList, useClmRowStatus } from 
 import ClmDocTypeModal, { agShownCode, agStoredSearch, nextSeqCode, type ClmTypeForm } from './ClmDocTypeModal';
 import {
   CLM_LIB_LIST, ClmDraftSkeleton, ClmLibPartyCell, ClmLibPartyPopup, ClmLibSegmentCell, ClmLibTitleCell, ClmLibTypeCell,
-  useByName, useClmDownload, useClmSegments, type ClmLibMeta, type ClmLibScope,
+  SCOPE_WORD, useByName, useClmDownload, useClmSegments, type ClmLibMeta, type ClmLibScope,
 } from './clmLibraryList';
 
 type AgrType = {
@@ -240,6 +240,8 @@ export default function ClmAgreementsPage() {
           unit={['agreement type', 'agreement types']}
           emptyIcon={ICON.type}
           addLabel="Add Agreement Type"
+          emptyLead="Agreement types will appear here once they are added."
+          searchHint="Try another agreement ID, agreement type, description or created by, or clear the search."
         />
       ) : (
         <ClmListPane<AgrLib>
@@ -271,6 +273,9 @@ export default function ClmAgreementsPage() {
           unit={[`${scope} agreement`, `${scope} agreements`]}
           emptyIcon={scope === 'domestic' ? ICON.home : ICON.globe}
           addLabel="Draft New Agreement"
+          emptyLead={`${SCOPE_WORD[scope]} agreements will appear here once they are drafted.`}
+          emptyTail={<> and choose <b>{SCOPE_WORD[scope]}</b> as the Document Type.</>}
+          searchHint="Try another agreement ID, title, type, segment, party or purpose, or clear the search."
           onFirstPage={keepLibCodes}
         />
       )}

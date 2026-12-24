@@ -13,7 +13,7 @@ import { CLM_ICON as ICON, ByLine, creatorOf, useClmRowStatus } from '../shared/
 import ClmDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, nextSeqCode, nextTypeCode, tdShownCode, tdStoredSearch } from './ClmDocTypeModal';
 import {
   CLM_LIB_LIST, ClmDraftSkeleton, ClmLibPartyCell, ClmLibPartyPopup, ClmLibSegmentCell, ClmLibTitleCell, ClmLibTypeCell,
-  useByName, useClmDownload, useClmSegments, type ClmLibMeta, type ClmLibScope,
+  SCOPE_WORD, useByName, useClmDownload, useClmSegments, type ClmLibMeta, type ClmLibScope,
 } from './clmLibraryList';
 
 const loadDraftModal = () => import('./ClmDocDraftModal');
@@ -214,6 +214,8 @@ export default function ClmTradeDocumentsPage() {
           unit={['trade document type', 'trade document types']}
           emptyIcon={ICON.type}
           addLabel="Add Trade Document Type"
+          emptyLead="Trade document types will appear here once they are added."
+          searchHint="Try another type ID, trade document type or created by, or clear the search."
         />
       ) : (
         <ClmListPane<TdLib>
@@ -245,6 +247,9 @@ export default function ClmTradeDocumentsPage() {
           unit={[`${scope} trade document`, `${scope} trade documents`]}
           emptyIcon={scope === 'domestic' ? ICON.home : ICON.globe}
           addLabel="Draft New Trade Document"
+          emptyLead={`${SCOPE_WORD[scope]} trade documents will appear here once they are drafted.`}
+          emptyTail={<> and choose <b>{SCOPE_WORD[scope]}</b> as the Document Type.</>}
+          searchHint="Try another document ID, title, type, segment, party or purpose, or clear the search."
           onFirstPage={keepLibCodes}
         />
       )}
