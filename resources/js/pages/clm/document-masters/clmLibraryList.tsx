@@ -128,7 +128,7 @@ export function ClmLibPartyCell({ party, onMore }: { party?: string | null; onMo
 
 const partyColumns = (sup: boolean): MasterColumn<string>[] => [
   { key: 'sr', label: 'Sr. No', width: 70, render: (_v, i) => <MkSr n={i + 1} /> },
-  { key: 'party', label: sup ? 'Supplier Category' : 'Party', width: 240, grow: true, align: 'left', indent: true,
+  { key: 'party', label: sup ? 'Supplier Category' : 'Party', width: 300, grow: true, align: 'left', indent: true,
     render: v => (
       <MkEntity icon={isSupplier(v) ? ICON.truck : v === 'Consignee' ? ICON.home : ICON.user} title={PARTY_TITLES[v] ?? PARTY_LABELS[v] ?? v} fit>
         {PARTY_HINTS[v] && <MkLine><MkClip text={PARTY_HINTS[v]} max={44} /></MkLine>}
@@ -164,7 +164,7 @@ export function ClmLibPartyPopup({ code, title, party, editLabel, onClose }: {
   const tokens = splitList(party);
   const sup = tokens.some(isSupplier);
   return (
-    <MasterPopup width={560} icon={ICON.users} className="cdl-pp"
+    <MasterPopup width={680} icon={ICON.users} className="cdl-pp"
       title={`Applicable Parties · ${code}`}
       sub={<ClmHeadSub name={title} count={sup ? countOf(tokens.length, 'supplier category', 'supplier categories') : countOf(tokens.length, 'party', 'parties')} />}
       onClose={onClose}
