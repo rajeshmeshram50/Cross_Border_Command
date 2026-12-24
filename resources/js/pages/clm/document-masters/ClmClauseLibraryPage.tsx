@@ -520,7 +520,7 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
                 <MasterAutoInput value={code} label="Clause ID" />
               </MasterField>
               <MasterField label="Clause Type" error={errors.type} onAdd={() => setTypeAdd(true)} addTitle="Add new clause type">
-                <MasterPicker single flat hideCount softCode rowIcon={false} searchable={typeOptions.length > 7}
+                <MasterPicker single flat hideCount softCode rowIcon={false} rows={5} searchable={typeOptions.length > 7}
                   placeholder="Select clause type" groupTitle="Clause types" noun="clause type"
                   searchPlaceholder="Search clause type or CT code"
                   selected={type ? [type] : []} options={typeOptions}
