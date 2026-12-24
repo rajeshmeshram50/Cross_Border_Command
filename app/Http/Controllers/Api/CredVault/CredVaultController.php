@@ -828,7 +828,11 @@ class CredVaultController extends Controller
     {
         // The bin's retention policy and the credential row (as show() reads it) are read with
         // the permission check: one round trip. findInVault() takes the row from the memo.
-        $u = $this->tenantUser($request, ['policy'], ['cred' => fn (User $x) => $this->credentialRowQuery($x, $id)]);
+        // Its live shares ride along (Shared By Me badge after the bin, without a recount).
+        $u = $this->tenantUser($request, $this->writeWarm($request, ['policy']), ['cred' => fn (User $x) => $this->credentialRowQuery($x, $id)
+            ->selectSub(CredentialShare::live()->where('credvault_shares.client_id', $x->client_id)
+                ->whereColumn('credvault_shares.credential_id', 'credvault_credentials.id')->selectRaw('count(*)'), '_pf_live_shares')]);
+        $liveShares = (int) ($this->memo['also:cred'][0]['_pf_live_shares'] ?? 0);
         $this->credentialFromRow($this->memo['also:cred'][0] ?? null);
         [$c, $acc] = $this->findInVault($u, $id, $vault);
 
@@ -855,6 +859,7 @@ class CredVaultController extends Controller
         }
 
         $pol = Policy::for($u->client_id);
+        $wasBinned = $c->trashed();
         $this->inTransaction('move the credential to the bin', function () use ($c, $u) {
             // Who deleted it and when in one update (was a save of deleted_by, then the soft
             // delete's own update of deleted_at; Credential has no model event listeners).
@@ -872,7 +877,12 @@ class CredVaultController extends Controller
             'message' => "“{$c->name}” moved to the Recycle Bin. It can be restored for {$days} days"
                 . ($c->vault === 'critical' ? ' — by the Branch Admin.' : '.'),
             'data'    => ['id' => $c->id, 'vault' => $c->vault, 'purges_at' => now()->addDays($days)->toIso8601String()],
-        ] + (($list = $this->listAlong($request, $u)) ? ['list' => $list] : []), 200);
+        ] + (($list = $this->listAlong($request, $u, !$wasBinned && (int) $c->owner_id === (int) $u->id
+            // The owner's own credential leaves All and Mine (when the list showed it) and its
+            // live shares leave Shared By Me; anyone else's: count as before.
+            ? ['credential' => $c, 'add' => ['all' => -1, 'mine' => -1], 'add_always' => ['sharedby' => -$liveShares]]
+            : null
+        )) ? ['list' => $list] : []), 200);
     }
 
     public function reveal(Request $request, int $id)
@@ -3084,17 +3094,25 @@ class CredVaultController extends Controller
         $this->importBatch['rows'] = [];
     }
 
-    /** Credential rows (attributes in stored form) in a few multi-row inserts: rows with the same columns together, 200 a statement. */
+    /**
+     * Credential rows (attributes in stored form) in multi-row inserts, 200 a statement. Rows
+     * may set different columns (one with notes, one without): a column a row does not set is
+     * sent as DEFAULT, which stores exactly what leaving it out does, so all go in one statement
+     * (was one statement per column set).
+     */
     protected function insertCredentialRows(array $rows): void
     {
-        $groups = [];
-        foreach ($rows as $row) {
-            ksort($row);
-            $groups[implode(',', array_keys($row))][] = $row;
-        }
-        foreach ($groups as $group) {
-            foreach (array_chunk($group, 200) as $chunk) DB::table('credvault_credentials')->insert($chunk);
-        }
+        if (!$rows) return;
+        $cols = [];
+        foreach ($rows as $row) $cols += array_fill_keys(array_keys($row), true);
+        ksort($cols);
+        $default = DB::raw('DEFAULT');
+        $full = array_map(function ($row) use ($cols, $default) {
+            $out = [];
+            foreach ($cols as $k => $_) $out[$k] = array_key_exists($k, $row) ? $row[$k] : $default;
+            return $out;
+        }, $rows);
+        foreach (array_chunk($full, 200) as $chunk) DB::table('credvault_credentials')->insert($chunk);
     }
 
     protected function importPreviewTyped(Request $request, User $u)
@@ -3238,10 +3256,10 @@ class CredVaultController extends Controller
         $deptId = $scope === 'team' ? $this->teamDepartmentFor($u, $d['department_id'] ?? null) : null;
 
         $cacheKey = $this->importCacheKey($u, $d['token']);
-        if (!Cache::add("{$cacheKey}:running", 1, 120)) $this->reject('This import is already running.', 'token', 409);
+        [$payload, $release] = $this->claimImportPayload($cacheKey);
 
+        $done = false;
         try {
-            $payload = Cache::get($cacheKey);
             if (!$payload) $this->reject('This preview has expired or was already imported. Upload the file again.', 'token', 410);
             $payload = Crypt::decrypt($payload);
             $pol     = Policy::for($u->client_id);
@@ -3249,11 +3267,53 @@ class CredVaultController extends Controller
             $result = !empty($payload['typed'])
                 ? $this->runTypedImport($u, $d, $payload, $scope, $deptId)
                 : $this->runImport($u, $d, $payload, $pol, $scope, $deptId);
-            Cache::forget($cacheKey);
+            $done = true;
         } finally {
-            Cache::forget("{$cacheKey}:running");
+            $release($done);
         }
         return $result;
+    }
+
+    /**
+     * Take this import's preview payload so a second submit cannot run it too. Returns
+     * [the cached value or null, release(bool $done)]: release(true) drops the payload,
+     * release(false) puts it back so the user can try again (as before).
+     *
+     * On the database cache store the payload is claimed by renaming its row in ONE statement
+     * (UPDATE … RETURNING) and dropped with one more: 2 round trips where the running flag
+     * (2), the read (1) and two deletes (2) were 5. Other stores: the running flag as before.
+     */
+    protected function claimImportPayload(string $cacheKey): array
+    {
+        $store = Cache::getStore();
+        if (!$store instanceof \Illuminate\Cache\DatabaseStore) {
+            if (!Cache::add("{$cacheKey}:running", 1, 120)) $this->reject('This import is already running.', 'token', 409);
+            $payload = Cache::get($cacheKey);
+            return [$payload, function (bool $done) use ($cacheKey) {
+                if ($done) Cache::forget($cacheKey);
+                Cache::forget("{$cacheKey}:running");
+            }];
+        }
+
+        [$conn, $table] = (fn () => [$this->connection, $this->table])->call($store);
+        $key   = $store->getPrefix() . $cacheKey;
+        $claim = "{$key}:claimed:" . time() . ':' . Str::random(8);
+        $row   = $conn->selectOne("update {$table} set key = ? where key = ? and expiration > ? returning value", [$claim, $key, time()]);
+        if (!$row) {
+            // Not there: another submit holds it (claimed within the last 2 minutes), or it expired.
+            $like = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $key) . ':claimed:%';
+            foreach ($conn->table($table)->where('key', 'like', $like)->pluck('key') as $k) {
+                if ((int) explode(':', substr($k, strlen($key) + 9), 2)[0] > time() - 120) $this->reject('This import is already running.', 'token', 409);
+            }
+            return [null, fn (bool $done) => null];
+        }
+        $payload = (fn ($v) => $this->unserialize($v))->call($store, $row->value);
+
+        return [$payload, function (bool $done) use ($conn, $table, $key, $claim) {
+            $done
+                ? $conn->table($table)->where('key', $claim)->delete()
+                : $conn->table($table)->where('key', $claim)->update(['key' => $key]);
+        }];
     }
 
     /**
@@ -3296,23 +3356,41 @@ class CredVaultController extends Controller
         $codes  = [];
 
         $t = $this->inTransaction('import the credentials', function () use ($u, $d, $payload, $scope, $deptId, $picked, &$failed, &$items, &$weak, &$codes) {
+            $transferCode = null;
             $this->importing = true;
             $prefix = Credential::VAULT_PREFIX['normal'];
-            $this->importBatch = [
-                'prefix' => $prefix,
-                'next'   => (int) substr($this->nextCode('credvault_credentials', $prefix, $u->client_id, $u->branch_id), strlen($prefix) + 1),
+            // The client lock, then in ONE round trip after it: the next credential code and the
+            // next import code (both under the lock, as nextCode() reads them), the names this
+            // import can clash with, the reserved ids and the importer's role line for the answer
+            // (were five round trips and a second lock).
+            DB::table('clients')->where('id', $u->client_id)->lockForUpdate()->value('id');
+            $uiMissing = $this->userInfoMissing([$u->id]);
+            $got = $this->fetchTogether([
+                'code'  => $this->credentialCodeQuery($prefix, (int) $u->client_id, $u->branch_id === null ? null : (int) $u->branch_id),
+                'tcode' => DB::table('credvault_transfers')->where('client_id', $u->client_id)->where('code', 'like', 'IM-%')
+                    ->orderByDesc('id')->limit(1)->select('code'),
                 // Only the names this import can save: each row's name and its "(imported)" copy.
-                'names'  => $this->ownNamesQuery($u, $payload['type'], collect($payload['rows'])->flatMap(fn ($r) => [
+                'names' => $this->ownNamesQuery($u, $payload['type'], collect($payload['rows'])->flatMap(fn ($r) => [
                         Str::lower(trim((string) ($r['payload']['name'] ?? ''))),
                         Str::lower(trim(Str::limit((string) ($r['payload']['name'] ?? ''), 139, '') . ' (imported)')),
-                    ])->all())
-                    ->pluck('name')->mapWithKeys(fn ($n) => [Str::lower(trim((string) $n)) => true])->all(),
-                'audit'  => [],
+                    ])->all())->select('name'),
                 // Rows are queued and inserted together (queueImportRow / flushImportRows); their ids
-                // are reserved here in one round trip, one per picked row (unused ones are skipped).
+                // are reserved here, one per picked row (unused ones are skipped).
+                'ids'   => DB::query()->fromRaw('generate_series(1, ?) as g', [max(1, count($picked))])
+                    ->selectRaw("nextval(pg_get_serial_sequence('credvault_credentials', 'id')) as id"),
+            ] + collect($uiMissing ? $this->userInfoQueries($uiMissing) : [])->mapWithKeys(fn ($q, $k) => ["ui.{$k}" => $q])->all());
+            if ($uiMissing) {
+                $this->fillUserInfo($uiMissing, collect($got)->filter(fn ($_, $k) => str_starts_with($k, 'ui.'))->mapWithKeys(fn ($v, $k) => [substr($k, 3) => $v])->all());
+            }
+            $tcode = $got['tcode'][0]['code'] ?? null;
+            $transferCode = sprintf('IM-%04d', ($tcode ? (int) substr($tcode, 3) : 0) + 1);
+            $this->importBatch = [
+                'prefix' => $prefix,
+                'next'   => $this->codeNumberFrom($got['code'][0] ?? null, $prefix) + 1,
+                'names'  => collect($got['names'])->mapWithKeys(fn ($r) => [Str::lower(trim((string) $r['name'])) => true])->all(),
+                'audit'  => [],
                 'rows'   => [],
-                'ids'    => array_map(fn ($r) => (int) $r->id, DB::select(
-                    "select nextval(pg_get_serial_sequence('credvault_credentials', 'id')) as id from generate_series(1, ?)", [max(1, count($picked))])),
+                'ids'    => array_map(fn ($r) => (int) $r['id'], $got['ids']),
             ];
             try {
                 foreach ($payload['rows'] as $row) {
@@ -3349,7 +3427,7 @@ class CredVaultController extends Controller
 
             $all = collect($payload['rows']);
             $t = Transfer::create([
-                'client_id' => $u->client_id, 'kind' => 'import', 'code' => $this->nextCode('credvault_transfers', 'IM', $u->client_id),
+                'client_id' => $u->client_id, 'kind' => 'import', 'code' => $transferCode,
                 'user_id' => $u->id, 'scope' => $scope === 'team' ? 'team' : 'mine', 'format' => $payload['format'],
                 'file_name' => Str::limit($payload['file_name'], 191, ''), 'source' => Str::limit($payload['source'], 40, ''), 'credential_type' => $payload['type'],
                 'items' => $items, 'skipped' => $all->count() - $items, 'weak' => $weak,
@@ -3362,7 +3440,8 @@ class CredVaultController extends Controller
 
             return $t;
         });
-        $t->load('user:id,name');
+        // The importer is the signed-in user: no read of their name.
+        $t->setRelation('user', (new User)->newFromBuilder(['id' => $u->id, 'name' => $u->name]));
         $to = $scope === 'team' ? 'Team Vault' : 'My Vault';
 
         return response()->json([
@@ -4662,7 +4741,13 @@ class CredVaultController extends Controller
         $creating = $c === null;
         $critical = $vault === 'critical';
         $this->normaliseSwitches($request);
-        $data = $request->validate($this->credentialRules($creating), [
+        // Only the rules of keys the request sends, plus the required ones: a missing key's other
+        // rules are 'sometimes' (skipped), nullable or a wildcard over no items, so they never
+        // fail. Same errors and validated data; ~1 ms less per row of a 100-row import.
+        $sent = $request->all();
+        $rules = array_filter($this->credentialRules($creating),
+            fn ($r, $k) => array_key_exists(explode('.', $k, 2)[0], $sent) || in_array('required', $r, true), ARRAY_FILTER_USE_BOTH);
+        $data = $request->validate($rules, [
             'reg_phone.regex'          => 'Enter a phone number of 10 to 16 digits.',
             'files.*.extensions'       => 'Allowed files: ' . str_replace(',', ', ', self::FIELD_FILE_TYPES) . '.',
             'attachments.*.extensions' => 'Allowed files: ' . str_replace(',', ', ', self::ATTACH_TYPES) . '.',
@@ -4911,6 +4996,7 @@ class CredVaultController extends Controller
         if ($inList) {
             foreach ($change['add'] as $k => $n) $out[$k] += $n;
         }
+        foreach ($change['add_always'] ?? [] as $k => $n) $out[$k] += $n;
         foreach ($out as $n) if ($n < 0) return null;
 
         return $out;
@@ -4960,7 +5046,17 @@ class CredVaultController extends Controller
      *  manager, admins, team members, the users they oversee). A credential write or an
      *  access-request step changes none of these. Nothing about credentials or shares. */
     private const CHILD_MEMO = ['swept:', 'emp:', 'tree:', 'heads:', 'mgr:', 'members:', 'levels:', 'admins:', 'badmins:',
-        'clientusers:', 'branchusers:', 'deptusers:', 'overseen:'];
+        'clientusers:', 'branchusers:', 'deptusers:', 'overseen:', 'teamdept:', 'module:'];
+
+    /**
+     * The context a write warms in its first round trip: $parts, or, when it sends the list
+     * page back (`_list`), every part, so the list read after it (listAlong) finds the org
+     * context in the memo instead of reading it in a round trip of its own.
+     */
+    protected function writeWarm(Request $request, array $parts): bool|array
+    {
+        return $request->has('_list') ? true : $parts;
+    }
 
     /**
      * A new controller for a read sent back with a write (listAlong / detailAlong). It starts
@@ -7638,7 +7734,7 @@ class CredVaultController extends Controller
      */
     protected function saveUser(Request $request): User
     {
-        $u = $this->tenantUser($request, ['policy'], ['deps' => fn (User $u) => $this->clientDepartmentsQuery($u)]);
+        $u = $this->tenantUser($request, $this->writeWarm($request, ['policy']), ['deps' => fn (User $u) => $this->clientDepartmentsQuery($u)]);
         if (!array_key_exists("deps:{$u->client_id}", $this->memo)) {
             $this->memo["deps:{$u->client_id}"] = Departments::hydrate($this->memo['also:deps'] ?? []);
         }
@@ -7655,7 +7751,7 @@ class CredVaultController extends Controller
      */
     protected function saveUserFor(Request $request, int $id): User
     {
-        $u = $this->tenantUser($request, ['policy'], [
+        $u = $this->tenantUser($request, $this->writeWarm($request, ['policy']), [
             'deps'   => fn (User $u) => $this->clientDepartmentsQuery($u),
             'cred'   => fn (User $u) => $this->credentialRowQuery($u, $id),
             'sbreak' => fn () => $this->shareBreakdownQuery([$id]),
