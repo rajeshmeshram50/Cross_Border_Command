@@ -1,5 +1,4 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -1163,18 +1162,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
 
       {editorShell}
 
-      {docxUploading && createPortal(
-        <div className="tdw-block">
-          <div className="tdw-block__box">
-            <MkSpin />
-            <b>Uploading &amp; converting…</b>
-            <span>Please wait — a large file can take a few seconds.</span>
-            <small>Max 1,000,000 characters (~1 MB)</small>
-          </div>
-        </div>,
-        document.body,
-      )}
-
       {segAddOpen && (
         <div className="tdwz-segadd">
           <SegmentModal
@@ -1240,24 +1227,9 @@ const TDW_CSS = `
 .tdw-editor ol ol { list-style: lower-alpha outside; }
 .tdw-editor ol ol ol { list-style: lower-roman outside; }
 .tdw-editor li { margin: .15em 0; }
-.tdw-block {
-  position: fixed; inset: 0; z-index: 220000;
-  display: flex; align-items: center; justify-content: center;
-  background: rgba(8,30,42,.5); backdrop-filter: blur(2px);
-}
-.tdw-block__box {
-  display: flex; flex-direction: column; align-items: center; gap: 8px;
-  width: 300px; padding: 26px 24px 22px; border-radius: 18px; text-align: center;
-  background: #fff; box-shadow: 0 24px 60px rgba(8,40,60,.32);
-}
-.tdw-block__box b { font-size: 16px; font-weight: 800; color: #0c2c3a; }
-.tdw-block__box span { font-size: 12.5px; font-weight: 500; color: #5e7888; line-height: 1.5; }
-.tdw-block__box small { font-size: 11px; font-weight: 700; color: #0e7490; }
 [data-bs-theme="dark"] .tdw-saved { background: rgba(16,185,129,.14); border-color: rgba(16,185,129,.35); color: #6ee7b7; }
 [data-bs-theme="dark"] .tdw-editor-scroll { background: #100c1c; }
 [data-bs-theme="dark"] .tdw-editor { color: #e2e8f0; }
-[data-bs-theme="dark"] .tdw-block__box { background: #1e293b; }
-[data-bs-theme="dark"] .tdw-block__box b { color: #e2e8f0; }
 `;
 
 /* Live character counter vs the 1,000,000-char (~1 MB) render limit. Amber near
