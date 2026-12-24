@@ -6,7 +6,7 @@ import {
   LINE_HEIGHTS, PARA_SPACE, ROW_HEIGHTS, ctcInsertTable, withRowHeight, findKey, collectMatches,
   ctcApplyBorders, ctcChangeIndent, ctcDressNewCells, ctcOuterOrderedList, ctcToggleLegalList, ctcPageCount, type FindMatch, type CtcMargins,
 } from '../../operations/CtcRichEditor';
-import { MasterField, MasterInput, MasterPopup, MasterPopupButton, MasterSelectField } from '../../../../components/master-kit';
+import { MasterField, MasterInput, MasterPicker, MasterPopup, MasterPopupButton, type MasterPickOption } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 
 const P = {
@@ -102,6 +102,7 @@ export type ClmPaper = 'A4' | 'Letter' | 'Legal';
 export type ClmPageSetup = { landscape: boolean; paper: ClmPaper; bg: string };
 export const DEFAULT_PAGE_SETUP: ClmPageSetup = { landscape: false, paper: 'A4', bg: '#ffffff' };
 const PAPER: Record<ClmPaper, [number, number]> = { A4: [794, 1123], Letter: [816, 1056], Legal: [816, 1344] };
+const PAPER_OPTS: MasterPickOption[] = (Object.keys(PAPER) as ClmPaper[]).map(p => ({ value: p, title: p }));
 export const clmPageSize = (s: ClmPageSetup) => { const [w, h] = PAPER[s.paper]; return s.landscape ? { w: h, h: w } : { w, h }; };
 export const PAGE_GUTTER = 25;
 const MARGIN_PRESETS = [{ t: 'Narrow', px: 48 }, { t: 'Normal', px: 96 }, { t: 'Wide', px: 144 }];
@@ -1105,9 +1106,9 @@ function PageSetupDialog({ setup, margins, onApply, onClose }: {
   const inset = Math.round((margins.left + margins.right) / 2) + PAGE_GUTTER;
   const matched = margins.left === margins.right ? MARGIN_PRESETS.find(p => Math.abs(p.px - inset) <= 3) : undefined;
   const [mg, setMg] = useState(matched?.t ?? 'Custom');
-  const marginOpts = [
-    ...MARGIN_PRESETS.map(p => ({ value: p.t, label: `${p.t} (${inches(p.px)})` })),
-    ...(matched ? [] : [{ value: 'Custom', label: `Custom (${inches(margins.left + PAGE_GUTTER)} / ${inches(margins.right + PAGE_GUTTER)})` }]),
+  const marginOpts: MasterPickOption[] = [
+    ...MARGIN_PRESETS.map(p => ({ value: p.t, title: `${p.t} (${inches(p.px)})` })),
+    ...(matched ? [] : [{ value: 'Custom', title: `Custom (${inches(margins.left + PAGE_GUTTER)} / ${inches(margins.right + PAGE_GUTTER)})` }]),
   ];
   const apply = () => {
     const p = MARGIN_PRESETS.find(x => x.t === mg);
@@ -1132,11 +1133,13 @@ function PageSetupDialog({ setup, margins, onApply, onClose }: {
         </MasterField>
         <div className="cde-dlg-g2">
           <MasterField label="Paper size">
-            <MasterSelectField searchable={false} value={draft.paper} options={(Object.keys(PAPER) as ClmPaper[]).map(p => ({ value: p, label: p }))}
-              onChange={v => setDraft(d => ({ ...d, paper: v as ClmPaper }))} />
+            <MasterPicker single flat hideCount searchable={false} rowIcon={false} placeholder="Select paper size" groupTitle="Paper size" noun="paper size"
+              selected={[draft.paper]} options={PAPER_OPTS}
+              onChange={v => { const p = v[0] as ClmPaper | undefined; if (p && p in PAPER) setDraft(d => ({ ...d, paper: p })); }} />
           </MasterField>
           <MasterField label="Margins">
-            <MasterSelectField searchable={false} value={mg} options={marginOpts} onChange={setMg} />
+            <MasterPicker single flat hideCount searchable={false} rowIcon={false} placeholder="Select margins" groupTitle="Margins" noun="margin"
+              selected={[mg]} options={marginOpts} onChange={v => { if (v[0]) setMg(v[0]); }} />
           </MasterField>
         </div>
         <MasterField label="Page colour">
