@@ -18,5 +18,8 @@ export function PopName({ text, max = POP_NAME_MAX }: { text: string; max?: numb
   );
 }
 
+export const clip = (s: string, n = 40): string =>
+  (s && s.length > n ? s.slice(0, n).trimEnd() + '…' : s);
+
 export const CLM_AUTH_NAME_MAX = 255;
 export const CLM_AUTH_DESC_MAX = 500;
