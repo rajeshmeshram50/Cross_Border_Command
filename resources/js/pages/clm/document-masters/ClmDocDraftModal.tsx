@@ -5,7 +5,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterStages, MasterFormGrid, MasterField, MasterInput,
-  MasterAutoInput, MasterSelectField, MasterPicker, MasterIcon, MkPill, MkSpin, MkClip,
+  MasterAutoInput, MasterPicker, MasterIcon, MkPill, MkSpin, MkClip, type MasterPickOption,
 } from '../../../components/master-kit';
 import ClmDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, agShownCode, capitalizeFirst, nextSeqCode, tdShownCode, type ClmTypeForm } from './ClmDocTypeModal';
 import { DRAFT_LABELS, type DraftKey, type DraftLabels } from './clmLibraryList';
@@ -140,9 +140,9 @@ const serverFieldErrors = (errs: unknown) => {
   return out;
 };
 const scopeLabel = (v?: string | null) => DOC_TYPES.find(t => t.toLowerCase() === (v ?? '').trim().toLowerCase()) ?? '';
-const REG_OPTIONS = [
-  { value: 'highly', label: 'High Regulatory' },
-  { value: 'less', label: 'Low Regulatory' },
+const REG_OPTIONS: MasterPickOption[] = [
+  { value: 'highly', title: 'High Regulatory' },
+  { value: 'less', title: 'Low Regulatory' },
 ];
 
 type CustSide = 'customer' | 'consignee' | 'both';
@@ -819,9 +819,9 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       }),
     ...(name && !names.some(n => n.name === name) ? [{ value: name, title: name, icon: WZ_ICON.docSm }] : []),
   ];
-  const docTypeOptions = [
-    ...DOC_TYPES.map(v => ({ value: v, label: v })),
-    ...(docType && !(DOC_TYPES as readonly string[]).includes(docType) ? [{ value: docType, label: docType }] : []),
+  const docTypeOptions: MasterPickOption[] = [
+    ...DOC_TYPES.map(v => ({ value: v, title: v })),
+    ...(docType && !(DOC_TYPES as readonly string[]).includes(docType) ? [{ value: docType, title: docType }] : []),
   ];
 
   const typeRow = names.find(n => n.name === name);
@@ -1041,12 +1041,16 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                     onChange={e => { setTitle(capitalizeFirst(e.target.value.slice(0, TITLE_MAX))); clearErr('title'); }} />
                 </MasterField>
                 <MasterField label="Document Type" required error={errors.docType}>
-                  <MasterSelectField value={docType} invalid={!!errors.docType} placeholder="Select document type" options={docTypeOptions}
-                    onChange={v => { setDocType(v); clearErr('docType'); }} />
+                  <MasterPicker single flat hideCount searchable={false} rowIcon={false}
+                    placeholder="Select document type" groupTitle="Document types" noun="document type"
+                    selected={docType ? [docType] : []} options={docTypeOptions}
+                    onChange={v => { if (v[0]) { setDocType(v[0]); clearErr('docType'); } }} />
                 </MasterField>
                 <MasterField label="Regulatory Status" required error={errors.reg}>
-                  <MasterSelectField value={regulatory} invalid={!!errors.reg} placeholder="Select regulatory status" options={REG_OPTIONS}
-                    onChange={v => pickRegulatory(v as 'highly' | 'less')} />
+                  <MasterPicker single flat hideCount searchable={false} rowIcon={false}
+                    placeholder="Select regulatory status" groupTitle="Regulatory status" noun="regulatory status"
+                    selected={regulatory ? [regulatory] : []} options={REG_OPTIONS}
+                    onChange={v => { if (v[0] === 'highly' || v[0] === 'less') pickRegulatory(v[0]); }} />
                 </MasterField>
                 <MasterField label="Segment" required error={errors.segment} onAdd={() => setSegAddOpen(true)} addTitle="Add Segment"
                   badge={regulatory ? `${segmentOptions.length} available` : undefined}>
