@@ -4,7 +4,7 @@ import Tooltip from '../../../components/ui/Tooltip';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import { clmBlobProblem } from '../shared/clmShared';
-import { IC, saveBlob, CtcDownloadMenu } from './ctcListKit';
+import { IC, saveBlob, CtcDownloadMenu, type DraftRound } from './ctcListKit';
 import type { CtcVersion } from './clmCtcModals';
 import './ctc.css';
 
@@ -14,6 +14,8 @@ export type CtcVersionsPopupProps = {
   versions: CtcVersion[];
   sub?: string;
   zIndex?: number;
+  /** Backend draft_rounds: shows the approval round each version was sent in (To Approve). */
+  rounds?: DraftRound[];
   onClose: () => void;
 };
 
@@ -41,12 +43,17 @@ export const whenOf = (s: string): string => {
   return `${p.slice(0, 3).join('-')} · ${String(h % 12 || 12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
-export default function CtcVersionsPopup({ code, dbId, versions, sub, zIndex, onClose }: CtcVersionsPopupProps) {
+export default function CtcVersionsPopup({ code, dbId, versions, sub, zIndex, rounds, onClose }: CtcVersionsPopupProps) {
   const toast = useToast();
   const [busy, setBusy] = useState<{ v: number; kind: 'view' | 'pdf' | 'docx' } | null>(null);
   const [menu, setMenu] = useState<{ row: Row; left: number; top: number } | null>(null);
   const rows = rowsOf(versions);
   const current = rows[0];
+  const lastRound = rounds?.length ? rounds[rounds.length - 1].round : 0;
+  const sentIn = (r: Row) => {
+    const n = (rounds ?? []).filter(x => x.v === r.v).map(x => `Round ${x.round}`);
+    return n.length ? `Sent in ${n.join(', ')}` : 'Not sent for approval';
+  };
 
   const fetchFile = async (r: Row, kind: 'view' | 'pdf' | 'docx') => {
     if (busy) return;
@@ -78,7 +85,7 @@ export default function CtcVersionsPopup({ code, dbId, versions, sub, zIndex, on
   };
 
   return (
-    <MasterPopup
+    <MasterPopup className="ctc-pop"
       size="medium"
       width={820}
       zIndex={zIndex}
@@ -89,7 +96,7 @@ export default function CtcVersionsPopup({ code, dbId, versions, sub, zIndex, on
       busy={!!busy}
       footerStart={(
         <MasterPopupNote icon={MasterIcon.info()}>
-          {rows.length ? `${rows.length} version${rows.length === 1 ? '' : 's'} · current Contract V${current.no}` : 'No saved version yet'}
+          {rows.length ? `${rows.length} version${rows.length === 1 ? '' : 's'} · current Contract V${current.no}${lastRound ? ` · Round ${lastRound}` : ''}` : 'No saved version yet'}
         </MasterPopupNote>
       )}
       footer={<MasterPopupButton primary onClick={onClose}>Close</MasterPopupButton>}
@@ -116,6 +123,7 @@ export default function CtcVersionsPopup({ code, dbId, versions, sub, zIndex, on
                 <div className="ctv-meta">
                   <span title={r.by}>{MasterIcon.user()}<em>{r.by || '—'}</em></span>
                   {r.label && <><i /><span title={r.label}><em>{r.label}</em></span></>}
+                  {rounds && <><i /><span><em>{sentIn(r)}</em></span></>}
                 </div>
               </div>
               <div className="ctv-acts">
