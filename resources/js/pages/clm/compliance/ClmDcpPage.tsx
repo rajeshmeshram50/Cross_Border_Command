@@ -737,15 +737,15 @@ function SegmentRuleModal(props: {
                 </MasterField>
                 <MasterField label="Segment" required error={errors.seg}
                   badge={reg ? `${segAvailable} available` : undefined}>
-                  <MasterPicker single rowStatus keys noun="segment" menuMinWidth={600} rows={3} hideCount menuClassName="dcp-seg-menu"
+                  <MasterPicker single showIcon flat softCode rowStatus keys searchCount hideCount menuStart menuClassName="clm-pk is-seg" noun="segment" menuMinWidth={460} rows={5}
                     disabled={!reg} loading={segLoading} onSearch={setSegQ} total={segMore}
                     placeholder={reg ? `Select ${regLabel} Segment` : 'Select Regulatory Status First'}
-                    searchPlaceholder="Search segment name or code"
+                    searchPlaceholder="Search segment name or SG code"
                     groupTitle={`${regLabel} Segments · Segment Master`}
                     selected={segCode ? [segCode] : []}
                     options={segments.map(sg => ({
                       value: sg.code, title: sg.name, code: sg.code, icon: SR_ICON.grid,
-                      meta: [{ text: `Customer ≠ Consignee: ${sg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}` }],
+                      meta: [{ text: 'Customer ≠ Consignee:', value: sg.buyer_consignee === 'allowed' ? { text: 'Allowed', ok: true } : { text: 'Not Allowed' } }],
                       status: { label: sg.regulatory_status === 'highly' ? 'High Regulatory' : 'Low Regulatory', ok: sg.regulatory_status !== 'highly' },
                     }))}
                     onChange={v => {

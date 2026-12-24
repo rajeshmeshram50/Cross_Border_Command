@@ -1016,7 +1016,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                   <MasterAutoInput value={headerCode} label={`${kind.noun} ID`} />
                 </MasterField>
                 <MasterField label={kind.typeLabel} required error={errors.name} onAdd={() => setQuickAddOpen(true)} addTitle={`Add ${kind.typeLabel}`}>
-                  <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart menuClassName="tdwz-pk" noun="type" menuMinWidth={420} rows={5}
+                  <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart menuClassName="clm-pk" noun="type" menuMinWidth={420} rows={5}
                     placeholder={`Select ${kind.typeLabel}`}
                     searchPlaceholder={`Search ${kind.typeLabel.toLowerCase()} or ID`}
                     groupTitle={`${kind.typeLabel}s`}
@@ -1042,7 +1042,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                 </MasterField>
                 <MasterField label="Segment" required error={errors.segment} onAdd={() => setSegAddOpen(true)} addTitle="Add Segment"
                   badge={regulatory ? `${segmentOptions.length} available` : undefined}>
-                  <MasterPicker single showIcon flat softCode rowStatus keys searchCount hideCount menuStart menuClassName="tdwz-pk is-seg" noun="segment" menuMinWidth={460} rows={5}
+                  <MasterPicker single showIcon flat softCode rowStatus keys searchCount hideCount menuStart menuClassName="clm-pk is-seg" noun="segment" menuMinWidth={460} rows={5}
                     disabled={!regulatory}
                     placeholder={regulatory ? `Select ${regLabel.toLowerCase()} segment` : 'Select regulatory status first'}
                     searchPlaceholder="Search segment name or SG code"
