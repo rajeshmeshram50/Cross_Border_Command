@@ -58,6 +58,7 @@
   font-size: 10.5px;
   font-weight: 700;
   line-height: 1;
+  letter-spacing: normal;
   white-space: nowrap;
 }
 .tdwz-pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; }

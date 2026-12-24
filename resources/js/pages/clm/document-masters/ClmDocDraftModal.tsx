@@ -4,7 +4,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterStages, MasterFormGrid, MasterField, MasterInput,
-  MasterAutoInput, MasterPicker, MasterIcon, MkPill, MkSpin, MkClip, type MasterPickOption,
+  MasterAutoInput, MasterPicker, MasterIcon, MkSpin, MkClip, type MasterPickOption,
 } from '../../../components/master-kit';
 import ClmDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, agShownCode, capitalizeFirst, nextSeqCode, tdShownCode, type ClmTypeForm } from './ClmDocTypeModal';
 import { DRAFT_LABELS, type DraftKey, type DraftLabels } from './clmLibraryList';
@@ -1072,7 +1072,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
 
             <MasterPopupCard icon={WZ_ICON.users} title="Applicable Parties" subInline invalid={!!errors.party && parties.size > 0} fieldKey="party"
               sub="Choose either the customer side or supplier categories — not both"
-              actions={<MkPill tone="cyan" dot>{parties.size} selected</MkPill>}>
+              actions={<span className="clm-avail">{parties.size} selected</span>}>
               <div className={`tdwz-parties${errors.party && !parties.size ? ' is-err' : ''}`}>
                 <section className={`tdwz-sec${supCount ? ' is-lock' : ''}`}>
                   <header className="tdwz-sec__hd">
