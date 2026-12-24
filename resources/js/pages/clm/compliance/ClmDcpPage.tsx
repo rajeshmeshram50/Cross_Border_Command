@@ -15,9 +15,9 @@ import {
   MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
   MkSr, MkEntity, MkTag, MkLine, MkPill, MkStack, MkCount, MkActions, MkAction,
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupInfo, MasterRequiredMark, MasterStages,
-  MasterFormGrid, MasterField, MasterSelectField, MasterSubTabs, MasterPopupSearch, MasterPopupCount,
+  MasterFormGrid, MasterField, MasterSubTabs, MasterPopupSearch, MasterPopupCount,
   MasterPopupTableBox, MasterPopupEmpty, MasterPicker, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MkCodeChip, MkClip,
-  type MasterColumn, type MasterFilterValue, type MasterStageItem,
+  type MasterColumn, type MasterFilterValue, type MasterStageItem, type MasterPickOption,
 } from '../../../components/master-kit';
 import ClmFilterPopup, { ico as fxIco, type ClmFilterGroup, type ClmFilterOptions } from '../shared/ClmFilterPopup';
 import AuthorityBadges from './AuthorityBadges';
@@ -446,8 +446,8 @@ function SrCheck({ on, indet, title, onClick }: { on: boolean; indet?: boolean; 
   );
 }
 
-const SR_DOC_TYPES = [{ value: 'domestic', label: 'Domestic' }, { value: 'international', label: 'International' }];
-const SR_REGS = [{ value: 'highly', label: 'High Regulatory' }, { value: 'less', label: 'Low Regulatory' }];
+const SR_DOC_TYPES: MasterPickOption[] = [{ value: 'domestic', title: 'Domestic' }, { value: 'international', title: 'International' }];
+const SR_REGS: MasterPickOption[] = [{ value: 'highly', title: 'High Regulatory' }, { value: 'less', title: 'Low Regulatory' }];
 
 function SegmentRuleModal(props: {
   existing: SegRule | null; authorities: ClmAuthority[];
@@ -718,19 +718,22 @@ function SegmentRuleModal(props: {
               sub="Document type, regulatory status & segment — segments are filtered by status">
               <MasterFormGrid cols={3}>
                 <MasterField label="Document Type" required error={errors.type}>
-                  <MasterSelectField value={docType ?? ''} invalid={!!errors.type}
-                    placeholder="Select Document Type" options={SR_DOC_TYPES}
+                  <MasterPicker single flat hideCount searchable={false} rowIcon={false}
+                    placeholder="Select Document Type" groupTitle="Document types" noun="document type"
+                    selected={docType ? [docType] : []} options={SR_DOC_TYPES}
                     onChange={v => {
-                      const t = v as DocType;
+                      if (v[0] !== 'domestic' && v[0] !== 'international') return;
+                      const t: DocType = v[0];
                       setDocType(t);
                       if (segRules.some(r => r.document_type === t)) setSegCode('');
                       clearErr('type');
                     }} />
                 </MasterField>
                 <MasterField label="Regulatory Status" required error={errors.reg}>
-                  <MasterSelectField value={reg ?? ''} invalid={!!errors.reg} disabled={!docType}
-                    placeholder={docType ? 'Select Regulatory Status' : 'Select Document Type First'} options={SR_REGS}
-                    onChange={v => { setReg(v as 'highly' | 'less'); setSegCode(''); clearErr('reg'); }} />
+                  <MasterPicker single flat hideCount searchable={false} rowIcon={false} disabled={!docType}
+                    placeholder={docType ? 'Select Regulatory Status' : 'Select Document Type First'} groupTitle="Regulatory status" noun="regulatory status"
+                    selected={reg ? [reg] : []} options={SR_REGS}
+                    onChange={v => { if (v[0] === 'highly' || v[0] === 'less') { setReg(v[0]); setSegCode(''); clearErr('reg'); } }} />
                 </MasterField>
                 <MasterField label="Segment" required error={errors.seg}
                   badge={reg ? `${segAvailable} available` : undefined}>
@@ -764,7 +767,7 @@ function SegmentRuleModal(props: {
             <MasterPrevSummary open={prevOpen} onToggle={() => setPrevOpen(o => !o)} done={1}>
               <MasterPrevStage num={1} title="Segment & Regulatory">
                 <MasterPrevGroup title="Segment & Regulatory Details">
-                  <MasterPrevCell label="Document Type" value={SR_DOC_TYPES.find(t => t.value === docType)?.label} />
+                  <MasterPrevCell label="Document Type" value={SR_DOC_TYPES.find(t => t.value === docType)?.title} />
                   <MasterPrevCell label="Regulatory Status" value={reg ? regLabel : ''} />
                   <MasterPrevCell label="Segment Name" value={selSeg?.name} />
                   <MasterPrevCell label="Segment Code" value={selSeg?.code} />
@@ -774,7 +777,7 @@ function SegmentRuleModal(props: {
                   <MasterPrevCell label="Available Segments"
                     value={`${segAvailable} ${regLabel.toLowerCase()} segments`} />
                   <MasterPrevCell label="Existing Rules for this Segment" full empty="None yet"
-                    value={segRules.map(r => `${SR_DOC_TYPES.find(t => t.value === r.document_type)?.label ?? '—'} — ${r.rule_code}`).join(', ')} />
+                    value={segRules.map(r => `${SR_DOC_TYPES.find(t => t.value === r.document_type)?.title ?? '—'} — ${r.rule_code}`).join(', ')} />
                 </MasterPrevGroup>
               </MasterPrevStage>
             </MasterPrevSummary>
