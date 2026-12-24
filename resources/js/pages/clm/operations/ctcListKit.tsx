@@ -11,7 +11,9 @@ import api from '../../../api';
 import { clmApiProblem } from '../shared/clmShared';
 import { inits, type Clarification } from './clmOpsData';
 
-export type Approver = { name: string; email?: string; role?: string; status?: string; acted_at?: string; remark?: string; dept?: string; desig?: string };
+export type Approver = { name: string; email?: string; role?: string; status?: string; acted_at?: string; remark?: string;
+  /** The backend sends department / designation; dept / desig are the older names. */
+  department?: string | null; designation?: string | null; dept?: string; desig?: string };
 export type Party = {
   name?: string; referred?: string; badge?: string; source_id?: string; source_type?: string;
   contact?: string; contact_person?: string; category?: string; phone?: string; email?: string;
@@ -22,9 +24,14 @@ export type Detail = {
   versions?: { v: number; status?: string }[]; signed_document_url?: string | null; signature_request_id?: number | null;
   org_name?: string | null; agreement_type?: string | null; eff_date?: string | null; end_date?: string | null;
   approvers?: Approver[]; clarifications?: Clarification[]; created_by_name?: string | null; primary_approver_name?: string | null;
-  signing_recipients?: { name?: string; signed?: boolean; declined?: boolean; decline_reason?: string }[]; signature_declined_at?: string | null;
+  notes?: { id?: number | null; text: string; by?: string | null; by_role?: string | null; date?: string | null }[];
+  signing_recipients?: { name?: string; email?: string | null; role?: string | null; signed?: boolean; declined?: boolean; decline_reason?: string }[]; signature_declined_at?: string | null;
   submitted_at?: string | null;
+  /** One row per draft sent for internal approval (backend draftRounds), oldest first. */
+  draft_rounds?: DraftRound[];
 };
+
+export type DraftRound = { round: number; v: number; outcome?: string | null; outcome_at?: string | null; reason?: string | null };
 export type RowExtra = {
   referred?: string; code?: string; version?: number; round?: number; rejectedRounds?: number;
   names?: string[]; labeled?: string[]; org?: string; type?: string; effDate?: string; endDate?: string;
@@ -55,6 +62,8 @@ export const IC = {
   ban: ico(<><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></>),
   history: ico(<><path d="M3 3v5h5" /><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" /><path d="M12 7v5l4 2" /></>),
   doc: ico(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>),
+  /** Case to Case header (prototype): page with text lines. */
+  docText: ico(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /><polyline points="10 9 9 9 8 9" /></>),
   org: ico(<><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="22" x2="9" y2="18" /><line x1="15" y1="22" x2="15" y2="18" /><line x1="8" y1="6" x2="8.01" y2="6" /><line x1="12" y1="6" x2="12.01" y2="6" /><line x1="16" y1="6" x2="16.01" y2="6" /><line x1="8" y1="10" x2="8.01" y2="10" /><line x1="12" y1="10" x2="12.01" y2="10" /><line x1="16" y1="10" x2="16.01" y2="10" /></>),
   users: ico(<><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>),
   tag: ico(<><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></>),
@@ -149,8 +158,12 @@ export function useCtcExtras(ids: number[]): Record<number, RowExtra> {
             const d = data?.data ?? {};
             const cps = d.counterparties ?? [];
             const vers = d.versions ?? [];
+            const dr = d.draft_rounds ?? [];
             let round = 0, rejected = 0, openRound = false;
-            for (const v of vers) {
+            if (dr.length) {
+              round = dr[dr.length - 1].round || dr.length;
+              rejected = dr.filter(x => x.outcome === 'Rejected').length;
+            } else for (const v of vers) {
               if (v.status === 'Under Review') { round++; openRound = true; }
               else if (v.status === 'Rejected' || v.status === 'Approved') {
                 if (!openRound) round++;
@@ -185,12 +198,13 @@ export function useCtcExtras(ids: number[]): Record<number, RowExtra> {
   return extra;
 }
 
+/** Agreement type: code pill, then the name in the Contract Title style (one line, cut by the column width). */
 export function CtcTypeCell({ type, code }: { type?: string; code?: string }) {
   if (!type || type === '—') return <MkDash />;
   return (
     <span className="aws-type">
       {code && <span className="mk-codepill">{code}</span>}
-      <b><MkClip text={type} max={30} /></b>
+      <MkEntity title={type} fit />
     </span>
   );
 }
@@ -201,7 +215,7 @@ export function CtcPartyCell({ names, labeled, extra, onMore }: { names?: string
   const tag = [extra?.code, partyType(labeled?.[0])].filter(Boolean).join(' · ');
   return (
     <div className="ctc-live">
-    <MkEntity size="lg" icon={inits(list[0])} title={list[0]} maxChars={28}>
+    <MkEntity size="lg" icon={inits(list[0])} title={list[0]} fit>
       {extra?.referred && <MkLine icon={IC.tag}>Referred as <b className="aws-ref"><MkClip text={extra.referred} max={22} /></b></MkLine>}
       <span className="aws-tags">
         {tag && <span className="aws-cptag">{tag}</span>}
@@ -286,16 +300,29 @@ export function CtcCounterpartiesPopup({ code, title, dbId, names, labeled, onCl
     : (names ?? []).filter(n => n && n !== '—').map((name, i) => ({ name, badge: partyType(labeled?.[i]) }));
   const loading = !detail && !error;
   const typeOf = (p: Party) => (p.badge ? p.badge.charAt(0) + p.badge.slice(1).toLowerCase() : '');
+  // Contact columns stay empty until the contact person is picked in Stage 3 (Send for Signature).
+  // Recipients are saved in signing order: our organisation first (when it signs), then the parties.
+  const recs = (detail?.signing_recipients ?? []).filter(r => r && (r.name || r.email));
+  const skip = Math.max(0, recs.length - list.length);
+  const same = (a?: string | null, b?: string | null) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
   const rows = list.map((p, i) => {
-    const person = p.contact_person || p.contact || '';
-    const loc = [p.city, p.state, p.country].filter((x, k, arr) => x && arr.indexOf(x) === k) as string[];
-    return [
+    const rec = recs[skip + i];
+    const party = [
       <MkSr n={i + 1} />,
       <MkTwoLine title={<MkClip text={p.name || '—'} max={30} />}
         sub={<span className="aws-cprow">{p.source_id && <span className="aws-code">{p.source_id}</span>}{typeOf(p)}</span>} />,
-      p.referred ? <span className="aws-refpill"><i /><MkClip text={p.referred} max={22} /></span> : <MkDash />,
+      p.referred ? <span className="aws-refpill"><i /><MkClip text={p.referred} max={22} /></span> : <MkDash />
+    ];
+    if (!rec) return [...party, <MkDash />, <MkDash />, <MkDash />];
+    const person = rec.name || '';
+    // Only the e-mail is saved with the recipient; the phone is known when it is the party's primary contact.
+    const phone = same(rec.email, p.email) ? p.phone : '';
+    // Location as in the prototype: state on top, country below (city only when there is no state).
+    const loc = [p.state || p.city, p.country].filter((x, k, arr) => x && arr.indexOf(x) === k) as string[];
+    return [
+      ...party,
       person ? <MkTwoLine title={<MkClip text={person} max={20} />} sub={p.category ? <MkClip text={p.category} max={22} /> : undefined} /> : <MkDash />,
-      p.phone || p.email ? <MkTwoLine title={p.phone || '—'} sub={<MkClip text={p.email || '—'} max={24} />} /> : <MkDash />,
+      phone || rec.email ? <MkTwoLine title={phone || '—'} sub={<MkClip text={rec.email || '—'} max={24} />} /> : <MkDash />,
       loc.length ? <MkTwoLine title={<MkClip text={loc[0]} max={20} />} sub={loc.slice(1).join(', ') || undefined} /> : <MkDash />,
     ];
   });
@@ -305,7 +332,7 @@ export function CtcCounterpartiesPopup({ code, title, dbId, names, labeled, onCl
     two(120, 84), <Shimmer width={78} height={22} radius={999} />, two(96, 64), two(104, 132), two(72, 52),
   ]);
   return (
-    <MasterPopup
+    <MasterPopup className="ctc-pop"
       size="medium"
       width={1000}
       icon={IC.users}
@@ -349,8 +376,8 @@ export function CtcDownloadMenu({ heading, left, top, zIndex, onPdf, onWord, onC
   );
 }
 
-export function CtcApproversPopup({ code, title, sent, state, approvers, rejReason, onClose }: {
-  code: string; title: string; sent?: string; state: CtcState; approvers: Approver[]; rejReason?: string | null; onClose: () => void;
+export function CtcApproversPopup({ code, title, sent, sentTime, state, approvers, rejReason, onClose }: {
+  code: string; title: string; sent?: string; /** Optional time shown under the sent date. */ sentTime?: string; state: CtcState; approvers: Approver[]; rejReason?: string | null; onClose: () => void;
 }) {
   const is = (a: Approver, s: string) => String(a.status ?? '').toLowerCase().startsWith(s);
   const ok = approvers.filter(a => is(a, 'approved')).length;
@@ -363,11 +390,13 @@ export function CtcApproversPopup({ code, title, sent, state, approvers, rejReas
     { key: 'who', label: 'Internal Approver', width: 300, align: 'left', indent: true,
       render: a => (
         <MkEntity icon={inits(a.name)} title={a.name || '—'} maxChars={32}>
-          <MkLine>{[a.dept, a.desig, a.role || 'Approver'].filter(Boolean).join(' · ')}</MkLine>
+          <MkLine>{[a.department || a.dept, a.designation || a.desig, a.role || 'Approver'].filter(Boolean).join(' · ')}</MkLine>
         </MkEntity>
       ) },
     { key: 'sent', label: 'Approval Sent Date & Time', width: 190,
-      render: () => <b className="aws-dt">{dashDate(sent)}</b> },
+      render: () => (sentTime
+        ? <span className="aws-stc"><b className="aws-dt">{dashDate(sent)}</b><small>{sentTime}</small></span>
+        : <b className="aws-dt">{dashDate(sent)}</b>) },
     { key: 'st', label: 'Status', width: 190,
       render: a => {
         const t = approverTone(a.status);
@@ -386,7 +415,7 @@ export function CtcApproversPopup({ code, title, sent, state, approvers, rejReas
       } },
   ];
   return (
-    <MasterPopup formHeader width={1040} icon={IC.shield}
+    <MasterPopup className="ctc-pop" formHeader width={1040} icon={IC.shield}
       title={`Internal Approval Status · ${code}`}
       sub={`${title} — ${headline} · ${ok} of ${approvers.length} approvers approved.`}
       onClose={onClose}

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
@@ -32,7 +32,7 @@ import './ctc.css';
 type Row = CtcContract & { dbId?: number; cpDeclined?: boolean };
 type TabKey = 'all' | 'pend' | 'rej' | 'dec' | 'sgn';
 type Lifecycle = { code: string; title: string; dbId: number; stage: number; versions: CtcVersion[]; signers: CtcSigner[]; approvers: CtcLogApprover[]; signatureRequestId: number | null };
-type ClarFor = { row: Row; approver?: string; createdBy?: string; list: Clarification[]; approvers: Approver[]; version?: number; sentAt?: string };
+type ClarFor = { row: Row; approver?: string; createdBy?: string; list: Clarification[]; notes: NonNullable<Detail['notes']>; approvers: Approver[]; version?: number; sentAt?: string };
 
 const TABS: { key: TabKey; label: string; icon: ReactNode }[] = [
   { key: 'all', label: 'All Contracts', icon: IC.list },
@@ -89,12 +89,16 @@ export default function ClmCaseToCasePage() {
   useEffect(() => { load(); }, []);
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  // ?back=sent: the edit was opened from Agreements We Sent, so closing the form returns there.
+  const backTo = useRef<string | null>(null);
   useEffect(() => {
     const editId = searchParams.get('edit');
     if (!editId || loading) return;
     const target = rows.find(r => String(r.dbId) === editId);
-    if (target) { setEditing(target); setFormOpen(true); }
+    if (target) { setEditing(target); setFormOpen(true); backTo.current = searchParams.get('back') === 'sent' ? '/clm/agreements-sent' : null; }
     searchParams.delete('edit');
+    searchParams.delete('back');
     setSearchParams(searchParams, { replace: true });
   }, [loading, rows, searchParams, setSearchParams]);
 
@@ -159,7 +163,7 @@ export default function ClmCaseToCasePage() {
   };
   const clarOf = (r: Row, d: Detail): ClarFor => ({
     row: r, approver: d.primary_approver_name ?? undefined, createdBy: d.created_by_name ?? r.createdBy,
-    list: d.clarifications ?? [], approvers: d.approvers ?? [], sentAt: sentStamp(d.submitted_at), version: d.versions?.length ? Math.max(...d.versions.map(v => Number(v.v) || 0)) || undefined : undefined,
+    list: d.clarifications ?? [], notes: d.notes ?? [], approvers: d.approvers ?? [], sentAt: sentStamp(d.submitted_at), version: d.versions?.length ? Math.max(...d.versions.map(v => Number(v.v) || 0)) || undefined : undefined,
   });
   const openClar = async (r: Row) => {
     if (!r.dbId || busy) return;
@@ -173,12 +177,28 @@ export default function ClmCaseToCasePage() {
       setBusy(null);
     }
   };
-  const respond = async (text: string) => {
+  // Re-read the contract so the open drawer shows the message just sent.
+  const refreshClar = async (r: Row) => {
+    try { const d = await detailOf(r); setClarFor(cur => (cur && cur.row.dbId === r.dbId ? clarOf(r, d) : cur)); } catch { /* the list reload still runs */ }
+  };
+  const note = async (text: string) => {
     if (!clarFor?.row.dbId) return;
     try {
-      await api.post(`/clm/ctc-contracts/${clarFor.row.dbId}/respond`, { response: text });
+      await api.post(`/clm/ctc-contracts/${clarFor.row.dbId}/notes`, { text, audience: 'approvers' });
+      toast.success('Note sent', 'Shared with all internal approvers.');
+      await refreshClar(clarFor.row);
+    } catch (e) {
+      toast.error('Could not send note', clmApiProblem(e));
+      throw e;
+    }
+  };
+  const respond = async (text: string, target?: { id?: number }) => {
+    if (!clarFor?.row.dbId) return;
+    try {
+      await api.post(`/clm/ctc-contracts/${clarFor.row.dbId}/respond`, { response: text, ...(target?.id ? { clarification_id: target.id } : {}) });
       toast.success('Clarification submitted', `Response sent to ${clarFor.approver || 'the approver'}`);
       load(true);
+      void refreshClar(clarFor.row);
     } catch (e) {
       toast.error('Could not submit', clmApiProblem(e));
       throw e;
@@ -237,7 +257,7 @@ export default function ClmCaseToCasePage() {
 
   const columns: MasterColumn<Row>[] = [
     { key: 'sr', label: 'Sr. No', width: 56, align: 'left', render: (_r, i) => <MkSr n={pg.start + i + 1} /> },
-    { key: 'code', label: 'CTC ID', width: 112,
+    { key: 'code', label: 'CTC ID', width: 104,
       render: r => <MkCode code={r.id} date={isSent(r) ? dashDate(r.date) : 'Draft'} dateTitle={isSent(r) ? 'Sent for internal approval on' : undefined} /> },
     { key: 'title', label: 'Contract Title', width: 290, align: 'left',
       render: r => {
@@ -250,7 +270,7 @@ export default function ClmCaseToCasePage() {
           </MkEntity>
         );
       } },
-    { key: 'type', label: 'Agreement Type', width: 180,
+    { key: 'type', label: 'Agreement Type', width: 210, align: 'left',
       render: r => <CtcTypeCell type={r.type} code={r.type ? typeCodes[r.type.trim().toLowerCase()] : undefined} /> },
     { key: 'cps', label: 'Counterparties', width: 270, align: 'left',
       render: r => ((r.cp ?? []).some(n => n && n !== '—')
@@ -307,7 +327,12 @@ export default function ClmCaseToCasePage() {
   ];
 
   if (formOpen) {
-    return <ClmCtcForm editing={editing} onClose={() => { setFormOpen(false); setEditing(null); load(); }} onSaved={() => { setFormOpen(false); setEditing(null); load(); }} />;
+    const done = () => {
+      setFormOpen(false); setEditing(null);
+      const back = backTo.current; backTo.current = null;
+      if (back) navigate(back); else load();
+    };
+    return <ClmCtcForm editing={editing} onClose={done} onSaved={done} />;
   }
 
   const openCreate = () => { setEditing(null); setFormOpen(true); };
@@ -315,7 +340,7 @@ export default function ClmCaseToCasePage() {
   return (
     <MasterPage className="aws-kit ctl-kit">
       <MasterHeader
-        icon={IC.doc}
+        icon={IC.docText}
         title="Case to Case Contracts"
         subtitle="Draft and manage one-time operational contracts that run without a shipment ID."
         actions={<>
@@ -368,7 +393,7 @@ export default function ClmCaseToCasePage() {
           typeCode={viewFor.type ? typeCodes[viewFor.type.trim().toLowerCase()] : undefined}
           from={viewFor.effDate} to={viewFor.endDate} org={viewFor.org} createdBy={viewFor.createdBy}
           onShare={() => { const r = viewFor; setViewFor(null); void openClar(r); }}
-          onEdit={viewFor.status === 'signed' || viewFor.approval === 'approved' ? undefined : () => { const r = viewFor; setViewFor(null); setEditing(r); setFormOpen(true); }}
+          onEdit={isSigned(viewFor) ? undefined : () => { const r = viewFor; setViewFor(null); setEditing(r); setFormOpen(true); }}
           onClose={() => setViewFor(null)} />
       )}
       {clarFor && (
@@ -379,13 +404,13 @@ export default function ClmCaseToCasePage() {
           referred={clarFor.row.dbId ? extra[clarFor.row.dbId]?.referred : undefined}
           from={clarFor.row.effDate} to={clarFor.row.endDate} sent={clarFor.sentAt ?? clarFor.row.date}
           approvers={clarFor.approvers} createdBy={clarFor.createdBy} me={user?.name}
-          clarifications={clarFor.list} canSend={clarFor.list.some(c => !c.response)}
-          onSend={respond} onView={() => setViewFor(clarFor.row)} onClose={() => setClarFor(null)} />
+          clarifications={clarFor.list} notes={clarFor.notes} canSend={clarFor.list.some(c => !c.response)}
+          onSend={respond} onNote={clarFor.row.approval === 'approved' || clarFor.row.approval === 'rejected' ? undefined : note} onView={() => setViewFor(clarFor.row)} onClose={() => setClarFor(null)} />
       )}
       {verFor && <CtcVersionsPopup code={verFor.code} dbId={verFor.dbId} versions={verFor.versions} onClose={() => setVerFor(null)} />}
       {logFor && (
         <CtcActivityLogs code={logFor.code} title={logFor.title} versions={logFor.versions}
-          approvers={logFor.approvers} signers={logFor.signers} onClose={() => setLogFor(null)} />
+          approvers={logFor.approvers} signers={logFor.signers} dbId={logFor.dbId} onClose={() => setLogFor(null)} />
       )}
     </MasterPage>
   );
