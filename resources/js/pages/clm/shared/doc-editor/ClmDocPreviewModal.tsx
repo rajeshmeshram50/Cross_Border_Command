@@ -6,6 +6,8 @@ import PdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&url';
 import api from '../../../../api';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { MasterPopup, MasterPopupButton, MasterPopupNote, MkClip } from '../../../../components/master-kit';
+import type { CtcMargins } from '../../operations/CtcRichEditor';
+import { marginPreset } from './ClmDocChrome';
 import './clm-doc-preview.css';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = PdfjsWorker as unknown as string;
@@ -89,12 +91,13 @@ async function errorText(e: any) {
   } catch { return null; }
 }
 
-export default function ClmDocPreviewModal({ endpoint, docId, content, headerConfig, footerConfig, sub, onClose }: {
+export default function ClmDocPreviewModal({ endpoint, docId, content, headerConfig, footerConfig, margins, sub, onClose }: {
   endpoint: string;
   docId: number | null;
   content: string;
   headerConfig?: Record<string, unknown>;
   footerConfig?: Record<string, unknown>;
+  margins?: CtcMargins;
   sub: string;
   onClose: () => void;
 }) {
@@ -362,7 +365,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
   const note = empty ? 'No content'
     : ready && full === 'loading' ? `First ${pages.length} pages shown · loading the full document…`
     : ready && full === 'failed' ? `First ${pages.length} pages only · the full document could not be rendered${fullMsg ? ` (${fullMsg})` : ''}`
-    : ready ? `${pages.length} page${pages.length > 1 ? 's' : ''} · ${paperName(pages[0].w, pages[0].h)}`
+    : ready ? `${pages.length} page${pages.length > 1 ? 's' : ''} · ${paperName(pages[0].w, pages[0].h)}${margins ? ` · ${marginPreset(margins)?.t ?? 'Custom'} margins` : ''}`
     : status === 'loading' ? 'Rendering the document…' : 'Preview unavailable';
   const menuItems: [Zoom, string][] = [['fitw', 'Fit width'], ['fitp', 'Fit page'], ...STEPS.map(s => [s, `${Math.round(s * 100)}%`] as [Zoom, string])];
 

@@ -1151,6 +1151,7 @@ function Stage1(p: {
                   content={previewHtml.current ?? p.draft ?? ''}
                   headerConfig={header as unknown as Record<string, unknown>}
                   footerConfig={footer as unknown as Record<string, unknown>}
+                  margins={margins}
                   sub={[p.agTitle.trim(), p.code, p.agTypes.find(o => o.value === p.agType)?.fullLabel].filter(Boolean).join(' · ')}
                   onClose={() => setPreviewOpen(false)}
                 />

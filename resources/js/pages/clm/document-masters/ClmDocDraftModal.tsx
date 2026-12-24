@@ -976,6 +976,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
             content={previewHtml.current ?? content ?? ''}
             headerConfig={headerConfig as unknown as Record<string, unknown>}
             footerConfig={footerConfig as unknown as Record<string, unknown>}
+            margins={margins}
             sub={[title.trim(), headerCode, name].filter(Boolean).join(' · ')}
             onClose={() => setPreviewOpen(false)}
           />
