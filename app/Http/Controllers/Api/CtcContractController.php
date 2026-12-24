@@ -812,11 +812,24 @@ class CtcContractController extends Controller
     {
         $term = trim((string) $request->query('search', ''));
         if ($term === '') return $q;
-        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], mb_strtolower($term)) . '%';
-        return $q->where(function ($w) use ($like) {
-            $w->whereRaw('lower(title) like ?', [$like])->orWhereRaw('lower(code) like ?', [$like])
-              ->orWhereRaw('lower(org_name) like ?', [$like])->orWhereRaw('lower(created_by_name) like ?', [$like]);
-        });
+        // Every word must match some field (as the list pages search): CTC ID, title, agreement type name / code,
+        // our organisation, drafter, counterparty names / codes / roles, approver names / emails, rejection reason.
+        $jsonText = fn (string $col, string $keys) => "exists (select 1 from json_array_elements(case when json_typeof(ctc_contracts.$col) = 'array' "
+            . "then ctc_contracts.$col else '[]'::json end) e where lower($keys) like ?)";
+        $cpKeys = "concat_ws(' ', e->>'name', e->>'referred', e->>'source_id', e->>'badge')";
+        $apKeys = "concat_ws(' ', e->>'name', e->>'email', e->>'role')";
+        foreach (array_slice(preg_split('/\s+/u', mb_strtolower($term)), 0, 8) as $word) {
+            $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $word) . '%';
+            $q->where(function ($w) use ($like, $jsonText, $cpKeys, $apKeys) {
+                foreach (['title', 'code', 'org_name', 'created_by_name', 'agreement_type', 'primary_approver_name', 'rejection_reason'] as $col) {
+                    $w->orWhereRaw("lower(coalesce(ctc_contracts.$col, '')) like ?", [$like]);
+                }
+                $w->orWhereRaw("exists (select 1 from clm_agreement_types t where t.id = ctc_contracts.agreement_type_id and lower(concat_ws(' ', t.code, t.name)) like ?)", [$like])
+                  ->orWhereRaw($jsonText('counterparties', $cpKeys), [$like])
+                  ->orWhereRaw($jsonText('approvers', $apKeys), [$like]);
+            });
+        }
+        return $q;
     }
 
     /**
