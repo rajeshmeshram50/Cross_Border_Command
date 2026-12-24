@@ -9,7 +9,7 @@ import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, TableFooter, MasterIcon,
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterFormGrid, MasterField, MasterInput, MasterAutoInput,
-  MasterTextarea, MasterSelectField, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell,
+  MasterTextarea, MasterPicker, type MasterPickOption, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell,
   MkSr, MkCode, MkEntity, MkClip, MkLine, MkTag, MkPill, MkSwitch, MkActions, MkAction,
   type MasterColumn, type MasterStageItem,
 } from '../../../components/master-kit';
@@ -426,8 +426,8 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
 
   const typeOptions = useMemo(() => {
     const active = types.filter(t => (t.status ?? 'active').toLowerCase() !== 'inactive');
-    const opts = active.map(t => ({ value: t.name, label: t.name }));
-    if (type && !active.some(t => t.name === type)) opts.push({ value: type, label: type });
+    const opts: MasterPickOption[] = active.map(t => ({ value: t.name, title: t.name, code: clauseCode(t.code) }));
+    if (type && !active.some(t => t.name === type)) opts.push({ value: type, title: type });
     return opts;
   }, [types, type]);
 
@@ -520,9 +520,11 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
                 <MasterAutoInput value={code} label="Clause ID" />
               </MasterField>
               <MasterField label="Clause Type" error={errors.type} onAdd={() => setTypeAdd(true)} addTitle="Add new clause type">
-                <MasterSelectField value={type} invalid={!!errors.type} placeholder="Select clause type" options={typeOptions}
-                  searchable={typeOptions.length > 7} fitWidth
-                  onChange={v => { setType(v); clear('type'); }} />
+                <MasterPicker single flat hideCount softCode rowIcon={false} searchable={typeOptions.length > 7}
+                  placeholder="Select clause type" groupTitle="Clause types" noun="clause type"
+                  searchPlaceholder="Search clause type or CT code"
+                  selected={type ? [type] : []} options={typeOptions}
+                  onChange={v => { if (v[0]) { setType(v[0]); clear('type'); } }} />
               </MasterField>
               <MasterField label="Clause Name" error={errors.name}>
                 <MasterInput autoFocus={!existing} maxLength={255} value={name} placeholder="e.g. Mutual Confidentiality — 3 Years"
