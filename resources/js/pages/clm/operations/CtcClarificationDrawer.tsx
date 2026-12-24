@@ -7,7 +7,8 @@ import { IC, dashDate, type CtcState } from './ctcListKit';
 import CtcDrawer, { CtcDrawerTile } from './CtcDrawer';
 import './ctc.css';
 
-type Entry = Clarification & { by_email?: string; response_date?: string };
+type Entry = Clarification & { id?: number | null; follow_up_of?: number | null; by_email?: string | null; response_date?: string | null; resolved_by?: string | null };
+export type CtcNote = { id?: number | null; text: string; by?: string | null; by_role?: string | null; date?: string | null };
 type Person = { name: string; status?: string; role?: string; desig?: string; acted_at?: string };
 
 export type CtcClarificationDrawerProps = {
@@ -30,14 +31,26 @@ export type CtcClarificationDrawerProps = {
   me?: string;
   clarifications: Entry[];
   canSend: boolean;
-  onSend: (text: string, followUpOf?: number) => Promise<void>;
+  /**
+   * Approver: the clarification this one follows up (its #n and id, sent as follow_up_of).
+   * Owner: the one clarification this response answers (its id, sent as clarification_id); none = all open ones.
+   */
+  onSend: (text: string, target?: { n: number; id?: number }) => Promise<void>;
+  /** Approver only: my own status on this contract, for the header pill, footer line and composer. */
+  myStatus?: { label: string; tone: CtcState; acted?: 'approved' | 'rejected' };
+  /** Notes posted to the whole group (POST /notes). */
+  notes?: CtcNote[];
+  /** Owner only: post a note to all approvers when no clarification is open. */
+  onNote?: (text: string) => Promise<void>;
+  /** Approver only: mark an answered clarification as resolved (POST /clarifications/{id}/resolve). */
+  onResolve?: (id: number) => Promise<void>;
   onView?: () => void;
   onClose: () => void;
   zIndex?: number;
 };
 
 type Item =
-  | { kind: 'msg'; at: number; time: string; day: string; mine: boolean; who: string; role: string; tag: string; text: string; quote?: string; quoteHead?: string; pending?: boolean }
+  | { kind: 'msg'; at: number; time: string; day: string; mine: boolean; who: string; role: string; tag: string; text: string; quote?: string; quoteHead?: string; pending?: boolean; resolveId?: number; resolved?: boolean; note?: boolean }
   | { kind: 'event'; at: number; time: string; day: string; who: string; text: string; tone: 'ok' | 'x' };
 
 const MAX = 2000;
@@ -74,12 +87,19 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
   const [err, setErr] = useState('');
   const [toPick, setToPick] = useState(0);
   const [fuPick, setFuPick] = useState(0);
+  const [resolving, setResolving] = useState(0);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const { typingName, notifyTyping, stopTyping } = useTyping(code, { expect: [createdBy, ...approvers.map(a => a.name), ...list.map(c => c.by)] });
 
   const waiting = list.filter(c => !c.response).length;
+  // Approver view: still open = unanswered, or answered but not yet marked resolved.
+  const stillOpen = list.filter(c => !c.response || !c.resolved).length;
+  const my = mode === 'approver' ? p.myStatus : undefined;
   const drafter = createdBy || 'Drafter';
+  // With no clarification open, the drafter can still post a note to every approver.
+  const noteMode = mode === 'owner' && waiting === 0 && !!p.onNote;
+  const canWrite = p.canSend || noteMode;
 
   const items: Item[] = [];
   list.forEach((c, i) => {
@@ -87,8 +107,10 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
     const asker = c.by || 'Approver';
     const q = stamp(c.date);
     const askedByMe = mode === 'approver' && same(asker, me);
+    // The link comes from follow_up_of (a clarification id); older entries only carry the "Follow-up on #n:" text prefix.
     const fu = FU_RE.exec(c.query || '');
-    const fuOf = fu ? Number(fu[1]) : 0;
+    const byId = c.follow_up_of ? list.findIndex(x => Number(x.id) === Number(c.follow_up_of)) + 1 : 0;
+    const fuOf = byId || (fu ? Number(fu[1]) : 0);
     const parent = fuOf ? list[fuOf - 1] : undefined;
     items.push({
       kind: 'msg', ...q, mine: askedByMe, who: askedByMe ? 'You' : asker, role: 'Approver', tag: `#${n} · ${fuOf ? 'Follow-up' : 'Question'}`,
@@ -100,9 +122,15 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
       items.push({
         kind: 'msg', at: r.at || q.at + 1, time: r.time, day: r.day || q.day, mine: mode === 'owner', who: mode === 'owner' ? 'You' : drafter,
         role: 'Drafter', tag: `#${n} · Response`, text: c.response,
+        resolved: !!c.resolved, resolveId: askedByMe && !c.resolved && c.id ? Number(c.id) : undefined,
         quoteHead: `Re: ${askedByMe ? 'your' : `${asker}'s`} ${fuOf ? 'follow-up' : 'question'} · #${n}`, quote: fu ? c.query.slice(fu[0].length) : c.query,
       });
     }
+  });
+  (p.notes ?? []).forEach(nt => {
+    const role = nt.by_role === 'drafter' ? 'Drafter' : nt.by_role === 'admin' ? 'Admin' : 'Approver';
+    const mine = same(nt.by ?? '', me) || (mode === 'owner' && !me && nt.by_role === 'drafter');
+    items.push({ kind: 'msg', ...stamp(nt.date ?? ''), mine, who: mine ? 'You' : (nt.by || role), role, tag: 'Note · to everyone', text: nt.text, note: true });
   });
   approvers.forEach(a => {
     const s = String(a.status ?? '').toLowerCase();
@@ -115,13 +143,21 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
 
   const close = () => { if (sending) return; stopTyping(); p.onClose(); };
 
+  const resolve = async (id: number) => {
+    if (!p.onResolve || resolving) return;
+    setResolving(id);
+    try { await p.onResolve(id); } catch { /* the page shows the error */ } finally { setResolving(0); }
+  };
+
   const send = async () => {
-    if (sending || !p.canSend) return;
+    if (sending || !canWrite) return;
     const value = text.trim();
-    if (!value) { setErr(mode === 'owner' ? 'Type your response before sending.' : 'Type your clarification before sending.'); return; }
+    if (!value) { setErr(noteMode ? 'Type your note before sending.' : mode === 'owner' ? 'Type your response before sending.' : 'Type your clarification before sending.'); return; }
     setSending(true);
     stopTyping();
-    try { await p.onSend(value, mode === 'approver' && fuPick ? fuPick : undefined); setText(''); setFuPick(0); } catch { setErr('Not sent. Please try again.'); } finally { setSending(false); }
+    try { if (noteMode) await p.onNote!(value); else await p.onSend(value, mode === 'approver'
+      ? (fuPick ? { n: fuPick, id: list[fuPick - 1]?.id ?? undefined } : undefined)
+      : (to ? { n: to.n, id: list[to.n - 1]?.id ?? undefined } : undefined)); setText(''); setFuPick(0); setToPick(0); } catch { setErr('Not sent. Please try again.'); } finally { setSending(false); }
   };
 
   const members: { name: string; you: boolean; role: string; label: string; tone: 'd' | 'ok' | 'x' | 'p' }[] = [
@@ -141,10 +177,12 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
   const fuOn = fuList.find(f => f.n === fuPick);
   const clip = (t: string) => (t.length > 28 ? `${t.slice(0, 27)}…` : t);
   const answer = (n: number) => { setToPick(n); inputRef.current?.focus(); };
-  const hint = !p.canSend
+  const hint = noteMode
+    ? 'Note · visible to all internal approvers · Enter to send · Shift+Enter for new line'
+    : !p.canSend
     ? (mode === 'owner' ? 'There is no open clarification to respond to.' : 'Clarifications can be raised only while the contract awaits your decision.')
     : mode === 'owner'
-      ? `${open.length > 1 ? `Answers all ${open.length} open clarifications (${open.map(o => `#${o.n}`).join(', ')})` : `Answers #${open[0]?.n ?? 1}`} · visible to all internal approvers · Enter to send · Shift+Enter for new line`
+      ? `${to && open.length > 1 ? `Answers #${to.n} only` : open.length > 1 ? `Answers all ${open.length} open clarifications (${open.map(o => `#${o.n}`).join(', ')})` : `Answers #${open[0]?.n ?? 1}`} · visible to all internal approvers · Enter to send · Shift+Enter for new line`
       : 'Visible to the drafter and all internal approvers · Enter to send · Shift+Enter for new line';
 
   const avatar = (who: string, mine: boolean) => <span className={`ccd-av${mine ? ' is-me' : ''}`}>{mine ? 'You' : inits(who)}</span>;
@@ -156,7 +194,7 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
     <CtcDrawer label="Clarification responses" zIndex={p.zIndex} icon={BUBBLE} code={code} title={title}
       eyebrow={mode === 'owner' ? 'Clarification Responses' : 'Clarifications'}
       meta={(p.type || p.version) ? [p.type, p.typeCode, p.version ? `V${p.version}` : ''].filter(Boolean).join(' · ') : undefined}
-      state={p.state ? { cls: `is-${p.state}`, text: STATE_LABEL[p.state] } : null} closeDisabled={sending}
+      state={my ? { cls: `is-${my.tone}`, text: my.label } : p.state ? { cls: `is-${p.state}`, text: STATE_LABEL[p.state] } : null} closeDisabled={sending}
       cards={<>
         <CtcDrawerTile icon={IC.users} label="Counterparty" value={p.counterparty || '—'} sub={p.moreCounterparties
           ? (p.onMoreCounterparties
@@ -166,10 +204,17 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
         <CtcDrawerTile icon={IC.tag} label="Referred As" value={p.referred || '—'} sub="in this contract" />
         <CtcDrawerTile icon={IC.calendar} label="Contract Period" value={dashDate(p.from)} sub={`to ${dashDate(p.to)}`} />
         <CtcDrawerTile icon={IC.inbox} label="Sent for Approval" value={stamp(p.sent).day || dashDate(p.sent)} sub={stamp(p.sent).time ? `at ${stamp(p.sent).time} hrs` : undefined} />
-        <CtcDrawerTile icon={BUBBLE} label="Clarifications" value={`${list.length} received`} sub={waiting ? `${waiting} awaiting reply` : (list.length ? 'all responded' : 'none raised')} hot />
+        <CtcDrawerTile icon={BUBBLE} label="Clarifications" value={`${list.length} ${mode === 'owner' ? 'received' : 'raised'}`}
+          sub={waiting ? `${waiting} awaiting reply` : (list.length ? (mode === 'owner' ? 'all responded' : 'all answered') : (mode === 'owner' ? 'none raised' : 'none yet'))} hot />
       </>}
       footIcon={BUBBLE}
-      footSub={waiting
+      footSub={my
+        ? (my.acted
+          ? `You ${my.acted} this contract · ${list.length} clarification${list.length === 1 ? '' : 's'} in the group`
+          : list.length
+            ? (stillOpen ? `Approval on hold · ${stillOpen} clarification${stillOpen === 1 ? '' : 's'} still open` : 'All clarifications resolved · you can approve or reject now')
+            : 'No clarifications raised yet')
+        : waiting
         ? `${waiting} clarification${waiting === 1 ? '' : 's'} awaiting ${mode === 'owner' ? 'your response' : 'the drafter’s response'}`
         : list.length ? 'All clarifications responded' : (mode === 'owner' ? 'No clarifications received' : 'No clarifications raised')}
       footActions={p.onView && (
@@ -231,7 +276,7 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
             return (
               <div className="ccd-item" key={i}>
                 {sep}
-                <div className={`ccd-row ${it.mine ? 'is-me' : 'is-them'}`}>
+                <div className={`ccd-row ${it.mine ? 'is-me' : 'is-them'}${it.note ? ' is-note' : ''}`}>
                   {avatar(it.who, it.mine)}
                   <div className="ccd-col">
                     <div className="ccd-mt">
@@ -250,10 +295,22 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
                         <p>{it.text}</p>
                         {it.time && <span className="ccd-time">{it.time}{it.mine && SEEN}</span>}
                       </div>
+                      {it.resolveId && p.onResolve && (
+                        <button type="button" className="ccd-wt__go" disabled={!!resolving} onClick={() => void resolve(it.resolveId!)}>
+                          {resolving === it.resolveId ? <span className="mk-spin" aria-hidden="true" /> : SEEN}Mark resolved
+                        </button>
+                      )}
+                      {it.resolved && <span className="ccd-res">{SEEN}Resolved</span>}
                       {it.pending && mode === 'owner' && p.canSend && (
                         <button type="button" className="ccd-wt__go" onClick={() => answer(Number(ref.slice(1)) || 0)}>{REPLY}Respond</button>
                       )}
                     </div>
+                    {it.pending && mode === 'approver' && (
+                      <div className="ccd-wt">
+                        <span className="ccd-wt__dots"><i /><i /><i /></span>
+                        <span className="ccd-wt__t"><b>Awaiting {drafter}’s response</b><small>on clarification {ref} · all members will see the reply</small></span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -262,6 +319,11 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
           <TypingIndicator name={typingName} color="#0891b2" />
         </div>
 
+        {my?.acted ? (
+          <div className="ccd-comp">
+            <div className="ccd-ro">{MasterIcon.info()}You have {my.acted} this contract · you can still read the group conversation</div>
+          </div>
+        ) : (
         <div className="ccd-comp">
           <div className="ccd-to">
             <small>Send as</small>
@@ -274,14 +336,23 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
                 ))}
               </>
             )}
-            {mode === 'owner' && (
-              <span className="ccd-to__c is-on" title={to ? `Respond #${to.n} · ${to.by}` : undefined}>
-                <i />{!open.length ? 'No open clarification' : to ? `Respond #${to.n} · ${clip(to.by)}` : 'Everyone'}
+            {mode === 'owner' && open.length > 1 && (
+              <>
+                <button type="button" className={`ccd-to__c${to ? '' : ' is-on'}`} disabled={!p.canSend || sending} onClick={() => { setToPick(0); inputRef.current?.focus(); }}><i />All open · {open.length}</button>
+                {open.map(o => (
+                  <button type="button" key={o.n} className={`ccd-to__c${to?.n === o.n ? ' is-on' : ''}`} disabled={!p.canSend || sending} title={`Respond #${o.n} · ${o.by}`}
+                    onClick={() => { setToPick(o.n); inputRef.current?.focus(); }}><i />Respond #{o.n} · {clip(o.by)}</button>
+                ))}
+              </>
+            )}
+            {mode === 'owner' && open.length <= 1 && (
+              <span className="ccd-to__c is-on" title={open[0] ? `Respond #${open[0].n} · ${open[0].by}` : undefined}>
+                <i />{!open.length ? (noteMode ? 'Note to all approvers' : 'No open clarification') : `Respond #${open[0].n} · ${clip(open[0].by)}`}
               </span>
             )}
           </div>
           <div className="ccd-comp__row">
-            <div className={`ccd-inp${err ? ' is-err' : ''}${!p.canSend ? ' is-off' : ''}`}>
+            <div className={`ccd-inp${err ? ' is-err' : ''}${!canWrite ? ' is-off' : ''}`}>
               <span className="ccd-inp__ic">{BUBBLE}</span>
               <textarea
                 className="mk-scrollbar"
@@ -289,18 +360,19 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
                 rows={1}
                 value={text}
                 maxLength={fuOn ? MAX - 24 : MAX}
-                disabled={!p.canSend || sending}
-                placeholder={mode === 'owner' ? (to ? `Type your response to ${to.by} on #${to.n}…` : 'Type your response for the approvers…') : (fuOn ? `Type your follow-up on #${fuOn.n}…` : `Ask ${drafter} a new clarification…`)}
+                disabled={!canWrite || sending}
+                placeholder={noteMode ? 'Write a note for all internal approvers…' : mode === 'owner' ? (to ? `Type your response to ${to.by} on #${to.n}…` : 'Type your response for the approvers…') : (fuOn ? `Type your follow-up on #${fuOn.n}…` : `Ask ${drafter} a new clarification…`)}
                 onChange={e => { setText(e.target.value); setErr(''); notifyTyping(); }}
                 onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
               />
             </div>
-            <button type="button" className="ccd-send" onClick={() => void send()} disabled={!p.canSend || sending} aria-label="Send" title="Send to group">
+            <button type="button" className="ccd-send" onClick={() => void send()} disabled={!canWrite || sending} aria-label="Send" title="Send to group">
               {sending ? <span className="mk-spin" aria-hidden="true" /> : IC.send}
             </button>
           </div>
           <div className={`ccd-hint${err ? ' is-err' : ''}`}>{err || hint}</div>
         </div>
+        )}
     </CtcDrawer>
   );
 }
