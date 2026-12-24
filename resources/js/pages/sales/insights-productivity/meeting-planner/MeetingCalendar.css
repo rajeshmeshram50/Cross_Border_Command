@@ -1,8 +1,9 @@
 /* Sales Meeting Planner calendar: month grid, status chips, day pills, side panel with the day timeline,
    hover card and quick-action card, and the loading skeleton. Classes "mk-cal-". Colours: the --mt-
    palette in MeetingPlanner.css. */
-.mk-cal { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; padding: 12px 16px 16px; font-family: var(--mk-font); align-items: start; }
-.mk-cal-main { background: linear-gradient(180deg, #fbfeff, #f4fbfd); border: 1px solid var(--mt-edge); border-radius: 18px; overflow: hidden; box-shadow: 0 18px 40px -30px rgba(8, 47, 73, .45); }
+/* Side panel 272–340px with the screen, so the two columns hold from 80% to 125% zoom on a laptop; they stack below 960px. */
+.mk-cal { --mk-cal-side-w: clamp(272px, 24vw, 340px); display: grid; grid-template-columns: minmax(0, 1fr) var(--mk-cal-side-w); gap: 12px; padding: 12px 16px 16px; font-family: var(--mk-font); align-items: start; }
+.mk-cal-main { container: mkcal / inline-size; min-width: 0; background: linear-gradient(180deg, #fbfeff, #f4fbfd); border: 1px solid var(--mt-edge); border-radius: 18px; overflow: hidden; box-shadow: 0 18px 40px -30px rgba(8, 47, 73, .45); }
 .mk-cal-tb { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; background: linear-gradient(135deg, #f2fcfe 0%, #fff 60%); border-bottom: 1px solid var(--mt-line); position: relative; overflow: hidden; }
 .mk-cal-tb::after { content: ""; position: absolute; right: -60px; top: -80px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(34, 211, 238, .10), transparent 70%); pointer-events: none; }
 .mk-cal-nav { display: flex; align-items: center; gap: 12px; position: relative; z-index: 1; }
@@ -98,8 +99,8 @@
 .mk-cal-ag__dot { position: absolute; left: -16px; top: 14px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--a); box-shadow: 0 0 0 3px #fff; }
 .mk-cal-ag__card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 14px; background: linear-gradient(160deg, #fff, #f7fcfd); border: 1px solid var(--mt-line-soft); box-shadow: 0 6px 16px -14px rgba(8, 47, 73, .5); transition: transform .2s, box-shadow .2s, border-color .2s; animation: mkCalIn .3s ease both; }
 .mk-cal-ag__card:hover { transform: translateX(2px); border-color: var(--mt-hover); box-shadow: 0 14px 26px -18px rgba(8, 47, 73, .6); }
-.mk-cal-ag__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.mk-cal-ag__time { display: inline-flex; align-items: center; gap: 5px; font: 800 11.5px/1 var(--mk-font); color: var(--a); }
+.mk-cal-ag__top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 8px; }
+.mk-cal-ag__time { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font: 800 11.5px/1 var(--mk-font); color: var(--a); }
 .mk-cal-ag__who { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .mk-cal-av { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 11px; display: flex; align-items: center; justify-content: center; font: 800 11px/1 var(--mk-font); color: #fff; background: var(--mt-grad); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .8); }
 .mk-cal-ag__who > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -109,8 +110,9 @@
 .mk-cal-ag__ven { display: flex; align-items: center; gap: 6px; font: 600 11px/1.35 var(--mk-font); color: var(--mt-subtle); }
 .mk-cal-ag__ven svg { color: var(--mk-teal-600); flex-shrink: 0; }
 .mk-cal-ag__a { padding-top: 8px; border-top: 1px dashed var(--mt-line-soft); }
-.mk-cal-ag__a .mk-acts { justify-content: flex-start; gap: 6px; }
-.mk-cal-ag__a .mk-act { width: 36px; height: 36px; }
+/* Five equal buttons: 40px when there is room, narrower in a slim side panel (zoomed in / small laptop). */
+.mk-cal-ag__a .mk-acts { display: grid; grid-template-columns: repeat(5, minmax(0, 40px)); justify-content: start; gap: 6px; }
+.mk-cal-ag__a .mk-act { width: 100%; min-width: 0; height: 36px; }
 .mk-cal-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 10px 18px; text-align: center; }
 .mk-cal-empty__ic { width: 52px; height: 52px; border-radius: 16px; display: flex; align-items: center; justify-content: center; color: #fff; background: var(--mt-grad); box-shadow: 0 12px 22px -10px rgba(8, 145, 178, .8); margin-bottom: 4px; }
 .mk-cal-empty b { font: 800 13px/1.3 var(--mk-font); color: var(--mt-ink); }
@@ -128,17 +130,29 @@
 .mk-cal-side__ft { flex-shrink: 0; padding: 10px 12px 12px; border-top: 1px solid var(--mt-line); background: linear-gradient(180deg, #fbfeff, #f1f9fb); }
 .mk-cal-side__add { width: 100%; height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 13px; cursor: pointer; color: #fff; font: 800 12.5px var(--mk-font); background: linear-gradient(rgba(255, 255, 255, .2), rgba(255, 255, 255, 0) 50%), linear-gradient(135deg, var(--mk-teal-700), var(--mk-teal-600) 55%, var(--mk-teal-500)); box-shadow: 0 8px 20px -4px rgba(8, 145, 178, .5); }
 .mk-cal-side__add:hover { transform: translateY(-1px); box-shadow: 0 12px 26px -4px rgba(8, 145, 178, .6); }
-@media (max-width: 1280px) { .mk-cal { grid-template-columns: 1fr; } .mk-cal-side { position: static; max-height: none; } }
+@media (max-width: 960px) { .mk-cal { grid-template-columns: 1fr; } .mk-cal-side { position: static; max-height: none; } }
+/* A narrow month grid (small laptop, zoomed in): tighter gaps and cell padding. Narrower still, the Today tag goes
+   (the day number is already highlighted), then the pill times (the hover card shows them). */
+@container mkcal (max-width: 780px) {
+  .mk-cal-wd { gap: 4px; padding: 4px 6px 0; }
+  .mk-cal-wd span { padding: 8px 4px; }
+  .mk-cal-grid { gap: 4px; padding: 4px 6px 6px; }
+  .mk-cal-c { padding: 6px 5px 7px; border-radius: 12px; }
+  .mk-cal-c__hd { gap: 4px; }
+  .mk-cal-ev { gap: 4px; padding: 0 6px; }
+}
+@container mkcal (max-width: 1120px) { .mk-cal-c__tdy { display: none; } }
+@container mkcal (max-width: 700px) { .mk-cal-ev__t { display: none; } }
 @media (max-width: 720px) { .mk-cal-grid { grid-auto-rows: minmax(84px, auto); } .mk-cal-ev__t { display: none; } }
 /* Loading skeleton (CalendarShimmer): month grid + side panel. */
-.mk-cal-shim { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; padding: 12px 16px 16px; align-items: start; }
+.mk-cal-shim { display: grid; grid-template-columns: minmax(0, 1fr) clamp(272px, 24vw, 340px); gap: 12px; padding: 12px 16px 16px; align-items: start; }
 .mk-cal-shim__main, .mk-cal-shim__side { display: flex; flex-direction: column; gap: var(--mk-gap); min-width: 0; }
 .mk-cal-shim__bar { display: flex; align-items: center; gap: var(--mk-gap); min-width: 0; }
 .mk-cal-shim__bar > * { flex-shrink: 0; }
 .mk-cal-shim__ttl { display: flex; flex-direction: column; gap: 6px; }
 .mk-cal-shim__bar > .mk-cal-shim__chips { flex: 1; flex-shrink: 1; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
 .mk-cal-shim__grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: 104px; gap: 8px; }
-@media (max-width: 1280px) { .mk-cal-shim { grid-template-columns: 1fr; } }
+@media (max-width: 960px) { .mk-cal-shim { grid-template-columns: 1fr; } }
 /* Hover card + click card */
 .mk-cal-fl { position: fixed; z-index: 2500000; overflow: hidden; background: #fff; border: 1px solid var(--mt-edge); font-family: var(--mk-font); opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .18s cubic-bezier(.16, 1, .3, 1); }
 .mk-cal-fl.is-in { opacity: 1; transform: none; }
