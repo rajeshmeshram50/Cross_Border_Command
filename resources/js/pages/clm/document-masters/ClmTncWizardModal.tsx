@@ -593,7 +593,6 @@ const REG_OPTIONS: MasterPickOption[] = [
 const TNW_KIT_CSS = `
 .tnw-kit { --mk-form-w: 1160px; position: relative; }
 .tnw-kit .mk-f__label { height: 18px; flex-wrap: nowrap; }
-.tnw-kit .mk-prev-cell__v:not(.is-empty):not(.is-link) { font-weight: 650; }
 .tnw-kit .tnw-kit__ta { display: block; width: 100%; box-sizing: border-box; height: max(300px, calc(100vh - 454px)); min-height: 220px; padding: 14px 16px; resize: vertical; font: 500 12px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: var(--vz-heading-color, var(--vz-body-color)); white-space: pre-wrap; overflow-y: auto; }
 .tnw-kit .tnw-kit__ta::placeholder { white-space: pre-wrap; }
 .tnw-kit .tnw-kit__ta.is-err { border-color: #fca5a5; }
