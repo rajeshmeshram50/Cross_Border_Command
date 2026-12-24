@@ -105,6 +105,11 @@ export interface FooterConfig {
 // Default positions match the old "space-between" layout — logo on the left,
 // title block on the right, both vertically centred. Center-anchored (so 0
 // keeps an item at the left edge, 100 at the right edge, 50 centres it).
+export function hfCommitEdit() {
+  const el = document.activeElement;
+  if (el instanceof HTMLElement && el.classList.contains('tpl-editable')) el.blur();
+}
+
 export const DEFAULT_HEADER: HeaderConfig = {
   logo_path: null,
   logo_url:  null,
