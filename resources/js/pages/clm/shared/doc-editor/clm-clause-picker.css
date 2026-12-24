@@ -1,4 +1,4 @@
-.cdcl-ov { position: fixed; inset: 0; z-index: 220000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(8, 47, 73, .45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); font-family: 'DM Sans', sans-serif; }
+.cdcl-ov { position: fixed; inset: 0; z-index: 220000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(8, 47, 73, .45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); font-family: 'DM Sans', sans-serif; letter-spacing: normal; }
 .cde .cdcl-ov { zoom: var(--cde-ui-inv); }
 .cdcl-ov button, .cdcl-ov input, .cdcl-fp button { outline: 0; -webkit-tap-highlight-color: transparent; font-family: 'DM Sans', sans-serif; }
 .cdcl-modal { width: min(1320px, calc(100vw - 40px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; border-radius: 26px; overflow: hidden; background: linear-gradient(180deg, #f4fbfd, #eef7fa); border: 1px solid rgba(255, 255, 255, .7); box-shadow: 0 50px 120px -30px rgba(8, 47, 73, .7), 0 0 0 6px rgba(255, 255, 255, .12); }
@@ -30,7 +30,7 @@
 .cdcl-fbtn.is-open, .cdcl-fbtn:hover { background: #f0fdff; border-color: #a5e6f1; }
 .cdcl-fbtn i { font-style: normal; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; font: 800 10px/1 'DM Sans', sans-serif; }
 
-.cdcl-fp { position: fixed; z-index: 220001; width: 340px; font-family: 'DM Sans', sans-serif; display: flex; flex-direction: column; border-radius: 16px; background: #fff; border: 1px solid #d7eef4; box-shadow: 0 30px 60px -24px rgba(8, 47, 73, .45); overflow: hidden; }
+.cdcl-fp { position: fixed; z-index: 220001; width: 340px; font-family: 'DM Sans', sans-serif; letter-spacing: normal; display: flex; flex-direction: column; border-radius: 16px; background: #fff; border: 1px solid #d7eef4; box-shadow: 0 30px 60px -24px rgba(8, 47, 73, .45); overflow: hidden; }
 .cdcl-fp__hd { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid #eef7fa; }
 .cdcl-fp__hd b { font: 800 13px/1 'DM Sans', sans-serif; color: #0f172a; }
 .cdcl-fp__rs { border: 0; background: none; color: #0891b2; font: 700 12px/1 'DM Sans', sans-serif; cursor: pointer; }
