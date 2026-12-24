@@ -24,7 +24,7 @@ import HeaderFooterPanel, {
 import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
 import { PARTY_SUPPLIER, expandParty } from './tradeDocParty';
 import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
-import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
+import { ClmWordImportDialog, DEFAULT_PAGE_SETUP, WORD_IMPORT_ACCEPT, clmPageSize, wordImportExt, type ClmPageSetup, type ClmWordImportMode } from '../shared/doc-editor/ClmDocChrome';
 
 const PH_GROUP_LABEL = { customer: 'Customer', consignee: 'Consignee', supplier: 'Supplier', standard: 'Standard' } as const;
 const LabelCount = ({ len, max }: { len: number; max: number }) => <span className={len >= max ? 'tdwz-cnt is-max' : 'tdwz-cnt'}>{len}/{max}</span>;
@@ -342,6 +342,8 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   // DOCX import can be slow for large (50+ page) files, so surface a loader on
   // the "Upload Word Doc" button and block repeat clicks until it resolves.
   const [docxUploading, setDocxUploading] = useState(false);
+  const [wordFile, setWordFile] = useState<File | null>(null);
+  const [wordError, setWordError] = useState<string | null>(null);
   /**
    * Seed converted Word HTML into the editor, then check the size it actually
    * became — and put the old document back if it is over the ceiling.
@@ -367,72 +369,52 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     return true;
   };
 
-  const uploadDocx = async (file: File) => {
-    if (docxUploading) return;               // ignore repeat clicks mid-upload
-    setDocxUploading(true);
+  const tooLong = (name: string, len: number) =>
+    `${name} carries ${len.toLocaleString()} characters — the limit is ${TDW_RENDER_MAX_CHARS.toLocaleString()}. Split it into smaller documents, or shorten it before uploading.`;
+
+  const convertWord = async (file: File, keepFile: boolean): Promise<string> => {
+    const ext = wordImportExt(file);
+    if (ext === 'txt' || ext === 'htm' || ext === 'html') return readTextImport(file, ext);
     const fd = new FormData();
     fd.append('docx', file);
+    const headers = { 'Content-Type': 'multipart/form-data' };
+    if (!keepFile) {
+      const { data } = await api.post('/clm/docx-to-html', fd, { headers });
+      return String(data?.html ?? '');
+    }
+    const { data } = await api.post(`${kind.libUrl}/${editingId}/upload-docx`, fd, { headers });
+    return String(data?.data?.content ?? '');
+  };
+
+  const importWord = async (file: File, mode: ClmWordImportMode) => {
+    if (docxUploading) return;
+    setDocxUploading(true);
+    setWordError(null);
+    const ext = wordImportExt(file);
+    const keepFile = mode === 'replace' && !!editingId && (ext === 'docx' || ext === 'doc');
     try {
-      // New (not-yet-saved) draft: no library row to attach the file to, so
-      // convert the DOCX to HTML statelessly and load it into the editor —
-      // same flow as the TNC / CTC editors. After the first save the file
-      // re-attaches as a revised DOCX via {id}/upload-docx below.
-      if (!editingId) {
-        const { data } = await api.post('/clm/docx-to-html', fd, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        const html = String(data?.html ?? '').trim();
-        if (!html) {
-          toast.warning('Nothing to import', 'The document appears to be empty.');
-          return;
-        }
-        /* The 1,000,000-character ceiling, enforced at UPLOAD time.
-           It was only ever shown — the counter turned red AFTER the document
-           had already been seeded into the editor, so the file "uploaded" and
-           then announced it was too long. Past this size the PDF and Word
-           exports are dead, so an editor holding it is an editor that cannot
-           produce anything.
-           Rejected BEFORE setHTML: seeding and then complaining would leave
-           unusable content the user has to undo by hand. Same order the CTC and
-           Agreement editors already use. */
-        const incoming = htmlTextLength(html);
-        if (incoming > preCheckMax(TDW_RENDER_MAX_CHARS)) {
-          toast.error(
-            'Document too long',
-            `${file.name} carries ${incoming.toLocaleString()} characters — the limit is ${TDW_RENDER_MAX_CHARS.toLocaleString()}. Split it into smaller documents, or shorten it before uploading.`,
-          );
-          return;
-        }
-        // re-seeds the TipTap document AND updates `content` (rolled back if
-        // the editor's own copy turns out to be over the ceiling)
+      const html = (await convertWord(file, keepFile)).trim();
+      const incoming = htmlTextLength(html);
+      if (!incoming) { setWordError('The document appears to be empty.'); return; }
+      const kept = mode === 'replace' ? 0 : contentTextLength(ted.editor);
+      if (kept + incoming > preCheckMax(TDW_RENDER_MAX_CHARS)) { setWordError(tooLong(file.name, kept + incoming)); return; }
+      if (mode === 'replace') {
         if (!seedChecked(html, file.name)) return;
-        toast.success('Imported', `${file.name} loaded into the editor.`);
-        return;
+      } else if (mode === 'append') {
+        ted.editor?.chain().focus('end').insertContent(html).run();
+      } else {
+        ted.insertHTML(html);
       }
-      const { data } = await api.post(`${kind.libUrl}/${editingId}/upload-docx`, fd, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      const row = data?.data;
-      /* Same ceiling on the saved-row path. The server stores the file and
-         returns the converted HTML, so the length has to be checked here too —
-         otherwise a long document is blocked when the draft is new and waved
-         through the moment it has been saved once. */
-      const stored = htmlTextLength(String(row?.content ?? ''));
-      if (stored > preCheckMax(TDW_RENDER_MAX_CHARS)) {
-        toast.error(
-          'Document too long',
-          `${file.name} carries ${stored.toLocaleString()} characters — the limit is ${TDW_RENDER_MAX_CHARS.toLocaleString()}. Split it into smaller documents, or shorten it before uploading.`,
-        );
-        return;
-      }
-      if (row?.content && !seedChecked(String(row.content), file.name)) return;
-      toast.success('Uploaded', file.name);
+      setWordFile(null);
+      toast.success(mode === 'replace' ? (hasContent ? 'Replaced' : 'Imported') : 'Imported', `${file.name} ${mode === 'replace' ? 'loaded into' : 'added to'} the editor.`);
     } catch (e: any) {
-      toast.error('Upload failed', e?.response?.data?.message ?? 'Please try again.');
+      setWordError(e?.response?.data?.message ?? 'The file could not be read. It may be damaged or password protected.');
     } finally {
       setDocxUploading(false);
     }
   };
+
+  const pickWord = (file: File) => { setWordError(null); setWordFile(file); };
 
   // Bootstrap form state from the row being edited (or reset for add)
   useEffect(() => {
@@ -894,8 +876,14 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       )}
       paneActions={(
         <>
-          <input ref={docxRef} type="file" accept=".doc,.docx" hidden
-            onChange={e => { const f = e.target.files?.[0]; if (f) void uploadDocx(f); e.currentTarget.value = ''; }} />
+          <input ref={docxRef} type="file" accept={WORD_IMPORT_ACCEPT} hidden
+            onChange={e => { const f = e.target.files?.[0]; if (f) pickWord(f); e.currentTarget.value = ''; }} />
+          {wordFile && (
+            <ClmWordImportDialog file={wordFile} replacing={hasContent} noun={kind.noun.toLowerCase()} busy={docxUploading} error={wordError}
+              onImport={mode => void importWord(wordFile, mode)}
+              onPickAnother={() => docxRef.current?.click()}
+              onClose={() => { if (!docxUploading) setWordFile(null); }} />
+          )}
           <button type="button" className="cde-act" disabled={viewOnly} onMouseDown={e => e.preventDefault()} onClick={() => setClausePickerOpen(true)}>
             {WZ_ICON.clause}Clause Library
           </button>
@@ -929,7 +917,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       ruler={{ margins, onChange: setMargins }}
       note={<>Your draft for <b><MkClip text={docTitle} max={30} /></b> is kept when you return to the form.</>}
       saving={saving || docxUploading}
-      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || segAddOpen || previewOpen || hfEdgeZone !== null}
+      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || segAddOpen || previewOpen || hfEdgeZone !== null || wordFile !== null}
       onCancel={closeFullPage}
       onReturn={() => void saveAndReturn()}
       onSaveShortcut={() => void handleSave(false)}
@@ -1275,6 +1263,13 @@ const TDW_CSS = `
 /* Live character counter vs the 1,000,000-char (~1 MB) render limit. Amber near
    the cap, red once over — so users know before a download/upload fails. */
 const TDW_RENDER_MAX_CHARS = 1000000;
+
+const escapeHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+async function readTextImport(file: File, ext: string): Promise<string> {
+  const text = await file.text();
+  if (ext === 'txt') return text.split(/\r?\n/).map(line => `<p>${escapeHtml(line) || '<br>'}</p>`).join('');
+  return /<body[^>]*>([\s\S]*)<\/body>/i.exec(text)?.[1] ?? text;
+}
 /* Self-updating character counter. It subscribes to the editor's own `input`
  * events (fired on typing, execCommand formatting, and HTML inserts) and tracks
  * length in its OWN state, so the parent modal doesn't re-render on each edit —

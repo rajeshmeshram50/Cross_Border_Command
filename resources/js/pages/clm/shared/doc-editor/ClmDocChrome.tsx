@@ -6,7 +6,7 @@ import {
   LINE_HEIGHTS, PARA_SPACE, ROW_HEIGHTS, ctcInsertTable, withRowHeight, findKey, collectMatches,
   ctcApplyBorders, ctcChangeIndent, ctcDressNewCells, ctcOuterOrderedList, ctcToggleLegalList, ctcPageCount, type FindMatch, type CtcMargins,
 } from '../../operations/CtcRichEditor';
-import { MasterField, MasterInput, MasterPicker, MasterPopup, MasterPopupButton, type MasterPickOption } from '../../../../components/master-kit';
+import { MasterField, MasterInput, MasterPicker, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MkSpin, type MasterPickOption } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 
 const P = {
@@ -66,6 +66,7 @@ const P = {
   omega: '<path d="M4 20h4.5a.5.5 0 0 0 .5-.5v-.3a.5.5 0 0 0-.25-.43A7.5 7.5 0 1 1 15.25 18.8a.5.5 0 0 0-.25.43v.27a.5.5 0 0 0 .5.5H20"/>',
   hf: '<rect x="4" y="2" width="16" height="20" rx="2"/><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/>',
   pn: '<rect x="4" y="2" width="16" height="20" rx="2"/><text x="12" y="16.5" font-size="7" text-anchor="middle" fill="currentColor" stroke="none">1</text>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
   info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
 };
 type IconName = keyof typeof P;
@@ -144,6 +145,14 @@ export type ClmDocActions = {
 };
 
 const dialogEsc = new WeakSet<Event>();
+function useDialogEsc(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const mark = (ev: KeyboardEvent) => { if (ev.key === 'Escape') dialogEsc.add(ev); };
+    window.addEventListener('keydown', mark, true);
+    return () => window.removeEventListener('keydown', mark, true);
+  }, [on]);
+}
 
 const docStats = (editor: Editor | null) => {
   const text = editor?.state.doc.textBetween(0, editor.state.doc.content.size, '\n', ' ') ?? '';
@@ -401,12 +410,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
 
   useEffect(() => { if (editor) editor.view.dom.setAttribute('spellcheck', String(spell)); }, [editor, spell]);
 
-  useEffect(() => {
-    if (!dialog) return;
-    const mark = (ev: KeyboardEvent) => { if (ev.key === 'Escape') dialogEsc.add(ev); };
-    window.addEventListener('keydown', mark, true);
-    return () => window.removeEventListener('keydown', mark, true);
-  }, [dialog]);
+  useDialogEsc(!!dialog);
 
   useEffect(() => {
     if (!editor) return;
@@ -1150,6 +1154,81 @@ function PageSetupDialog({ setup, margins, onApply, onClose }: {
             ))}
           </div>
         </MasterField>
+      </div>
+    </MasterPopup>
+  );
+}
+
+export type ClmWordImportMode = 'replace' | 'insert' | 'append';
+export const WORD_IMPORT_ACCEPT = '.docx,.doc,.htm,.html,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword';
+export const wordImportExt = (file: File) => (/\.([^.]+)$/.exec(file.name)?.[1] ?? '').toLowerCase();
+const WORD_IMPORT_EXTS = ['docx', 'doc', 'htm', 'html', 'txt'];
+const WORD_IMPORT_MAX_BYTES = 15 * 1024 * 1024;
+const WORD_IMPORT_MODES: { value: ClmWordImportMode; title: string; desc: string }[] = [
+  { value: 'replace', title: 'Replace document', desc: 'Clears the current content and loads the newly uploaded document' },
+  { value: 'insert', title: 'Insert at cursor', desc: 'Adds the uploaded content where your cursor is' },
+  { value: 'append', title: 'Append to end', desc: 'Adds the uploaded content after the existing text' },
+];
+const fileSizeLabel = (bytes: number) => (bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+
+export function ClmWordImportDialog({ file, replacing, noun, busy, error, onImport, onPickAnother, onClose }: {
+  file: File; replacing: boolean; noun: string; busy: boolean; error: string | null;
+  onImport: (mode: ClmWordImportMode) => void; onPickAnother: () => void; onClose: () => void;
+}) {
+  const [mode, setMode] = useState<ClmWordImportMode>('replace');
+  useDialogEsc(true);
+  const ext = wordImportExt(file);
+  const invalid = !WORD_IMPORT_EXTS.includes(ext)
+    ? 'Only Word documents (.docx, .doc), web pages (.html) and text files (.txt) can be uploaded.'
+    : file.size > WORD_IMPORT_MAX_BYTES ? 'This file is larger than 15 MB. Please upload a smaller document.' : '';
+  const message = invalid || error;
+  const modes = replacing ? WORD_IMPORT_MODES : [{ value: 'replace' as const, title: 'Upload document', desc: `Loads the uploaded content into the editor as the ${noun} body` }];
+  const action = replacing ? 'Replace Document' : 'Upload Document';
+  return (
+    <MasterPopup size="narrow" width={640} zIndex={DLG_Z} busy={busy} icon={<Ic n="upload" s={24} />}
+      title={replacing ? 'Replace Word Document' : 'Upload Word Document'}
+      sub={replacing ? 'Replace or add to the current draft with another Word document' : `Bring an existing Word document into the ${noun} editor`}
+      onClose={onClose}
+      footerStart={<MasterPopupNote icon={<Ic n="info" s={13} />}>.docx, .doc, .html, .txt · max 15 MB</MasterPopupNote>}
+      footer={invalid ? <>
+        <MasterPopupButton onClick={onPickAnother}><Ic n="dl" s={15} />Choose another file</MasterPopupButton>
+        <MasterPopupButton primary onClick={onClose}>Close</MasterPopupButton>
+      </> : <>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} onClick={() => onImport(mode)}>{!busy && <Ic n="dl" s={15} />}{action}</MasterPopupButton>
+      </>}>
+      <div className="cde-dlg-f">
+        <MasterPopupCard icon={<Ic n="file" s={14} />} title="Selected file" sub="The document that will be converted into the editor">
+          <div className="cde-dlg-f">
+            <div className={message ? 'cde-upf is-err' : 'cde-upf'}>
+              <span className="cde-upf__ic">{ext === 'docx' || ext === 'doc' ? <b>W</b> : <Ic n="file" s={18} />}</span>
+              <span className="cde-upf__tx">
+                <b title={file.name}>{file.name}</b>
+                <small>{fileSizeLabel(file.size)} · {(ext || 'file').toUpperCase()}</small>
+              </span>
+              <span className="cde-upf__st">{busy ? <><MkSpin />Converting…</> : invalid ? 'Not supported' : error ? 'Failed' : 'Ready'}</span>
+            </div>
+            {message && <div className="cde-upf__msg"><Ic n="info" s={13} />{message}</div>}
+          </div>
+        </MasterPopupCard>
+        {!invalid && (
+          <MasterPopupCard icon={<Ic n="setup" s={14} />} title={replacing ? 'Import options' : 'Upload options'}
+            sub={replacing ? 'This draft already has content — choose what happens to it' : 'The document will be loaded into the editor'}>
+            <div className="cde-dlg-f">
+              <MasterField label={replacing ? 'Where should the content go?' : 'Upload type'}>
+                <div className="cde-opt" role="radiogroup">
+                  {modes.map(m => (
+                    <button key={m.value} type="button" role="radio" aria-checked={mode === m.value}
+                      className={mode === m.value ? 'is-on' : undefined} onClick={() => setMode(m.value)}>
+                      <b>{m.title}</b><small>{m.desc}</small>
+                    </button>
+                  ))}
+                </div>
+              </MasterField>
+              <div className="cde-hint"><Ic n="tag" s={12} />Text written as {'{{Placeholder Name}}'} becomes a placeholder token automatically. Headings, lists, tables, links and images are kept.</div>
+            </div>
+          </MasterPopupCard>
+        )}
       </div>
     </MasterPopup>
   );
