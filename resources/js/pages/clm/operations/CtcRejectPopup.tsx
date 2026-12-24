@@ -49,7 +49,7 @@ export default function CtcRejectPopup(p: CtcRejectPopupProps) {
     .filter(Boolean).join(' · ');
 
   return (
-    <MasterPopup
+    <MasterPopup className="ctc-pop"
       size="medium"
       width={1180}
       zIndex={p.zIndex}
