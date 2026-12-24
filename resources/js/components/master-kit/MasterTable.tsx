@@ -174,9 +174,9 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
 }
 
 /** Empty-list card shown in place of the table. */
-export function MasterListEmpty({ icon, title, children }: { icon: ReactNode; title: ReactNode; children?: ReactNode }) {
+export function MasterListEmpty({ icon, title, children, className }: { icon: ReactNode; title: ReactNode; children?: ReactNode; className?: string }) {
   return (
-    <div className="mk-lempty">
+    <div className={className ? `mk-lempty ${className}` : 'mk-lempty'}>
       <div className="mk-lempty__ico">{icon}</div>
       <div className="mk-lempty__t">{title}</div>
       {children && <div className="mk-lempty__d">{children}</div>}

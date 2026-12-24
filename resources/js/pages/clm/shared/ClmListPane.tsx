@@ -59,7 +59,7 @@ export default function ClmListPane<R extends { id: number }>({
         {shimmer ? (
           <MasterTable columns={shimCols} rows={Array.from({ length: rpp }, (_, i) => i)} rowKey={i => i} className="clp-tbl is-shim" empty="" />
         ) : rows.length === 0 ? (
-          <MasterListEmpty icon={emptyIcon} title={search ? `No ${unit[1]} match` : `No ${unit[1]} set up yet`}>
+          <MasterListEmpty className="clp-empty" icon={emptyIcon} title={search ? `No ${unit[1]} match` : `No ${unit[1]} set up yet`}>
             {search
               ? searchHint
               : <>{emptyLead} Use <b>{addLabel}</b>{emptyTail ?? ' to create the first one.'}</>}
