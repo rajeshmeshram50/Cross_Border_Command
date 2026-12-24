@@ -64,8 +64,20 @@ body{padding:16px;background:linear-gradient(180deg,#f2fbfd,#e8f6fa);font:400 13
 .body th{background:#f0fbfd;color:#0c4a6e;font-weight:800;font-size:11px}
 .end{display:flex;align-items:center;gap:10px;margin-top:auto;padding-top:24px;font:800 9px/1 'DM Sans',sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#8aa6b1}
 .end span{flex:1;height:1px;background:#e2eef2}
+.sheet{min-height:1040px;padding:56px 60px 48px;border:1px solid #e3f1f5}
+.sheet .body>:first-child{margin-top:0}
+.pgl{display:flex;align-items:center;gap:6px;width:max-content;height:24px;margin:12px auto 22px;padding:0 11px 0 9px;border:1px solid #d7eef4;border-radius:999px;background:#fff;font:800 11px/1 'DM Sans',sans-serif;color:#0e7490}
+.pgl:last-child{margin-bottom:6px}
+.pgl i{width:6px;height:6px;border-radius:50%;background:#0891b2;box-shadow:0 0 0 2px #fff,0 0 0 3.5px #a5e6f1}
 @media (max-width:640px){.paper{padding:28px 22px}.meta{grid-template-columns:1fr 1fr}.meta>div:nth-child(3){border-left:0}.meta>div:nth-child(n+3){border-top:1px solid #d7eef4}}
 `;
+
+/** The draft split at the editor's page breaks (<div class="page-break" data-page-break>), one chunk per sheet. */
+const PAGE_BREAK = /<div\b[^>]*(?:class="[^"]*\bpage-break\b[^"]*"|data-page-break)[^>]*>\s*<\/div>/gi;
+const pagesOf = (html: string): string[] => {
+  const parts = html.split(PAGE_BREAK).filter(x => x.replace(/<[^>]+>|&nbsp;|\s/g, '') !== '' || /<(img|table)\b/i.test(x));
+  return parts.length ? parts : [html];
+};
 
 const partyHtml = (p: Party, i: number): string => {
   const tag = [cap(p.badge), p.source_id].filter(Boolean).join(' · ');
@@ -103,13 +115,13 @@ export default function CtcViewPopup(p: CtcViewPopupProps) {
     : sentOn ? `${p.title} — sent for internal approval on ${sentOn}${approvers.length ? ` · ${ok} of ${approvers.length} approved · ${phrase}` : ''}.`
       : `${p.title} — not sent for internal approval yet.`;
 
-  const doc = `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,100..1000&display=swap"><style>${PAPER_CSS}</style></head><body><article class="paper">
-<div class="head"><span class="eye">${esc([type, p.typeCode].filter(Boolean).join(' · ') || 'Contract')}</span><h1>${esc(p.title)}</h1>
+  const head = `<div class="head"><span class="eye">${esc([type, p.typeCode].filter(Boolean).join(' · ') || 'Contract')}</span><h1>${esc(p.title)}</h1>
 <div class="meta"><div><small>Contract No.</small><b>${esc(p.code)}${version ? ` · V${version}` : ''}</b></div><div><small>Effective From</small><b>${esc(from)}</b></div><div><small>End Date</small><b>${esc(to)}</b></div><div><small>Drafted By</small><b>${esc(by)}</b></div></div>
-<div class="parties"><small>Parties to this contract</small>${org ? `<div class="pty"><em>●</em><b>${esc(org)}</b><span>Our Organization</span></div>` : ''}${(d.counterparties ?? []).map(partyHtml).join('')}</div></div>
-<div class="body">${body}</div>
-<div class="end"><span></span>End of contract · ${esc(p.code)}<span></span></div>
-</article></body></html>`;
+<div class="parties"><small>Parties to this contract</small>${org ? `<div class="pty"><em>●</em><b>${esc(org)}</b><span>Our Organization</span></div>` : ''}${(d.counterparties ?? []).map(partyHtml).join('')}</div></div>`;
+  // One paper sheet per page, as in the prototype: the heading on the first, "End of contract" on the last.
+  const pages = pagesOf(body);
+  const sheets = pages.map((chunk, i) => `<article class="paper sheet">${i === 0 ? head : ''}<div class="body">${chunk}</div>${i === pages.length - 1 ? `<div class="end"><span></span>End of contract · ${esc(p.code)}<span></span></div>` : ''}</article><div class="pgl"><i></i>Page ${i + 1} of ${pages.length}</div>`).join('');
+  const doc = `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,100..1000&display=swap"><style>${PAPER_CSS}</style></head><body>${sheets}</body></html>`;
 
   const download = async (kind: 'pdf' | 'docx') => {
     setMenu(null);
@@ -133,7 +145,7 @@ export default function CtcViewPopup(p: CtcViewPopupProps) {
     <MasterPopup
       formHeader
       width={840}
-      className="ctc-vwp"
+      className="ctc-pop ctc-vwp"
       zIndex={p.zIndex}
       busy={p.approving}
       icon={IC.doc}
