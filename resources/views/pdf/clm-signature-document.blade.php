@@ -196,6 +196,18 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
   <meta charset="utf-8" />
   <title>Document Archive - {{ $modelName }}</title>
   <style>
+    @font-face {
+      font-family: 'DM Sans';
+      font-weight: normal;
+      src: url("{{ public_path('fonts/DMSans-Regular.ttf') }}") format('truetype');
+    }
+
+    @font-face {
+      font-family: 'DM Sans';
+      font-weight: bold;
+      src: url("{{ public_path('fonts/DMSans-ExtraBold.ttf') }}") format('truetype');
+    }
+
     @page {
       margin-bottom: 22px;
       margin-top: {{ 25 + $headerReserve }}px;
@@ -266,6 +278,8 @@ if (!empty($processedHtml) && stripos($processedHtml, '<table') !== false) {
     }
 
     .page-header {
+      font-family: 'DM Sans', 'DejaVu Sans', sans-serif;
+      letter-spacing: -0.264px;
       margin-bottom: 12px;
       padding: 10px 14px;
       background:
