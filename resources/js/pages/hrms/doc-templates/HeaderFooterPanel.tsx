@@ -36,7 +36,7 @@ export interface HeaderConfig {
 }
 
 export type HfFirstPage = Pick<HeaderConfig, 'title' | 'subtitle' | 'title_html' | 'subtitle_html' | 'show_logo' | 'show_title' | 'logo_path' | 'logo_url' | 'logo_height'> & { note?: string; note_html?: string };
-export const HF_NOTE_MAX = 500;
+export const HF_NOTE_MAX = 1000;
 const hfAlignIn = (x: number, start: number, end: number): 'left' | 'center' | 'right' => {
   const rel = ((x - start) / Math.max(1, end - start)) * 100;
   return rel <= 33.34 ? 'left' : rel >= 66.66 ? 'right' : 'center';
