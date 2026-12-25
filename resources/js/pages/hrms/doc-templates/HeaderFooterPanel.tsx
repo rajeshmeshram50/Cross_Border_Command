@@ -1009,7 +1009,7 @@ export default function HeaderFooterPanel({
       {/* 18px here plus the editor surface’s own inset stacked into a wide
           double margin, so the editable area sat well inside the page shell it
           is meant to represent. */}
-      <div className="tpl-page-body" style={pageChrome ? undefined : { padding: 8, background: '#fff', ...(fillHeight ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : { minHeight: 320 }) }}>
+      <div className="tpl-page-body" inert={skin === 'clm' && pageChrome && !!hfMode} style={pageChrome ? undefined : { padding: 8, background: '#fff', ...(fillHeight ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : { minHeight: 320 }) }}>
         {children}
       </div>
 
