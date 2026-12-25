@@ -36,7 +36,6 @@ export interface HeaderConfig {
 }
 
 export type HfFirstPage = Pick<HeaderConfig, 'title' | 'subtitle' | 'title_html' | 'subtitle_html' | 'show_logo' | 'show_title' | 'logo_path' | 'logo_url' | 'logo_height'> & { note?: string; note_html?: string };
-export const HF_NOTE_MAX = 1000;
 const hfAlignIn = (x: number, start: number, end: number): 'left' | 'center' | 'right' => {
   const rel = ((x - start) / Math.max(1, end - start)) * 100;
   return rel <= 33.34 ? 'left' : rel >= 66.66 ? 'right' : 'center';
@@ -163,6 +162,7 @@ export const FOOTER_TEXT_MAX = 64;
 // two-field (title + subtitle), so it has the vertical room the single-line
 // footer strip does not.
 export const HEADER_TEXT_MAX = 75;
+export const HF_NOTE_MAX = 2000;
 
 const HF_CLIP: React.CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
 const HF_WRAP: React.CSSProperties = { whiteSpace: 'pre-line', overflowWrap: 'anywhere' };
@@ -288,6 +288,7 @@ export default function HeaderFooterPanel({
   const [openZone, setOpenZone] = useState<'header' | 'footer' | null>(null);
   const [hfMode, setHfMode] = useState<'header' | 'footer' | null>(null);
   const [hfMin, setHfMin] = useState({ header: false, footer: false });
+  const [noteLen, setNoteLen] = useState<number | null>(null);
   const [hfSaving, setHfSaving] = useState(false);
   const [editFirst, setEditFirst] = useState(false);
   const firstNoteRef = useRef<HTMLDivElement | null>(null);
@@ -609,6 +610,8 @@ export default function HeaderFooterPanel({
   const firstLogoAlign = logoOnLeft ? leftAlign : rightAlign;
   const firstTitleAlign = logoOnLeft ? rightAlign : leftAlign;
   const editingFirst = !!first && editFirst && hfMode === 'header';
+  const firstNoteLen = noteLen ?? (first?.note ?? '').length;
+  useEffect(() => { setNoteLen(null); }, [first?.note, editingFirst]);
   const firstNoteShown = !!first && (editingFirst || !!first.note);
   const firstLogoShown = !!first?.show_logo && (!!firstLogo || editingFirst);
 
@@ -721,6 +724,11 @@ export default function HeaderFooterPanel({
         </button>
       )}
       <button type="button" className="tpl-hf-bar__b" title="Close header and footer (Esc)" onClick={() => setHfMode(null)}><i className="ri-close-line" />Close</button>
+      {zone === 'header' && editingFirst && (
+        <span className={`tpl-hf-bar__n${firstNoteLen >= HF_NOTE_MAX ? ' is-over' : ''}`} title="Characters used in the text under the logo">
+          {firstNoteLen.toLocaleString('en-IN')} / {HF_NOTE_MAX.toLocaleString('en-IN')}
+        </span>
+      )}
     </div>
   );
 
@@ -951,6 +959,7 @@ export default function HeaderFooterPanel({
                   placeholder="[Type here]"
                   readOnly={readOnly || !editingFirst}
                   maxLength={HF_NOTE_MAX}
+                  onLength={setNoteLen}
                   onChange={(v, h) => setHeader({ ...header, first_page: { ...first, note: v.slice(0, HF_NOTE_MAX), note_html: h } })}
                   style={{ ...HF_WRAP, fontSize: 11, lineHeight: 1.4 }}
                 />
@@ -1381,7 +1390,7 @@ function PageScopeField({ cfg, onChange }: {
  * editing, so popover edits / external resets stay visible.
  */
 function EditableText({
-  value, html, rich, placeholder, readOnly, onChange, style, maxLength, titleAttr,
+  value, html, rich, placeholder, readOnly, onChange, style, maxLength, titleAttr, onLength,
 }: {
   value: string;
   html?: string;
@@ -1397,6 +1406,7 @@ function EditableText({
      slices as a backstop, which also trims any over-long value that was
      saved before this cap existed). */
   maxLength?: number;
+  onLength?: (length: number) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [focused, setFocused] = useState(false);
@@ -1464,6 +1474,7 @@ function EditableText({
         if (room <= 0) return;
         document.execCommand('insertText', false, e.clipboardData.getData('text/plain').slice(0, room));
       }}
+      onInput={onLength ? (e) => onLength((e.currentTarget.innerText || '').length) : undefined}
       onMouseDown={stop}
       onClick={stop}
       onKeyDown={(e) => {
