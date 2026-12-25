@@ -23,6 +23,7 @@ import ClmFilterPopup, { ico as fxIco, type ClmFilterGroup, type ClmFilterOption
 import AuthorityBadges from './AuthorityBadges';
 import ClmAuthListPopup, { type ClmAuthority } from '../shared/ClmAuthListPopup';
 import './dcp-list.css';
+import '../shared/clm-list-pane.css';
 import '../shared/clm-wizard.css';
 
 
@@ -801,8 +802,8 @@ function SegmentRuleModal(props: {
                   <MasterTable columns={docColumns} rows={pagedDocs} rowKey={r => r.d.id}
                     rowClassName={r => (docSel[activeCat]?.[r.d.code] ? 'is-sel' : undefined)}
                     empty={docQuery
-                      ? <MasterListEmpty icon={SR_ICON.doc} title={`No ${CAT_LABELS[activeCat]} documents match`}>Try another document name, code or authority, or clear the search.</MasterListEmpty>
-                      : <MasterListEmpty icon={SR_ICON.doc} title={`No active ${CAT_LABELS[activeCat]} documents`}>Add them in the {CAT_LABELS[activeCat]} master first.</MasterListEmpty>} />
+                      ? <MasterListEmpty className="clp-empty" icon={SR_ICON.doc} title={`No ${CAT_LABELS[activeCat]} documents match`}>Try another document name, code or authority, or clear the search.</MasterListEmpty>
+                      : <MasterListEmpty className="clp-empty" icon={SR_ICON.doc} title={`No active ${CAT_LABELS[activeCat]} documents`}>Add them in the {CAT_LABELS[activeCat]} master first.</MasterListEmpty>} />
                 )}
               </MasterPopupTableBox>
               {docTotal > 0 && (

@@ -71,3 +71,4 @@
 .dcp-docs .mk-tbl td.mk-empty,
 .dcp-docs .mk-tbl tbody tr:hover td.mk-empty { padding: 0; }
 .dcp-docs .mk-tbl td.mk-empty::before { content: none; }
+.dcp-docs .mk-lempty { margin: 14px; padding: 40px 20px; }
