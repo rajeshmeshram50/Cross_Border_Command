@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IC } from './ctcListKit';
+import { MasterPopupButton } from '../../../components/master-kit';
 import './ctc.css';
 
 const CLOSE = (
@@ -89,7 +90,7 @@ export default function CtcDrawer(p: {
             <b>{p.code} · {p.title || 'Untitled contract'}</b>
             <small>{p.footSub}</small>
           </div>
-          <button type="button" className="ccd-btn" onClick={p.onClose} disabled={p.closeDisabled}>Close</button>
+          <MasterPopupButton onClick={p.onClose} disabled={p.closeDisabled}>Close</MasterPopupButton>
           {p.footActions}
         </footer>
       </aside>

@@ -23,7 +23,7 @@
 .wl-pg__num { padding: 0 8px; font-weight: 700; color: #5b7585; border-color: var(--wl-pg-num-border, #e2edf0); }
 .wl-pg__btn:hover:not(:disabled), .wl-pg__num:hover { border-color: var(--tcwl-accent, #22d3ee); color: var(--tcwl-text, #0e7490); filter: brightness(.99); }
 .wl-pg__btn:disabled { opacity: .4; cursor: not-allowed; }
-.wl-pg__num.is-active { color: #fff; background: var(--tcwl-range-bg, linear-gradient(135deg, #22d3ee, #0891b2)); border: 0; box-shadow: 0 3px 9px -3px var(--tcwl-glow, rgba(8, 145, 178, .55)); }
+.wl-pg__num.is-active { color: #fff; background: var(--tcwl-range-bg, linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn, linear-gradient(135deg, #0e7490 0%, #0891b2 50%, #06b6d4 100%))); border: 0; box-shadow: 0 3px 9px -3px var(--tcwl-glow, rgba(8, 145, 178, .55)); }
 
 /* Dims the footer while the next page loads. */
 .wl-pg.is-refetching { opacity: .5; pointer-events: none; }

@@ -338,8 +338,6 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
   return (
     <MasterFormOverlay>
       <MasterFormBox className="tnw-kit" aria-label={title}>
-        <style>{TNW_CSS}</style>
-        <style>{TNW_KIT_CSS}</style>
         <ClmKitFormStyles />
         {saving && (
           <div className="tnw-importing" role="status" aria-live="polite">
@@ -510,7 +508,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                 placeholder={'e.g.\n1. Definitions — In this agreement, the following terms shall have the meanings set out below…\n2. Payment Terms — Payment shall be made within 30 days from the date of invoice…\n3. Governing Law — These terms shall be governed by the laws of India…'}
                 onChange={e => { setText(e.target.value); if (e.target.value.trim()) setErrors(p => (p.content ? { ...p, content: '' } : p)); }}
               />
-              {errors.content && <div className="tnw-err" style={{ marginTop: 8 }}>{errors.content}</div>}
+              {errors.content && <div className="tnw-err is-gap">{errors.content}</div>}
               {keepSaved && <MasterFieldNote>The saved terms of this entry are not loaded here. Leave the box empty to keep them as they are, or type the full terms to replace them.</MasterFieldNote>}
             </MasterPopupCard>
             </>
@@ -590,42 +588,4 @@ const REG_OPTIONS: MasterPickOption[] = [
   { value: 'highly', title: 'High Regulatory', end: <MkPill tone="red" dot>High</MkPill> },
   { value: 'less', title: 'Low Regulatory', end: <MkPill tone="green" dot>Low</MkPill> },
 ];
-const TNW_KIT_CSS = `
-.tnw-kit { --mk-form-w: 1160px; position: relative; }
-.tnw-kit .mk-f__label { height: 18px; flex-wrap: nowrap; }
-.tnw-kit .tnw-kit__ta { display: block; width: 100%; box-sizing: border-box; height: max(300px, calc(100vh - 454px)); min-height: 220px; padding: 14px 16px; resize: vertical; font: 500 12px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: var(--vz-heading-color, var(--vz-body-color)); white-space: pre-wrap; overflow-y: auto; }
-.tnw-kit .tnw-kit__ta::placeholder { white-space: pre-wrap; }
-.tnw-kit .tnw-kit__ta.is-err { border-color: #fca5a5; }
-[data-bs-theme="dark"] .tnw-kit .tnw-kit__ta { color: var(--vz-heading-color, var(--vz-body-color)); }
-.tnw-kit .tnw-kit__cnt { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 9px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; font: 600 11px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
-.tnw-kit .tnw-kit__cnt i { width: 6px; height: 6px; border-radius: 50%; background: #06b6d4; box-shadow: 0 0 0 3px rgba(6,182,212,.18); }
-.tnw-kit .tnw-kit__cnt b { font-weight: 800; }
-.tnw-kit .tnw-kit__cnt.is-near { border-color: #fde68a; background: #fffbeb; color: #b45309; }
-.tnw-kit .tnw-kit__cnt.is-near i { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.18); }
-[data-bs-theme="dark"] .tnw-kit .tnw-kit__cnt.is-near { background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.35); color: #fcd34d; }
-[data-bs-theme="dark"] .tnw-kit .tnw-kit__cnt { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }
-.mk-form.tnw-kit > .mk-pop-hd.is-form::after { top: -60px; right: -40px; width: 220px; height: 220px; background: none; border: 26px solid rgba(255, 255, 255, .08); }
-`;
 
-const TNW_CSS = `
-.tnw-err { font-size: 11px; color: #ef4444; font-weight: 600; }
-.tnw-importing {
-  position: absolute; inset: 0; z-index: 60;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px;
-  border-radius: inherit;
-  background: rgba(240, 253, 255, .86);
-  backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
-  cursor: progress;
-}
-.tnw-importing__ring {
-  width: 34px; height: 34px; border-radius: 50%;
-  border: 3px solid rgba(8,145,178,.20); border-top-color: #0891b2;
-  animation: tnwSpin 800ms linear infinite;
-}
-.tnw-importing__t { font-size: 13px; font-weight: 800; letter-spacing: -.2px; color: #0e7490; }
-.tnw-importing__s { font-size: 11px; font-weight: 500; color: #64748b; }
-[data-bs-theme="dark"] .tnw-importing { background: rgba(7, 30, 50, .86); }
-[data-bs-theme="dark"] .tnw-importing__t { color: #67e8f9; }
-[data-bs-theme="dark"] .tnw-importing__s { color: #94a3b8; }
-@keyframes tnwSpin { to { transform: rotate(360deg); } }
-`;

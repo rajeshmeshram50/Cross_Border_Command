@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   MasterPage, MasterHeader, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkActions, MkAction,
+  MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
 import TableFooter from '../../../components/ui/TableFooter';
@@ -213,7 +213,7 @@ export default function ClmAgreementsSentPage() {
     { key: 'title', label: 'Contract Title', width: 300, align: 'left',
       render: r => (
         <MkEntity size="lg" icon={IC.doc} title={r.title || 'Untitled contract'} maxChars={34}>
-          <MkLine teal icon={IC.send}>Sent {dashDate(r.date)}{(r.version ?? extra[r.dbId]?.version) ? ` · Contract V${r.version ?? extra[r.dbId]?.version}` : ''}</MkLine>
+          <MkSubLine icon={IC.send}>Sent {dashDate(r.date)}{(r.version ?? extra[r.dbId]?.version) ? ` · Contract V${r.version ?? extra[r.dbId]?.version}` : ''}</MkSubLine>
         </MkEntity>
       ) },
     { key: 'type', label: 'Agreement Type', width: 210, align: 'left',

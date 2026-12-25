@@ -7,7 +7,7 @@ import { type AtaContract, PER_PAGE } from './clmOpsData';
 import {
   MasterPage, MasterHeader, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkActions, MkAction,
+  MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
@@ -304,7 +304,7 @@ export default function ClmAgreementsToApprovePage() {
     { key: 'title', label: 'Contract Title', width: 300, align: 'left',
       render: r => (
         <MkEntity size="lg" icon={IC.doc} title={r.title || 'Untitled contract'} maxChars={34}>
-          <MkLine teal icon={IC.inbox}>From {r.createdBy || '—'} · {dateTimeParts(r.date).date}</MkLine>
+          <MkSubLine icon={IC.inbox}>From {r.createdBy || '—'} · {dateTimeParts(r.date).date}</MkSubLine>
         </MkEntity>
       ) },
     { key: 'type', label: 'Agreement Type', width: 210, align: 'left',
@@ -361,7 +361,6 @@ export default function ClmAgreementsToApprovePage() {
 
   return (
     <MasterPage className="aws-kit ata-kit" busy={dlId !== null}>
-      <style>{ATA_CSS}</style>
 
       <MasterHeader
         icon={IC.check}
@@ -471,23 +470,3 @@ export default function ClmAgreementsToApprovePage() {
   );
 }
 
-const ATA_CSS = `
-@keyframes ataSlideUp { from { opacity:0; transform:translateY(18px) scale(.97); } to { opacity:1; transform:none; } }
-
-/* ── Responsive Take Action modal ──
-   Clarify runs two panes side by side on a laptop: the thread on the left, the
-   new query on the right. Below this width they stack, thread first. */
-@media (max-width: 820px) {
-  .ata-action-body { grid-template-columns: 1fr !important; }
-}
-@keyframes ataSpin { to { transform: rotate(360deg); } }
-
-/* Slim scrollbar for the clarification thread — see the note on .aws-thread in
-   the initiator-side page; same rule, cyan to match this modal. */
-.ata-thread { scrollbar-width: thin; scrollbar-color: rgba(6,182,212,.4) transparent; }
-.ata-thread::-webkit-scrollbar { width: 5px; }
-.ata-thread::-webkit-scrollbar-track { background: transparent; }
-.ata-thread::-webkit-scrollbar-thumb { background: rgba(6,182,212,.32); border-radius: 999px; }
-.ata-thread::-webkit-scrollbar-thumb:hover { background: rgba(6,182,212,.55); }
-.ata-spin { animation: ataSpin .8s linear infinite; }
-`;

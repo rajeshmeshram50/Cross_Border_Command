@@ -64,6 +64,7 @@ const HIDE_SIDE = chevrons(15, ['9 18 15 12 9 6', '15 18 21 12 15 6']);
 const SHOW_SIDE = chevrons(14, ['15 18 9 12 15 6', '9 18 3 12 9 6']);
 
 const SHEET_GAP = 24;
+const HF_MIN_H = 28;
 const PDF_EDGE = 25;
 const PDF_FOOT = 54;
 const PDF_LEAD = 18;
@@ -198,8 +199,8 @@ export default function ClmDocEditor({
         const fr = foot?.getBoundingClientRect();
         const topPage = 1 + (hr ? gaps.filter(t => t < hr.bottom).length : 0);
         const bottomPage = 1 + (fr ? gaps.filter(t => t < fr.top).length : 0);
-        const top = Math.round((hr?.height ?? 0) + 8);
-        const bottom = Math.round((fr?.height ?? 0) + 8);
+        const top = Math.round((head?.hasAttribute('data-hf-min') ? HF_MIN_H : hr?.height ?? 0) + 8);
+        const bottom = Math.round((foot?.hasAttribute('data-hf-min') ? HF_MIN_H : fr?.height ?? 0) + 8);
         const headOff = !onPage(head, topPage);
         const footOff = !onPage(foot, bottomPage);
         if (head && head.hasAttribute('data-hf-off') !== headOff) head.toggleAttribute('data-hf-off', headOff);

@@ -10,6 +10,7 @@ import { Shimmer } from '../ui/Shimmer';
 import { useToast } from '../../contexts/ToastContext';
 import { resolveFileUrl } from '../../utils/resolveFileUrl';
 import { useMasterFormLock } from './MasterForm';
+import { MasterIcon } from './MasterIcon';
 import './tokens.css';
 import './MasterField.css';
 
@@ -57,7 +58,7 @@ export function MasterField({ label, required, hint, badge, error, onAdd, addTit
             disabled={addLoading}
             title={addLoading ? 'Opening…' : (addTitle ?? `Add new ${label}`)}
             onClick={e => { e.preventDefault(); e.stopPropagation(); if (!addLoading) onAdd(); }}
-          >{addLoading ? <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true" style={{ width: 10, height: 10, borderWidth: 1.5 }} /> : '+'}</button>
+          >{addLoading ? <span className="spinner-border spinner-border-sm mk-f__plus-spin" role="status" aria-hidden="true" /> : MasterIcon.plus(10, 3)}</button>
         )}
         {hint && <span className="mk-f__hint">{hint}</span>}
         {extra}

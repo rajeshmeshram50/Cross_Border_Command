@@ -9,12 +9,12 @@ const CSS = `
   height: 40px; padding: 0 18px; margin-left: auto; flex-shrink: 0;
   border: 1px solid rgba(8, 145, 178, .4); border-radius: 12px;
   background: rgba(255, 255, 255, .82); color: #0e7490; text-shadow: none;
-  font-family: inherit; font-size: 12px; font-weight: 700; letter-spacing: .02em; white-space: nowrap;
+  font-family: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; white-space: nowrap;
   box-shadow: 0 2px 8px rgba(8, 145, 178, .12);
   cursor: pointer; transition: background .15s, transform .14s, box-shadow .14s;
 }
 .mc-back-btn:hover { background: #fff; transform: translateY(-1px); box-shadow: 0 5px 16px rgba(8, 145, 178, .22); }
-.mc-back-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+.mc-back-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
 .spi-head > .mc-back-btn { margin-right: 8px; }
 [data-bs-theme="dark"] .mc-back-btn { background: linear-gradient(135deg, #0e7490, #0891b2); border-color: transparent; color: #ecfeff; box-shadow: none; }
 [data-bs-theme="dark"] .mc-back-btn:hover { background: linear-gradient(135deg, #0e7490, #0891b2); color: #fff; filter: brightness(1.08); box-shadow: 0 6px 16px -6px rgba(8, 145, 178, .6); }

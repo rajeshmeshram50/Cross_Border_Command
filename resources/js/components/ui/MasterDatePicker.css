@@ -253,7 +253,7 @@
     font-weight: 700;
   }
   .master-datepicker-cell.is-selected {
-    background: linear-gradient(135deg, #06b6d4, #0891b2);
+    background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn, linear-gradient(135deg, #0e7490 0%, #0891b2 50%, #06b6d4 100%));
     color: #fff;
     font-weight: 700;
     box-shadow: 0 3px 8px rgba(8,145,178,0.30);
@@ -291,7 +291,7 @@
     font-weight: 600;
   }
   .master-datepicker-day.is-selected {
-    background: linear-gradient(135deg, #06b6d4, #0891b2);
+    background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn, linear-gradient(135deg, #0e7490 0%, #0891b2 50%, #06b6d4 100%));
     color: #fff;
     font-weight: 700;
     box-shadow: 0 3px 8px rgba(8,145,178,0.30);

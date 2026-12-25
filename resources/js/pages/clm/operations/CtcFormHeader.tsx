@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import Tooltip from '../../../components/ui/Tooltip';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import { IC } from './ctcListKit';
+import { MasterHeaderButton } from '../../../components/master-kit';
 import '../../../components/master-kit/MasterHeader.css';
 import './ctc.css';
 
@@ -48,12 +49,12 @@ export default function CtcFormHeader(p: CtcFormHeaderProps) {
     const title = off ? (a?.offTitle || `${label} is not available yet`) : onTitle;
     return (
       <Tooltip label={title}>
-        <button type="button" className={`cfh-act is-${kind}${off ? ' is-off' : ''}`} aria-label={`${label} · ${title}`}
+        <MasterHeaderButton className={`cfh-act is-${kind}`} aria-label={`${label} · ${title}`}
           aria-disabled={off || undefined} onClick={off ? undefined : a?.onClick}>
           {icon}<span>{label}</span>
           {!off && !!a?.count && <em>{a.count}</em>}
           {!off && a?.pulse && <i />}
-        </button>
+        </MasterHeaderButton>
       </Tooltip>
     );
   };
@@ -61,12 +62,12 @@ export default function CtcFormHeader(p: CtcFormHeaderProps) {
   return (
     <div className={`cfh${collapsed ? ' is-collapsed' : ''}`}>
       <div className="cfh-strip">
-        <div className="cfh-left">
-          {/* Same avatar as the Case to Case list header (master-kit MasterHeader). */}
+        {/* Same avatar, title and subtitle as the Case to Case list header (master-kit MasterHeader). */}
+        <div className="mk-strip__left">
           <span className="mk-strip__avatar">{IC.docText}<span className="mk-strip__dot" /></span>
-          <div className="cfh-ttl">
-            <div className="cfh-id">{p.codeLoading ? <Shimmer width={96} height={20} radius={6} /> : p.code}</div>
-            <div className="cfh-eb"><i />Case to Case Contract · {p.status}</div>
+          <div className="mk-strip__text">
+            <div className="mk-strip__title">{p.codeLoading ? <Shimmer width={96} height={17} radius={6} /> : p.code}</div>
+            <div className="mk-strip__sub">Case to Case Contract · {p.status}</div>
           </div>
         </div>
         <div className="cfh-right">
@@ -74,13 +75,13 @@ export default function CtcFormHeader(p: CtcFormHeaderProps) {
           {action('rj', IC.fileX, 'Declined Contract Reasons', p.declined, 'View the counterparties’ decline reasons')}
           {action('shr', IC.chat, 'Share Responses', p.share, 'Respond to the internal approvers’ clarifications')}
           <Tooltip label={p.onLogs ? 'Activity Logs' : 'Activity logs appear once the contract is saved'}>
-            <button type="button" className="cfh-rnd" aria-label="Activity Logs" disabled={!p.onLogs} onClick={p.onLogs}>{IC.history}</button>
+            <MasterHeaderButton icon aria-label="Activity Logs" disabled={!p.onLogs} onClick={p.onLogs}>{IC.history}</MasterHeaderButton>
           </Tooltip>
           <Tooltip label={collapsed ? 'Show stages' : 'Hide stages'}>
-            <button type="button" className="cfh-rnd is-tog" aria-label="Show / hide stages" aria-expanded={!collapsed} onClick={() => setCollapsed(c => !c)}>{I.chevron}</button>
+            <MasterHeaderButton icon className="cfh-tog" aria-label="Show / hide stages" aria-expanded={!collapsed} onClick={() => setCollapsed(c => !c)}>{I.chevron}</MasterHeaderButton>
           </Tooltip>
           <Tooltip label="Close — back to Case to Case Contracts">
-            <button type="button" className="cfh-rnd is-x" aria-label="Close" onClick={p.onClose}>{I.close}</button>
+            <MasterHeaderButton icon className="cfh-x" aria-label="Close" onClick={p.onClose}>{I.close}</MasterHeaderButton>
           </Tooltip>
         </div>
       </div>
