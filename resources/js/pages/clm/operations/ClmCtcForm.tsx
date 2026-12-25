@@ -123,7 +123,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   const [cps, setCps] = useState<CP[]>([]);
   const [org, setOrg] = useState<Org | null>(null);
   const [orgs, setOrgs] = useState<Org[]>([]);
-  const [agTypes, setAgTypes] = useState<{ value: string; label: string; fullLabel?: string; code?: string; by?: string; desc?: string; used?: number }[]>([]);
+  const [agTypes, setAgTypes] = useState<{ value: string; label: string; fullLabel?: string; code?: string; by?: string; desc?: string; used?: number; off?: boolean }[]>([]);
   const [agTypesLoading, setAgTypesLoading] = useState(true);
   const [picker, setPicker] = useState(false);
   const [resubmitting, setResubmitting] = useState(false);
@@ -256,7 +256,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     api.get('/clm/agreement-types')
       .then(res => { if (!alive) return; const rows = (res.data?.data ?? res.data ?? []) as Record<string, unknown>[]; setAgTypes(rows.map(r => {
         const name = String(r.name ?? r.code ?? '');
-        return { value: name, label: name.length > 30 ? name.slice(0, 30) + '…' : name, fullLabel: name, code: r.code ? String(r.code) : undefined, by: r.created_by_name ? String(r.created_by_name) : undefined, desc: r.description ? String(r.description) : undefined, used: Number(r.in_use ?? 0) || 0 };
+        return { value: name, label: name.length > 30 ? name.slice(0, 30) + '…' : name, fullLabel: name, code: r.code ? String(r.code) : undefined, by: r.created_by_name ? String(r.created_by_name) : undefined, desc: r.description ? String(r.description) : undefined, used: Number(r.in_use ?? 0) || 0, off: String(r.status ?? 'active').toLowerCase() === 'inactive' };
       }).filter(o => o.value)); })
       .catch(() => { if (alive) setAgTypes([]); })
       .finally(() => { if (alive) setAgTypesLoading(false); });
@@ -630,7 +630,7 @@ function CtcFormShimmer() {
 }
 
 function Stage1(p: {
-  cps: CP[]; agTypes: { value: string; label: string; fullLabel?: string; code?: string; by?: string; desc?: string; used?: number }[]; agTypesLoading: boolean;
+  cps: CP[]; agTypes: { value: string; label: string; fullLabel?: string; code?: string; by?: string; desc?: string; used?: number; off?: boolean }[]; agTypesLoading: boolean;
   onAddCp: () => void; onRemoveCp: (idx: number) => void; onEditCp: (idx: number) => void; onAddAgType?: () => void;
   agTitle: string; setAgTitle: (s: string) => void; agType: string; setAgType: (s: string) => void;
   effDate: string; setEffDate: (s: string) => void; endDate: string; setEndDate: (s: string) => void;
@@ -933,7 +933,7 @@ function Stage1(p: {
                   <MasterField label="Agreement Type" required error={errors.type && !p.agType ? 'Agreement type is required' : undefined} onAdd={prevLocked ? undefined : p.onAddAgType} addTitle="Add Agreement Type">
                     <MasterPicker single showIcon flat snug hideCount pageSize={50} noun="type" menuMinWidth={540}
                       menuClassName="ctc-pick-menu" groupIcon={AG_TYPE_ICO} chipIcon={AG_TYPE_ICO}
-                      options={p.agTypes.map(o => ({
+                      options={p.agTypes.filter(o => !o.off || o.value === p.agType).map(o => ({
                         value: o.value, title: o.fullLabel ?? o.value, code: o.code,
                         icon: AG_TYPE_ICO,
                         meta: [
