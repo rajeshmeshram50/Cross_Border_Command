@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Meta, TypeDef } from '../cvApi';
-import { Svg, cap } from '../shared';
+import { MasterPopupButton, MasterPopupCard, MasterPopupCount, MasterPopupNote, MasterPopupSearch } from '../../../components/master-kit';
+import { CvPopup, Svg, cap } from '../shared';
 import { typeColor } from './formHelpers';
 import { Shimmer } from '../../../components/ui/Shimmer';
 
 const gid = (g: string) => 'crdG_' + g.replace(/[^a-z]/gi, '');
 
-function Tile({ t, group, onPick, critical }: { t: TypeDef; group: string; onPick: (k: string) => void; critical: boolean }) {
+function Tile({ t, group, onPick }: { t: TypeDef; group: string; onPick: (k: string) => void }) {
   const n = t.fields.length;
   return (
     <button type="button" data-h40="skip" className="crd-tile crd-tile--c" title={t.fields.map(f => f.label).join(' · ')}
@@ -52,15 +53,8 @@ function ShimSections() {
   return (
     <>
       {SHIM_GROUPS.slice(0, 3).map((n, s) => (
-        <section key={s} className="mapsup-section" aria-hidden>
-          <div className="mapsup-seccard">
-            <div className="mapsup-sechead">
-              <Shimmer width={30} height={30} radius={10} />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <Shimmer width={130 + (s % 2) * 30} height={12} />
-                <Shimmer width={220 + (s % 3) * 40} height={9} />
-              </div>
-            </div>
+        <div key={s} aria-hidden>
+          <MasterPopupCard icon={<Svg icon="folder" />} title={<Shimmer width={130 + (s % 2) * 30} height={12} />} sub={<Shimmer width={220 + (s % 3) * 40} height={9} />}>
             <div className="crd-tiles">
               {Array.from({ length: n }, (_, i) => (
                 <div key={i} className="crd-tile crd-tile--c crd-shim">
@@ -73,18 +67,18 @@ function ShimSections() {
                 </div>
               ))}
             </div>
-          </div>
-        </section>
+          </MasterPopupCard>
+        </div>
       ))}
     </>
   );
 }
 
-export default function TypePicker({ meta, critical = false, onPick, onClose }: { meta: Meta | null; critical?: boolean; onPick: (k: string) => void; onClose: () => void }) {
+export default function TypePicker({ meta, onPick, onClose }: { meta: Meta | null; onPick: (k: string) => void; onClose: () => void }) {
   const [q, setQ] = useState('');
   const [nav, setNav] = useState('all');
   const body = useRef<HTMLDivElement>(null);
-  const search = useRef<HTMLInputElement>(null);
+  const pick = useRef<HTMLDivElement>(null);
   // No meta yet → the popup is already open in its final shape, with shimmer
   // in the sidebar and the tiles until the types arrive.
   const loading = !meta;
@@ -102,9 +96,10 @@ export default function TypePicker({ meta, critical = false, onPick, onClose }: 
   const any = shown.some(g => g.hits.length > 0);
 
   useEffect(() => {
-    const t = setTimeout(() => search.current?.focus(), 30);
+    const box = () => pick.current?.querySelector<HTMLInputElement>('.mk-pop-search input');
+    const t = setTimeout(() => box()?.focus(), 30);
     const k = (e: KeyboardEvent) => {
-      if (e.key === '/' && document.activeElement !== search.current) { e.preventDefault(); search.current?.focus(); }
+      if (e.key === '/' && document.activeElement !== box()) { e.preventDefault(); box()?.focus(); }
     };
     document.addEventListener('keydown', k);
     return () => { clearTimeout(t); document.removeEventListener('keydown', k); };
@@ -152,7 +147,7 @@ export default function TypePicker({ meta, critical = false, onPick, onClose }: 
     markScrolling(b);
     if (jumping.current) { holdSpy(); return; }
     if (b.scrollTop < 8) { setNav('all'); return; }
-    const vis = Array.from(b.querySelectorAll<HTMLElement>('.mapsup-section:not([hidden])'));
+    const vis = Array.from(b.querySelectorAll<HTMLElement>('section:not([hidden])'));
     let cur: string | null = null;
     vis.forEach(g => { if (g.offsetTop - b.offsetTop - 40 <= b.scrollTop) cur = g.id; });
     if (b.scrollTop + b.clientHeight >= b.scrollHeight - 4 && vis.length) cur = vis[vis.length - 1].id;
@@ -160,91 +155,55 @@ export default function TypePicker({ meta, critical = false, onPick, onClose }: 
   };
 
   return (
-    <div className="mapsup-overlay">
-      <div className={`mapsup-box crd-box crd-pickbox${critical ? ' crd-pickbox--cv' : ''}`} role="dialog" aria-modal="true" aria-label="What would you like to add?">
-        <div className="mapsup-header">
-          <div className="mapsup-hrow">
-            <div className="mapsup-title-wrap">
-              <div className="mapsup-hicon crd-hicon" style={{ '--tc': '#0891b2' } as CSSProperties}><Svg icon="plus" size={20} sw={2.6} /></div>
-              <div className="mapsup-title-block">
-                <h3 className="mapsup-title">What would you like to add?</h3>
-                <p className="mapsup-sub">Choose a credential type — every type is stored under one policy engine and audit trail</p>
-              </div>
-            </div>
-            <div className="crd-hbtns">
-              <div className="crd-search">
-                <Svg icon="search" size={16} />
-                <input ref={search} type="text" value={q} onChange={e => setQ(e.target.value)}
-                  placeholder="Search type — e.g. card, server, Aadhaar, Wi-Fi…" autoComplete="off" aria-label="Search credential types" />
-                {q ? (
-                  <button type="button" data-h40="skip" className="crd-search__clear" aria-label="Clear search"
-                    onClick={() => { setQ(''); search.current?.focus(); }}>
-                    <Svg icon="x" size={12} sw={2.6} />
-                  </button>
-                ) : null}
-              </div>
-              <button type="button" className="mapsup-close" onClick={onClose} aria-label="Close"><Svg icon="x" size={13} sw={2.8} /></button>
-            </div>
-          </div>
-        </div>
-        <div className="crd-pick">
-          <aside className="crd-nav">
-            <div className="crd-nav__h">Categories</div>
-            <div className="crd-nav__list">
-              {loading ? <ShimNav /> : <>
+    <CvPopup size="form" width={1240} icon="plus" title="What would you like to add?" onClose={onClose}
+      sub="Choose a credential type — every type is stored under one policy engine and audit trail"
+      footerStart={<MasterPopupNote>Pick a type to open its form — only the fields that type needs are shown</MasterPopupNote>}
+      footer={<MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>}>
+      <div className="crd-pick" ref={pick}>
+        <aside className="crd-nav">
+          <div className="crd-nav__h">Categories</div>
+          <MasterPopupSearch block value={q} onChange={setQ} placeholder="Search type — e.g. card, server…" />
+          <div className="crd-nav__list">
+            {loading ? <ShimNav /> : <>
               <button type="button" data-h40="skip" className={`crd-nav__b${nav === 'all' ? ' is-on' : ''}`} onClick={() => go('all')}>
                 <span className="crd-nav__i"><Svg d='<path d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z"/>' size={14} /></span>
                 <span className="crd-nav__t">All types</span>
                 <span className="crd-nav__c">{term ? shown.reduce((s, g) => s + g.hits.length, 0) : total}</span>
               </button>
-              {shown.map(g => (
+            {shown.map(g => (
                 <button key={g.name} type="button" data-h40="skip"
                   className={`crd-nav__b${nav === gid(g.name) ? ' is-on' : ''}${g.hits.length ? '' : ' is-dim'}`} onClick={() => go(gid(g.name))}>
                   <span className="crd-nav__i"><Svg icon={g.icon || 'folder'} size={14} /></span>
                   <span className="crd-nav__t">{g.name}</span>
                   <span className="crd-nav__c">{g.hits.length}</span>
                 </button>
-              ))}
-              </>}
-            </div>
-            <div className="crd-nav__tip">
-              <Svg icon="lock" size={14} />
-              <div><b>Zero-knowledge vault</b><span>Secrets are encrypted before they are saved and every view is audit-logged.</span></div>
-            </div>
-          </aside>
-          <div className="crd-pickbody" ref={body} onScroll={spy} aria-busy={loading || undefined}>
-            {loading && <ShimSections />}
-            {shown.map(g => (
-              <section key={g.name} className="mapsup-section" id={gid(g.name)} hidden={!g.hits.length}>
-                <div className="mapsup-seccard">
-                  <div className="mapsup-sechead">
-                    <span className="mapsup-sechead__ico"><Svg icon={g.icon || 'folder'} size={14} /></span>
-                    <div className="mapsup-sechead__txt"><span className="mapsup-sechead__title">{g.name}</span><span className="mapsup-sechead__sub">{g.description}</span></div>
-                    <span className="mapsup-sechead__line" />
-                    <span className="crd-opt">{term ? `${g.hits.length} of ${g.items.length}` : g.items.length} type{g.items.length === 1 ? '' : 's'}</span>
-                  </div>
-                  <div className="crd-tiles">
-                    {g.hits.map(t => <Tile key={t.key} t={t} group={g.name} onPick={onPick} critical={critical} />)}
-                  </div>
-                </div>
-              </section>
             ))}
-            <div className="crd-none" hidden={any || loading}>
-              <Svg icon="search" size={22} />
-              <b>No credential type matches</b>
-              <span>Try a different word — e.g. “key”, “bank” or “id”.</span>
-            </div>
+            </>}
           </div>
-        </div>
-        <div className="mapsup-footer">
-          <div className="mapsup-footer__info">
-            <Svg d='<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 16v-4M12 8h.01"/>' size={13} /> Pick a type to open its form — only the fields that type needs are shown
+          <div className="crd-nav__tip">
+            <Svg icon="lock" size={14} />
+            <div><b>Zero-knowledge vault</b><span>Secrets are encrypted before they are saved and every view is audit-logged.</span></div>
           </div>
-          <div className="mapsup-footer__actions">
-            <button type="button" data-h40="skip" className="mapsup-footer__btn mapsup-footer__btn--ghost" onClick={onClose}><Svg icon="x" size={13} sw={2.6} />Cancel</button>
+        </aside>
+        <div className="crd-pickbody" ref={body} onScroll={spy} aria-busy={loading || undefined}>
+          {loading && <ShimSections />}
+          {shown.map(g => (
+            <section key={g.name} id={gid(g.name)} hidden={!g.hits.length}>
+              <MasterPopupCard icon={<Svg icon={g.icon || 'folder'} />} title={g.name} sub={g.description}
+                actions={<MasterPopupCount>{term ? `${g.hits.length} of ${g.items.length}` : g.items.length} type{g.items.length === 1 ? '' : 's'}</MasterPopupCount>}>
+                <div className="crd-tiles">
+                  {g.hits.map(t => <Tile key={t.key} t={t} group={g.name} onPick={onPick} />)}
+                </div>
+              </MasterPopupCard>
+            </section>
+          ))}
+          <div className="crd-none" hidden={any || loading}>
+            <Svg icon="search" size={22} />
+            <b>No credential type matches</b>
+            <span>Try a different word — e.g. “key”, “bank” or “id”.</span>
           </div>
         </div>
       </div>
-    </div>
+    </CvPopup>
   );
 }

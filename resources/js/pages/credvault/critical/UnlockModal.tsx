@@ -4,7 +4,8 @@ import { Shimmer } from '../../../components/ui/Shimmer';
 import Tooltip from '../../../components/ui/Tooltip';
 import { useToast } from '../../../contexts/ToastContext';
 import { CvApiError, unlockedHandoff, type AccessRequestRow, type CredentialDetail, type LockStep, type UnlockState } from '../cvApi';
-import { CvPortal, IC, Svg, copyText, errMsg, fmtTime, initials, mmss, useCvMeta, useNow } from '../shared';
+import { MasterField, MasterPopupButton, MasterStages, MasterStagesSkeleton, MasterTextarea, MkEntity, MkLine, MkTag } from '../../../components/master-kit';
+import { CvPopup, IC, RiskFlag, Svg, copyText, errMsg, fmtTime, initials, mmss, useCvMeta, useNow } from '../shared';
 import OtpDigits from './OtpDigits';
 import { cvData, type OtpSetup } from './cvData';
 import './unlock.css';
@@ -76,20 +77,9 @@ function Approver({ who, role, note }: { who: string; role: string; note: ReactN
 
 /** While the credential loads: the stepper, the request card and the footer, as shimmer blocks. */
 function UnlockSkeleton() {
-  const col = (gap: number): CSSProperties => ({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap });
   return (
     <>
-      <div className="rv-body"><div className="rv-pane">
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, padding: '4px 0 18px', borderBottom: '1px solid var(--shim-border, #e3eff3)' }}>
-          {[0, 1, 2, 3].map(i => (
-            <div key={i} style={col(6)}>
-              <Shimmer width={44} height={44} radius={13} />
-              <Shimmer width={42} height={8} />
-              <Shimmer width={i === 3 ? 54 : 82} height={12} />
-              <Shimmer width={64} height={9} />
-            </div>
-          ))}
-        </div>
+      <div className="rv-pane">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 18 }}>
           <Shimmer width={150} height={24} radius={999} />
           <Shimmer width="46%" height={18} />
@@ -108,17 +98,6 @@ function UnlockSkeleton() {
             </div>
           </div>
         </div>
-      </div></div>
-      <div className="rv-foot">
-        <div className="rv-foot__l">
-          <div style={{ display: 'flex', gap: 5 }}>{[0, 1, 2].map(i => <Shimmer key={i} width={i ? 18 : 34} height={6} radius={999} />)}</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><Shimmer width={80} height={12} /><Shimmer width={104} height={9} /></div>
-        </div>
-        <div className="rv-foot__r">
-          <Shimmer width={104} height={40} radius={12} />
-          <Shimmer width={84} height={40} radius={12} />
-          <Shimmer width={240} height={40} radius={12} />
-        </div>
       </div>
     </>
   );
@@ -130,7 +109,6 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
   const seeded = useRef(initialDetail && initialDetail.id === credentialId ? initialDetail : null);
   const [d, setD] = useState<CredentialDetail | null>(seeded.current);
   const [loadErr, setLoadErr] = useState<string | null>(null);
-  const [shown, setShown] = useState(false);
   const [viewSel, setViewSel] = useState<Stage | null>(null);
   const [reason, setReason] = useState('');
   const [dur, setDur] = useState<number | null>(null);
@@ -176,7 +154,6 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     seeded.current = null;
     load(false, 3000);
   }, [load, credentialId]);
-  useEffect(() => { const r = requestAnimationFrame(() => setShown(true)); return () => cancelAnimationFrame(r); }, []);
   useEffect(() => {
     const t = hideTimers.current;
     return () => { Object.values(t).forEach(clearTimeout); };
@@ -516,58 +493,28 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
   const T = typeOf(d?.type);
 
   function header() {
+    return d && (
+          <div className="mb-cred">
+            <MkEntity icon={<Svg icon={T?.icon ?? 'lock'} />} title={d.name}><MkLine title={`Owner: ${d.owner.name ?? ''}`}><MkTag>{d.critical_code ?? d.code}</MkTag>{d.type_label}</MkLine></MkEntity>
+            <RiskFlag risk={d.risk} />
+          </div>
+    );
+  }
+
+  /** The kit's stage cards: a finished stage (and the current one) can be reopened. */
+  function stages() {
+    if (!d) return loadErr ? undefined : <MasterStagesSkeleton count={4} />;
+    if (!steps.length) return undefined;
+    const items = steps.map(k => {
+      const st = stageStatus(k);
+      const sub = st === 'done' ? (k === 'otp' ? 'Verified' : `Approved · ${fmtTime(decidedAt(k))}`)
+        : st === 'pend' ? <span className="is-pend">Awaiting approval</span> : st === 'bad' ? <span className="is-bad">Rejected</span> : k === cur ? metaOf(k)[2] : 'Locked';
+      return { title: metaOf(k)[0], sub, icon: <Svg d={metaOf(k)[1]} /> };
+    });
+    items.push({ title: 'Reveal', sub: open ? 'Unlocked' : 'Locked', icon: <Svg d={open ? CP_I.unlock : CP_I.lock} /> });
     return (
-      <div className="rv-top">
-        <div className="rv-head">
-          <span className="rv-head__ico"><Svg d={open ? CP_I.unlock : CP_I.lock} size={22} /></span>
-          <div className="rv-head__t">
-            <h3>{open ? 'Credential unlocked' : 'Unlock critical credential'}</h3>
-            <p>{open ? 'Access is time-limited and every view is recorded.' : 'Complete every stage below to reveal this credential.'}</p>
-          </div>
-          <button type="button" className="cp-x" onClick={onClose} aria-label="Close"><Svg d={CP_I.x} size={14} /></button>
-          {d && (
-            <div className="rv-cred">
-              <span className="rv-cred__ico"><Svg icon={T?.icon ?? 'lock'} size={17} /></span>
-              <div className="rv-cred__t">
-                <b>{d.name}</b>
-                <span title={`Owner: ${d.owner.name ?? ''}`}>{d.critical_code ?? d.code} · {d.type_label}</span>
-              </div>
-              <span className={`znm-flag mv-rk mv-rk--${d.risk}`}><i />{d.risk === 'critical' ? 'Critical' : d.risk.charAt(0).toUpperCase() + d.risk.slice(1)}</span>
-            </div>
-          )}
-        </div>
-        {d && steps.length > 0 && (
-          <div className="rv-steps" style={{ '--n': steps.length + 1 } as CSSProperties}>
-            {steps.map((k, i) => {
-              const st = stageStatus(k);
-              let cls = st === 'done' ? 'is-done' : st === 'pend' ? 'is-pend' : st === 'bad' ? 'is-bad' : k === cur ? 'is-cur' : 'is-todo';
-              const at = decidedAt(k);
-              const sub = st === 'done' ? (k === 'otp' ? 'Verified' : `Approved · ${fmtTime(at)}`)
-                : st === 'pend' ? 'Awaiting approval' : st === 'bad' ? 'Rejected' : k === cur ? metaOf(k)[2] : 'Locked';
-              if (k === view) cls += ' is-view';
-              const click = st === 'done' && k !== view;
-              return (
-                <div key={k} className={`rv-node ${cls}${click ? ' is-click' : ''}`}
-                  onClick={click ? () => go(k) : undefined} title={click ? 'Go to this stage' : undefined} tabIndex={click ? 0 : undefined}
-                  onKeyDown={click ? e => { if (e.key === 'Enter') go(k); } : undefined}>
-                  <span className="rv-node__ico">{st === 'done' ? <Svg d={CP_I.check} size={15} /> : <Svg d={metaOf(k)[1]} size={16} />}</span>
-                  <div className="rv-node__t"><em>Step {i + 1}</em><b>{metaOf(k)[0]}</b><span>{sub}</span></div>
-                </div>
-              );
-            })}
-            {(() => {
-              const click = open && view !== 'done';
-              return (
-                <div className={`rv-node ${open ? 'is-done is-open' : 'is-todo'}${view === 'done' ? ' is-view' : ''}${click ? ' is-click' : ''}`}
-                  onClick={click ? () => go('done') : undefined} title={click ? 'Go to reveal' : undefined} tabIndex={click ? 0 : undefined}>
-                  <span className="rv-node__ico"><Svg d={open ? CP_I.unlock : CP_I.lock} size={16} /></span>
-                  <div className="rv-node__t"><em>Final</em><b>Reveal</b><span>{open ? 'Unlocked' : 'Locked'}</span></div>
-                </div>
-              );
-            })()}
-          </div>
-        )}
-      </div>
+      <MasterStages className="rv-stages" steps={items} current={order.indexOf(view) + 1} reached={ci + 1}
+        done={[...steps.map(k => stageStatus(k) === 'done'), open]} onGoto={n => go(order[n - 1])} />
     );
   }
 
@@ -672,15 +619,12 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
           {k === 'admin' ? (
             /* While the request is being sent (busy) the form is locked: no edits, no duration change. */
             <div className={`rv-card${busy ? ' is-busy' : ''}`} aria-busy={busy || undefined}>
-              <div className="rv-fld">
-                <div className="rv-lbl"><span>Reason for access <i>*</i></span><em id="cpCnt">{reason.length} / 300</em></div>
-                <textarea id="cpReason" className="cp-in" rows={3} maxLength={300} value={reason} autoFocus disabled={busy}
+              <MasterField label="Reason for access" required error={err.reason} count={{ len: reason.length, max: 300 }}>
+                <MasterTextarea id="cpReason" rows={3} maxLength={300} value={reason} autoFocus disabled={busy}
                   onChange={e => { setReason(e.target.value); if (err.reason) setErr(x => ({ ...x, reason: undefined })); }}
                   placeholder="e.g. Need the bank portal login to complete the month-end tax payment" />
-                {err.reason && <span className="cv-ferr">{err.reason}</span>}
-              </div>
-              <div className="rv-fld">
-                <div className="rv-lbl"><span>How long do you need access?</span></div>
+              </MasterField>
+              <MasterField label="How long do you need access?" error={err.duration}>
                 <div className="rv-chips">
                   {durations.map(m => {
                     const [big, un] = durLabel(m);
@@ -691,8 +635,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
                     );
                   })}
                 </div>
-                {err.duration && <span className="cv-ferr">{err.duration}</span>}
-              </div>
+              </MasterField>
               <div className="cp-err" id="cpErr">{err.general ?? ''}</div>
             </div>
           ) : (
@@ -717,15 +660,15 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
         <div className="rv-wait">
           <span className="cp-spin" />
           <div><b>Request {live?.code ?? ''} sent at {fmtTime(live?.created_at)}</b><em>{role} has been notified</em></div>
-          <button type="button" className="rv-link" onClick={cancelReq} disabled={busy}>Cancel request</button>
+          <MasterPopupButton onClick={cancelReq} disabled={busy}>Cancel request</MasterPopupButton>
         </div>
         {cvData.decide && (
           <div className="cp-sim">
             <div className="cp-sim__t">Prototype · Act as {who}</div>
             <p>In production the {role === 'Manager' ? 'manager' : 'vault admin'} approves from their own inbox. Use these buttons to simulate their decision.</p>
             <div className="cp-act">
-              <button type="button" className="cp-btn cp-btn--bad" onClick={() => actAs(false, who)} disabled={busy}>Reject</button>
-              <button type="button" className="cp-btn cp-btn--ok" onClick={() => actAs(true, who)} disabled={busy}><Svg d={CP_I.check} size={13} /> Approve</button>
+              <MasterPopupButton onClick={() => actAs(false, who)} disabled={busy}>Reject</MasterPopupButton>
+              <MasterPopupButton primary onClick={() => actAs(true, who)} disabled={busy}><Svg d={CP_I.check} />Approve</MasterPopupButton>
             </div>
           </div>
         )}
@@ -782,10 +725,9 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
                   <OtpDigits value={digits} bad={otpBad} onChange={v => { setDigits(v); if (otpErr) setOtpErr(''); }} onEnter={verify} />
                 </div>
                 <div className="cp-err cp-err--c" id="cpFormErr">{otpErr}</div>
-                <button type="button" className="cp-btn cp-btn--ghost cp-btn--block" onClick={sendMailCode}
-                  disabled={mail.sending || mail.wait > 0 || busy}>
-                  <Svg d={CP_I.send} size={13} /> {sendLbl}
-                </button>
+                <MasterPopupButton busy={mail.sending} onClick={sendMailCode} disabled={mail.wait > 0 || busy}>
+                  <Svg d={CP_I.send} />{sendLbl}
+                </MasterPopupButton>
                 <div className="cp-vcard__ft">
                   <Svg d={CP_I.clock} size={11} />
                   {mail.expiresIn ? `The code works once and expires in ${Math.round(mail.expiresIn / 60)} min` : 'The code works once'}
@@ -891,30 +833,29 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     const vi = order.indexOf(view);
     return (
       <>
-        <button type="button" className="cp-btn cp-btn--ghost cp-nav" onClick={() => go(-1)} disabled={busy || vi <= 0}><Svg d={CP_I.prev} size={13} /> Previous</button>
-        <button type="button" className="cp-btn cp-btn--ghost cp-nav" onClick={() => go(1)} disabled={busy || vi >= ci}
-          title={vi >= ci ? 'Complete this stage to continue' : undefined}>Next <Svg d={CP_I.next} size={13} /></button>
+        <MasterPopupButton onClick={() => go(-1)} disabled={busy || vi <= 0}><Svg d={CP_I.prev} />Previous</MasterPopupButton>
+        <MasterPopupButton onClick={() => go(1)} disabled={busy || vi >= ci}
+          title={vi >= ci ? 'Complete this stage to continue' : undefined}>Next<Svg d={CP_I.next} /></MasterPopupButton>
       </>
     );
   }
 
-  function foot() {
+  /** The popup footer: its left side and its buttons. */
+  function foot(): [ReactNode, ReactNode] {
     if (open && view === 'done') {
-      return (
-        <>
+      return [
+        <div className="cvx">
           <div className="rv-foot__l">
             <span className="rv-fico rv-fico--ok"><Svg d={CP_I.check} size={15} /></span>
             <div className="rv-foot__t"><b>All stages complete</b><span>Auto-locks when the timer ends · every view is logged</span></div>
           </div>
-          <div className="rv-foot__r">
+        </div>,
+        <>
             {nav()}
-            <button type="button" className="cp-btn cp-btn--ghost" onClick={fullDetails}><Svg d={IC.view} size={13} /> Full details</button>
-            <button type="button" className="cp-btn cp-btn--bad" onClick={lockNow} disabled={busy} aria-busy={busy || undefined}>
-              {busy ? <><span className="cp-spin cp-spin--sm cp-spin--bad" /> Locking…</> : <><Svg d={CP_I.lock} size={13} /> Lock now</>}
-            </button>
-          </div>
-        </>
-      );
+          <MasterPopupButton onClick={fullDetails}><Svg d={IC.view} />Full details</MasterPopupButton>
+          <MasterPopupButton primary busy={busy} onClick={lockNow}><Svg d={CP_I.lock} />{busy ? 'Locking…' : 'Lock now'}</MasterPopupButton>
+        </>,
+      ];
     }
     const n = steps.length;
     const idx = cur === 'done' ? n : steps.indexOf(cur as LockStep);
@@ -925,25 +866,17 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     if (!past && cur !== 'done') {
       if (cur === 'otp' && otpOk) {
         prim = (
-          <button type="button" className="cp-btn cp-btn--pri" disabled aria-busy="true">
-            <span className="cp-spin cp-spin--sm" /> Opening…
-          </button>
+          <MasterPopupButton primary busy>Opening…</MasterPopupButton>
         );
       } else if (cur === 'otp') {
         prim = (
-          <button type="button" className="cp-btn cp-btn--pri" onClick={verify} disabled={busy} aria-busy={busy || undefined}>
-            {busy ? <><span className="cp-spin cp-spin--sm" /> Verifying…</> : <><Svg d={CP_I.lock} size={13} /> Verify & reveal</>}
-          </button>
+          <MasterPopupButton primary busy={busy} onClick={verify}><Svg d={CP_I.lock} />{busy ? 'Verifying…' : 'Verify & reveal'}</MasterPopupButton>
         );
       } else if (cur === 'manager' && unlock.needs_forward) {
         const who = approverName('manager');
         prim = (
           <Tooltip label={`Send to ${who}`} disabled={who.length <= NAME_MAX}>
-            <button type="button" className="cp-btn cp-btn--pri" onClick={forward} disabled={busy} aria-busy={busy || undefined} aria-label={`Send to ${who}`}>
-              {busy
-                ? <><span className="cp-spin cp-spin--sm" /> Sending…</>
-                : <><Svg d={CP_I.send} size={13} /> {`Send to ${shortName(who)}`}</>}
-            </button>
+            <MasterPopupButton primary busy={busy} onClick={forward} aria-label={`Send to ${who}`}><Svg d={CP_I.send} />{busy ? 'Sending…' : `Send to ${shortName(who)}`}</MasterPopupButton>
           </Tooltip>
         );
       } else if (stageStatus(cur) === 'pend') {
@@ -952,9 +885,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
         prim = (
           <Tooltip label={`Waiting for ${who}`} disabled={who.length <= NAME_MAX}>
             <span style={{ display: 'inline-flex' }}>
-              <button type="button" className="cp-btn cp-btn--pri is-wait" disabled aria-label={`Waiting for ${who}`}>
-                <span className="cp-spin cp-spin--sm" /> Waiting for {shortName(who)}…
-              </button>
+              <MasterPopupButton primary busy aria-label={`Waiting for ${who}`}>Waiting for {shortName(who)}…</MasterPopupButton>
             </span>
           </Tooltip>
         );
@@ -962,64 +893,46 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
         const who = approverName(cur);
         prim = (
           <Tooltip label={`Send request to ${who}`} disabled={who.length <= NAME_MAX}>
-            <button type="button" className="cp-btn cp-btn--pri" onClick={() => send(cur)} disabled={busy} aria-busy={busy || undefined} aria-label={`Send request to ${who}`}>
-              {busy
-                ? <><span className="cp-spin cp-spin--sm" /> Sending…</>
-                : <><Svg d={CP_I.send} size={13} /> {`Send request to ${shortName(who)}`}</>}
-            </button>
+            <MasterPopupButton primary busy={busy} onClick={() => send(cur)} aria-label={`Send request to ${who}`}><Svg d={CP_I.send} />{busy ? 'Sending…' : `Send request to ${shortName(who)}`}</MasterPopupButton>
           </Tooltip>
         );
       }
     }
-    return (
-      <>
+    return [
+      <div className="cvx">
         <div className="rv-foot__l">
           <div className="rv-dots">
             {steps.map((k, i) => <i key={k} className={`${i < idx ? 'is-done' : i === idx ? 'is-cur' : ''}${i === vidx && past ? ' is-view' : ''}`} />)}
           </div>
           <div className="rv-foot__t"><b>Stage {vidx + 1} of {n}</b><span>{vk ? (vk === 'otp' && isMail ? 'Gmail code' : FOOT_NAMES[vk]) : ''}{past ? ' · completed' : ''}</span></div>
         </div>
-        <div className="rv-foot__r">{nav()}{prim}</div>
-      </>
-    );
+      </div>,
+      <>{nav()}{prim}</>,
+    ];
   }
 
   /* ── the dialog ── */
   let body: ReactNode;
+  let ft: [ReactNode, ReactNode] = [null, <MasterPopupButton onClick={onClose}>Close</MasterPopupButton>];
   if (loadErr && !d) {
-    body = (
-      <div className="rv-body"><div className="rv-pane">
-        <div className="cp-note cp-note--bad"><Svg d={CP_I.x} size={13} /><span>{loadErr}</span></div>
-        <div className="cp-act" style={{ marginTop: 12 }}><button type="button" className="cp-btn cp-btn--ghost" onClick={() => load()}>Try again</button></div>
-      </div></div>
-    );
+    body = <div className="cp-note cp-note--bad"><Svg d={CP_I.x} size={13} /><span>{loadErr}</span></div>;
+    ft = [null, <><MasterPopupButton onClick={onClose}>Close</MasterPopupButton><MasterPopupButton primary onClick={() => load()}>Try again</MasterPopupButton></>];
   } else if (!d) {
     body = <UnlockSkeleton />;
   } else if (!steps.length) {
-    body = (
-      <div className="rv-body"><div className="rv-pane">
-        <div className="cp-note"><Svg d={CP_I.check} size={13} /><span>This credential has no unlock steps — open it directly.</span></div>
-        {onFullDetails && <div className="cp-act" style={{ marginTop: 12 }}><button type="button" className="cp-btn cp-btn--pri" onClick={fullDetails}><Svg d={IC.view} size={13} /> Full details</button></div>}
-      </div></div>
-    );
+    body = <div className="cp-note"><Svg d={CP_I.check} size={13} /><span>This credential has no unlock steps — open it directly.</span></div>;
+    if (onFullDetails) ft[1] = <><MasterPopupButton onClick={onClose}>Close</MasterPopupButton><MasterPopupButton primary onClick={fullDetails}><Svg d={IC.view} />Full details</MasterPopupButton></>;
   } else {
-    body = (
-      <>
-        <div className="rv-body"><div className="rv-pane">{doneList()}{pane()}</div></div>
-        <div className="rv-foot">{foot()}</div>
-      </>
-    );
+    body = <div className="rv-pane">{doneList()}{pane()}</div>;
+    ft = foot();
   }
 
   return (
-    <CvPortal onClose={onClose}>
-      <div className={`cp-ov${shown ? ' is-open' : ''}`}>
-        <div className="cp-scrim" />
-        <div className={`cp-box rv-box${open ? ' is-open' : ''}`} role="dialog" aria-modal="true" aria-label="Unlock critical credential" id="cpBox">
-          {header()}
-          {body}
-        </div>
-      </div>
-    </CvPortal>
+    <CvPopup size="form" width={780} icon={open ? CP_I.unlock : CP_I.lock} title={open ? 'Credential unlocked' : 'Unlock critical credential'} onClose={onClose} bodyClass="rv-box" stages={stages()}
+      sub={open ? 'Access is time-limited and every view is recorded.' : 'Complete every stage below to reveal this credential.'}
+      footerStart={ft[0]} footer={ft[1]}>
+      {header()}
+      {body}
+    </CvPopup>
   );
 }

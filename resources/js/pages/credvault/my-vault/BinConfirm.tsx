@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, type CredentialRow } from '../cvApi';
-import { ConfirmModal, CvPortal, errMsg, Svg, useCvMeta } from '../shared';
+import { ConfirmModal, errMsg, useCvMeta } from '../shared';
 
 export interface BinConfirmProps {
   row: Pick<CredentialRow, 'id' | 'code' | 'name' | 'type' | 'type_label' | 'url' | 'risk' | 'scope' | 'access' | 'active_shares'>;
   onClose: () => void;
   onDone: () => void;
-  lockBusy?: boolean;
 }
 
 const BIN = '<path d="M3 6h18M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>';
@@ -15,11 +14,10 @@ const PT_GONE = '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx
 const PT_RESTORE = '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>';
 const PT_CLOCK = '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>';
 
-export default function BinConfirm({ row, onClose, onDone, lockBusy = false }: BinConfirmProps) {
+export default function BinConfirm({ row, onClose, onDone }: BinConfirmProps) {
   const toast = useToast();
   const { meta, typeOf } = useCvMeta();
   const [busy, setBusy] = useState(false);
-  const [ack, setAck] = useState(false);
   const shared = row.access?.via === 'share';
 
   const go = async () => {
@@ -35,30 +33,23 @@ export default function BinConfirm({ row, onClose, onDone, lockBusy = false }: B
     }
   };
 
+  const cred = { icon: typeOf(row.type)?.icon, name: row.name, code: row.code, meta: row.type_label + (row.url ? ` · ${row.url}` : ''), risk: row.risk };
+
   if (shared) {
     return (
-      <CvPortal onClose={onClose}>
-        <div className="dl-ov">
-          <div className="dl-modal" role="dialog" aria-modal="true" aria-label="Remove from your vault?">
-            <div className="dl-ico"><Svg d={BIN} size={30} sw={2.1} /></div>
-            <div className="dl-title">Remove from your vault?</div>
-            <div className="dl-text">
-              Are you sure you want to remove <b>{row.name}</b> <span className="dl-id">{row.code}</span>? The original stays with its owner.
-            </div>
-            <label className="dl-ack">
-              <input type="checkbox" checked={ack} disabled={lockBusy && busy} onChange={e => setAck(e.target.checked)} />
-              <span className="dl-ack__box"><Svg icon="check" size={11} sw={3.2} /></span>
-              <span>I understand and want to remove it.</span>
-            </label>
-            <div className="dl-actions">
-              <button type="button" data-h40="skip" className="dl-cancel" disabled={lockBusy && busy} onClick={onClose}>Cancel</button>
-              <button type="button" data-h40="skip" className="dl-go" disabled={!ack || busy} aria-busy={(lockBusy && busy) || undefined} onClick={go}>
-                {lockBusy && busy && <span className="cp-spin cp-spin--sm" />}{busy ? (lockBusy ? 'Removing…' : 'Working…') : 'Remove'}
-              </button>
-            </div>
-          </div>
-        </div>
-      </CvPortal>
+      <ConfirmModal
+        title="Remove from your vault?"
+        sub="The original stays with its owner"
+        icon={BIN}
+        cred={cred}
+        ackLabel="I understand and want to remove it."
+        confirmLabel="Remove"
+        confirmIcon={BIN}
+        busy={busy}
+        busyLabel="Removing…"
+        onConfirm={go}
+        onClose={onClose}
+      />
     );
   }
 
@@ -72,7 +63,7 @@ export default function BinConfirm({ row, onClose, onDone, lockBusy = false }: B
       title="Move to Recycle Bin"
       sub={`You can restore it any time within ${days} days`}
       icon={BIN}
-      cred={{ icon: typeOf(row.type)?.icon, name: row.name, code: row.code, meta: row.type_label + (row.url ? ` · ${row.url}` : ''), risk: row.risk }}
+      cred={cred}
       points={[
         {
           icon: PT_GONE,
@@ -88,7 +79,6 @@ export default function BinConfirm({ row, onClose, onDone, lockBusy = false }: B
       confirmLabel="Move to Bin"
       confirmIcon={BIN}
       busy={busy}
-      lockBusy={lockBusy}
       busyLabel="Moving to Bin…"
       onConfirm={go}
       onClose={onClose}

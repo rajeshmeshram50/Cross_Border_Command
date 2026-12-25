@@ -12,7 +12,7 @@ import { MasterIcon, MasterListEmpty, MasterListEmptyAction, MkCodeChip } from '
 import { meetingsApi, type MeetingQuery } from '../salesTodoApi';
 import CalendarShimmer from './CalendarShimmer';
 import './MeetingCalendar.css';
-import { MeetingActions, OverdueTag, StatusPill, lockLabel, type MeetingHandlers } from './MeetingBits';
+import { MeetingActions, StatusPill, lockLabel, type MeetingHandlers } from './MeetingBits';
 import {
   MONTHS, STATUS_KEY, WEEKDAYS, addDays, dmy, doneWait, initials, isFinal, isOverdue, isoOf, slot, startsAt, todayIso, hm12, toMeeting,
   type Meeting, type MeetingMode, type StatusFilter,
@@ -44,6 +44,8 @@ export default function MeetingCalendar({ query, version, mode, sub, onSub, canA
   const today = todayIso();
   const [ym, setYm] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [sel, setSel] = useState(today);
+  /** First day of the side panel's 7-day strip (see the strip below). */
+  const [stripFrom, setStripFrom] = useState(today);
   const [od, setOd] = useState(false);
   const [tip, setTip] = useState<Float | null>(null);
   const [peek, setPeek] = useState<Float | null>(null);
@@ -212,9 +214,12 @@ export default function MeetingCalendar({ query, version, mode, sub, onSub, canA
     );
   }
 
+  /* The strip keeps its window while the picked day is inside it, so a click only moves the highlight (no jump of
+     every tab). It restarts at the picked day when that day falls outside it, or before the loaded range. */
+  if (sel < stripFrom || sel > addDays(stripFrom, 6) || stripFrom < from) setStripFrom(sel);
   const strip: ReactNode[] = [];
   for (let j = 0; j < 7; j++) {
-    const k = isoOf(new Date(selDate.getFullYear(), selDate.getMonth(), selDate.getDate() + j)), d = new Date(`${k}T00:00:00`), n = byDay.get(k)?.length ?? 0;
+    const k = addDays(stripFrom, j), d = new Date(`${k}T00:00:00`), n = byDay.get(k)?.length ?? 0;
     strip.push(
       <button key={k} type="button" className={cx('mk-cal-ws', k === sel && 'is-on', k === today && 'is-tdy')} onClick={() => pick(k)} aria-label={`${dmy(k)}, ${n} meetings`}>
         <small>{WEEKDAYS[d.getDay()].slice(0, 2)}</small><b>{d.getDate()}</b><i>{Array.from({ length: Math.min(n, 3) }, (_, z) => <em key={z} />)}</i>
@@ -298,7 +303,6 @@ export default function MeetingCalendar({ query, version, mode, sub, onSub, canA
                       <MkCodeChip>{x.code}</MkCodeChip>
                       {x.oppId && <MkCodeChip>{x.oppId}</MkCodeChip>}
                       <span className="mk-mt-tag">{virt ? MasterIcon.video(11) : MasterIcon.mapPin(11)}{x.platform}</span>
-                      <OverdueTag m={x} />
                     </div>
                     {!virt && x.venue && <div className="mk-cal-ag__ven">{MasterIcon.mapPin(11)}{x.venue}</div>}
                     <div className="mk-cal-ag__a"><MeetingActions m={x} deny={denyEdit(x)} h={h} /></div>
@@ -381,7 +385,7 @@ function HoverCard({ m, rect, canEdit }: { m: Meeting; rect: DOMRect; canEdit: b
   return (
     <div ref={f.ref} className={cx('mk-cal-fl mk-cal-tip', f.on && 'is-in')} style={f.style} role="tooltip">
       <FloatHead m={m} />
-      <div className="mk-cal-fl__row"><MkCodeChip>{m.code}</MkCodeChip><StatusPill m={m} /><OverdueTag m={m} /></div>
+      <div className="mk-cal-fl__row"><MkCodeChip>{m.code}</MkCodeChip><StatusPill m={m} /></div>
       <div className="mk-cal-fl__g">
         <FloatItem icon={MasterIcon.calendar(12)} label="Date">{dmy(m.date)}</FloatItem>
         <FloatItem icon={MasterIcon.tag(12)} label="Opportunity">{m.oppId || '—'}</FloatItem>
@@ -414,7 +418,7 @@ function PeekCard({ m, rect, deny, onClose, run, h }: {
         <button type="button" className="mk-cal-pk__x" onClick={onClose} aria-label="Close">{MasterIcon.x(12, 2.6)}</button>
       </FloatHead>
       <div className="mk-cal-pk__bd">
-        <div className="mk-cal-fl__row is-flush"><MkCodeChip>{m.code}</MkCodeChip><StatusPill m={m} /><OverdueTag m={m} /></div>
+        <div className="mk-cal-fl__row is-flush"><MkCodeChip>{m.code}</MkCodeChip><StatusPill m={m} /></div>
         <div className="mk-cal-fl__g is-flush">
           <FloatItem icon={MasterIcon.calendar(13)} label="Date">{dmy(m.date)}</FloatItem>
           <FloatItem icon={MasterIcon.tag(13)} label="Opportunity">{m.oppId || '—'}</FloatItem>

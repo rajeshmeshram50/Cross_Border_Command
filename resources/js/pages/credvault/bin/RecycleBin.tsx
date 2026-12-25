@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
-import WorklistPager from '../../../components/ui/WorklistPager';
-import { cvApi, type BinCounts, type BinRetention, type RetentionImpact, type BinRow, type BinVault, type CredentialRow, type Loose, type PageMeta } from '../cvApi';
+import { MasterListEmptyAction, MasterPanel, MasterPopupButton, MasterSubTabs, MkAction, MkActions, MkCode, MkSr, MkTag, TableFooter, type MasterColumn } from '../../../components/master-kit';
+import { cvApi, type BinCounts, type BinRetention, type RetentionImpact, type BinRow, type BinVault, type Loose, type PageMeta } from '../cvApi';
 import {
-  ActBtn, CategoryCell, ConfirmModal, CvBrief, CvCard, CvPage, CvPortal, CvStrip, CvTabsRow, EmptyRow, NameCell, RiskFlag, ShimRows, StripBtn,
-  Svg, IC, UpdatedCell, errMsg, fmtDay, initials, useCvMeta, useDebounced,
+  ActBtn, CategoryCell, ConfirmModal, CvEmpty, CvKpi, CvPage, CvPopup, CvStrip, CvTable, CvTabsRow, DateCell, NameCell, OwnerCell, PersonCell, RiskFlag, StripBtn,
+  Svg, IC, errMsg, fmtDay, useCvMeta,
 } from '../shared';
 
 const I_ALL = '<path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><line x1="10" y1="12" x2="14" y2="12"/>';
@@ -25,8 +25,6 @@ const VAULT_TABS: { key: BinVault; label: string; icon: string }[] = [
   { key: 'critical', label: 'Critical Vault', icon: I_SHIELD },
 ];
 const VAULT_LABEL: Record<BinVault, string> = { normal: 'My Vault', critical: 'Critical Vault' };
-const VISIBLE_ROWS = 10;
-const COLS = ['Sr. No', 'Credential ID', 'Credential Name', 'Category', 'Owner', 'Risk', 'Deleted By', 'Deleted On', 'Auto-delete In', 'Action'];
 
 type Ask = { kind: 'purge'; row: BinRow } | { kind: 'empty' } | null;
 
@@ -36,8 +34,7 @@ export default function RecycleBin() {
   const [tab, setTab] = useState('all');
   const [vault, setVault] = useState<BinVault>('normal');
   const [counts, setCounts] = useState<Record<BinVault | 'total', BinCounts> | null>(null);
-  const [q, setQ] = useState('');
-  const dq = useDebounced(q);
+  const [dq, setQ] = useState('');   // the search box waits for a typing pause itself
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
   const [rows, setRows] = useState<BinRow[]>([]);
@@ -107,58 +104,60 @@ export default function RecycleBin() {
     } finally { setBusy(false); }
   };
 
-  const card = (cls: string, ico: string, n: ReactNode, l: string, sub: string) => (
-    <div className={`phx-card phx-card--${cls}`}>
-      <span className="phx-card__glow" />
-      <div className="phx-card__top"><span className="phx-card__ico"><Svg d={ico} size={16} /></span><b className="phx-card__n">{n}</b></div>
-      <span className="phx-card__l">{l}</span>
-      <small className="phx-card__s rb-sub">{sub}</small>
-    </div>
-  );
-
   const start = meta ? (meta.current_page - 1) * meta.per_page : 0;
 
-  const shimmer = q !== dq || (loading && (!rows.length || rowsKey !== `${tab}|${vault}|${dq}`));
+  const shimmer = (loading && (!rows.length || rowsKey !== `${tab}|${vault}|${dq}`));
 
-  /* Up to 10 rows the table grows with the page. With 25 / 50 rows per page the wrapper stops at
-     the 10th row and the rest scroll inside it (the header is sticky). Measured, not a fixed px
-     height, because rows differ in height (wrapped names, the 2-line ID / date cells). */
-  const wrapRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const wrap = wrapRef.current;
-    if (!wrap) return;
-    const fit = () => {
-      const tenth = wrap.querySelectorAll<HTMLTableRowElement>('tbody > tr')[VISIBLE_ROWS - 1];
-      const more = wrap.querySelectorAll('tbody > tr').length > VISIBLE_ROWS;
-      wrap.style.maxHeight = tenth && more ? `${tenth.offsetTop + tenth.offsetHeight}px` : '';
-      wrap.style.overflowY = tenth && more ? 'auto' : '';
-    };
-    fit();
-    window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
-  }, [rows, shimmer, error]);
-  useEffect(() => { if (wrapRef.current) wrapRef.current.scrollTop = 0; }, [page, perPage, tab, vault, dq]);
+  const columns: MasterColumn<BinRow>[] = [
+    { key: 'sr', label: 'Sr. No', width: 56, render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Credential ID', width: 116, render: r => <MkCode code={r.code} date={r.type_label} /> },
+    { key: 'name', label: 'Credential Name', width: 236, align: 'left', render: r => <NameCell row={r} typeIcon={typeOf(r.type)?.icon} /> },
+    { key: 'category', label: 'Category', width: 150, render: r => <CategoryCell label={r.type_label} group={r.category_group} /> },
+    { key: 'owner', label: 'Owner', width: 184, align: 'left', render: r => <OwnerCell row={{ owner: r.owner, scope: r.scope } as Parameters<typeof OwnerCell>[0]['row']} /> },
+    { key: 'risk', label: 'Risk', width: 96, render: r => <RiskFlag risk={r.risk} /> },
+    { key: 'by', label: 'Deleted By', width: 176, align: 'left', render: r => <PersonCell name={r.deleted_by.name} initials={r.deleted_by.initials} /> },
+    { key: 'on', label: 'Deleted On', width: 110, render: r => <DateCell iso={r.deleted_at} /> },
+    { key: 'left', label: 'Auto-delete In', width: 124,
+      render: r => (
+        <div className={`rb-left rb-left--${r.urgency}`} title={`Deleted permanently on ${fmtDay(r.purges_at)}`}>
+          <b className="rb-left__n">{r.days_left} {r.days_left === 1 ? 'day' : 'days'}</b>
+          <span className="rb-left__bar"><i style={{ width: `${Math.max(3, Math.min(100, r.left_pct))}%` }} /></span>
+          <small className="rb-left__on">on {fmtDay(r.purges_at).replace(/ \d{4}$/, '')}</small>
+        </div>
+      ) },
+    { key: 'act', label: 'Action', width: 186,
+      render: r => (
+        <MkActions>
+          <span title={r.can_restore ? undefined : (r.locked_reason ?? undefined)}>
+            <MkAction showLabel icon={<Svg d={IC.restore} />} label={restoring.has(r.id) ? 'Restoring…' : 'Restore'} busy={restoring.has(r.id)}
+              disabled={!r.can_restore || busy} onClick={() => restore(r)} />
+          </span>
+          {r.can_purge && <ActBtn icon={IC.del} title="Delete permanently" onClick={() => setAsk({ kind: 'purge', row: r })} />}
+        </MkActions>
+      ) },
+  ];
 
   const askRow = ask?.kind === 'purge' ? ask.row : null;
   const empty = (summary?.items ?? 0) === 0;
 
   return (
-    <CvPage className="mv-page rb-page tv-page">
+    <CvPage className="rb-page tv-page">
       <CvStrip icon={IC.bin} title="Recycle Bin"
         sub={`Credentials moved to the bin stay here for ${days} days — restore them anytime, or delete them permanently.`}
         actions={
           <StripBtn icon={IC.bin} onClick={() => setAsk({ kind: 'empty' })} disabled={empty || !canEmpty}
             title={summary && !purgeAllowed ? 'Permanent delete is turned off by the CredVault policy'
               : summary && !canEmpty ? (summary.is_bin_admin ? 'Only the Branch Admin can empty the Critical Vault bin' : 'Only a Vault Admin (client admin or Branch Admin) can empty the bin') : undefined}>Empty Bin</StripBtn>
-        } />
-
-      <CvBrief icon={IC.bin} label="Recycle Bin" sub="Keeping removed credentials safe for a set period so nothing is lost by mistake."
-        steps={[
+        }
+        brief={{
+          sub: 'Keeping removed credentials safe for a set period so nothing is lost by mistake.',
+          steps: [
           { icon: IC.bin, title: 'Move to Bin', desc: 'Credentials removed from My Vault, Team Vault or Critical Vault come here instead of being erased.' },
           { icon: IC.restore, title: 'Restore Anytime', desc: 'Restore a credential to its vault with all its fields, owner and settings.' },
           { icon: I_CLOCK, title: `Auto-delete After ${days} Days`, desc: 'Items are permanently deleted when the retention period ends. You can change the period.' },
           { icon: IC.close, title: 'Delete Permanently', desc: 'Erase an item right away, or empty the whole bin. This cannot be undone.' },
-        ]} />
+          ],
+        }} />
 
       <div className="rbx">
         <div className="phx-score rb-hero">
@@ -175,93 +174,33 @@ export default function RecycleBin() {
             )}
           </div>
         </div>
-        {card('teal', I_ALL, summary?.items ?? '—', 'Items in bin', 'Restorable until purged')}
-        {card('sky', IC.user, summary?.deleted_by_me ?? '—', 'Deleted by me', 'Moved to bin by you')}
-        {card('amber', I_SOON, summary?.expiring_soon ?? '—', 'Expiring soon', 'Auto-deletes within 7 days')}
-        {card('rose', I_SHIELD, summary?.critical ?? '—', 'Critical items', 'High-risk credentials in bin')}
+        <CvKpi tone="teal" icon={I_ALL} label="Items in bin" value={summary?.items ?? null} sub="Restorable until purged" />
+        <CvKpi tone="sky" icon={IC.user} label="Deleted by me" value={summary?.deleted_by_me ?? null} sub="Moved to bin by you" />
+        <CvKpi tone="amber" icon={I_SOON} label="Expiring soon" value={summary?.expiring_soon ?? null} sub="Auto-deletes within 7 days" />
+        <CvKpi tone="rose" icon={I_SHIELD} label="Critical items" value={summary?.critical ?? null} sub="High-risk credentials in bin" />
       </div>
 
-      <CvCard pane>
+      <MasterPanel>
         <CvTabsRow tabs={TABS.map(t => ({ ...t, count: counts?.total[t.key as keyof BinCounts] ?? tabs[t.key] ?? null }))} active={tab} onTab={setTab}
-          search={q} onSearch={setQ} placeholder="Search by credential ID, name, category or owner..." />
-        <div className="rb-sub">
-          <div className="rb-subtabs" role="tablist" aria-label="Vault">
-            {VAULT_TABS.map(v => (
-              <button key={v.key} type="button" role="tab" data-h40="skip" aria-selected={vault === v.key}
-                className={`rb-subtab${vault === v.key ? ' is-active' : ''}`} onClick={() => setVault(v.key)}>
-                <Svg d={v.icon} size={14} />{v.label}
-                <span className="rb-subtab-c">{counts?.[v.key]?.[tab as keyof BinCounts] ?? 0}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="tvc-list">
-          <div className="whm-tblwrap" ref={wrapRef}>
-            <table className="whm-tbl mv-tbl">
-              <thead>
-                <tr>
-                  {COLS.map(c => <th key={c}>{c}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {shimmer ? <ShimRows cols={COLS.length} />
-                  : error ? <EmptyRow cols={COLS.length} title="Could not load the recycle bin" sub={error}
-                    action={<button type="button" className="mv-empty__btn" onClick={refresh}><Svg d={IC.restore} size={13} />Try again</button>} />
-                    : !rows.length ? <EmptyRow cols={COLS.length} title={dq ? 'No items match your search' : 'The recycle bin is empty'}
-                      sub={dq ? 'Try a credential name, ID, owner or category.' : `Credentials you move to the bin stay here for ${days} days.`} />
-                      : rows.map((r, i) => (
-                        <tr key={r.id}>
-                          <td><span className="whm-sr">{start + i + 1}</span></td>
-                          <td><div className="whm-idcell"><span className="whm-idpill">{r.code}</span><span className="whm-iddate">{r.type_label}</span></div></td>
-                          <td><NameCell row={{ name: r.name, url: r.url, access: undefined } as unknown as CredentialRow} typeIcon={typeOf(r.type)?.icon} /></td>
-                          <td><CategoryCell label={r.type_label} group={r.category_group} /></td>
-                          <td>
-                            <div className="mv-ownc">
-                              <span className="mv-ownc__av">{initials(r.owner.name)}</span>
-                              <div><b>{r.owner.is_me ? 'You' : (r.owner.name ?? '—')}</b>{r.scope === 'team' ? <em className="mv-team">Team</em> : <em className="mv-pers">Personal</em>}</div>
-                            </div>
-                          </td>
-                          <td><RiskFlag risk={r.risk} /></td>
-                          <td>
-                            <div className="mv-ownc">
-                              <span className="mv-ownc__av">{r.deleted_by.initials || initials(r.deleted_by.name)}</span>
-                              <div><b>{r.deleted_by.name ?? '—'}</b></div>
-                            </div>
-                          </td>
-                          <td><UpdatedCell iso={r.deleted_at} /></td>
-                          <td>
-                            <div className={`rb-left rb-left--${r.urgency}`} title={`Deleted permanently on ${fmtDay(r.purges_at)}`}>
-                              <b className="rb-left__n">{r.days_left} {r.days_left === 1 ? 'day' : 'days'}</b>
-                              <span className="rb-left__bar"><i style={{ width: `${Math.max(3, Math.min(100, r.left_pct))}%` }} /></span>
-                              <small className="rb-left__on">on {fmtDay(r.purges_at).replace(/ \d{4}$/, '')}</small>
-                            </div>
-                          </td>
-                          <td>
-                            <div className="whm-acts">
-                              <button type="button" data-h40="skip" className="mapsup-footer__btn mapsup-footer__btn--primary"
-                                disabled={!r.can_restore || restoring.has(r.id) || busy} title={r.can_restore ? undefined : (r.locked_reason ?? undefined)} onClick={() => restore(r)}>
-                                <Svg d={IC.restore} size={13} />{restoring.has(r.id) ? 'Restoring…' : 'Restore'}
-                              </button>
-                              {r.can_purge && <ActBtn icon={IC.del} title="Delete permanently" tone="danger" onClick={() => setAsk({ kind: 'purge', row: r })} />}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-              </tbody>
-            </table>
-          </div>
-          <WorklistPager className="wl-teal" loading={loading}
-            total={error ? 0 : meta?.total ?? 0} page={meta?.current_page ?? page} pageSize={perPage}
-            onPage={setPage} onPageSize={n => { setPerPage(n); setPage(1); }} />
-        </div>
-      </CvCard>
+          search={dq} onSearch={setQ} placeholder="Search by credential ID, name, category or owner..." />
+        <MasterSubTabs list ariaLabel="Vault" value={vault} onChange={setVault}
+          tabs={VAULT_TABS.map(v => ({ key: v.key, label: v.label, icon: <Svg d={v.icon} />, count: counts?.[v.key]?.[tab as keyof BinCounts] ?? 0 }))} />
+        <CvTable columns={columns} rows={rows} rowKey={r => r.id} loading={shimmer}
+          empty={error
+            ? <CvEmpty icon={IC.bin} title="Could not load the recycle bin" sub={error} action={<MasterListEmptyAction onClick={refresh}>Try again</MasterListEmptyAction>} />
+            : <CvEmpty icon={IC.bin} title={dq ? 'No items match your search' : 'The recycle bin is empty'}
+              sub={dq ? 'Try a credential name, ID, owner or category.' : `Credentials you move to the bin stay here for ${days} days.`} />} />
+        <TableFooter loading={loading} unit="items"
+          total={error ? 0 : meta?.total ?? 0} page={meta?.current_page ?? page} pageSize={perPage}
+          onPage={setPage} onPageSize={n => { setPerPage(n); setPage(1); }} />
+      </MasterPanel>
 
       {ask && (
         <ConfirmModal
           icon={IC.bin}
           title={ask.kind === 'empty' ? 'Empty the recycle bin?' : 'Delete permanently?'}
           sub="This cannot be undone."
-          cred={askRow ? { icon: typeOf(askRow.type)?.icon, name: askRow.name, code: askRow.code, meta: ` · ${askRow.type_label}`, risk: askRow.risk } : undefined}
+          cred={askRow ? { icon: typeOf(askRow.type)?.icon, name: askRow.name, code: askRow.code, meta: askRow.type_label, risk: askRow.risk } : undefined}
           points={[
             ask.kind === 'purge'
               ? { icon: IC.del, title: 'All saved data is erased', text: <><b>{askRow?.name}</b> and all its saved data will be erased.</> }
@@ -364,7 +303,6 @@ function RetentionModal({ vault, current: listDays, options, fixed: listFixed, c
         confirmLabel="Confirm & Delete"
         confirmIcon={IC.bin}
         busy={busy}
-        lockBusy
         busyLabel="Deleting…"
         onConfirm={() => commit(true)}
         onClose={() => { if (!busy) setWarn(null); }}
@@ -372,7 +310,7 @@ function RetentionModal({ vault, current: listDays, options, fixed: listFixed, c
         <div className="rb-impact">
           {rows.map(it => (
             <div key={it.id} className="rb-impact__row">
-              <span className="whm-idpill">{it.code}</span>
+              <MkTag>{it.code}</MkTag>
               <b title={it.name}>{it.name}{it.in_my_bin === false && it.owner && <em className="rb-impact__who">{it.owner}'s bin</em>}</b>
               <small>{it.days_in_bin} {it.days_in_bin === 1 ? 'day' : 'days'} in bin</small>
             </div>
@@ -383,43 +321,32 @@ function RetentionModal({ vault, current: listDays, options, fixed: listFixed, c
   }
 
   return (
-    <CvPortal onClose={onClose}>
-      <div className="dl-ov">
-        <div className="dl-modal rb-ret" role="dialog" aria-modal="true" aria-label="Retention period" aria-busy={loading || busy || undefined}>
-          {busy && (
-            <div role="status" aria-live="polite" className="cv-lock">
-              <div className="cv-lock__box"><span className="cv-lock__spin" />Saving…</div>
-            </div>
-          )}
-          <div className="dl-ico rb-ret__ico"><Svg icon="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2" size={30} sw={2.1} /></div>
-          <div className="dl-title">Retention period</div>
-          <div className="dl-text">Choose how long credentials stay in the recycle bin before they are permanently deleted.
-            {ret && ` One period for My Vault and Critical Vault${ret.scope === 'branch' && ret.branch?.name
-              ? `, for everyone in ${ret.branch.name}.` : ' — the company default, for every branch without its own period.'}`}</div>
-          {loading ? (
-            <div className="rb-ret__shim" role="status" aria-label="Loading the retention period">
-              <div className="rb-opts">{opts.map(o => <i key={o} className="rb-ret__shim-opt" />)}</div>
-              <i className="rb-ret__shim-note" />
-            </div>
-          ) : <>
-          <div className="rb-opts">
-            {opts.map(o => (
-              <button key={o} type="button" data-h40="skip" className={`rb-opt${o === d ? ' is-on' : ''}`} disabled={locked && o !== d}
-                onClick={() => { if (!locked) setD(o); }}><b>{o}</b><small>days</small></button>
-            ))}
-          </div>
-          <div className="rb-ret__note"><Svg d={I_INFO} size={12} /><span>{fixed
-            ? `The Critical Vault keeps binned items a fixed ${current} days. This period cannot be changed.`
-            : loadErr ? loadErr
-              : !canChange ? 'Only a Vault Admin (client admin or Branch Admin) can change the retention period.'
-                : (ret?.note ?? 'Items already older than the new period are deleted right away.')}</span></div>
-          </>}
-          <div className="dl-actions">
-            <button type="button" data-h40="skip" className="dl-cancel" disabled={busy} onClick={onClose}>Cancel</button>
-            <button type="button" data-h40="skip" className="dl-go rb-save" disabled={busy || locked || loading} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
-          </div>
+    <CvPopup size="narrow" icon={I_CLOCK} title="Retention period" busy={busy} onClose={onClose}
+      sub="How long credentials stay in the recycle bin before they are permanently deleted."
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} disabled={locked || loading} onClick={save}>{busy ? 'Saving…' : 'Save'}</MasterPopupButton>
+      </>}>
+      {ret && <p className="cv-note">{`One period for My Vault and Critical Vault${ret.scope === 'branch' && ret.branch?.name
+        ? `, for everyone in ${ret.branch.name}.` : ' — the company default, for every branch without its own period.'}`}</p>}
+      {loading ? (
+        <div className="rb-ret__shim" role="status" aria-label="Loading the retention period">
+          <div className="rb-opts">{opts.map(o => <i key={o} className="rb-ret__shim-opt" />)}</div>
+          <i className="rb-ret__shim-note" />
         </div>
+      ) : <>
+        <div className="rb-opts">
+          {opts.map(o => (
+            <button key={o} type="button" data-h40="skip" className={`rb-opt${o === d ? ' is-on' : ''}`} disabled={locked && o !== d}
+              onClick={() => { if (!locked) setD(o); }}><b>{o}</b><small>days</small></button>
+          ))}
       </div>
-    </CvPortal>
+        <div className="rb-ret__note"><Svg d={I_INFO} size={12} /><span>{fixed
+          ? `The Critical Vault keeps binned items a fixed ${current} days. This period cannot be changed.`
+          : loadErr ? loadErr
+            : !canChange ? 'Only a Vault Admin (client admin or Branch Admin) can change the retention period.'
+              : (ret?.note ?? 'Items already older than the new period are deleted right away.')}</span></div>
+      </>}
+    </CvPopup>
   );
 }

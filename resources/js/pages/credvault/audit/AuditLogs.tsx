@@ -2,10 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, type AuditEvent, type AuditGroup, type PageMeta } from '../cvApi';
-import { MasterDatePicker } from '../../../components/ui/MasterDatePicker';
-import WorklistPager from '../../../components/ui/WorklistPager';
-import { CvPage, CvStrip, StripBtn, CvTabsRow, Svg, IC, cap, errMsg, useCvMeta, useDebounced } from '../shared';
-import { FitCard } from '../fitCard';
+import { MasterDateField, MasterField, MasterListEmptyAction, MasterPanel, MasterPopupButton, MasterScrollArea, TableFooter } from '../../../components/master-kit';
+import { CvEmpty, CvPage, CvStrip, StripBtn, CvTabsRow, Svg, IC, cap, errMsg, useCvMeta } from '../shared';
 import './audit.css';
 
 const CAL = '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>';
@@ -59,8 +57,7 @@ export default function AuditLogs() {
   const [action] = useState(params.get('action') ?? '');
   const [credId, setCredId] = useState<number | null>(Number(params.get('credential_id')) || null);
   const [credLabel, setCredLabel] = useState<string>(params.get('credential') ?? '');
-  const [q, setQ] = useState('');
-  const dq = useDebounced(q.trim());
+  const [dq, setQ] = useState('');   // the search box waits for a typing pause itself
 
   const [rows, setRows] = useState<AuditEvent[]>([]);
   const [apiGroups, setApiGroups] = useState<AuditGroup[]>([]);
@@ -157,30 +154,19 @@ export default function AuditLogs() {
     groups.push({ id, k: ag ? ag.label : dayLbl(e.at), sub: ag ? ag.date_display : fallbackDay, n: ag ? ag.events : 1, L: [e] });
   });
   const filtered = !!(dq || action || credId);
-  /* The list shimmers whenever it is being fetched (first load, tab, period, page, search) and
-     while a typed search waits out its debounce, so the results on screen are never mistaken for
-     the answer to what was just typed (CS-1484: the old rows only dimmed, so search looked stuck). */
-  const busy = loading || q.trim() !== dq;
-
   const list = () => {
     if (err) {
       return (
-        <div className="alh-empty">
-          <span><Svg d={ALERT} size={24} /></span><b>Could not load the audit log</b><small>{err}</small>
-          <button type="button" data-h40="skip" className="al-pop__btn is-pri cva-retry" onClick={load}>Try again</button>
-        </div>
+        <CvEmpty icon={ALERT} title="Could not load the audit log" sub={err} action={<MasterListEmptyAction onClick={load}>Try again</MasterListEmptyAction>} />
       );
     }
-    if (busy) {
+    if (loading) {
       return <div className="alh cva-shim" role="status" aria-label="Loading audit events">{Array.from({ length: 6 }, (_, i) => <div key={i} className="cva-shim__row"><i /><i /><i /></div>)}</div>;
     }
     if (!rows.length) {
       return (
-        <div className="alh-empty">
-          <span><Svg d={PULSE} size={24} /></span>
-          <b>{filtered ? 'No events match your search' : 'No activity in this period'}</b>
-          <small>{filtered ? 'Try a user, credential, action or event ID.' : 'Choose a longer period to see older events.'}</small>
-        </div>
+        <CvEmpty icon={PULSE} title={filtered ? 'No events match your search' : 'No activity in this period'}
+          sub={filtered ? 'Try a user, credential, action or event ID.' : 'Choose a longer period to see older events.'} />
       );
     }
     return (
@@ -250,21 +236,25 @@ export default function AuditLogs() {
   };
 
   return (
-    <CvPage className="mv-page al-page">
+    <CvPage className="al-page">
       <CvStrip icon={LOG} title="Audit Logs"
         sub="Every view, copy, share, approval and policy change across CredVault — for you and your team, time-stamped."
-        actions={<StripBtn icon={IC.download} onClick={exportLogs} disabled={exporting || loading}>{exporting ? 'Exporting…' : 'Export Logs'}</StripBtn>} />
+        actions={<StripBtn icon={IC.download} onClick={exportLogs} disabled={exporting || loading}>{exporting ? 'Exporting…' : 'Export Logs'}</StripBtn>}
+        brief={{
+          sub: 'Keeping a time-stamped record of who did what with every credential.',
+          steps: [
+            { icon: PULSE, title: 'Record Every Action', desc: 'Views, copies, shares, approvals and policy changes are logged as they happen.' },
+            { icon: IC.users, title: 'Follow You or Your Team', desc: 'Switch between all activity, your own actions and what your team did.' },
+            { icon: CAL, title: 'Narrow It Down', desc: 'Pick a period, search, or click a credential name to see only its history.' },
+            { icon: IC.download, title: 'Export for Review', desc: 'Download the filtered log to share with an auditor or keep on file.' },
+          ],
+        }} />
 
-
-      {/* FitCard: the card is exactly as tall as the screen allows (down to the footer) and the
-          timeline scrolls inside it, so the page itself never scrolls - a whole-page scroll here
-          lagged. audit.css makes the card a column with the pager pinned at its foot. */}
-      <FitCard>
-        <CvTabsRow className="tvc-top al-top"
+      <MasterPanel>
+        <CvTabsRow
           tabs={TABS.map(([k, l, ico]) => ({ key: k, label: l, icon: ico, count: tabs[k] }))}
           active={tab} onTab={k => setTab(k as typeof tab)}
           extra={
-          <div className="al-tools">
             <div className="cva-rangewrap">
               <div className="al-range">
                 {RANGES.map(([k, l]) => (
@@ -277,14 +267,9 @@ export default function AuditLogs() {
               {pop && <CustomRange from={from} to={to} onClose={() => setPop(false)}
                 onApply={(f, t) => { setFrom(f); setTo(t); setRange('custom'); setPop(false); }} />}
             </div>
-            <div className="bst-search parch-search whm-main-search">
-              <Svg d={IC.search} size={14} stroke="#94a3b8" />
-              <input type="text" value={q} placeholder="Search user, credential, action or event ID..." onChange={e => setQ(e.target.value)} aria-label="Search" autoComplete="off"
-                maxLength={100} /* the API refuses q over 100 chars (422), which emptied the whole list */ />
-              {q && <button type="button" className="bst-search-clear" onClick={() => setQ('')} aria-label="Clear search"><Svg d={IC.close} size={13} sw={2.4} /></button>}
-            </div>
-          </div>
-          } />
+          }
+          search={dq} onSearch={v => setQ(v.slice(0, 100)) /* the API refuses q over 100 chars (422), which emptied the whole list */}
+          placeholder="Search user, credential, action or event ID..." />
 
         {/* Picked by clicking a credential name: the one filter the Figma has no control for. */}
         {credId && (
@@ -295,13 +280,13 @@ export default function AuditLogs() {
           </div>
         )}
 
-        {list()}
+        <MasterScrollArea>{list()}</MasterScrollArea>
         {!err && (
-          <WorklistPager className="wl-teal" loading={loading}
+          <TableFooter loading={loading} unit="events"
             total={pm?.total ?? 0} page={pm?.current_page ?? page} pageSize={perPage}
             onPage={setPage} onPageSize={n => setPerPage(n)} />
         )}
-      </FitCard>
+      </MasterPanel>
     </CvPage>
   );
 }
@@ -327,12 +312,11 @@ function CustomRange({ from, to, onApply, onClose }: { from: string; to: string;
   return (
     <div className="al-pop cva-pop" ref={ref} role="dialog" aria-label="Custom date range">
       <div className="al-pop__hd"><Svg d={CAL} size={14} /><b>Custom date range</b></div>
-      <div className="al-pop__f"><label>From</label><MasterDatePicker maxDate={today} value={f} onChange={v => { setF(v); setE(''); }} /></div>
-      <div className="al-pop__f"><label>To</label><MasterDatePicker maxDate={today} value={t} onChange={v => { setT(v); setE(''); }} /></div>
-      <div className="al-pop__err">{e}</div>
+      <MasterField label="From"><MasterDateField maxDate={today} value={f} onChange={v => { setF(v); setE(''); }} /></MasterField>
+      <MasterField label="To" error={e}><MasterDateField maxDate={today} value={t} invalid={!!e} onChange={v => { setT(v); setE(''); }} /></MasterField>
       <div className="al-pop__a">
-        <button type="button" data-h40="skip" className="al-pop__btn" onClick={onClose}>Cancel</button>
-        <button type="button" data-h40="skip" className="al-pop__btn is-pri" onClick={apply}>Apply</button>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary onClick={apply}>Apply</MasterPopupButton>
       </div>
     </div>
   );

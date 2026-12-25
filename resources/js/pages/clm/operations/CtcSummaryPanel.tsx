@@ -1,5 +1,6 @@
-import { useMemo, type ReactNode } from 'react';
-import { checkSpelling } from '../../../utils/spellCheck';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { checkSpelling, type SpellResult } from '../../../utils/spellCheck';
+import { checkSpellingFull, namesToWords } from '../../../utils/dictionarySpell';
 import { checkGrammar } from './ctcGrammar';
 import './ctc.css';
 
@@ -139,9 +140,23 @@ function Node({ tone, icon, children }: { tone: 'ok' | 'x' | 'p'; icon: ReactNod
 
 export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
   const draft = p.stage === 1 ? (p.draft ?? '') : '';
+  /* The contract's own names (parties, title, type, creator) are never spelling mistakes. */
+  const names = useMemo(() => namesToWords([p.title, p.typeName, p.createdBy, ...p.parties.flatMap(c => [c.name, c.referred])]),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [p.title, p.typeName, p.createdBy, p.parties.map(c => `${c.name}|${c.referred ?? ''}`).join('~')]);
+  /* Dictionary spelling (nspell, in a worker) once typing pauses; the instant check shows until it answers. */
+  const [full, setFull] = useState<{ draft: string; r: SpellResult } | null>(null);
+  useEffect(() => {
+    if (!draft.trim() || draft.length > REVIEW_MAX_CHARS) return;
+    let alive = true;
+    const t = setTimeout(() => {
+      checkSpellingFull(draft, names).then(r => { if (alive) setFull({ draft, r }); }).catch(() => { /* keep the instant check */ });
+    }, 500);
+    return () => { alive = false; clearTimeout(t); };
+  }, [draft, names]);
   const review = useMemo(() => {
     if (!draft.trim() || draft.length > REVIEW_MAX_CHARS) return null;
-    const r = checkSpelling(draft);
+    const r = full?.draft === draft ? full.r : checkSpelling(draft);
     const g = checkGrammar(draft, r.words);
     // Same weighting as the prototype: spelling and grammar count half each.
     return {
@@ -153,8 +168,10 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
       spellCount: r.issues.length, grammarCount: g.issues.length,
       sentences: g.sentences,
       placeholders: (draft.match(/\{\{[^{}]+\}\}/g) ?? []).length,
+      // A clause from the library goes in as its <h3> name heading (as the clause picker counts them).
+      clauses: [...draft.matchAll(/<h3\b[^>]*>([\s\S]*?)<\/h3>/gi)].filter(m => m[1].replace(/<[^>]+>|&nbsp;/g, '').trim()).length,
     };
-  }, [draft]);
+  }, [draft, full]);
 
   const completed = Math.max(0, Math.min(p.stage - 1, p.totalStages));
   const sections = p.stage === 1 ? Math.max(0, Math.min(p.sectionsDone ?? 0, 3)) : 0;
@@ -309,7 +326,8 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
                 <div className="csp-cq__strip">
                   <span><b>{review.words}</b>words</span><i />
                   <span><b>{review.sentences}</b>{review.sentences === 1 ? 'sentence' : 'sentences'}</span><i />
-                  <span><b>{review.placeholders}</b>{review.placeholders === 1 ? 'placeholder' : 'placeholders'}</span>
+                  <span><b>{review.placeholders}</b>{review.placeholders === 1 ? 'placeholder' : 'placeholders'}</span><i />
+                  <span><b>{review.clauses}</b>{review.clauses === 1 ? 'clause' : 'clauses'}</span>
                 </div>
                 <div className="csp-cq__mets">
                   {meter(I.pen, 'Grammar', review.grammar, review.grammarCount ? plural(review.grammarCount, 'issue', 'issues') : 'No grammar issues')}

@@ -95,7 +95,7 @@
   backdrop-filter: blur(6px);
 }
 .mk-vw-hd__id em { width: 26px; display: flex; align-items: center; justify-content: center; background: linear-gradient(145deg, #fff, #cffafe); color: #0e7490; }
-.mk-vw-hd__id b { display: flex; align-items: center; padding: 0 10px; color: #fff; font: 600 12px 'Geist Mono', monospace; letter-spacing: .04em; }
+.mk-vw-hd__id b { display: flex; align-items: center; padding: 0 10px; color: #fff; font: 600 12px var(--font-sans); letter-spacing: .04em; }
 .mk-vw-hd__l2 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .mk-vw-hd__cat { display: flex; align-items: baseline; gap: 6px; color: #fff; font: 700 12px/1.3 'DM Sans', sans-serif; }
 .mk-vw-hd__cat em { color: rgba(255, 255, 255, .75); font-size: 11px; font-style: normal; font-weight: 500; }
@@ -301,7 +301,6 @@
   box-shadow: 0 10px 24px -6px rgba(8, 145, 178, .65), inset 0 1px 0 rgba(255, 255, 255, .25);
 }
 .mk-vw-btn--primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 12px 26px -6px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .25); }
-.mk-vw-btn--primary:disabled { opacity: .6; cursor: not-allowed; transform: none; }
 .mk-vw-btn--ghost { border: 1.5px solid #d4f4fa; background: #fff; color: #0f2b3d; box-shadow: 0 2px 6px rgba(17, 156, 184, .08); }
 .mk-vw-btn--ghost:hover { border-color: #b5f1fd; background: #f1fcfe; }
 [data-bs-theme="dark"] .mk-vw-btn--ghost { border-color: rgba(103, 232, 249, .25); background: transparent; color: #cfe3ea; box-shadow: none; }

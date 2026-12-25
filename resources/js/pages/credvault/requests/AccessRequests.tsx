@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import { MasterListEmptyAction, MasterPanel, MkAction, MkActions, MkClip, MkCode, MkLine, MkPill, MkPlace, MkSr, MkStack, TableFooter, type MasterColumn, type MkTone } from '../../../components/master-kit';
 import { useToast } from '../../../contexts/ToastContext';
 import { CV_ROUTES, type AccessRequestRow, type PageMeta } from '../cvApi';
 import { arData } from './arData';
 import {
-  CvBrief, CvPage, CvPortal, CvStrip, CvTabsRow, EmptyRow, ShimRows, StripBtn, Svg,
-  errMsg, fmtDate, fmtTime, mmss, useCvMeta, useDebounced, useNow, type CvTab,
+  ConfirmModal, CvEmpty, CvPage, CvStrip, CvTable, CvTabsRow, NameCell, PersonCell, StripBtn, Svg,
+  errMsg, fmtDate, fmtTime, mmss, useCvMeta, useNow, type CvTab,
 } from '../shared';
-import { FitCard } from '../fitCard';
-import './requests.css';
 
 /* ─────────────────────────────────────────────────────────────────────────
  * CredVault · Access Request Management — requests to unlock critical
@@ -43,7 +41,6 @@ const TABS: { key: string; label: string; icon: string; empty: string }[] = [
   { key: 'rejected', label: 'Rejected Requests', icon: I.rejected, empty: 'No rejected requests' },
 ];
 
-const COLS = ['Sr. No', 'Request ID', 'Credential', 'Requested By', 'Reason', 'Access Window', 'Vault Admin', 'Reporting Manager', 'Status', 'Action'];
 const POLL_MS = 30_000;
 
 type Stage = NonNullable<AccessRequestRow['admin']> | NonNullable<AccessRequestRow['manager']>;
@@ -56,27 +53,21 @@ const credSub = (x: AccessRequestRow) => {
 const roleLine = (x: AccessRequestRow) =>
   x.requester.role_line ?? [x.requester.designation, x.requester.department].filter(Boolean).join(' · ');
 
-/** One approver cell (the prototype's arAppr). */
+/** One approver cell: who decides, and where their decision stands. */
 function Approver({ st, role, waitTxt, anyName }: { st: Stage | null; role: string; waitTxt: string; anyName: string }) {
   const s = st?.status;
   if (!st || (s !== 'pending' && s !== 'approved' && s !== 'rejected')) {
-    return (
-      <div className="ar-ap ar-ap--wait">
-        <span className="ar-ap__av"><Svg d={I.clock} size={11} sw={2.1} /></span>
-        <div><b>{role}</b><em>{waitTxt}</em></div>
-      </div>
-    );
+    return <MkPlace icon={<Svg d={I.clock} />} title={role}><MkLine>{waitTxt}</MkLine></MkPlace>;
   }
-  const who = st.decided_by?.name ?? st.user?.name ?? anyName;
-  const lbl = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' }[s];
-  const at = st.decided_at ? fmtTime(st.decided_at) : '';
+  const [lbl, tone] = ({ pending: ['Pending', 'amber'], approved: ['Approved', 'green'], rejected: ['Rejected', 'crimson'] } as Record<string, [string, MkTone]>)[s];
   return (
-    <div className={`ar-ap ar-ap--${s}`} title={s === 'rejected' && st.note ? `Reason: ${st.note}` : undefined}>
-      <span className="ar-ap__av">{st.decided_by?.initials ?? st.user?.initials ?? '··'}</span>
-      <div><b>{who}</b><em><i />{lbl}{at ? ` · ${at}` : ''}</em></div>
-    </div>
+    <PersonCell name={st.decided_by?.name ?? st.user?.name ?? anyName} initials={st.decided_by?.initials ?? st.user?.initials ?? '··'}>
+      <MkPill dot tone={tone} title={s === 'rejected' && st.note ? `Reason: ${st.note}` : undefined}>{lbl}{st.decided_at ? ` · ${fmtTime(st.decided_at)}` : ''}</MkPill>
+    </PersonCell>
   );
 }
+
+const awaitingForward = (x: AccessRequestRow) => x.stage === 'manager' && x.manager?.status === 'after_admin';
 
 type Dialog = { kind: 'reject' | 'cancel' | 'lock'; row: AccessRequestRow } | null;
 
@@ -86,8 +77,7 @@ export default function AccessRequests() {
   const { typeOf } = useCvMeta();
 
   const [tab, setTab] = useState('all');
-  const [q, setQ] = useState('');
-  const dq = useDebounced(q);
+  const [dq, setQ] = useState('');   // the search box waits for a typing pause itself
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
   const [rows, setRows] = useState<AccessRequestRow[]>([]);
@@ -185,184 +175,116 @@ export default function AccessRequests() {
   const tabDef = TABS.find(t => t.key === tab) ?? TABS[0];
 
   const statusCell = (x: AccessRequestRow) => {
+    const cell = (tone: MkTone, label: string, sub: ReactNode, icon?: ReactNode, title?: string) => (
+      <MkStack><MkPill dot tone={tone}>{label}</MkPill><MkLine icon={icon} title={title}>{typeof sub === 'string' ? <MkClip text={sub} max={26} /> : sub}</MkLine></MkStack>
+    );
     if (x.display_status === 'pending') {
       const fwd = x.stage === 'manager' && x.manager?.status === 'after_admin';
-      return <><span className="ar-st ar-st--pending"><i />Pending</span><small className="ar-st__sub">{fwd ? 'Vault Admin approved · awaiting forward' : x.status_label}</small></>;
+      return cell('amber', 'Pending', fwd ? 'Vault Admin approved · awaiting forward' : x.status_label);
     }
     if (x.display_status === 'approved') {
       const live = left(x);
-      return (
-        <>
-          <span className="ar-st ar-st--approved"><i />{live > 0 ? 'Unlocked' : 'Approved'}</span>
-          {live > 0
-            ? <small className="ar-st__sub ar-cd" title={`Locks again at ${fmtTime(x.expires_at)}`}><Svg d={I.timer} size={10} />{mmss(live)} left</small>
-            : <small className="ar-st__sub">{x.status_label}</small>}
-        </>
-      );
+      return live > 0
+        ? cell('green', 'Unlocked', <b>{mmss(live)} left</b>, <Svg d={I.timer} />, `Locks again at ${fmtTime(x.expires_at)}`)
+        : cell('green', 'Approved', x.status_label);
     }
-    if (x.display_status === 'rejected') {
-      return <><span className="ar-st ar-st--rejected"><i />Rejected</span><small className="ar-st__sub">{x.status_label.replace(/^Rejected /, '')}</small></>;
-    }
-    return (
-      <>
-        <span className={`ar-st ar-st--${x.display_status}`}><i />{x.display_status === 'reset' ? 'Reset' : 'Cancelled'}</span>
-        <small className="ar-st__sub">{x.status_label}</small>
-      </>
-    );
+    if (x.display_status === 'rejected') return cell('crimson', 'Rejected', x.status_label.replace(/^Rejected /, ''));
+    return cell('grey', x.display_status === 'reset' ? 'Reset' : 'Cancelled', x.status_label);
   };
+
+  const columns: MasterColumn<AccessRequestRow>[] = [
+    { key: 'sr', label: 'Sr. No', width: 56, render: (_x, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Request ID', width: 116, render: x => <MkCode code={x.code} date={`${fmtDate(x.created_at)} · ${fmtTime(x.created_at)}`} /> },
+    { key: 'name', label: 'Credential', width: 204, align: 'left',
+      render: x => <NameCell row={{ name: x.credential?.name ?? 'Deleted credential' }} typeIcon={x.credential ? typeOf(x.credential.type)?.icon : undefined} sub={<MkClip text={credSub(x)} max={28} />} /> },
+    { key: 'by', label: 'Requested By', width: 160, align: 'left',
+      render: x => <PersonCell name={x.requester.is_me ? 'You' : x.requester.name} initials={x.requester.initials}><MkLine><MkClip text={roleLine(x)} max={22} /></MkLine></PersonCell> },
+    { key: 'reason', label: 'Reason', width: 136, align: 'left', render: x => <MkLine><MkClip text={x.reason || '—'} max={26} /></MkLine> },
+    { key: 'win', label: 'Access Window', width: 92, render: x => <MkPill icon={<Svg d={I.clock} />}>{x.duration_label}</MkPill> },
+    { key: 'admin', label: 'Vault Admin', width: 168, align: 'left', render: x => <Approver st={x.admin} role="Vault Admin" waitTxt="Not required" anyName="Any Branch Admin" /> },
+    { key: 'mgr', label: 'Reporting Manager', width: 168, align: 'left',
+      render: x => (
+        <Approver st={x.manager} role="Manager" anyName="Reporting Manager"
+          waitTxt={!x.manager || x.manager.status === 'not_required' || x.admin?.status === 'rejected' ? 'Not required' : awaitingForward(x) ? 'Awaiting forward' : 'After Vault Admin'} />
+      ) },
+    { key: 'status', label: 'Status', width: 136, render: statusCell },
+    { key: 'act', label: 'Action', width: 272,
+      render: x => {
+        const busy = busyIds.has(x.id);
+        // The manager stage opens only once the requester forwards it (raise-manager); until then approve is refused (409).
+        const wait = awaitingForward(x);
+        const asRole = x.stage === 'admin' ? 'Vault Admin' : 'Reporting Manager';
+        const why = (ok: boolean, verb: string) => (wait ? 'The requester has not forwarded this to the manager yet' : ok ? `${verb} as ${asRole}` : undefined);
+        return (
+          <MkActions>
+            <span title={why(x.can.approve, 'Approve')}>
+              <MkAction showLabel icon={<Svg d={I.ok} />} label={approving === x.id ? 'Approving…' : 'Approve'} busy={approving === x.id}
+                disabled={!x.can.approve || wait || busy} onClick={() => approve(x)} />
+            </span>
+            <span title={why(x.can.reject, 'Reject')}>
+              <MkAction soft showLabel icon={<Svg d={I.no} />} label="Reject" disabled={!x.can.reject || wait || busy} onClick={() => openDialog('reject', x)} />
+            </span>
+            {x.can.lock && <MkAction soft icon={<Svg d={I.lock} />} label="Lock now — before the window ends" disabled={busy} onClick={() => openDialog('lock', x)} />}
+            {x.can.cancel && <MkAction soft icon={<Svg d={I.rejectHd} />} label="Cancel — withdraw this request" disabled={busy} onClick={() => openDialog('cancel', x)} />}
+          </MkActions>
+        );
+      } },
+  ];
 
   const d = dialog?.row;
   const dType = d?.credential ? typeOf(d.credential.type) : undefined;
 
   return (
-    <CvPage className="mv-page tv-page ar-page">
+    <CvPage>
       <CvStrip
         icon={I.req}
         title="Access Request Management"
         sub="Review requests to unlock critical credentials — each request needs approval from the Vault Admin and the Reporting Manager."
         actions={<StripBtn icon={I.vault} onClick={() => navigate(CV_ROUTES.critical)}>Critical Vault</StripBtn>}
-      />
-      <CvBrief
-        icon={I.req}
-        label="Access Request Management"
-        sub="Controlling who can unlock critical credentials with two-person approval and time-limited access."
-        steps={[
+        brief={{
+          sub: "Controlling who can unlock critical credentials with two-person approval and time-limited access.",
+          steps: [
           { icon: I.inbox, title: 'Receive Request', desc: 'A request is raised from the Critical Vault with a reason and the access window needed.' },
           { icon: I.admin, title: 'Vault Admin Review', desc: 'The Vault Admin checks the reason and approves or rejects the request first.' },
           { icon: I.mgr, title: 'Reporting Manager Approval', desc: 'After the Vault Admin, the requester’s reporting manager gives the second approval.' },
           { icon: I.timer, title: 'Time-limited Access', desc: 'Once both approve, the credential unlocks for the requested window and then locks again.' },
-        ]}
+          ],
+        }}
       />
-      <FitCard pane>
+      <MasterPanel>
         <CvTabsRow tabs={cvTabs} active={tab} onTab={k => { setTab(k); setPage(1); }}
-          search={q} onSearch={setQ} placeholder="Search by request ID, credential, requester, reason or window..." />
-        <div id="arListWrap" className="tvc-list">
-          <div className="whm-tblwrap">
-            <table className="whm-tbl mv-tbl ar-tbl">
-              <thead><tr>{COLS.map((c, i) => <th key={c} className={`ar-th-${i}`}>{c}</th>)}</tr></thead>
-              <tbody>
-                {loading ? <ShimRows cols={COLS.length} rows={perPage} /> : error ? (
-                  <EmptyRow cols={COLS.length} title="Could not load requests" sub={error}
-                    action={<button type="button" className="ar-btn ar-btn--no" style={{ marginTop: 10 }} onClick={() => load()}>Try again</button>} />
-                ) : !rows.length ? (
-                  <tr>
-                    <td colSpan={COLS.length} className="mv-empty">
-                      <div className="mv-empty__box">
-                        <div className="mv-empty__ico"><Svg d={I.all} size={24} /></div>
-                        <div className="mv-empty__t">{dq ? 'No requests match your search' : tabDef.empty}</div>
-                        <div className="mv-empty__s">{dq ? 'Try a request ID, credential, person, reason or access window.' : 'Requests raised from the Critical Vault will appear here.'}</div>
-                      </div>
-                    </td>
-                  </tr>
-                ) : rows.map((x, i) => {
-                  const T = x.credential ? typeOf(x.credential.type) : undefined;
-                  const asRole = x.stage === 'admin' ? 'Vault Admin' : 'Reporting Manager';
-                  const busy = busyIds.has(x.id);
-                  // The manager stage opens only once the requester forwards it (raise-manager); until then approve is refused (409).
-                  const awaitingForward = x.stage === 'manager' && x.manager?.status === 'after_admin';
-                  const canDecide = (ok: boolean) => ok && !awaitingForward;
-                  const mgrWait = x.manager?.status === 'not_required' || x.admin?.status === 'rejected' ? 'Not required'
-                    : awaitingForward ? 'Awaiting forward' : 'After Vault Admin';
-                  return (
-                    <tr key={x.id}>
-                      <td><span className="whm-sr">{start + i + 1}</span></td>
-                      <td><div className="whm-idcell"><span className="whm-idpill">{x.code}</span><span className="whm-iddate">{fmtDate(x.created_at)} · {fmtTime(x.created_at)}</span></div></td>
-                      <td>
-                        <div className="whm-namecell">
-                          <span className="whm-namecell__ico"><Svg icon={T?.icon ?? 'lock'} size={15} /></span>
-                          <div className="whm-namecell__t"><b>{x.credential?.name ?? 'Deleted credential'}</b><span className="whm-namecell__loc">{credSub(x)}</span></div>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="mv-ownc">
-                          <span className="mv-ownc__av">{x.requester.initials}</span>
-                          <div><b>{x.requester.is_me ? 'You' : x.requester.name}</b><span className="ar-sub">{roleLine(x)}</span></div>
-                        </div>
-                      </td>
-                      <td><span className="ar-reason" title={x.reason ?? ''}>{x.reason || '—'}</span></td>
-                      <td><span className="ar-win"><Svg d={I.clock} size={11} sw={2.1} />{x.duration_label}</span></td>
-                      <td><Approver st={x.admin} role="Vault Admin" waitTxt="Not required" anyName="Any Branch Admin" /></td>
-                      <td><Approver st={x.manager} role="Manager" waitTxt={x.manager ? mgrWait : 'Not required'} anyName="Reporting Manager" /></td>
-                      <td><div className="ar-stc">{statusCell(x)}</div></td>
-                      <td>
-                        <div className="ar-acts">
-                          <button type="button" data-h40="skip" className="ar-btn ar-btn--ok" disabled={!canDecide(x.can.approve) || busy}
-                            title={awaitingForward ? 'The requester has not forwarded this to the manager yet' : x.can.approve ? `Approve as ${asRole}` : undefined} onClick={() => approve(x)}
-                            aria-busy={approving === x.id || undefined}>
-                            {approving === x.id ? <><span className="cp-spin cp-spin--sm" />Approving…</> : <><Svg d={I.ok} size={12} sw={2.1} />Approve</>}
-                          </button>
-                          <button type="button" data-h40="skip" className="ar-btn ar-btn--no" disabled={!canDecide(x.can.reject) || busy}
-                            title={awaitingForward ? 'The requester has not forwarded this to the manager yet' : x.can.reject ? `Reject as ${asRole}` : undefined} onClick={() => openDialog('reject', x)}>
-                            <Svg d={I.no} size={12} sw={2.1} />Reject
-                          </button>
-                          {x.can.lock && (
-                            <button type="button" data-h40="skip" className="ar-btn ar-btn--no" disabled={busy}
-                              title="Lock the credential again before the window ends" onClick={() => openDialog('lock', x)}>
-                              <Svg d={I.lock} size={12} sw={2.1} />Lock now
-                            </button>
-                          )}
-                          {x.can.cancel && (
-                            <button type="button" data-h40="skip" className="ar-btn ar-btn--no" disabled={busy}
-                              title="Withdraw this request" onClick={() => openDialog('cancel', x)}>
-                              <Svg d={I.no} size={12} sw={2.1} />Cancel
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <WorklistPager className="wl-teal" loading={loading}
-            total={meta.total} page={meta.current_page} pageSize={perPage}
-            onPage={setPage} onPageSize={n => { setPerPage(n); setPage(1); }} />
-        </div>
-      </FitCard>
+          search={dq} onSearch={setQ} placeholder="Search by request ID, credential, requester, reason or window..." />
+        <CvTable columns={columns} rows={rows} rowKey={x => x.id} loading={loading} skeletonRows={perPage}
+          empty={error
+            ? <CvEmpty icon={I.all} title="Could not load requests" sub={error} action={<MasterListEmptyAction onClick={() => load()}>Try again</MasterListEmptyAction>} />
+            : <CvEmpty icon={I.all} title={dq ? 'No requests match your search' : tabDef.empty}
+              sub={dq ? 'Try a request ID, credential, person, reason or access window.' : 'Requests raised from the Critical Vault will appear here.'} />} />
+        <TableFooter loading={loading} unit="requests"
+          total={meta.total} page={meta.current_page} pageSize={perPage}
+          onPage={setPage} onPageSize={n => { setPerPage(n); setPage(1); }} />
+      </MasterPanel>
 
-      {/* The prototype's arReject: the centred dl-modal, no reason box. Cancel and Lock now share it. */}
       {dialog && d && (
-        <CvPortal onClose={() => { if (!busyIds.has(d.id)) setDialog(null); }}>
-          <div className="dl-ov" onClick={e => { if (e.target === e.currentTarget && !busyIds.has(d.id)) setDialog(null); }}>
-            <div className="dl-modal arj" role="dialog" aria-modal="true"
-              aria-label={dialog.kind === 'reject' ? 'Reject access request?' : dialog.kind === 'lock' ? 'Lock this credential now?' : 'Cancel this request?'}>
-              <div className="dl-ico"><Svg d={dialog.kind === 'reject' ? I.rejectHd : dialog.kind === 'lock' ? I.lock : I.no} size={30} sw={2.1} /></div>
-              <div className="dl-title">{dialog.kind === 'reject' ? 'Reject access request?' : dialog.kind === 'lock' ? 'Lock this credential now?' : 'Cancel this request?'}</div>
-              <div className="dl-text">{dialog.kind === 'reject'
-                ? 'The requester will not be able to unlock this credential. They can raise a new request later.'
-                : dialog.kind === 'lock'
-                  ? 'The access window ends now. A new request is needed to unlock it again.'
-                  : 'The approvers will no longer see it. You can raise a new request later.'}</div>
-            <div className="arj-card">
-              <div className="arj-row">
-                <span className="arj-ico"><Svg icon={dType?.icon ?? 'lock'} size={16} /></span>
-                <div className="arj-t"><b>{d.credential?.name ?? 'Deleted credential'}</b><small>{credSub(d)}</small></div>
-                <span className="arj-rid">{d.code}</span>
-              </div>
-              <div className="arj-sep" />
-              <div className="arj-row">
-                <span className="arj-av">{d.requester.initials}</span>
-                <div className="arj-t"><b>{d.requester.is_me ? 'You' : d.requester.name}</b><small>{roleLine(d)}</small></div>
-                <span className="arj-win"><Svg d={I.clock} size={11} sw={2.1} />{d.duration_label}</span>
-              </div>
-            </div>
-            {dialog.kind === 'reject' && (
-              <div className="arj-as"><Svg d={I.shieldO} size={12} sw={2.1} />Rejecting as <b>{d.stage === 'admin' ? 'Vault Admin' : 'Reporting Manager'}</b></div>
-            )}
-              <div className="dl-actions">
-                <button type="button" data-h40="skip" className="dl-cancel" disabled={busyIds.has(d.id)} onClick={() => setDialog(null)}>Cancel</button>
-                <button type="button" data-h40="skip" className="dl-go" disabled={busyIds.has(d.id)} onClick={confirmDialog}>
-                  {/* CS-1462: a spinner while it runs, and the verb of what is happening. */}
-                  {busyIds.has(d.id) ? <span className="cp-spin cp-spin--sm" /> : <Svg d={dialog.kind === 'lock' ? I.lock : I.no} size={13} sw={2.1} />}
-                  {busyIds.has(d.id)
-                    ? (dialog.kind === 'reject' ? 'Rejecting…' : dialog.kind === 'lock' ? 'Locking…' : 'Cancelling…')
-                    : dialog.kind === 'reject' ? 'Reject Request' : dialog.kind === 'lock' ? 'Lock Now' : 'Cancel Request'}
-                </button>
-              </div>
-            </div>
+        <ConfirmModal
+          icon={dialog.kind === 'reject' ? I.rejectHd : dialog.kind === 'lock' ? I.lock : I.no}
+          title={dialog.kind === 'reject' ? 'Reject access request?' : dialog.kind === 'lock' ? 'Lock this credential now?' : 'Cancel this request?'}
+          sub={dialog.kind === 'reject'
+            ? 'The requester will not be able to unlock this credential. They can raise a new request later.'
+            : dialog.kind === 'lock'
+              ? 'The access window ends now. A new request is needed to unlock it again.'
+              : 'The approvers will no longer see it. You can raise a new request later.'}
+          cred={{ icon: dType?.icon, name: d.credential?.name ?? 'Deleted credential', code: d.code, meta: credSub(d) }}
+          busy={busyIds.has(d.id)}
+          confirmIcon={dialog.kind === 'lock' ? I.lock : I.no}
+          confirmLabel={dialog.kind === 'reject' ? 'Reject Request' : dialog.kind === 'lock' ? 'Lock Now' : 'Cancel Request'}
+          busyLabel={dialog.kind === 'reject' ? 'Rejecting…' : dialog.kind === 'lock' ? 'Locking…' : 'Cancelling…'}
+          onConfirm={confirmDialog} onClose={() => setDialog(null)}>
+          <div className="mb-cred">
+            <PersonCell name={d.requester.is_me ? 'You' : d.requester.name} initials={d.requester.initials}><MkLine>{roleLine(d)}</MkLine></PersonCell>
+            <MkPill icon={<Svg d={I.clock} />}>{d.duration_label}</MkPill>
           </div>
-        </CvPortal>
+          {dialog.kind === 'reject' && <p className="cv-note">Rejecting as <b>{d.stage === 'admin' ? 'Vault Admin' : 'Reporting Manager'}</b></p>}
+        </ConfirmModal>
       )}
     </CvPage>
   );

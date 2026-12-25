@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkActions, MkAction,
+  MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
 import TableFooter from '../../../components/ui/TableFooter';
@@ -222,7 +222,10 @@ export default function ClmCaseToCasePage() {
     }
     if (r.approval === 'rejected') {
       const who = list.find(a => String(a.status ?? '').toLowerCase() === 'rejected')?.name;
-      return <CtcStatusBox tone="x" icon="x" label="Rejected" value={val} segs={segs} foot={who || 'Rejected by approver'} footIcon={MasterIcon.user()}
+      /* Rejected: the count is the rejections (at least the one that rejected it), with that segment red. */
+      const nRej = Math.min(n, Math.max(rej, n ? 1 : 0));
+      const rSegs = rej ? segs : segs.map((sg, i) => (i === Math.max(0, segs.indexOf('p')) ? 'x' : sg));
+      return <CtcStatusBox tone="x" icon="x" label="Rejected" value={n ? <>{nRej}<small>/{n}</small></> : undefined} segs={rSegs} foot={who || 'Rejected by approver'} footIcon={MasterIcon.user()}
         tip={who ? `Rejected by ${who}` : undefined} />;
     }
     if (clar) return <CtcStatusBox tone="p" icon="c" label="Clarification" value={val} segs={segs} foot={`${clar} query raised`} footIcon={IC.clock} />;
@@ -265,8 +268,8 @@ export default function ClmCaseToCasePage() {
         return (
           <MkEntity size="lg" icon={IC.doc} title={r.title || 'Untitled contract'} maxChars={32}>
             {isSent(r)
-              ? <MkLine teal icon={IC.send}>Sent {dashDate(r.date)}{v ? ` · Contract V${v}` : ''}</MkLine>
-              : <MkLine teal icon={MasterIcon.edit()}>Draft{v ? ` · Contract V${v}` : ''}</MkLine>}
+              ? <MkSubLine icon={IC.send}>Sent {dashDate(r.date)}{v ? ` · Contract V${v}` : ''}</MkSubLine>
+              : <MkSubLine icon={MasterIcon.edit()}>Draft{v ? ` · Contract V${v}` : ''}</MkSubLine>}
           </MkEntity>
         );
       } },
@@ -397,7 +400,7 @@ export default function ClmCaseToCasePage() {
           onClose={() => setViewFor(null)} />
       )}
       {clarFor && (
-        <CtcClarificationDrawer mode="owner" code={clarFor.row.id} title={clarFor.row.title}
+        <CtcClarificationDrawer mode="owner" contractId={clarFor.row.dbId} code={clarFor.row.id} title={clarFor.row.title}
           state={clarFor.row.approval === 'approved' ? 'ok' : clarFor.row.approval === 'rejected' ? 'x' : 'p'}
           type={clarFor.row.type} typeCode={clarFor.row.type ? typeCodes[clarFor.row.type.trim().toLowerCase()] : undefined} version={clarFor.version}
           counterparty={clarFor.row.cp?.[0]} moreCounterparties={Math.max(0, (clarFor.row.cp?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarFor.row)}

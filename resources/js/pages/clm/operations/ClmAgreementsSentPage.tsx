@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   MasterPage, MasterHeader, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkActions, MkAction,
+  MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
 import TableFooter from '../../../components/ui/TableFooter';
@@ -21,7 +21,7 @@ import {
   type Approver, type Detail,
 } from './ctcListKit';
 import CtcClarificationDrawer, { type CtcNote } from './CtcClarificationDrawer';
-import CtcViewPopup from './CtcViewPopup';
+import CtcDocPreview from './CtcDocPreview';
 import './ctc.css';
 
 type SentRow = AwsContract & {
@@ -213,7 +213,7 @@ export default function ClmAgreementsSentPage() {
     { key: 'title', label: 'Contract Title', width: 300, align: 'left',
       render: r => (
         <MkEntity size="lg" icon={IC.doc} title={r.title || 'Untitled contract'} maxChars={34}>
-          <MkLine teal icon={IC.send}>Sent {dashDate(r.date)}{(r.version ?? extra[r.dbId]?.version) ? ` · Contract V${r.version ?? extra[r.dbId]?.version}` : ''}</MkLine>
+          <MkSubLine icon={IC.send}>Sent {dashDate(r.date)}{(r.version ?? extra[r.dbId]?.version) ? ` · Contract V${r.version ?? extra[r.dbId]?.version}` : ''}</MkSubLine>
         </MkEntity>
       ) },
     { key: 'type', label: 'Agreement Type', width: 210, align: 'left',
@@ -326,15 +326,11 @@ export default function ClmAgreementsSentPage() {
       {cpsFor && <CtcCounterpartiesPopup code={cpsFor.id} title={cpsFor.title} dbId={cpsFor.dbId} names={cpsFor.cp} labeled={cpsFor.cpLabeled} onClose={() => setCpsFor(null)} />}
       {apprFor && <CtcApproversPopup code={apprFor.id} title={apprFor.title} sent={apprFor.date} sentTime={sentTimeOf(apprFor)} state={stateOf(apprFor)} approvers={apprFor.approvers ?? []} rejReason={apprFor.rejReason} onClose={() => setApprFor(null)} />}
       {viewFor && (
-        <CtcViewPopup code={viewFor.id} title={viewFor.title} dbId={viewFor.dbId} type={viewType}
-          typeCode={typeCodeOf(viewFor) || (viewType ? typeCodes[viewType.trim().toLowerCase()] : undefined)}
-          from={viewFor.effDate} to={viewFor.endDate} org={viewFor.org} createdBy={viewFor.createdBy}
-          onShare={() => { setClarId(viewFor.id); setViewFor(null); }}
-          onEdit={lockWhy(viewFor) ? undefined : () => navigate(`/clm/case-to-case?edit=${viewFor.dbId}&back=sent`)}
-          onClose={() => setViewFor(null)} />
+        <CtcDocPreview dbId={viewFor.dbId} onClose={() => setViewFor(null)}
+          sub={[viewFor.title.trim(), viewFor.id, viewType].filter(Boolean).join(' · ')} />
       )}
       {clarRow && (
-        <CtcClarificationDrawer mode="owner" code={clarRow.id} title={clarRow.title} state={stateOf(clarRow)}
+        <CtcClarificationDrawer mode="owner" contractId={clarRow.dbId} code={clarRow.id} title={clarRow.title} state={stateOf(clarRow)}
           type={clarType} typeCode={typeCodeOf(clarRow) || (clarType ? typeCodes[clarType.trim().toLowerCase()] : undefined)}
           version={clarRow.version ?? extra[clarRow.dbId]?.version}
           counterparty={clarRow.cp?.[0]} moreCounterparties={Math.max(0, (clarRow.cp?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarRow)} referred={extra[clarRow.dbId]?.referred}

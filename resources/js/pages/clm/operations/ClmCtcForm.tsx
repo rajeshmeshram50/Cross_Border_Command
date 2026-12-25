@@ -10,7 +10,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = PdfjsWorkerUrl as unknown as string;
 import { MasterFormStyles } from '../../master/masterFormKit';
 import ClmInsertPlaceholderModal from '../document-masters/ClmInsertPlaceholderModal';
 import HeaderFooterPanel, { DEFAULT_HEADER, DEFAULT_FOOTER, formatPageNumber, type HeaderConfig, type FooterConfig } from '../../hrms/doc-templates/HeaderFooterPanel';
-import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, waitForPagination, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins } from './CtcRichEditor';
+import { useCtcEditor, useCtcPageCount, CtcEditorContent, waitForPagination, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins } from './CtcRichEditor';
 import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
@@ -481,7 +481,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
             onClose={() => setRjOpen(false)} />
         )}
         {shrOpen && (
-          <CtcClarificationDrawer mode="owner" zIndex={9100} code={ctcCode} title={agTitle}
+          <CtcClarificationDrawer mode="owner" contractId={workingId ?? undefined} zIndex={9100} code={ctcCode} title={agTitle}
             state={approval === 'approved' ? 'ok' : approval === 'rejected' ? 'x' : approval === 'clarification' ? 'c' : 'p'}
             type={agTypes.find(o => o.value === agType)?.fullLabel ?? (agType || undefined)} typeCode={agTypes.find(o => o.value === agType)?.code}
             version={mainVersionNo || undefined}
@@ -859,7 +859,7 @@ function Stage1(p: {
                   <div className="cfl-feat"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22 6 12 13 2 6" /></svg></span>Contact &amp; country auto-filled</div>
                   <div className="cfl-feat"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="16" y2="17" /></svg></span>Used across every contract stage</div>
                 </div>
-                <button type="button" className="cfl-add" onClick={p.onAddCp}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>Add Counterparty</button>
+                <MasterHeaderButton className="cfl-add" onClick={p.onAddCp}>{MasterIcon.plus()}Add Counterparty</MasterHeaderButton>
               </div>
             ) : (
               <CtcPartyCards parties={p.cps} locked={prevLocked} onRemove={p.onRemoveCp} onAdd={p.onAddCp}
@@ -910,7 +910,7 @@ function Stage1(p: {
                   <span className="cfm-card__ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg></span>
                   <div className="cfm-card__t"><b>Contract Counterparties</b><small>Parties this contract is executed with · and how each is referred to</small></div>
                   {!prevLocked && !['buyer', 'consignee', 'supplier'].every(tp => p.cps.some(c => (c.sourceType || c.badge || '').toLowerCase() === tp)) && (
-                    <button type="button" className="cfm-card__btn" onClick={p.onAddCp}><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg></span>Add Counterparty</button>
+                    <MasterHeaderButton onClick={p.onAddCp}>{MasterIcon.plus()}Add Counterparty</MasterHeaderButton>
                   )}
                 </div>
                 {p.cps.length === 0 ? (
@@ -934,7 +934,7 @@ function Stage1(p: {
                 <div className="cfm-sec"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>Agreement</span></div>
                 <MasterFormGrid cols={2}>
                   <MasterField label="Agreement Type" required error={errors.type && !p.agType ? 'Agreement type is required' : undefined} onAdd={prevLocked ? undefined : p.onAddAgType} addTitle="Add Agreement Type">
-                    <MasterPicker single showIcon softCode flat snug hideCount pageSize={50} noun="type" menuMinWidth={620}
+                    <MasterPicker single showIcon flat snug hideCount pageSize={50} noun="type" menuMinWidth={540}
                       menuClassName="ctc-pick-menu" groupIcon={AG_TYPE_ICO} chipIcon={AG_TYPE_ICO}
                       options={p.agTypes.map(o => ({
                         value: o.value, title: o.fullLabel ?? o.value, code: o.code,
@@ -981,7 +981,7 @@ function Stage1(p: {
                     <span className={`tdx__tag${has ? ' is-on' : ''}`}><i />{has && p.draftSavedAt ? 'DRAFT COMPLETED' : has ? 'DRAFT IN PROGRESS' : 'NOT STARTED'}</span>
                     <b className="tdx__t">Draft Contract Content</b>
                     <p className="tdx__s">
-                      Write the body of <b>{p.agTitle.trim() || 'this contract'}</b> in a full page editor
+                      Write the body of <b>{p.agTitle.trim() ? <MkClip text={p.agTitle.trim()} max={60} /> : 'this contract'}</b> in a full page editor
                       {typeName ? ` — ${typeName}` : ''}{n ? ` with ${n} counterpart${n === 1 ? 'y' : 'ies'}` : ''}. Your draft is kept when you come back here.
                     </p>
                     <div className="ctc-dx__btns">
@@ -1115,7 +1115,6 @@ function Stage1(p: {
                   }}
                   onSaveShortcut={() => { if (!p.editLock) void saveDraftClick(); }}
                 >
-                  <style>{CTC_EDITOR_CSS}</style>
                   <div className="clm-editor-split">
                     <div className="ctc-de-scroll">
                       <HeaderFooterPanel
@@ -1200,7 +1199,7 @@ function Stage1(p: {
               (() => {
               const waiting = navBusy;
               return (
-              <MasterHeaderButton onClick={midNext} disabled={waiting}>
+              <MasterHeaderButton onClick={midNext} busy={waiting}>
                 {navBusy ? 'Loading…' : 'Save & Next'}
                 {waiting
                   ? <svg className="ctc-spin" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
@@ -1230,7 +1229,7 @@ function Stage1(p: {
                 );
               })()
             ) : (
-              <MasterHeaderButton disabled={draftSaving || !htmlTextLength(p.draft ?? '')} title={htmlTextLength(p.draft ?? '') ? undefined : 'Write the contract content in the full page editor to enable'} onClick={saveDraftClick}>
+              <MasterHeaderButton busy={draftSaving} disabled={!htmlTextLength(p.draft ?? '')} title={htmlTextLength(p.draft ?? '') ? undefined : 'Write the contract content in the full page editor to enable'} onClick={saveDraftClick}>
                 {draftSaving ? <span className="mk-spin" aria-hidden="true" /> : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>}
                 {draftSaving ? 'Saving…' : 'Save Contract Draft'}
               </MasterHeaderButton>
@@ -1274,16 +1273,6 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
 }) {
   const [reminding, setReminding] = useState(false);
   const [signingOpen, setSigningOpen] = useState(false);
-  const [paperEl, setPaperEl] = useState<HTMLDivElement | null>(null);
-  const [paperH, setPaperH] = useState(0);
-  useEffect(() => {
-    if (!paperEl) return;
-    const ro = new ResizeObserver(es => { for (const e of es) setPaperH(e.contentRect.height); });
-    ro.observe(paperEl);
-    return () => ro.disconnect();
-  }, [paperEl]);
-  const WM_PAGE = 1040;
-  const wmPages = Math.max(1, Math.floor(paperH / WM_PAGE) + (paperH % WM_PAGE > WM_PAGE * 0.55 ? 1 : 0));
   const [vhOpen, setVhOpen] = useState(false);
   const [draftView, setDraftView] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
@@ -1342,7 +1331,6 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
     : draft;
   const previewDraft = (resolvedPreview || '').replace(/\{\{\s*signature\s*\}\}/gi, sigToken);
   const MID_SUB = executed ? 'The signed contract and its records' : stage === 2 ? 'Route the draft for legal, finance & management sign-off' : 'Share, negotiate redlines & capture signatures';
-  const dmyOf = (v?: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : (v || '—'); };
   const pendingCount = Math.max(0, approverCount - approvedCount - approverList.filter(x => x.status === 'rejected').length);
   const signedCount = signers.filter(x => x.signed).length;
   const PILL: { text: string; tone?: 'ok' | 'x' | 'warn' } = executed ? { text: 'Signed by all parties', tone: 'ok' }
@@ -1366,11 +1354,6 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
     : approval === 'rejected' ? { x: true, label: 'REJECTED', sub: [`Rejected by ${wmRej.map(a => a.name).filter(Boolean).join(', ') || 'approver'}`, wmDay(wmRej)].filter(Boolean).join(' · ') }
     : approval === 'approved' ? { x: false, label: 'APPROVED', sub: [`Internal Approval · ${approverCount} of ${approverCount}`, wmDay(wmList)].filter(Boolean).join(' · ') }
     : null;
-  const PAPER_BG = ['', '#fff', '#ffffff', 'white', 'transparent'];
-  const PAPER_FG = ['', '#111827', '#6b7280', '#000', '#000000', 'black'];
-  const asIs = (v: unknown) => String(v ?? '').trim().toLowerCase();
-  const bandBg = (bg?: string | null) => (t.dark && PAPER_BG.includes(asIs(bg)) ? 'transparent' : (bg ?? undefined));
-  const bandFg = (fg?: string | null) => (t.dark && PAPER_FG.includes(asIs(fg)) ? t.textSub : (fg ?? undefined));
 
   return (
     <div className="ctc-workspace">
@@ -1390,70 +1373,7 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
             {executed && signedUrl ? (
               <SignedPdfViewer signatureRequestId={Number(record?.signature_request_id) || null} signedUrl={signedUrl} wm={WM} />
             ) : (
-            <div className="crp-paper" ref={setPaperEl}>
-              {WM && (
-                <div className="crp-wms" aria-hidden="true">
-                  {Array.from({ length: wmPages }, (_, i) => (
-                    <div key={i} className="crp-wms__pg" style={{ '--h': `${i < wmPages - 1 ? WM_PAGE : Math.max(0, paperH - i * WM_PAGE) || WM_PAGE}px` } as React.CSSProperties}>
-                      <CtcWatermark wm={WM} />
-                    </div>
-                  ))}
-                </div>
-              )}
-              {(header.show_logo || header.show_title) && (() => {
-                const logoH = Math.max(24, Math.min(200, header.logo_height ?? 62));
-                const cp = (p?: { x?: number; y?: number }) => ({ x: Math.max(0, Math.min(100, p?.x ?? 50)), y: Math.max(0, Math.min(100, p?.y ?? 50)) });
-                const lp = cp(header.logo_pos), tp = cp(header.title_pos);
-                return (
-                  <div className="ctf-hband" style={{ '--mh': `${Math.max(64, logoH + 24)}px`, '--bg': bandBg(header.background), '--fg': bandFg(header.text_color) } as React.CSSProperties}>
-                    {header.show_logo && header.logo_url && <img src={header.logo_url} alt="logo" className="ctf-hband__logo" style={{ '--x': `${lp.x}%`, '--y': `${lp.y}%`, '--lh': `${logoH}px`, '--lw': `${Math.max(180, logoH * 3)}px` } as React.CSSProperties} />}
-                    {header.show_title && (
-                      <div className={`ctf-hband__tx is-${header.align || 'center'}`} style={{ '--x': `${tp.x}%`, '--y': `${tp.y}%` } as React.CSSProperties}>
-                        <div className="ctf-hband__t">{header.title}</div>
-                        {header.subtitle && <div className="ctf-hband__s">{header.subtitle}</div>}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-              <div className="crp-hd">
-                {agType && <span className="crp-kick">{agType}</span>}
-                <b className="crp-title">{agTitle || 'Untitled contract'}</b>
-              </div>
-              <div className="crp-meta">
-                {([['Contract No.', `${code}${draftCount ? ` · V${draftCount}` : ''}`], ['Effective From', dmyOf(effDate)], ['End Date', dmyOf(endDate)], ['Drafted By', String((record?.created_by_name as string) ?? '') || '—']] as [string, string][]).map(([l, v]) => (
-                  <div key={l}><span>{l}</span><b>{v}</b></div>
-                ))}
-              </div>
-              <div className="crp-pt">
-                <span className="crp-pt__l">Parties to this contract</span>
-                {org?.name && <div className="crp-p"><span className="crp-p__n is-org" /><b>{org.name}</b><em>Our Organization</em></div>}
-                {cps.map((c, i) => (
-                  <div key={i} className="crp-p">
-                    <span className="crp-p__n">{i + 1}</span>
-                    <b>{c.name}</b>
-                    <em>{[cpKindLabel(c), c.sourceId].filter(Boolean).join(' · ')}</em>
-                    {c.country && c.country !== '—' && <small>{c.country}</small>}
-                    {c.referred && <i>hereinafter referred to as “{c.referred}”</i>}
-                  </div>
-                ))}
-              </div>
-              {draft
-                ? <div className="ctc-editor crp-body" dangerouslySetInnerHTML={{ __html: previewDraft }} />
-                : <div className="crp-empty">No agreement content drafted yet.</div>}
-              <div className="ctf-gap" />
-              <div className="ctf-fband" style={{ '--bg': bandBg(footer.background), '--fg': bandFg(footer.text_color) } as React.CSSProperties}>
-                {(['left', 'center', 'right'] as const).map(cell => {
-                  const pn = footer.page_number_format === 'N' ? '1' : footer.page_number_format === 'Page N' ? 'Page 1' : footer.page_number_format === 'N / M' ? '1 / 1' : 'Page 1 of 1';
-                  return (
-                    <div key={cell} className={`ctf-fband__c is-${cell}`}>
-                      {footer.align === cell && <span>{footer.text}</span>}
-                      {footer.show_page_number && footer.page_number_align === cell && <span className="ctf-fband__pn">{pn}</span>}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <ContractPdfViewer id={workingId} content={previewDraft} header={header} footer={footer} wm={WM} />
             )}
           </div>
         </Panel>
@@ -1482,9 +1402,9 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
           </MasterHeaderButton>
         )}
         {executed && (<>
-          <MasterHeaderButton ghost disabled={files.viewing} onClick={files.viewSigned}>{files.viewing ? <span className="mk-spin" aria-hidden="true" /> : ICON_EYE}View Signed Copy</MasterHeaderButton>
-          <MasterHeaderButton ghost disabled={files.downloading} onClick={files.downloadSigned}>{files.downloading ? <span className="mk-spin" aria-hidden="true" /> : ICON_DL}Download Signed Copy</MasterHeaderButton>
-          <MasterHeaderButton disabled={!sigReqId || files.dlCert} onClick={files.downloadCertificate} title={sigReqId ? undefined : 'Available once the e-sign request is complete'}>{files.dlCert ? <span className="mk-spin" aria-hidden="true" /> : ICON_CERT}Download Certificate</MasterHeaderButton>
+          <MasterHeaderButton ghost busy={files.viewing} onClick={files.viewSigned}>{files.viewing ? <span className="mk-spin" aria-hidden="true" /> : ICON_EYE}View Signed Copy</MasterHeaderButton>
+          <MasterHeaderButton ghost busy={files.downloading} onClick={files.downloadSigned}>{files.downloading ? <span className="mk-spin" aria-hidden="true" /> : ICON_DL}Download Signed Copy</MasterHeaderButton>
+          <MasterHeaderButton busy={files.dlCert} disabled={!sigReqId} onClick={files.downloadCertificate} title={sigReqId ? undefined : 'Available once the e-sign request is complete'}>{files.dlCert ? <span className="mk-spin" aria-hidden="true" /> : ICON_CERT}Download Certificate</MasterHeaderButton>
         </>)}
         {executed && (
           <MasterHeaderButton className="cff-ok" onClick={onSave}>{ICON_CHECK}Contract Stored in Repository</MasterHeaderButton>
@@ -1584,7 +1504,29 @@ function CtcWatermark({ wm }: { wm: Wm }) {
   );
 }
 
+/** The signed copy (Stage 3, executed). */
 function SignedPdfViewer({ signatureRequestId, signedUrl, wm }: { signatureRequestId: number | null; signedUrl: string; wm?: Wm | null }) {
+  const load = async () => {
+    if (signatureRequestId) {
+      const res = await api.get(`/clm/signature-requests/${signatureRequestId}/download-file/0`, { responseType: 'blob' });
+      return (res.data as Blob).arrayBuffer();
+    }
+    return (await (await fetch(signedUrl)).blob()).arrayBuffer();
+  };
+  return <PdfPages load={load} loadKey={`${signatureRequestId}|${signedUrl}`} wm={wm} loadingText="Loading signed document…" errorText="Could not load the signed document." />;
+}
+
+/** Stage 2 / 3 before signing: the draft rendered by the same endpoint and body as Document Preview
+    (dompdf: real pages, header, footer, page setup), with the status stamp on every page. */
+function ContractPdfViewer({ id, content, header, footer, wm }: { id: number | null; content: string; header: HeaderConfig; footer: FooterConfig; wm?: Wm | null }) {
+  const load = async () => {
+    const res = await api.post('/clm/ctc-contracts/preview-live', { id: id ?? undefined, content, header_config: header, footer_config: footer }, { responseType: 'blob' });
+    return (res.data as Blob).arrayBuffer();
+  };
+  return <PdfPages load={load} loadKey={JSON.stringify([id, content, header, footer])} wm={wm} loadingText="Rendering the document…" errorText="Could not render the document." />;
+}
+
+function PdfPages({ load, loadKey, wm, loadingText, errorText }: { load: () => Promise<ArrayBuffer>; loadKey: string; wm?: Wm | null; loadingText: string; errorText: string }) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   // The pages are drawn as canvases outside React; each page gets a copy of this stamp.
   const wmRef = useRef<HTMLDivElement | null>(null);
@@ -1594,13 +1536,8 @@ function SignedPdfViewer({ signatureRequestId, signedUrl, wm }: { signatureReque
     let cancelled = false;
     (async () => {
       try {
-        let buf: ArrayBuffer;
-        if (signatureRequestId) {
-          const res = await api.get(`/clm/signature-requests/${signatureRequestId}/download-file/0`, { responseType: 'blob' });
-          buf = await (res.data as Blob).arrayBuffer();
-        } else {
-          const r = await fetch(signedUrl); buf = await (await r.blob()).arrayBuffer();
-        }
+        setLoading(true); setError(false);
+        const buf = await load();
         if (cancelled) return;
         const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
         if (cancelled) return;
@@ -1627,13 +1564,14 @@ function SignedPdfViewer({ signatureRequestId, signedUrl, wm }: { signatureReque
       } catch { if (!cancelled) { setError(true); setLoading(false); } }
     })();
     return () => { cancelled = true; };
-  }, [signatureRequestId, signedUrl]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadKey, wm?.label, wm?.sub]);
   return (
     <div className={wm ? 'crp-wms is-pdf' : undefined}>
       {wm && <div ref={wmRef} hidden><CtcWatermark wm={wm} /></div>}
       <div ref={wrapRef} />
-      {loading && <div className="ctf-pdfmsg"><svg className="ctc-spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg> Loading signed document…</div>}
-      {error && <div className="ctf-pdfmsg is-err">Could not load the signed document.</div>}
+      {loading && <div className="ctf-pdfmsg"><svg className="ctc-spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg> {loadingText}</div>}
+      {error && <div className="ctf-pdfmsg is-err">{errorText}</div>}
     </div>
   );
 }

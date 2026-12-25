@@ -46,7 +46,7 @@ export default function CtcFormFooter(p: CtcFormFooterProps) {
         {p.statusRef && <span className="cff-slot" ref={p.statusRef} />}
         <MasterHeaderButton ghost disabled={p.current <= 1} onClick={() => p.onStep(p.current - 1)}>{BACK}Back</MasterHeaderButton>
         {p.onAction && p.actionLabel && (
-          <MasterHeaderButton disabled={p.actionDisabled || p.actionBusy} title={p.actionTitle} onClick={p.onAction}>
+          <MasterHeaderButton busy={p.actionBusy} disabled={p.actionDisabled} title={p.actionTitle} onClick={p.onAction}>
             {p.actionBusy ? <span className="mk-spin" aria-hidden="true" /> : p.actionIcon}{p.actionLabel}
           </MasterHeaderButton>
         )}

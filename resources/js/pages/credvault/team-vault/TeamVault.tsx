@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, setListSync, takeListSynced, type CredentialRow, type PageMeta } from '../cvApi';
-import { copyText, CvBrief, CvPage, CvStrip, CvTabsRow, errMsg, StripBtn, Svg, useDebounced, useFillToFoot } from '../shared';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import { copyText, CvPage, CvStrip, CvTabsRow, errMsg, StripBtn, Svg, useFillToFoot } from '../shared';
+import { MasterPanel, MasterToolbar, MasterToolbarTitle, MkAction, TableFooter } from '../../../components/master-kit';
 import CredentialTable from '../my-vault/CredentialTable';
 import ViewDrawer from '../my-vault/ViewDrawer';
 import ShareModal from '../my-vault/ShareModal';
@@ -45,8 +45,7 @@ export default function TeamVault() {
   const [leftOff, setLeftOff] = useState(false);
 
   const [tab, setTab] = useState<Tab>('team');
-  const [q, setQ] = useState('');
-  const dq = useDebounced(q.trim());
+  const [dq, setQ] = useState('');   // the search box waits for a typing pause itself
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [rows, setRows] = useState<CredentialRow[]>([]);
@@ -58,9 +57,8 @@ export default function TeamVault() {
   const [reload, setReload] = useState(0);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const seq = useRef(0);
-  const bdRef = useRef<HTMLDivElement | null>(null);
   const splitRef = useRef<HTMLDivElement | null>(null);
-  /* Both panes end at the footer and the credential rows scroll inside the right pane (tv-pane--fit),
+  /* Both panes end at the footer and the credential rows scroll inside the right pane,
      so the page itself never scrolls - the whole-page scroll lagged. The floor was 620px, which on
      any screen with less room than that pushed the panes past the footer; 320 only applies on a
      genuinely tiny window. */
@@ -116,7 +114,6 @@ export default function TeamVault() {
     if (d) setTab('team');
   };
   const selectMember = (n: TreeNode | null) => { setMember(n); setPage(1); setTab('team'); };
-  const goPage = (p: number) => { setPage(p); if (bdRef.current) bdRef.current.scrollTop = 0; };
 
   /* On dummy data the rows' ids exist nowhere on the server, so anything that
      would open or change a credential says so instead of failing - except
@@ -168,86 +165,69 @@ export default function TeamVault() {
   }
 
   return (
-    <CvPage className="mv-page tv-page tvx-page">
+    <CvPage className="tv-page tvx-page">
       <CvStrip
         icon={TV_IC.team}
         title="Team Vault"
         sub="Shared credentials for your team — everyone with access uses the same login, with every view and copy recorded."
         actions={<StripBtn icon={TV_IC.download} onClick={() => open({ kind: 'export' })}>Export Credentials</StripBtn>}
-      />
-
-      <CvBrief
-        icon={TV_IC.team}
-        label="Team Vault"
-        sub="Keeping your team's shared logins in one place, giving each member the right access, and tracking how they are used."
-        steps={[
+        brief={{
+          sub: "Keeping your team's shared logins in one place, giving each member the right access, and tracking how they are used.",
+          steps: [
           { icon: TV_IC.cred, title: 'Add Team Credentials', desc: 'Save logins, API keys and accounts the whole team uses, instead of passing them around in chats or sheets.' },
           { icon: TV_IC.perm, title: 'Control Member Access', desc: 'Decide who can use, view, copy or fully manage each credential, and for how long.' },
           { icon: TV_IC.shield, title: 'Keep Them Secure', desc: 'Rotate passwords on schedule, turn on 2FA, and fix weak or expiring credentials.' },
           { icon: TV_IC.audit, title: 'Review Activity', desc: 'Every view, copy, share and change is recorded, so you always know who used what.' },
-        ]}
+          ],
+        }}
       />
 
       <div className={`tv-split${leftOff ? ' is-l-off' : ''}`} ref={splitRef}>
-        <section className="tv-pane tv-pane--l">
-          <div className="tv-pane__hd">
-            <span className="tv-pane__ico"><Svg d={TV_IC.team} size={14} sw={2.1} /></span>
-            <div className="tv-pane__t"><b>Team Details</b><small>{dept ? 'Team structure by designation' : 'Select a department'}</small></div>
-            <button type="button" className="tv-pane__tg" data-h40="skip" onClick={() => setLeftOff(true)} title="Hide panel" aria-label="Hide panel">
-              <Svg d={TV_IC.chevLeft} size={13} sw={2.1} />
-            </button>
-          </div>
+        <MasterPanel className="tv-pane--l">
+          <MasterToolbar className="tv-pane__hd" tabs={<MasterToolbarTitle icon={<Svg d={TV_IC.team} />} title="Team Details" sub={dept ? 'Team structure by designation' : 'Select a department'} />}>
+            <MkAction soft icon={<Svg d={TV_IC.chevLeft} />} label="Hide panel" onClick={() => setLeftOff(true)} />
+          </MasterToolbar>
           <div className="tv-pane__rail" onClick={() => setLeftOff(false)} title="Show Team Details" role="button" aria-label="Show Team Details">
             <Svg d={TV_IC.team} size={14} sw={2.1} /><span>Team Details</span><Svg d={TV_IC.chevRight} size={12} sw={2.1} />
           </div>
           <TeamDetails dept={dept} onOpenDept={openDept} selected={member} onSelect={selectMember} />
-        </section>
+        </MasterPanel>
 
-        <section className="tv-pane tv-pane--r tv-pane--fit">
-          <div className="tv-pane__hd">
-            <span className="tv-pane__ico"><Svg d={TV_IC.cred} size={14} sw={2.1} /></span>
-            <div className="tv-pane__t"><b>Credentials</b><small>{rightSub}</small></div>
-          </div>
-          <div className="tv-pane__bd tvc-bd" ref={bdRef}>
-            <CvTabsRow
-              tabs={TABS.map(t => ({ key: t.k, label: t.l, icon: t.i, count: tabs[t.k] ?? 0 }))}
-              active={tab} onTab={k => { setTab(k as Tab); setPage(1); }}
-              search={q} onSearch={setQ} placeholder="Search by credential ID, name, category, username or owner..." />
-
-            <div className="tvc-list">
-              {showChip && member && (
-                <div className={`tvc-fil tvx-lv--${member.lv}`}>
-                  <span className="tvc-fil__av">{member.initials}</span>
-                  <span className="tvc-fil__t">
-                    <small>Showing credentials owned by</small>
-                    <b>{member.name}<em>{LV_SHORT[member.lv]}</em><i>{member.desig}</i></b>
-                  </span>
-                  <span className="tvc-fil__n"><b>{loading ? '·' : total}</b> credential{total === 1 ? '' : 's'}</span>
-                  <button type="button" data-h40="skip" className="tvc-fil__x" onClick={() => selectMember(null)}>
-                    <Svg d={TV_IC.close} size={11} sw={2.8} />Clear filter
-                  </button>
-                </div>
-              )}
-              <CredentialTable
-                secretLabels
-                rows={rows}
-                startIndex={((meta?.current_page ?? page) - 1) * perPage}
-                loading={loading}
-                emptyTitle={emptyTitle}
-                emptySub={emptySub}
-                onEdit={r => open({ kind: 'form', id: r.id })}
-                onView={r => open({ kind: 'view', id: r.id })}
-                onCopy={onCopy}
-                onDelete={r => open({ kind: 'bin', row: r })}
-              />
-              {/* The house pager (CLM, SPI): Showing pill, Rows per page, page pill, arrows. */}
-              <WorklistPager className="wl-teal" loading={loading}
-                total={total} page={meta?.current_page ?? page} pageSize={pageSize}
-                onPage={goPage} onPageSize={n => { setPageSize(n); setPage(1); }} />
-
+        <MasterPanel>
+          <MasterToolbar tabs={<MasterToolbarTitle icon={<Svg d={TV_IC.cred} />} title="Credentials" sub={rightSub} />} />
+          <CvTabsRow
+            tabs={TABS.map(t => ({ key: t.k, label: t.l, icon: t.i, count: tabs[t.k] ?? 0 }))}
+            active={tab} onTab={k => { setTab(k as Tab); setPage(1); }}
+            search={dq} onSearch={setQ} placeholder="Search by credential ID, name, category, username or owner..." />
+          {showChip && member && (
+            <div className={`tvc-fil tvx-lv--${member.lv}`}>
+              <span className="tvc-fil__av">{member.initials}</span>
+              <span className="tvc-fil__t">
+                <small>Showing credentials owned by</small>
+                <b>{member.name}<em>{LV_SHORT[member.lv]}</em><i>{member.desig}</i></b>
+              </span>
+              <span className="tvc-fil__n"><b>{loading ? '·' : total}</b> credential{total === 1 ? '' : 's'}</span>
+              <button type="button" data-h40="skip" className="tvc-fil__x" onClick={() => selectMember(null)}>
+                <Svg d={TV_IC.close} size={11} sw={2.8} />Clear filter
+              </button>
             </div>
-          </div>
-        </section>
+          )}
+          <CredentialTable
+            secretLabels
+            rows={rows}
+            startIndex={((meta?.current_page ?? page) - 1) * perPage}
+            loading={loading}
+            emptyTitle={emptyTitle}
+            emptySub={emptySub}
+            onEdit={r => open({ kind: 'form', id: r.id })}
+            onView={r => open({ kind: 'view', id: r.id })}
+            onCopy={onCopy}
+            onDelete={r => open({ kind: 'bin', row: r })}
+          />
+          <TableFooter loading={loading} unit="credentials"
+            total={total} page={meta?.current_page ?? page} pageSize={pageSize}
+            onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} />
+        </MasterPanel>
       </div>
 
       {overlay?.kind === 'view' && (

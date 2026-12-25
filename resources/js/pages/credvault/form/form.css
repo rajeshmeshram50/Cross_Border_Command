@@ -19,25 +19,6 @@
     grid-column: 1 / -1;
 }
 
-.cvx .cv-form-wait {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    min-height: 220px;
-    padding: 30px;
-    font-size: 13px;
-    font-weight: 600;
-    color: #45707f;
-    text-align: center;
-}
-
-.cvx .cv-form-wait b {
-    color: #0b3b4a;
-    font-size: 14px;
-}
-
 .cvx .cv-form-note {
     display: flex;
     align-items: flex-start;
@@ -56,68 +37,10 @@
     margin-top: 2px;
 }
 
-.cvx .crd-hbtns .znm-flag {
-    white-space: nowrap;
-}
-
 .cvx button.crd-att__b {
     border: 0;
     cursor: pointer;
 }
-
-.cvx #crd-host .crd-box.crd-pickbox--cv { width: min(1320px, calc(100vw - 32px)) !important; height: auto !important; max-height: calc(100vh - 40px); }
-.cvx .crd-pickbox--cv .mapsup-hrow { gap: 18px; }
-.cvx .crd-pickbox .mapsup-title-wrap { flex: 0 1 auto; }
-.cvx .crd-pickbox .crd-hbtns { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
-.cvx .crd-pickbox .crd-hbtns .mapsup-close { width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0; }
-.cvx .crd-pickbox .crd-search {
-    flex: 0 1 460px; margin: 0; height: 44px;
-    color: #0891b2; background: rgba(255, 255, 255, .95); border: 1.5px solid rgba(255, 255, 255, .6);
-    box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .35);
-}
-.cvx .crd-pickbox .crd-search:focus-within { background: #fff; border-color: rgba(255, 255, 255, .6); box-shadow: 0 0 0 4px rgba(255, 255, 255, .25), 0 8px 20px -10px rgba(0, 0, 0, .35); }
-.cvx .crd-pickbox .crd-search input { color: #0c2c3a; }
-.cvx .crd-pickbox .crd-search input::placeholder { color: #8aa6b3; }
-.cvx .crd-pickbox .crd-search kbd { color: #0e7490; background: #ecfeff; border-color: #bfeef4; }
-@media (max-width: 980px) { .cvx .crd-pickbox .crd-search { flex-basis: 260px; } }
-[data-bs-theme="dark"] .cvx .crd-pickbox .crd-search { background: rgba(15, 37, 48, .95); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
-[data-bs-theme="dark"] .cvx .crd-pickbox .crd-search input { color: #e2f4f8; }
-[data-bs-theme="dark"] .cvx .crd-pickbox .crd-search kbd { color: #67e8f9; background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .3); }
-/* Type picker (My Vault and Critical Vault), dark: the search clear (x) kept its light pale-cyan fill - same teal as the "/" hint it replaces. */
-[data-bs-theme="dark"] .cvx .crd-pickbox .crd-search__clear { color: #67e8f9; background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .3); }
-[data-bs-theme="dark"] .cvx .crd-pickbox .crd-search__clear:hover { color: #ecfeff; background: rgba(34, 211, 238, .22); border-color: rgba(103, 232, 249, .5); }
-
-.cvx .crd-pickbox--cv .crd-tile--c:has(.crd-tile__new) .crd-tile__row { padding-right: 26px; }
-
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-tile.crd-tile--c { background: rgba(255, 255, 255, .03) !important; border-color: rgba(34, 211, 238, .16) !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-tile.crd-tile--c:hover { background: rgba(34, 211, 238, .07) !important; border-color: rgba(34, 211, 238, .5) !important; box-shadow: 0 0 0 3px rgba(34, 211, 238, .12), 0 12px 24px -14px rgba(0, 0, 0, .7) !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox .crd-tile--c .crd-tile__ico { color: #67e8f9 !important; background: rgba(34, 211, 238, .12) !important; border-color: rgba(34, 211, 238, .3) !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox .crd-tile--c:hover .crd-tile__ico { color: #fff !important; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490) !important; border-color: transparent !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-tile--c:hover .crd-tile__l { color: #67e8f9 !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-tile--c .crd-tile__new { color: #a5f3fc !important; background: rgba(34, 211, 238, .16) !important; border: 1px solid rgba(34, 211, 238, .4) !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-tile__risk--low { color: #6ee7b7 !important; background: rgba(16, 185, 129, .12) !important; border-color: rgba(16, 185, 129, .38) !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-tile__risk--medium { color: #fcd34d !important; background: rgba(245, 158, 11, .12) !important; border-color: rgba(245, 158, 11, .38) !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-tile__risk--high { color: #fdba74 !important; background: rgba(249, 115, 22, .12) !important; border-color: rgba(249, 115, 22, .38) !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-tile__risk--critical { color: #fda4af !important; background: rgba(244, 63, 94, .12) !important; border-color: rgba(244, 63, 94, .38) !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-tile__risk--low i { background: #34d399 !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-tile__risk--medium i { background: #fbbf24 !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-tile__risk--high i { background: #fb923c !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-tile__risk--critical i { background: #fb7185 !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-nav__b:not(.is-on) .crd-nav__c { color: #67e8f9 !important; background: rgba(34, 211, 238, .1) !important; border-color: rgba(34, 211, 238, .3) !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .crd-nav__tip svg { color: #67e8f9; }
-[data-bs-theme="dark"] .cvx #crd-host.crd-host--cv .crd-box .crd-hicon { color: #fff !important; background: rgba(8, 30, 40, .32) !important; border: 1px solid rgba(255, 255, 255, .35) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15) !important; }
-[data-bs-theme="dark"] .cvx #crd-host.crd-host--cv .crd-box .crd-hicon svg { color: #fff !important; }
-[data-bs-theme="dark"] .cvx #crd-host.crd-host--cv .crd-edit-id { color: #fff !important; background: rgba(8, 30, 40, .32) !important; border: 1px solid rgba(255, 255, 255, .4) !important; }
-[data-bs-theme="dark"] .cvx #crd-host.crd-host--cv .crd-hbtns .mv-rk { color: #fff !important; background: rgba(8, 30, 40, .32) !important; border: 1px solid rgba(255, 255, 255, .4) !important; }
-[data-bs-theme="dark"] .cvx #crd-host.crd-host--cv .crd-hbtns .mv-rk--critical { color: #fff !important; background: rgba(225, 29, 72, .55) !important; border-color: rgba(253, 164, 175, .6) !important; }
-[data-bs-theme="dark"] .cvx #crd-host.crd-host--cv .crd-hbtns .mv-rk--critical i { background: #fff !important; }
-[data-bs-theme="dark"] .cvx #crd-host.crd-host--cv .cp-chip.is-ok,
-[data-bs-theme="dark"] .cvx #crd-host.crd-host--cv .k2-opt__sel { color: #6ee7b7 !important; background: rgba(16, 185, 129, .12) !important; border: 1px solid rgba(16, 185, 129, .38) !important; }
-
-.cvx #crd-host .crd-pickbox .mapsup-footer__info { display: inline-flex !important; align-items: center; gap: 7px; white-space: nowrap; line-height: 1.2; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cvx #crd-host .crd-pickbox .mapsup-footer__info svg { flex: none; display: block; }
-
-[data-bs-theme="dark"] .cvx #crd-host .crd-pickbox--cv .mapsup-footer__info { color: #8fb3c2 !important; background: rgba(255, 255, 255, .03) !important; border-color: rgba(34, 211, 238, .16) !important; }
 
 .cvx .cp-fcard--main { margin-top: 14px; }
 .cvx .cp-frow--main { grid-template-columns: 36px minmax(0, 1fr) auto; }
@@ -125,22 +48,6 @@
 .cvx .k2-sec .cp-auth { padding: 0; border-top: 0; background: none; }
 
 .cvx .k2-pick__t { margin-bottom: 8px; font-size: 10.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #45707f; }
-.cvx .k2-pick__g { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.cvx .k2-opt { position: relative; display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 10px 12px 10px 38px; border-radius: 14px; border: 1.5px solid #dfeef2; background: #fff; cursor: pointer; font-family: inherit; text-align: left; transition: all .15s; }
-.cvx .k2-opt:hover { border-color: #a5e6f1; }
-.cvx .k2-opt.is-on { border-color: #0891b2; background: linear-gradient(120deg, #ecfeff, #fff); box-shadow: 0 8px 18px -12px rgba(8, 145, 178, .6); }
-.cvx .k2-opt__r { position: absolute; left: 13px; top: 50%; width: 16px; height: 16px; margin-top: -8px; border-radius: 50%; border: 2px solid #b9e3ec; background: #fff; }
-.cvx .k2-opt.is-on .k2-opt__r { border-color: #0891b2; box-shadow: inset 0 0 0 3px #fff; background: #0891b2; }
-.cvx .k2-opt__i { flex-shrink: 0; width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #0891b2; background: #ecfeff; }
-.cvx .k2-opt.is-on .k2-opt__i { color: #fff; background: linear-gradient(135deg, #0e7490, #22d3ee); }
-.cvx .k2-opt__t b { display: block; font-size: 12.5px; font-weight: 800; color: #0c2c3a; }
-.cvx .k2-opt__t small { font-size: 11px; color: #7f9cab; }
-.cvx .k2-opt--ro { cursor: default; }
-.cvx .k2-opt--ro:hover { border-color: #dfeef2; }
-.cvx .k2-opt--ro.is-on:hover { border-color: #0891b2; }
-.cvx .k2-opt--ro.is-off { opacity: .55; background: #f8fafc; }
-.cvx .k2-opt--ro.is-off .k2-opt__i { color: #94a3b8; background: #f1f5f9; }
-.cvx .k2-opt__sel { margin-left: auto; flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border-radius: 99px; font-size: 10.5px; font-weight: 800; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; }
 
 .cvx .k2-sec { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #b7e8f2; }
 .cvx .k2-sec__t { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 10.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #0e7490; }
@@ -153,13 +60,7 @@
 .cvx .k2-gm { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 24px; align-items: start; margin-top: 8px; }
 .cvx .k2-gm .k2-note { grid-column: 1 / -1; margin-top: 0; }
 .cvx .k2-gm__f { display: flex; flex-direction: column; gap: 6px; }
-.cvx .k2-gm__lbl { margin: 0; font-size: 11.5px; font-weight: 800; color: #0c2c3a; }
-.cvx .k2-gm__lbl i { color: #e11d48; font-style: normal; }
-.cvx .k2-gm__f.is-err .mapsup-finput { border-color: #f43f5e; }
 .cvx .k2-gm .cp-stps { margin: 0; }
-.cvx .k2-gm .mapsup-inputwrap { display: flex; align-items: center; gap: 8px; }
-.cvx .k2-gm .mapsup-inputwrap .mapsup-finput { flex: 1; min-width: 0; }
-.cvx .k2-gm__send { flex-shrink: 0; white-space: nowrap; }
 .cvx .k2-gm__ok { display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 11px; font-size: 11.5px; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; }
 .cvx .k2-gm__ok b { color: #065f46; }
 
@@ -173,32 +74,22 @@
 .cvx .k2-code .cp-digs { margin: 0; gap: 5px; }
 .cvx .k2-code .cp-d { width: 32px; height: 36px; font-size: 16px; border-radius: 9px; }
 .cvx .k2-code .cp-d__sep { width: 6px; }
-.cvx .k2-code__btn { padding: 9px 14px; font-size: 12px; white-space: nowrap; }
-.cvx .k2-code__btn:disabled { opacity: .7; cursor: progress; }
 .cvx .k2-code__err { margin: 6px 2px 1px 38px; font-size: 11px; font-weight: 700; color: #dc2626; }
 
 @media (max-width: 820px) {
-    .cvx .k2-pick__g, .cvx .k2-gm { grid-template-columns: 1fr; }
+    .cvx .k2-gm { grid-template-columns: 1fr; }
 }
 
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-opt,
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-code,
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-note {
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .k2-code,
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .k2-note {
     background: #0f2530 !important;
     border-color: rgba(34, 211, 238, .22) !important;
 }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-opt.is-on {
-    background: rgba(34, 211, 238, .12) !important;
-    border-color: #22d3ee !important;
-}
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-code__t small b,
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-gm__lbl,
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-opt__t b,
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-note b { color: #e2f4f8 !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-opt__t small,
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-note,
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-pick__t { color: #8fb3c2 !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-apps span {
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .k2-code__t small b,
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .k2-note b { color: #e2f4f8 !important; }
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .k2-note,
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .k2-pick__t { color: #8fb3c2 !important; }
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .k2-apps span {
     background: rgba(34, 211, 238, .1) !important;
     border-color: rgba(34, 211, 238, .3) !important;
     color: #67e8f9 !important;
@@ -206,57 +97,23 @@
 /* Critical Vault 2FA step, dark mode: the pieces above missed stayed light - the unpicked method's
    icon tile and radio, Send code, the section divider, the Selected / Gmail-verified pills, the
    linked state. The QR frame stays white on purpose (phones scan dark-on-light). */
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-opt:hover:not(:disabled) { border-color: rgba(103, 232, 249, .5) !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-opt__i {
-    background: rgba(34, 211, 238, .12);
-    color: #67e8f9;
-    border: 1px solid rgba(103, 232, 249, .25);
-}
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-opt.is-on .k2-opt__i {
-    background: linear-gradient(135deg, #0e7490, #22d3ee);
-    color: #fff;
-    border-color: transparent;
-}
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-opt__r {
-    background: transparent;
-    border-color: rgba(103, 232, 249, .45);
-}
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-opt.is-on .k2-opt__r {
-    background: #22d3ee;
-    border-color: #22d3ee;
-    box-shadow: inset 0 0 0 3px #0f2530;
-}
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-opt--ro.is-off { background: rgba(255, 255, 255, .03) !important; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-opt--ro.is-off .k2-opt__i { background: rgba(148, 163, 184, .1); color: #7f98a6; border-color: rgba(148, 163, 184, .2); }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-opt__sel,
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-gm__ok {
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .k2-gm__ok {
     background: rgba(16, 185, 129, .12);
     border-color: rgba(52, 211, 153, .35);
     color: #6ee7b7;
 }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-gm__ok b { color: #a7f3d0; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .cp-chip.is-off {
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .k2-gm__ok b { color: #a7f3d0; }
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .cp-chip.is-off {
     background: rgba(148, 163, 184, .1) !important;
     border-color: rgba(148, 163, 184, .3) !important;
     color: #a9bcc7 !important;
 }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-sec { border-top-color: rgba(34, 211, 238, .22); }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-sec__t { color: #67e8f9; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .k2-note svg { color: #67e8f9; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .cp-btn--ghost {
-    background: rgba(34, 211, 238, .1);
-    border-color: rgba(34, 211, 238, .35);
-    color: #67e8f9;
-}
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .cp-btn--ghost:hover:not(:disabled) {
-    background: rgba(34, 211, 238, .18);
-    border-color: rgba(103, 232, 249, .55);
-    color: #ecfeff;
-}
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .cp-btn--ghost:disabled { opacity: .5; cursor: not-allowed; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .cp-vcard__ico { box-shadow: none; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .cp-linked b { color: #e2f4f8; }
-[data-bs-theme="dark"] .cvx #crd-host .crd-box .cp-linked span { color: #8fb3c2; }
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .k2-sec { border-top-color: rgba(34, 211, 238, .22); }
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .k2-sec__t { color: #67e8f9; }
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .k2-note svg { color: #67e8f9; }
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .cp-vcard__ico { box-shadow: none; }
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .cp-linked b { color: #e2f4f8; }
+[data-bs-theme="dark"] .cvx #crd-host .cv-pop .cp-linked span { color: #8fb3c2; }
 .master-select-menu.crd-dots .master-select-item {
   display: flex !important;
   align-items: center;
@@ -294,16 +151,6 @@
   cursor: pointer !important;
 }
 
-.cvx #crd-host .crd-box.crd-pickbox .mapsup-footer__btn--ghost { transition: background .18s, color .18s, border-color .18s, box-shadow .18s, transform .18s; }
-.cvx #crd-host .crd-box.crd-pickbox .mapsup-footer__btn--ghost:hover,
-[data-bs-theme="dark"] .cvx #crd-host .crd-box.crd-pickbox .mapsup-footer__btn--ghost:hover {
-  color: #fff !important;
-  border-color: transparent !important;
-  background: linear-gradient(135deg, #22d3ee, #0891b2 55%, #0e7490) !important;
-  box-shadow: 0 10px 22px -8px rgba(8, 145, 178, .65) !important;
-  transform: translateY(-1px);
-}
-
 /* Every dropdown arrow sits in a small cyan tile (Figma), as on the Risk Level field — My Vault and Critical Vault forms. */
 .cvx #crd-host .crd-ms .master-select-toggle { padding-right: 7px; }
 .cvx #crd-host .crd-ms .master-select-chev {
@@ -328,27 +175,11 @@
 [data-bs-theme="dark"] .cvx #crd-host .crd-ms .master-select-toggle:hover:not(:disabled) .master-select-chev,
 [data-bs-theme="dark"] .cvx #crd-host .crd-ms .master-select-wrap.show .master-select-chev { color: #a5f3fc; background: rgba(34, 211, 238, .2); border-color: rgba(34, 211, 238, .5); }
 [data-bs-theme="dark"] .cvx #crd-host .crd-ms .master-select-toggle:disabled .master-select-chev { color: #5f7d8b; background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .1); }
-
-/* Critical Vault only: Generate password gives clear click feedback.
-   No spin on hover (it hid the click); a full spin + press on click, and the field flashes cyan. */
-.cvx #crd-host.crd-host--cv .crd-pw__b--gen:hover svg { transform: none; }
-.cvx #crd-host.crd-host--cv .crd-pw__b--gen:active { transform: scale(.88) !important; }
-.cvx #crd-host.crd-host--cv .crd-gen-ico { display: grid; place-items: center; }
-.cvx #crd-host.crd-host--cv .crd-gen-ico.is-spin { animation: crd-gen-spin .55s cubic-bezier(.3, 1.3, .5, 1); }
 @keyframes crd-gen-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
-/* two identical keyframes, alternated per click, so the flash replays every time */
-.cvx #crd-host.crd-host--cv .crd-pw__in.crd-gen-flash0 { animation: crd-gen-flash0 .7s ease-out; }
-.cvx #crd-host.crd-host--cv .crd-pw__in.crd-gen-flash1 { animation: crd-gen-flash1 .7s ease-out; }
 @keyframes crd-gen-flash0 { 0% { background-color: #cffafe; box-shadow: 0 0 0 4px rgba(34, 211, 238, .35); } 100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0); } }
 @keyframes crd-gen-flash1 { 0% { background-color: #cffafe; box-shadow: 0 0 0 4px rgba(34, 211, 238, .35); } 100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0); } }
-[data-bs-theme="dark"] .cvx #crd-host.crd-host--cv .crd-pw__in.crd-gen-flash0 { animation-name: crd-gen-flash0-dk; }
-[data-bs-theme="dark"] .cvx #crd-host.crd-host--cv .crd-pw__in.crd-gen-flash1 { animation-name: crd-gen-flash1-dk; }
 @keyframes crd-gen-flash0-dk { 0% { background-color: rgba(34, 211, 238, .22); box-shadow: 0 0 0 4px rgba(34, 211, 238, .3); } 100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0); } }
 @keyframes crd-gen-flash1-dk { 0% { background-color: rgba(34, 211, 238, .22); box-shadow: 0 0 0 4px rgba(34, 211, 238, .3); } 100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0); } }
-@media (prefers-reduced-motion: reduce) {
-  .cvx #crd-host.crd-host--cv .crd-gen-ico.is-spin,
-  .cvx #crd-host.crd-host--cv .crd-pw__in[class*="crd-gen-flash"] { animation: none; }
-}
 
 /* The font glyph sat off-centre in the tile, so the chevron is drawn
    with an SVG mask instead (it takes the tile's colour via currentColor and centres exactly). */
@@ -361,4 +192,137 @@
   background-color: currentColor;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.cvx .crd-pick .crd-tile--c:has(.crd-tile__new) .crd-tile__row {
+  padding-right: 26px;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile.crd-tile--c {
+  background: rgba(255, 255, 255, .03) !important;
+  border-color: rgba(34, 211, 238, .16) !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile.crd-tile--c:hover {
+  background: rgba(34, 211, 238, .07) !important;
+  border-color: rgba(34, 211, 238, .5) !important;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, .12), 0 12px 24px -14px rgba(0, 0, 0, .7) !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile--c .crd-tile__ico {
+  color: #67e8f9 !important;
+  background: rgba(34, 211, 238, .12) !important;
+  border-color: rgba(34, 211, 238, .3) !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile--c:hover .crd-tile__ico {
+  color: #fff !important;
+  background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490) !important;
+  border-color: transparent !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile--c:hover .crd-tile__l {
+  color: #67e8f9 !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile--c .crd-tile__new {
+  color: #a5f3fc !important;
+  background: rgba(34, 211, 238, .16) !important;
+  border: 1px solid rgba(34, 211, 238, .4) !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile__risk--low {
+  color: #6ee7b7 !important;
+  background: rgba(16, 185, 129, .12) !important;
+  border-color: rgba(16, 185, 129, .38) !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile__risk--medium {
+  color: #fcd34d !important;
+  background: rgba(245, 158, 11, .12) !important;
+  border-color: rgba(245, 158, 11, .38) !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile__risk--high {
+  color: #fdba74 !important;
+  background: rgba(249, 115, 22, .12) !important;
+  border-color: rgba(249, 115, 22, .38) !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile__risk--critical {
+  color: #fda4af !important;
+  background: rgba(244, 63, 94, .12) !important;
+  border-color: rgba(244, 63, 94, .38) !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile__risk--low i {
+  background: #34d399 !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile__risk--medium i {
+  background: #fbbf24 !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile__risk--high i {
+  background: #fb923c !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-tile__risk--critical i {
+  background: #fb7185 !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-nav__b:not(.is-on) .crd-nav__c {
+  color: #67e8f9 !important;
+  background: rgba(34, 211, 238, .1) !important;
+  border-color: rgba(34, 211, 238, .3) !important;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pick .crd-nav__tip svg {
+  color: #67e8f9;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .cp-chip.is-ok {
+  color: #6ee7b7 !important;
+  background: rgba(16, 185, 129, .12) !important;
+  border: 1px solid rgba(16, 185, 129, .38) !important;
+}
+
+.cvx #crd-host .crd-pw__b--gen:hover svg {
+  transform: none;
+}
+
+.cvx #crd-host .crd-pw__b--gen:active {
+  transform: scale(.88) !important;
+}
+
+.cvx #crd-host .crd-gen-ico {
+  display: grid;
+  place-items: center;
+}
+
+.cvx #crd-host .crd-gen-ico.is-spin {
+  animation: crd-gen-spin .55s cubic-bezier(.3, 1.3, .5, 1);
+}
+
+.cvx #crd-host .crd-pw__in.crd-gen-flash0 {
+  animation: crd-gen-flash0 .7s ease-out;
+}
+
+.cvx #crd-host .crd-pw__in.crd-gen-flash1 {
+  animation: crd-gen-flash1 .7s ease-out;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pw__in.crd-gen-flash0 {
+  animation-name: crd-gen-flash0-dk;
+}
+
+[data-bs-theme="dark"] .cvx #crd-host .crd-pw__in.crd-gen-flash1 {
+  animation-name: crd-gen-flash1-dk;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cvx #crd-host .crd-gen-ico.is-spin,
+  .cvx #crd-host .crd-pw__in[class*="crd-gen-flash"] {
+    animation: none;
+  }
 }

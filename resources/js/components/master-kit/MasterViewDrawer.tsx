@@ -18,7 +18,7 @@ const CLOSE = MasterIcon.x(14, 2.2);
 const PHONE = svg(<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" />, 11);
 const MAIL = MasterIcon.mail(11, 2.2);
 
-export type MasterViewTab<K extends string = string> = { key: K; label: string; icon: ReactNode; count?: number | null };
+export type MasterViewTab<K extends string = string> = { key: K; label: string; icon: ReactNode; /** false: a tab without a count. */ count?: number | null | false };
 
 /** Footer button: white by default, teal when `primary`. */
 export function MasterViewButton({ primary, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {
@@ -148,7 +148,7 @@ export function MasterViewDrawer<K extends string>({ icon, code, title, subline,
                 <button key={t.key} type="button" role="tab" aria-selected={tab === t.key}
                   className={cx('mk-tab', tab === t.key && 'is-on')} onClick={() => onTab?.(t.key)}>
                   <span className="mk-tab__ico">{t.icon}</span>{t.label}
-                  {t.count != null ? <span className="mk-tab__cnt">{t.count}</span> : <Shimmer width={24} height={17} radius={999} />}
+                  {t.count === false ? null : t.count != null ? <span className="mk-tab__cnt">{t.count}</span> : <Shimmer width={24} height={17} radius={999} />}
                 </button>
               ))}
             </div>

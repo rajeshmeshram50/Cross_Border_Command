@@ -1,8 +1,8 @@
 /** Read-only meeting details, with the status history the server keeps. */
 import {
-  MasterPopup, MasterPopupCard, MasterPopupButton, MasterPopupNote, MasterIcon, MkCodeChip,
+  MasterPopup, MasterPopupCard, MasterPopupButton, MasterPopupNote, MasterIcon, MkCode,
 } from '../../../../components/master-kit';
-import { InfoGrid, InfoItem, OverdueTag, StatusPill } from './MeetingBits';
+import { InfoGrid, InfoItem, StatusPill } from './MeetingBits';
 import { dmy, hm12, isFinal, type Meeting } from './meetingModel';
 import { useAuth } from '../../../../contexts/AuthContext';
 
@@ -16,7 +16,7 @@ export default function MeetingViewPopup({ m, canEdit, onClose, onEdit }: { m: M
   const showHistory = hist.length > 0 || isFinal(m) || m.status === 'Postponed';
 
   return (
-    <MasterPopup size="form" width={860} icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={`Meeting Details · ${m.code}`}
+    <MasterPopup size="form" width={860} className="mk-mt-pop" icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={`Meeting Details · ${m.code}`}
       sub={`${virt ? 'Virtual' : 'Physical'} meeting with ${m.personName}`} onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Read-only view of the meeting</MasterPopupNote>}
       footer={<>
@@ -25,7 +25,7 @@ export default function MeetingViewPopup({ m, canEdit, onClose, onEdit }: { m: M
       </>}>
       <MasterPopupCard icon={MasterIcon.user(null)} title="Opportunity & Attendee" sub="Linked opportunity and the person you are meeting">
         <InfoGrid>
-          <InfoItem label="Opportunity ID">{m.oppId && <MkCodeChip>{m.oppId}</MkCodeChip>}</InfoItem>
+          <InfoItem label="Opportunity ID">{m.oppId && <MkCode code={m.oppId} />}</InfoItem>
           <InfoItem label="Opportunity Date">{dmy(m.oppDate)}</InfoItem>
           <InfoItem label="Customer">{m.customerName}</InfoItem>
           <InfoItem label="Person Name">{m.personName}</InfoItem>
@@ -37,8 +37,8 @@ export default function MeetingViewPopup({ m, canEdit, onClose, onEdit }: { m: M
       <MasterPopupCard icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title="Meeting Details"
         sub={virt ? 'Platform, link, schedule and agenda' : 'Format, venue, schedule and agenda'}>
         <InfoGrid>
-          <InfoItem label="Meeting Code"><MkCodeChip>{m.code}</MkCodeChip></InfoItem>
-          <InfoItem label="Meeting Status"><StatusPill m={m} /><OverdueTag m={m} /></InfoItem>
+          <InfoItem label="Meeting Code"><MkCode code={m.code} /></InfoItem>
+          <InfoItem label="Meeting Status"><StatusPill m={m} /></InfoItem>
           <InfoItem label="Created On">{`${dmy(m.createdAt)}${m.createdBy ? ` · ${m.createdBy}` : ''}`}</InfoItem>
           {virt ? <>
             <InfoItem label="Platform">{m.platform}</InfoItem>

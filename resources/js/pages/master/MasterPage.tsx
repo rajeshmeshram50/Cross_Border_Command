@@ -1,19 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Card, CardBody, Row, Col, Button, Input, Label, Form, FormFeedback, Modal, ModalBody, Spinner,
+import { Card, CardBody, Row, Col, Button, Modal, ModalBody, Spinner,
 } from 'reactstrap';
 import api from '../../api';
 import Tooltip from '../../components/ui/Tooltip';
-import { FitTip } from '../p2p/purchase-management/order/create-po/form-fields';
-import SearchClear from '../../components/ui/SearchClear';
 import MasterPlaceholder from '../MasterPlaceholder';
-import DataTable from '../../components/ui/DataTable';
+import TableFooter from '../../components/ui/TableFooter';
+import { Shimmer } from '../../components/ui/Shimmer';
+import {
+  MasterPage as KitPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterToolbarTitle, MasterTabs, MasterSearch,
+  MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
+  MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupEmpty, MasterChoices, MasterChoice, MasterTimeline, MasterTimelineItem,
+  MasterFormGrid, MasterField, MasterFieldNote, MasterInput, MasterTextarea, MasterSelectField, MasterDateField,
+  MkSr, MkCode, MkEntity, MkPerson, MkLine, MkTag, MkStars, MkId, MkPill, MkClip, MkDash, MkTwoLine, MkActions, MkAction, MkSwitch,
+  type MasterColumn, type MkTone,
+} from '../../components/master-kit';
 import InlineSublist from '../../components/ui/InlineSublist';
 import DeleteConfirmModal from '../../components/ui/DeleteConfirmModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { getMasterConfig, masterEndpoint, normalizeOpts, type FieldDef, type MasterConfig } from './masterConfigs';
-import { MasterSelect, MasterDatePicker, MasterFileInput, MasterFormStyles, MasterSavingLock } from './masterFormKit';
+import { MasterSelect, MasterFileInput, MasterFormStyles, MasterSavingLock } from './masterFormKit';
 import { MasterSelectMenuClass } from '../../components/ui/MasterSelect';
 import { resolveFileUrl } from '../../utils/resolveFileUrl';
 import { bustAllMasterBundles } from '../../utils/bustMasterBundles';
@@ -124,7 +131,6 @@ export function prefetchMasterPage(slug: string): void {
   mpFetchPage(key, masterEndpoint(cfg), params).catch(() => {});
 }
 
-const MP_TEAL_TONE ={ bg: '#ecfeff', fg: '#0e7490', border: '#22d3ee', star: '#0891b2' };
 
 const MP_KC_TONES = ['teal', 'sky', 'amber', 'rose', 'green', 'violet'] as const;
 type MpKpi = { key: string; label: string; icon: string; value: ReactNode; sub?: string; tone?: typeof MP_KC_TONES[number] | "slate" };
@@ -174,6 +180,20 @@ const MP_STATUS_TABS: Array<{ key: MpStatusTab; label: string; icon: ReactNode }
   { key: 'active', label: 'Active', icon: mpSvg(<><circle cx="12" cy="12" r="9" /><polyline points="8.5 12.5 11 15 15.5 9.5" /></>) },
   { key: 'inactive', label: 'Inactive', icon: mpSvg(<><circle cx="12" cy="12" r="9" /><line x1="6" y1="18" x2="18" y2="6" /></>) },
 ];
+
+const MP_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** dd-Mmm-yyyy, or '' when empty / not a date. */
+const mpDate = (raw: unknown): string => {
+  if (raw == null || raw === '') return '';
+  const d = new Date(String(raw));
+  return isNaN(d.getTime()) ? '' : `${String(d.getDate()).padStart(2, '0')}-${MP_MONTHS[d.getMonth()]}-${d.getFullYear()}`;
+};
+
+/** Loading rows in the list's own columns. */
+function MpTableSkeleton({ columns, rows }: { columns: MasterColumn<any>[]; rows: number }) {
+  const cols: MasterColumn<number>[] = columns.map(c => ({ ...c, render: () => <Shimmer width={c.key === '__sr' ? 26 : '70%'} height={c.key === '__sr' ? 26 : 12} /> }));
+  return <div aria-busy="true" aria-label="Loading"><MasterTable columns={cols} rows={Array.from({ length: rows }, (_, i) => i)} rowKey={n => n} empty="" /></div>;
+}
 
 export default function MasterPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -418,6 +438,9 @@ function MasterPageInner({
     nonSecFieldCount <= 4 ? undefined : nonSecFieldCount <= 9 ? 'lg' : 'xl';
   const defaultFieldSpan: number =
     modalSize === undefined ? (quick && cfg.slug === 'uom' ? 6 : 12) : modalSize === 'lg' ? 6 : 4;
+  // Kit popup: up to 4 fields in one column (narrow), up to 9 in two (medium), more in three (wide).
+  const popupSize = modalSize === undefined ? 'narrow' : modalSize === 'lg' ? 'medium' : 'wide';
+  const popupCols = (12 / defaultFieldSpan) as 1 | 2 | 3;
 
   const labelFieldForRef = (refSlug: string, fallback?: string): string => {
     const f = cfg.fields.find(ff => ff.ref === refSlug);
@@ -808,25 +831,6 @@ function MasterPageInner({
     };
   }, [modalOpen, cfg.slug, editing?.id]);
 
-  const ActionBtn = ({
-    title, icon, onClick, disabled,
-  }: { title: string; icon: string; color: string; onClick: () => void; disabled?: boolean }) => (
-    <Tooltip label={title}>
-    <button
-      type="button"
-      aria-label={title}
-      disabled={disabled}
-      className={`whm-act mp-act${icon === 'ri-pencil-line' ? ' mp-act--edit' : ''}`}
-      onClick={onClick}
-    >
-      {icon === 'ri-pencil-line'
-        ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>
-        : <i className={icon} />}
-
-    </button>
-    </Tooltip>
-  );
-
   const validateForm = (fd: FormData): Record<string, string> => {
     const errs: Record<string, string> = {};
     const isHiddenByShowWhen = (f: FieldDef): boolean => {
@@ -1207,393 +1211,112 @@ function MasterPageInner({
     const raw = row[fieldName];
 
     if (f?.t === 'date') {
-      if (raw == null || raw === '') return <span className="text-muted">—</span>;
-      const d = new Date(String(raw));
-      if (isNaN(d.getTime())) return <span>{String(raw)}</span>;
-      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      const dd = String(d.getDate()).padStart(2, '0');
-      return <span style={{ fontVariantNumeric: 'tabular-nums' }}>{`${dd}-${months[d.getMonth()]}-${d.getFullYear()}`}</span>;
+      if (raw == null || raw === '') return <MkDash />;
+      return mpDate(raw) || String(raw);
     }
 
     if (fieldName === 'status') {
       const active = raw === true || raw === 1
         || ['active', '1', 'true', 'yes', 'enabled'].includes(String(raw).toLowerCase());
+      const inactive = raw === false || raw === 0 || ['0', 'false'].includes(String(raw).toLowerCase());
       const titleCase = (s: string) => s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : s;
-      const inactive = raw === false || raw === 0
-        || ['0', 'false'].includes(String(raw).toLowerCase());
-      const tone = active
-        ? { bg: '#ecfeff', fg: '#0e7490', dot: '#06b6d4', text: 'Active' }
-        : { bg: '#f3f9fb', fg: '#7aa6b4', dot: '#9fc9d4', text: inactive || !raw ? 'Inactive' : titleCase(String(raw)) };
-      void tone.dot;
-      return (
-        <span
-          className={`mp-status-pill mp-status-${active ? 'active' : 'inactive'}`}
-          style={{
-            display: 'inline-block',
-            padding: '3px 12px',
-            borderRadius: 999,
-            background: tone.bg,
-            color: tone.fg,
-            border: '1px solid #cdeef4',
-            fontSize: 11.5,
-            fontWeight: 700,
-            lineHeight: 1.3,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {tone.text}
-        </span>
-      );
-    }
-
-    if (fieldName === 'reports_to_id' && f?.ref === 'designations') {
-      const label = resolveRefLabel(f.ref, f.refL, raw);
-      if (!label) return <span className="text-muted">—</span>;
-      return (
-        <span className="d-flex align-items-center gap-1" style={{ minWidth: 0 }}>
-          <span style={{ flexShrink: 0, width: 6, height: 6, borderRadius: '50%', background: '#6691e7', display: 'inline-block' }} />
-          <FitTip label={label}><span className="text-body mp-fit" style={{ minWidth: 0 }}>{label}</span></FitTip>
-        </span>
-      );
+      return active
+        ? <MkPill tone="green" dot>Active</MkPill>
+        : <MkPill tone="grey" dot>{inactive || !raw ? 'Inactive' : titleCase(String(raw))}</MkPill>;
     }
 
     if (f?.ref) {
-      const refTxt = resolveRefLabel(f.ref, f.refL, raw) || '—';
-      return <FitTip label={refTxt}><span className="text-body mp-fit">{refTxt}</span></FitTip>;
+      const refTxt = resolveRefLabel(f.ref, f.refL, raw);
+      return refTxt ? <MkClip text={refTxt} max={28} /> : <MkDash />;
     }
 
-    if (raw === undefined || raw === null || raw === '') {
-      return <span className="text-muted">—</span>;
-    }
+    if (raw === undefined || raw === null || raw === '') return <MkDash />;
 
-    if (fieldName === 'code') {
-      const codeTxt = String(raw).toUpperCase();
-      const CODE_MAX = 14;
-      const display = codeTxt.length > CODE_MAX ? `${codeTxt.slice(0, CODE_MAX - 1)}…` : codeTxt;
-      const chip = (
-        <span
-          className="rounded-pill d-inline-block mp-code-chip"
-          style={{
-            background: '#e4f9fa',
-            color: '#0e7490',
-            border: '1px solid #bfecef',
-            padding: '2px 10px',
-            fontSize: '10.5px',
-            fontWeight: 600,
-            lineHeight: 1.3,
-            letterSpacing: '0.02em',
-            fontVariantNumeric: 'tabular-nums',
-            whiteSpace: 'nowrap',
-            boxShadow: 'none',
-          }}
-        >
-          {display}
-        </span>
-      );
-      if (codeTxt.length > CODE_MAX) {
-        return <Tooltip label={codeTxt} maxWidth={320}>{chip}</Tooltip>;
-      }
-      return chip;
-    }
+    if (fieldName === 'code') return <MkCode code={String(raw).toUpperCase()} />;
 
-    if (fieldName === 'target_type') {
+    if (fieldName === 'target_type' || fieldName === 'priority' || fieldName === 'role_type') {
       const v = String(raw);
-      const toneByValue =
-        /numeric|number/i.test(v)    ? { bg: '#dbeafe', fg: '#1d4ed8', border: '#3b82f6' } :
-        /percent/i.test(v)           ? { bg: '#dcfce7', fg: '#15803d', border: '#22c55e' } :
-        /currency/i.test(v)          ? { bg: '#ccfbf1', fg: '#0d9488', border: '#14b8a6' } :
-        /boolean|done/i.test(v)      ? { bg: '#ede9fe', fg: '#6d28d9', border: '#8b5cf6' } :
-        /date/i.test(v)              ? { bg: '#ffedd5', fg: '#c2410c', border: '#f97316' } :
-        /rating/i.test(v)            ? { bg: '#fef3c7', fg: '#92400e', border: '#f59e0b' } :
-                                       { bg: '#f1f5f9', fg: '#475569', border: '#94a3b8' };
-      const tone = { ...toneByValue, ...MP_TEAL_TONE };
-      return (
-        <span
-          className="d-inline-block rounded-pill mp-badge"
-          style={{
-            background: `linear-gradient(180deg, color-mix(in srgb, ${tone.bg} 55%, #ffffff) 0%, ${tone.bg} 100%)`,
-            color: tone.fg,
-            border: `1px solid ${tone.border}80`,
-            padding: '2px 10px',
-            fontSize: '10.5px',
-            fontWeight: 600,
-            whiteSpace: 'nowrap',
-            lineHeight: 1.3,
-            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.75), inset 0 -1px 0 ${tone.border}24, 0 1px 3px ${tone.border}26`,
-          }}
-        >
-          {v}
-        </span>
-      );
-    }
-
-    if (fieldName === 'priority') {
-      const v = String(raw);
-      const toneByValue =
-        /critical/i.test(v) ? { bg: '#fee2e2', fg: '#b91c1c', border: '#ef4444' } :
-        /high/i.test(v)     ? { bg: '#ffedd5', fg: '#c2410c', border: '#f97316' } :
-        /medium/i.test(v)   ? { bg: '#fef3c7', fg: '#92400e', border: '#f59e0b' } :
-        /low/i.test(v)      ? { bg: '#f1f5f9', fg: '#475569', border: '#94a3b8' } :
-                              { bg: '#f1f5f9', fg: '#475569', border: '#94a3b8' };
-      const tone = { ...toneByValue, ...MP_TEAL_TONE };
-      return (
-        <span
-          className="d-inline-block rounded-pill mp-badge"
-          style={{
-            background: `linear-gradient(180deg, color-mix(in srgb, ${tone.bg} 55%, #ffffff) 0%, ${tone.bg} 100%)`,
-            color: tone.fg,
-            border: `1px solid ${tone.border}80`,
-            padding: '2px 10px',
-            fontSize: '10.5px',
-            fontWeight: 600,
-            whiteSpace: 'nowrap',
-            lineHeight: 1.3,
-            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.75), inset 0 -1px 0 ${tone.border}24, 0 1px 3px ${tone.border}26`,
-          }}
-        >
-          {v}
-        </span>
-      );
-    }
-
-    if (fieldName === 'role_type') {
-      const v = String(raw);
-      const toneByValue =
-        /primary/i.test(v)              ? { bg: '#ede9fe', fg: '#6d28d9', border: '#8b5cf6', icon: 'ri-star-fill' } :
-        /ancillary|auxiliary/i.test(v)  ? { bg: '#fef3c7', fg: '#92400e', border: '#f59e0b', icon: 'ri-time-fill' } :
-        /operational/i.test(v)          ? { bg: '#ccfbf1', fg: '#0d9488', border: '#14b8a6', icon: 'ri-settings-3-fill' } :
-        /administrative/i.test(v)       ? { bg: '#dbeafe', fg: '#1d4ed8', border: '#3b82f6', icon: 'ri-briefcase-fill' } :
-        /functional/i.test(v)           ? { bg: '#dcfce7', fg: '#15803d', border: '#22c55e', icon: 'ri-shield-check-fill' } :
-                                          { bg: '#f1f5f9', fg: '#475569', border: '#94a3b8', icon: 'ri-circle-fill' };
-      const tone = { ...toneByValue, ...MP_TEAL_TONE };
-      return (
-        <span
-          className="d-inline-flex align-items-center rounded-pill mp-badge"
-          style={{
-            gap: 5,
-            background: `linear-gradient(180deg, color-mix(in srgb, ${tone.bg} 55%, #ffffff) 0%, ${tone.bg} 100%)`,
-            color: tone.fg,
-            border: `1px solid ${tone.border}80`,
-            padding: '2px 10px',
-            fontSize: '10.5px',
-            fontWeight: 600,
-            whiteSpace: 'nowrap',
-            lineHeight: 1.3,
-            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.75), inset 0 -1px 0 ${tone.border}24, 0 1px 3px ${tone.border}26`,
-          }}
-        >
-          <i className={tone.icon} style={{ fontSize: 10 }} />
-          {v}
-        </span>
-      );
+      const tone = fieldName === 'priority'
+        ? (/critical/i.test(v) ? 'red' : /high/i.test(v) ? 'amber' : 'teal')
+        : 'teal';
+      return <MkPill tone={tone as MkTone} dot>{v}</MkPill>;
     }
 
     if (fieldName === 'level') {
       const v = String(raw);
-      const TOTAL_STARS = 5;
-      const toneByValue =
-        /director|ceo/i.test(v)        ? { bg: '#fef3c7', fg: '#92400e', border: '#f59e0b', star: '#f59e0b', icon: 'ri-vip-crown-fill',  rank: 5, short: 'Director / CEO' } :
-        /head|hod/i.test(v)            ? { bg: '#ede9fe', fg: '#6d28d9', border: '#8b5cf6', star: '#8b5cf6', icon: 'ri-medal-2-fill',    rank: 4, short: 'Head of Department' } :
-        /lead|team/i.test(v)           ? { bg: '#dbeafe', fg: '#1d4ed8', border: '#3b82f6', star: '#3b82f6', icon: 'ri-team-fill',       rank: 3, short: 'Team Leader' } :
-        /executive|senior/i.test(v)    ? { bg: '#ccfbf1', fg: '#0d9488', border: '#14b8a6', star: '#14b8a6', icon: 'ri-user-star-fill',  rank: 2, short: 'Executive' } :
-        /employee|mid|junior/i.test(v) ? { bg: '#dcfce7', fg: '#15803d', border: '#22c55e', star: '#22c55e', icon: 'ri-user-3-fill',     rank: 1, short: 'Employee' } :
-        /intern|trainee/i.test(v)      ? { bg: '#f1f5f9', fg: '#475569', border: '#94a3b8', star: '#94a3b8', icon: 'ri-book-open-fill',  rank: 1, short: 'Intern / Trainee' } :
-                                         { bg: '#f1f5f9', fg: '#475569', border: '#94a3b8', star: '#94a3b8', icon: 'ri-circle-line',     rank: 0, short: v };
-      const tone = { ...toneByValue, ...MP_TEAL_TONE };
+      const lv = /director|ceo/i.test(v) ? { rank: 5, short: 'Director / CEO' }
+        : /head|hod/i.test(v) ? { rank: 4, short: 'Head of Department' }
+        : /lead|team/i.test(v) ? { rank: 3, short: 'Team Leader' }
+        : /executive|senior/i.test(v) ? { rank: 2, short: 'Executive' }
+        : /employee|mid|junior/i.test(v) ? { rank: 1, short: 'Employee' }
+        : /intern|trainee/i.test(v) ? { rank: 1, short: 'Intern / Trainee' }
+        : { rank: 0, short: v };
       return (
-        <div
-          className="text-center w-100 d-flex flex-column align-items-center justify-content-center"
-          style={{ gap: 4 }}
-          title={`${tone.rank} of ${TOTAL_STARS} hierarchy rank`}
-        >
-          <span
-            className="d-inline-block rounded-pill mp-badge"
-            style={{
-              background: `linear-gradient(180deg, color-mix(in srgb, ${tone.bg} 55%, #ffffff) 0%, ${tone.bg} 100%)`,
-              color: tone.fg,
-              border: `1px solid ${tone.border}80`,
-              padding: '2px 10px',
-              fontSize: '10.5px',
-              fontWeight: 600,
-              whiteSpace: 'nowrap',
-              lineHeight: 1.3,
-              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.75), inset 0 -1px 0 ${tone.border}24, 0 1px 3px ${tone.border}26`,
-            }}
-          >
-            {tone.short}
-          </span>
-          <span className="d-inline-flex align-items-center justify-content-center" style={{ gap: 1 }}>
-            {Array.from({ length: TOTAL_STARS }).map((_, i) => {
-              const filled = i < tone.rank;
-              return (
-                <i
-                  key={i}
-                  className={filled ? 'ri-star-fill' : 'ri-star-line'}
-                  style={{
-                    fontSize: 10,
-                    color: filled ? tone.star : 'color-mix(in srgb, var(--vz-secondary-color) 35%, transparent)',
-                    lineHeight: 1,
-                  }}
-                />
-              );
-            })}
-          </span>
-        </div>
+        <MkStars value={lv.rank} title={`${lv.rank} of 5 hierarchy rank`}><MkPill tone="teal">{lv.short}</MkPill></MkStars>
       );
     }
 
-    if (
-      fieldName === 'gstin' ||
-      fieldName === 'pan' ||
-      fieldName === 'tan' ||
-      fieldName === 'cin' ||
-      fieldName === 'ifsc_code' ||
-      fieldName === 'swift_code'
-    ) {
-      return (
-        <code
-          className="text-body"
-          style={{
-            fontFamily: '"SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace',
-            fontSize: '0.8125rem',
-            letterSpacing: '0.02em',
-            textTransform: 'uppercase',
-          }}
-        >
-          {String(raw).toUpperCase()}
-        </code>
-      );
+    if (['gstin', 'pan', 'tan', 'cin', 'ifsc_code', 'swift_code'].includes(fieldName)) {
+      return <MkId>{String(raw).toUpperCase()}</MkId>;
     }
 
     if (typeof raw === 'string' && /^[A-Z0-9]{2,}$/.test(raw.replace(/\s|-/g, ''))) {
-      const idTxt = String(raw);
-      const idMax = 18;
-      if (idTxt.length <= idMax) {
-        return <code className="text-body" style={{ fontSize: '0.8125rem' }}>{idTxt}</code>;
-      }
-      return (
-        <Tooltip label={idTxt} maxWidth={320}>
-          <code className="text-body" style={{ fontSize: '0.8125rem' }}>{idTxt.slice(0, idMax - 1)}…</code>
-        </Tooltip>
-      );
+      return <MkId><MkClip text={raw} max={18} /></MkId>;
     }
 
     if (f?.t === 'select' && f.opts?.some(o => typeof o !== 'string')) {
       const opt = normalizeOpts(f.opts).find(o => o.value === String(raw));
-      if (opt) return <FitTip label={opt.label}><span className="text-body mp-fit">{opt.label}</span></FitTip>;
+      if (opt) return <MkClip text={opt.label} max={28} />;
     }
 
-    const txt = String(raw);
-    return <FitTip label={txt}><span className="text-body mp-fit">{txt}</span></FitTip>;
+    return <MkClip text={String(raw)} max={28} />;
   };
 
-  const columns = useMemo(() => {
-    const cols: any[] = [];
+  const listRows = serverPaged ? records.filter(matchesStatusTab) : filteredRecords;
+  const listTotal = serverPaged ? totalRows : filteredRecords.length;
+  const pageStart = page * perPage;
+  const pageRows = serverPaged ? listRows : listRows.slice(pageStart, pageStart + perPage);
+  useEffect(() => { if (!serverPaged) setPage(0); }, [debouncedSearch, statusTab, roleTab, serverPaged]);
+  useEffect(() => { if (!serverPaged && page > 0 && pageStart >= listTotal) setPage(0); }, [listTotal]);
+
+  const columns = useMemo<MasterColumn<any>[]>(() => {
+    const cols: MasterColumn<any>[] = [
+      { key: '__sr', label: 'Sr. No', width: 64, render: (_r, i) => <MkSr n={pageStart + i + 1} /> },
+    ];
     cfg.cols.forEach((colName, idx) => {
       if (statusSwitch && colName === 'status') return;
-      const isCentered = colName === 'level';
-      cols.push({
-        meta: isCentered ? { align: 'center' } : undefined,
-        header: () => (
-          <div className={isCentered ? 'text-center' : undefined}>
-            {cfg.colL[idx] || colName}
-          </div>
-        ),
-        accessorFn: (row: any) => {
-          const f = cfg.fields.find(ff => ff.n === colName);
-          if (f?.ref) return resolveRefLabel(f.ref, f.refL, row[colName]);
-          return row[colName];
-        },
-        id: `col_${colName}`,
-        cell: (info: any) => {
-          const row = info.row.original;
-          if (idx === 0 && colName !== 'status' && colName !== 'code') {
+      const label = cfg.colL[idx] || colName;
+      if (idx === 0 && colName !== 'status' && colName !== 'code') {
+        cols.push({
+          key: `col_${colName}`, label, width: 240, grow: true, align: 'left',
+          render: row => {
             const f = cfg.fields.find(ff => ff.n === colName);
-            const raw = f?.ref ? resolveRefLabel(f.ref, f.refL, row[colName]) || '—' : row[colName] ?? '—';
-            const txt = String(raw);
-            return <FitTip label={txt}><b className="mp-fit">{txt}</b></FitTip>;
-          }
-          return formatCell(colName, row);
-        },
+            const txt = String((f?.ref ? resolveRefLabel(f.ref, f.refL, row[colName]) : row[colName]) || '—');
+            return <MkEntity icon={<i className={cfg.icon} />} title={txt} fit />;
+          },
+        });
+        return;
+      }
+      cols.push({
+        key: `col_${colName}`, label, width: colName === 'code' ? 130 : 160,
+        align: colName === 'level' || colName === 'code' || colName === 'status' ? 'center' : 'left',
+        render: row => formatCell(colName, row),
       });
     });
     ownershipCols.forEach(o => {
-      cols.push({
-        header: o.label,
-        id: o.key,
-        accessorFn: (row: any) =>
-          o.key === '__client' ? row.client_name :
-          o.key === '__branch' ? row.branch_name :
-          o.key === '__creator' ? row.creator_name : '',
-        cell: (info: any) => renderOwnership(o.key, info.row.original),
-      });
+      cols.push({ key: o.key, label: o.label, width: o.key === '__creator' ? 180 : 150, align: 'left', render: row => renderOwnership(o.key, row) });
     });
-    if (cfg.slug === 'designations' || cfg.slug === 'roles') {
+    if (cfg.slug === 'designations' || cfg.slug === 'roles' || cfg.slug === 'departments') {
       cols.push({
-        header: () => <div className="text-center">Employees</div>,
-        id: '__employees',
-        meta: { align: 'center' },
-        accessorFn: (row: any) => Number(row.employees_count ?? 0),
-        cell: (info: any) => {
-          const n = Number(info.row.original?.employees_count ?? 0);
-          return (
-            <div className="text-center" style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--vz-heading-color, var(--vz-body-color))', fontVariantNumeric: 'tabular-nums' }}>
-              {n.toLocaleString()}
-            </div>
-          );
-        },
+        key: '__employees', label: 'Employees', width: 110,
+        render: row => <MkTwoLine title={Number(row?.employees_count ?? 0).toLocaleString()} sub="employees" />,
       });
     }
-    if (cfg.slug === 'departments') {
-      cols.push({
-        header: () => <div className="text-center">Employees</div>,
-        id: '__employees',
-        meta: { align: 'center' },
-        accessorFn: (row: any) => Number(row.employees_count ?? 0),
-        cell: (info: any) => {
-          const row = info.row.original;
-          const n = Number(row?.employees_count ?? 0);
-          return (
-            <div className="text-center" style={{ lineHeight: 1.1 }}>
-              <div style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--vz-heading-color, var(--vz-body-color))', fontVariantNumeric: 'tabular-nums' }}>
-                {n.toLocaleString()}
-              </div>
-              <div className="text-muted" style={{ fontSize: '0.7rem', marginTop: 2 }}>
-                employees
-              </div>
-            </div>
-          );
-        },
-      });
-    }
+    cols.push({ key: '__created_at', label: 'Created Date', width: 120, render: row => mpDate(row?.created_at) || <MkDash /> });
     cols.push({
-      header: 'Created Date',
-      id: '__created_at',
-      accessorFn: (row: any) => row.created_at ?? '',
-      cell: (info: any) => {
-        const raw = info.row.original?.created_at;
-        if (!raw) return <span className="text-muted">—</span>;
-        const d = new Date(raw);
-        if (isNaN(d.getTime())) return <span className="text-muted">—</span>;
-        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-        const dd = String(d.getDate()).padStart(2, '0');
-        const mmm = months[d.getMonth()];
-        const yyyy = d.getFullYear();
-        return (
-          <span className="text-muted" style={{ fontVariantNumeric: 'tabular-nums', fontSize: '0.8125rem', whiteSpace: 'nowrap' }}>
-            {dd}-{mmm}-{yyyy}
-          </span>
-        );
-      },
-    });
-    cols.push({
-      header: () => <div className="text-center">Actions</div>,
-      id: '__actions',
-      meta: { align: 'center', width: statusSwitch ? 236 : 200 },
-      enableGlobalFilter: false,
-      cell: (info: any) => {
+      key: '__actions', label: 'Actions', width: statusSwitch ? 236 : 200,
+      render: row => {
         const showAny = caps.view || caps.edit || caps.delete;
-        const row = info.row.original;
         const rankFor = (t?: string): number => {
           switch (t) {
             case 'super_admin':                return 4;
@@ -1606,162 +1329,65 @@ function MasterPageInner({
         const myRank = rankFor(user?.user_type);
         const creatorRank = rankFor(row?.creator_user_type);
         const fallbackCreatorRank = !row?.created_by
-          ? (row?.client_id == null ? 4
-              : row?.branch_id == null ? 3
-              : 2)
+          ? (row?.client_id == null ? 4 : row?.branch_id == null ? 3 : 2)
           : creatorRank;
-        const blockedByRank =
-          user?.user_type !== 'super_admin'
-          && row?.created_by !== user?.id
-          && fallbackCreatorRank > myRank;
-        const whoLabel = row?.creator_user_type === 'super_admin'                            ? 'Super Admin'
-                       : row?.creator_user_type === 'client_admin'                           ? 'Client Admin'
-                       : row?.creator_user_type === 'client_user'                            ? 'Client user'
-                       : (row?.creator_user_type === 'branch_user' || row?.creator_user_type === 'employee')
-                         ? 'another Branch'
+        const blockedByRank = user?.user_type !== 'super_admin' && row?.created_by !== user?.id && fallbackCreatorRank > myRank;
+        const whoLabel = row?.creator_user_type === 'super_admin'  ? 'Super Admin'
+                       : row?.creator_user_type === 'client_admin' ? 'Client Admin'
+                       : row?.creator_user_type === 'client_user'  ? 'Client user'
+                       : (row?.creator_user_type === 'branch_user' || row?.creator_user_type === 'employee') ? 'another Branch'
                        : 'a higher-privileged user';
         const isSystemRow = !!row?.is_system;
         const inUseRow = !!row?.in_use;
-        const editTooltip   = isSystemRow ? 'System-managed — cannot be edited'
-                            : blockedByRank ? `Cannot edit — created by ${whoLabel}`
-                            : inUseRow && cfg.inUseStatusOnly ? 'In use by a service — only the status can be changed'
-                            : 'Edit';
-        const deleteTooltip = isSystemRow ? 'System-managed — cannot be deleted'
-                            : blockedByRank ? `Cannot delete — created by ${whoLabel}`
-                            : inUseRow ? 'In use — cannot be deleted while it is assigned to products or HSN codes'
-                            : 'Delete';
-        return (
-          <div className="d-flex gap-1 justify-content-center">
-            {caps.edit   && <ActionBtn
-              title={editTooltip}
-              icon="ri-pencil-line"
-              color="info"
-              disabled={blockedByRank || isSystemRow}
-              onClick={() => openEdit(info.row.original)}
-            />}
-            {caps.view   && <ActionBtn title="View"   icon="ri-eye-line"        color="primary" onClick={() => openEdit(info.row.original, true)} />}
-            {caps.delete && <ActionBtn
-              title={deleteTooltip}
-              icon="ri-delete-bin-line"
-              color="danger"
-              disabled={blockedByRank || isSystemRow || inUseRow}
-              onClick={() => handleDeleteClick(info.row.original)}
-            />}
-            {cfg.slug === 'departments' ? (
-              <ActionBtn
-                title="Employee Tree"
-                icon="ri-organization-chart"
-                color="secondary"
-                onClick={() => { setTreeTarget(info.row.original); setTreeOpen(true); }}
-              />
-            ) : (
-              <ActionBtn
-                title="Audit History"
-                icon="ri-history-line"
-                color="secondary"
-                onClick={() => { setAuditTarget(info.row.original); setAuditOpen(true); }}
-              />
-            )}
-            {statusSwitch && (() => {
-              const on = tabStatusOf(row) === 'active';
-              const locked = !caps.edit || blockedByRank || isSystemRow;
-              const busy = togglingIds.has(row.id);
-              const tip = !caps.edit ? (on ? 'Active' : 'Inactive')
+        const editLocked = blockedByRank || isSystemRow;
+        const editTip = isSystemRow ? 'System-managed — cannot be edited'
+                      : blockedByRank ? `Cannot edit — created by ${whoLabel}`
+                      : inUseRow && cfg.inUseStatusOnly ? 'In use by a service — only the status can be changed'
+                      : 'Edit';
+        const deleteTip = isSystemRow ? 'System-managed — cannot be deleted'
+                        : blockedByRank ? `Cannot delete — created by ${whoLabel}`
+                        : inUseRow ? 'In use — cannot be deleted while it is assigned to products or HSN codes'
+                        : 'Delete';
+        const on = tabStatusOf(row) === 'active';
+        const switchLocked = !caps.edit || blockedByRank || isSystemRow;
+        const switchTip = !caps.edit ? (on ? 'Active' : 'Inactive')
                         : isSystemRow ? `${on ? 'Active' : 'Inactive'} — system-managed, cannot be changed`
                         : blockedByRank ? `${on ? 'Active' : 'Inactive'} — created by ${whoLabel}`
                         : on ? 'Active — click to deactivate' : 'Inactive — click to activate';
-              return (
-                <Tooltip label={tip}>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={on}
-                    aria-label={`Status: ${on ? 'Active' : 'Inactive'}`}
-                    className={`mp-sw${on ? ' is-on' : ''}${busy ? ' is-busy' : ''}`}
-                    disabled={locked || busy}
-                    onClick={() => toggleStatusRef.current(row)}
-                  >
-                    <span className="mp-sw__knob" />
-                  </button>
-                </Tooltip>
-              );
-            })()}
-            {!showAny && !statusSwitch && <span className="text-muted">—</span>}
-          </div>
+        if (!showAny && !statusSwitch) return <MkDash />;
+        return (
+          <MkActions>
+            {caps.edit && <MkAction icon={MasterIcon.edit()} label={editTip} locked={editLocked}
+              onClick={() => { if (editLocked) toast.error('Not allowed', editTip); else openEdit(row); }} />}
+            {caps.view && <MkAction soft icon={MasterIcon.eye()} label="View" onClick={() => openEdit(row, true)} />}
+            {caps.delete && <MkAction soft icon={MasterIcon.trash()} label={deleteTip} disabled={blockedByRank || isSystemRow || inUseRow} onClick={() => handleDeleteClick(row)} />}
+            {cfg.slug === 'departments'
+              ? <MkAction soft icon={MasterIcon.layers()} label="Employee Tree" onClick={() => { setTreeTarget(row); setTreeOpen(true); }} />
+              : <MkAction soft icon={MasterIcon.clock()} label="Audit History" onClick={() => { setAuditTarget(row); setAuditOpen(true); }} />}
+            {statusSwitch && <MkSwitch on={on} label={switchTip} disabled={switchLocked} busy={togglingIds.has(row.id)} onClick={() => toggleStatusRef.current(row)} />}
+          </MkActions>
         );
       },
     });
     return cols;
-  }, [cfg, ownershipCols, refData, caps, records, togglingIds]);
-
-  const CREATOR_NAME_MAX = 11;
+  }, [cfg, ownershipCols, refData, caps, records, togglingIds, pageStart]);
 
   const renderOwnership = (key: string, row: any): React.ReactNode => {
-    if (key === '__client') {
-      const name = row.client_name;
-      return name
-        ? <span className="text-body">{name}</span>
-        : <span className="text-muted">—</span>;
-    }
-    if (key === '__branch') {
-      const name = row.branch_name;
-      return name
-        ? <span className="badge bg-info-subtle text-info border border-info-subtle">{name}</span>
-        : <span className="text-muted">—</span>;
-    }
+    if (key === '__client') return row.client_name ? <MkClip text={row.client_name} max={24} /> : <MkDash />;
+    if (key === '__branch') return row.branch_name ? <MkTag title={row.branch_name}>{row.branch_name}</MkTag> : <MkDash />;
     if (key === '__creator') {
       const name = row.creator_name;
-      if (!name) return <span className="text-muted">—</span>;
-      const scope = row.branch_name
-        ? `Branch: ${row.branch_name}`
-        : row.client_name
-        ? `Client: ${row.client_name}`
-        : null;
-      const userType = String(row.creator_user_type ?? '').toLowerCase();
-      const tone =
-        userType === 'super_admin' ? { bg: '#ecfeff', fg: '#0e7490', kind: 'super' as const } :
-        userType === 'client_admin' || userType === 'client_user' ? { bg: '#ecfeff', fg: '#0e7490', kind: 'client' as const } :
-        userType === 'branch_user' ? { bg: '#ecfeff', fg: '#0e7490', kind: 'branch' as const } :
-        { bg: '#ecfeff', fg: '#0e7490', kind: 'other' as const };
-      const shortName = String(name).length > CREATOR_NAME_MAX
-        ? `${String(name).slice(0, CREATOR_NAME_MAX)}…`
-        : String(name);
-      const pill = (
-        <span
-          className={`mp-creator-pill mp-creator-${tone.kind}`}
-          style={{
-            display: 'inline-block',
-            padding: '3px 10px',
-            borderRadius: 999,
-            background: tone.bg,
-            color: tone.fg,
-            fontSize: 11.5,
-            fontWeight: 700,
-            lineHeight: 1.3,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {shortName}
-        </span>
-      );
+      if (!name) return <MkDash />;
+      const scope = row.branch_name ? `Branch: ${row.branch_name}` : row.client_name ? `Client: ${row.client_name}` : null;
       return (
-        <div className="d-flex flex-column align-items-start" style={{ gap: 3, maxWidth: '100%' }}>
-          {shortName === name ? pill : <Tooltip label={name} maxWidth={320}>{pill}</Tooltip>}
-          {scope && (
-            <FitTip label={scope}>
-              <span
-                className="text-muted mp-creator-sub"
-                style={{ fontSize: 10.5, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-              >
-                {scope}
-              </span>
-            </FitTip>
-          )}
-        </div>
+        <MkPerson title={String(name)} maxChars={18}>
+          {scope && <MkLine teal>{scope}</MkLine>}
+        </MkPerson>
       );
     }
     return null;
   };
+
 
   const singular = cfg.titleSingular || cfg.title;
   const statusCounts = useMemo(() => {
@@ -1776,91 +1402,56 @@ function MasterPageInner({
 
   const closeForm = () => { setModalOpen(false); quick?.onClose(); };
   // A quick-add opened with a className: its dropdown menus carry "<className>-menu" (they open in <body>).
-  const formModal = (
+  const formId = `mp-form-${cfg.slug}`;
+  const formModal = !modalOpen ? null : (
     <MasterSelectMenuClass.Provider value={quick?.className ? `${quick.className}-menu` : undefined}>
       <MasterFormStyles />
-      <Modal
-        isOpen={modalOpen}
-        toggle={() => {}}
-        size={modalSize}
-        centered
-        modalClassName={`master-modal mp-tealf${quick?.className ? ` ${quick.className}` : ''}`}
-        contentClassName="whm-addmdl mp-tealf-content"
-        backdropClassName="mp-tealf-backdrop"
-        backdrop="static"
-        keyboard={false}
+      <MasterPopup
+        size={quick ? 'narrow' : popupSize}
+        width={quick || popupSize === 'narrow' ? 620 : undefined}
+        className={quick?.className}
         zIndex={quick ? 1200 : undefined}
+        icon={<i className={cfg.icon} />}
+        title={viewOnly ? `View ${singular}` : editingId != null ? `Edit ${singular}` : `Add ${singular}`}
+        sub={viewOnly ? `Viewing details for this ${singular.toLowerCase()}`
+          : editingId != null ? `Update the details of this ${singular.toLowerCase()}`
+          : `Fill in the details to register a new ${singular.toLowerCase()}`}
+        busy={saving}
+        onClose={closeForm}
+        footerStart={viewOnly ? undefined : <MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
+        footer={<>
+          <MasterPopupButton onClick={closeForm}>{viewOnly ? 'Close' : 'Cancel'}</MasterPopupButton>
+          {!viewOnly && (
+            <MasterPopupButton primary type="submit" form={formId} busy={saving}>
+              {!saving && MasterIcon.check(13, 2.6)}
+              {saving
+                ? (editingId != null ? 'Updating…' : 'Saving…')
+                : (editingId != null ? `Update ${singular}` : `Save ${singular}`)}
+            </MasterPopupButton>
+          )}
+        </>}
       >
-        <div className="spi-mdl-head">
-          <div className="spi-mdl-head-left">
-            <div className="spi-mdl-head-ico"><i className={cfg.icon} style={{ fontSize: 20 }} /></div>
-            <div className="min-w-0">
-              <div className="spi-mdl-title">
-                {viewOnly ? `View ${singular}` : editingId != null ? `Edit ${singular}` : `Add ${singular}`}
-              </div>
-              <div className="spi-mdl-sub">
-                {viewOnly ? `Viewing details for this ${singular.toLowerCase()}` :
-                 editingId != null ? `Update the details of this ${singular.toLowerCase()}` :
-                 `Fill in the details to register a new ${singular.toLowerCase()}`}
-              </div>
-            </div>
-          </div>
-          <button type="button" className="spi-mdl-x" onClick={closeForm} disabled={saving} aria-label="Close">
-            <i className="ri-close-line" style={{ fontSize: 18 }} />
-          </button>
-        </div>
-        <Form onSubmit={handleSave} noValidate>
-          <ModalBody className="mp-tealf-body">
-            <fieldset disabled={saving} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, pointerEvents: saving ? 'none' : undefined }}>
-            {sectionedFields.map((group, gIdx) => {
-              return (
-                <div key={gIdx} className="whm-card">
-                  {group.sec && (
-                    <div className="whm-sec">
-                      <span className="whm-sec__ico"><i className={cfg.icon} /></span>
-                      <b>{group.sec}</b>
-                    </div>
-                  )}
-                  <Row className="g-2">
-                    {group.fields
-                      .filter((f) => {
-                        if (!f.showWhen) return true;
-                        const live = radioValues[f.showWhen.field];
-                        const fromRow = editing?.[f.showWhen.field];
-                        const cur = String((live ?? fromRow) ?? '');
-                        const need = Array.isArray(f.showWhen.equals)
-                          ? f.showWhen.equals.map(String)
-                          : [String(f.showWhen.equals)];
-                        return need.includes(cur);
-                      })
-                      .map((f, i) => renderField(f, i, editing, viewOnly || (statusOnlyEdit && f.n !== 'status'), formRefData, labelFieldForRef, fieldErrors, clearFieldError, defaultFieldSpan, tenantScopedRecords, sublistValues, (field, next) => setSublistValues(prev => ({ ...prev, [field.n]: next })), apiAutogen, radioValues, (name, value) => setRadioValues((prev) => ({ ...prev, [name]: value })), apiOpts))}
-                  </Row>
-                </div>
-              );
-            })}
-            </fieldset>
-          </ModalBody>
-          <div className="spi-mdl-foot">
-            {viewOnly
-              ? <span />
-              : <span className="whm-footnote"><i className="ri-information-line" style={{ fontSize: 15, color: '#0891b2' }} /> Fields marked * are required</span>}
-            <div className="spi-mdl-foot-btns">
-              <button type="button" className="spi-mdl-cancel" disabled={saving} onClick={closeForm}>
-                {viewOnly ? 'Close' : 'Cancel'}
-              </button>
-              {!viewOnly && (
-                <button type="submit" className="spi-mdl-confirm" disabled={saving} aria-busy={saving || undefined}>
-                  {saving ? <span className="spi-mdl-spin" aria-hidden /> : <i className="ri-check-line" style={{ fontSize: 16 }} />}
-                  {saving
-                    ? (editingId != null ? 'Updating...' : 'Saving...')
-                    : (editingId != null ? `Update ${singular}` : `Save ${singular}`)}
-                </button>
-              )}
-            </div>
-          </div>
-        </Form>
-        {saving && <MasterSavingLock label={editingId != null ? `Updating ${singular.toLowerCase()}…` : `Saving ${singular.toLowerCase()}…`} />}
-      </Modal>
+        <form id={formId} className="mk-pop-form" onSubmit={handleSave} noValidate>
+          {sectionedFields.map((group, gIdx) => (
+            <MasterPopupCard key={gIdx} icon={<i className={cfg.icon} />} title={group.sec || `${singular} Details`}>
+              <MasterFormGrid cols={popupCols}>
+                {group.fields
+                  .filter((f) => {
+                    if (!f.showWhen) return true;
+                    const live = radioValues[f.showWhen.field];
+                    const fromRow = editing?.[f.showWhen.field];
+                    const cur = String((live ?? fromRow) ?? '');
+                    const need = Array.isArray(f.showWhen.equals)
+                      ? f.showWhen.equals.map(String)
+                      : [String(f.showWhen.equals)];
+                    return need.includes(cur);
+                  })
+                  .map((f, i) => renderField(f, i, editing, viewOnly || (statusOnlyEdit && f.n !== 'status'), formRefData, labelFieldForRef, fieldErrors, clearFieldError, defaultFieldSpan, tenantScopedRecords, sublistValues, (field, next) => setSublistValues(prev => ({ ...prev, [field.n]: next })), apiAutogen, radioValues, (name, value) => setRadioValues((prev) => ({ ...prev, [name]: value })), apiOpts))}
+              </MasterFormGrid>
+            </MasterPopupCard>
+          ))}
+        </form>
+      </MasterPopup>
     </MasterSelectMenuClass.Provider>
   );
   if (quick) return formModal;
@@ -1892,297 +1483,131 @@ function MasterPageInner({
     );
   }
 
+  const pageTitle = cfg.slug === 'roles' ? 'Role Master'
+    : cfg.slug === 'kpis' ? 'KPI Master'
+    : cfg.slug === 'assets' ? 'Asset Master'
+    : cfg.slug === 'haz_class' ? 'Hazard Classifications'
+    : cfg.slug === 'uom' ? 'Units of Measurement'
+    : cfg.slug === 'hsn_codes' ? 'HSN Codes'
+    : cfg.slug === 'gst_percentage' ? 'GST Percentages'
+    : cfg.slug === 'packaging_material' ? 'Packaging Materials'
+    : cfg.slug === 'conditions' ? 'Product Conditions'
+    : cfg.slug === 'segments' ? 'Segments'
+    : cfg.slug === 'departments' ? 'Department Master'
+    : cfg.title;
+  const pageSub = cfg.slug === 'roles' ? 'Manage all employee roles, role types, and role structure for workforce assignment'
+    : cfg.slug === 'kpis' ? 'Define performance targets, role assignments and tracking criteria for KPIs'
+    : cfg.slug === 'assets' ? 'Track company equipment, vendors, warranties and depreciation across the organisation'
+    : cfg.slug === 'haz_class' ? 'Manage GHS/UN hazard classes used to tag products requiring special handling'
+    : cfg.slug === 'uom' ? 'Manage units (Kg, Box, Pcs) used on product & shipment records'
+    : cfg.slug === 'hsn_codes' ? 'Manage 8-digit HSN commodity codes used for GST & customs filings'
+    : cfg.slug === 'gst_percentage' ? 'Manage GST slabs (0%, 5%, 12%, 18%, 28%) applied to products & invoices'
+    : cfg.slug === 'packaging_material' ? 'Manage packaging materials (carton, drum, sack) used for product shipments'
+    : cfg.slug === 'conditions' ? 'Manage storage & handling states (Organic, Fresh, Frozen) for products'
+    : cfg.slug === 'segments' ? 'Manage business segments (Dry Fruits, Pharma, etc.) used to classify orders & products'
+    : cfg.slug === 'departments' ? 'Manage department hierarchy, heads & configuration across the organisation'
+    : cfg.parent && cfg.desc ? cfg.desc
+    : `Manage ${cfg.title.toLowerCase()} records`;
+  const plural = mpPlural(singular);
+  const showSkeleton = (loading || tabShimmer) && (pageRows.length === 0 || tabShimmer);
+
   return (
-    <div className="spi-root ord-page whm-page mp-inv">
-      <style>{`
-        .mp-kpi-tile + * .badge,
-        .dt-table .badge {
-          font-weight: 700;
-          letter-spacing: 0.2px;
-          padding: 5px 10px;
-          border-radius: 999px;
-          font-size: 11px;
-        }
-
-        .search-box .form-control {
-          border: 1px solid #cbd5e1;
-          transition: border-color .15s ease, box-shadow .15s ease;
-        }
-        .search-box .form-control:hover { border-color: #adb5bd; }
-        [data-bs-theme="dark"] .search-box .form-control,
-        [data-layout-mode="dark"] .search-box .form-control {
-          border-color: rgba(255,255,255,0.20);
-        }
-        [data-bs-theme="dark"] .search-box .form-control:hover,
-        [data-layout-mode="dark"] .search-box .form-control:hover {
-          border-color: rgba(255,255,255,0.34);
-        }
-        .search-box .form-control:focus {
-          border-color: rgba(8,145,178,0.45);
-          box-shadow: 0 0 0 3px rgba(6,182,212,0.18);
-        }
-
-        .master-modal .modal-dialog:not(.modal-lg):not(.modal-xl) {
-          max-width: 620px;
-        }
-
-        [data-bs-theme="dark"] .mp-status-active,
-        [data-layout-mode="dark"] .mp-status-active,
-        [data-bs-theme="dark"] .mp-creator-pill,
-        [data-layout-mode="dark"] .mp-creator-pill {
-          background: rgba(34, 211, 238, 0.14) !important;
-          color: #67e8f9 !important;
-          border-color: rgba(34, 211, 238, 0.24) !important;
-        }
-        [data-bs-theme="dark"] .mp-status-inactive,
-        [data-layout-mode="dark"] .mp-status-inactive {
-          background: rgba(34, 211, 238, 0.05) !important;
-          color: #5f8ea1 !important;
-          border-color: rgba(34, 211, 238, 0.14) !important;
-        }
-        [data-bs-theme="dark"] .mp-creator-sub,
-        [data-layout-mode="dark"] .mp-creator-sub { color: rgba(255,255,255,0.55) !important; }
-
-        /* Same switch as the Warehouse master (.whm-toggle in
-           warehouse-master.css); restated here because that sheet is only
-           loaded on the inventory pages. */
-        .mp-sw {
-          position: relative; flex-shrink: 0; align-self: center;
-          width: 42px; height: 24px; padding: 0; margin-left: 4px;
-          border: 0; border-radius: 999px; cursor: pointer;
-          background: linear-gradient(180deg, #e2e8f0, #cbd5e1);
-          box-shadow: inset 0 1px 3px rgba(15, 23, 42, .18);
-          transition: background .2s;
-        }
-        .mp-sw__knob {
-          position: absolute; top: 3px; left: 3px;
-          display: flex; align-items: center; justify-content: center;
-          width: 18px; height: 18px; border-radius: 50%;
-          background: linear-gradient(180deg, #fff, #f1f5f9);
-          box-shadow: 0 2px 4px rgba(15, 23, 42, .25);
-          transition: transform .2s;
-        }
-        .mp-sw__knob::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; }
-        .mp-sw.is-on {
-          background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490);
-          box-shadow: inset 0 1px 2px rgba(0, 0, 0, .15), 0 0 0 3px rgba(34, 211, 238, .15);
-        }
-        .mp-sw.is-on .mp-sw__knob { transform: translateX(18px); }
-        .mp-sw.is-on .mp-sw__knob::after { background: #0891b2; }
-        .mp-sw:focus-visible { outline: 2px solid #0891b2; outline-offset: 2px; }
-        .mp-sw:disabled { cursor: not-allowed; opacity: .6; }
-        .mp-sw.is-busy { cursor: progress; opacity: .7; }
-        [data-bs-theme="dark"] .mp-sw,
-        [data-layout-mode="dark"] .mp-sw {
-          background: linear-gradient(180deg, #3b4a5f, #202c3c);
-          box-shadow: inset 0 0 0 1px rgba(148, 163, 184, .45), inset 0 1px 3px rgba(0, 0, 0, .45);
-        }
-        [data-bs-theme="dark"] .mp-sw .mp-sw__knob::after,
-        [data-layout-mode="dark"] .mp-sw .mp-sw__knob::after { background: #64748b; }
-        [data-bs-theme="dark"] .mp-sw.is-on,
-        [data-layout-mode="dark"] .mp-sw.is-on {
-          background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490);
-          box-shadow: inset 0 1px 2px rgba(0, 0, 0, .25), 0 0 0 3px rgba(34, 211, 238, .24);
-        }
-        [data-bs-theme="dark"] .mp-sw.is-on .mp-sw__knob::after,
-        [data-layout-mode="dark"] .mp-sw.is-on .mp-sw__knob::after { background: #0891b2; }
-
-        .dt-table tbody td:has(.btn),
-        .dt-table tbody td:has(.badge),
-        .dt-table tbody td:has(.mp-status-active),
-        .dt-table tbody td:has(.mp-status-inactive) {
-          overflow: visible;
-        }
-      `}</style>
-
-      <div className="spi-head">
-        <div className="spi-head-left">
-          <div className="spi-head-icon"><i className={cfg.icon} /></div>
-          <div className="min-w-0">
-            <div className="spi-head-title">
-              {cfg.slug === 'roles' ? 'Role Master'
-                : cfg.slug === 'kpis' ? 'KPI Master'
-                : cfg.slug === 'assets' ? 'Asset Master'
-                : cfg.slug === 'haz_class' ? 'Hazard Classifications'
-                : cfg.slug === 'uom' ? 'Units of Measurement'
-                : cfg.slug === 'hsn_codes' ? 'HSN Codes'
-                : cfg.slug === 'gst_percentage' ? 'GST Percentages'
-                : cfg.slug === 'packaging_material' ? 'Packaging Materials'
-                : cfg.slug === 'conditions' ? 'Product Conditions'
-                : cfg.slug === 'segments' ? 'Segments'
-                : cfg.slug === 'departments' ? 'Department Master'
-                : cfg.title}
-            </div>
-            <div className="spi-head-sub">
-              {cfg.slug === 'roles'
-                ? 'Manage all employee roles, role types, and role structure for workforce assignment'
-                : cfg.slug === 'kpis'
-                ? 'Define performance targets, role assignments and tracking criteria for KPIs'
-                : cfg.slug === 'assets'
-                ? 'Track company equipment, vendors, warranties and depreciation across the organisation'
-                : cfg.slug === 'haz_class'
-                ? 'Manage GHS/UN hazard classes used to tag products requiring special handling'
-                : cfg.slug === 'uom'
-                ? 'Manage units (Kg, Box, Pcs) used on product & shipment records'
-                : cfg.slug === 'hsn_codes'
-                ? 'Manage 8-digit HSN commodity codes used for GST & customs filings'
-                : cfg.slug === 'gst_percentage'
-                ? 'Manage GST slabs (0%, 5%, 12%, 18%, 28%) applied to products & invoices'
-                : cfg.slug === 'packaging_material'
-                ? 'Manage packaging materials (carton, drum, sack) used for product shipments'
-                : cfg.slug === 'conditions'
-                ? 'Manage storage & handling states (Organic, Fresh, Frozen) for products'
-                : cfg.slug === 'segments'
-                ? 'Manage business segments (Dry Fruits, Pharma, etc.) used to classify orders & products'
-                : cfg.slug === 'departments'
-                ? 'Manage department hierarchy, heads & configuration across the organisation'
-                : cfg.parent && cfg.desc
-                ? cfg.desc
-                : `Manage ${cfg.title.toLowerCase()} records`}
-            </div>
-          </div>
-        </div>
-        <div className="mp-head-right">
+    <KitPage>
+      <MasterHeader
+        icon={<i className={cfg.icon} />}
+        title={pageTitle}
+        subtitle={pageSub}
+        actions={<>
           <MasterBackButton />
           {caps.add ? (
-            <button type="button" className="spi-head-btn" onClick={openAdd}>
-              <i className="ri-add-line" />
-              Add {singular}
-            </button>
+            <MasterHeaderButton onClick={openAdd}>{MasterIcon.plus(13, 2.6)}Add {singular}</MasterHeaderButton>
           ) : cfg.lockedFixed && permitsAdd ? (
-            <button
-              type="button"
-              className="spi-head-btn"
-              disabled
-              title={cfg.lockedReason || `${cfg.title} is a fixed master — no new records can be added.`}
-            >
-              <i className="ri-lock-line" />
-              Add {singular}
-            </button>
+            <Tooltip label={cfg.lockedReason || `${cfg.title} is a fixed master — no new records can be added.`}>
+              <span><MasterHeaderButton disabled>{MasterIcon.lock(13, 2.4)}Add {singular}</MasterHeaderButton></span>
+            </Tooltip>
           ) : null}
-        </div>
-      </div>
+        </>}
+      />
 
       {cfg.kpis && cfg.kpis.length > 0 && (
         <MpKpiCards items={cfg.kpis.map(k => ({ key: k.label, label: k.label, icon: k.icon, value: k.compute(kpiRows ?? records) }))} />
       )}
+      {cfg.slug === 'designations' && <DesignationExtras />}
+      {cfg.slug === 'roles' && <RolesExtras records={records} />}
+      {cfg.slug === 'kpis' && <KpiExtras records={records} />}
 
-      {cfg.slug === 'designations' && (
-        <DesignationExtras />
-      )}
-      {cfg.slug === 'roles' && (
-        <RolesExtras records={records} />
-      )}
-      {cfg.slug === 'kpis' && (
-        <KpiExtras records={records} />
-      )}
+      <MasterPanel>
+        <MasterToolbar
+          tabs={hasStatus ? (
+            <MasterTabs<MpStatusTab>
+              ariaLabel={`${singular} status`}
+              value={statusTab}
+              onChange={switchStatusTab}
+              tabs={MP_STATUS_TABS.map(t => ({ key: t.key, label: `${t.label} ${plural}`, icon: t.icon, count: statusCounts[t.key] }))}
+            />
+          ) : cfg.slug === 'roles' ? (
+            <MasterTabs<'all' | 'primary' | 'ancillary'>
+              ariaLabel="Role type"
+              value={roleTab}
+              onChange={k => { if (k !== roleTab) { setRoleTab(k); flashTabShimmer(); } }}
+              tabs={roleTabs.map(t => ({ key: t.key as 'all' | 'primary' | 'ancillary', label: t.label, icon: <i className={t.icon} />, count: t.count }))}
+            />
+          ) : (
+            <MasterToolbarTitle icon={<i className={cfg.icon} />} title={plural} sub={cfg.desc} count={statusCounts.all} />
+          )}
+        >
+          {cfg.slug === 'kpis' && (
+            <KpiInlineFilters
+              refData={refData}
+              roleFilter={kpiRoleFilter}
+              setRoleFilter={setKpiRoleFilter}
+              targetFilter={kpiTargetFilter}
+              setTargetFilter={setKpiTargetFilter}
+              priorityFilter={kpiPriorityFilter}
+              setPriorityFilter={setKpiPriorityFilter}
+            />
+          )}
+          <MasterSearch
+            name={`${cfg.slug}-list-search`}
+            value={searchInput.trim()}
+            onSearch={v => setSearchInput(v)}
+            placeholder={`Search ${plural.toLowerCase()}...`}
+          />
+        </MasterToolbar>
 
-      <DataTable<any>
-        data={serverPaged ? records.filter(matchesStatusTab) : filteredRecords}
-        fitToViewport
-        fillToFooter
-        columns={columns}
-        className="ord-list"
-        {...(serverPaged ? {
-          serverPagination: {
-            total: totalRows,
-            pageIndex: page,
-            onPageChange: (p: number) => setPage(p),
-            onPageSizeChange: (sz: number) => { setPerPage(sz); setPage(0); },
-          },
-        } : {})}
-        serial
-        accent="teal"
-        minWidth={1100}
-        pageSize={perPage}
-        pageSizeOptions={[10, 25, 50]}
-        loading={loading || tabShimmer}
-        searchable={false}
-        leadingToolbar={
-          <div className="spi-segrow">
-            {hasStatus && (
-              <div className="spi-seg" role="tablist" aria-label={`${singular} status`}>
-                {MP_STATUS_TABS.map(t => (
-                  <button
-                    key={t.key} type="button" role="tab"
-                    aria-selected={statusTab === t.key}
-                    className={`spi-seg-btn${statusTab === t.key ? ' is-active' : ''}`}
-                    onClick={() => switchStatusTab(t.key)}
-                  >
-                    <span className="spi-seg-ico">{t.icon}</span>
-                    {t.label} {mpPlural(singular)}
-                    <span className="spi-seg-c">{statusCounts[t.key]}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {!hasStatus && cfg.slug !== 'roles' && (
-              <div className="mp-subhead">
-                <div className="mp-subhead__title">
-                  {mpPlural(singular)}
-                  <span className="mp-subhead__count">{statusCounts.all}</span>
-                </div>
-                <div className="mp-subhead__sub">{cfg.desc}</div>
-              </div>
-            )}
-            {cfg.slug === 'roles' && (
-              <div className="spi-seg" role="tablist" aria-label="Role type">
-                {roleTabs.map(t => (
-                  <button
-                    key={t.key} type="button" role="tab"
-                    aria-selected={roleTab === t.key}
-                    className={`spi-seg-btn${roleTab === t.key ? ' is-active' : ''}`}
-                    onClick={() => { if (t.key !== roleTab) { setRoleTab(t.key as typeof roleTab); flashTabShimmer(); } }}
-                  >
-                    <span className="spi-seg-ico"><i className={t.icon} /></span>
-                    {t.label}
-                    <span className="spi-seg-c">{t.count}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="spi-search">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <input
-                type="text"
-                value={searchInput}
-                onChange={e => setSearchInput(e.target.value)}
-                name={`${cfg.slug}-list-search`}
-                placeholder={`Search ${mpPlural(singular).toLowerCase()}...`}
-                aria-label={`Search ${mpPlural(singular).toLowerCase()}`}
-                autoComplete="off"
-              />
-              <SearchClear show={searchInput} onClear={() => setSearchInput('')} />
-            </div>
-          </div>
-        }
-        emptyMessage={
-          <>
-            <i className="ri-inbox-line d-block mb-2" style={{ fontSize: 32, opacity: 0.4 }} />
-            {records.length === 0
-              ? `No ${cfg.title.toLowerCase()} yet${caps.add ? ` — click Add ${singular} to create the first one` : ''}`
-              : `No ${cfg.title.toLowerCase()} match your search`}
-          </>
-        }
-        toolbarActions={
-          <>
-            {cfg.slug === 'kpis' && (
-              <KpiInlineFilters
-                refData={refData}
-                roleFilter={kpiRoleFilter}
-                setRoleFilter={setKpiRoleFilter}
-                targetFilter={kpiTargetFilter}
-                setTargetFilter={setKpiTargetFilter}
-                priorityFilter={kpiPriorityFilter}
-                setPriorityFilter={setKpiPriorityFilter}
-              />
-            )}
-          </>
-        }
-      />
+        <MasterScrollArea>
+          {showSkeleton ? (
+            <MpTableSkeleton columns={columns} rows={Math.max(1, Math.min(perPage, pageRows.length || 8))} />
+          ) : pageRows.length === 0 ? (
+            <MasterListEmpty icon={<i className={cfg.icon} />}
+              title={records.length === 0 ? `No ${cfg.title.toLowerCase()} yet` : `No ${cfg.title.toLowerCase()} match your search`}>
+              {records.length === 0
+                ? (caps.add ? <><MasterListEmptyAction onClick={openAdd}>Add {singular}</MasterListEmptyAction> to create the first one.</> : null)
+                : <>Try a different search or tab.</>}
+            </MasterListEmpty>
+          ) : (
+            <MasterTable
+              columns={columns}
+              rows={pageRows}
+              rowKey={(r, i) => r?.id ?? i}
+              rowClassName={r => (hasStatus && tabStatusOf(r) === 'inactive' ? 'is-off' : undefined)}
+              refetching={loading && pageRows.length > 0}
+              empty=""
+            />
+          )}
+        </MasterScrollArea>
+        <TableFooter
+          unit={listTotal === 1 ? singular.toLowerCase() : plural.toLowerCase()}
+          total={listTotal}
+          page={page + 1}
+          pageSize={perPage}
+          onPage={p => setPage(p - 1)}
+          onPageSize={n => { setPerPage(n); setPage(0); }}
+          pageSizeOptions={[10, 25, 50]}
+          loading={loading && pageRows.length === 0}
+        />
+      </MasterPanel>
+
 
       {formModal}
 
@@ -2211,7 +1636,7 @@ function MasterPageInner({
         department={treeTarget}
       />
 
-    </div>
+    </KitPage>
   );
 }
 
@@ -2505,8 +1930,6 @@ function AuditHistoryModal({
 }) {
   type Event = {
     kind: 'created' | 'updated';
-    icon: string;
-    color: string;
     title: string;
     user: string;
     at: string;
@@ -2527,8 +1950,6 @@ function AuditHistoryModal({
 
     list.push({
       kind: 'created',
-      icon: 'ri-add-line',
-      color: '#0891b2',
       title: 'Created',
       user: userLabel,
       at: fmt(record.created_at),
@@ -2537,8 +1958,6 @@ function AuditHistoryModal({
     if (record.updated_at && record.updated_at !== record.created_at) {
       list.push({
         kind: 'updated',
-        icon: 'ri-edit-2-line',
-        color: '#0e7490',
         title: 'Updated',
         user: userLabel,
         at: fmt(record.updated_at),
@@ -2548,171 +1967,36 @@ function AuditHistoryModal({
     return list;
   }, [record]);
 
+  if (!open) return null;
   return (
-    <Modal isOpen={open} toggle={onClose} centered size="md" backdrop="static" contentClassName="audit-modal whm-addmdl" modalClassName="mp-tealf" backdropClassName="mp-tealf-backdrop">
-      <div className="spi-mdl-head">
-        <div className="spi-mdl-head-left">
-          <div className="spi-mdl-head-ico"><i className="ri-history-line" style={{ fontSize: 20 }} /></div>
-          <div className="min-w-0">
-            <div className="spi-mdl-title">Audit History — {masterTitle}</div>
-            <div className="spi-mdl-sub">{record ? `Record #${record.id}${primaryLabel ? ` · ${primaryLabel}` : ''}` : ''}</div>
-          </div>
-        </div>
-        <button type="button" className="spi-mdl-x" onClick={onClose} aria-label="Close"><i className="ri-close-line" style={{ fontSize: 18 }} /></button>
-      </div>
-      <ModalBody className="audit-modal-body" style={{ padding: 8 }}>
+    <MasterPopup
+      size="narrow"
+      icon={MasterIcon.clock(null)}
+      title={`Audit History — ${masterTitle}`}
+      sub={record ? `Record #${record.id}${primaryLabel ? ` · ${primaryLabel}` : ''}` : undefined}
+      onClose={onClose}
+      footer={<MasterPopupButton onClick={onClose}>Close</MasterPopupButton>}
+    >
+      <MasterPopupCard icon={MasterIcon.clock()} title="Record History" count={events.length}>
         {events.length === 0 ? (
-          <div className="text-muted text-center py-4" style={{ fontSize: 13 }}>
-            No history available for this record.
-          </div>
+          <MasterPopupEmpty icon={MasterIcon.clock(null)} title="No history yet">No history available for this record.</MasterPopupEmpty>
         ) : (
-          <div className="audit-timeline">
-            {events.map((e, idx) => (
-              <div key={idx} className="audit-event">
-                <span
-                  className="audit-event-dot"
-                  style={{
-                    background: `color-mix(in srgb, ${e.color} 14%, var(--vz-card-bg))`,
-                    border: `1px solid color-mix(in srgb, ${e.color} 30%, transparent)`,
-                    color: e.color,
-                  }}
-                >
-                  <i className={e.icon} />
-                </span>
-                <div className="flex-grow-1 min-w-0">
-                  <span className="audit-event-title" style={{ color: e.color }}>{e.title}</span>
-                  <div className="audit-event-meta">
-                    <span className="audit-event-meta-label">{e.title} by:</span>
-                    <span className="audit-event-meta-user">
-                      <i className="ri-user-3-line" />{e.user}
-                    </span>
-                    <span className="audit-event-meta-sep">·</span>
-                    <span className="audit-event-meta-time">
-                      <i className="ri-time-line" />{e.at}
-                    </span>
-                  </div>
-                </div>
-              </div>
+          <MasterTimeline>
+            {events.map((ev, idx) => (
+              <MasterTimelineItem
+                key={idx}
+                tone={ev.kind === 'created' ? 'teal' : 'amber'}
+                icon={ev.kind === 'created' ? MasterIcon.plus(15, 2.6) : MasterIcon.edit(15)}
+                title={ev.title}
+                byLabel={`${ev.title} by:`}
+                by={ev.user}
+                at={ev.at}
+              />
             ))}
-          </div>
+          </MasterTimeline>
         )}
-      </ModalBody>
-      <div className="spi-mdl-foot">
-        <span />
-        <div className="spi-mdl-foot-btns">
-          <button type="button" className="spi-mdl-cancel" onClick={onClose}>Close</button>
-        </div>
-      </div>
-      <style>{`
-        .audit-modal {
-          border-radius: 26px !important;
-          overflow: hidden;
-          border: 1px solid rgba(255,255,255,.7);
-          box-shadow: 0 50px 120px -30px rgba(8,47,73,.7), 0 0 0 6px rgba(255,255,255,.12);
-        }
-        .audit-modal .spi-mdl-head { border-radius: 25px 25px 0 0; }
-        .audit-modal .spi-mdl-foot { padding: 12px 22px; border-top-color: #e3f1f5; background: #eef7fa; }
-        .audit-modal .spi-mdl-cancel { height: 42px; border-radius: 12px; }
-        [data-bs-theme="dark"] .audit-modal { border-color: rgba(148,163,184,.22); }
-        [data-bs-theme="dark"] .audit-modal .spi-mdl-foot { background: transparent; border-top-color: rgba(148,163,184,.16); }
-        .audit-modal-body { background: transparent; }
-        .audit-timeline {
-          position: relative;
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-        }
-        .audit-timeline::before {
-          content: '';
-          position: absolute;
-          top: 28px; bottom: 28px;
-          left: 27px;
-          width: 2px;
-          z-index: 0;
-          background: linear-gradient(180deg,
-            rgba(8,145,178,0.30) 0%,
-            rgba(8,145,178,0.06) 100%);
-        }
-        .audit-event {
-          display: flex;
-          align-items: flex-start;
-          gap: 12px;
-          position: relative;
-          padding: 10px 12px 10px 10px;
-          border-radius: 10px;
-          background: rgba(8,145,178,0.04);
-          border: 1px solid rgba(8,145,178,0.10);
-          transition: background 140ms ease, border-color 140ms ease;
-        }
-        .audit-event:hover {
-          background: rgba(8,145,178,0.08);
-          border-color: rgba(8,145,178,0.20);
-        }
-        .audit-event-dot {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          width: 36px; height: 36px;
-          border-radius: 50%;
-          flex-shrink: 0;
-          z-index: 1;
-          box-shadow: 0 0 0 3px var(--vz-card-bg);
-        }
-        .audit-event-dot i { font-size: 16px; line-height: 1; }
-        .audit-event-title {
-          font-size: 13.5px;
-          font-weight: 700;
-          letter-spacing: 0.01em;
-          display: block;
-        }
-        .audit-event-meta {
-          margin-top: 4px;
-          display: flex;
-          align-items: center;
-          flex-wrap: wrap;
-          gap: 6px;
-          font-size: 12px;
-          color: var(--vz-secondary-color);
-        }
-        .audit-event-meta-label {
-          font-weight: 600;
-          color: var(--vz-secondary-color);
-        }
-        .audit-event-meta-user {
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          color: var(--vz-body-color);
-          font-weight: 600;
-        }
-        .audit-event-meta-user i { font-size: 12.5px; opacity: 0.75; }
-        .audit-event-meta-sep { opacity: 0.45; }
-        .audit-event-meta-time {
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          font-variant-numeric: tabular-nums;
-        }
-        .audit-event-meta-time i { font-size: 12px; opacity: 0.7; }
-
-        [data-bs-theme="dark"] .audit-event,
-        [data-layout-mode="dark"] .audit-event {
-          background: rgba(8,145,178,0.10);
-          border-color: rgba(8,145,178,0.22);
-        }
-        [data-bs-theme="dark"] .audit-event:hover,
-        [data-layout-mode="dark"] .audit-event:hover {
-          background: rgba(8,145,178,0.18);
-          border-color: rgba(8,145,178,0.40);
-        }
-        [data-bs-theme="dark"] .audit-timeline::before,
-        [data-layout-mode="dark"] .audit-timeline::before {
-          background: linear-gradient(180deg,
-            rgba(34,211,238,0.50) 0%,
-            rgba(34,211,238,0.10) 100%);
-        }
-      `}</style>
-    </Modal>
+      </MasterPopupCard>
+    </MasterPopup>
   );
 }
 
@@ -2955,7 +2239,7 @@ function CharCount({ name, max }: { name: string; max: number }) {
   const [len, setLen] = useState(0);
 
   useEffect(() => {
-    const el = ref.current?.closest('.master-field-row')?.querySelector(
+    const el = ref.current?.closest('.mk-f__box')?.querySelector(
       `input[name="${name}"], textarea[name="${name}"]`,
     ) as HTMLInputElement | HTMLTextAreaElement | null;
     if (!el) return;
@@ -2967,17 +2251,7 @@ function CharCount({ name, max }: { name: string; max: number }) {
 
   const full = len >= max;
   return (
-    <span
-      ref={ref}
-      className="ms-auto fw-semibold"
-      style={{
-        fontSize: 10.5,
-        letterSpacing: '0.02em',
-        color: full ? 'var(--vz-danger, #f06548)' : 'var(--vz-secondary-color)',
-        opacity: len === 0 ? 0.65 : 1,
-      }}
-      title={`Up to ${max} characters`}
-    >
+    <span ref={ref} className={`mk-f__count${full ? ' is-full' : ''}`} title={`Up to ${max} characters`}>
       {len}/{max}
     </span>
   );
@@ -3003,35 +2277,26 @@ export function renderField(
 ): React.ReactNode {
   if (f.sec) {
     return (
-      <Col md={12} key={`sec-${i}`}>
-        <div className="d-flex align-items-center gap-2 mt-2 mb-1">
-          <span className="fw-bold text-uppercase text-primary" style={{ fontSize: 11, letterSpacing: '0.8px' }}>
-            {f.sec}
-          </span>
-          <div className="flex-grow-1" style={{ height: 1, background: 'var(--vz-border-color)' }} />
-        </div>
-      </Col>
+      <div className="mk-span-full mk-f-sec" key={`sec-${i}`}>{f.sec}</div>
     );
   }
 
   if (f.t === 'sublist') {
     const items = sublistValues[f.n] || [];
     return (
-      <Col md={12} key={f.n || `sub-${i}`}>
-        {f.subDesc && (
-          <div className="text-muted mb-2" style={{ fontSize: 12 }}>{f.subDesc}</div>
-        )}
+      <div className="mk-span-full" key={f.n || `sub-${i}`}>
+        {f.subDesc && <MasterFieldNote>{f.subDesc}</MasterFieldNote>}
         <InlineSublist
           field={f}
           value={items}
           viewOnly={viewOnly}
           onChange={(next) => onSublistChange(f, next)}
         />
-      </Col>
+      </div>
     );
   }
 
-  const span = f.full ? 12 : (f.t === 'textarea' || f.t === 'radio') ? 12 : defaultSpan;
+  const full = !!f.full || f.t === 'textarea' || f.t === 'radio';
   const isAutogen = (!!f.autogen || !!f.autogenApi) && !viewOnly;
   const apiAutogenVal = apiAutogen[f.n];
   const autogenVal = (isAutogen && editing == null)
@@ -3046,9 +2311,7 @@ export function renderField(
   })();
   const err = fieldErrors[f.n];
   const onFieldChange = () => clearFieldError(f.n);
-  const icon = isAutogen ? 'ri-magic-line' : iconForField(f);
   const isTextarea = f.t === 'textarea';
-  const isSelect = !!(f.ref || f.t === 'select');
 
   let input: React.ReactNode;
   if (f.ref) {
@@ -3084,7 +2347,7 @@ export function renderField(
       options = [{ value: '', label: f.noneLabel }, ...options];
     }
     input = (
-      <MasterSelect
+      <MasterSelectField
         name={f.n}
         defaultValue={defaultVal == null ? '' : String(defaultVal)}
         options={options}
@@ -3104,7 +2367,7 @@ export function renderField(
     }
     const selectDefault = typeof defaultVal === 'boolean' ? (defaultVal ? '1' : '0') : defaultVal;
     input = (
-      <MasterSelect
+      <MasterSelectField
         name={f.n}
         defaultValue={selectDefault != null && String(selectDefault) !== ''
           ? String(selectDefault)
@@ -3147,66 +2410,39 @@ export function renderField(
     const options = normalizeOpts(f.opts);
     const current = radioValues[f.n] ?? (defaultVal ? String(defaultVal) : (options[0]?.value ?? ''));
     input = (
-      <div className="d-flex flex-column gap-2" style={{ paddingTop: 4 }}>
-        {options.map((o) => {
-          const checked = String(current) === String(o.value);
-          const desc = f.optDesc?.[o.value];
-          return (
-            <label
+      <>
+        <input type="hidden" name={f.n} value={current} />
+        <MasterChoices>
+          {options.map((o) => (
+            <MasterChoice
               key={o.value}
-              className="d-flex align-items-start gap-2"
-              style={{
-                padding: '10px 12px',
-                border: `1.5px solid ${checked ? 'var(--vz-primary)' : '#94a3b8'}`,
-                background: checked ? 'rgba(64,81,137,0.05)' : 'transparent',
-                borderRadius: 8,
-                cursor: viewOnly ? 'not-allowed' : 'pointer',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              <input
-                type="radio"
-                name={f.n}
-                value={o.value}
-                checked={checked}
-                disabled={viewOnly}
-                onChange={() => {
-                  onRadioChange(f.n, String(o.value));
-                  onFieldChange();
-                }}
-                style={{ marginTop: 3, accentColor: 'var(--vz-primary)' }}
-              />
-              <span className="d-flex flex-column">
-                <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--vz-body-color)' }}>{o.label}</span>
-                {desc && (
-                  <span style={{ fontSize: 11.5, color: 'var(--vz-secondary-color)', marginTop: 2 }}>
-                    {desc}
-                  </span>
-                )}
-              </span>
-            </label>
-          );
-        })}
-      </div>
+              icon={<i className={f.icon || iconForField(f)} />}
+              title={o.label}
+              desc={f.optDesc?.[o.value]}
+              selected={String(current) === String(o.value)}
+              disabled={viewOnly}
+              onSelect={() => { onRadioChange(f.n, String(o.value)); onFieldChange(); }}
+            />
+          ))}
+        </MasterChoices>
+      </>
     );
   } else if (f.t === 'textarea') {
     input = (
-      <Input
-        type="textarea"
+      <MasterTextarea
         name={f.n}
         rows={3}
         placeholder={f.p}
         maxLength={typeof (f as any).maxLen === 'number' ? (f as any).maxLen : undefined}
         defaultValue={defaultVal}
         disabled={viewOnly}
-        invalid={!!err}
         onInput={onFieldChange}
       />
     );
   } else if (f.t === 'date') {
     const todayIso = new Date().toISOString().slice(0, 10);
     input = (
-      <MasterDatePicker
+      <MasterDateField
         name={f.n}
         defaultValue={defaultVal ? String(defaultVal) : ''}
         placeholder={f.p || 'Select date'}
@@ -3232,24 +2468,10 @@ export function renderField(
     input = (
       <>
         {existingUrl && (
-          <a
-            href={existingUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="d-inline-flex align-items-center gap-1 mb-2 text-decoration-none"
-            style={{
-              fontSize: 12, fontWeight: 600,
-              padding: '5px 10px', borderRadius: 8,
-              background: 'rgba(10,179,156,0.10)', color: '#0a8a78',
-              border: '1px solid rgba(10,179,156,0.30)',
-            }}
-            title={`View existing file (${existingName})`}
-          >
+          <a href={existingUrl} target="_blank" rel="noopener noreferrer" className="mk-f__file-link" title={`View existing file (${existingName})`}>
             <i className="ri-attachment-line" />
-            <span style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {existingName || 'View existing file'}
-            </span>
-            <i className="ri-external-link-line" style={{ fontSize: 11 }} />
+            <span>{existingName || 'View existing file'}</span>
+            <i className="ri-external-link-line" />
           </a>
         )}
         <MasterFileInput
@@ -3261,10 +2483,10 @@ export function renderField(
           onChange={() => onFieldChange()}
         />
         {hintParts.length > 0 && (
-          <small className="master-file-hint">
+          <MasterFieldNote>
             {hintParts.join(' · ')}
             {existingUrl && ' · upload a new file to replace the one above'}
-          </small>
+          </MasterFieldNote>
         )}
       </>
     );
@@ -3340,7 +2562,7 @@ export function renderField(
       : undefined;
 
     input = (
-      <Input
+      <MasterInput
         type={f.t === 'email' ? 'email' : f.t === 'number' ? 'number' : 'text'}
         name={f.n}
         placeholder={f.p}
@@ -3351,11 +2573,9 @@ export function renderField(
         key={isAutogen ? autogenVal : undefined}
         defaultValue={defaultVal}
         disabled={viewOnly}
-        readOnly={isAutogen || !!f.auto}
-        invalid={!!err}
+        readOnlyLook={isAutogen || !!f.auto}
         onInput={handleInput}
         onKeyDown={handleNumberKeyDown}
-        className={f.auto ? 'master-field-auto' : undefined}
       />
     );
   }
@@ -3368,51 +2588,19 @@ export function renderField(
       : null;
 
   return (
-    <Col md={span} key={f.n || `f-${i}`} className="master-field-row">
-      <Label className="d-flex align-items-center gap-2">
-        {f.icon && <i className={f.icon} style={{ fontSize: 13, color: 'var(--vz-secondary-color)' }} />}
-        <span>{f.l}{f.r && <span className="req-star">*</span>}</span>
-        {isTextarea && textCap !== null && f.n && <CharCount name={f.n} max={textCap} />}
-        {optTag && (
-          <span
-            className="text-uppercase fw-semibold"
-            style={{
-              fontSize: 9.5,
-              letterSpacing: '0.06em',
-              color: isMandatoryTag ? 'var(--vz-danger, #f06548)' : 'var(--vz-secondary-color)',
-            }}
-          >
-            {optTag}
-          </span>
-        )}
-        {isAutogen && (
-          <span
-            className="badge rounded-pill text-uppercase fw-semibold"
-            style={{
-              fontSize: 9.5,
-              letterSpacing: '0.06em',
-              padding: '3px 8px',
-              background: 'linear-gradient(135deg,#22d3ee,#0891b2)',
-              color: '#fff',
-              boxShadow: '0 2px 6px rgba(8,145,178,0.30)',
-            }}
-            title={editing == null
-              ? 'Auto-generated — increments from the highest existing code'
-              : 'Auto-generated — locked once a record is created'}
-          >
-            <i className="ri-magic-line" style={{ fontSize: 10, marginRight: 3 }} />Auto
-          </span>
-        )}
-      </Label>
-      {f.t === 'file' || f.t === 'radio' ? (
-        <div>{input}</div>
-      ) : (
-        <div className={`master-field${isTextarea ? ' ta' : ''}${isSelect ? ' sel' : ''}`}>
-          <i className={`${icon} master-field-icon${isTextarea ? ' ta' : ''}`} />
-          {input}
-        </div>
-      )}
-      {err && <FormFeedback style={{ display: 'block', fontSize: 11.5, marginTop: 4 }}>{err}</FormFeedback>}
-    </Col>
+    <MasterField
+      key={f.n || `f-${i}`}
+      label={f.l}
+      required={f.r}
+      badge={isAutogen ? 'Auto' : undefined}
+      hint={optTag ? <span className={isMandatoryTag ? 'mk-f__hint is-req' : undefined}>{optTag}</span> : undefined}
+      error={err}
+      fieldKey={f.n}
+      className={full ? 'mk-span-full' : undefined}
+    >
+      {isTextarea && textCap !== null && f.n
+        ? <div className="mk-f__box">{input}<CharCount name={f.n} max={textCap} /></div>
+        : input}
+    </MasterField>
   );
 }

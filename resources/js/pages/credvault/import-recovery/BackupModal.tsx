@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, type Loose } from '../cvApi';
-import { CvPortal, Svg, errMsg, useCvMeta } from '../shared';
-import { IR_I, ImportVeil } from './irShared';
+import { MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterFormGrid, MasterInput, MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupNote } from '../../../components/master-kit';
+import { CvPopup, CvSwitch, Svg, errMsg, useCvMeta } from '../shared';
+import { IR_I } from './irShared';
 
 type Fmt = 'xlsx' | 'csv';
 type Scope = 'mine' | 'team' | 'all';
@@ -92,142 +93,94 @@ export default function BackupModal({ info, infoError = '', infoLoading = false,
       onDone();
     }
   };
-  const close = () => { if (!busy) onClose(); };
-
-  const eyeBtn = (k: string) => (
-    <button type="button" data-h40="skip" aria-label={show[k] ? 'Hide' : 'Show'} onClick={() => setShow(s => ({ ...s, [k]: !s[k] }))}>
-      <Svg d={show[k] ? IR_I.eyeoff : IR_I.eye} size={14} />
-    </button>
+  const pwInput = (k: string, placeholder: string, autoComplete: string, value: string, set: (v: string) => void) => (
+    <div className="crd-pw">
+      <MasterInput className="crd-pw__in" type={show[k] ? 'text' : 'password'} placeholder={placeholder} autoComplete={autoComplete} value={value}
+        onChange={e => { set(e.target.value); clearErr(); }} />
+      <span className="crd-pw__btns">
+        <button type="button" data-h40="skip" className="crd-pw__b" aria-label={show[k] ? 'Hide' : 'Show'} onClick={() => setShow(s => ({ ...s, [k]: !s[k] }))}>
+          <Svg d={show[k] ? IR_I.eyeoff : IR_I.eye} size={14} />
+        </button>
+      </span>
+    </div>
   );
-  const sec = (num: number, t: string, s: string) => <div className="ix-sec"><span>{num}</span><div><b>{t}</b><small>{s}</small></div></div>;
 
   return (
-    <CvPortal onClose={close}>
-      <div id="crd-host">
-        <div className="mapsup-overlay">
-          <div className="mapsup-box crd-box gp-box ir-bk-box" role="dialog" aria-modal="true" aria-label="Download backup">
-            {busy && <ImportVeil label={`Preparing your ${F[1]} backup…`} />}
-            <div className="mapsup-header gp-hd">
-              <div className="mapsup-hrow">
-                <div className="mapsup-title-wrap">
-                  <div className="mapsup-hicon crd-hicon"><Svg d={IR_I.db} size={22} sw={2.1} /></div>
-                  <div className="mapsup-title-block">
-                    <h3 className="mapsup-title">Download backup</h3>
-                    <p className="mapsup-sub">Choose the format, the vault and how to protect the file.</p>
-                  </div>
-                </div>
-                <div className="crd-hbtns">
-                  <button type="button" className="mapsup-close" onClick={close} disabled={busy} aria-label="Close"><Svg icon="x" size={13} sw={2.8} /></button>
-                </div>
-              </div>
-            </div>
-
-            <form className="mapsup-body gp-body ir-imp-body ir-bk-body" autoComplete="off" noValidate onSubmit={e => e.preventDefault()}>
+    <CvPopup size="narrow" width={760} icon={IR_I.db} title="Download backup" busy={busy} onClose={onClose}
+      sub="Choose the format, the vault and how to protect the file."
+      footerStart={<MasterPopupNote icon={<Svg d={IR_I.hist} size={12} />}>Every download is recorded in the backup history and in Audit Logs</MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} onClick={create} disabled={n === null} aria-disabled={!!emptyMsg || undefined} title={emptyMsg ?? undefined}>
+          <Svg d={IR_I.down} />{busy ? 'Preparing…' : `Download ${F[1]} Backup${locked ? ' · Locked' : ''}`}
+        </MasterPopupButton>
+      </>}>
+      <form className="cv-pop" autoComplete="off" noValidate onSubmit={e => e.preventDefault()}>
         <input type="text" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" className="ir-ac-trap" />
-        {sec(1, 'Choose a format', 'The file type you want to download')}
-        <div className="ix-fmtc">
-          {FMTS.map(f => (
-            <button key={f[0]} type="button" data-h40="skip" className={fmt === f[0] ? 'is-on' : ''} onClick={() => { setFmt(f[0]); clearErr(); }}>
-              <span className="ix-fmtc__ico"><Svg d={f[4]} size={18} /></span><b>{f[1]}</b><em>{f[2]}</em><small>{f[3]}</small>
-              <i className="ix-fmtc__ck"><Svg d={IR_I.tick} size={10} /></i>
-            </button>
-          ))}
-        </div>
-        {ferr('format') && <span className="cv-ferr">{ferr('format')}</span>}
+        <MasterPopupCard icon={<Svg d={IR_I.file} />} title="Choose a format" sub="The file type you want to download">
+          <MasterChoices>
+            {FMTS.map(f => (
+              <MasterChoice key={f[0]} icon={<Svg d={f[4]} />} tag={f[2]} title={f[1]} desc={f[3]} selected={fmt === f[0]} onSelect={() => { setFmt(f[0]); clearErr(); }} />
+            ))}
+          </MasterChoices>
+          {ferr('format') && <span className="cv-ferr">{ferr('format')}</span>}
+        </MasterPopupCard>
+        <MasterPopupCard icon={<Svg d={IR_I.db} />} title="Choose what to include" sub="Pick the vault and whether passwords are in the file">
+          <div className="cv-ch3">
+            <MasterChoices>
+              {SCOPES.map(s => {
+                const c = countOf(s[0]);
+                return (
+                  <MasterChoice key={s[0]} icon={<Svg d={s[3]} />} title={s[1]} desc={c === null ? s[2] : `${c} credentials`} selected={scope === s[0]} onSelect={() => { setScope(s[0]); clearErr(); }} />
+                );
+              })}
+            </MasterChoices>
+          </div>
+          {emptyMsg
+            ? <div className="ix-note is-warn ix-empty-scope" role="alert"><Svg d={IR_I.warn} size={13} /><span>{emptyMsg}</span></div>
+            : ferr('scope') && <span className="cv-ferr">{ferr('scope')}</span>}
+          <CvSwitch on={withPw} text="Include passwords" sub={withPw ? 'Passwords are written into the file' : 'Only names, usernames and links — no passwords'}
+            onChange={v => { setWithPw(v); clearErr(); }} />
+        </MasterPopupCard>
+        <MasterPopupCard icon={<Svg d={IR_I.lock} />} title="Lock the file with a password" sub="Anyone opening the backup will be asked for it">
+          <CvSwitch on={locked} disabled={!canLock} text={locked ? 'Password lock is on' : 'Password lock is off'}
+            sub={!canLock ? 'A CSV file can’t hold a password — choose Excel to lock the backup' : locked ? 'The Excel file itself is locked — Excel asks for this password when it opens' : 'The file can be opened by anyone who has it'}
+            onChange={v => { setLock(v); clearErr(); }} />
+          {ferr('lock') && <span className="cv-ferr">{ferr('lock')}</span>}
 
-        {sec(2, 'Choose what to include', 'Pick the vault and whether passwords are in the file')}
-        <div className="ix-scope">
-          {SCOPES.map(s => {
-            const c = countOf(s[0]);
-            return (
-              <button key={s[0]} type="button" data-h40="skip" className={scope === s[0] ? 'is-on' : ''} onClick={() => { setScope(s[0]); clearErr(); }}>
-                <Svg d={s[3]} size={14} /><span><b>{s[1]}</b><small>{c === null ? s[2] : `${c} credentials`}</small></span>
-              </button>
-            );
-          })}
-        </div>
-        {emptyMsg
-          ? <div className="ix-note is-warn ix-empty-scope" role="alert"><Svg d={IR_I.warn} size={13} /><span>{emptyMsg}</span></div>
-          : ferr('scope') && <span className="cv-ferr">{ferr('scope')}</span>}
-        <label className={`ix-sw${withPw ? ' is-on' : ''}`}>
-          <input type="checkbox" checked={withPw} onChange={e => { setWithPw(e.target.checked); clearErr(); }} />
-          <span className="ix-sw__t"><i /></span>
-          <span><b>Include passwords</b><small>{withPw ? 'Passwords are written into the file' : 'Only names, usernames and links — no passwords'}</small></span>
-        </label>
-
-        {sec(3, 'Lock the file with a password', 'Anyone opening the backup will be asked for it')}
-        <label className={`ix-sw ix-sw--lock${locked ? ' is-on' : ''}${canLock ? '' : ' is-disabled'}`}>
-          <input type="checkbox" checked={locked} disabled={!canLock} onChange={e => { setLock(e.target.checked); clearErr(); }} />
-          <span className="ix-sw__t"><i /></span>
-          <span>
-            <b>{locked ? 'Password lock is on' : 'Password lock is off'}</b>
-            <small>{!canLock ? 'A CSV file can’t hold a password — choose Excel to lock the backup' : locked ? 'The Excel file itself is locked — Excel asks for this password when it opens' : 'The file can be opened by anyone who has it'}</small>
-          </span>
-          <Svg d={locked ? IR_I.lock : IR_I.unlock} size={16} />
-        </label>
-        {ferr('lock') && <span className="cv-ferr">{ferr('lock')}</span>}
-
-        {locked ? (
-          <>
-            <div className="ix-pwrow">
-              <div className="ix-f">
-                <label>Backup password <i>*</i></label>
-                <div className="ix-in">
-                  <input type={show.pw ? 'text' : 'password'} placeholder="At least 8 characters" autoComplete="new-password" value={pw} onChange={e => { setPw(e.target.value); clearErr(); }} />
-                  {eyeBtn('pw')}
-                </div>
+          {locked ? (
+            <>
+              <MasterFormGrid cols={2}>
+                <MasterField label="Backup password" required error={ferr('password')}>
+                  {pwInput('pw', 'At least 8 characters', 'new-password', pw, setPw)}
                 <div className={`ix-meter ix-meter--${LV[score]}`}><div><i /><i /><i /><i /></div><span>{pw ? (meta?.strengths?.[score] ?? LBL[score]) : 'Use 8+ characters with letters, numbers & symbols'}</span></div>
-                {ferr('password') && <span className="cv-ferr">{ferr('password')}</span>}
-              </div>
-              <div className="ix-f">
-                <label>Confirm password <i>*</i></label>
-                <div className="ix-in">
-                  <input type={show.pw2 ? 'text' : 'password'} placeholder="Type it again" autoComplete="new-password" value={pw2} onChange={e => { setPw2(e.target.value); clearErr(); }} />
-                  {eyeBtn('pw2')}
-                </div>
-                <div className={`ix-match${pw2 ? (pw2 === pw ? ' is-ok' : ' is-bad') : ''}`}>{pw2 ? (pw2 === pw ? 'Passwords match' : 'Passwords don’t match') : ''}</div>
-                {ferr('password_confirmation') && <span className="cv-ferr">{ferr('password_confirmation')}</span>}
-              </div>
-            </div>
+                </MasterField>
+                <MasterField label="Confirm password" required error={ferr('password_confirmation')}>
+                  {pwInput('pw2', 'Type it again', 'new-password', pw2, setPw2)}
+                  {pw2 && <MasterFieldNote tone={pw2 === pw ? 'ok' : 'error'}>{pw2 === pw ? 'Passwords match' : 'Passwords don’t match'}</MasterFieldNote>}
+                </MasterField>
+              </MasterFormGrid>
             <div className="ix-note"><Svg d={IR_I.warn} size={13} /><span>Keep this password safe — CredVault does not store it, so a lost password cannot be recovered.</span></div>
-          </>
-        ) : (
-          <>
-            <div className="ix-note is-warn"><Svg d={IR_I.warn} size={13} /><span>{withPw ? 'Without a lock, the passwords in this file can be read by anyone who gets it.' : 'This file has no passwords, but it still lists your accounts and usernames.'}</span></div>
-            {withPw && (
-              <div className="ix-f">
-                <label>Your account password <i>*</i></label>
-                <div className="ix-in">
-                  <input type={show.acct ? 'text' : 'password'} placeholder="Confirm it’s you to download readable passwords" autoComplete="current-password" value={acct} onChange={e => { setAcct(e.target.value); clearErr(); }} />
-                  {eyeBtn('acct')}
-                </div>
-                {ferr('account_password') && <span className="cv-ferr">{ferr('account_password')}</span>}
-              </div>
-            )}
-          </>
-        )}
-        <div className="ir-err">{err?.message ?? ''}</div>
+            </>
+          ) : (
+            <>
+              <div className="ix-note is-warn"><Svg d={IR_I.warn} size={13} /><span>{withPw ? 'Without a lock, the passwords in this file can be read by anyone who gets it.' : 'This file has no passwords, but it still lists your accounts and usernames.'}</span></div>
+              {withPw && (
+                <MasterField label="Your account password" required error={ferr('account_password')}>
+                  {pwInput('acct', 'Confirm it’s you to download readable passwords', 'current-password', acct, setAcct)}
+                </MasterField>
+              )}
+            </>
+          )}
+        </MasterPopupCard>
+        {err && <div className="ir-err">{err.message}</div>}
         {!info && infoError && (
           <div className="ir-err">
             Could not load the backup options — {infoError}{' '}
-            {onRetry && <button type="button" data-h40="skip" className="ir-btn" onClick={onRetry} disabled={infoLoading}>{infoLoading ? 'Retrying…' : 'Retry'}</button>}
+            {onRetry && <MasterPopupAction busy={infoLoading} onClick={onRetry}>{infoLoading ? 'Retrying…' : 'Retry'}</MasterPopupAction>}
           </div>
         )}
-            </form>
-
-            <div className="mapsup-footer">
-              <div className="mapsup-footer__info"><Svg d={IR_I.hist} size={12} /> Every download is recorded in the backup history and in Audit Logs</div>
-              <div className="mapsup-footer__actions">
-                <button type="button" className="mapsup-footer__btn mapsup-footer__btn--ghost" onClick={close} disabled={busy}>Cancel</button>
-                <button type="button" className="mapsup-footer__btn mapsup-footer__btn--primary" onClick={create} disabled={busy || n === null} aria-disabled={!!emptyMsg || undefined}
-                  title={emptyMsg ?? undefined}>
-                  <Svg d={IR_I.down} size={13} sw={2.1} />{busy ? 'Preparing…' : `Download ${F[1]} Backup${locked ? ' · Locked' : ''}`}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </CvPortal>
+      </form>
+    </CvPopup>
   );
 }

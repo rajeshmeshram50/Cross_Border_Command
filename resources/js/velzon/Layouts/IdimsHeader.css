@@ -531,7 +531,7 @@
 .idims-mm-desc { font-family: var(--font-sans); font-size: 11px; font-weight: 600; color: #64748B; line-height: 1.4; margin-top: 2px; }
 .idims-dark .idims-mm-head { border-bottom-color: rgba(255,255,255,.07); }
 .idims-dark .idims-mm-title { color: #F1F5F9; }
-.idims-dark .idims-mm-desc { color: #8596A8; font-weight: 500; }
+.idims-dark .idims-mm-desc { color: #8596A8; }
 
 /* CLM mega menu: type scale from the CLM design sheet (DM Sans). */
 .idims-dd-clm .p2pj-qa-label { font-size: 10px; font-weight: 700; color: #0E7490; }
@@ -543,7 +543,7 @@
 .idims-dd-clm .idims-mm-title { font-size: 11.5px; font-weight: 700; color: #1E293B; }
 .idims-dd-clm .idims-mm-desc { font-size: 10.5px; font-weight: 600; color: #64748B; }
 .idims-dark .idims-dd-clm .idims-mm-title { color: #F1F5F9; }
-.idims-dark .idims-dd-clm .idims-mm-desc { font-weight: 500; color: #8596A8; }
+.idims-dark .idims-dd-clm .idims-mm-desc { color: #8596A8; }
 .idims-dd-clm .idims-dd-item-ico,
 .idims-dd-clm .idims-clm-nest .idims-dd-item-ico { width: 34px; height: 34px; border-radius: 10px; }
 .idims-dd-clm .idims-dd-item-ico svg { width: 14px; height: 14px; }

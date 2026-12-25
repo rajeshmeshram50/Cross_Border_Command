@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { useBranchSwitcher } from '../../../contexts/BranchSwitcherContext';
 import { cvApi, CvApiError, type CredentialDetail, type CredentialRow, type Loose, type Perm } from '../cvApi';
-import { MasterDatePicker } from '../../../components/ui/MasterDatePicker';
+import {
+  MasterChoice, MasterChoices, MasterDateField, MasterField, MasterFieldNote, MasterFieldSkeleton, MasterPopupButton, MasterPopupCard, MasterPopupInfo, MasterPopupInfoItem, MasterPopupNote, MasterTextarea, MkEntity, MkLine, MkTag,
+} from '../../../components/master-kit';
 import { Shimmer } from '../../../components/ui/Shimmer';
-import { cap, CvPortal, errMsg, Svg, useCvMeta } from '../shared';
+import { cap, CvPopup, errMsg, RiskFlag, Svg, useCvMeta } from '../shared';
 import CrdSelect from '../form/CrdSelect';
 
 export interface ShareModalProps {
@@ -13,7 +15,6 @@ export interface ShareModalProps {
   previewRecipients?: () => Promise<{ users: Loose[]; teams: Loose[] }>;
   onClose: () => void;
   onShared?: () => void;
-  saveLock?: boolean;
 }
 
 const PERM_ICO: Record<Perm, string> = {
@@ -40,48 +41,24 @@ function endOf(dur: string): Date | null {
   return new Date(Date.now() + +dur * 864e5);
 }
 
-function ShimHead() {
-  return (
-    <div className="mapsup-sechead">
-      <Shimmer width={32} height={32} radius={9} />
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}><Shimmer width={130} height={12} /><Shimmer width={220} height={10} /></div>
-    </div>
-  );
-}
-
+const shimCard = (body: ReactNode, className: string) => (
+  <MasterPopupCard icon={<Svg icon="share" />} title={<Shimmer width={130} height={12} />} sub={<Shimmer width={200} height={9} />} className={className}>{body}</MasterPopupCard>
+);
 function ShareShimmer() {
   return (
     <>
-      <div className="sh-cred">
-        <Shimmer width={40} height={40} radius={12} />
-        <div className="sh-cred__t" style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}><Shimmer width={160} height={13} /><Shimmer width={240} height={10} /></div>
-        <Shimmer width={70} height={22} radius={999} />
-      </div>
-      <div className="mapsup-seccard gp-card">
-        <ShimHead />
-        <Shimmer width="100%" height={46} radius={12} />
-        <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}><Shimmer width={90} height={10} /><Shimmer width="100%" height={40} radius={10} /><Shimmer width="80%" height={10} /></div>
-      </div>
-      <div className="mapsup-seccard gp-card">
-        <ShimHead />
+      <div className="sh-cred"><Shimmer width={240} height={34} radius={10} /></div>
+      {shimCard(<><Shimmer width="100%" height={42} radius={12} /><MasterFieldSkeleton height={42} /></>, 'sh-c--rec')}
+      {shimCard(<>
         <div className="sh-perms">{[0, 1, 2, 3].map(i => <Shimmer key={i} width="100%" height={56} radius={13} />)}</div>
-        <div className="sh-durrow">
-          <span className="gp-len__top"><Shimmer width={110} height={10} /></span>
-          <Shimmer width={230} height={46} radius={12} />
-          <Shimmer width="100%" height={46} radius={10} />
-        </div>
-        <div style={{ marginTop: 8 }}><Shimmer width="100%" height={96} radius={12} /></div>
-        <div style={{ marginTop: 8 }}><Shimmer width="100%" height={36} radius={10} /></div>
-      </div>
-      <div className="mapsup-seccard gp-card">
-        <ShimHead />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}><Shimmer width={120} height={10} /><Shimmer width="100%" height={96} radius={10} /></div>
-      </div>
+        <Shimmer width="100%" height={42} radius={12} /><Shimmer width="100%" height={96} radius={12} />
+      </>, 'sh-c--perm')}
+      {shimCard(<MasterFieldSkeleton height={74} />, 'sh-c--why')}
     </>
   );
 }
 
-export default function ShareModal({ credentialId, previewRow, previewRecipients, onClose, onShared, saveLock = false }: ShareModalProps) {
+export default function ShareModal({ credentialId, previewRow, previewRecipients, onClose, onShared }: ShareModalProps) {
   const toast = useToast();
   const { selectedBranchId } = useBranchSwitcher();
   const { meta, typeOf } = useCvMeta();
@@ -187,156 +164,103 @@ export default function ShareModal({ credentialId, previewRow, previewRecipients
   const lv = PERM_LV[perm];
 
   return (
-    <CvPortal onClose={onClose}>
-      <div id="crd-host">
-        <div className="mapsup-overlay">
-          <div className="mapsup-box crd-box gp-box sh-box" role="dialog" aria-modal="true" aria-busy={busy} aria-label="Share Credential" style={{ position: 'relative' }}>
-            {busy && saveLock && (
-              <div role="status" aria-live="polite" aria-busy="true" className="cv-lock">
-                <div className="cv-lock__box"><span className="cv-lock__spin" />{existing ? 'Updating share…' : 'Sharing credential…'}</div>
-              </div>
-            )}
-            {busy && !saveLock && (
-              <div role="status" style={{ position: 'absolute', inset: 0, zIndex: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 'inherit', background: 'rgba(8, 30, 40, .28)', backdropFilter: 'blur(1.5px)', cursor: 'progress' }}>
-                <div className="mapsup-seccard cv-saving" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 18px' }}>
-                  <span className="cp-spin" />
-                  <b className="mapsup-sechead__title">Sharing credential…</b>
+    <CvPopup size="form" width={1120} icon="share" title="Share Credential" busy={busy} onClose={onClose} bodyClass="sh-box"
+      sub="Control who can access this credential, how, and for how long."
+      footerStart={<MasterPopupNote icon={<Svg icon="shield" size={12} />}>Every share is audit-logged and can be revoked any time</MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} onClick={save} disabled={!cred || !meta}>
+          <Svg icon="share" />{busy ? (existing ? 'Updating…' : 'Sharing…') : existing ? 'Update Share' : 'Share Credential'}
+        </MasterPopupButton>
+      </>}>
+      <div className="sh-body">
+        {!cred || !meta ? (
+          <ShareShimmer />
+        ) : (
+          <>
+            <div className="sh-cred">
+              <MkEntity icon={<Svg icon={T?.icon ?? 'lock'} />} title={cred.name}><MkLine><MkTag>{cred.code}</MkTag>{cred.type_label}{cred.username ? ` · ${cred.username}` : ''}</MkLine></MkEntity>
+              <RiskFlag risk={cred.risk} />
+            </div>
+
+            <MasterPopupCard icon={<Svg icon="user" />} title="Recipient" sub="A person or a whole team inside your organisation" className="sh-c--rec">
+              <div className="sh-row">
+                <div className="gp-seg sh-type">
+                  <button type="button" data-h40="skip" className={type === 'user' ? 'is-on' : ''} onClick={() => { setType('user'); setWho(''); }}><Svg icon="user" size={12} />Individual</button>
+                  <button type="button" data-h40="skip" className={type === 'team' ? 'is-on' : ''} onClick={() => { setType('team'); setWho(''); }}><Svg icon={TEAM_ICO} size={12} />Team</button>
                 </div>
               </div>
-            )}
-            <div className="mapsup-header">
-              <div className="mapsup-hrow">
-                <div className="mapsup-title-wrap">
-                  <div className="mapsup-hicon crd-hicon"><Svg icon="share" size={22} /></div>
-                  <div className="mapsup-title-block"><h3 className="mapsup-title">Share Credential</h3><p className="mapsup-sub">Control who can access this credential, how, and for how long.</p></div>
+              <MasterField label="Share With" required error={errs.who} fieldKey="who">
+                <CrdSelect id="crdF_shwho" value={who} options={options.map(x => ({ value: x.id, label: x.label }))}
+                  placeholder={`Select ${type === 'team' ? 'a team' : 'a person'}…`} onChange={v => { setWho(v); clr('who'); }} />
+                {existing && !errs.who && (
+                  <span className="crd-hint sh-existing" role="status">
+                    Already shared with {existing.recipient.name ?? 'them'} — {existing.permission_label}
+                    {existing.expires_at ? `, until ${new Date(existing.expires_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : ', no expiry'}.
+                    {' '}Saving updates this share; it does not add a second one.
+                  </span>
+                )}
+                {type === 'user' && sharers.length > 0 && !errs.who && (
+                  <MasterFieldNote>{sharers.map(s => s.name).join(', ')} shared this with you, so they are not in the list — it can't be shared back.</MasterFieldNote>
+                )}
+                {!options.length && <MasterFieldNote>{type === 'team' ? 'No teams with members yet.' : 'No other active users in your branch.'}</MasterFieldNote>}
+              </MasterField>
+              <div className="sh-note"><Svg icon="shield" size={12} />External sharing is off by policy — use Secure Send or Vendor access for outsiders.</div>
+            </MasterPopupCard>
+
+            <MasterPopupCard icon={<Svg icon="key" />} title="Permission & Duration" sub={crit ? 'Critical credential — Full Access and No expiry are disabled' : 'What the recipient can do, and until when'} className="sh-c--perm">
+              <MasterChoices>
+                {meta.permissions.map(p => {
+                  const dis = crit && p.key === 'full';
+                  return (
+                    <MasterChoice key={p.key} icon={<Svg icon={PERM_ICO[p.key]} />} title={p.label} desc={dis ? 'Not allowed for Critical credentials' : p.description}
+                      selected={perm === p.key} disabled={dis} onSelect={() => { setPerm(p.key); clr('perm'); }} />
+                  );
+                })}
+              </MasterChoices>
+              {errs.perm && <span className="cv-ferr">{errs.perm}</span>}
+              <div className="sh-durrow">
+                <span className="gp-len__top"><b>Access Duration</b></span>
+                <div className="gp-seg sh-dur">
+                  {meta.share_durations.map(d => {
+                    const k = String(d.days ?? 0);
+                    const dis = crit && !d.critical_allowed;
+                    return (
+                      <button key={k} type="button" data-h40="skip" className={dur === k ? 'is-on' : ''} disabled={dis}
+                        title={dis ? 'Critical credentials must expire' : undefined} onClick={() => { setDur(k); clr('dur'); }}>{d.label}</button>
+                    );
+                  })}
                 </div>
-                <div className="crd-hbtns"><button type="button" className="mapsup-close" onClick={onClose} aria-label="Close"><Svg icon="x" size={13} sw={2.8} /></button></div>
+                <div className="sh-date">
+                  <MasterDateField popupClassName="crd-cal" value={dur.startsWith('date:') ? dur.slice(5) : ''} minDate={isoDay(new Date(Date.now() + 864e5))}
+                    placeholder="Pick an end date" invalid={!!errs.dur} onChange={v => { if (v) { setDur(`date:${v}`); clr('dur'); } }} />
+                </div>
               </div>
-            </div>
-
-            <div className="mapsup-body gp-body sh-body">
-              {!cred || !meta ? (
-                <ShareShimmer />
-              ) : (
-                <>
-                  <div className="sh-cred">
-                    <span className="sh-cred__ico"><Svg icon={T?.icon ?? 'lock'} size={18} /></span>
-                    <div className="sh-cred__t"><b>{cred.name}</b><span><i className="whm-idpill">{cred.code}</i>{cred.type_label}{cred.username ? ` · ${cred.username}` : ''}</span></div>
-                    <span className={`znm-flag mv-rk mv-rk--${cred.risk}`}><i />{cap(cred.risk)}</span>
-                  </div>
-
-                  <div className="mapsup-seccard gp-card">
-                    <div className="mapsup-sechead"><span className="mapsup-sechead__ico"><Svg icon="user" size={14} /></span><div className="mapsup-sechead__txt"><span className="mapsup-sechead__title">Recipient</span><span className="mapsup-sechead__sub">A person or a whole team inside your organisation</span></div></div>
-                    <div className="sh-row">
-                      <div className="gp-seg sh-type">
-                        <button type="button" data-h40="skip" className={type === 'user' ? 'is-on' : ''} onClick={() => { setType('user'); setWho(''); }}><Svg icon="user" size={12} />Individual</button>
-                        <button type="button" data-h40="skip" className={type === 'team' ? 'is-on' : ''} onClick={() => { setType('team'); setWho(''); }}><Svg icon={TEAM_ICO} size={12} />Team</button>
-                      </div>
-                    </div>
-                    <div className={`mapsup-ffield${errs.who ? ' is-err' : ''}`} data-f="who">
-                      <label className="mapsup-flabel" htmlFor="crdF_shwho">Share With <span className="req">*</span></label>
-                      <div className="mapsup-inputwrap">
-                        <span className="mapsup-input-ico"><Svg icon={type === 'team' ? TEAM_ICO : 'user'} size={13} /></span>
-                        <CrdSelect id="crdF_shwho" value={who} options={options.map(x => ({ value: x.id, label: x.label }))}
-                          placeholder={`Select ${type === 'team' ? 'a team' : 'a person'}…`} onChange={v => { setWho(v); clr('who'); }} />
-                      </div>
-                      {errs.who && <span className="crd-err cv-ferr">{errs.who}</span>}
-                      {existing && !errs.who && (
-                        <span className="crd-hint sh-existing" role="status">
-                          Already shared with {existing.recipient.name ?? 'them'} — {existing.permission_label}
-                          {existing.expires_at ? `, until ${new Date(existing.expires_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : ', no expiry'}.
-                          {' '}Saving updates this share; it does not add a second one.
-                        </span>
-                      )}
-                      {type === 'user' && sharers.length > 0 && !errs.who && (
-                        <span className="crd-hint">{sharers.map(s => s.name).join(', ')} shared this with you, so they are not in the list — it can't be shared back.</span>
-                      )}
-                      {!options.length && <span className="crd-err cv-ferr" style={{ color: '#64748b' }}>{type === 'team' ? 'No teams with members yet.' : 'No other active users in your branch.'}</span>}
-                    </div>
-                    <div className="sh-note"><Svg icon="shield" size={12} />External sharing is off by policy — use Secure Send or Vendor access for outsiders.</div>
-                  </div>
-
-                  <div className="mapsup-seccard gp-card">
-                    <div className="mapsup-sechead"><span className="mapsup-sechead__ico"><Svg icon="key" size={14} /></span><div className="mapsup-sechead__txt"><span className="mapsup-sechead__title">Permission &amp; Duration</span><span className="mapsup-sechead__sub">{crit ? 'Critical credential — Full Access and No expiry are disabled' : 'What the recipient can do, and until when'}</span></div></div>
-                    <div className="sh-perms">
-                      {meta.permissions.map(p => {
-                        const dis = crit && p.key === 'full';
-                        return (
-                          <button key={p.key} type="button" data-h40="skip" disabled={dis} title={dis ? 'Not allowed for Critical credentials' : undefined}
-                            className={`sh-perm${perm === p.key ? ' is-on' : ''}${dis ? ' is-off' : ''}`} onClick={() => { setPerm(p.key); clr('perm'); }}>
-                            <span className="sh-perm__ico"><Svg icon={PERM_ICO[p.key]} size={16} /></span>
-                            <span className="sh-perm__t"><b>{p.label}</b><small>{p.description}</small></span>
-                            <span className="sh-perm__ck"><Svg icon="check" size={10} sw={3} /></span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {errs.perm && <span className="crd-err cv-ferr">{errs.perm}</span>}
-                    <div className="sh-durrow">
-                      <span className="gp-len__top"><b>Access Duration</b></span>
-                      <div className="gp-seg sh-dur">
-                        {meta.share_durations.map(d => {
-                          const k = String(d.days ?? 0);
-                          const dis = crit && !d.critical_allowed;
-                          return (
-                            <button key={k} type="button" data-h40="skip" className={dur === k ? 'is-on' : ''} disabled={dis}
-                              title={dis ? 'Critical credentials must expire' : undefined} onClick={() => { setDur(k); clr('dur'); }}>{d.label}</button>
-                          );
-                        })}
-                      </div>
-                      <div className="sh-date">
-                        <MasterDatePicker popupClassName="crd-cal" value={dur.startsWith('date:') ? dur.slice(5) : ''} minDate={isoDay(new Date(Date.now() + 864e5))}
-                          placeholder="Pick an end date" invalid={!!errs.dur} onChange={v => { if (v) { setDur(`date:${v}`); clr('dur'); } }} />
-                      </div>
-                    </div>
-                    {errs.dur && <span className="crd-err cv-ferr">{errs.dur}</span>}
-                    <div className="sh-caps">
-                      <div className="sh-caps__t">What the recipient can do</div>
-                      <div className="sh-caps__g">
-                        {CAPS.map(([l, need]) => {
-                          const ok = lv >= need;
-                          return <span key={l} className={`sh-cap${ok ? ' is-yes' : ''}`}><i><Svg icon={ok ? 'check' : 'x'} size={10} sw={3} /></i>{l}</span>;
-                        })}
-                      </div>
-                    </div>
-                    <div className="sh-exp">
-                      <Svg icon={CLOCK} size={13} />
-                      <span>
-                        <b>{permDef?.label ?? cap(perm)}</b> access {end
-                          ? <>until <b>{longDay(end)}</b>, then revoked automatically</>
-                          : <>with <b>no expiry</b> — revoke it any time from Shared By Me</>}.
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="mapsup-seccard gp-card">
-                    <div className="mapsup-sechead"><span className="mapsup-sechead__ico"><Svg icon="note" size={14} /></span><div className="mapsup-sechead__txt"><span className="mapsup-sechead__title">Reason for Sharing</span><span className="mapsup-sechead__sub">The reason is recorded in the audit log</span></div></div>
-                    <div className={`mapsup-ffield${errs.reason ? ' is-err' : ''}`} data-f="reason">
-                      <label className="mapsup-flabel" htmlFor="shReason">Reason for Sharing {meta.policy.share_reason && <span className="req">*</span>}</label>
-                      <div className="mapsup-inputwrap">
-                        <span className="mapsup-input-ico"><Svg icon="note" size={13} /></span>
-                        <textarea id="shReason" className="mapsup-finput has-ico crd-ta" rows={2} maxLength={500} placeholder="Why is this credential being shared?"
-                          value={reason} onChange={e => { setReason(e.target.value); clr('reason'); }} />
-                      </div>
-                      {errs.reason && <span className="crd-err cv-ferr">{errs.reason}</span>}
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="mapsup-footer">
-              <div className="mapsup-footer__info"><Svg icon="shield" size={12} /> Every share is audit-logged and can be revoked any time</div>
-              <div className="mapsup-footer__actions sh-ft" style={{ width: 'auto' }}>
-                <button type="button" className="mapsup-footer__btn mapsup-footer__btn--ghost" onClick={onClose}>Cancel</button>
-                <button type="button" className="mapsup-footer__btn mapsup-footer__btn--primary" onClick={save} disabled={!cred || !meta || busy}>
-                  <Svg icon="share" size={13} />{busy ? (existing ? 'Updating…' : 'Sharing…') : existing ? 'Update Share' : 'Share Credential'}
-                </button>
+              {errs.dur && <span className="cv-ferr">{errs.dur}</span>}
+              <MasterPopupInfo title="What the recipient can do">
+                <div className="sh-caps">
+                  {CAPS.map(([l, need]) => <MasterPopupInfoItem key={l} tone={lv >= need ? 'ok' : 'no'} label={lv >= need ? 'Yes' : 'No'}>{l}</MasterPopupInfoItem>)}
+                </div>
+              </MasterPopupInfo>
+              <div className="sh-exp">
+                <Svg icon={CLOCK} size={13} />
+                <span>
+                  <b>{permDef?.label ?? cap(perm)}</b> access {end
+                    ? <>until <b>{longDay(end)}</b>, then revoked automatically</>
+                    : <>with <b>no expiry</b> — revoke it any time from Shared By Me</>}.
+                </span>
               </div>
-            </div>
-          </div>
-        </div>
+            </MasterPopupCard>
+
+            <MasterPopupCard icon={<Svg icon="note" />} title="Reason for Sharing" sub="The reason is recorded in the audit log" className="sh-c--why">
+              <MasterField label="Reason for Sharing" required={meta.policy.share_reason} error={errs.reason} fieldKey="reason" count={{ len: reason.length, max: 500 }}>
+                <MasterTextarea id="shReason" rows={3} maxLength={500} placeholder="Why is this credential being shared?"
+                  value={reason} onChange={e => { setReason(e.target.value); clr('reason'); }} />
+              </MasterField>
+            </MasterPopupCard>
+          </>
+        )}
       </div>
-    </CvPortal>
+    </CvPopup>
   );
 }
