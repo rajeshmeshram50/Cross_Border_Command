@@ -37,6 +37,22 @@ export const BRANCH_ONLY_MASTERS = new Set<string>([
   'master.roles',
 ]);
 
+/* The only masters a client admin / client user is shown (Master Control Center,
+   the sidebar / top nav Master menu and /master/* URLs): the admin geography
+   masters, which the Branch form also reads (country, state, GST state code).
+   Every other master is a branch-level master and is hidden from the client tier.
+   Display only: grants, the Permissions pages and the APIs are unchanged, and a
+   listed master still needs can_view. */
+export const CLIENT_TIER_MASTERS: ReadonlySet<string> = new Set([
+  'master.countries',
+  'master.states',
+  'master.state_codes',
+  'master.address_types',
+]);
+
+export const isClientTierUser = (userType?: string | null): boolean =>
+  userType === 'client_admin' || userType === 'client_user';
+
 /* Masters that have no card on the Master Control Center, so the permission pages
    do not list them either. The module rows stay, and a grant a user already holds
    is carried through every save unchanged (document_type, license_name and
