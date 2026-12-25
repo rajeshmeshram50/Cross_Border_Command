@@ -269,13 +269,13 @@
 /* Search box in a card header */
 .mk-pop-search {
   display: inline-flex; align-items: center; gap: 8px; flex: 0 1 500px; min-width: 200px;
-  height: 48px; margin: 0; padding: 0 10px 0 13px;
+  height: 40px; margin: 0; padding: 0 10px 0 13px;
   border: 1px solid #d8eef4; border-radius: 12px; background: #fff; color: #94a3b8;
   transition: border-color .15s, box-shadow .15s;
 }
 .mk-pop-search:focus-within { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34, 211, 238, .16); color: #0891b2; }
-.mk-pop-search svg { flex-shrink: 0; }
-.mk-pop-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; font: 500 12.5px var(--mk-font); color: #0f2b3d; }
+.mk-pop-search > svg { flex-shrink: 0; width: 14px; height: 14px; }
+.mk-pop-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; font: 400 12px var(--mk-font); color: #0f2b3d; }
 .mk-pop-search input::placeholder { color: #94a3b8; font-weight: 400; }
 /* block: full width above a table */
 .mk-pop-search.is-block { display: flex; flex: none; width: 100%; min-width: 0; margin: 0 0 8px; }

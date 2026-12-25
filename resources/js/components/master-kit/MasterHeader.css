@@ -39,7 +39,7 @@
 }
 .mk-strip__text { min-width: 0; }
 .mk-strip__title { font-size: 14.5px; font-weight: 700; line-height: 1.2; letter-spacing: -.3px; color: var(--mk-ink); }
-.mk-strip__sub { margin-top: 2px; font-size: 10px; font-weight: 500; line-height: 1.3; color: var(--mk-sub); opacity: .85; }
+.mk-strip__sub { margin-top: 2px; font-size: 10px; font-weight: 500; line-height: 1.3; color: var(--mk-sub); }
 .mk-strip__right { position: relative; flex-shrink: 0; display: flex; align-items: center; gap: 7px; }
 
 /* Strip buttons: 40px, filled teal; --ghost is the white outline one. */
@@ -47,7 +47,7 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex-shrink: 0;
   height: var(--mk-btn-h); padding: 0 18px;
   border: none; border-radius: 12px;
-  font-family: inherit; font-size: 12px; font-weight: 700; line-height: 1.5; letter-spacing: .02em; white-space: nowrap;
+  font-family: inherit; font-size: 11.5px; font-weight: 700; line-height: 1.5; letter-spacing: .02em; white-space: nowrap;
   color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .2); cursor: pointer;
   background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat,
               linear-gradient(135deg, #0e7490 0, #0891b2 50%, #06b6d4 100%);
@@ -166,5 +166,3 @@
 [data-bs-theme="dark"] .mk-strip__btn:not(.mk-strip__btn--ghost) { text-shadow: none; background: linear-gradient(135deg, #0b4f63, var(--mk-teal-700) 55%, var(--mk-teal-600)); box-shadow: 0 8px 20px -12px rgba(var(--mk-teal-rgb), .6), inset 0 1px 0 rgba(255, 255, 255, .14); }
 [data-bs-theme="dark"] .mk-strip__btn:not(.mk-strip__btn--ghost):hover { background: linear-gradient(135deg, var(--mk-teal-700), var(--mk-teal-600)); box-shadow: 0 10px 22px -10px rgba(var(--mk-teal-rgb), .7), inset 0 1px 0 rgba(255, 255, 255, .18); }
 [data-bs-theme="dark"] :is(.mk-strip__avatar, .mk-wdh__ico) { color: #a5f3fc; background: rgba(34, 211, 238, .14); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .35); }
-
-[data-bs-theme="dark"] .mk-strip__sub { opacity: 1; }

@@ -409,6 +409,8 @@ span.mk-count:hover { transform: none; filter: none; }
 /* ── Inactive row (rowClassName "is-off"): dimmed, actions stay sharp ── */
 .mk-tbl tbody tr.is-off td { background: #f8fafc; }
 .mk-tbl tbody tr.is-off td > :not(.mk-acts) { opacity: .55; }
+.mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg, #cbd5e1, #94a3b8); box-shadow: none; }
+[data-bs-theme="dark"] .mk-tbl tbody tr.is-off .mk-entity__ico { background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .28); }
 [data-bs-theme="dark"] .mk-tbl tbody tr.is-off td { background: rgba(148, 163, 184, .06); }
 
 /* Count button that cannot open */
