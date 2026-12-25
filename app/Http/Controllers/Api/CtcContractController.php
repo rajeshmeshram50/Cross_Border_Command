@@ -1142,7 +1142,7 @@ class CtcContractController extends Controller
             $query->where('branch_id', $branchFilter);
         }
 
-        $candidates = $query->get(['id', 'name', 'email', 'user_type', 'client_id', 'branch_id']);
+        $candidates = $query->get(['id', 'name', 'email', 'user_type', 'client_id', 'branch_id', 'department_id', 'designation', 'employee_code']);
 
         $clmUserIds = \App\Models\Permission::whereIn('user_id', $candidates->pluck('id'))
             ->where('can_view', true)
@@ -1150,24 +1150,33 @@ class CtcContractController extends Controller
             ->pluck('user_id')->unique()->flip();
 
         $employees = \App\Models\Employee::whereIn('user_id', $candidates->pluck('id'))
-            ->with(['designation:id,name', 'department:id,name'])
-            ->get()->keyBy('user_id');
+            ->with(['designation:id,name', 'department:id,name', 'primaryRole:id,name'])
+            ->get(['id', 'user_id', 'emp_code', 'department_id', 'designation_id', 'primary_role_id'])
+            ->keyBy('user_id');
+
+        // Users without an employee record (or with an empty one) fall back to their own department.
+        $userDeptIds = $candidates->pluck('department_id')->filter()->unique();
+        $userDepts = $userDeptIds->isEmpty() ? collect()
+            : \App\Models\Masters\Departments::whereIn('id', $userDeptIds)->pluck('name', 'id');
 
         $order = ['branch_user' => 0, 'employee' => 1];
         $rows = $candidates
             ->filter(fn($u) => $u->user_type === 'branch_user' || $clmUserIds->has($u->id))
             ->sortBy(fn($u) => [$order[$u->user_type] ?? 9, strtolower($u->name ?? '')])
             ->values()
-            ->map(function ($u) use ($employees) {
+            ->map(function ($u) use ($employees, $userDepts) {
                 $emp = $employees->get($u->id);
                 return [
                     'id'          => $u->id,
                     'name'        => $u->name,
                     'email'       => $u->email,
                     'user_type'   => $u->user_type,
+                    'emp_code'    => $emp?->emp_code ?: ($u->employee_code ?: null),
                     'branch_name' => $u->branch->name ?? null,
-                    'designation' => $emp?->designation?->name,
-                    'department'  => $emp?->department?->name,
+                    'department'  => $emp?->department?->name ?: ($userDepts[$u->department_id] ?? null),
+                    'designation' => $emp?->designation?->name ?: ($u->designation ?: null),
+                    'role'        => $emp?->primaryRole?->name
+                        ?: ($u->user_type === 'branch_user' ? 'Branch Admin' : null),
                 ];
             });
 
