@@ -8,6 +8,7 @@ import Tooltip from '../../../../components/ui/Tooltip';
 import { MasterPopup, MasterPopupButton, MasterPopupNote, MkClip } from '../../../../components/master-kit';
 import type { CtcMargins } from '../../operations/CtcRichEditor';
 import { marginPreset } from './ClmDocChrome';
+import { clmUploadedLogo } from './clmHeaderLogo';
 import './clm-doc-preview.css';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = PdfjsWorker as unknown as string;
@@ -142,7 +143,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
       const res = await api.post(endpoint, {
         id: docId ?? undefined,
         content: html,
-        header_config: headerConfig ?? undefined,
+        header_config: clmUploadedLogo(headerConfig ?? {}),
         footer_config: footerConfig ?? undefined,
       }, { responseType: 'blob', signal: ctrl.signal });
       remember(key, res.data as Blob);

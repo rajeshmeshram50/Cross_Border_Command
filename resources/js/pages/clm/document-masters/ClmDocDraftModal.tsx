@@ -21,6 +21,7 @@ import HeaderFooterPanel, {
 } from '../../hrms/doc-templates/HeaderFooterPanel';
 import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
 import { PARTY_HINTS, PARTY_SUPPLIER, PARTY_TITLES, expandParty } from './tradeDocParty';
+import { clmUploadedLogo } from '../shared/doc-editor/clmHeaderLogo';
 import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { ClmWordImportDialog, DEFAULT_PAGE_SETUP, WORD_IMPORT_ACCEPT, clmPageSize, wordImportExt, type ClmPageSetup, type ClmWordImportMode } from '../shared/doc-editor/ClmDocChrome';
 
@@ -298,23 +299,13 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   /* Stage 2 page-shell — same UX as HR Document Templates. Defaults pre-fill
-   * the header with the user's branch (or client) logo + name so a fresh
+   * the header with the user's branch (or client) name so a fresh
    * draft already looks branded; the user can edit / replace either side
    * via the header popover. Saved values come back as `header_config` /
    * `footer_config` on the row and layer over the defaults so a row that
    * pre-dates these columns keeps rendering identically. */
   const { user } = useAuth();
   const brandedDefaults = useMemo(() => {
-    const headerLogoUrl = user?.branch_logo ?? user?.client_logo ?? null;
-    // The PDF renderer reads `logo_path` (storage-relative) to base64-
-    // encode the image at render time. /me only ships the public URL,
-    // so derive the path by stripping the public-disk prefix. Same
-    // pattern works for both `/storage/...` and `http(s)://.../storage/...`
-    // forms — anything after the first `/storage/` segment is the
-    // storage-relative path on the public disk.
-    const headerLogoPath = headerLogoUrl
-      ? (headerLogoUrl.match(/\/storage\/(.+)$/)?.[1] ?? null)
-      : null;
     const headerTitle     = (user?.branch_name ?? user?.client_name ?? DEFAULT_HEADER.title).slice(0, HEADER_TEXT_MAX);
     const client          = user?.client_name;
     const branch          = user?.branch_name && user.branch_name !== client ? user.branch_name : null;
@@ -323,10 +314,10 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           .find((t): t is string => !!t && t.length <= FOOTER_TEXT_MAX) ?? client.slice(0, FOOTER_TEXT_MAX)
       : DEFAULT_FOOTER.text;
     return {
-      header: { ...DEFAULT_HEADER, logo_path: headerLogoPath, logo_url: headerLogoUrl, title: headerTitle, pages: 'all' as const },
+      header: { ...DEFAULT_HEADER, show_logo: false, title: headerTitle, pages: 'all' as const },
       footer: { ...DEFAULT_FOOTER, text: footerLine, pages: 'all' as const },
     };
-  }, [user?.branch_logo, user?.client_logo, user?.branch_name, user?.client_name]);
+  }, [user?.branch_name, user?.client_name]);
   const [headerConfig, setHeaderConfig] = useState<HeaderConfig>(brandedDefaults.header);
   const [footerConfig, setFooterConfig] = useState<FooterConfig>(brandedDefaults.footer);
 
@@ -439,7 +430,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       // Layer the saved zone config over the branded defaults. Rows that
       // pre-date these columns hit the spread with null and keep the
       // logged-in user's branch branding as their starting point.
-      setHeaderConfig({ ...brandedDefaults.header, ...(existing.header_config || {}) } as HeaderConfig);
+      setHeaderConfig(clmUploadedLogo({ ...brandedDefaults.header, ...(existing.header_config || {}) } as HeaderConfig));
       setFooterConfig({ ...brandedDefaults.footer, ...(existing.footer_config || {}) } as FooterConfig);
     } else {
       setName('');
@@ -691,7 +682,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       // The same string the length guard above measured — re-reading the
       // editor here would let the check and the payload drift apart.
       content: html || null,
-      header_config: headerConfig,
+      header_config: clmUploadedLogo(headerConfig),
       footer_config: footerConfig,
     };
     // Edit with unchanged content: leave `content` out (the server keeps what
