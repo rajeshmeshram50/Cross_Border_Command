@@ -1177,8 +1177,6 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .cal-tx em { font: 500 11.5px/1.4 'DM Sans', system-ui, sans-serif; font-style: normal; color: #4a6b7c; word-break: break-word; }
 .cal-q { padding: 6px 9px; border-left: 2px solid #fca5a5; border-radius: 0 8px 8px 0; background: #fef2f2; font: 500 11.5px/1.45 'DM Sans', system-ui, sans-serif; font-style: italic; color: #7f1d1d; word-break: break-word; }
 .cal-it.is-ok .cal-q { border-left-color: #6ee7b7; background: #ecfdf5; color: #065f46; }
-.cal-by { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font: 700 10.5px/1 'DM Sans', system-ui, sans-serif; color: #0891b2; }
-.cal-by svg { width: 11px; height: 11px; }
 .cal-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 10px; text-align: center; color: #94a3b8; }
 .cal-empty svg { width: 30px; height: 30px; }
 .cal-empty b { font-size: 12.5px; color: #4b6878; }
@@ -1191,7 +1189,6 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 [data-bs-theme="dark"] .cal-it:not(:last-child)::before { background: rgba(34, 211, 238, .18); }
 [data-bs-theme="dark"] .cal-row b { color: #e2f3f7; }
 [data-bs-theme="dark"] :is(.cal-row time, .cal-tx em) { color: #a3bfcb; }
-[data-bs-theme="dark"] .cal-by { color: #67e8f9; }
 [data-bs-theme="dark"] .cal-q { border-left-color: rgba(248, 113, 113, .6); background: rgba(239, 68, 68, .1); color: #fecaca; }
 [data-bs-theme="dark"] .cal-it.is-ok .cal-q { border-left-color: rgba(52, 211, 153, .6); background: rgba(16, 185, 129, .1); color: #a7f3d0; }
 [data-bs-theme="dark"] .cal-empty b { color: #cbd5e1; }
