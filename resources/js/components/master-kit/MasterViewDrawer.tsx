@@ -80,7 +80,7 @@ export function MasterViewContact({ label = 'Contact Person', name, designation,
   );
 }
 
-export function MasterViewDrawer<K extends string>({ icon, code, title, subline, chips, panels, tabs, tab, onTab, footerTitle, footerMeta, footerIcon, actions, onClose, children }: {
+export function MasterViewDrawer<K extends string>({ icon, code, title, subline, chips, panels, tabs, tab, onTab, footerTitle, footerMeta, footerIcon, actions, width, onClose, children }: {
   /** Icon in the header tile. */
   icon: ReactNode;
   code: string;
@@ -100,6 +100,8 @@ export function MasterViewDrawer<K extends string>({ icon, code, title, subline,
   footerIcon?: ReactNode;
   /** Footer buttons after Close. */
   actions?: ReactNode;
+  /** Panel width in px for short records; default 85% of the screen. */
+  width?: number;
   onClose: () => void;
   children?: ReactNode;
 }) {
@@ -119,7 +121,7 @@ export function MasterViewDrawer<K extends string>({ icon, code, title, subline,
   return createPortal((
     <div className="mk-vw-ov" role="dialog" aria-modal="true" aria-label={`${code} ${title}`}>
       <div className="mk-vw-scrim" />
-      <aside className="mk-vw">
+      <aside className="mk-vw" style={width ? { width: `min(${width}px, 100vw)` } : undefined}>
         <header className="mk-vw-hd">
           <div className="mk-vw-hd__top">
             <span className="mk-vw-hd__ico">{icon}</span>

@@ -109,6 +109,14 @@
    margin-left: 0;
 }
 
+/* The drawer's actions wrap in one row under the title. */
+.mk-vw .vd-acts {
+   grid-column: 1 / -1;
+   display: flex;
+   flex-wrap: wrap;
+   gap: 8px;
+}
+
 /* The site link under the drawer title sits on the teal header. */
 .mk-vw .vd-link,
 .mk-vw .vd-link:hover {
