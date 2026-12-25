@@ -96,7 +96,8 @@ function mapCompany(row: Record<string, unknown>, i: number): Org {
 const svgI = (d: React.ReactNode) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
 const ICON_SUM = svgI(<polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />);
 const ICON_EDIT = svgI(<><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" /></>);
-const ICON_SIGN = svgI(<><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></>);
+/* Send for Counterparty Sign & Negotiation: the prototype's link icon (15px, stroke 2.3). */
+const ICON_SIGN = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 17l-1.5 1.5a2.1 2.1 0 0 1-3-3L11 11" /><path d="M13 7l1.5-1.5a2.1 2.1 0 0 1 3 3L13 13" /><path d="M8 12h8" /></svg>;
 const ICON_BELL = svgI(<><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></>);
 const ICON_CHECK = svgI(<polyline points="20 6 9 17 4 12" />);
 const ICON_EYE = svgI(<><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="3" /></>);
