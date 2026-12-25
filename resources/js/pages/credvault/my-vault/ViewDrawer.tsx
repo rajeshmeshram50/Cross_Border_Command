@@ -27,6 +27,9 @@ type Tab = 'overview' | 'details' | 'access' | 'activity';
 /** How long the drawer's loaded detail may be handed to the edit form instead of a second GET. */
 const REUSE_MS = 120_000;
 
+/** The panel's width in px: a credential is short, so it does not take the kit's 85% of the screen. */
+const WIDTH = 700;
+
 /**
  * Only hand the drawer's copy to the edit form when the server would still give the same answer:
  * loaded recently, and — for a protected (Critical) credential — its unlock window has not ended
@@ -160,7 +163,7 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
     const T0 = typeOf(row?.type);
     return (
       <MasterViewDrawer icon={T0 ? <Svg icon={T0.icon} size={24} /> : <Svg icon="lock" size={24} />} code={row?.code ?? '…'} title={row?.name ?? 'Opening credential…'}
-        footerMeta={null} onClose={onClose}>
+        footerMeta={null} width={WIDTH} onClose={onClose}>
         <div className="cvx"><div className="vd-pane" role="status" aria-label="Opening credential">
           <Shimmer width="100%" height={64} radius={16} /><Shimmer width="100%" height={360} radius={16} />
         </div></div>
@@ -178,6 +181,7 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
   const secF: DetailField | undefined = fields.find(f => f.key === T?.sec && f.masked) ?? fields.find(f => f.masked);
   const hasSec = !!secF?.has_value;
   const url = launchUrl(d.url);
+  const hasActs = !!(fieldLabels || url || hasSec || (can?.share && onShare) || can?.delete || can?.remove);
   const launchTo = url || fields.map(f => (f.kind === 'url' && !f.masked ? launchUrl(f.value) : '')).find(Boolean) || '';
   const launchRisky = d.risk === 'high' || d.risk === 'critical';
   const shared = d.access?.via === 'share';
@@ -462,9 +466,9 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
           <MasterViewStatus tone="ok">{vault}</MasterViewStatus>
         </>}
         tabs={tabs.map(([key, label, ico, count]) => ({ key, label, count, icon: <Svg icon={ico} size={13} /> }))} tab={tab} onTab={setTab}
-        footerIcon={<Svg icon="shield" size={14} />} footerMeta={`Updated ${dt(d.updated_at)}`}
+        footerIcon={<Svg icon="shield" size={14} />} footerMeta={`Updated ${dt(d.updated_at)}`} width={WIDTH}
         onClose={close}
-        actions={<>
+        panels={hasActs && <div className="vd-acts">
           {(fieldLabels || url) && (
             <MasterViewButton disabled={!launchTo} onClick={fieldLabels ? launch : openLaunch}
               title={launchTo ? `Open ${launchTo}${fieldLabels && launchRisky ? ` (asks first — ${cap(d.risk)} risk)` : ''}` : `No website or link is saved for this ${d.type_label}`}>
@@ -485,10 +489,10 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
           {(can?.delete || can?.remove) && (
             <MasterViewButton title={can?.remove ? 'Remove from your vault' : 'Move to Bin'} onClick={() => setBinAsk(true)}><Svg icon={I.bin} size={14} />{can?.remove ? 'Remove' : 'Move to Bin'}</MasterViewButton>
           )}
-          {can?.edit && onEdit && (
-            <MasterViewButton primary onClick={() => onEdit(d.id, reusable(d, loadedAt.current) ? d : undefined)}><Svg icon={I.edit} size={13} />Edit Credential</MasterViewButton>
-          )}
-        </>}>
+        </div>}
+        actions={can?.edit && onEdit && (
+          <MasterViewButton primary onClick={() => onEdit(d.id, reusable(d, loadedAt.current) ? d : undefined)}><Svg icon={I.edit} size={13} />Edit Credential</MasterViewButton>
+        )}>
         <div className="cvx"><div className="vd-pane">{body}</div></div>
       </MasterViewDrawer>
       {binAsk && (

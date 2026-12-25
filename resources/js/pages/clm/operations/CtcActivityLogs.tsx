@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../api';
+import { MkSubLine } from '../../../components/master-kit';
 import './ctc.css';
 
 export type CtcLogVersion = { v: number; label: string; status: string; date: string; by: string };
@@ -127,7 +128,8 @@ export default function CtcActivityLogs({ code, title, versions, approvers = [],
 
   return createPortal(
     <div className={`cal${open ? ' is-open' : ''}`} style={zIndex ? { zIndex } : undefined}>
-      <div className="cal-bd" onClick={close} />
+      {/* A click outside does not close the drawer: only the × or Esc do. */}
+      <div className="cal-bd" />
       <aside className="cal-dr" role="dialog" aria-modal="true" aria-label="Contract Activity Logs">
         <div className="cal-hd">
           <span className="cal-hd__i">{IC.hist}</span>
@@ -146,7 +148,7 @@ export default function CtcActivityLogs({ code, title, versions, approvers = [],
                   <div className="cal-row"><b>{e.title}</b><time>{`${p2(e.at.getHours())}:${p2(e.at.getMinutes())}:${p2(e.at.getSeconds())}`}</time></div>
                   {e.detail && <em>{e.detail}</em>}
                   {e.quote && <span className="cal-q">“{e.quote}”</span>}
-                  <span className="cal-by">{IC.user}{e.by}</span>
+                  <MkSubLine icon={IC.user} title={e.by}>{e.by}</MkSubLine>
                 </div>
               </div>
             )];

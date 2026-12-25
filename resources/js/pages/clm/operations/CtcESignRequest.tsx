@@ -117,6 +117,16 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
   const [boxes, setBoxes] = useState<Record<string, Box[]>>({});
   const [active, setActive] = useState<{ key: string; idx: number } | null>(null);
   const [viewPage, setViewPage] = useState(0);
+  /* The page box in the pager: typed text, applied on Enter / blur (clamped to 1..pageCount). */
+  const [pgText, setPgText] = useState('');
+  useEffect(() => { setPgText(String(viewPage + 1)); }, [viewPage]);
+  const goPage = () => {
+    const n = parseInt(pgText, 10);
+    if (Number.isNaN(n)) { setPgText(String(viewPage + 1)); return; }
+    const to = Math.min(pageCount, Math.max(1, n)) - 1;
+    setPgText(String(to + 1));
+    if (to !== viewPage) setViewPage(to);
+  };
   const [pageCount, setPageCount] = useState(1);
   const [loading, setLoading] = useState(true);
   const [pdfReady, setPdfReady] = useState(false);
@@ -471,7 +481,13 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
           <div className="esr-pv__b">
             <div className="esr-pg">
               {pageCount > 1 && <button type="button" onClick={() => setViewPage(v => Math.max(0, v - 1))} disabled={viewPage <= 0} aria-label="Previous page">{I.prev}</button>}
-              <span>Page {viewPage + 1} of {pageCount} · V{shownNo}</span>
+              <span>Page{pageCount > 1
+                ? <input className="esr-pg__in" type="text" inputMode="numeric" aria-label={`Go to page (1 to ${pageCount})`} value={pgText}
+                    style={{ width: `${Math.max(2, String(pageCount).length) + 1}ch` }}
+                    onChange={e => setPgText(e.target.value.replace(/\D/g, '').slice(0, String(pageCount).length))}
+                    onFocus={e => e.target.select()} onBlur={goPage}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); goPage(); (e.target as HTMLInputElement).blur(); } else if (e.key === 'Escape') { e.stopPropagation(); setPgText(String(viewPage + 1)); (e.target as HTMLInputElement).blur(); } }} />
+                : ` ${viewPage + 1} `}of {pageCount} · V{shownNo}</span>
               {pageCount > 1 && <button type="button" onClick={() => setViewPage(v => Math.min(pageCount - 1, v + 1))} disabled={viewPage >= pageCount - 1} aria-label="Next page">{I.next}</button>}
             </div>
             <div ref={wrapRef} className={`esr-sheet${dropOn ? ' is-drop' : ''}`}
@@ -534,7 +550,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
                 <div key={s.key} className={`esr-party${active?.key === s.key ? ' is-on' : ''}`}>
                   <div className="esr-party__hd">
                     <span className="esr-party__ic">{s.isOrg ? I.org : I.user}</span>
-                    <div className="esr-party__t"><small>{label}{s.sourceId !== undefined && s.sourceId !== null && <span className="esr-code">{String(s.sourceId)}</span>}</small><b title={emails[s.key] || undefined}>{s.name}</b>{contactsReady && !emails[s.key] && <em className="is-x">{s.isOrg ? 'No email on the organisation (branch) record' : 'No contact email'}</em>}</div>
+                    <div className="esr-party__t"><small>{label}{s.sourceId !== undefined && s.sourceId !== null && <span className="esr-code">{String(s.sourceId)}</span>}</small><b title={emails[s.key] || undefined}>{s.name}</b>{s.isOrg && contactsReady && emails[s.key] && <span className="esr-party__em" title={emails[s.key]}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></svg><span>{emails[s.key]}</span></span>}{contactsReady && !emails[s.key] && <em className="is-x">{s.isOrg ? 'No email on the organisation (branch) record' : 'No contact email'}</em>}</div>
                     <span className="esr-pill">Signer {si + 1}/{signers.length}</span>
                   </div>
                   <div className="esr-mf">
@@ -586,7 +602,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
       </footer>
 
       {pickOpen && (
-        <CtcSignatoryPicker code={p.code} title={p.title || 'Untitled contract'} parties={pickParties} initial={pickInitial}
+        <CtcSignatoryPicker code={p.code} title={p.title || 'Untitled contract'} typeName={p.typeName} parties={pickParties} initial={pickInitial}
           busy={sending} zIndex={(p.zIndex ?? 9080) + 40} onClose={() => { if (!sending) setPickOpen(false); }} onSend={picked => void send(picked)} />
       )}
     </div>,

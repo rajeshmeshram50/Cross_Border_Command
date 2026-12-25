@@ -215,6 +215,13 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
 [data-bs-theme="dark"] .mk-input-pre__t { border-color: rgba(34, 211, 238, .22); background: rgba(34, 211, 238, .08); color: #67e8f9; }
 [data-bs-theme="dark"] .mk-input.is-ok { border-color: rgba(16, 185, 129, .55); background: rgba(16, 185, 129, .1); }
 [data-bs-theme="dark"] .mk-input.is-error { border-color: #ef4444; background: rgba(239, 68, 68, .1); }
+/* Date fields match the text inputs (same field fill, line, hover and focus). */
+[data-bs-theme="dark"] .mk-date .master-datepicker-toggle { border-color: var(--mk-d-field-line); background: var(--mk-d-field); color: var(--vz-heading-color, var(--vz-body-color)); box-shadow: none; }
+[data-bs-theme="dark"] .mk-date .master-datepicker-wrap:not(.disabled) .master-datepicker-toggle:hover:not(.open) { border-color: rgba(34, 211, 238, .4); background: var(--mk-d-field-hover); }
+[data-bs-theme="dark"] .mk-date .master-datepicker-toggle.open { border-color: #22d3ee; background: var(--mk-d-field); box-shadow: 0 0 0 4px rgba(34, 211, 238, .16); }
+[data-bs-theme="dark"] .mk-date .master-datepicker-wrap.invalid .master-datepicker-toggle { border-color: #ef4444; background: rgba(239, 68, 68, .1); }
+[data-bs-theme="dark"] .mk-date .master-datepicker-wrap.disabled .master-datepicker-toggle { border-color: rgba(34, 211, 238, .12); background: rgba(255, 255, 255, .03); color: #64748b; }
+[data-bs-theme="dark"] .mk-date .master-datepicker-value { color: var(--vz-heading-color, var(--vz-body-color)); }
 [data-bs-theme="dark"] .mk-input.mk-input--ro { background: rgba(255, 255, 255, .03); color: #94a8bb; }
 [data-bs-theme="dark"] :is(.mk-input:disabled, .mk-select .master-select-toggle:disabled, .mk-select .master-select-wrap.disabled .master-select-toggle) { border-color: rgba(34, 211, 238, .12); background: rgba(255, 255, 255, .03); color: #64748b; }
 [data-bs-theme="dark"] .mk-select :is(.master-select-toggle:disabled, .master-select-wrap.disabled .master-select-toggle):has(.master-select-value) { background: var(--mk-d-field); color: #e2e8f0; }
