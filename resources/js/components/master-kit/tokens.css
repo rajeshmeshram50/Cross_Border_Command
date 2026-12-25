@@ -110,9 +110,9 @@ textarea.mk-scrollbar::-webkit-scrollbar-track { margin: 10px 0; }
    no shadow or lift, not-allowed cursor. Add .mk-btn-off to show the same look on a button that is not disabled.
    A busy button (saving, spinner) is disabled too but keeps its own look. */
 :is(.mk-strip__btn, .mk-pop-btn, .mk-vw-btn, .mk-fx-fbtn, .mk-btn-off):is(:disabled, [aria-disabled="true"], .mk-btn-off):not(.is-busy, [aria-busy="true"]) {
-  border: 1px dashed #cbd5e1 !important;
-  background: #eef2f6 !important;
-  color: #94a3b8 !important;
+  border: 1px dashed #b4c0cf !important;
+  background: #e3e8ef !important;
+  color: #a9b4c2 !important;
   text-shadow: none !important;
   box-shadow: none !important;
   opacity: 1 !important;
@@ -121,7 +121,7 @@ textarea.mk-scrollbar::-webkit-scrollbar-track { margin: 10px 0; }
   cursor: not-allowed !important;
 }
 :is(.mk-strip__btn, .mk-pop-btn, .mk-vw-btn, .mk-fx-fbtn, .mk-btn-off):is(:disabled, [aria-disabled="true"], .mk-btn-off):not(.is-busy, [aria-busy="true"])::before { display: none !important; }
-:is(.mk-strip__btn, .mk-pop-btn, .mk-vw-btn, .mk-fx-fbtn, .mk-btn-off):is(:disabled, [aria-disabled="true"], .mk-btn-off):not(.is-busy, [aria-busy="true"]) svg { color: #a3b1c2; }
+:is(.mk-strip__btn, .mk-pop-btn, .mk-vw-btn, .mk-fx-fbtn, .mk-btn-off):is(:disabled, [aria-disabled="true"], .mk-btn-off):not(.is-busy, [aria-busy="true"]) svg { color: #b3bdca; }
 [data-bs-theme="dark"] :is(.mk-strip__btn, .mk-pop-btn, .mk-vw-btn, .mk-fx-fbtn, .mk-btn-off):is(:disabled, [aria-disabled="true"], .mk-btn-off):not(.is-busy, [aria-busy="true"]) {
   border-color: rgba(148, 163, 184, .35) !important;
   background: rgba(255, 255, 255, .04) !important;

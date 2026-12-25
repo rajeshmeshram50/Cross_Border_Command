@@ -64,10 +64,10 @@ export function useMasterPageLock(busy: boolean) {
   }, [busy, lock]);
 }
 
-/** Header-strip button; `ghost` = white outline style. */
-export function MasterHeaderButton({ ghost, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ghost?: boolean }) {
+/** Header-strip button; `ghost` = white outline style; `icon` = 40px square, icon only (give it an aria-label). */
+export function MasterHeaderButton({ ghost, icon, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ghost?: boolean; icon?: boolean }) {
   return (
-    <button type="button" {...rest} className={cx('mk-strip__btn', ghost && 'mk-strip__btn--ghost', className)}>
+    <button type="button" {...rest} className={cx('mk-strip__btn', ghost && 'mk-strip__btn--ghost', icon && 'mk-strip__btn--icon', className)}>
       {children}
     </button>
   );

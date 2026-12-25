@@ -2,7 +2,7 @@
  * Cell pieces for MasterTable, so pages compose cells instead of copying classes.
  * Icons are sized by the CSS; pass any 24x24 viewBox svg.
  */
-import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import Tooltip from '../ui/Tooltip';
 import { MasterIcon } from './MasterIcon';
 import './tokens.css';
@@ -54,6 +54,17 @@ export function MkTwoLine({ title, sub, children }: { title?: ReactNode; sub?: R
 /** Small pieces side by side. */
 export function MkRow({ children }: { children: ReactNode }) {
   return <span className="mk-row">{children}</span>;
+}
+
+/** One teal icon + text line under an MkEntity title (the T&C "Domestic" line): one line, cut with "…". */
+export function MkSubLine({ icon, title, children }: { icon?: ReactNode; title?: string; children: ReactNode }) {
+  return <span className="mk-subline" title={title}>{icon}<span>{children}</span></span>;
+}
+
+/** Several MkSubLine parts on one row, a small dot between them (T&C segment: "High Regulatory • C≠C Allowed"). */
+export function MkSubLines({ children }: { children: ReactNode[] }) {
+  const parts = children.filter(Boolean);
+  return <span className="mk-sublines">{parts.map((p, i) => <Fragment key={i}>{i > 0 && <i className="mk-sublines__dot" />}{p}</Fragment>)}</span>;
 }
 
 /** A 0-max rank as stars; with children (e.g. an MkPill) the stars sit under it. */

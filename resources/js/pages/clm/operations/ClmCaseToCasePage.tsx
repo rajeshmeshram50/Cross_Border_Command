@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkActions, MkAction,
+  MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
 import TableFooter from '../../../components/ui/TableFooter';
@@ -265,8 +265,8 @@ export default function ClmCaseToCasePage() {
         return (
           <MkEntity size="lg" icon={IC.doc} title={r.title || 'Untitled contract'} maxChars={32}>
             {isSent(r)
-              ? <MkLine teal icon={IC.send}>Sent {dashDate(r.date)}{v ? ` · Contract V${v}` : ''}</MkLine>
-              : <MkLine teal icon={MasterIcon.edit()}>Draft{v ? ` · Contract V${v}` : ''}</MkLine>}
+              ? <MkSubLine icon={IC.send}>Sent {dashDate(r.date)}{v ? ` · Contract V${v}` : ''}</MkSubLine>
+              : <MkSubLine icon={MasterIcon.edit()}>Draft{v ? ` · Contract V${v}` : ''}</MkSubLine>}
           </MkEntity>
         );
       } },

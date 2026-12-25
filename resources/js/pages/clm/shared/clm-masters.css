@@ -74,20 +74,10 @@
 
 /* Terms & Conditions list */
 .tnc-kit .mk-entity__ico { position: relative; overflow: visible; }
-.tnc-kit .tnc-ibadge { box-sizing: border-box; position: absolute; right: -4px; bottom: -4px; width: 15px; height: 15px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 50%; color: #fff; }
-.tnc-kit .tnc-ibadge svg { width: 8px; height: 8px; fill: none; stroke: #fff; stroke-width: 2.8; }
+.tnc-kit .tnc-ibadge { box-sizing: border-box; position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; }
 .tnc-kit .tnc-ibadge.is-red { background: #ef4444; }
 .tnc-kit .tnc-ibadge.is-green { background: #10b981; }
 .tnc-kit .tnc-chip { flex-shrink: 0; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid #a5e6f1; border-radius: 6px; background: #ecfeff; font: 700 10px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
-.tnc-kit .tnc-meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 3px; font: 500 10.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; white-space: nowrap; overflow: hidden; }
-.tnc-kit .tnc-meta > span { display: inline-flex; align-items: center; gap: 4px; }
-.tnc-kit .tnc-meta svg { flex: none; width: 12px; height: 12px; color: #0891b2; }
-.tnc-kit .tnc-meta .is-hi svg { color: #ef4444; }
-.tnc-kit .tnc-meta .is-lo svg { color: #10b981; }
-.tnc-kit .tnc-meta__dot { flex: none; width: 3px; height: 3px; border-radius: 50%; background: #a5c4cf; }
-.tnc-kit .tnc-meta--type { font-weight: 600; color: var(--mk-teal-700, #0e7490); }
-[data-bs-theme="dark"] .tnc-kit .tnc-meta.tnc-meta--type { color: #67e8f9; }
-[data-bs-theme="dark"] .tnc-kit .tnc-meta { color: #94a3b8; }
 .tnc-kit .mk-line svg { flex-shrink: 0; }
 .tnc-kit .mk-line--teal { align-items: center; gap: 5px; }
 [data-bs-theme="dark"] .tnc-kit .tnc-chip { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }

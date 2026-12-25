@@ -9,7 +9,7 @@ export type { MasterTab } from './MasterToolbar';
 export { MasterPanel, MasterTable, MasterScrollArea, MasterListEmpty, MasterListEmptyAction } from './MasterTable';
 export type { MasterColumn } from './MasterTable';
 export {
-  MkSr, MkCode, MkCodeChip, MkTwoLine, MkTag, MkStars, MkStack, MkId, MkRow, MkPill, MkBadge,
+  MkSr, MkCode, MkCodeChip, MkTwoLine, MkTag, MkStars, MkSubLine, MkSubLines, MkStack, MkId, MkRow, MkPill, MkBadge,
   MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkSpin, MkSwitch, MkActions, MkAction, MkFile,
 } from './MasterCells';
 export type { MkTone } from './MasterCells';

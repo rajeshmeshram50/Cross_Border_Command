@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MasterHeaderButton } from '../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MasterHeaderButton, MkRow, MkPill, MkClip, MkDash } from '../../../components/master-kit';
 import Tooltip from '../../../components/ui/Tooltip';
 import api from '../../../api';
 import './ctc.css';
@@ -142,14 +142,14 @@ export function CtcPartyTable({ parties, locked, zIndex, onEdit, onRemove }: Com
                     <span className="cpt-av">{p.initials}</span>
                     <div className="cpt-b">
                       <b title={p.name}>{p.name}</b>
-                      <div className="cpt-m">
-                        {p.sourceId != null && <span className="cpt-tag">{p.sourceId}</span>}
-                        <span className="cpt-pt">{kindOf(p)}</span>
-                      </div>
+                      <MkRow>
+                        {p.sourceId != null && <MkPill tone="teal" icon={I.tag}>{p.sourceId}</MkPill>}
+                        <MkPill tone="teal" dot>{kindOf(p)}</MkPill>
+                      </MkRow>
                     </div>
                   </div>
                 </td>
-                <td className="c"><span className="cpt-ref" title={p.referred}>{I.tag}<em>{p.referred || '—'}</em></span></td>
+                <td className="c">{p.referred ? <MkPill tone="teal" dot title={p.referred}><MkClip text={p.referred} max={22} /></MkPill> : <MkDash />}</td>
                 <td className="c">
                   <div className="cpt-ct">
                     <b title={contacts[contactKey(p)] || undefined}>{contacts[contactKey(p)] || '—'}</b>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  MkSr, MkEntity, MkLine, MkClip, MkPill, MkDash, MkTwoLine, MasterIcon,
+  MkSr, MkEntity, MkLine, MkClip, MkPill, MkDash, MkTwoLine, MkRow, MkCode, MasterIcon,
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MasterMapCard,
   type MasterColumn, type MkTone,
 } from '../../../components/master-kit';
@@ -310,8 +310,8 @@ export function CtcCounterpartiesPopup({ code, title, dbId, names, labeled, onCl
     const party = [
       <MkSr n={i + 1} />,
       <MkTwoLine title={<MkClip text={p.name || '—'} max={30} />}
-        sub={<span className="aws-cprow">{p.source_id && <span className="aws-code">{p.source_id}</span>}{typeOf(p)}</span>} />,
-      p.referred ? <span className="aws-refpill"><i /><MkClip text={p.referred} max={22} /></span> : <MkDash />
+        sub={<MkRow>{p.source_id && <MkCode code={p.source_id} />}{typeOf(p)}</MkRow>} />,
+      p.referred ? <MkPill tone="teal" dot><MkClip text={p.referred} max={22} /></MkPill> : <MkDash />
     ];
     if (!rec) return [...party, <MkDash />, <MkDash />, <MkDash />];
     const person = rec.name || '';

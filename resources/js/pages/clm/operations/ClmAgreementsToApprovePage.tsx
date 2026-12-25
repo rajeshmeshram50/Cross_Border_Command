@@ -7,7 +7,7 @@ import { type AtaContract, PER_PAGE } from './clmOpsData';
 import {
   MasterPage, MasterHeader, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkActions, MkAction,
+  MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
@@ -304,7 +304,7 @@ export default function ClmAgreementsToApprovePage() {
     { key: 'title', label: 'Contract Title', width: 300, align: 'left',
       render: r => (
         <MkEntity size="lg" icon={IC.doc} title={r.title || 'Untitled contract'} maxChars={34}>
-          <MkLine teal icon={IC.inbox}>From {r.createdBy || '—'} · {dateTimeParts(r.date).date}</MkLine>
+          <MkSubLine icon={IC.inbox}>From {r.createdBy || '—'} · {dateTimeParts(r.date).date}</MkSubLine>
         </MkEntity>
       ) },
     { key: 'type', label: 'Agreement Type', width: 210, align: 'left',

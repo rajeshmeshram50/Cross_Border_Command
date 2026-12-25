@@ -172,7 +172,8 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
   position: relative; overflow: hidden;
   flex: 0 0 36px; width: 36px; height: 36px; border-radius: 10px; outline: 3px solid #e6f8fb !important;
   display: flex; align-items: center; justify-content: center; color: #fff;
-  background: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600));
+  /* Same gradient and gloss as the header button and the Edit action. */
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   box-shadow: 0 4px 10px -4px rgba(var(--mk-teal-rgb), .6);
 }
 .mk-place__ico {
@@ -192,7 +193,7 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-entity.has-kicker .mk-entity__ico svg { width: 16px; height: 16px; }
 .mk-entity.has-kicker .mk-title > b { font-size: 11.5px; font-weight: 700; color: #0f2b3d; }
 .mk-entity--lg { align-items: center; }
-.mk-entity--lg .mk-entity__ico { flex-basis: 36px; width: 36px; height: 36px; border-radius: 11px; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 6px 14px -6px rgba(8, 145, 178, .6); }
+.mk-entity--lg .mk-entity__ico { flex-basis: 36px; width: 36px; height: 36px; border-radius: 11px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 6px 14px -6px rgba(8, 145, 178, .6); }
 .mk-entity--lg .mk-entity__ico svg { width: 16px; height: 16px; }
 .mk-entity.has-kicker > .mk-body { gap: 3px; }
 .mk-entity__kicker { font-size: 10px; font-weight: 800; line-height: 1.2; letter-spacing: .06em; text-transform: uppercase; color: var(--mk-teal-600); }
@@ -312,13 +313,14 @@ span.mk-count:hover { transform: none; filter: none; }
   border: 0; border-radius: 10px; cursor: pointer;
   font: 700 11.5px/1 var(--mk-font); letter-spacing: .2px; white-space: nowrap;
   color: #fff;
-  background: linear-gradient(140deg, var(--mk-teal-400) 0%, var(--mk-teal-600) 55%, var(--mk-teal-700) 100%);
-  box-shadow: 0 6px 12px -6px rgba(var(--mk-teal-rgb), .75), inset 0 1px 0 rgba(255, 255, 255, .3);
+  /* Same gradient and gloss as the header button (Create … / Add …). */
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
+  box-shadow: 0 6px 12px -6px rgba(var(--mk-teal-rgb), .75), inset 0 1px 0 rgba(255, 255, 255, .2);
   transition: background .18s, color .18s, transform .18s, box-shadow .18s, border-color .18s;
 }
 .mk-act svg { flex-shrink: 0; width: 15.5px; height: 15.5px; }
 .mk-act.has-label { padding: 0 12px; font-size: 12.5px; }
-.mk-act:hover:not(:disabled) { background: linear-gradient(140deg, var(--mk-teal-600), var(--mk-teal-700) 60%, #0b4f63); }
+.mk-act:hover:not(:disabled) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn-hover); }
 .mk-act.has-label:hover:not(:disabled) { transform: translateY(-1px); }
 .mk-act--soft {
   color: var(--mk-teal-700);
@@ -327,7 +329,7 @@ span.mk-count:hover { transform: none; filter: none; }
 }
 .mk-act--soft:hover:not(:disabled) {
   color: #fff; transform: translateY(-1px);
-  background: linear-gradient(140deg, var(--mk-teal-400) 0%, var(--mk-teal-600) 55%, var(--mk-teal-700) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   box-shadow: 0 8px 16px -6px rgba(var(--mk-teal-rgb), .7), inset 0 1px 0 rgba(255, 255, 255, .3);
 }
 
@@ -442,3 +444,14 @@ span.mk-count:hover { transform: none; filter: none; }
 .mk-stars > i.is-on svg { fill: currentColor; }
 [data-bs-theme="dark"] .mk-stars > i { color: #334155; }
 [data-bs-theme="dark"] .mk-stars > i.is-on { color: #67e8f9; }
+
+/* MkSubLine: teal icon + text under an entity title (T&C "Domestic", CTC "Sent … · Contract V1"). */
+.mk-subline { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; margin-top: 3px; font: 600 10.5px/1.2 var(--font-sans); color: var(--mk-teal-700, #0e7490); white-space: nowrap; }
+.mk-subline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mk-subline > svg { flex: none; width: 12px; height: 12px; color: #0891b2; }
+[data-bs-theme="dark"] .mk-subline { color: #67e8f9; }
+[data-bs-theme="dark"] .mk-subline > svg { color: #67e8f9; }
+.mk-sublines { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; margin-top: 3px; overflow: hidden; }
+.mk-sublines > .mk-subline { flex: 0 1 auto; width: auto; margin-top: 0; }
+.mk-sublines__dot { flex: none; width: 3px; height: 3px; border-radius: 50%; background: #a5c4cf; }
+[data-bs-theme="dark"] .mk-sublines__dot { background: #475569; }

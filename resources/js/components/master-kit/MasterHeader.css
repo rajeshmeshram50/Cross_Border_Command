@@ -66,6 +66,8 @@
 }
 .mk-strip__btn--ghost:hover { background: #fff; transform: none; box-shadow: 0 5px 16px rgba(var(--mk-teal-rgb), .22); }
 .mk-strip__btn svg { flex-shrink: 0; width: 14px; height: 14px; }
+.mk-strip__btn--icon { width: var(--mk-btn-h); padding: 0; }
+.mk-strip__btn--icon svg { width: 15px; height: 15px; }
 
 /* ── "What We Are Doing Here" box ── */
 .mk-wdh {

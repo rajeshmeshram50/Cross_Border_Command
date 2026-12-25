@@ -5,7 +5,7 @@ import Tooltip from '../../../components/ui/Tooltip';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSubTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkPill, MkActions, MkAction, MkSwitch,
+  MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkSubLines, MkPill, MkActions, MkAction, MkSwitch,
   type MasterColumn,
 } from '../../../components/master-kit';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
@@ -94,7 +94,7 @@ const IC_USER = ico(<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><cir
 
 function TypeLine({ category }: { category: string }) {
   const t = docTypeOf(category);
-  return <span className="tnc-meta tnc-meta--type"><span>{t === 'International' ? IC_GLOBE : IC_HOME}{t}</span></span>;
+  return <MkSubLine icon={t === 'International' ? IC_GLOBE : IC_HOME}>{t}</MkSubLine>;
 }
 
 function SegCell({ r, segs }: { r: Lib; segs: Map<string, Seg> }) {
@@ -107,7 +107,7 @@ function SegCell({ r, segs }: { r: Lib; segs: Map<string, Seg> }) {
   return (
     <MkEntity
       size="lg"
-      icon={<>{IC_SEG}<i className={`tnc-ibadge ${low ? 'is-green' : 'is-red'}`}>{IC_SHIELD}</i></>}
+      icon={<>{IC_SEG}<i className={`tnc-ibadge ${low ? 'is-green' : 'is-red'}`} /></>}
       title={first}
       maxChars={30}
       extra={<>
@@ -115,10 +115,10 @@ function SegCell({ r, segs }: { r: Lib; segs: Map<string, Seg> }) {
         {names.length > 1 && <Tooltip label={names.slice(1).join(', ')}><span className="tnc-more">+{names.length - 1}</span></Tooltip>}
       </>}
     >
-      <span className="tnc-meta">
-        <span className={low ? 'is-lo' : 'is-hi'}>{IC_SHIELD}{low ? 'Low Regulatory' : 'High Regulatory'}</span>
-        {cc && <><i className="tnc-meta__dot" /><span>{IC_USER}{cc}</span></>}
-      </span>
+      <MkSubLines>{[
+        <MkSubLine icon={IC_SHIELD}>{low ? 'Low Regulatory' : 'High Regulatory'}</MkSubLine>,
+        cc ? <MkSubLine icon={IC_USER}>{cc}</MkSubLine> : null,
+      ]}</MkSubLines>
     </MkEntity>
   );
 }
