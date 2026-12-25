@@ -143,8 +143,8 @@ export default function ClmDocEditor({
   }, []);
 
   useEffect(() => {
-    const t = window.setTimeout(() => window.dispatchEvent(new Event('resize')), 260);
-    return () => window.clearTimeout(t);
+    const f = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    return () => cancelAnimationFrame(f);
   }, [sideHidden]);
 
   const [canvasW, setCanvasW] = useState(0);

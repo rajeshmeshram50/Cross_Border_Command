@@ -122,7 +122,6 @@
   grid-template-columns: minmax(0, 4fr) minmax(0, 1fr) 0;
   gap: 8px;
   padding: 8px;
-  transition: grid-template-columns .25s ease;
 }
 .cde-bd.is-hid { grid-template-columns: minmax(0, 1fr) 0 46px; }
 .cde-bd.is-solo { grid-template-columns: minmax(0, 1fr); }
