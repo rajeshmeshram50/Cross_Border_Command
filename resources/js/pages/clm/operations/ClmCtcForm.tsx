@@ -171,10 +171,13 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   const [footer, setFooter] = useState<FooterConfig>(DEFAULT_FOOTER);
 
   const errMsg = (e: unknown) => (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
+  // Read through a ref so the polling interval, set up once, always sees the latest Zoho request id.
+  const zohoIdRef = useRef<unknown>(null);
+  zohoIdRef.current = record?.zoho_request_id ?? null;
   const refreshRecord = async (id?: number | null) => {
     const rid = id ?? workingId;
     if (!rid) return;
-    const url = record?.zoho_request_id ? `/clm/ctc-contracts/${rid}/sync-signature` : `/clm/ctc-contracts/${rid}`;
+    const url = zohoIdRef.current ? `/clm/ctc-contracts/${rid}/sync-signature` : `/clm/ctc-contracts/${rid}`;
     try {
       const res = await api.get(url);
       const next = (res.data?.data ?? res.data ?? null) as Record<string, unknown> | null;
@@ -201,6 +204,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     return allSigned || String(record?.status ?? '') === 'signed' || (Number(record?.stage) || 0) >= 4;
   })();
   const pollBusy = useRef(false);
+  const zohoPoll = stage >= 3 && !!record?.zoho_request_id;
   useEffect(() => {
     if (!workingId || stage < 2 || signedLock) return;
 
@@ -210,11 +214,12 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
       try { await refreshRecord(); } finally { pollBusy.current = false; }
     };
 
-    const iv = window.setInterval(tick, 20000);
+    // Stage 3 with a Zoho request: check the signing status with Zoho every 10 seconds.
+    const iv = window.setInterval(tick, zohoPoll ? 10000 : 20000);
     const onVisible = () => { if (document.visibilityState === 'visible') tick(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => { window.clearInterval(iv); document.removeEventListener('visibilitychange', onVisible); };
-  }, [workingId, stage, signedLock]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [workingId, stage, signedLock, zohoPoll]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const signedDocUrl = String((record?.signed_document_url as string) ?? '');
   const editLock = !( !approval || approval === 'rejected' || !!signDecline );
@@ -1418,7 +1423,6 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
             signing={stage >= 3 && signers.length ? { sentAt: [...versions].reverse().find(v => /sent for signing/i.test(v.status || ''))?.date, version: draftCount || undefined, signers: signers.map(x => (x.declined && !x.signed_at && declinedVer?.date ? { ...x, signed_at: declinedVer.date } : x)) } : null}
             notes={[
             ]}>
-            {executed ? <ContractHistoryPanel draftCount={draftCount} signedUrl={signedUrl} signatureRequestId={Number(record?.signature_request_id) || null} onVersionHistory={() => setVhOpen(true)} onExit={onExit} /> : null}
           </CtcSummaryPanel>
         </Panel>}
       </div>
@@ -1630,73 +1634,6 @@ function useSignedFiles(signatureRequestId?: number | null, signedUrl?: string) 
     finally { setBusy(''); }
   };
   return { viewing: busy === 'view', downloading: busy === 'dl', dlCert: busy === 'cert', viewSigned, downloadSigned, downloadCertificate };
-}
-
-function ContractHistoryPanel({ draftCount, signedUrl, signatureRequestId, onVersionHistory, onExit }: { draftCount: number; signedUrl?: string; signatureRequestId?: number | null; onVersionHistory: () => void; onExit: () => void }) {
-  const { downloading, dlCert, downloadSigned, downloadCertificate } = useSignedFiles(signatureRequestId, signedUrl);
-  const steps = [
-    { title: 'Contract Stored', sub: 'Signed contract stored with its certificate' },
-    { title: 'Agreement Signed', sub: 'All parties executed the agreement' },
-    { title: 'Sent for Signing', sub: 'Agreement sent via secure e-sign link' },
-    { title: 'Internal Approval', sub: 'Agreement approved internally' },
-    { title: 'Draft Created', sub: 'Agreement draft authored and reviewed' },
-  ];
-  const doneBadge = <span className="ctf-done">Done</span>;
-  return (
-    <>
-      <div className="ctf-repo">
-        <div className="ctf-repo__k">Repository Status</div>
-        <div className="ctf-repo__t">Signed Contract Records</div>
-        <div className="ctf-repo__s">Stored · Searchable · Auditable</div>
-      </div>
-      <div className="ctf-tl">
-        <div className="ctf-eyebrow is-tl">Agreement Timeline</div>
-        {steps.map((s, i) => (
-          <div key={i} className="ctf-tl__row">
-            <div className="ctf-tl__rail">
-              <div className="ctf-tl__dot"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round"><polyline points="20 6 9 17 4 12" /></svg></div>
-              {i < steps.length - 1 && <div className="ctf-tl__ln" />}
-            </div>
-            <div className="ctf-tl__bd">
-              <div className="ctf-tl__hd">
-                <span className="ctf-tl__t">{s.title}</span>{doneBadge}
-              </div>
-              <div className="ctf-tl__s">{s.sub}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="ctf-qa">
-        <div className="ctf-qa__hd"><span className="ctf-eyebrow">Quick Actions</span></div>
-        <div className="ctf-qa__bd">
-          <button onClick={onVersionHistory} className="ctf-vh">
-            <div className="ctf-vh__ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round"><polyline points="12 8 12 12 14 14" /><path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" /></svg></div>
-            <div className="ctf-vh__tx"><div className="ctf-vh__t">Version History</div><div className="ctf-vh__s">View all drafts &amp; revisions</div></div>
-            <span className="ctf-vh__v">v{draftCount || 1}</span>
-            <svg className="ctf-vh__go" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="9 18 15 12 9 6" /></svg>
-          </button>
-          <Tooltip label={signedUrl ? '' : 'Available once all parties have signed'}>
-          <button onClick={downloadSigned} disabled={!signedUrl || downloading} className={`ctf-qbtn is-dl${downloading ? ' is-busy' : signedUrl ? ' is-ready' : ''}`}>
-            {downloading
-              ? <><svg className="ctc-spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg><span>Downloading…</span></>
-              : <><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg><span>{signedUrl ? 'Download Signed Copy' : 'Awaiting Signed Copy'}</span></>}
-          </button>
-          </Tooltip>
-          <Tooltip label={(signatureRequestId && signedUrl) ? '' : 'Available once all parties have signed'}>
-          <button onClick={downloadCertificate} disabled={!signatureRequestId || !signedUrl || dlCert} className={`ctf-qbtn is-cert${signatureRequestId && signedUrl ? '' : ' is-off'}`}>
-            {dlCert
-              ? <><svg className="ctc-spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg><span>Downloading…</span></>
-              : <><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="6" /><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" /></svg><span>Download Certificate</span></>}
-          </button>
-          </Tooltip>
-          <button onClick={onExit} className="ctf-qbtn is-back">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="15 18 9 12 15 6" /></svg>
-            Back to CTC List
-          </button>
-        </div>
-      </div>
-    </>
-  );
 }
 
 function Panel({ title, sub, children, onCollapse, collapseDir, icon }: { title: string; sub?: string; children: React.ReactNode; onCollapse?: () => void; collapseDir?: 'left' | 'right'; icon?: React.ReactNode }) {

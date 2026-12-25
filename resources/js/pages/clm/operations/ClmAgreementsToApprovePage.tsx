@@ -7,7 +7,7 @@ import { type AtaContract, PER_PAGE } from './clmOpsData';
 import {
   MasterPage, MasterHeader, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkActions, MkAction,
+  MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkActions, MkAction, MkPill,
   type MasterColumn,
 } from '../../../components/master-kit';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
@@ -90,6 +90,8 @@ const myLine = (r: AtaRow, me: Me): [string, CtcState] => {
   }
   return ['Awaiting your approval', 'p'];
 };
+/** My decision under the approval bar: a master kit pill, same style as the Case to Case list labels. */
+const MY_TONE: Partial<Record<CtcState, 'green' | 'red' | 'sky' | 'cyan'>> = { ok: 'green', x: 'red', c: 'sky', p: 'cyan' };
 /** The chip in the Approve / Reject popups (prototype wording). */
 const decideLine = (r: AtaRow, me: Me): [string, CtcState] => (r.status === 'clarification' ? ['Clarification raised', 'c'] : myLine(r, me));
 
@@ -324,7 +326,7 @@ export default function ClmAgreementsToApprovePage() {
               ok={list.filter(a => String(a.status).toLowerCase() === 'approved').length}
               rej={list.filter(a => String(a.status).toLowerCase() === 'rejected').length}
               onOpen={() => setApprFor(r)} />
-            <span className={`ata-my is-${my[1]}`}>{my[0]}</span>
+            <MkPill tone={MY_TONE[my[1]] ?? 'cyan'} dot>{my[0]}</MkPill>
           </span>
         );
       } },

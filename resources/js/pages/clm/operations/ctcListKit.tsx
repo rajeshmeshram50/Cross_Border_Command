@@ -250,6 +250,9 @@ export function CtcTermCell({ from, to }: { from?: string; to?: string }) {
 
 const STATE_LABEL: Record<CtcState, string> = { ok: 'Approved', p: 'Pending', x: 'Rejected', c: 'Clarification' };
 
+/** Bar label: the same master kit pill as the Case to Case status box. */
+const BAR_TONE: Partial<Record<CtcState, 'green' | 'red' | 'sky' | 'cyan'>> = { ok: 'green', x: 'red', c: 'sky', p: 'cyan' };
+
 export function CtcApprovalBar({ state, ok, n, rej = 0, onOpen }: { state: CtcState; ok: number; n: number; rej?: number; onOpen: () => void }) {
   /* A rejected contract counts and fills by its rejections (at least the one that rejected it), in red. */
   const rejected = state === 'x' ? Math.min(n, Math.max(rej, n ? 1 : 0)) : 0;
@@ -259,7 +262,7 @@ export function CtcApprovalBar({ state, ok, n, rej = 0, onOpen }: { state: CtcSt
   return (
     <Tooltip label={tip}>
       <button type="button" className={`ctc-sg is-${state}`} onClick={onOpen} aria-label={tip}>
-        <span className="ctc-sg__top"><span className="ctc-sg__lbl"><i />{STATE_LABEL[state]}</span><span className="ctc-sg__sc">{score}<small>/{n}</small></span></span>
+        <span className="ctc-sg__top"><MkPill tone={BAR_TONE[state] ?? 'cyan'} dot>{STATE_LABEL[state]}</MkPill><span className="ctc-sg__sc">{score}<small>/{n}</small></span></span>
         <span className="ctc-sg__track"><span className="ctc-sg__fill" style={{ width: `${pct}%` }} /><span className="ctc-sg__knob" style={{ left: `${pct}%` }} /></span>
       </button>
     </Tooltip>
