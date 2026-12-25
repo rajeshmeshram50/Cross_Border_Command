@@ -67,3 +67,7 @@
 [data-bs-theme="dark"] .dcp-wiz .mk-pop-cnt { border-color: rgba(34, 211, 238, .35); background: rgba(8, 145, 178, .24); color: #a5f3fc; box-shadow: none; }
 [data-bs-theme="dark"] .dcp-wiz .mk-tbl tbody tr.is-sel td { background: rgba(34, 211, 238, .06); }
 .dcpl .mk-pill.is-red > i { box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
+
+.dcp-docs .mk-tbl td.mk-empty,
+.dcp-docs .mk-tbl tbody tr:hover td.mk-empty { padding: 0; }
+.dcp-docs .mk-tbl td.mk-empty::before { content: none; }
