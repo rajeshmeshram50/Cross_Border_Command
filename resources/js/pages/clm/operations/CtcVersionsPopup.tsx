@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon } from '../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MkClip } from '../../../components/master-kit';
 import Tooltip from '../../../components/ui/Tooltip';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
@@ -85,13 +85,13 @@ export default function CtcVersionsPopup({ code, dbId, versions, sub, zIndex, ro
   };
 
   return (
-    <MasterPopup className="ctc-pop"
+    <MasterPopup formHeader className="ctc-pop"
       size="medium"
       width={820}
       zIndex={zIndex}
       icon={IC.history}
       title={`Contract Version History · ${code}`}
-      sub={sub || 'A new version is created each time a modified contract is saved'}
+      sub={<MkClip text={sub || 'A new version is created each time a modified contract is saved'} max={90} />}
       onClose={onClose}
       busy={!!busy}
       footerStart={(

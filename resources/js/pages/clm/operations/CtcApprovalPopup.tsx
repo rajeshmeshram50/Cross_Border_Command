@@ -47,6 +47,8 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
     key: keyOf(a.name, a.email), name: String(a.name || a.email), email: String(a.email || ''),
     role: String(a.role || ''), dept: '', desig: '', branch: '', status: a.status,
   } as Person)), [initial]);
+  /* A resubmit goes back to the same approvers picked on the first send: the list is fixed, not editable. */
+  const fixed = resubmit && seed.length > 0;
   const [people, setPeople] = useState<Person[]>(seed);
   const [loading, setLoading] = useState(true);
   const [sel, setSel] = useState<string[]>(() => seed.map(p => p.key));
@@ -105,9 +107,9 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
   return (
     <MasterPopup formHeader width={720} zIndex={zIndex} busy={busy} className="ctc-pop ctca"
       title={`${resubmit ? 'Resubmit for Approval' : 'Send for Internal Approval'} · ${code || 'New'}`}
-      sub={resubmit ? 'Keep, remove or add internal approvers for the revised draft' : 'Select one or more internal approvers for this contract'}
+      sub={fixed ? 'The revised draft goes back to the same internal approvers' : resubmit ? 'Keep, remove or add internal approvers for the revised draft' : 'Select one or more internal approvers for this contract'}
       icon={svg(I.send, 2.2)} onClose={onClose}
-      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
+      footerStart={<MasterPopupNote icon={MasterIcon.info()}>{fixed ? 'Approvers are set on the first send and cannot be changed' : 'Fields marked * are required'}</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onClose} disabled={busy}>Cancel</MasterPopupButton>
         <MasterPopupButton primary busy={busy} disabled={!n} onClick={submit}>{!busy && svg(I.send, 2.2)}{busy ? (resubmit ? 'Resubmitting…' : 'Sending…') : go}</MasterPopupButton>
@@ -117,14 +119,15 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
         <div className="ctca-ctx__t"><b><MkClip text={title || 'Untitled contract'} max={60} /></b><small><MkClip text={sub} max={80} /></small></div>
         {!!version && <span className="ctca-pill"><i />Contract V{version}</span>}
       </div>
-      <MasterPopupCard icon={svg(I.users)} title="Select Internal Approvers"
-        sub={loading ? 'Loading internal approvers…' : `${people.length} internal approver${people.length === 1 ? '' : 's'} available · select one or more`}>
+      <MasterPopupCard icon={svg(I.users)} title={fixed ? 'Internal Approvers' : 'Select Internal Approvers'}
+        sub={fixed ? `${n} approver${n === 1 ? '' : 's'} from the first send · in approval order` : loading ? 'Loading internal approvers…' : `${people.length} internal approver${people.length === 1 ? '' : 's'} available · select one or more`}>
         <div className="ctca-card">
-          <MasterField label="Internal Approvers" required error={tried && !n ? 'Select at least one internal approver' : undefined}>
+          <MasterField label="Internal Approvers" required={!fixed} error={tried && !n ? 'Select at least one internal approver' : undefined}>
             <MasterPicker options={options} selected={sel} onChange={setSel} loading={loading} noun="approver"
               tick flat snug softCode hideCount showCount chipCode pageSize={50} menuClassName="ctc-pick-menu" groupIcon={svg(I.users)} chipIcon={svg(I.users)}
               placeholder={loading ? 'Loading…' : (people.length ? 'Select internal approvers' : 'No internal approvers available')}
               emptyHint="Select one or more internal approvers to see them here, in approval order." emptyIcon={svg(I.users)}
+              locked={fixed ? 'Fixed from the first send' : undefined}
               groupTitle="Active internal approvers · Employee Master" groupHint="Department · Designation · Role" searchPlaceholder="Search by name, code, department, designation or role…" />
           </MasterField>
         </div>
