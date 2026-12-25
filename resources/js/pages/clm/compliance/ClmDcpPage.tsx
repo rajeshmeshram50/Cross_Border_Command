@@ -532,7 +532,7 @@ function SegmentRuleModal(props: {
     setSegLoading(true);
     const t = window.setTimeout(() => {
       api.get<{ data: Segment[]; total: number }>('/clm/segments', {
-        params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, lite: 1, exclude_ruled_for: docType ?? undefined },
+        params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, lite: 1 },
       }).then(({ data }) => {
         if (req !== segReq.current) return;
         setSegOpts(data.data ?? []);
@@ -542,10 +542,8 @@ function SegmentRuleModal(props: {
         .finally(() => { if (req === segReq.current) setSegLoading(false); });
     }, segQ ? 300 : 0);
     return () => window.clearTimeout(t);
-  }, [reg, segQ, docType]);
+  }, [reg, segQ]);
 
-  const ownExcluded = !!existing && docType === existing.document_type && reg === existing.regulatory_status;
-  const segAvailable = segRegTotal + (ownExcluded ? 1 : 0);
   const segMore = segOpts.length < segTotal ? segTotal : null;
   const segments = useMemo(() => {
     const list = segOpts.filter(s => s.regulatory_status === reg);
@@ -736,7 +734,7 @@ function SegmentRuleModal(props: {
                     onChange={v => { if (v[0] === 'highly' || v[0] === 'less') { setReg(v[0]); setSegCode(''); clearErr('reg'); } }} />
                 </MasterField>
                 <MasterField label="Segment" required error={errors.seg}
-                  badge={reg ? `${segAvailable} available` : undefined}>
+                  badge={reg ? `${segRegTotal} available` : undefined}>
                   <MasterPicker single showIcon flat softCode rowStatus keys searchCount hideCount menuStart menuClassName="clm-pk is-seg" noun="segment" menuMinWidth={460} rows={5}
                     disabled={!reg} loading={segLoading} onSearch={setSegQ} total={segMore}
                     placeholder={reg ? `Select ${regLabel} Segment` : 'Select Regulatory Status First'}
@@ -775,7 +773,7 @@ function SegmentRuleModal(props: {
                   <MasterPrevCell label="Segment Status" value={selSeg ? ((selSeg.status ?? 'active').toLowerCase() === 'inactive' ? 'Inactive' : 'Active') : ''} />
                   <MasterPrevCell label="Rule Reference" value={ruleCode ?? 'New Segment Rule'} />
                   <MasterPrevCell label="Available Segments"
-                    value={`${segAvailable} ${regLabel.toLowerCase()} segments`} />
+                    value={`${segRegTotal} ${regLabel.toLowerCase()} segments`} />
                   <MasterPrevCell label="Existing Rules for this Segment" full empty="None yet"
                     value={segRules.map(r => `${SR_DOC_TYPES.find(t => t.value === r.document_type)?.title ?? '—'} — ${r.rule_code}`).join(', ')} />
                 </MasterPrevGroup>
