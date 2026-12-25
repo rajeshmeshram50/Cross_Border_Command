@@ -1011,6 +1011,7 @@ export default function HeaderFooterPanel({
             onChooseLogo={chooseLogo}
             uploading={uploadingLogo}
             pageScope={pageScope}
+            firstPage={editingFirst}
           />
         </HfSkin.Provider>
       )}
@@ -1119,7 +1120,7 @@ export default function HeaderFooterPanel({
 
 /* ── Header editor (popover) ───────────────────────────────────────────────── */
 function HeaderEditor({
-  header, setHeader, onClose, onChooseLogo, uploading = false, pageScope = false,
+  header, setHeader, onClose, onChooseLogo, uploading = false, pageScope = false, firstPage = false,
 }: {
   header: HeaderConfig;
   setHeader: (next: HeaderConfig) => void;
@@ -1127,25 +1128,30 @@ function HeaderEditor({
   onChooseLogo: (target: 'main' | 'first') => void;
   uploading?: boolean;
   pageScope?: boolean;
+  firstPage?: boolean;
 }) {
   // While the logo image is uploading, block every other control (and closing)
   // so no action can fire mid-upload — only the Uploading… spinner stays.
   const guardedClose = () => { if (!uploading) onClose(); };
   const clm = useContext(HfSkin);
+  const fp = firstPage ? header.first_page : undefined;
+  const cur = fp ?? header;
+  const setCur = (patch: Partial<HfFirstPage>) => setHeader(fp ? { ...header, first_page: { ...fp, ...patch } } : { ...header, ...patch });
+  const curLogoPx = clamp(cur.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX);
   return (
     <PopoverFrame onClose={guardedClose}>
-      <PopoverHeader title="Header Settings" subtitle="Logo, title, alignment & colours" icon="ri-layout-top-2-line" onClose={guardedClose} />
+      <PopoverHeader title={fp ? 'Page 1 Header Settings' : 'Header Settings'} subtitle="Logo, title, alignment & colours" icon="ri-layout-top-2-line" onClose={guardedClose} />
       <div className={clm ? 'row g-3 hfc-bd' : 'row g-3'} style={{ ...(clm ? null : { padding: 16 }), ...(uploading ? { pointerEvents: 'none', opacity: 0.55 } : null) }}>
         <HfGroup icon="ri-text" title="Header Text" sub="Title and subtitle printed in the header">
         <div className="col-md-6">
           <div className="d-flex align-items-center justify-content-between mb-1">
             <HfLabel mb={0}>Title <HfSub>(multi-line)</HfSub></HfLabel>
-            <HfCount over={(header.title || '').length >= HEADER_TEXT_MAX}>
-              {(header.title || '').length}/{HEADER_TEXT_MAX}
+            <HfCount over={(cur.title || '').length >= HEADER_TEXT_MAX}>
+              {(cur.title || '').length}/{HEADER_TEXT_MAX}
             </HfCount>
           </div>
-          <textarea rows={3} value={header.title} maxLength={HEADER_TEXT_MAX}
-            onChange={e => setHeader({ ...header, title: e.target.value.slice(0, HEADER_TEXT_MAX), title_html: undefined })}
+          <textarea rows={3} value={cur.title} maxLength={HEADER_TEXT_MAX}
+            onChange={e => setCur({ title: e.target.value.slice(0, HEADER_TEXT_MAX), title_html: undefined })}
             placeholder={'e.g. Inorbvict Healthcare\nNew Delhi Office'}
             className={clm ? 'mk-input' : 'tpl-popover-input'}
             style={clm ? undefined : { ...inputStyle, resize: 'vertical', minHeight: 64, lineHeight: 1.4 }} />
@@ -1153,12 +1159,12 @@ function HeaderEditor({
         <div className="col-md-6">
           <div className="d-flex align-items-center justify-content-between mb-1">
             <HfLabel mb={0}>Subtitle <HfSub>(multi-line)</HfSub></HfLabel>
-            <HfCount over={(header.subtitle || '').length >= HEADER_TEXT_MAX}>
-              {(header.subtitle || '').length}/{HEADER_TEXT_MAX}
+            <HfCount over={(cur.subtitle || '').length >= HEADER_TEXT_MAX}>
+              {(cur.subtitle || '').length}/{HEADER_TEXT_MAX}
             </HfCount>
           </div>
-          <textarea rows={3} value={header.subtitle} maxLength={HEADER_TEXT_MAX}
-            onChange={e => setHeader({ ...header, subtitle: e.target.value.slice(0, HEADER_TEXT_MAX), subtitle_html: undefined })}
+          <textarea rows={3} value={cur.subtitle} maxLength={HEADER_TEXT_MAX}
+            onChange={e => setCur({ subtitle: e.target.value.slice(0, HEADER_TEXT_MAX), subtitle_html: undefined })}
             placeholder={'e.g. Confidential\nDocument: Offer Letter'}
             className={clm ? 'mk-input' : 'tpl-popover-input'}
             style={clm ? undefined : { ...inputStyle, resize: 'vertical', minHeight: 64, lineHeight: 1.4 }} />
@@ -1169,15 +1175,15 @@ function HeaderEditor({
         <div className="col-md-6">
           <HfLabel>Logo</HfLabel>
           <div className="d-flex align-items-center gap-2">
-            <button type="button" onClick={() => onChooseLogo('main')} disabled={uploading}
+            <button type="button" onClick={() => onChooseLogo(fp ? 'first' : 'main')} disabled={uploading}
               className={clm ? 'mk-pop-btn mk-pop-btn--primary hfc-btn' : 'tpl-logo-upload'}
               style={clm ? undefined : { padding: '9px 14px', background: '#6366f1', color: '#fff', border: 0, borderRadius: 9, fontSize: 12.5, fontWeight: 700, cursor: uploading ? 'wait' : 'pointer', opacity: uploading ? 0.7 : 1 }}>
               {uploading
                 ? <><span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true" style={{ width: 13, height: 13, borderWidth: 2 }} />Uploading…</>
-                : <><i className={clm ? 'ri-upload-2-line' : 'ri-upload-2-line me-1'} />{header.logo_url ? 'Replace Logo' : 'Upload Logo'}</>}
+                : <><i className={clm ? 'ri-upload-2-line' : 'ri-upload-2-line me-1'} />{cur.logo_url ? 'Replace Logo' : 'Upload Logo'}</>}
             </button>
-            {header.logo_url && (
-              <button type="button" onClick={() => setHeader({ ...header, logo_path: null, logo_url: null })}
+            {cur.logo_url && (
+              <button type="button" onClick={() => setCur({ logo_path: null, logo_url: null })}
                 className={clm ? 'mk-pop-btn mk-pop-btn--ghost hfc-btn hfc-btn--danger' : 'tpl-logo-remove'}
                 style={clm ? undefined : { padding: '9px 14px', background: '#fee2e2', color: '#b91c1c', border: 0, borderRadius: 9, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
                 Remove
@@ -1192,7 +1198,7 @@ function HeaderEditor({
             <div className="d-flex align-items-center justify-content-between mb-1">
               <HfLabel mb={0} span>Logo Size</HfLabel>
               <HfCount plain>
-                {clamp(header.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX)} px
+                {curLogoPx} px
               </HfCount>
             </div>
             <div className="d-flex align-items-center gap-2">
@@ -1201,14 +1207,14 @@ function HeaderEditor({
                 min={LOGO_HEIGHT_MIN}
                 max={LOGO_HEIGHT_MAX}
                 step={2}
-                value={clamp(header.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX)}
-                onChange={(e) => setHeader({ ...header, logo_height: clamp(Number(e.target.value) || LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX) })}
+                value={curLogoPx}
+                onChange={(e) => setCur({ logo_height: clamp(Number(e.target.value) || LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX) })}
                 className={clm ? 'hfc-range' : 'tpl-logo-size-range'}
                 style={clm
-                  ? { ['--hfc-p' as string]: `${((clamp(header.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX) - LOGO_HEIGHT_MIN) / (LOGO_HEIGHT_MAX - LOGO_HEIGHT_MIN)) * 100}%` }
+                  ? { ['--hfc-p' as string]: `${((curLogoPx - LOGO_HEIGHT_MIN) / (LOGO_HEIGHT_MAX - LOGO_HEIGHT_MIN)) * 100}%` }
                   : { flex: 1, accentColor: '#6366f1' }}
               />
-              <HfChip kind="mini" title="Reset to default" onClick={() => setHeader({ ...header, logo_height: LOGO_HEIGHT_DEFAULT })}>
+              <HfChip kind="mini" title="Reset to default" onClick={() => setCur({ logo_height: LOGO_HEIGHT_DEFAULT })}>
                 <i className="ri-restart-line" />
               </HfChip>
             </div>
@@ -1244,8 +1250,8 @@ function HeaderEditor({
         <div className="col-md-4 d-flex flex-column">
           <HfLabel>Visibility</HfLabel>
           <div className={clm ? 'hfc-segs' : 'd-flex gap-2 mt-1'}>
-            <ToggleChip on={header.show_logo}  setOn={(v) => setHeader({ ...header, show_logo: v })}  label="Logo" />
-            <ToggleChip on={header.show_title} setOn={(v) => setHeader({ ...header, show_title: v })} label="Title" />
+            <ToggleChip on={cur.show_logo}  setOn={(v) => setCur({ show_logo: v })}  label="Logo" />
+            <ToggleChip on={cur.show_title} setOn={(v) => setCur({ show_title: v })} label="Title" />
           </div>
         </div>
         {pageScope && !header.first_page && <PageScopeField cfg={header} onChange={(pages, custom_pages) => setHeader({ ...header, pages, custom_pages })} />}
