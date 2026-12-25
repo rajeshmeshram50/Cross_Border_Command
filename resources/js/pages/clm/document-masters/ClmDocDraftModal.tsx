@@ -208,6 +208,14 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   const [saving, setSaving] = useState(false);
   const [savingAs, setSavingAs] = useState<'draft' | 'final' | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errTick, setErrTick] = useState(0);
+  useEffect(() => {
+    if (!errTick) return;
+    const el = document.querySelector<HTMLElement>('.tdwz :is(.mk-f.has-error, .tdwz-parties.is-err, .tdwz-err)');
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.querySelector<HTMLElement>('input:not([readonly]):not([type=hidden]), textarea')?.focus({ preventScroll: true });
+  }, [errTick]);
 
   // Names list — receive from parent and update locally if quick-add fires
   const [names, setNames] = useState<TdName[]>(initialNames);
@@ -636,7 +644,9 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     if (segments.length === 0) next.segment = 'Select a segment';
     if (parties.size === 0) next.party = 'Select the customer side or at least one supplier category';
     setErrors(next);
-    return Object.keys(next).length === 0;
+    const ok = Object.keys(next).length === 0;
+    if (!ok) setErrTick(n => n + 1);
+    return ok;
   };
 
   // Persist the current form as a draft. On a NEW doc it POSTs and captures the
