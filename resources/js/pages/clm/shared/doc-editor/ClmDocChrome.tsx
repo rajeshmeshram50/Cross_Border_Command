@@ -107,6 +107,10 @@ const PAPER_OPTS: MasterPickOption[] = (Object.keys(PAPER) as ClmPaper[]).map(p 
 export const clmPageSize = (s: ClmPageSetup) => { const [w, h] = PAPER[s.paper]; return s.landscape ? { w: h, h: w } : { w, h }; };
 export const PAGE_GUTTER = 25;
 const MARGIN_PRESETS = [{ t: 'Narrow', px: 48 }, { t: 'Normal', px: 96 }, { t: 'Wide', px: 144 }];
+export const marginPreset = (m: CtcMargins) => {
+  const inset = Math.round((m.left + m.right) / 2) + PAGE_GUTTER;
+  return m.left === m.right ? MARGIN_PRESETS.find(p => Math.abs(p.px - inset) <= 3) : undefined;
+};
 export const MARGIN_WIDE = 144 - PAGE_GUTTER;
 const PAGE_COLOURS: [string, string][] = [['#ffffff', 'White'], ['#fffdf5', 'Ivory'], ['#f5fdff', 'Ice'], ['#f7fef9', 'Mint']];
 const inches = (px: number) => `${Math.round((px / 96) * 100) / 100} in`;
@@ -1107,8 +1111,7 @@ function PageSetupDialog({ setup, margins, onApply, onClose }: {
   onApply: (setup: ClmPageSetup, margins: CtcMargins) => void; onClose: () => void;
 }) {
   const [draft, setDraft] = useState(setup);
-  const inset = Math.round((margins.left + margins.right) / 2) + PAGE_GUTTER;
-  const matched = margins.left === margins.right ? MARGIN_PRESETS.find(p => Math.abs(p.px - inset) <= 3) : undefined;
+  const matched = marginPreset(margins);
   const [mg, setMg] = useState(matched?.t ?? 'Custom');
   const marginOpts: MasterPickOption[] = [
     ...MARGIN_PRESETS.map(p => ({ value: p.t, title: `${p.t} (${inches(p.px)})` })),

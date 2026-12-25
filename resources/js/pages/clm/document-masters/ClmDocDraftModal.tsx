@@ -17,7 +17,7 @@ import { PH_FIELDS, allowedPartiesOf, placeholderAccess } from '../shared/placeh
 import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
 import ClmHfEdgeModal from '../shared/doc-editor/ClmHfEdgeModal';
 import HeaderFooterPanel, {
-  DEFAULT_HEADER, DEFAULT_FOOTER, FOOTER_TEXT_MAX, HEADER_TEXT_MAX, formatPageNumber,
+  DEFAULT_HEADER, DEFAULT_FOOTER, FOOTER_TEXT_MAX, HEADER_TEXT_MAX, formatPageNumber, hfCommitEdit,
   type HeaderConfig, type FooterConfig,
 } from '../../hrms/doc-templates/HeaderFooterPanel';
 import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
@@ -886,7 +886,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           <button type="button" className="cde-act" disabled={viewOnly} onMouseDown={e => e.preventDefault()} onClick={() => setClausePickerOpen(true)}>
             {WZ_ICON.clause}Clause Library
           </button>
-          <button type="button" className="cde-act" title="Preview the document as pages" onMouseEnter={() => void loadPreview()} onMouseDown={e => e.preventDefault()} onClick={() => { previewHtml.current = ted.editor?.getHTML() ?? null; setPreviewOpen(true); }}>
+          <button type="button" className="cde-act" title="Preview the document as pages" onMouseEnter={() => void loadPreview()} onMouseDown={e => e.preventDefault()} onClick={() => { hfCommitEdit(); previewHtml.current = ted.editor?.getHTML() ?? null; setPreviewOpen(true); }}>
             {WZ_ICON.eye}Preview
           </button>
           <button type="button" className="cde-act" disabled={saving} onClick={() => void handleSave(false)}>
@@ -976,6 +976,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
             content={previewHtml.current ?? content ?? ''}
             headerConfig={headerConfig as unknown as Record<string, unknown>}
             footerConfig={footerConfig as unknown as Record<string, unknown>}
+            margins={margins}
             sub={[title.trim(), headerCode, name].filter(Boolean).join(' · ')}
             onClose={() => setPreviewOpen(false)}
           />

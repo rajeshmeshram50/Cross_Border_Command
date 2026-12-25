@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { createPortal } from 'react-dom';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
+import { MasterPopupCard } from '../../../components/master-kit';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 // Note: 'space-between' kept in the union for back-compat with rows saved by
@@ -104,6 +105,11 @@ export interface FooterConfig {
 // Default positions match the old "space-between" layout — logo on the left,
 // title block on the right, both vertically centred. Center-anchored (so 0
 // keeps an item at the left edge, 100 at the right edge, 50 centres it).
+export function hfCommitEdit() {
+  const el = document.activeElement;
+  if (el instanceof HTMLElement && el.classList.contains('tpl-editable')) el.blur();
+}
+
 export const DEFAULT_HEADER: HeaderConfig = {
   logo_path: null,
   logo_url:  null,
@@ -1078,6 +1084,7 @@ function HeaderEditor({
     <PopoverFrame onClose={guardedClose}>
       <PopoverHeader title="Header Settings" subtitle="Logo, title, alignment & colours" icon="ri-layout-top-2-line" onClose={guardedClose} />
       <div className={clm ? 'row g-3 hfc-bd' : 'row g-3'} style={{ ...(clm ? null : { padding: 16 }), ...(uploading ? { pointerEvents: 'none', opacity: 0.55 } : null) }}>
+        <HfGroup icon="ri-text" title="Header Text" sub="Title and subtitle printed in the header">
         <div className="col-md-6">
           <div className="d-flex align-items-center justify-content-between mb-1">
             <HfLabel mb={0}>Title <HfSub>(multi-line)</HfSub></HfLabel>
@@ -1104,6 +1111,8 @@ function HeaderEditor({
             className={clm ? 'mk-input' : 'tpl-popover-input'}
             style={clm ? undefined : { ...inputStyle, resize: 'vertical', minHeight: 64, lineHeight: 1.4 }} />
         </div>
+        </HfGroup>
+        <HfGroup icon="ri-image-line" title="Logo & Alignment" sub="Logo file, its size and where the title sits">
 
         <div className="col-md-6">
           <HfLabel>Logo</HfLabel>
@@ -1143,7 +1152,9 @@ function HeaderEditor({
                 value={clamp(header.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX)}
                 onChange={(e) => setHeader({ ...header, logo_height: clamp(Number(e.target.value) || LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX) })}
                 className={clm ? 'hfc-range' : 'tpl-logo-size-range'}
-                style={clm ? undefined : { flex: 1, accentColor: '#6366f1' }}
+                style={clm
+                  ? { ['--hfc-p' as string]: `${((clamp(header.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX) - LOGO_HEIGHT_MIN) / (LOGO_HEIGHT_MAX - LOGO_HEIGHT_MIN)) * 100}%` }
+                  : { flex: 1, accentColor: '#6366f1' }}
               />
               <HfChip kind="mini" title="Reset to default" onClick={() => setHeader({ ...header, logo_height: LOGO_HEIGHT_DEFAULT })}>
                 <i className="ri-restart-line" />
@@ -1167,6 +1178,8 @@ function HeaderEditor({
             Drag the logo / title directly in the preview to position them anywhere in the header.
           </HfHint>
         </div>
+        </HfGroup>
+        <HfGroup icon="ri-palette-line" title="Colours & Visibility" sub="Header colours, what shows and on which pages">
 
         <div className="col-md-4">
           <HfLabel>Background</HfLabel>
@@ -1184,6 +1197,7 @@ function HeaderEditor({
           </div>
         </div>
         {pageScope && !header.first_page && <PageScopeField cfg={header} onChange={(pages, custom_pages) => setHeader({ ...header, pages, custom_pages })} />}
+        </HfGroup>
       </div>
       <HfFoot onClick={guardedClose} disabled={uploading}
         style={uploading ? { opacity: 0.55, cursor: 'wait' } : undefined}
@@ -1482,10 +1496,22 @@ function HfChip({ on = false, kind, title, onClick, children }: { on?: boolean; 
   return <button type="button" onClick={onClick} className={`tpl-chip${on ? ' is-active' : ''}`} style={chipStyle(on)}>{children}</button>;
 }
 
+function HfGroup({ icon, title, sub, children }: { icon: string; title: string; sub: string; children: ReactNode }) {
+  if (!useContext(HfSkin)) return <>{children}</>;
+  return (
+    <div className="col-12">
+      <MasterPopupCard icon={<i className={icon} />} title={title} sub={sub} subInline>
+        <div className="row">{children}</div>
+      </MasterPopupCard>
+    </div>
+  );
+}
+
 function HfFoot({ onClick, disabled, style, title }: { onClick: () => void; disabled?: boolean; style?: React.CSSProperties; title?: string }) {
   if (useContext(HfSkin)) {
     return (
       <div className="mk-pop-ft">
+        <span className="mk-pop-note"><i className="ri-information-line" />Changes show on the page as you edit</span>
         <div className="mk-pop-ft__btns">
           <button type="button" className="mk-pop-btn mk-pop-btn--primary" onClick={onClick} disabled={disabled} title={title}>
             <i className="ri-check-line" />Update

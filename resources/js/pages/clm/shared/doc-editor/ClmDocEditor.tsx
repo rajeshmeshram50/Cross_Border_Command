@@ -54,6 +54,15 @@ const PEN = (
   </svg>
 );
 
+const chevrons = (size: number, points: [string, string]) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <polyline points={points[0]} />
+    <polyline points={points[1]} />
+  </svg>
+);
+const HIDE_SIDE = chevrons(15, ['9 18 15 12 9 6', '15 18 21 12 15 6']);
+const SHOW_SIDE = chevrons(14, ['15 18 9 12 15 6', '9 18 3 12 9 6']);
+
 const SHEET_GAP = 24;
 const PDF_EDGE = 25;
 const PDF_FOOT = 54;
@@ -314,7 +323,7 @@ export default function ClmDocEditor({
                   {side.sub && <small title={side.sub}>{side.sub}</small>}
                 </div>
                 <button type="button" className="cde-hide" title={`Hide ${side.title}`} onClick={() => setSideHidden(true)}>
-                  {MasterIcon.chevronRight()}
+                  {HIDE_SIDE}
                 </button>
               </div>
               <div className="cde-pane__bd cde-pane__bd--side">{side.body}</div>
@@ -322,7 +331,7 @@ export default function ClmDocEditor({
             <button type="button" className="cde-rail" title={`Show ${side.title}`} onClick={() => setSideHidden(false)}>
               <span className="cde-rail__ic">{side.icon}</span>
               <span className="cde-rail__t">{side.title}</span>
-              <span className="cde-rail__ar">{MasterIcon.chevronLeft()}</span>
+              <span className="cde-rail__ar">{SHOW_SIDE}</span>
             </button>
           </>
         )}
