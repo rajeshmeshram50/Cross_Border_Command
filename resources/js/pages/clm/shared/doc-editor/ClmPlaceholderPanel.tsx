@@ -36,7 +36,7 @@ const ALL_GROUPS: Group[] = [
   { k: 'product', t: 'Product', d: 'Inserted as a table — choose the columns', f: tableFields('product'), table: 'product' },
   { k: 'service', t: 'Service', d: 'Inserted as a table — choose the columns', f: tableFields('service'), table: 'service' },
   {
-    k: 'standard', t: 'Standard', d: 'Your company details and signature', f: PH_FIELDS.standard,
+    k: 'standard', t: 'Standard', d: 'Your company details', f: PH_FIELDS.standard.filter(f => !f.isSignature),
     note: "{{email}} and {{address}} are your company's details — different from {{customer.email}} and {{customer.address}}.",
   },
 ];
@@ -153,7 +153,7 @@ export default function ClmPlaceholderPanel({ access, detailsLabel, content, onI
           <div className="cde-ph-empty">
             <CdeSvg d={I.search} s={18} />
             <b>No placeholder matches “{q.trim()}”</b>
-            <small>Try a field name such as GST, address or signature.</small>
+            <small>Try a field name such as GST, address or email.</small>
           </div>
         )}
         {rows.map(({ g, items }) => {
