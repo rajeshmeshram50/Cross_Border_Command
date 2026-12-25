@@ -9,13 +9,13 @@ import api from '../../../api';
 pdfjsLib.GlobalWorkerOptions.workerSrc = PdfjsWorkerUrl as unknown as string;
 import { MasterFormStyles } from '../../master/masterFormKit';
 import ClmInsertPlaceholderModal from '../document-masters/ClmInsertPlaceholderModal';
+import { clmUploadedLogo } from '../shared/doc-editor/clmHeaderLogo';
 import HeaderFooterPanel, { DEFAULT_HEADER, DEFAULT_FOOTER, formatPageNumber, type HeaderConfig, type FooterConfig } from '../../hrms/doc-templates/HeaderFooterPanel';
 import { useCtcEditor, useCtcPageCount, CtcEditorContent, waitForPagination, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins } from './CtcRichEditor';
-import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
+import ClmDocEditor, { ClmDocUploadLabel, type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
 import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
-import ClmHfEdgeModal from '../shared/doc-editor/ClmHfEdgeModal';
 import { PH_FIELDS, type PhAccess } from '../shared/placeholder-catalog';
 
 const loadDocPreview = () => import('../shared/doc-editor/ClmDocPreviewModal');
@@ -124,7 +124,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   const [cps, setCps] = useState<CP[]>([]);
   const [org, setOrg] = useState<Org | null>(null);
   const [orgs, setOrgs] = useState<Org[]>([]);
-  const [agTypes, setAgTypes] = useState<{ value: string; label: string; fullLabel?: string; code?: string; by?: string; desc?: string; used?: number }[]>([]);
+  const [agTypes, setAgTypes] = useState<{ value: string; label: string; fullLabel?: string; code?: string; by?: string; desc?: string; used?: number; off?: boolean }[]>([]);
   const [agTypesLoading, setAgTypesLoading] = useState(true);
   const [picker, setPicker] = useState(false);
   const [resubmitting, setResubmitting] = useState(false);
@@ -164,11 +164,9 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   const [hydrating, setHydrating] = useState(!!editing?.dbId);
   const { user: authUser } = useAuth();
   const brandedDefaults = useMemo(() => {
-    const headerLogoUrl = authUser?.branch_logo ?? authUser?.client_logo ?? null;
-    const headerLogoPath = headerLogoUrl ? (headerLogoUrl.match(/\/storage\/(.+)$/)?.[1] ?? null) : null;
     const headerTitle = authUser?.branch_name ?? authUser?.client_name ?? DEFAULT_HEADER.title;
-    return { ...DEFAULT_HEADER, logo_path: headerLogoPath, logo_url: headerLogoUrl, title: headerTitle } as HeaderConfig;
-  }, [authUser?.branch_logo, authUser?.client_logo, authUser?.branch_name, authUser?.client_name]);
+    return { ...DEFAULT_HEADER, show_logo: false, title: headerTitle } as HeaderConfig;
+  }, [authUser?.branch_name, authUser?.client_name]);
   const [header, setHeader] = useState<HeaderConfig>(brandedDefaults);
   const [footer, setFooter] = useState<FooterConfig>(DEFAULT_FOOTER);
 
@@ -259,7 +257,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     api.get('/clm/agreement-types')
       .then(res => { if (!alive) return; const rows = (res.data?.data ?? res.data ?? []) as Record<string, unknown>[]; setAgTypes(rows.map(r => {
         const name = String(r.name ?? r.code ?? '');
-        return { value: name, label: name.length > 30 ? name.slice(0, 30) + '…' : name, fullLabel: name, code: r.code ? String(r.code) : undefined, by: r.created_by_name ? String(r.created_by_name) : undefined, desc: r.description ? String(r.description) : undefined, used: Number(r.in_use ?? 0) || 0 };
+        return { value: name, label: name.length > 30 ? name.slice(0, 30) + '…' : name, fullLabel: name, code: r.code ? String(r.code) : undefined, by: r.created_by_name ? String(r.created_by_name) : undefined, desc: r.description ? String(r.description) : undefined, used: Number(r.in_use ?? 0) || 0, off: String(r.status ?? 'active').toLowerCase() === 'inactive' };
       }).filter(o => o.value)); })
       .catch(() => { if (alive) setAgTypes([]); })
       .finally(() => { if (alive) setAgTypesLoading(false); });
@@ -305,7 +303,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
       if (r.org_name) setOrg({ id: 0, name: String(r.org_name), shortCode: String(r.org_short_code ?? '—'), state: String(r.org_state ?? '—'), country: String(r.org_country ?? 'India'), city: '', grad: ORG_GRADS[0], initials: orgInitials(String(r.org_name)), sub: [r.org_short_code, r.org_state].filter(Boolean).join(' · ') });
       const cpArr = (Array.isArray(r.counterparties) ? r.counterparties : []) as Record<string, unknown>[];
       setCps(cpArr.map((c, i) => ({ name: String(c.name ?? ''), initials: orgInitials(String(c.name ?? '')), country: String(c.country ?? ''), phone: String(c.phone ?? ''), email: String(c.email ?? ''), grad: ORG_GRADS[i % ORG_GRADS.length], badge: String(c.badge ?? ''), referred: String(c.referred ?? c.name ?? ''), sourceType: c.source_type ? String(c.source_type) : undefined, sourceId: (c.source_id as string | number | undefined) ?? undefined, sourceDbId: (c.source_db_id as number | undefined) ?? undefined })));
-      if (r.header_config) setHeader({ ...brandedDefaults, ...(r.header_config as object) } as HeaderConfig);
+      if (r.header_config) setHeader(clmUploadedLogo({ ...brandedDefaults, ...(r.header_config as object) } as HeaderConfig));
       const pc = (r.page_config ?? null) as { margin_left?: number; margin_right?: number; margin_x?: number } | null;
       if (pc) setMargins({
         left:  Number(pc.margin_left  ?? pc.margin_x ?? DEFAULT_MARGINS.left),
@@ -337,7 +335,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     try {
       await api.put(`/clm/ctc-contracts/${editing.dbId}`, {
         title: agTitle, agreement_type: agType || null,
-        content: draft || null, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: header, footer_config: footer,
+        content: draft || null, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: clmUploadedLogo(header), footer_config: footer,
         eff_date: effDate || null, end_date: endDate || null,
       });
       if (mark) markSaved();
@@ -359,7 +357,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
       org_name: org?.name ?? null, org_short_code: org?.shortCode ?? null, org_state: org?.state ?? null, org_country: org?.country ?? null,
       counterparties: cps.map(c => ({ name: c.name, country: c.country, phone: c.phone, email: c.email, badge: c.badge, referred: c.referred, source_type: c.sourceType ?? null, source_id: c.sourceId ?? null, source_db_id: c.sourceDbId ?? null })),
       eff_date: effDate || null, end_date: endDate || null,
-      content: draft || null, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: header, footer_config: footer,
+      content: draft || null, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: clmUploadedLogo(header), footer_config: footer,
       approvers: approval.approvers, days_to_approve: approval.days, reminder_days: approval.reminder,
     };
     try {
@@ -414,7 +412,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     setResubmitting(true);
     try {
       await api.post(`/clm/ctc-contracts/${workingId}/resubmit`, {
-        content: draft || null, title: agTitle, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: header, footer_config: footer,
+        content: draft || null, title: agTitle, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: clmUploadedLogo(header), footer_config: footer,
         ...(approval ? { approvers: approval.approvers, days_to_approve: approval.days, reminder_days: approval.reminder } : {}),
       });
       await refreshRecord();
@@ -637,7 +635,7 @@ function CtcFormShimmer() {
 }
 
 function Stage1(p: {
-  cps: CP[]; agTypes: { value: string; label: string; fullLabel?: string; code?: string; by?: string; desc?: string; used?: number }[]; agTypesLoading: boolean;
+  cps: CP[]; agTypes: { value: string; label: string; fullLabel?: string; code?: string; by?: string; desc?: string; used?: number; off?: boolean }[]; agTypesLoading: boolean;
   onAddCp: () => void; onRemoveCp: (idx: number) => void; onEditCp: (idx: number) => void; onAddAgType?: () => void;
   agTitle: string; setAgTitle: (s: string) => void; agType: string; setAgType: (s: string) => void;
   effDate: string; setEffDate: (s: string) => void; endDate: string; setEndDate: (s: string) => void;
@@ -669,7 +667,6 @@ function Stage1(p: {
   const [pageSetup, setPageSetup] = useState<ClmPageSetup>(DEFAULT_PAGE_SETUP);
   const [viewOnly, setViewOnly] = useState(false);
   const [hfRequest, setHfRequest] = useState<{ zone: 'header' | 'footer'; n: number; settings?: boolean }>();
-  const [hfEdgeZone, setHfEdgeZone] = useState<'header' | 'footer' | null>(null);
   const previewHtml = useRef<string | null>(null);
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [resubmitApprovalOpen, setResubmitApprovalOpen] = useState(false);
@@ -941,7 +938,7 @@ function Stage1(p: {
                   <MasterField label="Agreement Type" required error={errors.type && !p.agType ? 'Agreement type is required' : undefined} onAdd={prevLocked ? undefined : p.onAddAgType} addTitle="Add Agreement Type">
                     <MasterPicker single showIcon flat snug hideCount pageSize={50} noun="type" menuMinWidth={540}
                       menuClassName="ctc-pick-menu" groupIcon={AG_TYPE_ICO} chipIcon={AG_TYPE_ICO}
-                      options={p.agTypes.map(o => ({
+                      options={p.agTypes.filter(o => !o.off || o.value === p.agType).map(o => ({
                         value: o.value, title: o.fullLabel ?? o.value, code: o.code,
                         icon: AG_TYPE_ICO,
                         meta: [
@@ -1047,7 +1044,7 @@ function Stage1(p: {
                       { group: PH_GROUP_LABEL.standard, items: PH_FIELDS.standard },
                     ],
                     onInsertToken: token => guard(() => insertText(token))(),
-                    onHeaderFooter: zone => { if (!readOnlyDoc) setHfEdgeZone(zone); },
+                    onHeaderFooter: zone => { if (!readOnlyDoc) setHfRequest(r => ({ zone, n: (r?.n ?? 0) + 1 })); },
                     onRemoveHeaderFooter: zone => guard(() => removeHeaderFooter(zone))(),
                     onPageNumbers: guard(() => {
                       setFooter({ ...footer, show_page_number: true });
@@ -1086,7 +1083,7 @@ function Stage1(p: {
                       {!p.editLock && (
                         <button type="button" className="cde-up" disabled={docxBusy || readOnlyDoc} onClick={() => docxRef.current?.click()}
                           title={(editorLen ?? 0) > 0 ? 'Replace the current content with another Word document' : 'Upload a Word document (.docx, .doc) into the editor'}>
-                          {docxBusy ? <span className="mk-spin" aria-hidden="true" /> : DOC_IC.upload}{(editorLen ?? 0) > 0 ? 'Replace Word Document' : 'Upload Word Document'}
+                          {docxBusy ? <span className="mk-spin" aria-hidden="true" /> : DOC_IC.upload}<ClmDocUploadLabel replace={(editorLen ?? 0) > 0} />
                         </button>
                       )}
                     </>
@@ -1110,7 +1107,7 @@ function Stage1(p: {
                   ruler={p.editLock ? undefined : { margins, onChange: setMargins }}
                   note={p.editLock ? <>This contract is locked — <b>view only</b>.</> : <>Your draft for <b><MkClip text={docTitle} max={30} /></b> is kept when you return to the form.</>}
                   saving={draftSaving || docxBusy}
-                  blockKeys={phOpen || clauseOpen || previewOpen || hfEdgeZone !== null}
+                  blockKeys={phOpen || clauseOpen || previewOpen}
                   returnLabel={p.editLock ? 'Return' : 'Save & Return'}
                   onCancel={closeEditor}
                   onReturn={async () => {
@@ -1144,20 +1141,6 @@ function Stage1(p: {
                       </HeaderFooterPanel>
                     </div>
                   </div>
-                  {hfEdgeZone && (
-                    <ClmHfEdgeModal
-                      header={header}
-                      footer={footer}
-                      zIndex={220000}
-                      onClose={() => setHfEdgeZone(null)}
-                      onApply={next => {
-                        setHeader(next.header);
-                        setFooter(next.footer);
-                        setHfRequest(r => ({ zone: hfEdgeZone, n: (r?.n ?? 0) + 1, settings: true }));
-                        setHfEdgeZone(null);
-                      }}
-                    />
-                  )}
                   {phOpen && <ClmInsertPlaceholderModal open={phOpen} hideProductTab counterparties={p.cps.map(c => ({ name: c.name, code: String(c.sourceId ?? ''), role: (c.sourceType || c.badge || '').toLowerCase(), type: c.sourceType, id: c.sourceId, dbId: c.sourceDbId }))} onClose={() => setPhOpen(false)} onInsert={tok => { const isHtml = /^\s*</.test(tok); toast.success(isHtml ? 'Inserted' : 'Placeholder added', isHtml ? 'Added to the agreement draft.' : tok); if (isHtml) insertHtml(tok); else insertText(tok); }} />}
                   {clauseOpen && <ClmClausePicker docCode={p.code} docKind="contract" documentHtml={ctcEd.editor?.getHTML() ?? p.draft ?? ''} onClose={() => setClauseOpen(false)} onInsert={html => insertHtml(html)} />}
                 </ClmDocEditor>
@@ -1458,7 +1441,7 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
         <CtcESignRequest contractId={workingId} code={code} title={agTitle} version={draftCount || undefined} typeName={agType || undefined}
           effDate={effDate} endDate={endDate} org={org ? { name: org.name, code: org.shortCode, email: org.email } : undefined}
           parties={cps.map(c => ({ name: c.name, email: c.email, badge: c.badge, referred: c.referred, sourceType: c.sourceType, sourceId: c.sourceId, kind: cpKindLabel(c) }))}
-          approvals={{ done: approvedCount, total: approverCount }} header={header} footer={footer} content={draft}
+          approvals={{ done: approvedCount, total: approverCount }} header={clmUploadedLogo(header)} footer={footer} content={draft}
           versions={versions} onClose={() => setSigningOpen(false)}
           onSent={() => { setSigningOpen(false); onRefresh(); onNext(); }} />
       )}
@@ -1526,7 +1509,7 @@ function SignedPdfViewer({ signatureRequestId, signedUrl, wm }: { signatureReque
     (dompdf: real pages, header, footer, page setup), with the status stamp on every page. */
 function ContractPdfViewer({ id, content, header, footer, wm }: { id: number | null; content: string; header: HeaderConfig; footer: FooterConfig; wm?: Wm | null }) {
   const load = async () => {
-    const res = await api.post('/clm/ctc-contracts/preview-live', { id: id ?? undefined, content, header_config: header, footer_config: footer }, { responseType: 'blob' });
+    const res = await api.post('/clm/ctc-contracts/preview-live', { id: id ?? undefined, content, header_config: clmUploadedLogo(header), footer_config: footer }, { responseType: 'blob' });
     return (res.data as Blob).arrayBuffer();
   };
   return <PdfPages load={load} loadKey={JSON.stringify([id, content, header, footer])} wm={wm} loadingText="Rendering the document…" errorText="Could not render the document." />;

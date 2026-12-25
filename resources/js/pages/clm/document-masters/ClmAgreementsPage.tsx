@@ -72,6 +72,7 @@ export default function ClmAgreementsPage() {
     url: kind => (kind === 'types' ? TYPES_URL : LIB_URL),
     noun: kind => (kind === 'types' ? 'Agreement type' : 'Agreement'),
     code: agShownCode,
+    onChanged: (kind, id, next) => { if (kind === 'types') setTypes(ts => ts.map(t => (t.id === id ? { ...t, status: next } : t))); },
   });
 
   const saveType = async (form: ClmTypeForm, id?: number) => {

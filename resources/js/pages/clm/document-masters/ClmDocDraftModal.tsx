@@ -15,14 +15,14 @@ import ClmInsertPlaceholderModal from './ClmInsertPlaceholderModal';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
 import { PH_FIELDS, allowedPartiesOf, placeholderAccess } from '../shared/placeholder-catalog';
 import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
-import ClmHfEdgeModal from '../shared/doc-editor/ClmHfEdgeModal';
 import HeaderFooterPanel, {
   DEFAULT_HEADER, DEFAULT_FOOTER, FOOTER_TEXT_MAX, HEADER_TEXT_MAX, formatPageNumber, hfCommitEdit,
   type HeaderConfig, type FooterConfig,
 } from '../../hrms/doc-templates/HeaderFooterPanel';
 import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
 import { PARTY_HINTS, PARTY_SUPPLIER, PARTY_TITLES, expandParty } from './tradeDocParty';
-import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
+import { clmUploadedLogo } from '../shared/doc-editor/clmHeaderLogo';
+import ClmDocEditor, { ClmDocUploadLabel, type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { ClmWordImportDialog, DEFAULT_PAGE_SETUP, WORD_IMPORT_ACCEPT, clmPageSize, wordImportExt, type ClmPageSetup, type ClmWordImportMode } from '../shared/doc-editor/ClmDocChrome';
 
 const PH_GROUP_LABEL = { customer: 'Customer', consignee: 'Consignee', supplier: 'Supplier', standard: 'Standard' } as const;
@@ -208,6 +208,14 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   const [saving, setSaving] = useState(false);
   const [savingAs, setSavingAs] = useState<'draft' | 'final' | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errTick, setErrTick] = useState(0);
+  useEffect(() => {
+    if (!errTick) return;
+    const el = document.querySelector<HTMLElement>('.tdwz :is(.mk-f.has-error, .tdwz-parties.is-err, .tdwz-err)');
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.querySelector<HTMLElement>('input:not([readonly]):not([type=hidden]), textarea')?.focus({ preventScroll: true });
+  }, [errTick]);
 
   // Names list — receive from parent and update locally if quick-add fires
   const [names, setNames] = useState<TdName[]>(initialNames);
@@ -295,28 +303,17 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   const pageTotal = useCtcPageCount(ted.editor);
   const [viewOnly, setViewOnly] = useState(false);
   const [hfRequest, setHfRequest] = useState<{ zone: 'header' | 'footer'; n: number; settings?: boolean }>();
-  const [hfEdgeZone, setHfEdgeZone] = useState<'header' | 'footer' | null>(null);
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   /* Stage 2 page-shell — same UX as HR Document Templates. Defaults pre-fill
-   * the header with the user's branch (or client) logo + name so a fresh
+   * the header with the user's branch (or client) name so a fresh
    * draft already looks branded; the user can edit / replace either side
    * via the header popover. Saved values come back as `header_config` /
    * `footer_config` on the row and layer over the defaults so a row that
    * pre-dates these columns keeps rendering identically. */
   const { user } = useAuth();
   const brandedDefaults = useMemo(() => {
-    const headerLogoUrl = user?.branch_logo ?? user?.client_logo ?? null;
-    // The PDF renderer reads `logo_path` (storage-relative) to base64-
-    // encode the image at render time. /me only ships the public URL,
-    // so derive the path by stripping the public-disk prefix. Same
-    // pattern works for both `/storage/...` and `http(s)://.../storage/...`
-    // forms — anything after the first `/storage/` segment is the
-    // storage-relative path on the public disk.
-    const headerLogoPath = headerLogoUrl
-      ? (headerLogoUrl.match(/\/storage\/(.+)$/)?.[1] ?? null)
-      : null;
     const headerTitle     = (user?.branch_name ?? user?.client_name ?? DEFAULT_HEADER.title).slice(0, HEADER_TEXT_MAX);
     const client          = user?.client_name;
     const branch          = user?.branch_name && user.branch_name !== client ? user.branch_name : null;
@@ -325,10 +322,10 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           .find((t): t is string => !!t && t.length <= FOOTER_TEXT_MAX) ?? client.slice(0, FOOTER_TEXT_MAX)
       : DEFAULT_FOOTER.text;
     return {
-      header: { ...DEFAULT_HEADER, logo_path: headerLogoPath, logo_url: headerLogoUrl, title: headerTitle, pages: 'all' as const },
+      header: { ...DEFAULT_HEADER, show_logo: false, title: headerTitle, pages: 'all' as const },
       footer: { ...DEFAULT_FOOTER, text: footerLine, pages: 'all' as const },
     };
-  }, [user?.branch_logo, user?.client_logo, user?.branch_name, user?.client_name]);
+  }, [user?.branch_name, user?.client_name]);
   const [headerConfig, setHeaderConfig] = useState<HeaderConfig>(brandedDefaults.header);
   const [footerConfig, setFooterConfig] = useState<FooterConfig>(brandedDefaults.footer);
 
@@ -441,7 +438,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       // Layer the saved zone config over the branded defaults. Rows that
       // pre-date these columns hit the spread with null and keep the
       // logged-in user's branch branding as their starting point.
-      setHeaderConfig({ ...brandedDefaults.header, ...(existing.header_config || {}) } as HeaderConfig);
+      setHeaderConfig(clmUploadedLogo({ ...brandedDefaults.header, ...(existing.header_config || {}) } as HeaderConfig));
       setFooterConfig({ ...brandedDefaults.footer, ...(existing.footer_config || {}) } as FooterConfig);
     } else {
       setName('');
@@ -647,7 +644,9 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     if (segments.length === 0) next.segment = 'Select a segment';
     if (parties.size === 0) next.party = 'Select the customer side or at least one supplier category';
     setErrors(next);
-    return Object.keys(next).length === 0;
+    const ok = Object.keys(next).length === 0;
+    if (!ok) setErrTick(n => n + 1);
+    return ok;
   };
 
   // Persist the current form as a draft. On a NEW doc it POSTs and captures the
@@ -693,7 +692,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       // The same string the length guard above measured — re-reading the
       // editor here would let the check and the payload drift apart.
       content: html || null,
-      header_config: headerConfig,
+      header_config: clmUploadedLogo(headerConfig),
       footer_config: footerConfig,
     };
     // Edit with unchanged content: leave `content` out (the server keeps what
@@ -847,7 +846,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           { group: PH_GROUP_LABEL.standard, items: PH_FIELDS.standard },
         ],
         onInsertToken: token => ted.insertText(token),
-        onHeaderFooter: zone => { if (!viewOnly) setHfEdgeZone(zone); },
+        onHeaderFooter: zone => { if (!viewOnly) setHfRequest(r => ({ zone, n: (r?.n ?? 0) + 1 })); },
         onRemoveHeaderFooter: removeHeaderFooter,
         onPageNumbers: () => {
           setFooterConfig(ft => ({ ...ft, show_page_number: true }));
@@ -894,7 +893,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           </button>
           <button type="button" className="cde-up" disabled={docxUploading || viewOnly} onClick={() => docxRef.current?.click()}
             title={hasContent ? 'Replace the current content with another Word document' : 'Upload a Word document (.docx, .doc) into the editor'}>
-            {docxUploading ? <MkSpin /> : WZ_ICON.upload}{hasContent ? 'Replace Word Document' : 'Upload Word Document'}
+            {docxUploading ? <MkSpin /> : WZ_ICON.upload}<ClmDocUploadLabel replace={hasContent} />
           </button>
         </>
       )}
@@ -914,9 +913,9 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
         ),
       }}
       ruler={{ margins, onChange: setMargins }}
-      note={<>Your draft for <b><MkClip text={docTitle} max={30} /></b> is kept when you return to the form.</>}
+      note={<>Your draft for <b><MkClip text={docTitle} max={40} /></b> is kept when you return to the form.</>}
       saving={saving || docxUploading}
-      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || segAddOpen || previewOpen || hfEdgeZone !== null || wordFile !== null}
+      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || segAddOpen || previewOpen || wordFile !== null}
       onCancel={closeFullPage}
       onReturn={() => void saveAndReturn()}
       onSaveShortcut={() => void handleSave(false)}
@@ -954,21 +953,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           </HeaderFooterPanel>
         </div>
       </div>
-      {hfEdgeZone && (
-        <ClmHfEdgeModal
-          header={headerConfig}
-          footer={footerConfig}
-          zIndex={220000}
-          onClose={() => setHfEdgeZone(null)}
-          onApply={next => {
-            setHeaderConfig(next.header);
-            setFooterConfig(next.footer);
-            setDirty(true);
-            setHfRequest(r => ({ zone: hfEdgeZone, n: (r?.n ?? 0) + 1, settings: true }));
-            setHfEdgeZone(null);
-          }}
-        />
-      )}
       {previewOpen && (
         <Suspense fallback={null}>
           <ClmDocPreviewModal

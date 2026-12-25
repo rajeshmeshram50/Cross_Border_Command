@@ -93,7 +93,10 @@ class ClmTncController extends Controller
         if ($request->filled('status')) $query->where('status', $request->input('status'));
         if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
             $like = '%' . addcslashes($search, '%_\\') . '%';
-            $query->where(fn ($w) => $w->where('name', 'ilike', $like)->orWhere('short_code', 'ilike', $like)->orWhere('code', 'ilike', $like));
+            $query->where(function ($w) use ($like, $search) {
+                $w->where('name', 'ilike', $like)->orWhere('short_code', 'ilike', $like)->orWhere('code', 'ilike', $like);
+                \App\Support\ClmDateSearch::orWhereDateMatches($w, $search);
+            });
         }
         $perPage = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
         $total = $perPage ? (clone $query)->count() : null;
@@ -224,9 +227,10 @@ class ClmTncController extends Controller
         }
         if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
             $like = '%' . addcslashes($search, '%_\\') . '%';
-            $query->where(function ($w) use ($like) {
+            $query->where(function ($w) use ($like, $search) {
                 $w->where('code', 'ilike', $like)->orWhere('category', 'ilike', $like)
                     ->orWhere('segment', 'ilike', $like)->orWhere('regulatory', 'ilike', $like);
+                \App\Support\ClmDateSearch::orWhereDateMatches($w, $search);
             });
         }
 
@@ -658,7 +662,19 @@ class ClmTncController extends Controller
            run on the category master; the global entry is joined on afterwards. */
         if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
             $like = '%' . addcslashes($search, '%_\\') . '%';
-            $cats->where(fn ($w) => $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like));
+            /* A typed date ("20-Nov-2026") finds the categories whose global T&C was last
+               updated that day: the date this list shows. */
+            $datedCats = [];
+            if (\App\Support\ClmDateSearch::parse($search)) {
+                $dated = ClmTncLibrary::query()->where('scope', ClmTncLibrary::SCOPE_GLOBAL);
+                MasterVisibility::applyReadScope($dated, $user, $branchId);
+                $dated->where(fn ($w) => \App\Support\ClmDateSearch::orWhereDateMatches($w, $search, 'updated_at'));
+                $datedCats = $dated->pluck('category')->map(fn ($c) => mb_strtolower(trim((string) $c)))->unique()->values()->all();
+            }
+            $cats->where(function ($w) use ($like, $datedCats) {
+                $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like);
+                if ($datedCats) $w->orWhereIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(name))'), $datedCats);
+            });
         }
         $perPage  = $request->filled('per_page') ? min(200, max(1, (int) $request->input('per_page'))) : null;
         $total    = $perPage ? (clone $cats)->reorder()->toBase()->count() : null;

@@ -188,6 +188,12 @@
 }
 .cde :is(.cde-act, .cde-up, .cde-ph-s) { zoom: var(--cde-ui-inv); }
 .cde-act svg, .cde-up svg { flex-shrink: 0; width: 16px; height: 16px; }
+.cde :is(.cde-act, .cde-up) > .mk-spin { margin: 0 2px; }
+.cde-up__t { display: inline-grid; }
+.cde-up__t > span { grid-area: 1 / 1; }
+.cde-up__t > span:last-child,
+.cde-up__t.is-rep > span:first-child { visibility: hidden; }
+.cde-up__t.is-rep > span:last-child { visibility: visible; }
 .cde-act svg { color: #0891b2; }
 .cde-act:hover, .cde-act.is-on { background: #f0fdff; border-color: #a5e6f1; }
 .cde-act:disabled { opacity: .55; cursor: not-allowed; }
@@ -394,7 +400,7 @@
 .cde .tpl-hf-bar__cb input { margin: 0; accent-color: #0891b2; }
 .cde .tpl-hf-bar__b { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 8px; border: 1px solid #a5e6f1; border-radius: 6px; background: #fff; color: #0e7490; font: inherit; font-weight: 700; cursor: pointer; }
 .cde .tpl-hf-bar__b:hover { background: #ecfeff; }
-.cde .tpl-hf-bar__b--save { border-color: transparent; background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; }
+.cde .tpl-hf-bar__b--save { padding: 0 9px; border: 0; background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; }
 .cde .tpl-hf-bar__b--save:hover { background: linear-gradient(135deg, #06b6d4, #0e7490); }
 .cde .tpl-hf-bar__b--save:disabled { opacity: .65; cursor: progress; }
 .cde .tpl-hf-bar__n { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid #e2e8f0; border-radius: 6px; background: #fff; color: #64748b; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -1003,8 +1009,3 @@
 [data-bs-theme="dark"] .hfc-count { color: #94a3b8; }
 [data-bs-theme="dark"] .hfc-count.is-over { color: #fb7185; }
 [data-bs-theme="dark"] .hfc-warn { color: #fbbf24; }
-.cdhf-cb { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font: 600 12.5px/1.2 var(--mk-font); color: #334155; cursor: pointer; }
-.cdhf-cb input { width: 16px; height: 16px; margin: 0; accent-color: #0891b2; cursor: pointer; }
-.cdhf-cb small { flex-basis: 100%; padding-left: 24px; font-size: 11px; font-weight: 500; color: #64748b; }
-[data-bs-theme="dark"] .cdhf-cb { color: #e2e8f0; }
-[data-bs-theme="dark"] .cdhf-cb small { color: #94a3b8; }

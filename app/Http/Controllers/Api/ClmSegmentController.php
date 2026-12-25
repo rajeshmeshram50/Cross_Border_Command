@@ -96,11 +96,12 @@ class ClmSegmentController extends Controller
                 ClmSegment::REG_LABELS,
                 fn ($label) => stripos($label, $search) !== false,
             ));
-            $q->where(function ($w) use ($like, $regHits) {
+            $q->where(function ($w) use ($like, $regHits, $search) {
                 $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like)
                     ->orWhere('regulatory_status', 'ilike', $like)
                     ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
                 if ($regHits) $w->orWhereIn('regulatory_status', $regHits);
+                \App\Support\ClmDateSearch::orWhereDateMatches($w, $search);
             });
         }
 

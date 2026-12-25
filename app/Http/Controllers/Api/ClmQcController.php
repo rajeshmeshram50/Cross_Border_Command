@@ -51,6 +51,7 @@ class ClmQcController extends Controller
                     ->orWhere('qa_params', 'ilike', $like)
                     ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
                 ClmAuthority::orWhereStoredNameMatches($w, 'issued_by', $clientId, $search);
+                \App\Support\ClmDateSearch::orWhereDateMatches($w, $search);
             });
         }
 

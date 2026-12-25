@@ -15,6 +15,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { loadFailed, PER_PAGE, paginate, clmFetchAll, clmListLoad } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import { ClmTableSkeleton } from '../shared/clmKitForm';
+import { dateSearchText } from '../shared/clmDateSearch';
 import ClmTncWizardModal from './ClmTncWizardModal';
 
 export function deriveShortCode(name: string): string {
@@ -269,12 +270,12 @@ export default function ClmTncPage() {
   const libOfType = useMemo(() => lib.filter(r => docTypeOf(r.category) === sub), [lib, sub]);
   const globOfType = useMemo(() => written.filter(r => docTypeOf(r.category) === sub), [written, sub]);
   const libRows = useMemo(() => (!q ? libOfType : libOfType.filter(r =>
-    `${r.code} ${r.category} ${r.segment} ${r.regulatory === 'less' ? 'low regulatory' : 'high regulatory'} ${tncPreviewText(r.content ?? null).slice(0, 2000)}`.toLowerCase().includes(q))), [libOfType, q]);
+    `${r.code} ${r.category} ${r.segment} ${r.regulatory === 'less' ? 'low regulatory' : 'high regulatory'} ${dateSearchText(r.created_at)} ${tncPreviewText(r.content ?? null).slice(0, 2000)}`.toLowerCase().includes(q))), [libOfType, q]);
   const globRows = useMemo(() => (!q ? globOfType : globOfType.filter(r =>
-    `${r.code ?? ''} ${r.category} ${tncPreviewText(r.content).slice(0, 2000)}`.toLowerCase().includes(q))), [globOfType, q]);
+    `${r.code ?? ''} ${r.category} ${dateSearchText(r.updated_at)} ${tncPreviewText(r.content).slice(0, 2000)}`.toLowerCase().includes(q))), [globOfType, q]);
   const inTab = tab === 'seg' ? lib : written;
   const domesticCount = inTab.filter(r => docTypeOf(r.category) === 'Domestic').length;
-  const catRows = useMemo(() => (!q ? cats : cats.filter(r => `${r.code} ${r.name}`.toLowerCase().includes(q))), [cats, q]);
+  const catRows = useMemo(() => (!q ? cats : cats.filter(r => `${r.code} ${r.name} ${dateSearchText(r.created_at)}`.toLowerCase().includes(q))), [cats, q]);
 
   const total = tab === 'seg' ? libRows.length : tab === 'glob' ? globRows.length : catRows.length;
   const loading = tab === 'seg' ? libLoading : tab === 'glob' ? globLoading : catsLoading;

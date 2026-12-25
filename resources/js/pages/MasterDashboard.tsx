@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { Row, Col } from 'reactstrap';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { MASTER_GROUPS, SUPER_ADMIN_MASTERS, BRANCH_ONLY_MASTERS } from '../constants';
+import { MASTER_GROUPS, SUPER_ADMIN_MASTERS, CLIENT_TIER_MASTERS } from '../constants';
 import type { MenuChild, MenuGroup } from '../types';
 import api from '../api';
 import { getMasterConfig, masterEndpoint } from './master/masterConfigs';
@@ -94,7 +94,7 @@ function visibleMasterGroups(user: any): MenuGroup[] {
   const perms = user.permissions || {};
   return MASTER_GROUPS
     .map(g => ({ ...g, children: g.children.filter(c => !SUPER_ADMIN_ONLY_MASTERS.has(c.id)
-      && !(isClientTier && BRANCH_ONLY_MASTERS.has(c.id))
+      && !(isClientTier && !CLIENT_TIER_MASTERS.has(c.id))
       && !!perms[MASTER_PERM_ALIAS[c.id] ?? c.id]?.can_view) }))
     .filter(g => g.children.length > 0);
 }

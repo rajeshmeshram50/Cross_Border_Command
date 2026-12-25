@@ -20,7 +20,7 @@ import { type CtcVersion, type CtcSigner } from './clmCtcModals';
 import CtcActivityLogs, { type CtcLogApprover } from './CtcActivityLogs';
 import CtcVersionsPopup from './CtcVersionsPopup';
 import {
-  IC, dashDate, termOf, saveBlob, sentStamp, useCtcLookups, useCtcExtras,
+  IC, dashDate, dateSearchText, termOf, saveBlob, sentStamp, useCtcLookups, useCtcExtras,
   CtcTypeCell, CtcPartyCell, CtcOrgCell, CtcStatusBox,
   CtcCounterpartiesPopup,
   type RowExtra, type SegState, type Detail, type Approver,
@@ -104,7 +104,7 @@ export default function ClmCaseToCasePage() {
 
   const q = search.trim().toLowerCase();
   const matched = useMemo(() => (!q ? rows : rows.filter(r => {
-    const hay = [r.id, r.title, r.type, r.org, r.createdBy, ...(r.cpLabeled ?? r.cp ?? []), r.date, dashDate(r.date)].join(' ').toLowerCase();
+    const hay = [r.id, r.title, r.type, r.org, r.createdBy, ...(r.cpLabeled ?? r.cp ?? []), dateSearchText(r.date)].join(' ').toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
   })), [rows, q]);
 

@@ -52,6 +52,7 @@ export default function ClmFilterPopup(props: ClmFilterPopupProps) {
     : Object.fromEntries(Object.entries(props.applied).filter(([, v]) => v).map(([k, v]) => [k, [v]])));
   const [openKey, setOpenKey] = useState<string | null>(null);
   const singles = useMemo(() => new Set(groups.flatMap(g => g.fields.filter(x => x.single).map(x => x.key))), [groups]);
+  const multiKeys = useMemo(() => new Set(props.multi ? groups.flatMap(g => g.fields.filter(x => !x.single).map(x => x.key)) : []), [groups, props.multi]);
   const [fetched, setFetched] = useState<OptionsBody | null>(null);
   const opts = props.options ?? fetched;
   const [match, setMatch] = useState<number | null>(null);
@@ -129,10 +130,12 @@ export default function ClmFilterPopup(props: ClmFilterPopupProps) {
             <MasterPopupCard icon={BOLT} title="Quick Filters">
               <div className="clm-flt__box clm-flt__quick">
                 {opts!.quick_filters!.map(q => {
-                  const on = draft[q.key]?.length === 1 && draft[q.key][0] === q.value;
+                  const vals = draft[q.key] ?? [];
+                  const many = multiKeys.has(q.key);
+                  const on = many ? vals.includes(q.value) : vals.length === 1 && vals[0] === q.value;
                   return (
                     <button key={`${q.key}:${q.value}`} type="button" className={`clm-flt__qt${on ? ' is-on' : ''}`} aria-pressed={on}
-                      onClick={() => setKey(q.key, on ? [] : [q.value])}>
+                      onClick={() => setKey(q.key, many ? (on ? vals.filter(v => v !== q.value) : [...vals, q.value]) : on ? [] : [q.value])}>
                       <span className="clm-flt__qt-ico">{quickIcons?.[`${q.key}:${q.value}`] ?? BOLT}</span>
                       <span className="clm-flt__qt-t"><b>{q.label}</b><small>{q.description}</small></span>
                       {quickCounts && q.count != null && <span className="clm-flt__qt-n">{q.count}</span>}

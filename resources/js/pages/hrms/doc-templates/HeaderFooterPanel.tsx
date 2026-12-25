@@ -31,7 +31,6 @@ export interface HeaderConfig {
   logo_height?: number;         // px — clamped 24-200, width auto-scales (legacy rows: undefined → 62)
   pages?: HfPageScope;
   custom_pages?: string;
-  edge_in?: number;
   first_page?: HfFirstPage;
 }
 
@@ -47,7 +46,6 @@ export type HfPageScope = 'all' | 'first' | 'custom';
 export const HF_CUSTOM_PAGES_MAX = 60;
 const HF_PAGE_LIMIT = 2000;
 export const HF_SKIP_FIRST = `2-${HF_PAGE_LIMIT}`;
-export const HF_EDGE_BASE_IN = 0.5;
 export const hfSkipsFirst = (cfg: { pages?: HfPageScope | string | null; custom_pages?: string | null }) =>
   cfg.pages === 'custom' && (cfg.custom_pages || '').replace(/\s/g, '') === HF_SKIP_FIRST;
 export const hfFirstPageOn = (header: HeaderConfig, footer: FooterConfig) =>
@@ -64,7 +62,6 @@ export function hfSetFirstPage(header: HeaderConfig, footer: FooterConfig, on: b
   };
   return { header: { ...plainHeader, pages: 'all', custom_pages: '', first_page }, footer: plainFooter };
 }
-const hfEdgeExtra = (edge?: number) => (edge && edge > HF_EDGE_BASE_IN ? Math.round((edge - HF_EDGE_BASE_IN) * 96) : 0);
 
 export function parseHfPages(str: string | null | undefined): number[] {
   const out = new Set<number>();
@@ -98,7 +95,6 @@ export interface FooterConfig {
   page_number_format: PageNumberFormat;
   pages?: HfPageScope;
   custom_pages?: string;
-  edge_in?: number;
 }
 
 // Default positions match the old "space-between" layout — logo on the left,
@@ -289,6 +285,8 @@ export default function HeaderFooterPanel({
   const [hfMode, setHfMode] = useState<'header' | 'footer' | null>(null);
   const [hfMin, setHfMin] = useState({ header: false, footer: false });
   const [noteLen, setNoteLen] = useState<number | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const lockedWarnAt = useRef(0);
   const [hfSaving, setHfSaving] = useState(false);
   const [editFirst, setEditFirst] = useState(false);
   const firstNoteRef = useRef<HTMLDivElement | null>(null);
@@ -621,6 +619,7 @@ export default function HeaderFooterPanel({
 
   const enterHf = (zone: 'header' | 'footer') => {
     if (readOnly) return;
+    if (zone === 'header' && first && headerRef.current?.hasAttribute('data-hf-first')) { setEditFirst(true); setHfMode('header'); return; }
     if (zone === 'header' && !header.show_title) setHeader({ ...header, show_title: true });
     setEditFirst(false);
     setHfMode(zone);
@@ -654,8 +653,6 @@ export default function HeaderFooterPanel({
     enterRef.current(hfRequest.zone);
     if (hfRequest.settings && !readOnly) setOpenZone(hfRequest.zone);
   }, [pageChrome, hfRequest, readOnly]);
-  const headExtra = pageChrome ? hfEdgeExtra(header.edge_in) : 0;
-  const footExtra = pageChrome ? hfEdgeExtra(footer.edge_in) : 0;
 
   useEffect(() => {
     if (hfMode === 'footer') { footerInputRef.current?.focus(); return; }
@@ -691,13 +688,25 @@ export default function HeaderFooterPanel({
       if (band?.contains(t)) return;
       setHfMode(null);
     };
+    const onLocked = (e: MouseEvent) => {
+      const b = bodyRef.current?.getBoundingClientRect();
+      if (!b || e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) return;
+      if ((e.target as HTMLElement).closest('.tpl-page-header, .tpl-page-footer, .tpl-hf-bar, .tpl-popover-backdrop, [data-hf-keep]')) return;
+      const now = Date.now();
+      if (now - lockedWarnAt.current < 4000) return;
+      lockedWarnAt.current = now;
+      toast.warning(`The ${hfMode} is open for editing`, `Click Save or Close on the ${hfMode} bar to edit the page.`);
+    };
+    const lockBody = skin === 'clm' && pageChrome;
     window.addEventListener('keydown', onKey, true);
     if (skin !== 'clm') document.addEventListener('mousedown', onDown, true);
+    if (lockBody) document.addEventListener('mousedown', onLocked, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
       document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('mousedown', onLocked, true);
     };
-  }, [hfMode, openZone, skin]);
+  }, [hfMode, openZone, skin, pageChrome, toast]);
 
   const hfBar = (zone: 'header' | 'footer') => (
     <div className={`tpl-hf-bar tpl-hf-bar--${zone === 'header' ? 'h' : 'f'}`} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
@@ -762,8 +771,7 @@ export default function HeaderFooterPanel({
           setOpenZone(openZone === 'header' ? null : 'header');
         }}
         onDoubleClick={pageChrome && hfMode !== 'header' ? () => {
-          if (first && !readOnly && headerRef.current?.hasAttribute('data-hf-first')) { setEditFirst(true); setHfMode('header'); }
-          else enterHf('header');
+          enterHf('header');
         } : undefined}
         title={readOnly ? '' : pageChrome ? (hfMode === 'header' || minOn('header') ? '' : 'Double-click to edit the header') : 'Drag the logo / title; click any empty area to edit settings'}
         style={{
@@ -771,10 +779,9 @@ export default function HeaderFooterPanel({
           // +28 keeps the same vertical breathing room the baked-in value used
           // to provide. Without the titleBlockH term a wrapped title spills out
           // of the band and gets clipped.
-          minHeight: Math.max(HEADER_HEIGHT, logoHeightPx + 28, titleBlockH + 28) + headExtra,
+          minHeight: Math.max(HEADER_HEIGHT, logoHeightPx + 28, titleBlockH + 28),
           background: bandBg(header.background), color: header.text_color,
           borderBottom: pageChrome ? undefined : '2px solid #f3f4f6',
-          borderTop: headExtra ? `${headExtra}px solid ${bandBg(header.background)}` : undefined,
           cursor: readOnly || pageChrome ? 'default' : 'pointer',
           position: 'relative',
           paddingTop: pageChrome ? 14 : 32, paddingBottom: 12,
@@ -997,6 +1004,7 @@ export default function HeaderFooterPanel({
             onChooseLogo={chooseLogo}
             uploading={uploadingLogo}
             pageScope={pageScope}
+            firstPage={editingFirst}
           />
         </HfSkin.Provider>
       )}
@@ -1009,7 +1017,7 @@ export default function HeaderFooterPanel({
       {/* 18px here plus the editor surface’s own inset stacked into a wide
           double margin, so the editable area sat well inside the page shell it
           is meant to represent. */}
-      <div className="tpl-page-body" style={pageChrome ? undefined : { padding: 8, background: '#fff', ...(fillHeight ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : { minHeight: 320 }) }}>
+      <div ref={bodyRef} className="tpl-page-body" inert={skin === 'clm' && pageChrome && !!hfMode} style={pageChrome ? undefined : { padding: 8, background: '#fff', ...(fillHeight ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : { minHeight: 320 }) }}>
         {children}
       </div>
 
@@ -1027,8 +1035,7 @@ export default function HeaderFooterPanel({
         onDoubleClick={pageChrome && hfMode !== 'footer' ? () => enterHf('footer') : undefined}
         title={readOnly ? '' : pageChrome ? (hfMode === 'footer' || minOn('footer') ? '' : 'Double-click to edit the footer') : 'Click to edit footer'}
         style={{
-          height: FOOTER_HEIGHT + footExtra, minHeight: FOOTER_HEIGHT + footExtra, maxHeight: FOOTER_HEIGHT + footExtra,
-          borderBottom: footExtra ? `${footExtra}px solid ${bandBg(footer.background)}` : undefined,
+          height: FOOTER_HEIGHT, minHeight: FOOTER_HEIGHT, maxHeight: FOOTER_HEIGHT,
           ...(printMode ? { maxWidth: pageWidth, marginLeft: 'auto', marginRight: 'auto', boxSizing: 'border-box' as const } : null),
           background: bandBg(footer.background), color: footer.text_color,
           borderTop: pageChrome ? undefined : '2px solid #f3f4f6',
@@ -1105,7 +1112,7 @@ export default function HeaderFooterPanel({
 
 /* ── Header editor (popover) ───────────────────────────────────────────────── */
 function HeaderEditor({
-  header, setHeader, onClose, onChooseLogo, uploading = false, pageScope = false,
+  header, setHeader, onClose, onChooseLogo, uploading = false, pageScope = false, firstPage = false,
 }: {
   header: HeaderConfig;
   setHeader: (next: HeaderConfig) => void;
@@ -1113,25 +1120,30 @@ function HeaderEditor({
   onChooseLogo: (target: 'main' | 'first') => void;
   uploading?: boolean;
   pageScope?: boolean;
+  firstPage?: boolean;
 }) {
   // While the logo image is uploading, block every other control (and closing)
   // so no action can fire mid-upload — only the Uploading… spinner stays.
   const guardedClose = () => { if (!uploading) onClose(); };
   const clm = useContext(HfSkin);
+  const fp = firstPage ? header.first_page : undefined;
+  const cur = fp ?? header;
+  const setCur = (patch: Partial<HfFirstPage>) => setHeader(fp ? { ...header, first_page: { ...fp, ...patch } } : { ...header, ...patch });
+  const curLogoPx = clamp(cur.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX);
   return (
     <PopoverFrame onClose={guardedClose}>
-      <PopoverHeader title="Header Settings" subtitle="Logo, title, alignment & colours" icon="ri-layout-top-2-line" onClose={guardedClose} />
+      <PopoverHeader title={fp ? 'Page 1 Header Settings' : 'Header Settings'} subtitle="Logo, title, alignment & colours" icon="ri-layout-top-2-line" onClose={guardedClose} />
       <div className={clm ? 'row g-3 hfc-bd' : 'row g-3'} style={{ ...(clm ? null : { padding: 16 }), ...(uploading ? { pointerEvents: 'none', opacity: 0.55 } : null) }}>
         <HfGroup icon="ri-text" title="Header Text" sub="Title and subtitle printed in the header">
         <div className="col-md-6">
           <div className="d-flex align-items-center justify-content-between mb-1">
             <HfLabel mb={0}>Title <HfSub>(multi-line)</HfSub></HfLabel>
-            <HfCount over={(header.title || '').length >= HEADER_TEXT_MAX}>
-              {(header.title || '').length}/{HEADER_TEXT_MAX}
+            <HfCount over={(cur.title || '').length >= HEADER_TEXT_MAX}>
+              {(cur.title || '').length}/{HEADER_TEXT_MAX}
             </HfCount>
           </div>
-          <textarea rows={3} value={header.title} maxLength={HEADER_TEXT_MAX}
-            onChange={e => setHeader({ ...header, title: e.target.value.slice(0, HEADER_TEXT_MAX), title_html: undefined })}
+          <textarea rows={3} value={cur.title} maxLength={HEADER_TEXT_MAX}
+            onChange={e => setCur({ title: e.target.value.slice(0, HEADER_TEXT_MAX), title_html: undefined })}
             placeholder={'e.g. Inorbvict Healthcare\nNew Delhi Office'}
             className={clm ? 'mk-input' : 'tpl-popover-input'}
             style={clm ? undefined : { ...inputStyle, resize: 'vertical', minHeight: 64, lineHeight: 1.4 }} />
@@ -1139,12 +1151,12 @@ function HeaderEditor({
         <div className="col-md-6">
           <div className="d-flex align-items-center justify-content-between mb-1">
             <HfLabel mb={0}>Subtitle <HfSub>(multi-line)</HfSub></HfLabel>
-            <HfCount over={(header.subtitle || '').length >= HEADER_TEXT_MAX}>
-              {(header.subtitle || '').length}/{HEADER_TEXT_MAX}
+            <HfCount over={(cur.subtitle || '').length >= HEADER_TEXT_MAX}>
+              {(cur.subtitle || '').length}/{HEADER_TEXT_MAX}
             </HfCount>
           </div>
-          <textarea rows={3} value={header.subtitle} maxLength={HEADER_TEXT_MAX}
-            onChange={e => setHeader({ ...header, subtitle: e.target.value.slice(0, HEADER_TEXT_MAX), subtitle_html: undefined })}
+          <textarea rows={3} value={cur.subtitle} maxLength={HEADER_TEXT_MAX}
+            onChange={e => setCur({ subtitle: e.target.value.slice(0, HEADER_TEXT_MAX), subtitle_html: undefined })}
             placeholder={'e.g. Confidential\nDocument: Offer Letter'}
             className={clm ? 'mk-input' : 'tpl-popover-input'}
             style={clm ? undefined : { ...inputStyle, resize: 'vertical', minHeight: 64, lineHeight: 1.4 }} />
@@ -1155,15 +1167,15 @@ function HeaderEditor({
         <div className="col-md-6">
           <HfLabel>Logo</HfLabel>
           <div className="d-flex align-items-center gap-2">
-            <button type="button" onClick={() => onChooseLogo('main')} disabled={uploading}
+            <button type="button" onClick={() => onChooseLogo(fp ? 'first' : 'main')} disabled={uploading}
               className={clm ? 'mk-pop-btn mk-pop-btn--primary hfc-btn' : 'tpl-logo-upload'}
               style={clm ? undefined : { padding: '9px 14px', background: '#6366f1', color: '#fff', border: 0, borderRadius: 9, fontSize: 12.5, fontWeight: 700, cursor: uploading ? 'wait' : 'pointer', opacity: uploading ? 0.7 : 1 }}>
               {uploading
                 ? <><span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true" style={{ width: 13, height: 13, borderWidth: 2 }} />Uploading…</>
-                : <><i className={clm ? 'ri-upload-2-line' : 'ri-upload-2-line me-1'} />{header.logo_url ? 'Replace Logo' : 'Upload Logo'}</>}
+                : <><i className={clm ? 'ri-upload-2-line' : 'ri-upload-2-line me-1'} />{cur.logo_url ? 'Replace Logo' : 'Upload Logo'}</>}
             </button>
-            {header.logo_url && (
-              <button type="button" onClick={() => setHeader({ ...header, logo_path: null, logo_url: null })}
+            {cur.logo_url && (
+              <button type="button" onClick={() => setCur({ logo_path: null, logo_url: null })}
                 className={clm ? 'mk-pop-btn mk-pop-btn--ghost hfc-btn hfc-btn--danger' : 'tpl-logo-remove'}
                 style={clm ? undefined : { padding: '9px 14px', background: '#fee2e2', color: '#b91c1c', border: 0, borderRadius: 9, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
                 Remove
@@ -1178,7 +1190,7 @@ function HeaderEditor({
             <div className="d-flex align-items-center justify-content-between mb-1">
               <HfLabel mb={0} span>Logo Size</HfLabel>
               <HfCount plain>
-                {clamp(header.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX)} px
+                {curLogoPx} px
               </HfCount>
             </div>
             <div className="d-flex align-items-center gap-2">
@@ -1187,14 +1199,14 @@ function HeaderEditor({
                 min={LOGO_HEIGHT_MIN}
                 max={LOGO_HEIGHT_MAX}
                 step={2}
-                value={clamp(header.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX)}
-                onChange={(e) => setHeader({ ...header, logo_height: clamp(Number(e.target.value) || LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX) })}
+                value={curLogoPx}
+                onChange={(e) => setCur({ logo_height: clamp(Number(e.target.value) || LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX) })}
                 className={clm ? 'hfc-range' : 'tpl-logo-size-range'}
                 style={clm
-                  ? { ['--hfc-p' as string]: `${((clamp(header.logo_height ?? LOGO_HEIGHT_DEFAULT, LOGO_HEIGHT_MIN, LOGO_HEIGHT_MAX) - LOGO_HEIGHT_MIN) / (LOGO_HEIGHT_MAX - LOGO_HEIGHT_MIN)) * 100}%` }
+                  ? { ['--hfc-p' as string]: `${((curLogoPx - LOGO_HEIGHT_MIN) / (LOGO_HEIGHT_MAX - LOGO_HEIGHT_MIN)) * 100}%` }
                   : { flex: 1, accentColor: '#6366f1' }}
               />
-              <HfChip kind="mini" title="Reset to default" onClick={() => setHeader({ ...header, logo_height: LOGO_HEIGHT_DEFAULT })}>
+              <HfChip kind="mini" title="Reset to default" onClick={() => setCur({ logo_height: LOGO_HEIGHT_DEFAULT })}>
                 <i className="ri-restart-line" />
               </HfChip>
             </div>
@@ -1230,8 +1242,8 @@ function HeaderEditor({
         <div className="col-md-4 d-flex flex-column">
           <HfLabel>Visibility</HfLabel>
           <div className={clm ? 'hfc-segs' : 'd-flex gap-2 mt-1'}>
-            <ToggleChip on={header.show_logo}  setOn={(v) => setHeader({ ...header, show_logo: v })}  label="Logo" />
-            <ToggleChip on={header.show_title} setOn={(v) => setHeader({ ...header, show_title: v })} label="Title" />
+            <ToggleChip on={cur.show_logo}  setOn={(v) => setCur({ show_logo: v })}  label="Logo" />
+            <ToggleChip on={cur.show_title} setOn={(v) => setCur({ show_title: v })} label="Title" />
           </div>
         </div>
         {pageScope && !header.first_page && <PageScopeField cfg={header} onChange={(pages, custom_pages) => setHeader({ ...header, pages, custom_pages })} />}
