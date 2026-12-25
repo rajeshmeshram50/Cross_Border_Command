@@ -65,7 +65,6 @@
   box-shadow: 0 2px 8px rgba(var(--mk-teal-rgb), .12);
 }
 .mk-strip__btn--ghost:hover { background: #fff; transform: none; box-shadow: 0 5px 16px rgba(var(--mk-teal-rgb), .22); }
-.mk-strip__btn:disabled { opacity: .55; cursor: not-allowed; transform: none; }
 .mk-strip__btn svg { flex-shrink: 0; width: 14px; height: 14px; }
 
 /* ── "What We Are Doing Here" box ── */

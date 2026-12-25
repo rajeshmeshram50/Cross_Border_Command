@@ -402,18 +402,12 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .ctv-mid { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
 .ctv-r1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ctv-r1 > b { font: 800 13px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #0c2c3a; white-space: nowrap; }
-.ctv-cur, .ctv-q { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; font: 700 10.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
-:is(.ctv-cur, .ctv-q) > i { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: #0891b2; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #a5e6f1; }
-.ctv-q.is-ok { border-color: #a7f3d0; background: #ecfdf5; color: #047857; }
-.ctv-q.is-ok > i { background: #10b981; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #a7f3d0; }
-.ctv-q.is-x { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
-.ctv-q.is-x > i { background: #ef4444; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #fecaca; }
-.ctv-q.is-w { border-color: #fde68a; background: #fffbeb; color: #b45309; }
-.ctv-q.is-w > i { background: #f59e0b; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #fde68a; }
+.ctv-cur { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; font: 700 10.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
+.ctv-cur > i { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: #0891b2; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #a5e6f1; }
 .ctv-r1 > time { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font: 600 10.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; white-space: nowrap; }
 .ctv-r1 > time > svg { width: 10px; height: 10px; }
 .ctv-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font: 600 10.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; }
-.ctv-meta > span:not(.ctv-q) { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.ctv-meta > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .ctv-meta > span > svg { flex: 0 0 auto; width: 10px; height: 10px; }
 .ctv-meta > span > em { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; }
 .ctv-meta > i { flex: 0 0 auto; width: 3px; height: 3px; border-radius: 50%; background: #cbd5e1; }
@@ -434,11 +428,8 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 [data-bs-theme="dark"] :is(.ctv-r1 > b, .ctv-empty > b) { color: #f1f5f9; }
 [data-bs-theme="dark"] :is(.ctv-r1 > time, .ctv-meta, .ctv-empty) { color: #94a3b8; }
 [data-bs-theme="dark"] .ctv-meta > i { background: #475569; }
-[data-bs-theme="dark"] :is(.ctv-cur, .ctv-q) { background: rgba(34, 211, 238, .08); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
-[data-bs-theme="dark"] :is(.ctv-cur, .ctv-q) > i { box-shadow: none; }
-[data-bs-theme="dark"] .ctv-q.is-ok { background: rgba(16, 185, 129, .12); border-color: rgba(52, 211, 153, .35); color: #6ee7b7; }
-[data-bs-theme="dark"] .ctv-q.is-x { background: rgba(239, 68, 68, .12); border-color: rgba(248, 113, 113, .35); color: #fca5a5; }
-[data-bs-theme="dark"] .ctv-q.is-w { background: rgba(245, 158, 11, .12); border-color: rgba(251, 191, 36, .35); color: #fcd34d; }
+[data-bs-theme="dark"] .ctv-cur { background: rgba(34, 211, 238, .08); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
+[data-bs-theme="dark"] .ctv-cur > i { box-shadow: none; }
 [data-bs-theme="dark"] .ctv-acts { border-left-color: rgba(255, 255, 255, .12); }
 [data-bs-theme="dark"] .ctv-ab:not(.is-p) { background: #0c1a22; box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .ctv-ab:not(.is-p):hover:not(:disabled) { background: linear-gradient(140deg, var(--mk-teal-400, #22d3ee), var(--mk-teal-600, #0891b2)); color: #fff; }
@@ -1581,10 +1572,6 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
   .ctc-workspace > * { flex: 1 1 auto !important; width: 100% !important; }
   .ctc-workspace > *:nth-child(2) { min-height: 520px; }
   .ctc-workspace > *:nth-child(1), .ctc-workspace > *:nth-child(3) { min-height: 280px; }
-  .ctc-header-row { flex-direction: column !important; align-items: stretch !important; gap: 10px !important; padding: 12px 14px !important; min-height: 0 !important; }
-  .ctc-header-back { width: 100%; }
-  .ctc-stepper { overflow-x: auto; padding-bottom: 6px; }
-  .ctc-stepper > * { min-width: 168px !important; flex: 0 0 auto !important; }
   .ctc-mid-scroll { overflow: visible !important; min-height: 0 !important; flex: 0 0 auto !important; }
 }
 .ctc-noshrink > * { flex-shrink: 0; }
@@ -1660,11 +1647,7 @@ body:has(.ctc-form) .mk-pop-ov:not([style*="z-index"]) { z-index: 9100; }
 
 /* Gradient fills behind a transparent border: size the gradient to the border box, or its far colour repeats into the 1px border as a dark edge. */
 :is(.ctv-row.is-cur .ctv-no, .mk-pop-btn.atq-go, .cfp-sub.is-current .cfp-sub__ico, .ccp-type.is-on .ccp-type__ic, .ccp-type.is-on .ccp-type__r, .ccp-row.is-on .ccp-radio, .ccp-chip.is-on, .cpt-pg > button.is-on, .csp-ev.is-x .csp-ev__dot) { background-origin: border-box; }
-
-/* One disabled button look across the CTC form and every CTC popup (the HTML cpo-btn--p:disabled):
-   the button keeps its own colours, faded, flat and not clickable. */
-:is(.ctc-form, .ctc-pop) :is(button, .mk-pop-btn, .mk-strip__btn):disabled:not(.is-busy) { opacity: .45; cursor: not-allowed; box-shadow: none; transform: none; filter: grayscale(.2); }
-:is(.ctc-form, .ctc-pop) .mk-pop-btn--primary:disabled:not(.is-busy),
-[data-bs-theme="dark"] :is(.ctc-form, .ctc-pop) .mk-pop-btn--primary:disabled:not(.is-busy) { color: #fff; background: linear-gradient(135deg, #0b4f63, var(--mk-teal-700) 35%, var(--mk-teal-600) 70%, var(--mk-teal-400)); }
+/* Kit buttons (.mk-pop-btn, .mk-strip__btn) take the master kit disabled look from tokens.css; other CTC buttons fade. */
+:is(.ctc-form, .ctc-pop) button:disabled:not(.is-busy, .mk-pop-btn, .mk-strip__btn, .mk-vw-btn, .mk-fx-fbtn) { opacity: .45; cursor: not-allowed; box-shadow: none; transform: none; filter: grayscale(.2); }
 
 .cfl-add { margin-top: 14px; }

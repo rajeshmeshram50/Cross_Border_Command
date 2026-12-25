@@ -433,3 +433,12 @@ span.mk-count:hover { transform: none; filter: none; }
 [data-bs-theme="dark"] .mk-act:not(.mk-act--soft):hover:not(:disabled) { background: linear-gradient(140deg, var(--mk-teal-600), var(--mk-teal-700)); }
 
 [data-bs-theme="dark"] :is(.mk-page, .mk-pop, .mk-form) .wl-pg { --tcwl-range-bg: linear-gradient(135deg, #0b4f63, var(--mk-teal-700) 55%, var(--mk-teal-600)); --tcwl-glow: rgba(0, 0, 0, .45); }
+
+/* MkStars: a 0-5 rank as small stars, optionally under a label (MkPill). */
+.mk-stars-cell { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
+.mk-stars { display: inline-flex; gap: 1px; }
+.mk-stars > i { display: inline-flex; color: #cbd5e1; }
+.mk-stars > i.is-on { color: #0891b2; }
+.mk-stars > i.is-on svg { fill: currentColor; }
+[data-bs-theme="dark"] .mk-stars > i { color: #334155; }
+[data-bs-theme="dark"] .mk-stars > i.is-on { color: #67e8f9; }

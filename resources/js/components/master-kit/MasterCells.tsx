@@ -56,6 +56,12 @@ export function MkRow({ children }: { children: ReactNode }) {
   return <span className="mk-row">{children}</span>;
 }
 
+/** A 0-max rank as stars; with children (e.g. an MkPill) the stars sit under it. */
+export function MkStars({ value, max = 5, title, children }: { value: number; max?: number; title?: string; children?: ReactNode }) {
+  const stars = <span className="mk-stars" title={children ? undefined : title}>{Array.from({ length: max }, (_, i) => <i key={i} className={i < value ? 'is-on' : undefined}>{MasterIcon.star(10, 2)}</i>)}</span>;
+  return children ? <span className="mk-stars-cell" title={title}>{children}{stars}</span> : stars;
+}
+
 export function MkPill({ tone = 'teal', dot, type, icon, title, children }: {
   tone?: MkTone;
   /** Coloured dot before the text (risk / status pills). */
