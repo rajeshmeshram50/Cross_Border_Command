@@ -629,8 +629,10 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .ctq-hero__code { flex: 0 0 auto; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid #a5e6f1; border-radius: 6px; background: #ecfeff; font: 800 10.5px/1 'DM Sans', system-ui, sans-serif; color: #0e7490; }
 .ctq-st { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 999px; background: rgba(255, 255, 255, .16); font: 700 10px/1 'DM Sans', system-ui, sans-serif; }
 .ctq-st > i { width: 6px; height: 6px; border-radius: 50%; background: #fbbf24; }
-.ctq-hero > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 14px/1.3 'DM Sans', system-ui, sans-serif; }
-.ctq-hero__ty { font: 500 11px/1.2 'DM Sans', system-ui, sans-serif; opacity: .9; }
+.ctq-hero > b { overflow-wrap: anywhere; font: 800 14px/1.3 'DM Sans', system-ui, sans-serif; }
+/* Title and type wrap up to 80 characters, then MkClip cuts with a tooltip. */
+.ctq-hero :is(> b, .ctq-hero__ty) .mk-clip { white-space: normal; }
+.ctq-hero__ty { display: block; min-width: 0; overflow-wrap: anywhere; font: 500 11px/1.2 'DM Sans', system-ui, sans-serif; opacity: .9; }
 .ctq-hero__pg { display: flex; flex-direction: column; gap: 5px; margin-top: 2px; }
 .ctq-hero__pgt { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 600 10.5px/1.2 'DM Sans', system-ui, sans-serif; }
 .ctq-hero__pgt > b { font-weight: 800; }

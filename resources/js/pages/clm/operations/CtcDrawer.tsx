@@ -1,7 +1,10 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IC } from './ctcListKit';
-import { MasterPopupButton } from '../../../components/master-kit';
+import { MasterPopupButton, MkClip } from '../../../components/master-kit';
+
+/** Header title, type line and footer title are cut at this many characters, with the full text in a tooltip. */
+const CLIP = 40;
 import './ctc.css';
 
 const CLOSE = (
@@ -56,7 +59,7 @@ export default function CtcDrawer(p: {
     return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', onKey); };
   }, []);
 
-  const h3 = <h3 title={p.title}>{p.title}</h3>;
+  const h3 = <h3><MkClip text={p.title || 'Untitled contract'} max={CLIP} /></h3>;
   return createPortal(
     <div className={`ccd-ov${p.className ? ` ${p.className}` : ''}`} style={p.zIndex ? { zIndex: p.zIndex } : undefined} role="dialog" aria-modal="true" aria-label={`${p.label} · ${p.code}`}>
       <div className="ccd-bd" onClick={p.onClose} />
@@ -70,7 +73,7 @@ export default function CtcDrawer(p: {
               <div className="ccd-eb">
                 <span className="ccd-code">{IC.tag}{p.code}</span>
                 <span className="ccd-eb__l">{p.eyebrow}</span>
-                {p.meta && <><i /><span className="ccd-eb__l is-m">{p.meta}</span></>}
+                {p.meta && <><i /><span className="ccd-eb__l is-m"><MkClip text={p.meta} max={CLIP} /></span></>}
               </div>
               {!p.titleFirst && h3}
             </div>
@@ -87,7 +90,7 @@ export default function CtcDrawer(p: {
         <footer className="ccd-ft">
           <span className="ccd-ft__ic">{p.footIcon}</span>
           <div className="ccd-ft__t">
-            <b>{p.code} · {p.title || 'Untitled contract'}</b>
+            <b>{p.code} · <MkClip text={p.title || 'Untitled contract'} max={CLIP} /></b>
             <small>{p.footSub}</small>
           </div>
           <MasterPopupButton onClick={p.onClose} disabled={p.closeDisabled}>Close</MasterPopupButton>
