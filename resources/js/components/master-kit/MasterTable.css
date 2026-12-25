@@ -170,13 +170,13 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-person { flex-direction: column; align-items: flex-start; gap: 2px; }
 .mk-entity__ico {
   position: relative; overflow: hidden;
-  flex: 0 0 36px; width: 36px; height: 36px; border-radius: 10px; outline: 3px solid #e6f8fb;
+  flex: 0 0 36px; width: 36px; height: 36px; border-radius: 10px; outline: 3px solid #e6f8fb !important;
   display: flex; align-items: center; justify-content: center; color: #fff;
   background: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600));
   box-shadow: 0 4px 10px -4px rgba(var(--mk-teal-rgb), .6);
 }
 .mk-place__ico {
-  flex: 0 0 36px; width: 36px; height: 36px; border-radius: 10px; outline: 3px solid #e6f8fb;
+  flex: 0 0 36px; width: 36px; height: 36px; border-radius: 10px; outline: 3px solid #e6f8fb !important;
   display: flex; align-items: center; justify-content: center; color: var(--mk-teal-600);
   background: linear-gradient(145deg, #ecfeff, #cff4fa); border: 1px solid #bfeaf2;
   box-shadow: 0 4px 10px -6px rgba(var(--mk-teal-rgb), .5);
@@ -349,7 +349,7 @@ span.mk-count:hover { transform: none; filter: none; }
 [data-bs-theme="dark"] .mk-tbl tbody tr:hover td { background: rgba(8, 145, 178, .1); }
 [data-bs-theme="dark"] :is(.mk-tbl td.mk-empty, .mk-tbl tbody tr:hover td.mk-empty) { color: #94a3b8; background: rgba(8, 145, 178, .04); }
 [data-bs-theme="dark"] .mk-tbl td.mk-empty::before { background-color: rgba(34, 211, 238, .08); border-color: rgba(34, 211, 238, .3); }
-[data-bs-theme="dark"] :is(.mk-entity__ico, .mk-place__ico) { outline-color: rgba(34, 211, 238, .12); }
+[data-bs-theme="dark"] :is(.mk-entity__ico, .mk-place__ico) { outline-color: rgba(34, 211, 238, .12) !important; }
 [data-bs-theme="dark"] :is(.mk-sr, .mk-codepill, .mk-tag, .mk-place__ico) { color: #67e8f9; background: var(--mk-surface); border-color: rgba(34, 211, 238, .3); box-shadow: none; }
 [data-bs-theme="dark"] :is(.mk-title > b, .mk-id, .mk-loc__main b) { color: #f1f5f9; }
 [data-bs-theme="dark"] .mk-loc__sub { color: #cbd5e1; }
