@@ -48,7 +48,7 @@ import CtcResendPopup from './CtcResendPopup';
 import CtcESignRequest from './CtcESignRequest';
 import { sentStamp } from './ctcListKit';
 import { type Clarification } from './clmOpsData';
-import { MasterHeaderButton, MasterFormGrid, MasterField, MasterInput, MasterDateField, MasterPicker, MasterIcon } from '../../../components/master-kit';
+import { MasterHeaderButton, MasterFormGrid, MasterField, MasterInput, MasterDateField, MasterPicker, MasterIcon, MkClip } from '../../../components/master-kit';
 import CtcFormHeader from './CtcFormHeader';
 import CtcFormFooter from './CtcFormFooter';
 import ClmDocTypeModal, { nextSeqCode } from '../document-masters/ClmDocTypeModal';
@@ -1102,7 +1102,7 @@ function Stage1(p: {
                     ),
                   }}
                   ruler={p.editLock ? undefined : { margins, onChange: setMargins }}
-                  note={p.editLock ? <>This contract is locked — <b>view only</b>.</> : <>Your draft for <b>{docTitle}</b> is kept when you return to the form.</>}
+                  note={p.editLock ? <>This contract is locked — <b>view only</b>.</> : <>Your draft for <b><MkClip text={docTitle} max={40} /></b> is kept when you return to the form.</>}
                   saving={draftSaving || docxBusy}
                   blockKeys={phOpen || clauseOpen || previewOpen || hfEdgeZone !== null}
                   returnLabel={p.editLock ? 'Return' : 'Save & Return'}
