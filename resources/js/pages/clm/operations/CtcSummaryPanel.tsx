@@ -1,3 +1,4 @@
+import { sortSegs } from './ctcListKit';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { checkSpelling, type SpellResult } from '../../../utils/spellCheck';
 import { checkSpellingFull, namesToWords } from '../../../utils/dictionarySpell';
@@ -119,7 +120,7 @@ function Track({ icon, title, sub, state, stateLabel, done, total, doneLabel, ba
         <>
           <div className="csp-sum">
             <div className="csp-sum__top"><span><b>{done}</b> of {total} {doneLabel.toLowerCase()}</span><em>{pct}%</em></div>
-            <div className="csp-bar">{segs.map((s, i) => <i key={i} className={`is-${s}`} />)}</div>
+            <div className="csp-bar">{sortSegs(segs).map((s, i) => <i key={i} className={`is-${s}`} />)}</div>
             <div className="csp-tiles">
               <div className="csp-tile"><span className="csp-tile__ic is-ok">{I.check}</span><b>{done}</b><small>{doneLabel}</small></div>
               <div className="csp-tile"><span className="csp-tile__ic">{I.clock}</span><b>{total - done - bad}</b><small>Pending</small></div>
