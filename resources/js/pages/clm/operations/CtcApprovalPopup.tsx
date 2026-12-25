@@ -27,9 +27,11 @@ function fromRow(e: Record<string, unknown>): Person {
   const name = String(e.name ?? 'User');
   const email = String(e.email ?? '');
   const code = String(e.emp_code ?? e.employee_code ?? '');
+  // The employee's role (Employee Master primary role); until the API sends it, the user type stands in.
+  const apiRole = e.role ? String(e.role) : '';
   return {
     key: keyOf(name, email), name, email, dept, desig, code,
-    role: ut === 'branch_user' ? 'Director / CEO' : ut === 'client_admin' ? 'Client Administrator' : (desig || 'Employee'),
+    role: apiRole || (ut === 'branch_user' ? 'Director / CEO' : ut === 'client_admin' ? 'Client Administrator' : (desig || 'Employee')),
     branch: e.branch_name ? String(e.branch_name) : '',
   };
 }
@@ -79,6 +81,7 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
       tag: at > -1 ? { label: `Approver ${at + 1}` } : undefined,
       status: p.status === 'approved' ? { label: 'Approved', ok: true } : p.status === 'rejected' ? { label: 'Rejected', ok: false } : undefined,
       code: p.code || undefined,
+      // Always Department · Designation · Role, in the order the list heading names them ("—" when not set).
       meta: [{ icon: svg(I.dept, 2.2), text: p.dept || '—' }, { icon: svg(I.user, 2.2), text: p.desig || '—' }, { icon: svg(I.shield, 2.2), text: p.role || '—' }],
       keywords: [p.code, p.email, p.branch, p.role].filter(Boolean).join(' '),
     };
@@ -118,9 +121,9 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
         <div className="ctca-card">
           <MasterField label="Internal Approvers" required error={tried && !n ? 'Select at least one internal approver' : undefined}>
             <MasterPicker options={options} selected={sel} onChange={setSel} loading={loading} noun="approver"
-              tick flat snug softCode hideCount footer showCount pageSize={50} groupIcon={svg(I.users)} chipIcon={svg(I.users)}
+              tick flat snug softCode hideCount footer showCount pageSize={50} menuClassName="ctc-pick-menu" groupIcon={svg(I.users)} chipIcon={svg(I.users)}
               placeholder={loading ? 'Loading…' : (people.length ? 'Select internal approvers' : 'No internal approvers available')}
-              groupTitle="Active internal approvers · Employee Master" searchPlaceholder="Search by name, code, department, designation or role…" />
+              groupTitle="Active internal approvers · Employee Master" groupHint="Department · Designation · Role" searchPlaceholder="Search by name, code, department, designation or role…" />
           </MasterField>
         </div>
       </MasterPopupCard>

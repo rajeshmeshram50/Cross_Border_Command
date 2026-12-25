@@ -48,7 +48,7 @@ import CtcResendPopup from './CtcResendPopup';
 import CtcESignRequest from './CtcESignRequest';
 import { sentStamp } from './ctcListKit';
 import { type Clarification } from './clmOpsData';
-import { MasterHeaderButton, MasterFormGrid, MasterField, MasterInput, MasterDateField, MasterPicker, MasterIcon } from '../../../components/master-kit';
+import { MasterHeaderButton, MasterFormGrid, MasterField, MasterInput, MasterDateField, MasterPicker, MasterIcon, MkClip } from '../../../components/master-kit';
 import CtcFormHeader from './CtcFormHeader';
 import CtcFormFooter from './CtcFormFooter';
 import ClmDocTypeModal, { nextSeqCode } from '../document-masters/ClmDocTypeModal';
@@ -934,7 +934,7 @@ function Stage1(p: {
                 <div className="cfm-sec"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>Agreement</span></div>
                 <MasterFormGrid cols={2}>
                   <MasterField label="Agreement Type" required error={errors.type && !p.agType ? 'Agreement type is required' : undefined} onAdd={prevLocked ? undefined : p.onAddAgType} addTitle="Add Agreement Type">
-                    <MasterPicker single showIcon softCode flat snug hideCount pageSize={50} noun="type" menuMinWidth={620}
+                    <MasterPicker single showIcon softCode flat snug hideCount pageSize={50} noun="type" menuMinWidth={540}
                       menuClassName="ctc-pick-menu" groupIcon={AG_TYPE_ICO} chipIcon={AG_TYPE_ICO}
                       options={p.agTypes.map(o => ({
                         value: o.value, title: o.fullLabel ?? o.value, code: o.code,
@@ -981,7 +981,7 @@ function Stage1(p: {
                     <span className={`tdx__tag${has ? ' is-on' : ''}`}><i />{has && p.draftSavedAt ? 'DRAFT COMPLETED' : has ? 'DRAFT IN PROGRESS' : 'NOT STARTED'}</span>
                     <b className="tdx__t">Draft Contract Content</b>
                     <p className="tdx__s">
-                      Write the body of <b>{p.agTitle.trim() || 'this contract'}</b> in a full page editor
+                      Write the body of <b>{p.agTitle.trim() ? <MkClip text={p.agTitle.trim()} max={60} /> : 'this contract'}</b> in a full page editor
                       {typeName ? ` — ${typeName}` : ''}{n ? ` with ${n} counterpart${n === 1 ? 'y' : 'ies'}` : ''}. Your draft is kept when you come back here.
                     </p>
                     <div className="ctc-dx__btns">

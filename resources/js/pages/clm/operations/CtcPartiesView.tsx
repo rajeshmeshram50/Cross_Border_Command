@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MasterHeaderButton, MkRow, MkPill, MkClip, MkDash, TableFooter } from '../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MasterHeaderButton, MkRow, MkPill, MkClip, MkDash, MkCode, TableFooter } from '../../../components/master-kit';
 import Tooltip from '../../../components/ui/Tooltip';
 import api from '../../../api';
 import './ctc.css';
@@ -145,7 +145,7 @@ export function CtcPartyTable({ parties, locked, zIndex, onEdit, onRemove }: Com
                     <div className="cpt-b">
                       <b title={p.name}>{p.name}</b>
                       <MkRow>
-                        {p.sourceId != null && <MkPill tone="teal" icon={I.tag}>{p.sourceId}</MkPill>}
+                        {p.sourceId != null && <MkCode code={String(p.sourceId)} />}
                         <MkPill tone="teal" dot>{kindOf(p)}</MkPill>
                       </MkRow>
                     </div>

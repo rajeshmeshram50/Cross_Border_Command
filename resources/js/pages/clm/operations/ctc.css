@@ -891,7 +891,7 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .cpt-b > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 12px/1.3 'DM Sans', system-ui, sans-serif; color: #0c2c3a; }
 /* Code + type badges keep their full width; on a narrow column the type moves to a second line instead of being cut. */
 .cpt-b > .mk-row { flex-wrap: wrap; row-gap: 4px; }
-.cpt-b > .mk-row > .mk-pill { flex-shrink: 0; }
+.cpt-b > .mk-row > :is(.mk-pill, .mk-code) { flex-shrink: 0; }
 .cpt-ct { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; }
 .cpt-ct > b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 12px/1.3 'DM Sans', system-ui, sans-serif; color: #0c2c3a; }
 .cpt-ct > small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px/1.35 'DM Sans', system-ui, sans-serif; color: #64748b; }
@@ -1128,7 +1128,7 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .ctc-dx .tdx__tag.is-on { border-color: #a5e6f1; background: #ecfeff; color: #0e7490; }
 .ctc-dx .tdx__tag.is-on i { background: #06b6d4; box-shadow: 0 0 0 3px rgba(6, 182, 212, .2); }
 .ctc-dx .tdx__t { font: 800 18px/1.3 'DM Sans', system-ui, sans-serif; color: #0c2c3a; }
-.ctc-dx .tdx__s { max-width: 560px; margin: 0; font: 500 12.5px/1.6 'DM Sans', system-ui, sans-serif; color: #64748b; }
+.ctc-dx .tdx__s { max-width: 560px; margin: 0; font: 500 12.5px/1.6 'DM Sans', system-ui, sans-serif; color: #64748b; overflow-wrap: anywhere; }
 .ctc-dx .tdx__s b { color: #0e7490; }
 .ctc-dx__btns { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin: 4px 0 10px; }
 .ctc-dx__btns .mk-strip__btn svg { width: 14px; height: 14px; }

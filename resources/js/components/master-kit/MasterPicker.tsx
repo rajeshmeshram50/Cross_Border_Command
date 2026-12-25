@@ -5,6 +5,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MasterIcon } from './MasterIcon';
+import { MkPill } from './MasterCells';
 import './tokens.css';
 import './MasterPicker.css';
 
@@ -58,7 +59,8 @@ function Title({ o, softCode, children }: { o: MasterPickOption; softCode?: bool
     <span className="mk-pick__t">
       <b title={o.title}>{o.title}</b>
       {o.code && <span className={cx('mk-pick__code', softCode && 'is-soft')}>{o.code}</span>}
-      {o.tag && <span className={cx('mk-pick__tag', o.tag.tone && `is-${o.tag.tone}`)} title={o.tag.title}>{o.tag.icon}{o.tag.label}</span>}
+      {/* Same badge as the tables (MkPill): a dot, or the tag's own icon. */}
+      {o.tag && <MkPill tone={o.tag.tone ?? 'teal'} dot={!o.tag.icon} icon={o.tag.icon} title={o.tag.title}>{o.tag.label}</MkPill>}
       {children}
     </span>
   );
@@ -83,7 +85,9 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, tick }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, tick, groupHint }: {
+  /** Small grey note at the right of the list heading, e.g. what the row details are ("Department · Designation · Role"). */
+  groupHint?: ReactNode;
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
@@ -341,6 +345,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                 {!searchCount && <div className={cx('mk-pick__gh', (groupIcon != null || snug) && 'is-tight')}>
                   {groupIcon != null && <span className="mk-pick__gh-ic">{groupIcon}</span>}
                   {groupTitle}{!hideCount && <span className="mk-pick__gh-n">{onSearch && total != null ? total : list.length}</span>}
+                  {groupHint != null && <span className="mk-pick__gh-hint">{groupHint}</span>}
                   {!single && !footer && <button type="button" className="mk-pick__all" onClick={toggleAll}>{allOn ? 'Deselect all' : 'Select all'}</button>}
                 </div>}
                 {visible.map((o, i) => {
