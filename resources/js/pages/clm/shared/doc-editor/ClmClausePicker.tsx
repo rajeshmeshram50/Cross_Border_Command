@@ -338,7 +338,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
                         </tr>,
                         shown && (
                           <tr key={`${c.id}-x`} className="cdcl-xr">
-                            <td colSpan={5}><div className="cdcl-tx"><small>Full clause text</small>{m.lines.join('\n') || '—'}</div></td>
+                            <td colSpan={5}><div className="cdcl-tx"><small>Full clause text</small><div className="cdcl-tx__bd">{m.lines.join('\n') || '—'}</div></div></td>
                           </tr>
                         ),
                       ];
