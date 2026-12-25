@@ -1,3 +1,5 @@
+import { sortSegs } from './ctcListKit';
+import { MkClip } from '../../../components/master-kit';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { checkSpelling, type SpellResult } from '../../../utils/spellCheck';
 import { checkSpellingFull, namesToWords } from '../../../utils/dictionarySpell';
@@ -119,7 +121,7 @@ function Track({ icon, title, sub, state, stateLabel, done, total, doneLabel, ba
         <>
           <div className="csp-sum">
             <div className="csp-sum__top"><span><b>{done}</b> of {total} {doneLabel.toLowerCase()}</span><em>{pct}%</em></div>
-            <div className="csp-bar">{segs.map((s, i) => <i key={i} className={`is-${s}`} />)}</div>
+            <div className="csp-bar">{sortSegs(segs).map((s, i) => <i key={i} className={`is-${s}`} />)}</div>
             <div className="csp-tiles">
               <div className="csp-tile"><span className="csp-tile__ic is-ok">{I.check}</span><b>{done}</b><small>{doneLabel}</small></div>
               <div className="csp-tile"><span className="csp-tile__ic">{I.clock}</span><b>{total - done - bad}</b><small>Pending</small></div>
@@ -217,8 +219,8 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
             </button>
           )}
         </div>
-        <b title={p.title}>{p.title.trim() || 'Untitled contract'}</b>
-        <small className="ctq-hero__ty">{p.typeName ? [p.typeName, p.typeCode].filter(Boolean).join(' · ') : 'Agreement type not selected'}</small>
+        <b><MkClip text={p.title.trim() || 'Untitled contract'} max={80} /></b>
+        {(() => { const ty = p.typeName ? [p.typeName, p.typeCode].filter(Boolean).join(' · ') : 'Agreement type not selected'; return <small className="ctq-hero__ty"><MkClip text={ty} max={80} /></small>; })()}
         <div className="ctq-hero__pg">
           <div className="ctq-hero__pgt">
             <span>{completed >= p.totalStages ? 'All stages completed' : `Stage ${p.stage} of ${p.totalStages} · ${p.stageLabel}${p.stage === 1 ? ` · ${sections}/3 sections` : ''}`}</span>

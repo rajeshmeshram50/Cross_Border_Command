@@ -86,7 +86,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, tick, groupHint, chipCode }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, tick, groupHint, chipCode, locked }: {
   /** Multi-select: show each option's code after its name in the selected chips (e.g. the employee code). */
   chipCode?: boolean;
   /** Small grey note at the right of the list heading, e.g. what the row details are ("Department · Designation · Role"). */
@@ -151,6 +151,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   searchable?: boolean;
   /** Show the icon (or initials) tile at the start of each list row (default true). */
   rowIcon?: boolean;
+  /** Fixes the selection: no dropdown, no Clear all, no remove; this text shows (with a lock) in the list header. Needs emptyHint for the list. */
+  locked?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -274,6 +276,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
 
   return (
     <>
+      {!locked && <>
       {/* Opens while loading too: the menu says so, instead of a dead box that ignores the click. */}
       <button type="button" ref={trigRef} className={cx('mk-pick__trig', open && 'is-open')} disabled={disabled}
         aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)}>
@@ -305,16 +308,19 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
         {showCount && picked.length > 0 && <span className="mk-pick__cnt">{picked.length} selected</span>}
         <span className="mk-pick__chev">{CHEV}</span>
       </button>
+      </>}
 
       {emptyHint != null && (
-        <div className="mk-pick__prev">
+        <div className={cx('mk-pick__prev', !!locked && 'is-locked')}>
           {!picked.length ? (
             <div className="mk-pick__empty">{emptyIcon}<span>{emptyHint}</span></div>
           ) : (
             <>
               <div className="mk-pick__sel-hd">
                 <b>{picked.length} {noun}{picked.length === 1 ? '' : 's'} selected</b>
-                <button type="button" className="mk-pick__clr" onClick={() => onChange([])}>Clear all</button>
+                {locked
+                  ? <span className="mk-pick__lock">{LOCK}{locked}</span>
+                  : <button type="button" className="mk-pick__clr" onClick={() => onChange([])}>Clear all</button>}
               </div>
               <div className="mk-pick__sel">
                 {picked.map(o => (
@@ -322,7 +328,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                     <span className={cx('mk-pick__av mk-pick__av--sm', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>
                     <div className="mk-pick__b"><Title o={o} /><Meta o={o} /></div>
                     <Status o={o} />
-                    <button type="button" className="mk-pick__rm" aria-label={`Remove ${o.title}`} onClick={() => toggle(o.value)}>{X}</button>
+                    {!locked && <button type="button" className="mk-pick__rm" aria-label={`Remove ${o.title}`} onClick={() => toggle(o.value)}>{X}</button>}
                   </div>
                 ))}
               </div>
@@ -331,7 +337,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
         </div>
       )}
 
-      {open && createPortal(
+      {open && !locked && createPortal(
         <div ref={menuRef} className={cx('mk-pick__menu', flat && 'is-flat', menuClassName)} style={pos} role="listbox" aria-multiselectable={!single}>
           {searchable && (searchCount ? (
             <div className="mk-pick__hd">

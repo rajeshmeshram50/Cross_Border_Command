@@ -273,6 +273,10 @@ const BOX_IC: Record<string, ReactNode> = {
   pen: ico(<><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" /></>),
 };
 
+/** Segments fill from the left by status (rejected / declined, approved / signed, clarification, pending), not by approver order. */
+const SEG_RANK: Record<SegState, number> = { x: 0, ok: 1, c: 2, p: 3, n: 4 };
+export const sortSegs = <T extends string>(segs: T[]) => [...segs].sort((a, b) => (SEG_RANK[a as SegState] ?? 9) - (SEG_RANK[b as SegState] ?? 9));
+
 export function CtcStatusBox({ tone, icon, label, value, segs = [], foot, footIcon, tip, onClick }: {
   tone: 'ok' | 'p' | 'x' | 'none' | 'rdy'; icon: keyof typeof BOX_IC; label: string; value?: ReactNode;
   segs?: SegState[]; foot: string; footIcon?: ReactNode; tip?: string; onClick?: () => void;
@@ -283,7 +287,7 @@ export function CtcStatusBox({ tone, icon, label, value, segs = [], foot, footIc
         <span className="ctc-st__ic">{BOX_IC[icon]}</span>
         <span className="ctc-st__h"><span className="ctc-st__lb"><i />{label}</span>{value != null && value !== '' && <b className="ctc-st__v">{value}</b>}</span>
       </span>
-      <span className="ctc-st__seg">{segs.length ? segs.map((s, i) => <i key={i} className={`is-${s}`} />) : <i className="is-n" />}</span>
+      <span className="ctc-st__seg">{segs.length ? sortSegs(segs).map((s, i) => <i key={i} className={`is-${s}`} />) : <i className="is-n" />}</span>
       <span className="ctc-st__ft">{footIcon ?? IC.clock}<span>{foot}</span></span>
     </>
   );
@@ -340,7 +344,7 @@ export function CtcCounterpartiesPopup({ code, title, dbId, names, labeled, onCl
       width={1000}
       icon={IC.users}
       title={`Counterparties · ${code}`}
-      sub={`${title} — ${list.length} ${list.length === 1 ? 'counterparty' : 'counterparties'}`}
+      sub={<><MkClip text={title || 'Untitled contract'} max={60} /> — {list.length} {list.length === 1 ? 'counterparty' : 'counterparties'}</>}
       onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>{error || 'Read-only · edit from Edit CTC Contract'}</MasterPopupNote>}
       footer={<MasterPopupButton primary onClick={onClose}>Close</MasterPopupButton>}
@@ -420,7 +424,7 @@ export function CtcApproversPopup({ code, title, sent, sentTime, state, approver
   return (
     <MasterPopup className="ctc-pop" formHeader width={1040} icon={IC.shield}
       title={`Internal Approval Status · ${code}`}
-      sub={`${title} — ${headline} · ${ok} of ${approvers.length} approvers approved.`}
+      sub={<><MkClip text={title || 'Untitled contract'} max={60} /> — {headline} · {ok} of {approvers.length} approvers approved.</>}
       onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Read-only · approval status of {code}</MasterPopupNote>}
       footer={<MasterPopupButton primary onClick={onClose}>{MasterIcon.check(14, 2.6)}Close</MasterPopupButton>}>

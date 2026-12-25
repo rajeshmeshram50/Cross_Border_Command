@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../api';
+import { MkSubLine } from '../../../components/master-kit';
 import './ctc.css';
 
 export type CtcLogVersion = { v: number; label: string; status: string; date: string; by: string };
@@ -146,7 +147,7 @@ export default function CtcActivityLogs({ code, title, versions, approvers = [],
                   <div className="cal-row"><b>{e.title}</b><time>{`${p2(e.at.getHours())}:${p2(e.at.getMinutes())}:${p2(e.at.getSeconds())}`}</time></div>
                   {e.detail && <em>{e.detail}</em>}
                   {e.quote && <span className="cal-q">“{e.quote}”</span>}
-                  <span className="cal-by">{IC.user}{e.by}</span>
+                  <MkSubLine icon={IC.user} title={e.by}>{e.by}</MkSubLine>
                 </div>
               </div>
             )];
