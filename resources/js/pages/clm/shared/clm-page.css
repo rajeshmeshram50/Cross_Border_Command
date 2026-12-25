@@ -19,7 +19,6 @@
 .mk-page.clm-page .mk-tbl .mk-code { gap: 8px; }
 .mk-page.clm-page .mk-tbl .mk-code__date { line-height: 12px; letter-spacing: normal; }
 .mk-page.clm-page .mk-tbl .mk-badge { letter-spacing: normal; }
-.mk-page.clm-page .mk-tbl .mk-acts { gap: 8px; }
 html[data-cbc-module="clm"] :is(.mk-f__badge, .clm-avail) { display: inline-flex; align-items: center; gap: 6px; height: 20px; margin-block: -1px; padding: 0 8px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; color: #0e7490; font: 700 10px/1 'DM Sans', sans-serif; letter-spacing: normal; text-transform: none; white-space: nowrap; }
 html[data-cbc-module="clm"] :is(.mk-f__badge, .clm-avail)::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #06b6d4; }
 html[data-cbc-module="clm"][data-bs-theme="dark"] :is(.mk-f__badge, .clm-avail) { border-color: rgba(34, 211, 238, .4); background: rgba(34, 211, 238, .14); color: #67e8f9; }

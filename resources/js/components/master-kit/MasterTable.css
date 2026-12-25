@@ -304,7 +304,7 @@ span.mk-count:hover { transform: none; filter: none; }
 .mk-count[aria-busy="true"]:disabled { cursor: progress; filter: none; }
 
 /* ── Row actions (40px) ── */
-.mk-acts { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.mk-acts { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .mk-act {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0;
   position: relative;
