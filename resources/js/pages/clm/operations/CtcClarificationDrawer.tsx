@@ -305,12 +305,6 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
                         <button type="button" className="ccd-wt__go" onClick={() => answer(Number(ref.slice(1)) || 0)}>{REPLY}Respond</button>
                       )}
                     </div>
-                    {it.pending && mode === 'approver' && (
-                      <div className="ccd-wt">
-                        <span className="ccd-wt__dots"><i /><i /><i /></span>
-                        <span className="ccd-wt__t"><b>Awaiting {drafter}’s response</b><small>on clarification {ref} · all members will see the reply</small></span>
-                      </div>
-                    )}
                   </div>
                 </div>
               </div>
