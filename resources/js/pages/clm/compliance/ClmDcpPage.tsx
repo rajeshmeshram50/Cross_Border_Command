@@ -16,7 +16,7 @@ import {
   MkSr, MkEntity, MkTag, MkLine, MkPill, MkStack, MkCount, MkActions, MkAction,
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupInfo, MasterRequiredMark, MasterStages,
   MasterFormGrid, MasterField, MasterSubTabs, MasterPopupSearch, MasterPopupCount,
-  MasterPopupTableBox, MasterPopupEmpty, MasterPicker, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MkCodeChip, MkClip,
+  MasterPopupTableBox, MasterPicker, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MkCodeChip, MkClip,
   type MasterColumn, type MasterFilterValue, type MasterStageItem, type MasterPickOption,
 } from '../../../components/master-kit';
 import ClmFilterPopup, { ico as fxIco, type ClmFilterGroup, type ClmFilterOptions } from '../shared/ClmFilterPopup';
@@ -801,8 +801,8 @@ function SegmentRuleModal(props: {
                   <MasterTable columns={docColumns} rows={pagedDocs} rowKey={r => r.d.id}
                     rowClassName={r => (docSel[activeCat]?.[r.d.code] ? 'is-sel' : undefined)}
                     empty={docQuery
-                      ? <MasterPopupEmpty title={`No ${CAT_LABELS[activeCat]} documents match`}>Try a different search.</MasterPopupEmpty>
-                      : <MasterPopupEmpty title={`No active ${CAT_LABELS[activeCat]} documents`}>Add them in the {CAT_LABELS[activeCat]} master first.</MasterPopupEmpty>} />
+                      ? `No ${CAT_LABELS[activeCat]} documents match your search.`
+                      : `No active ${CAT_LABELS[activeCat]} documents yet. Add them in the ${CAT_LABELS[activeCat]} master first.`} />
                 )}
               </MasterPopupTableBox>
               {docTotal > 0 && (
