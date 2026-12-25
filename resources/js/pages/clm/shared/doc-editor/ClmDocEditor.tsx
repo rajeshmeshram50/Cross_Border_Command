@@ -111,6 +111,15 @@ const lockScroll = () => {
   return () => els.forEach((el, i) => { el.style.overflow = prev[i]; });
 };
 
+export function ClmDocUploadLabel({ replace }: { replace: boolean }) {
+  return (
+    <span className={`cde-up__t${replace ? ' is-rep' : ''}`}>
+      <span>Upload Word Document</span>
+      <span>Replace Word Document</span>
+    </span>
+  );
+}
+
 export default function ClmDocEditor({
   eyebrow, title = 'Draft Document Content', sub, icon = PEN, chips, editor = null, actions,
   paneIcon, paneTitle = 'Document Editor', paneSub, paneActions, side, ruler,

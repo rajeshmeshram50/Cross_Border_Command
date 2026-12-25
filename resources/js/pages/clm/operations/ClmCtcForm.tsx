@@ -12,7 +12,7 @@ import ClmInsertPlaceholderModal from '../document-masters/ClmInsertPlaceholderM
 import { clmUploadedLogo } from '../shared/doc-editor/clmHeaderLogo';
 import HeaderFooterPanel, { DEFAULT_HEADER, DEFAULT_FOOTER, formatPageNumber, type HeaderConfig, type FooterConfig } from '../../hrms/doc-templates/HeaderFooterPanel';
 import { useCtcEditor, useCtcPageCount, CtcEditorContent, waitForPagination, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins } from './CtcRichEditor';
-import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
+import ClmDocEditor, { ClmDocUploadLabel, type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
 import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
@@ -1078,7 +1078,7 @@ function Stage1(p: {
                       {!p.editLock && (
                         <button type="button" className="cde-up" disabled={docxBusy || readOnlyDoc} onClick={() => docxRef.current?.click()}
                           title={(editorLen ?? 0) > 0 ? 'Replace the current content with another Word document' : 'Upload a Word document (.docx, .doc) into the editor'}>
-                          {docxBusy ? <span className="mk-spin" aria-hidden="true" /> : DOC_IC.upload}{(editorLen ?? 0) > 0 ? 'Replace Word Document' : 'Upload Word Document'}
+                          {docxBusy ? <span className="mk-spin" aria-hidden="true" /> : DOC_IC.upload}<ClmDocUploadLabel replace={(editorLen ?? 0) > 0} />
                         </button>
                       )}
                     </>

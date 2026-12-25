@@ -188,6 +188,12 @@
 }
 .cde :is(.cde-act, .cde-up, .cde-ph-s) { zoom: var(--cde-ui-inv); }
 .cde-act svg, .cde-up svg { flex-shrink: 0; width: 16px; height: 16px; }
+.cde :is(.cde-act, .cde-up) > .mk-spin { margin: 0 2px; }
+.cde-up__t { display: inline-grid; }
+.cde-up__t > span { grid-area: 1 / 1; }
+.cde-up__t > span:last-child,
+.cde-up__t.is-rep > span:first-child { visibility: hidden; }
+.cde-up__t.is-rep > span:last-child { visibility: visible; }
 .cde-act svg { color: #0891b2; }
 .cde-act:hover, .cde-act.is-on { background: #f0fdff; border-color: #a5e6f1; }
 .cde-act:disabled { opacity: .55; cursor: not-allowed; }

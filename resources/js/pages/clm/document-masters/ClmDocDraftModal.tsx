@@ -22,7 +22,7 @@ import HeaderFooterPanel, {
 import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
 import { PARTY_HINTS, PARTY_SUPPLIER, PARTY_TITLES, expandParty } from './tradeDocParty';
 import { clmUploadedLogo } from '../shared/doc-editor/clmHeaderLogo';
-import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
+import ClmDocEditor, { ClmDocUploadLabel, type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { ClmWordImportDialog, DEFAULT_PAGE_SETUP, WORD_IMPORT_ACCEPT, clmPageSize, wordImportExt, type ClmPageSetup, type ClmWordImportMode } from '../shared/doc-editor/ClmDocChrome';
 
 const PH_GROUP_LABEL = { customer: 'Customer', consignee: 'Consignee', supplier: 'Supplier', standard: 'Standard' } as const;
@@ -883,7 +883,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           </button>
           <button type="button" className="cde-up" disabled={docxUploading || viewOnly} onClick={() => docxRef.current?.click()}
             title={hasContent ? 'Replace the current content with another Word document' : 'Upload a Word document (.docx, .doc) into the editor'}>
-            {docxUploading ? <MkSpin /> : WZ_ICON.upload}{hasContent ? 'Replace Word Document' : 'Upload Word Document'}
+            {docxUploading ? <MkSpin /> : WZ_ICON.upload}<ClmDocUploadLabel replace={hasContent} />
           </button>
         </>
       )}
