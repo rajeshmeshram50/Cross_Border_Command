@@ -65,6 +65,8 @@
   box-shadow: 0 2px 8px rgba(var(--mk-teal-rgb), .12);
 }
 .mk-strip__btn--ghost:hover { background: #fff; transform: none; box-shadow: 0 5px 16px rgba(var(--mk-teal-rgb), .22); }
+/* Busy (its request is running): the normal look, no hover lift, a progress cursor. */
+.mk-strip__btn.is-busy { cursor: progress; transform: none; }
 .mk-strip__btn svg { flex-shrink: 0; width: 14px; height: 14px; }
 .mk-strip__btn--icon { width: var(--mk-btn-h); padding: 0; }
 .mk-strip__btn--icon svg { width: 15px; height: 15px; }

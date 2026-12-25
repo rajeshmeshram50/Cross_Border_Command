@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { MasterIcon, MasterPopupButton } from '../../../components/master-kit';
+import { MasterIcon, MasterPopupButton, MkSpin } from '../../../components/master-kit';
 import { useTyping } from '../../../hooks/useTyping';
 import { TypingIndicator } from '../../../components/TypingIndicator';
 import { inits, type Clarification } from './clmOpsData';
@@ -54,6 +54,7 @@ type Item =
   | { kind: 'event'; at: number; time: string; day: string; who: string; text: string; tone: 'ok' | 'x' };
 
 const MAX = 2000;
+const PAGE = 10;
 const STATE_LABEL: Record<CtcState, string> = { ok: 'Fully approved', p: 'Approval pending', x: 'Rejected', c: 'Clarification' };
 const svg = (d: ReactNode, w = 2.2) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
@@ -90,6 +91,10 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
   const [resolving, setResolving] = useState(0);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  /* The latest PAGE messages show first; scrolling to the top loads the next PAGE older ones (loader, scroll position kept). */
+  const [shown, setShown] = useState(PAGE);
+  const [older, setOlder] = useState(false);
+  const keep = useRef<{ h: number; top: number } | null>(null);
   const { typingName, notifyTyping, stopTyping } = useTyping(code, { expect: [createdBy, ...approvers.map(a => a.name), ...list.map(c => c.by)] });
 
   const waiting = list.filter(c => !c.response).length;
@@ -140,6 +145,33 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
   items.sort((x, y) => x.at - y.at);
 
   useLayoutEffect(() => { const el = bodyRef.current; if (el) el.scrollTop = el.scrollHeight; }, [items.length]);
+  useLayoutEffect(() => {
+    const el = bodyRef.current, k = keep.current;
+    if (el && k) { el.scrollTop = el.scrollHeight - k.h + k.top; keep.current = null; }
+  }, [shown]);
+  /* A new message joins the window instead of pushing its oldest message out. */
+  const seenLen = useRef(items.length);
+  useLayoutEffect(() => {
+    const grew = items.length - seenLen.current;
+    seenLen.current = items.length;
+    if (grew > 0 && grew < items.length) setShown(n => n + grew); // not the first load of the conversation
+  }, [items.length]);
+  const from = Math.max(0, items.length - shown);
+  /* Short messages that do not fill the panel cannot be scrolled up: load older ones until it scrolls. */
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (el && from > 0 && el.scrollHeight <= el.clientHeight + 40) setShown(n => n + PAGE);
+  }, [from]);
+  const onScroll = () => {
+    const el = bodyRef.current;
+    if (!el || older || from === 0 || el.scrollTop > 40) return;
+    setOlder(true);
+    window.setTimeout(() => {
+      keep.current = { h: el.scrollHeight, top: el.scrollTop };
+      setShown(n => n + PAGE);
+      setOlder(false);
+    }, 350);
+  };
 
   const close = () => { if (sending) return; stopTyping(); p.onClose(); };
 
@@ -241,7 +273,12 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
           </div>
         </div>
 
-        <div className="ccd-body" ref={bodyRef}>
+        <div className="ccd-body" ref={bodyRef} onScroll={onScroll}>
+          {from > 0 && (
+            <div className="ccd-more" aria-live="polite">
+              {older ? <><MkSpin />Loading earlier messages…</> : <>Scroll up for {Math.min(PAGE, from)} earlier message{Math.min(PAGE, from) === 1 ? '' : 's'} · {from} more</>}
+            </div>
+          )}
           {items.length === 0 && (
             <div className="ccd-empty">
               <div className="ccd-empty__ring"><span>{BUBBLE}</span></div>
@@ -261,7 +298,8 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
               )}
             </div>
           )}
-          {items.map((it, i) => {
+          {items.slice(from).map((it, j) => {
+            const i = from + j;
             const sep = it.day && it.day !== lastDay ? <div className="ccd-day"><span>{it.day}</span></div> : null;
             if (it.day) lastDay = it.day;
             if (it.kind === 'event') {

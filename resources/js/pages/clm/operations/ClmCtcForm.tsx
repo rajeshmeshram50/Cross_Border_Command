@@ -1199,7 +1199,7 @@ function Stage1(p: {
               (() => {
               const waiting = navBusy;
               return (
-              <MasterHeaderButton onClick={midNext} disabled={waiting}>
+              <MasterHeaderButton onClick={midNext} busy={waiting}>
                 {navBusy ? 'Loading…' : 'Save & Next'}
                 {waiting
                   ? <svg className="ctc-spin" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
@@ -1229,7 +1229,7 @@ function Stage1(p: {
                 );
               })()
             ) : (
-              <MasterHeaderButton disabled={draftSaving || !htmlTextLength(p.draft ?? '')} title={htmlTextLength(p.draft ?? '') ? undefined : 'Write the contract content in the full page editor to enable'} onClick={saveDraftClick}>
+              <MasterHeaderButton busy={draftSaving} disabled={!htmlTextLength(p.draft ?? '')} title={htmlTextLength(p.draft ?? '') ? undefined : 'Write the contract content in the full page editor to enable'} onClick={saveDraftClick}>
                 {draftSaving ? <span className="mk-spin" aria-hidden="true" /> : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>}
                 {draftSaving ? 'Saving…' : 'Save Contract Draft'}
               </MasterHeaderButton>
@@ -1481,9 +1481,9 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
           </MasterHeaderButton>
         )}
         {executed && (<>
-          <MasterHeaderButton ghost disabled={files.viewing} onClick={files.viewSigned}>{files.viewing ? <span className="mk-spin" aria-hidden="true" /> : ICON_EYE}View Signed Copy</MasterHeaderButton>
-          <MasterHeaderButton ghost disabled={files.downloading} onClick={files.downloadSigned}>{files.downloading ? <span className="mk-spin" aria-hidden="true" /> : ICON_DL}Download Signed Copy</MasterHeaderButton>
-          <MasterHeaderButton disabled={!sigReqId || files.dlCert} onClick={files.downloadCertificate} title={sigReqId ? undefined : 'Available once the e-sign request is complete'}>{files.dlCert ? <span className="mk-spin" aria-hidden="true" /> : ICON_CERT}Download Certificate</MasterHeaderButton>
+          <MasterHeaderButton ghost busy={files.viewing} onClick={files.viewSigned}>{files.viewing ? <span className="mk-spin" aria-hidden="true" /> : ICON_EYE}View Signed Copy</MasterHeaderButton>
+          <MasterHeaderButton ghost busy={files.downloading} onClick={files.downloadSigned}>{files.downloading ? <span className="mk-spin" aria-hidden="true" /> : ICON_DL}Download Signed Copy</MasterHeaderButton>
+          <MasterHeaderButton busy={files.dlCert} disabled={!sigReqId} onClick={files.downloadCertificate} title={sigReqId ? undefined : 'Available once the e-sign request is complete'}>{files.dlCert ? <span className="mk-spin" aria-hidden="true" /> : ICON_CERT}Download Certificate</MasterHeaderButton>
         </>)}
         {executed && (
           <MasterHeaderButton className="cff-ok" onClick={onSave}>{ICON_CHECK}Contract Stored in Repository</MasterHeaderButton>

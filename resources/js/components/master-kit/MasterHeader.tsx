@@ -65,9 +65,11 @@ export function useMasterPageLock(busy: boolean) {
 }
 
 /** Header-strip button; `ghost` = white outline style; `icon` = 40px square, icon only (give it an aria-label). */
-export function MasterHeaderButton({ ghost, icon, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ghost?: boolean; icon?: boolean }) {
+/** `busy`: its request is running, so it is locked but keeps its normal look (not the disabled one); show the spinner in children. */
+export function MasterHeaderButton({ ghost, icon, busy, disabled, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { ghost?: boolean; icon?: boolean; busy?: boolean }) {
   return (
-    <button type="button" {...rest} className={cx('mk-strip__btn', ghost && 'mk-strip__btn--ghost', icon && 'mk-strip__btn--icon', className)}>
+    <button type="button" {...rest} disabled={disabled || busy} aria-busy={busy || undefined}
+      className={cx('mk-strip__btn', ghost && 'mk-strip__btn--ghost', icon && 'mk-strip__btn--icon', busy && 'is-busy', className)}>
       {children}
     </button>
   );

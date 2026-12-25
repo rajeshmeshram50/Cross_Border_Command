@@ -168,6 +168,8 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
       spellCount: r.issues.length, grammarCount: g.issues.length,
       sentences: g.sentences,
       placeholders: (draft.match(/\{\{[^{}]+\}\}/g) ?? []).length,
+      // A clause from the library goes in as its <h3> name heading (as the clause picker counts them).
+      clauses: [...draft.matchAll(/<h3\b[^>]*>([\s\S]*?)<\/h3>/gi)].filter(m => m[1].replace(/<[^>]+>|&nbsp;/g, '').trim()).length,
     };
   }, [draft, full]);
 
@@ -324,7 +326,8 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
                 <div className="csp-cq__strip">
                   <span><b>{review.words}</b>words</span><i />
                   <span><b>{review.sentences}</b>{review.sentences === 1 ? 'sentence' : 'sentences'}</span><i />
-                  <span><b>{review.placeholders}</b>{review.placeholders === 1 ? 'placeholder' : 'placeholders'}</span>
+                  <span><b>{review.placeholders}</b>{review.placeholders === 1 ? 'placeholder' : 'placeholders'}</span><i />
+                  <span><b>{review.clauses}</b>{review.clauses === 1 ? 'clause' : 'clauses'}</span>
                 </div>
                 <div className="csp-cq__mets">
                   {meter(I.pen, 'Grammar', review.grammar, review.grammarCount ? plural(review.grammarCount, 'issue', 'issues') : 'No grammar issues')}

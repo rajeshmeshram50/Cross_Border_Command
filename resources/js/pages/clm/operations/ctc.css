@@ -233,6 +233,9 @@ button.ctc-st:hover { transform: translateY(-1px); border-color: #a5e6f1; box-sh
 [data-bs-theme="dark"] .ccd-sug > button { border-color: rgba(34, 211, 238, .22); background: rgba(255, 255, 255, .03); color: #e2e8f0; }
 [data-bs-theme="dark"] .ccd-sug > button:hover { border-color: rgba(103, 232, 249, .5); background: rgba(34, 211, 238, .08); }
 [data-bs-theme="dark"] .ccd-sug > button > span { background: rgba(34, 211, 238, .12); color: #67e8f9; }
+/* Top of the conversation: older messages load 10 at a time while scrolling up. */
+.ccd-more { flex: 0 0 auto; align-self: center; display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; border: 1px solid #cdeef5; border-radius: 999px; background: #fff; font: 700 10.5px/1 var(--ccd-f); color: #0e7490; box-shadow: 0 6px 14px -12px rgba(8, 80, 110, .5); }
+.ccd-more > .mk-spin { width: 12px; height: 12px; }
 .ccd-day { position: relative; display: flex; justify-content: center; margin-top: 4px; }
 .ccd-day::before { content: ''; position: absolute; top: 11px; left: 12%; right: 12%; height: 1px; background: linear-gradient(90deg, transparent, #cdeef5 20%, #cdeef5 80%, transparent); }
 .ccd-day > span { position: relative; display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; font: 700 9px/1 var(--ccd-f); letter-spacing: .06em; text-transform: uppercase; color: #0e7490; }
@@ -338,6 +341,7 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 [data-bs-theme="dark"] .ccd-row.is-me .ccd-bb { background: linear-gradient(145deg, #0b4f63 0, #0e6f87 60%, #0e7490 100%); box-shadow: none; }
 
 [data-bs-theme="dark"] .ccd-body { background: #0b1a24; }
+[data-bs-theme="dark"] .ccd-more { border-color: var(--mk-d-line); background: rgba(255, 255, 255, .04); color: #67e8f9; box-shadow: none; }
 [data-bs-theme="dark"] :is(.ccd-grp, .ccd-comp, .ccd-ft) { background: #0f2230; box-shadow: none; border-top: 1px solid rgba(255, 255, 255, .08); }
 [data-bs-theme="dark"] :is(.ccd-grp__t > b, .ccd-mt > b, .ccd-ft__t > b, .ccd-empty > b, .ccd-ev > span > b) { color: #f1f5f9; }
 [data-bs-theme="dark"] .ccd-hint.is-err { color: #fca5a5; }
