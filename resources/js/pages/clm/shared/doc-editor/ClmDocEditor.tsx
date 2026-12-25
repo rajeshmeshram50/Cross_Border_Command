@@ -198,17 +198,13 @@ export default function ClmDocEditor({
         const fr = foot?.getBoundingClientRect();
         const topPage = 1 + (hr ? gaps.filter(t => t < hr.bottom).length : 0);
         const bottomPage = 1 + (fr ? gaps.filter(t => t < fr.top).length : 0);
+        const top = Math.round((hr?.height ?? 0) + 8);
+        const bottom = Math.round((fr?.height ?? 0) + 8);
         const headOff = !onPage(head, topPage);
         const footOff = !onPage(foot, bottomPage);
         if (head && head.hasAttribute('data-hf-off') !== headOff) head.toggleAttribute('data-hf-off', headOff);
-        const firstBox = topPage === 1 ? head?.querySelector<HTMLElement>(':scope > .tpl-hf-first') : null;
-        const firstOn = !!firstBox;
+        const firstOn = topPage === 1 && !!head?.querySelector(':scope > .tpl-hf-first');
         if (head && head.hasAttribute('data-hf-first') !== firstOn) head.toggleAttribute('data-hf-first', firstOn);
-        const headH = hr ? Math.max(hr.bottom, firstBox?.getBoundingClientRect().bottom ?? 0) - hr.top : 0;
-        const free = !!scroller && headH + (fr?.height ?? 0) > scroller.clientHeight / 2;
-        if (shell && shell.hasAttribute('data-hf-free') !== free) shell.toggleAttribute('data-hf-free', free);
-        const top = free ? 5 : Math.round((hr?.height ?? 0) + 8);
-        const bottom = free ? 5 : Math.round((fr?.height ?? 0) + 8);
         if (foot && foot.hasAttribute('data-hf-off') !== footOff) foot.toggleAttribute('data-hf-off', footOff);
         const label = pageLabel.current?.(bottomPage, total) ?? String(bottomPage);
         foot?.querySelectorAll('.tpl-page-num').forEach(el => setText(el, label));
@@ -236,8 +232,6 @@ export default function ClmDocEditor({
       ctcRepaginate(editor);
     });
     ro.observe(editor.view.dom);
-    const so = new ResizeObserver(live);
-    if (scroller) so.observe(scroller);
     const dom = editor.view.dom;
     dom.addEventListener(CTC_PAGINATED_EVENT, live);
     scroller?.addEventListener('scroll', live, { passive: true });
@@ -248,7 +242,6 @@ export default function ClmDocEditor({
       cancelAnimationFrame(liveFrame);
       mo.disconnect();
       ro.disconnect();
-      so.disconnect();
       dom.removeEventListener(CTC_PAGINATED_EVENT, live);
       scroller?.removeEventListener('scroll', live);
       window.removeEventListener('resize', live);
@@ -256,7 +249,6 @@ export default function ClmDocEditor({
       head?.removeAttribute('data-hf-off');
       head?.removeAttribute('data-hf-first');
       foot?.removeAttribute('data-hf-off');
-      shell?.removeAttribute('data-hf-free');
       setCtcSheet(canvas, null);
       if (!editor.isDestroyed) ctcRepaginate(editor);
     };
