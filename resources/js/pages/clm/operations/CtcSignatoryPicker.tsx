@@ -102,7 +102,7 @@ export default function CtcSignatoryPicker({ code, title, parties, initial, busy
   const list = openParty ? openParty.contacts.map((c, j) => ({ c, j })).filter(({ c }) => !ql || [c.name, c.title, c.email, c.phone].join(' ').toLowerCase().includes(ql)) : [];
 
   return (
-    <MasterPopup formHeader width={parties.length > 1 ? 1040 : 640} zIndex={zIndex} busy={busy} className="esp"
+    <MasterPopup formHeader width={parties.length > 1 ? 1040 : 640} zIndex={zIndex} busy={busy} className="ctc-pop esp"
       icon={I.user} title={`Select Signatories · ${code}`}
       sub={`Choose one contact person per counterparty for ${title || 'this contract'}`}
       onClose={onClose}

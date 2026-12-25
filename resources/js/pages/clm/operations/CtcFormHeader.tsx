@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import Tooltip from '../../../components/ui/Tooltip';
+import { Shimmer } from '../../../components/ui/Shimmer';
 import { IC } from './ctcListKit';
+import '../../../components/master-kit/MasterHeader.css';
 import './ctc.css';
 
 export type CtcFormStep = { n: number; label: string; sub: string };
@@ -14,6 +16,8 @@ export type CtcFormHeaderAction = {
 
 export type CtcFormHeaderProps = {
   code: string;
+  /** The new contract's code is still being fetched: show a shimmer in its place. */
+  codeLoading?: boolean;
   status: string;
   steps: CtcFormStep[];
   current: number;
@@ -31,7 +35,6 @@ const svg = (d: ReactNode, w = 2.2) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
 );
 const I = {
-  doc: svg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></>, 2),
   chevron: svg(<polyline points="6 9 12 15 18 9" />, 2.8),
   close: svg(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 2.6),
   tick: svg(<polyline points="20 6 9 17 4 12" />, 3.2),
@@ -59,9 +62,10 @@ export default function CtcFormHeader(p: CtcFormHeaderProps) {
     <div className={`cfh${collapsed ? ' is-collapsed' : ''}`}>
       <div className="cfh-strip">
         <div className="cfh-left">
-          <div className="cfh-av"><span>{I.doc}</span><i /></div>
+          {/* Same avatar as the Case to Case list header (master-kit MasterHeader). */}
+          <span className="mk-strip__avatar">{IC.docText}<span className="mk-strip__dot" /></span>
           <div className="cfh-ttl">
-            <div className="cfh-id">{p.code}</div>
+            <div className="cfh-id">{p.codeLoading ? <Shimmer width={96} height={20} radius={6} /> : p.code}</div>
             <div className="cfh-eb"><i />Case to Case Contract · {p.status}</div>
           </div>
         </div>

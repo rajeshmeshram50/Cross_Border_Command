@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { checkSpelling } from '../../../utils/spellCheck';
+import { checkGrammar } from './ctcGrammar';
 import './ctc.css';
 
 export type CtcSummaryParty = { name: string; initials?: string; code?: string | number; type: string; referred?: string };
@@ -141,10 +142,16 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
   const review = useMemo(() => {
     if (!draft.trim() || draft.length > REVIEW_MAX_CHARS) return null;
     const r = checkSpelling(draft);
-    const text = draft.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ');
+    const g = checkGrammar(draft, r.words);
+    // Same weighting as the prototype: spelling and grammar count half each.
     return {
-      score: r.score, words: r.words, issues: r.issues,
-      sentences: (text.match(/[^.!?]+[.!?]+/g) ?? []).length,
+      score: Math.round(0.5 * r.score + 0.5 * g.score), spell: r.score, grammar: g.score, words: r.words,
+      issues: [
+        ...r.issues.map(it => ({ kind: 'sp' as const, text: <>“{it.word}”{it.suggestion ? <> — try <b>{it.suggestion}</b></> : null}</> })),
+        ...g.issues.map(it => ({ kind: 'gr' as const, text: <>{it.message}</> })),
+      ],
+      spellCount: r.issues.length, grammarCount: g.issues.length,
+      sentences: g.sentences,
       placeholders: (draft.match(/\{\{[^{}]+\}\}/g) ?? []).length,
     };
   }, [draft]);
@@ -155,6 +162,13 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
   const term = termOf(p.effDate, p.endDate);
   const tile = (icon: ReactNode, label: string, value?: string) => (
     <div className="ctq-hc"><span className="ctq-hc__ic">{icon}</span><span className="ctq-hc__t"><small>{label}</small><b title={value || undefined}>{value || '—'}</b></span></div>
+  );
+  const meter = (icon: ReactNode, label: string, value: number, sub: string) => (
+    <div className="csp-cqm">
+      <div className="csp-cqm__hd"><span className="csp-cqm__ic">{icon}</span><span className="csp-cqm__l">{label}</span><b>{value}<small>%</small></b></div>
+      <svg className="csp-cqm__tr" aria-hidden="true"><rect width={`${value}%`} height="100%" rx="3" /></svg>
+      <span className="csp-cqm__s">{sub}</span>
+    </div>
   );
   const kv = (icon: ReactNode, label: string, value?: string, extra?: string) => (
     <div className="ctq-kv">
@@ -289,7 +303,7 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
                   <div className="csp-cq__t">
                     <span className="csp-cq__pill"><i />{review.score >= 90 ? 'Excellent' : review.score >= 75 ? 'Good' : review.score >= 60 ? 'Fair' : 'Needs work'}</span>
                     <b>Draft Quality Score</b>
-                    <small>Automated spelling check</small>
+                    <small>Automated grammar &amp; spelling check</small>
                   </div>
                 </div>
                 <div className="csp-cq__strip">
@@ -297,23 +311,22 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
                   <span><b>{review.sentences}</b>{review.sentences === 1 ? 'sentence' : 'sentences'}</span><i />
                   <span><b>{review.placeholders}</b>{review.placeholders === 1 ? 'placeholder' : 'placeholders'}</span>
                 </div>
-                <div className="csp-cqm">
-                  <div className="csp-cqm__hd"><span className="csp-cqm__ic">{I.spell}</span><span className="csp-cqm__l">Spelling</span><b>{review.score}<small>%</small></b></div>
-                  <svg className="csp-cqm__tr" aria-hidden="true"><rect width={`${review.score}%`} height="100%" rx="3" /></svg>
-                  <span className="csp-cqm__s">{review.issues.length ? plural(review.issues.length, 'mistake', 'mistakes') : 'No spelling mistakes'}</span>
+                <div className="csp-cq__mets">
+                  {meter(I.pen, 'Grammar', review.grammar, review.grammarCount ? plural(review.grammarCount, 'issue', 'issues') : 'No grammar issues')}
+                  {meter(I.spell, 'Spelling', review.spell, review.spellCount ? plural(review.spellCount, 'mistake', 'mistakes') : 'No spelling mistakes')}
                 </div>
                 {review.issues.length ? (
                   <div className="csp-iss">
                     <div className="csp-iss__hd"><span>{I.bulb}Suggestions</span><em>{Math.min(4, review.issues.length)} of {review.issues.length}</em></div>
                     {review.issues.slice(0, 4).map((it, i) => (
-                      <div className="csp-is" key={`${it.word}-${i}`}>
-                        <span className="csp-is__k">Spelling</span>
-                        <span className="csp-is__m">“{it.word}”{it.suggestion ? <> — try <b>{it.suggestion}</b></> : null}</span>
+                      <div className="csp-is" key={i}>
+                        <span className={`csp-is__k${it.kind === 'gr' ? ' is-gr' : ''}`}>{it.kind === 'gr' ? 'Grammar' : 'Spelling'}</span>
+                        <span className="csp-is__m">{it.text}</span>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <div className="csp-okbox"><span>{I.check}</span><div><b>Reads cleanly</b><small>No spelling issues found in the draft.</small></div></div>
+                  <div className="csp-okbox"><span>{I.check}</span><div><b>Reads cleanly</b><small>No grammar or spelling issues found in the draft.</small></div></div>
                 )}
               </div>
             ) : (

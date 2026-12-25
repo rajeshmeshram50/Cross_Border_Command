@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import api from '../../../api';
 import './ctc.css';
 
 export type CtcLogVersion = { v: number; label: string; status: string; date: string; by: string };
@@ -7,6 +8,7 @@ export type CtcLogSigner = { name: string; role?: string; signed: boolean; signe
 export type CtcLogApprover = { name?: string; role?: string; status?: string; acted_at?: string; remark?: string };
 
 type Tone = 't' | 'ok' | 'x' | 'am' | 'in' | 'vi';
+type TimelineEvent = { type?: string; text?: string | null; by?: string | null; at_iso?: string | null; at?: string | null; clarification_id?: number | null };
 type Entry = { at: Date; title: string; detail?: string; quote?: string; by: string; tone: Tone; icon: ReactNode };
 
 const svg = (d: ReactNode, w = 2.2) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
@@ -27,6 +29,9 @@ const CAT: Record<string, { tone: Tone; icon: ReactNode }> = {
   ver: { tone: 'vi', icon: svg(<><path d="M3 3v5h5" /><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" /><polyline points="12 7 12 12 15 14" /></>) },
   cp: { tone: 't', icon: svg(<><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /></>) },
   nw: { tone: 'vi', icon: svg(<><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>, 2.6) },
+  cq: { tone: 'am', icon: svg(<><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" /></>) },
+  rs: { tone: 't', icon: svg(<><polyline points="9 10 4 15 9 20" /><path d="M20 4v7a4 4 0 0 1-4 4H4" /></>) },
+  nt: { tone: 'in', icon: svg(<><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></>) },
   sv: { tone: 't', icon: svg(<><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /></>) },
 };
 const catOf = (title: string) => {
@@ -74,12 +79,38 @@ function build(versions: CtcLogVersion[], approvers: CtcLogApprover[], signers: 
     .filter(e => { const k = `${e.title.toLowerCase()}|${Math.floor(e.at.getTime() / 60000)}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
-export default function CtcActivityLogs({ code, title, versions, approvers = [], signers = [], zIndex, onClose }: {
+/** Clarifications, responses and notes from GET /timeline (versions and approver actions come in as props). */
+const talkOf = (events: TimelineEvent[]): Entry[] => {
+  let n = 0;
+  const nums = new Map<number, number>();
+  return events.flatMap(e => {
+    const at = parse(e.at_iso ?? e.at);
+    if (!at) return [];
+    const make = (k: keyof typeof CAT, title: string, detail: string): Entry[] => [{ at, title, detail, quote: e.text || undefined, by: e.by || detail, tone: CAT[k].tone, icon: CAT[k].icon }];
+    if (e.type === 'clarification') { const no = ++n; if (e.clarification_id) nums.set(e.clarification_id, no); return make('cq', `Clarification #${no} raised`, 'Internal approver'); }
+    if (e.type === 'response') { const no = e.clarification_id ? nums.get(e.clarification_id) : undefined; return make('rs', `Response${no ? ` to clarification #${no}` : ''}`, 'Drafter'); }
+    if (e.type === 'note') return make('nt', 'Note shared with approvers', 'Visible to everyone');
+    return [];
+  });
+};
+
+export default function CtcActivityLogs({ code, title, versions, approvers = [], signers = [], dbId, zIndex, onClose }: {
   code: string; title: string; versions: CtcLogVersion[]; approvers?: CtcLogApprover[]; signers?: CtcLogSigner[];
+  /** When given, clarifications, responses and notes are loaded from the contract's timeline. */
+  dbId?: number | null;
   zIndex?: number; onClose: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const entries = useMemo(() => build(versions, approvers, signers), [versions, approvers, signers]);
+  const [talk, setTalk] = useState<Entry[]>([]);
+  useEffect(() => {
+    if (!dbId) return;
+    let alive = true;
+    api.get<{ data?: { events?: TimelineEvent[] } }>(`/clm/ctc-contracts/${dbId}/timeline`)
+      .then(r => { if (alive) setTalk(talkOf(r.data?.data?.events ?? [])); })
+      .catch(() => { /* the version and approver history still shows */ });
+    return () => { alive = false; };
+  }, [dbId]);
+  const entries = useMemo(() => [...build(versions, approvers, signers), ...talk].sort((a, b) => b.at.getTime() - a.at.getTime()), [versions, approvers, signers, talk]);
   const close = () => { setOpen(false); window.setTimeout(onClose, 260); };
 
   useEffect(() => {
