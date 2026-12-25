@@ -21,7 +21,7 @@ import {
   type Approver, type Detail,
 } from './ctcListKit';
 import CtcClarificationDrawer, { type CtcNote } from './CtcClarificationDrawer';
-import CtcViewPopup from './CtcViewPopup';
+import CtcDocPreview from './CtcDocPreview';
 import './ctc.css';
 
 type SentRow = AwsContract & {
@@ -326,12 +326,8 @@ export default function ClmAgreementsSentPage() {
       {cpsFor && <CtcCounterpartiesPopup code={cpsFor.id} title={cpsFor.title} dbId={cpsFor.dbId} names={cpsFor.cp} labeled={cpsFor.cpLabeled} onClose={() => setCpsFor(null)} />}
       {apprFor && <CtcApproversPopup code={apprFor.id} title={apprFor.title} sent={apprFor.date} sentTime={sentTimeOf(apprFor)} state={stateOf(apprFor)} approvers={apprFor.approvers ?? []} rejReason={apprFor.rejReason} onClose={() => setApprFor(null)} />}
       {viewFor && (
-        <CtcViewPopup code={viewFor.id} title={viewFor.title} dbId={viewFor.dbId} type={viewType}
-          typeCode={typeCodeOf(viewFor) || (viewType ? typeCodes[viewType.trim().toLowerCase()] : undefined)}
-          from={viewFor.effDate} to={viewFor.endDate} org={viewFor.org} createdBy={viewFor.createdBy}
-          onShare={() => { setClarId(viewFor.id); setViewFor(null); }}
-          onEdit={lockWhy(viewFor) ? undefined : () => navigate(`/clm/case-to-case?edit=${viewFor.dbId}&back=sent`)}
-          onClose={() => setViewFor(null)} />
+        <CtcDocPreview dbId={viewFor.dbId} onClose={() => setViewFor(null)}
+          sub={[viewFor.title.trim(), viewFor.id, viewType].filter(Boolean).join(' · ')} />
       )}
       {clarRow && (
         <CtcClarificationDrawer mode="owner" code={clarRow.id} title={clarRow.title} state={stateOf(clarRow)}

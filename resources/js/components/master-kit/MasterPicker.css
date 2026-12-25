@@ -29,7 +29,10 @@
   border: 1px solid #bfeaf2; border-radius: 999px; background: #ecfeff;
   font-size: 11px; font-weight: 700; line-height: 1; color: #0c2c3a; white-space: nowrap;
 }
-.mk-pick__chip > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.mk-pick__chip > .mk-pick__chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Code after the name (chipCode): a light divider, then the code; it never shrinks. */
+.mk-pick__chip-code { flex-shrink: 0; padding-left: 6px; border-left: 1px solid #bfe9f1; font-size: 10px; font-weight: 700; letter-spacing: .1px; color: #0891b2; }
+[data-bs-theme="dark"] .mk-pick__chip-code { border-left-color: rgba(34, 211, 238, .3); color: #67e8f9; }
 /* "+N more" badge */
 .mk-pick__more {
   flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
@@ -115,7 +118,7 @@
   border: 1px solid #a7c4cf; background: #fff; color: transparent;
 }
 .mk-pick__box svg { width: 11px; height: 11px; }
-.mk-pick__opt.is-on .mk-pick__box { color: #fff; border-color: transparent; background: linear-gradient(135deg, #22d3ee, #0891b2) border-box; }
+.mk-pick__opt.is-on .mk-pick__box { color: #fff; border-color: transparent; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); background-origin: border-box; }
 
 /* Body: title row (name, code, tag) and detail line */
 .mk-pick__b { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -125,7 +128,7 @@
 .mk-pick__code {
   flex-shrink: 0; display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 7px;
   font-size: 10px; font-weight: 800; line-height: 1; letter-spacing: .3px; color: #fff; white-space: nowrap;
-  background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   box-shadow: 0 4px 10px -6px rgba(8, 145, 178, .9), inset 0 1px 0 rgba(255, 255, 255, .25);
 }
 .mk-pick__m { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; font-size: 10.5px; font-weight: 500; line-height: 1.3; color: #64748b; white-space: nowrap; }
@@ -286,7 +289,7 @@
 .mk-pick__menu.is-flat .mk-pick__opt { margin-bottom: 2px; border-color: transparent; background: transparent; box-shadow: none; }
 .mk-pick__menu.is-flat .mk-pick__opt:hover:not(.is-on) { border-color: transparent; background: #f2fbfd; }
 .mk-pick__menu.is-flat .mk-pick__opt.is-on { border-color: #a5e6f1; background: #ecfeff; box-shadow: none; }
-.mk-pick__tick { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: 0 4px 8px -4px rgba(8, 145, 178, .7); }
+.mk-pick__tick { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; color: #fff; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 4px 8px -4px rgba(8, 145, 178, .7); }
 .mk-pick__tick > svg { width: 11px; height: 11px; }
 [data-bs-theme="dark"] .mk-pick__menu.is-flat .mk-pick__opt { background: transparent; border-color: transparent; }
 [data-bs-theme="dark"] .mk-pick__menu.is-flat .mk-pick__opt:hover:not(.is-on) { background: rgba(255, 255, 255, .04); border-color: transparent; }
@@ -296,8 +299,8 @@
 .mk-pick__ft-n > b { font-weight: 800; color: #0e7490; }
 .mk-pick__ft-clr { padding: 0; border: 0; background: none; cursor: pointer; font: 800 11px/1 var(--mk-font); color: #0891b2; }
 .mk-pick__ft-clr:hover { text-decoration: underline; }
-.mk-pick__done { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border: 0; border-radius: 9px; cursor: pointer; color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .7); font: 800 11.5px/1 var(--mk-font); }
-.mk-pick__done > svg { width: 11px; height: 11px; }
+/* Done is MasterHeaderButton (.mk-strip__btn); here only its place on the right. */
+.mk-pick__done { margin-left: auto; }
 [data-bs-theme="dark"] .mk-pick__ft { background: rgba(255, 255, 255, .03); border-top-color: var(--mk-d-line); color: #94a3b8; }
 [data-bs-theme="dark"] .mk-pick__ft-n > b, [data-bs-theme="dark"] .mk-pick__ft-clr { color: #67e8f9; }
 .mk-pick__menu.is-flat .mk-pick__search { height: 38px; border: 1.5px solid #cdeef5; border-radius: 11px; background: #fff; }

@@ -15,7 +15,7 @@ import { ClmTableSkeleton } from '../shared/clmKitForm';
 import { type CtcVersion } from './clmCtcModals';
 import CtcVersionsPopup from './CtcVersionsPopup';
 import CtcRejectPopup from './CtcRejectPopup';
-import CtcViewPopup from './CtcViewPopup';
+import CtcDocPreview from './CtcDocPreview';
 import {
   IC, saveBlob, useCtcLookups, useCtcExtras,
   CtcTypeCell, CtcPartyCell, CtcOrgCell, CtcTermCell, CtcApprovalBar, CtcCounterpartiesPopup, CtcApproversPopup, CtcDownloadMenu,
@@ -344,6 +344,8 @@ export default function ClmAgreementsToApprovePage() {
               <MkAction soft icon={IC.bubble} label={clarLabel} disabled={!open && !n} onClick={() => setClarId(r.id)} />
               {n > 0 && <em>{n}</em>}
             </span>
+            <MkAction soft icon={IC.ok} label={open ? 'Approve Contract' : 'Approve Contract · only a contract awaiting your decision can be approved'} disabled={!open}
+              onClick={() => setApproveId(r.id)} />
             <MkAction soft icon={IC.ban} label={open ? 'Reject Contract' : 'Reject Contract · only a contract awaiting your decision can be rejected'} disabled={!open}
               onClick={() => setRejectId(r.id)} />
             <span onClickCapture={(e) => {
@@ -425,20 +427,10 @@ export default function ClmAgreementsToApprovePage() {
         return <CtcVersionsPopup code={verFor.code} dbId={verFor.dbId} versions={verFor.versions} rounds={verFor.rounds} sub={sub} onClose={() => setVerFor(null)} />;
       })()}
 
-      {reviewContract && (() => {
-        const i = infoOf(reviewContract);
-        const open = reviewContract.status === 'pending' || reviewContract.status === 'clarification';
-        return (
-          <CtcViewPopup code={reviewContract.id} title={reviewContract.title} dbId={reviewContract.dbId} type={i.type} typeCode={i.typeCode}
-            from={i.from} to={i.to} org={i.org} createdBy={reviewContract.createdBy} approver
-            rejectedNote={reviewContract.status === 'rejected' ? (reviewContract.rejReason ?? '') : undefined}
-            rejectedBy={rejectedBy(reviewContract, user?.name) ?? undefined}
-            onClarify={open ? () => { setClarId(reviewContract.id); setReviewId(null); } : undefined}
-            onReject={open ? () => setRejectId(reviewContract.id) : undefined}
-            onApprove={open ? () => setApproveId(reviewContract.id) : undefined}
-            onClose={() => setReviewId(null)} />
-        );
-      })()}
+      {reviewContract && (
+        <CtcDocPreview dbId={reviewContract.dbId} onClose={() => setReviewId(null)}
+          sub={[reviewContract.title.trim(), reviewContract.id, infoOf(reviewContract).type].filter(Boolean).join(' · ')} />
+      )}
       {clarRow && (() => {
         const i = infoOf(clarRow), x = extra[clarRow.dbId];
         const open = clarRow.status === 'pending' || clarRow.status === 'clarification';
