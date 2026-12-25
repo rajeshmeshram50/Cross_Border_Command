@@ -1076,6 +1076,9 @@ class ClmSignatureController extends Controller
                                 } catch (\Throwable $e) {
                                     Log::warning('CTC signed artifact fetch failed: ' . $e->getMessage());
                                 }
+                            } elseif (empty($sr->certificate_path) && $reqStatus === 'completed') {
+                                // The documents came down before Zoho issued the certificate: get it now.
+                                $this->fetchCertificate($sr);
                             }
                         }
                     }
@@ -2279,15 +2282,33 @@ class ClmSignatureController extends Controller
         $row  = ClmSignatureRequest::query()->forUser($user)->findOrFail($id);
 
         $path = $row->certificate_path;
-        if ((!$path || !Storage::disk('public')->exists($path)) && $row->status === 'completed') {
-            $details = $this->zoho->getRequest($row->zoho_request_id);
-            $this->fetchSignedArtifacts($row, $details);
-            $row->refresh();
-            $path = $row->certificate_path;
-        }
-
         if (!$path || !Storage::disk('public')->exists($path)) {
-            return response()->json(['status' => false, 'message' => 'Certificate not available'], 404);
+            if (!$row->zoho_request_id) {
+                return response()->json(['status' => false, 'message' => 'Certificate not available: this request was not sent through Zoho Sign.'], 404);
+            }
+            /* Ask Zoho, not our own status: the row can be marked completed (every signer signed)
+               a moment before Zoho completes the request and issues the certificate. */
+            try {
+                $zohoState = strtolower((string) data_get($this->zoho->getRequest($row->zoho_request_id), 'requests.request_status', ''));
+            } catch (\Throwable $e) {
+                Log::error('certificate: Zoho status check failed', ['row_id' => $row->id, 'err' => $e->getMessage()]);
+                return response()->json(['status' => false, 'message' => 'Could not reach Zoho Sign to get the certificate. Try again in a minute.'], 502);
+            }
+            if ($zohoState !== 'completed') {
+                return response()->json([
+                    'status'  => false,
+                    'message' => 'The completion certificate is not ready yet: Zoho Sign issues it once the request is completed'
+                        . ($zohoState !== '' ? " (Zoho status: {$zohoState})" : '') . '. Try again in a minute.',
+                ], 409);
+            }
+            if ($row->status !== 'completed') {
+                $row->status = 'completed';
+                if (!$row->completed_at) $row->completed_at = now();
+            }
+            if ($why = $this->fetchCertificate($row)) {
+                return response()->json(['status' => false, 'message' => 'Certificate not available from Zoho Sign: ' . Str::limit($why, 200)], 502);
+            }
+            $path = $row->certificate_path;
         }
 
         return response(Storage::disk('public')->get($path), 200, [
@@ -2980,24 +3001,40 @@ class ClmSignatureController extends Controller
             Log::warning('signed_doc fetch produced no saved paths', $logCtx + ['expected_count' => count($zohoIds)]);
         }
 
-        try {
-            $cert = $this->zoho->downloadCertificate($row->zoho_request_id);
-            if (!is_string($cert) || $cert === '') {
-                throw new RuntimeException('Zoho returned empty certificate bytes');
-            }
-            $safe     = Str::slug($row->request_name) ?: 'request';
-            $certPath = $basePath . '/' . sprintf('certificate_%s_%d.pdf', $safe, time());
-            $ok       = Storage::disk('public')->put($certPath, $cert);
-            if ($ok === false) {
-                throw new RuntimeException('Storage::put returned false (disk=' . $diskName . ')');
-            }
-            $row->certificate_path = $certPath;
-            Log::info('certificate saved', $logCtx + ['path' => $certPath, 'size' => strlen($cert)]);
-        } catch (\Throwable $e) {
-            Log::error('certificate fetch failed', $logCtx + ['err' => $e->getMessage(), 'class' => get_class($e)]);
-        }
+        $this->fetchCertificate($row, false);
 
         $row->save();
+    }
+
+    /**
+     * Downloads the Zoho completion certificate onto the row. Zoho issues it only once the whole
+     * request is completed, a little after the last signature, so this is retried on its own
+     * (without downloading the signed documents again) whenever it is still missing.
+     * Returns null on success, else the reason. Saves the row when $save.
+     */
+    private function fetchCertificate(ClmSignatureRequest $row, bool $save = true): ?string
+    {
+        $basePath = 'uploads/signed_documents/' . strtolower((string) $row->model_name);
+        $logCtx   = ['row_id' => $row->id, 'zoho_request_id' => $row->zoho_request_id];
+        try {
+            if (!$row->zoho_request_id) throw new RuntimeException('No Zoho request id on this signature request');
+            $cert = $this->zoho->downloadCertificate($row->zoho_request_id);
+            if (!is_string($cert) || $cert === '' || !str_starts_with(ltrim($cert), '%PDF')) {
+                throw new RuntimeException('Zoho did not return a certificate PDF');
+            }
+            $safe     = Str::limit(Str::slug((string) $row->request_name), 60, '') ?: 'request';
+            $certPath = $basePath . '/' . sprintf('certificate_%s_%d.pdf', $safe, time());
+            if (Storage::disk('public')->put($certPath, $cert) === false) {
+                throw new RuntimeException('Could not save the certificate file');
+            }
+            $row->certificate_path = $certPath;
+            if ($save) $row->save();
+            Log::info('certificate saved', $logCtx + ['path' => $certPath, 'size' => strlen($cert)]);
+            return null;
+        } catch (\Throwable $e) {
+            Log::error('certificate fetch failed', $logCtx + ['err' => $e->getMessage(), 'class' => get_class($e)]);
+            return $e->getMessage();
+        }
     }
 
     private function adoptSignedDocsFromDisk(ClmSignatureRequest $row): array
