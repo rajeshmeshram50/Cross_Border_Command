@@ -328,7 +328,7 @@ export default function ClmAgreementsToApprovePage() {
           </span>
         );
       } },
-    { key: 'act', label: 'Action', width: 240,
+    { key: 'act', label: 'Action', width: 290,
       render: r => {
         const open = r.status === 'pending' || r.status === 'clarification';
         const n = (r.clarifications ?? []).length;
