@@ -550,7 +550,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
                 <div key={s.key} className={`esr-party${active?.key === s.key ? ' is-on' : ''}`}>
                   <div className="esr-party__hd">
                     <span className="esr-party__ic">{s.isOrg ? I.org : I.user}</span>
-                    <div className="esr-party__t"><small>{label}{s.sourceId !== undefined && s.sourceId !== null && <span className="esr-code">{String(s.sourceId)}</span>}</small><b title={emails[s.key] || undefined}>{s.name}</b>{contactsReady && !emails[s.key] && <em className="is-x">{s.isOrg ? 'No email on the organisation (branch) record' : 'No contact email'}</em>}</div>
+                    <div className="esr-party__t"><small>{label}{s.sourceId !== undefined && s.sourceId !== null && <span className="esr-code">{String(s.sourceId)}</span>}</small><b title={emails[s.key] || undefined}>{s.name}</b>{s.isOrg && contactsReady && emails[s.key] && <span className="esr-party__em" title={emails[s.key]}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></svg><span>{emails[s.key]}</span></span>}{contactsReady && !emails[s.key] && <em className="is-x">{s.isOrg ? 'No email on the organisation (branch) record' : 'No contact email'}</em>}</div>
                     <span className="esr-pill">Signer {si + 1}/{signers.length}</span>
                   </div>
                   <div className="esr-mf">
@@ -602,7 +602,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
       </footer>
 
       {pickOpen && (
-        <CtcSignatoryPicker code={p.code} title={p.title || 'Untitled contract'} parties={pickParties} initial={pickInitial}
+        <CtcSignatoryPicker code={p.code} title={p.title || 'Untitled contract'} typeName={p.typeName} parties={pickParties} initial={pickInitial}
           busy={sending} zIndex={(p.zIndex ?? 9080) + 40} onClose={() => { if (!sending) setPickOpen(false); }} onSend={picked => void send(picked)} />
       )}
     </div>,

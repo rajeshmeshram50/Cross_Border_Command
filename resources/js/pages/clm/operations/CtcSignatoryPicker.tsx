@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MasterPopup, MasterPopupButton, MasterPopupNote } from '../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterPopupNote, MkClip } from '../../../components/master-kit';
 import './ctcEsign.css';
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -14,6 +14,8 @@ export type CtcSignatoryParty = { key: string; name: string; role: string; code?
 type Props = {
   code: string;
   title: string;
+  /** Agreement type, shown after the title in the subtitle. */
+  typeName?: string;
   parties: CtcSignatoryParty[];
   /** Pre-selected contact index per party key. */
   initial?: Record<string, number>;
@@ -46,7 +48,7 @@ const Meta = ({ c }: { c: CtcSignContact }) => (
   </span>
 );
 
-export default function CtcSignatoryPicker({ code, title, parties, initial, busy, zIndex = 9100, onClose, onSend }: Props) {
+export default function CtcSignatoryPicker({ code, title, typeName, parties, initial, busy, zIndex = 9100, onClose, onSend }: Props) {
   const [sel, setSel] = useState<Record<string, number>>(() => {
     const out: Record<string, number> = { ...(initial ?? {}) };
     parties.forEach(p => { if (out[p.key] === undefined && p.contacts.length === 1) out[p.key] = 0; });
@@ -104,7 +106,7 @@ export default function CtcSignatoryPicker({ code, title, parties, initial, busy
   return (
     <MasterPopup formHeader width={parties.length > 1 ? 1040 : 640} zIndex={zIndex} busy={busy} className="ctc-pop esp"
       icon={I.user} title={`Select Signatories · ${code}`}
-      sub={`Choose one contact person per counterparty for ${title || 'this contract'}`}
+      sub={<>Choose one contact person per counterparty for <MkClip text={title || 'this contract'} max={40} />{typeName ? <> · <MkClip text={typeName} max={30} /></> : null}</>}
       onClose={onClose}
       footerStart={<MasterPopupNote><span className="esp-note">{all ? I.check : I.info}{chosen.length} of {parties.length} counterpart{parties.length === 1 ? 'y' : 'ies'} · signatory selected</span></MasterPopupNote>}
       footer={<>
@@ -173,7 +175,7 @@ export default function CtcSignatoryPicker({ code, title, parties, initial, busy
                   <span className="esp-rd"><i /></span>
                   <span className="esp-av">{ini(c.name)}</span>
                   <span className="esp-opt__b">
-                    <span className="esp-row__t"><span className="esp-code">{cpCode(openParty, j)}</span><b>{c.name}</b>{c.primary && <span className="esp-tag">{I.check}Primary Contact</span>}</span>
+                    <span className="esp-row__t"><span className="esp-code">{cpCode(openParty, j)}</span><b>{c.name}</b></span>
                     <Meta c={c} />
                   </span>
                 </button>
