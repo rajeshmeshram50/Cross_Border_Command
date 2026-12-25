@@ -367,8 +367,8 @@
 .cde .tpl-page-shell.is-hfe-footer > .tpl-page-footer { box-shadow: 0 -12px 0 var(--cde-pc, #fff); }
 .cde .tpl-editable :is(b, strong) { font-weight: 700; }
 .cde .tpl-page-shell.is-hfe-footer .tpl-page-footer { border-top: 1px dashed #22b8cf; }
-.cde .tpl-page-shell.is-page > .tpl-page-header { position: sticky !important; top: 0; z-index: 30; background: var(--cde-pc, #fff); }
-.cde .tpl-page-shell.is-page > .tpl-page-footer { position: sticky !important; bottom: 0; z-index: 30; background: var(--cde-pc, #fff); }
+.cde .tpl-page-shell.is-page:not([data-hf-free]) > .tpl-page-header { position: sticky !important; top: 0; z-index: 30; background: var(--cde-pc, #fff); }
+.cde .tpl-page-shell.is-page:not([data-hf-free]) > .tpl-page-footer { position: sticky !important; bottom: 0; z-index: 30; background: var(--cde-pc, #fff); }
 .cde .ctcte-sg-foot { position: relative; }
 .cde :is(.ctcte-sg-foot, .tpl-page-shell.is-page > .tpl-page-footer)::after { content: ""; position: absolute; z-index: 2; top: 0; left: 44px; right: 44px; border-top: 1px dashed #b9dbe4; pointer-events: none; }
 .cde .tpl-page-shell.is-hfe-footer > .tpl-page-footer::after,
