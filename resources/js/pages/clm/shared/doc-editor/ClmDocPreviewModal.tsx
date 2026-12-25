@@ -91,6 +91,8 @@ async function errorText(e: any) {
   } catch { return null; }
 }
 
+const PREVIEW_SUB_MAX = 30;
+
 export default function ClmDocPreviewModal({ endpoint, docId, content, headerConfig, footerConfig, margins, sub, onClose }: {
   endpoint: string;
   docId: number | null;
@@ -370,7 +372,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
   const menuItems: [Zoom, string][] = [['fitw', 'Fit width'], ['fitp', 'Fit page'], ...STEPS.map(s => [s, `${Math.round(s * 100)}%`] as [Zoom, string])];
 
   return (
-    <MasterPopup formHeader width={980} zIndex={Z} className="cdpv" icon={IC.eye} title="Document Preview" sub={<MkClip text={sub} max={110} />} onClose={onClose}
+    <MasterPopup formHeader width={980} zIndex={Z} className="cdpv" icon={IC.eye} title="Document Preview" sub={<MkClip text={sub} max={PREVIEW_SUB_MAX} />} onClose={onClose}
       footerStart={<MasterPopupNote icon={IC.doc}>{note}</MasterPopupNote>}
       footer={(
         <>
