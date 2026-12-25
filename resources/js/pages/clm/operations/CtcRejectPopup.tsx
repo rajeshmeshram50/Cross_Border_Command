@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon } from '../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterField, MasterFieldNote, MasterTextarea, MasterIcon, MkClip, MkPill } from '../../../components/master-kit';
 import { IC } from './ctcListKit';
 import './ctc.css';
 
@@ -47,16 +47,13 @@ export default function CtcRejectPopup(p: CtcRejectPopupProps) {
 
   const line = [p.type, p.from ? `from ${p.from}` : '', p.counterparties ? `${p.counterparties} counterpart${p.counterparties === 1 ? 'y' : 'ies'}` : '']
     .filter(Boolean).join(' · ');
+  const TONE = { ok: 'green', p: 'teal', x: 'crimson', c: 'sky' } as const;
 
   return (
-    <MasterPopup className="ctc-pop"
-      size="medium"
-      width={1180}
-      zIndex={p.zIndex}
+    <MasterPopup formHeader width={720} zIndex={p.zIndex} busy={busy} className="ctc-pop ctca"
       icon={icon}
       title={`${label} · ${p.code}`}
-      sub={p.title}
-      busy={busy}
+      sub={<MkClip text={p.title || 'Untitled contract'} max={70} />}
       onClose={p.onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Recorded as {[p.me || 'you', p.meRole].filter(Boolean).join(' · ')}</MasterPopupNote>}
       footer={(
@@ -66,37 +63,30 @@ export default function CtcRejectPopup(p: CtcRejectPopupProps) {
         </>
       )}
     >
-      <div className="atq">
-        <div className="atq-ctx">
-          <span className="atq-av">{IC.doc}</span>
-          <div><b>{p.title}</b>{line && <small>{line}</small>}</div>
-          {p.status && <span className={`ata-my is-${p.status[1]}`}>{p.status[0]}</span>}
+      <div className="ctca-ctx">
+        <span className="ctca-ctx__ic">{IC.doc}</span>
+        <div className="ctca-ctx__t">
+          <b><MkClip text={p.title || 'Untitled contract'} max={60} /></b>
+          {line && <small><MkClip text={line} max={80} /></small>}
         </div>
-        {!approve && (
-          <div className="atq-warn">
-            {MasterIcon.info()}
-            <span>Rejecting marks this contract as <b>Rejected</b> and returns it to {p.from || 'the drafter'} for revision.</span>
-          </div>
-        )}
-        <div className={`atq-f${err ? ' is-err' : ''}`}>
-          <label htmlFor="atq-reason">{approve ? <>Approval remark <span className="atq-opt">(optional)</span></> : <>Reason for rejection <i>*</i></>}</label>
-          <textarea
-            className="mk-scrollbar"
-            id="atq-reason"
-            ref={ref}
-            rows={4}
-            maxLength={max}
-            value={reason}
-            disabled={busy}
-            placeholder={approve ? 'e.g. Approved — commercial and legal terms are in order' : 'e.g. Indemnity clause is one-sided — please revise'}
-            onChange={e => { setReason(e.target.value); setErr(''); }}
-          />
-          <div className="atq-f__ft">
-            <span>{err}</span>
-            <small>{reason.length}/{max}</small>
-          </div>
-        </div>
+        {p.status && <MkPill tone={TONE[p.status[1]]} dot>{p.status[0]}</MkPill>}
       </div>
+      <MasterPopupCard icon={icon} title={approve ? 'Approval Remark' : 'Reason for Rejection'}
+        sub={approve ? 'Optional · shared with the drafter and the other approvers' : `Returned to ${p.from || 'the drafter'} for revision`}>
+        <div className="ctca-card">
+          {!approve && (
+            <MasterFieldNote tone="error" icon={MasterIcon.info()}>
+              Rejecting marks this contract as Rejected and returns it to {p.from || 'the drafter'} for revision.
+            </MasterFieldNote>
+          )}
+          <MasterField label={approve ? 'Approval remark' : 'Reason for rejection'} required={!approve} hint={approve ? '(optional)' : undefined}
+            error={err || undefined} count={{ len: reason.length, max }}>
+            <MasterTextarea ref={ref} rows={4} maxLength={max} value={reason} disabled={busy}
+              placeholder={approve ? 'e.g. Approved — commercial and legal terms are in order' : 'e.g. Indemnity clause is one-sided — please revise'}
+              onChange={e => { setReason(e.target.value); setErr(''); }} />
+          </MasterField>
+        </div>
+      </MasterPopupCard>
     </MasterPopup>
   );
 }

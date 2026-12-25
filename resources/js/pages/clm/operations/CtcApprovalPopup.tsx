@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../../../api';
-import { MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterIcon, MasterField, MasterPicker } from '../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterIcon, MasterField, MasterPicker, MkClip } from '../../../components/master-kit';
 import type { MasterPickOption } from '../../../components/master-kit/MasterPicker';
 
 type Person = { key: string; name: string; email: string; role: string; dept: string; desig: string; branch: string; code?: string; status?: string };
@@ -114,7 +114,7 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
       </>}>
       <div className="ctca-ctx">
         <span className="ctca-ctx__ic">{svg(I.file)}</span>
-        <div className="ctca-ctx__t"><b title={title}>{title || 'Untitled contract'}</b><small>{sub}</small></div>
+        <div className="ctca-ctx__t"><b><MkClip text={title || 'Untitled contract'} max={60} /></b><small><MkClip text={sub} max={80} /></small></div>
         {!!version && <span className="ctca-pill"><i />Contract V{version}</span>}
       </div>
       <MasterPopupCard icon={svg(I.users)} title="Select Internal Approvers"

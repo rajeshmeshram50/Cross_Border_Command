@@ -2,7 +2,7 @@
  * MasterField: form grid, labelled field wrapper and inputs. Wrap each control in <MasterField>
  * inside <MasterFormGrid>; select/date wrap the shared MasterSelect / MasterDatePicker unchanged.
  */
-import type { ChangeEvent, ComponentProps, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
+import type { ChangeEvent, ComponentProps, InputHTMLAttributes, ReactNode } from 'react';
 import { MasterSelect } from '../ui/MasterSelect';
 import { MasterDatePicker } from '../ui/MasterDatePicker';
 import Tooltip from '../ui/Tooltip';
@@ -118,7 +118,7 @@ export function MasterFieldNote({ tone = 'info', icon, children }: { tone?: 'inf
   return <span className={cx('mk-f__note', `is-${tone}`)}>{icon}{children}</span>;
 }
 
-export function MasterTextarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function MasterTextarea({ className, ...rest }: ComponentProps<'textarea'>) {
   return <textarea {...rest} className={cx('mk-input mk-scrollbar', className)} />;
 }
 
