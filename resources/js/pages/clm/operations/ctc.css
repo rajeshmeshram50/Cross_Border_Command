@@ -3,34 +3,32 @@
 .aws-kit .aws-ref { font-weight: 700; color: #0e7490; }
 /* Counterparty cell: "Referred as" label slate, tag icon teal. Names (type, counterparty, organisation) keep the
    master-kit title style of the Contract Title: one line, cut by the column width, full name in a tooltip. */
-.aws-kit .ctc-live:not(.aws-org) .mk-line { font-size: 11px; font-weight: 600; color: #5b7a88; }
 .aws-kit .ctc-live:not(.aws-org) .mk-line > svg { color: #0891b2; }
 .aws-cprow { display: inline-flex; align-items: center; gap: 7px; }
-.aws-code { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border: 1px solid #a5e6f1; border-radius: 999px; background: #fff; font: 800 10px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; }
-.aws-refpill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 9px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; font: 700 11px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
+.aws-code { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid #a5e6f1; border-radius: 999px; background: #fff; font: 700 10px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; }
+.aws-refpill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 9px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; font: 700 10.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
 .aws-refpill > i { width: 6px; height: 6px; border-radius: 50%; background: #0891b2; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #a5e6f1; }
 [data-bs-theme="dark"] .aws-code { background: rgba(34, 211, 238, .08); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .aws-refpill { background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .aws-refpill > i { box-shadow: 0 0 0 2px #10253a, 0 0 0 3.5px rgba(34, 211, 238, .4); }
 .aws-kit .aws-type { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; max-width: 100%; }
-.aws-kit .aws-type > b { font: 700 12px/1.3 var(--mk-font, 'DM Sans', sans-serif); color: #0c2c3a; text-align: center; white-space: normal; }
+.aws-kit .aws-type > b { font: 700 11.5px/1.3 var(--mk-font, 'DM Sans', sans-serif); color: #0c2c3a; text-align: center; white-space: normal; }
 .aws-kit .aws-org { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .aws-kit .aws-org > b { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; font: 700 10px/1.35 var(--mk-font, 'DM Sans', sans-serif); color: #0c2c3a; }
 .aws-kit .aws-term { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
-.aws-kit .aws-term > b { font: 800 12px/1.3 var(--mk-font, 'DM Sans', sans-serif); color: #0c2c3a; }
-.aws-kit .aws-term > small { font: 600 10.5px/1.35 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; }
+.aws-kit .aws-term > b { font: 700 11.5px/1.3 var(--mk-font, 'DM Sans', sans-serif); color: #0c2c3a; }
+.aws-kit .aws-term > small { font: 500 10.5px/1.35 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; }
 .aws-kit .aws-clar { position: relative; display: inline-flex; }
 .aws-kit .aws-clar > em { position: absolute; top: -6px; right: -6px; box-sizing: border-box; min-width: 17px; height: 17px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 999px; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); color: #fff; font: 800 9.5px/1 var(--mk-font, 'DM Sans', sans-serif); font-style: normal; box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .6); pointer-events: none; }
 .aws-menu-bd { position: fixed; inset: 0; z-index: 1190; }
-.aws-dt { font: 700 12px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #0f172a; }
+.aws-dt { font: 700 11.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #0f172a; }
 .aws-stc { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
 .aws-stc > small { font: 500 10.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; }
-.aws-rm { display: block; font: 500 12px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #334155; white-space: normal; overflow-wrap: anywhere; }
+.aws-rm { display: block; font: 500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #334155; white-space: normal; overflow-wrap: anywhere; }
 .aws-rm.is-nil { color: #94a3b8; font-style: italic; }
 .aws-rm .mk-clip { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .aws-view__msg { padding: 36px 12px; text-align: center; font: 600 12.5px/1.4 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; }
 .aws-view__msg.is-err { color: #dc2626; }
-[data-bs-theme="dark"] .aws-kit .ctc-live:not(.aws-org) .mk-line { color: #94a3b8; }
 [data-bs-theme="dark"] .aws-kit .aws-cptag { background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .aws-kit :is(.aws-type > b, .aws-org > b, .aws-term > b) { color: #f1f5f9; }
 [data-bs-theme="dark"] .aws-kit .aws-term > small { color: #94a3b8; }
@@ -70,7 +68,7 @@
 .ata-my.is-c { color: #0369a1; background: #f0f9ff; border-color: #bae6fd; }
 .ata-idc { display: inline-flex; flex-direction: column; align-items: center; }
 .ata-idc .mk-code { align-items: center; }
-.ata-rd { display: inline-flex; align-items: center; gap: 5px; height: 20px; margin-top: 4px; padding: 0 8px; border: 1px solid #a5e9f3; border-radius: 999px; background: #ecfeff; font: 800 10px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
+.ata-rd { display: inline-flex; align-items: center; gap: 5px; height: 20px; margin-top: 4px; padding: 0 8px; border: 1px solid #a5e9f3; border-radius: 999px; background: #ecfeff; font: 700 10px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
 .ata-rd > svg { flex: none; width: 10px; height: 10px; color: #0891b2; }
 .ata-rd > i { width: 3px; height: 3px; border-radius: 50%; background: #67c8d9; }
 [data-bs-theme="dark"] :is(.ata-my, .ata-rd) { background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
@@ -116,7 +114,7 @@ button.ctc-st:hover { transform: translateY(-1px); border-color: #a5e6f1; box-sh
 .ctc-st.is-x .ctc-st__ft { color: #b91c1c; font-size: 9.5px; font-weight: 600; }
 .ctc-st.is-x .ctc-st__ft > svg { color: #ef4444; }
 .ctc-st.is-none .ctc-st__ft > svg { color: #94a3b8; }
-.ctl-term { display: inline-flex; align-items: center; height: 18px; margin-top: 1px; padding: 0 7px; border: 1px solid #cdeef5; border-radius: 999px; background: #ecfeff; font: 800 9.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; }
+.ctl-term { display: inline-flex; align-items: center; height: 20px; margin-top: 1px; padding: 0 7px; border: 1px solid #cdeef5; border-radius: 999px; background: #ecfeff; font: 700 10px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; }
 .ctl-na { font: 600 11.5px/1 var(--mk-font, 'DM Sans', sans-serif); font-style: italic; color: #8aa4b0; }
 [data-bs-theme="dark"] .ctc-st { border-color: rgba(34, 211, 238, .25); background: rgba(34, 211, 238, .05); box-shadow: none; }
 [data-bs-theme="dark"] .ctc-st.is-ok { border-color: rgba(52, 211, 153, .3); background: rgba(16, 185, 129, .06); }
@@ -134,7 +132,7 @@ button.ctc-st:hover { transform: translateY(-1px); border-color: #a5e6f1; box-sh
 .aws-kit .aws-type > .mk-entity { width: 100%; min-width: 0; }
 .aws-kit .aws-org > .mk-entity { flex: 0 0 36px; width: 36px; }
 /* Our Organization: Contract Title text style, two lines, then cut. */
-.aws-kit .aws-org > b { font-size: 12px; font-weight: 800; line-height: 1.3; color: #0c2c3a; }
+.aws-kit .aws-org > b { font-size: 11.5px; font-weight: 700; line-height: 1.3; color: #0c2c3a; }
 [data-bs-theme="dark"] .ctc-st__ic { color: #fff; background: linear-gradient(140deg, color-mix(in srgb, var(--c) 62%, #0b1e2a), color-mix(in srgb, var(--c) 38%, #0b1e2a)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); }
 [data-bs-theme="dark"] .ctc-st { --c: #22d3ee; }
 [data-bs-theme="dark"] .ctc-st.is-ok { --c: #34d399; }
