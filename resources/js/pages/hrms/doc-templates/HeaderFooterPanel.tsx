@@ -757,7 +757,7 @@ export default function HeaderFooterPanel({
           if (first && !readOnly && headerRef.current?.hasAttribute('data-hf-first')) { setEditFirst(true); setHfMode('header'); }
           else enterHf('header');
         } : undefined}
-        title={readOnly ? '' : pageChrome ? (hfMode === 'header' ? '' : 'Double-click to edit the header') : 'Drag the logo / title; click any empty area to edit settings'}
+        title={readOnly ? '' : pageChrome ? (hfMode === 'header' || minOn('header') ? '' : 'Double-click to edit the header') : 'Drag the logo / title; click any empty area to edit settings'}
         style={{
           // Grow the header to fit whichever of the logo / title is taller.
           // +28 keeps the same vertical breathing room the baked-in value used
@@ -959,6 +959,7 @@ export default function HeaderFooterPanel({
             {!editingFirst && !firstLogo && !first.note && !(first.show_title && (first.title || first.subtitle)) && !readOnly && (
               <span className="tpl-hf-first__hint">First page header · double-click to type</span>
             )}
+            {minimizable && hfMode !== 'header' && hfMinBar('header')}
             {editingFirst && hfBar('header')}
           </div>
         )}
@@ -1015,7 +1016,7 @@ export default function HeaderFooterPanel({
         data-hf-min={minOn('footer') ? '' : undefined}
         onClick={() => !readOnly && !pageChrome && setOpenZone(openZone === 'footer' ? null : 'footer')}
         onDoubleClick={pageChrome && hfMode !== 'footer' ? () => enterHf('footer') : undefined}
-        title={readOnly ? '' : pageChrome ? (hfMode === 'footer' ? '' : 'Double-click to edit the footer') : 'Click to edit footer'}
+        title={readOnly ? '' : pageChrome ? (hfMode === 'footer' || minOn('footer') ? '' : 'Double-click to edit the footer') : 'Click to edit footer'}
         style={{
           height: FOOTER_HEIGHT + footExtra, minHeight: FOOTER_HEIGHT + footExtra, maxHeight: FOOTER_HEIGHT + footExtra,
           borderBottom: footExtra ? `${footExtra}px solid ${bandBg(footer.background)}` : undefined,
