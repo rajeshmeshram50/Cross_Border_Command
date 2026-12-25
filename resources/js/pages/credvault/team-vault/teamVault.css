@@ -1,79 +1,9 @@
-/* Team Vault only (.tvx-page is on the Team Vault page alone, not My Vault or the Recycle Bin).
-   Delete in the list matches the other action buttons, as the Figma: teal, not rose. */
-.cvx.tvx-page button.whm-act.whm-act--danger {
-  color: #0e7490 !important;
-  background: linear-gradient(150deg, #ffffff 0%, #e6fafd 100%) !important;
-  border: 0 !important;
+/* Both cards end at the footer; each scrolls its own list. */
+.cvx .tv-split > .mk-panel {
+  height: var(--tv-h);
+  min-height: 0;
 }
-.cvx.tvx-page button.whm-act.whm-act--danger:hover:not(:disabled) {
-  color: #fff !important;
-  background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%) !important;
-}
-[data-bs-theme="dark"] .cvx.tvx-page button.whm-act.whm-act--danger:not(.whm-act--edit) {
-  color: #67e8f9 !important;
-  background: rgba(6, 182, 212, .08) !important;
-  border-color: rgba(34, 211, 238, .28) !important;
-}
-[data-bs-theme="dark"] .cvx.tvx-page button.whm-act.whm-act--danger:not(.whm-act--edit):hover:not(:disabled) {
-  color: #fff !important;
-  background: #0891b2 !important;
-  border-color: #0891b2 !important;
-}
-
-/* Credentials card: the table and its "Showing 1–7" footer run to the card's
-   edges, as in My Vault. The card body's 8px padding left them floating 9px
-   inside the card on the left, right and bottom, with the footer's own rounded
-   corners drawn as a second box inside the card's. The shared My Vault rule
-   (credvault.css, .myv-page …) skips split layouts and cancels 12px, so Team
-   Vault has its own. The card's 16px corners and overflow:hidden clip it. */
-.cvx.tvx-page .tv-pane--r .tv-pane__bd.tvc-bd:has(> .tvc-list:last-child > .wl-pager:last-child) {
-  padding-bottom: 0 !important;
-}
-.cvx.tvx-page .tv-pane--r .tv-pane__bd.tvc-bd > .tvc-list:last-child:has(> .wl-pager:last-child) {
-  margin-left: -8px !important;
-  margin-right: -8px !important;
-}
-
-/* One divider above the footer: its own top border, not the table's as well. */
-.cvx.tvx-page .tv-pane--r .tvc-list > .whm-tblwrap:has(+ .wl-pager) {
-  border-bottom: 0 !important;
-}
-.cvx.tvx-page .tv-pane--r .tvc-list:last-child > .wl-pager:last-child {
-  border-radius: 0 !important;
-}
-.cvx.tvx-page .tv-pane--r .tvc-list > .wl-pager {
-  margin-top: 0 !important;
+.cvx .tv-split > .mk-panel > .mk-scroll {
+  flex: 1 1 auto;
 }
 /* Team Details search: clear (x) button, shown only while text is typed */
-.cvx .tvo-search .tvo-search__x {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin-right: -4px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: #eef4f7;
-  color: #64748b;
-  cursor: pointer;
-  transition: background .15s, color .15s;
-}
-.cvx .tvo-search .tvo-search__x:hover {
-  background: #fee2e2;
-  color: #dc2626;
-}
-.cvx .tvo-search .tvo-search__x:focus-visible {
-  outline: 2px solid #22d3ee;
-  outline-offset: 1px;
-}
-[data-bs-theme="dark"] .cvx .tvo-search .tvo-search__x {
-  background: rgba(255, 255, 255, .08);
-  color: #94a3b8;
-}
-[data-bs-theme="dark"] .cvx .tvo-search .tvo-search__x:hover {
-  background: rgba(239, 68, 68, .18);
-  color: #fca5a5;
-}

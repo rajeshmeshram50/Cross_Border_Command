@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { MasterPopupButton, MasterPopupEmpty } from '../../../components/master-kit';
 import { cvApi, recentDetail, rowHints, type CredentialDetail, type CredentialRow, type TypeDef } from '../cvApi';
-import { CvPortal, ShimCredForm, Svg, cap, errMsg, useCvMeta } from '../shared';
-import { typeColor } from './formHelpers';
+import { CvPopup, RiskFlag, ShimCredForm, Svg, errMsg, useCvMeta } from '../shared';
 import CredentialForm from './CredentialForm';
 import TypePicker from './TypePicker';
 import './form.css';
@@ -53,46 +53,14 @@ interface WaitHead { T: TypeDef; noun: string; name: string; code: string; risk:
 function Wait({ title, text, onClose, error, onRetry, head }: { title: string; text: string; onClose: () => void; error?: boolean; onRetry?: () => void; head?: WaitHead }) {
   const h = !error ? head : undefined;
   return (
-    <div className="mapsup-overlay">
-      <div className="mapsup-box crd-box" role="dialog" aria-modal="true" aria-label={h ? `Edit ${h.noun}` : title}>
-        <div className="mapsup-header">
-          <div className="mapsup-hrow">
-            <div className="mapsup-title-wrap">
-              {h ? (
-                <>
-                  <div className="mapsup-hicon crd-hicon" style={{ '--tc': typeColor(h.T.key) } as CSSProperties}><Svg icon={h.T.icon} size={20} /></div>
-                  <div className="mapsup-title-block">
-                    <h3 className="mapsup-title">Edit {h.noun}</h3>
-                    <p className="mapsup-sub">Update <b>{h.name}</b> <span className="crd-edit-id">{h.code}</span> — every field is pre-filled, change only what you need.</p>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="mapsup-hicon crd-hicon"><Svg icon={error ? 'x' : 'lock'} size={20} /></div>
-                  <div className="mapsup-title-block"><h3 className="mapsup-title">{title}</h3></div>
-                </>
-              )}
-            </div>
-            <div className="crd-hbtns">
-              {h && <span className={`znm-flag mv-rk mv-rk--${h.risk}`} title="Risk level"><i />{cap(h.risk)}</span>}
-              <button type="button" className="mapsup-close" onClick={onClose} aria-label="Close"><Svg icon="x" size={13} sw={2.8} /></button>
-            </div>
-          </div>
-        </div>
-        <div className="mapsup-body">
-          {error
-            ? <div className="cv-form-wait"><b>Could not open the form</b><span>{text}</span></div>
-            : <ShimCredForm />}
-        </div>
-        <div className="mapsup-footer">
-          <div className="mapsup-footer__info" />
-          <div className="mapsup-footer__actions">
-            <button type="button" className="mapsup-footer__btn mapsup-footer__btn--ghost" onClick={onClose}>Close</button>
-            {onRetry && <button type="button" className="mapsup-footer__btn mapsup-footer__btn--primary" onClick={onRetry}>Try again</button>}
-          </div>
-        </div>
-      </div>
-    </div>
+    <CvPopup size="form" width={1240} icon={h ? h.T.icon : 'lock'} title={h ? `Edit ${h.noun}` : title} titleTag={h && <RiskFlag risk={h.risk} />} onClose={onClose}
+      sub={h && <>Update <b>{h.name}</b> <b>{h.code}</b> — every field is pre-filled, change only what you need.</>}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Close</MasterPopupButton>
+        {onRetry && <MasterPopupButton primary onClick={onRetry}>Try again</MasterPopupButton>}
+      </>}>
+      {error ? <MasterPopupEmpty icon={<Svg icon="lock" />} title="Could not open the form">{text}</MasterPopupEmpty> : <ShimCredForm />}
+    </CvPopup>
   );
 }
 
@@ -146,34 +114,25 @@ export default function CredentialFormModal({ credentialId, initialType, critica
     name: hint.name, code: hint.code, risk: hint.risk,
   } : undefined;
 
-  let content;
-  if (failed) content = <Wait title={title} text={failed} onClose={onClose} error />;
+  if (failed) return <Wait title={title} text={failed} onClose={onClose} error />;
   // A new credential with no type chosen opens on the type picker: show that
   // picker straight away, shimmering until the types arrive, so the popup
   // opens in its final shape and fills in place — no form-shaped loader that
   // is then swapped for a different box. An error still falls through to Wait.
-  else if (!meta && !credentialId && !typeKey && !(metaFailed && !retrying)) {
-    content = <TypePicker meta={null} critical={!!critical} onPick={setTypeKey} onClose={onClose} />;
+  if (!meta && !credentialId && !typeKey && !(metaFailed && !retrying)) {
+    return <TypePicker meta={null} onPick={setTypeKey} onClose={onClose} />;
   }
-  else if (!meta) {
+  if (!meta) {
     const err = retrying ? null : metaFailed;
-    content = <Wait title={title} text={err ?? 'Loading credential types…'} onClose={onClose} error={!!err} onRetry={err ? retryMeta : undefined} head={head} />;
+    return <Wait title={title} text={err ?? 'Loading credential types…'} onClose={onClose} error={!!err} onRetry={err ? retryMeta : undefined} head={head} />;
   }
-  else if (credentialId && !detail) content = <Wait title={title} text="Loading the credential…" onClose={onClose} head={head} />;
-  else if (credentialId && !T) content = <Wait title={title} text={`This credential's type (${typeKey}) is no longer offered.`} onClose={onClose} error />;
-  else if (!T) content = <TypePicker meta={meta} critical={!!critical} onPick={setTypeKey} onClose={onClose} />;
-  else {
-    content = (
-      <CredentialForm key={`${T.key}:${detail?.id ?? 'new'}`} meta={meta} T={T} detail={detail} preview={!!previewRow}
-        init={{ critical, prefillPassword, scope, departmentId }}
-        onClose={onClose} onSaved={onSaved}
-        onChangeType={credentialId ? undefined : () => setTypeKey(null)} />
-    );
-  }
-
+  if (credentialId && !detail) return <Wait title={title} text="Loading the credential…" onClose={onClose} head={head} />;
+  if (credentialId && !T) return <Wait title={title} text={`This credential's type (${typeKey}) is no longer offered.`} onClose={onClose} error />;
+  if (!T) return <TypePicker meta={meta} onPick={setTypeKey} onClose={onClose} />;
   return (
-    <CvPortal onClose={onClose}>
-      <div id="crd-host" className={critical ? 'crd-host--cv' : undefined}>{content}</div>
-    </CvPortal>
+    <CredentialForm key={`${T.key}:${detail?.id ?? 'new'}`} meta={meta} T={T} detail={detail} preview={!!previewRow}
+      init={{ critical, prefillPassword, scope, departmentId }}
+      onClose={onClose} onSaved={onSaved}
+      onChangeType={credentialId ? undefined : () => setTypeKey(null)} />
   );
 }

@@ -1,17 +1,25 @@
 /** Small pieces shared by the planner's list, calendar and popups. */
 import type { ReactNode } from 'react';
 import {
-  MasterFieldSkeleton, MasterFormGrid, MasterIcon, MasterPopup, MasterPopupCard, MasterSelectField, MkAction, MkActions, MkCodeChip, MkPill,
+  MasterFieldSkeleton, MasterFormGrid, MasterIcon, MasterPopup, MasterPopupCard, MasterSelectField, MkAction, MkActions, MkCode, MkPill,
 } from '../../../../components/master-kit';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import { DAY_END, DAY_START, STATUS_TONE, TIME_STEP, dmy, doneWait, fromMin, hm12, isFinal, isOverdue, slot, toMin, type Meeting } from './meetingModel';
 
-export function StatusPill({ m, title }: { m: Pick<Meeting, 'status'>; title?: string }) {
-  return <MkPill tone={STATUS_TONE[m.status]} dot title={title}>{m.status}</MkPill>;
+/** One status per meeting: a pending or postponed meeting whose end time has passed shows Overdue instead. */
+export function StatusPill({ m, title }: { m: Meeting; title?: string }) {
+  return isOverdue(m)
+    ? <MkPill tone="red" dot title={title ?? `${m.status} · end time has passed`}>Overdue</MkPill>
+    : <MkPill tone={STATUS_TONE[m.status]} dot title={title}>{m.status}</MkPill>;
 }
 
-export function OverdueTag({ m }: { m: Meeting }) {
-  return isOverdue(m) ? <span className="mk-mt-tag mk-mt-tag--od">Overdue</span> : null;
+/** Postponed meeting: the date it was moved from (last postpone entry). */
+export function WasTag({ m }: { m: Meeting }) {
+  const hist = m.notes.postponed ?? [];
+  const last = hist[hist.length - 1];
+  return m.status === 'Postponed' && last?.from
+    ? <span className="mk-mt-tag" title="Postponed from">Was {dmy(last.from)}</span>
+    : null;
 }
 
 /** Label / value tiles (details view and action popups). */
@@ -34,8 +42,8 @@ export function SummaryCard({ m, title = 'Meeting Summary' }: { m: Meeting; titl
   return (
     <MasterPopupCard icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={title} sub={`${virt ? 'Virtual' : 'Physical'} meeting · ${m.code}`}>
       <InfoGrid>
-        <InfoItem label="Meeting Code"><MkCodeChip>{m.code}</MkCodeChip></InfoItem>
-        <InfoItem label="Opportunity ID">{m.oppId ? <MkCodeChip>{m.oppId}</MkCodeChip> : ''}</InfoItem>
+        <InfoItem label="Meeting Code"><MkCode code={m.code} /></InfoItem>
+        <InfoItem label="Opportunity ID">{m.oppId ? <MkCode code={m.oppId} /> : ''}</InfoItem>
         <InfoItem label="Status"><StatusPill m={m} /></InfoItem>
         <InfoItem label="Meeting With">{m.personName}</InfoItem>
         <InfoItem label={virt ? 'Platform' : 'Meeting Type'}>{m.platform}</InfoItem>
@@ -64,13 +72,13 @@ export function MeetingActions({ m, deny, h }: { m: Meeting; deny: string; h: Me
   const lock = lockLabel(m, deny);
   const early = lock ? '' : doneWait(m);
   return (
-    <MkActions>
+    <span className="mk-mt-acts"><MkActions>
       <MkAction icon={MasterIcon.edit(null)} label={lock || 'Edit Meeting'} disabled={!!lock} onClick={() => h.onEdit(m)} />
-      <MkAction soft icon={MasterIcon.eye(null)} label="View Meeting Details" onClick={() => h.onView(m)} />
+      <MkAction soft icon={MasterIcon.eyeWide(null)} label="View Meeting Details" onClick={() => h.onView(m)} />
       <MkAction soft icon={MasterIcon.checkCircle(null)} label={lock || early || 'Mark as Completed'} disabled={!!(lock || early)} onClick={() => h.onDone(m)} />
       <MkAction soft icon={MasterIcon.postpone(null)} label={lock || 'Postpone Meeting'} disabled={!!lock} onClick={() => h.onPost(m)} />
       <MkAction soft icon={MasterIcon.xCircle(null)} label={lock || 'Cancel Meeting'} disabled={!!lock} onClick={() => h.onCancel(m)} />
-    </MkActions>
+    </MkActions></span>
   );
 }
 
@@ -159,14 +167,14 @@ export function MeetingPopupShimmer({ kind, m, onClose }: { kind: PopupKind; m?:
 
   if (kind === 'add') {
     return (
-      <MasterPopup {...common} size="medium" width={860} icon={MasterIcon.calendarPlus(null)} title="Add Meeting">
+      <MasterPopup {...common} size="medium" formHeader width={860} className="mk-mt-pop" icon={MasterIcon.calendarPlus(null)} title="Add Meeting">
         <div className="mk-mt-chs" aria-hidden="true"><Shimmer height={96} radius={14} /><Shimmer height={96} radius={14} /></div>
       </MasterPopup>
     );
   }
   if (kind === 'edit') {
     return (
-      <MasterPopup {...common} size="form" width={860} icon={modeIcon} title={`Edit ${virt ? 'Virtual' : 'Physical'} Meeting · ${m?.code ?? ''}`}>
+      <MasterPopup {...common} size="form" width={860} className="mk-mt-pop" icon={modeIcon} title={`Edit ${virt ? 'Virtual' : 'Physical'} Meeting · ${m?.code ?? ''}`}>
         <SkCard fields={3} />
         <SkCard fields={6} />
       </MasterPopup>
@@ -174,19 +182,19 @@ export function MeetingPopupShimmer({ kind, m, onClose }: { kind: PopupKind; m?:
   }
   if (kind === 'view') {
     return (
-      <MasterPopup {...common} size="form" width={860} icon={modeIcon} title={`Meeting Details · ${m?.code ?? ''}`} footer={btns(1)}>
+      <MasterPopup {...common} size="form" width={860} className="mk-mt-pop" icon={modeIcon} title={`Meeting Details · ${m?.code ?? ''}`} footer={btns(1)}>
         <SkCard tiles={6} />
         <SkCard tiles={9} />
       </MasterPopup>
     );
   }
   const act = {
-    done: { width: 720, icon: MasterIcon.check(null), title: `Mark ${m?.code ?? ''} as Completed?`, cls: 'mk-mt-act', cols: 1 as const, fields: 1 },
-    post: { width: 760, icon: MasterIcon.postpone(null), title: `Postpone Meeting ${m?.code ?? ''}`, cls: 'mk-mt-act', cols: 3 as const, fields: 5 },
-    cancel: { width: 720, icon: MasterIcon.xCircle(null), title: `Cancel Meeting ${m?.code ?? ''}?`, cls: 'mk-mt-act mk-mt-red', cols: 1 as const, fields: 2 },
+    done: { width: 720, icon: MasterIcon.check(null), title: `Mark ${m?.code ?? ''} as Completed?`, cls: 'mk-mt-pop mk-mt-act', cols: 1 as const, fields: 1 },
+    post: { width: 760, icon: MasterIcon.postpone(null), title: `Postpone Meeting ${m?.code ?? ''}`, cls: 'mk-mt-pop mk-mt-act', cols: 3 as const, fields: 5 },
+    cancel: { width: 720, icon: MasterIcon.xCircle(null), title: `Cancel Meeting ${m?.code ?? ''}?`, cls: 'mk-mt-pop mk-mt-act mk-mt-red', cols: 1 as const, fields: 2 },
   }[kind];
   return (
-    <MasterPopup {...common} size="medium" width={act.width} className={act.cls} icon={act.icon} title={act.title}>
+    <MasterPopup {...common} size="medium" formHeader width={act.width} className={act.cls} icon={act.icon} title={act.title}>
       <SkCard tiles={8} />
       <SkCard fields={act.fields} cols={act.cols} />
     </MasterPopup>

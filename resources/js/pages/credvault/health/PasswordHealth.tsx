@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import Tooltip from '../../../components/ui/Tooltip';
 import { useToast } from '../../../contexts/ToastContext';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import { MasterListEmptyAction, MasterPanel, MkActions, MkCode, MkDash, MkLine, MkPill, MkSr, TableFooter, type MasterColumn, type MkTone } from '../../../components/master-kit';
 import { cvApi, CV_ROUTES, type CredentialDetail, type HealthIssue, type Loose, type PageMeta } from '../cvApi';
 import {
-  ActBtn, CvBrief, CvCard, CvPage, CvStrip, CvTabsRow, EmptyRow, IC, ShimRows, StrengthCell, StripBtn, Svg,
-  cap, errMsg, fmtDay, initials, useCvMeta, useDebounced, type CvTab,
+  ActBtn, CvEmpty, CvKpi, CvPage, CvStrip, CvTable, CvTabsRow, IC, NameCell, PersonCell, RiskFlag, ScopeBadge, StrengthCell, StripBtn, Svg,
+  errMsg, fmtDay, useCvMeta, type CvTab,
 } from '../shared';
 import CredentialFormModal from '../form/CredentialFormModal';
 import ViewDrawer from '../my-vault/ViewDrawer';
 import GeneratorModal from '../my-vault/GeneratorModal';
-import './health.css';
 
 const PH_I: Record<string, string> = {
   all: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
@@ -34,6 +32,7 @@ const ICO = {
 
 const TABS: [string, string][] = [['all', 'All Issues'], ['weak', 'Weak'], ['reused', 'Reused'], ['twofa', '2FA Off'], ['rotation', 'Rotation Due'], ['shared', 'Over-shared']];
 const SEV_BY_TYPE: Record<string, 'critical' | 'high' | 'medium'> = { weak: 'critical', reused: 'high', twofa: 'medium', rotation: 'critical', shared: 'medium' };
+const ISSUE_TONE: Record<string, MkTone> = { weak: 'crimson', reused: 'sky', twofa: 'amber', rotation: 'red', shared: 'gold' };
 const CARD_LBL: Record<string, string> = { weak: 'Weak passwords', reused: 'Reused passwords', twofa: 'Missing 2FA', rotation: 'Rotation due', shared: 'Over-shared' };
 const FIX_LBL: Record<string, string> = {
   weak: 'Opens the credential form to set a strong password',
@@ -50,8 +49,8 @@ const RING = 2 * Math.PI * 34;
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const num = (v: unknown) => (typeof v === 'number' ? v : Number(v ?? 0) || 0);
 
-const FILTER_ICO = '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>';
-const CLEAR_ICO = '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>';
+
+type KpiTone = Parameters<typeof CvKpi>[0]['tone'];
 
 function Summary({ s, tabs, active, onPick }: { s: Loose | null; tabs: Record<string, number>; active: string; onPick: (k: string) => void }) {
   const score = num(s?.score ?? 0);
@@ -60,27 +59,15 @@ function Summary({ s, tabs, active, onPick }: { s: Loose | null; tabs: Record<st
   const all = s ? num(s.checked) : 0;
   const pctOf = (n: number, of: number) => (of ? Math.round(n / of * 100) : 0);
   const api = (k: string) => ((s?.cards ?? []) as Loose[]).find(c => c.key === k);
-  const card = (cls: string, ico: string, k: string, l: string, sub: (n: number) => string, fallbackOf: number) => {
+  const card = (cls: KpiTone, ico: string, k: string, l: string, sub: (n: number) => string, fallbackOf: number) => {
     const c = api(k);
     const value = s ? num(c ? c.failed : tabs[k] ?? 0) : 0;
     const of = c ? num(c.of) : fallbackOf;
     const on = active === k;
     const p = c ? num(c.pct) : pctOf(value, of);
     return (
-    <div key={k} className={`phx-card phx-card--${cls} phx-card--clickable${on ? ' is-active' : ''}`} role="button" tabIndex={0} aria-pressed={on}
-      title={on ? 'Clear filter — show all issues' : `Filter the list to ${l}`} onClick={() => onPick(k)}
-      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(k); } }}>
-      <span className="phx-card__glow" />
-      <div className="phx-card__top">
-        <span className="phx-card__ico"><Svg d={ico} size={16} /></span>
-        <b className="phx-card__n">{s ? value : '—'}</b>
-        <span className="phx-card__pct">{p}%</span>
-      </div>
-      <span className="phx-card__l">{l}</span>
-      <div className="phx-card__bar"><i style={{ width: `${p}%` }} /></div>
-      <small className="phx-card__s">{s ? (c?.sub ?? sub(value)) : '…'}</small>
-      <small className="phx-card__hint"><Svg d={on ? CLEAR_ICO : FILTER_ICO} size={11} />{on ? 'Showing — click to clear' : 'Click to filter list'}</small>
-    </div>
+      <CvKpi tone={cls} icon={ico} label={l} value={s ? value : null} tag={`${p}%`} sub={s ? (c?.sub ?? sub(value)) : '…'}
+        title={on ? 'Clear filter — show all issues' : `Filter the list to ${l}`} active={on} onClick={() => onPick(k)} />
     );
   };
   return (
@@ -221,8 +208,7 @@ export default function PasswordHealth() {
   const { typeOf } = useCvMeta();
 
   const [tab, setTab] = useState('all');
-  const [q, setQ] = useState('');
-  const dq = useDebounced(q);
+  const [dq, setQ] = useState('');   // the search box waits for a typing pause itself
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(PER_PAGE);
   const [rows, setRows] = useState<HealthIssue[]>([]);
@@ -296,13 +282,32 @@ export default function PasswordHealth() {
     load(true);
   };
 
-  const cols = ['Sr. No', 'Credential ID', 'Credential Name', 'Owner', 'Issue', 'Severity', 'Details', 'Suggested Action', 'Action'];
   const cvTabs: CvTab[] = TABS.map(([k, l]) => ({ key: k, label: l, icon: PH_I[k], count: tabs[k] ?? null }));
   const start = (meta.current_page - 1) * meta.per_page;
   const tabLabel = TABS.find(t => t[0] === tab)?.[1] ?? '';
 
+  const columns: MasterColumn<HealthIssue>[] = [
+    { key: 'sr', label: 'Sr. No', width: 56, render: (_x, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Credential ID', width: 116, render: x => <MkCode code={x.credential.code} date={x.credential.type_label ?? x.credential.category_group ?? undefined} /> },
+    { key: 'name', label: 'Credential Name', width: 236, align: 'left', render: x => <NameCell row={x.credential} typeIcon={typeOf(x.credential.type)?.icon} /> },
+    { key: 'owner', label: 'Owner', width: 186, align: 'left', render: x => <PersonCell name={x.credential.owner}><ScopeBadge scope={x.credential.scope} /></PersonCell> },
+    { key: 'issue', label: 'Issue', width: 158, render: x => <MkPill tone={ISSUE_TONE[x.type] ?? 'teal'} icon={<Svg d={PH_I[x.type] ?? PH_I.all} />}>{x.issue}</MkPill> },
+    { key: 'risk', label: 'Severity', width: 96, render: x => { const sev = SEV_BY_TYPE[x.type] ?? x.severity; return sev ? <RiskFlag risk={sev} /> : <MkDash />; } },
+    { key: 'details', label: 'Details', width: 330, align: 'left', render: x => <Detail x={x} /> },
+    { key: 'action', label: 'Suggested Action', width: 200, align: 'left', render: x => <MkLine teal>{x.action}</MkLine> },
+    { key: 'act', label: 'Action', width: 112,
+      render: x => (
+        <MkActions>
+          <ActBtn icon={ICO.tool} tone="edit" disabled={!x.can_fix}
+            title={x.can_fix ? `Fix — ${FIX_LBL[x.type]}` : 'You can only use this credential — ask its owner to fix it'}
+            onClick={() => fix(x)} />
+          {x.credential.id ? <ActBtn icon={IC.view} title="View credential" onClick={() => setViewId(x.credential.id)} /> : null}
+        </MkActions>
+      ) },
+  ];
+
   return (
-    <CvPage className="mv-page ph-page tv-page">
+    <CvPage className="ph-page tv-page">
       <CvStrip
         icon={ICO.pulse}
         title="Password Health"
@@ -311,87 +316,31 @@ export default function PasswordHealth() {
           <StripBtn ghost icon={ICO.key} onClick={() => setGen(true)}>Generate Password</StripBtn>
           <StripBtn icon={ICO.scan} onClick={scan} disabled={scanning}>Run Health Check</StripBtn>
         </>}
-      />
-      <CvBrief
-        icon={ICO.pulse}
-        label="Password Health"
-        sub="Checking every credential you own or manage against the password policy, and helping you fix what is at risk."
-        steps={[
+        brief={{
+          sub: "Checking every credential you own or manage against the password policy, and helping you fix what is at risk.",
+          steps: [
           { icon: ICO.scan, title: 'Scan Credentials', desc: 'Each credential is checked for strength, reuse, 2FA, rotation age and how widely it is shared.' },
           { icon: PH_I.weak, title: 'Prioritise by Severity', desc: 'Critical issues on high-risk credentials appear first so the biggest risks are fixed first.' },
           { icon: ICO.tool, title: 'Fix in One Click', desc: 'Generate a strong password, confirm 2FA or revoke extra access straight from the list.' },
           { icon: PH_I.fixed, title: 'Re-check Any Time', desc: 'Run Health Check again after fixing — resolved issues drop off the list and the score goes up.' },
-        ]}
+          ],
+        }}
       />
       <div id="phSum"><Summary s={summary} tabs={tabs} active={tab} onPick={pickCard} /></div>
-      <CvCard pane fit>
-        <CvTabsRow tabs={cvTabs} active={tab} onTab={k => { setTab(k); setPage(1); }}
-          search={q} onSearch={setQ} placeholder="Search by credential, owner or issue..." />
-        <div id="phListWrap" ref={listRef} className="tvc-list">
-          <div className="whm-tblwrap">
-            <table className="whm-tbl mv-tbl">
-              <thead><tr>{cols.map((c, i) => <th key={c} className={`ph-th-${i}`}>{c}</th>)}</tr></thead>
-              <tbody>
-                {loading ? <ShimRows cols={cols.length} /> : error ? (
-                  <EmptyRow cols={cols.length} title="Could not run the health check" sub={error}
-                    action={<button type="button" className="mv-empty__btn" onClick={() => load()}><Svg d={IC.restore} size={13} />Try again</button>} />
-                ) : !rows.length ? (
-                  <tr>
-                    <td colSpan={cols.length} className="mv-empty">
-                      <div className="mv-empty__box">
-                        <div className="mv-empty__ico"><Svg d={PH_I.fixed} size={24} /></div>
-                        <div className="mv-empty__t">{dq ? 'No issues match your search' : `All clear — no ${tab === 'all' ? '' : tabLabel.toLowerCase() + ' '}issues`}</div>
-                        <div className="mv-empty__s">{dq ? 'Try a credential name, ID, owner or issue.' : 'Every credential in this check is healthy.'}</div>
-                      </div>
-                    </td>
-                  </tr>
-                ) : rows.map((x, i) => {
-                  const c = x.credential;
-                  const T = typeOf(c.type);
-                  const sev = SEV_BY_TYPE[x.type] ?? x.severity;
-                  const urlIco = c.url && /^https?:|\.[a-z]{2,}/i.test(c.url) ? 'globe' : 'tag';
-                  return (
-                    <tr key={`${c.id}-${x.type}-${x.resolved_at ?? i}`}>
-                      <td><span className="whm-sr">{start + i + 1}</span></td>
-                      <td><div className="whm-idcell"><span className="whm-idpill">{c.code}</span><span className="whm-iddate">{c.type_label ?? c.category_group ?? ''}</span></div></td>
-                      <td>
-                        <div className="whm-namecell">
-                          <span className="whm-namecell__ico"><Svg icon={T?.icon ?? 'lock'} size={15} /></span>
-                          <div className="whm-namecell__t">
-                            <b>{c.name}</b>
-                            {c.url && <span className="whm-namecell__loc"><Svg icon={urlIco} size={11} />{c.url}</span>}
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="mv-ownc">
-                          <span className="mv-ownc__av">{initials(c.owner)}</span>
-                          <div><Tooltip label={c.owner || '—'} disabled={!c.owner}><b className="ph-own">{c.owner || '—'}</b></Tooltip>{c.scope === 'team' ? <em className="mv-team">Team</em> : c.scope ? <em className="mv-pers">Personal</em> : null}</div>
-                        </div>
-                      </td>
-                      <td><span className={`ph-iss ph-iss--${x.type ?? 'weak'}`}><Svg d={PH_I[x.type] ?? PH_I.all} size={12} /><span>{x.issue}</span></span></td>
-                      <td><div className="znm-flagcell">{sev ? <span className={`znm-flag mv-rk mv-rk--${sev}`}><i />{cap(sev)}</span> : '—'}</div></td>
-                      <td><Detail x={x} /></td>
-                      <td><span className="ph-act">{x.action}</span></td>
-                      <td>
-                        <div className="whm-acts">
-                          <ActBtn icon={ICO.tool} tone="edit" disabled={!x.can_fix}
-                            title={x.can_fix ? `Fix — ${FIX_LBL[x.type]}` : 'You can only use this credential — ask its owner to fix it'}
-                            onClick={() => fix(x)} />
-                          {c.id ? <ActBtn icon={IC.view} title="View credential" onClick={() => setViewId(c.id)} /> : null}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <WorklistPager className="wl-teal" loading={loading}
+      <div ref={listRef}>
+        <MasterPanel>
+          <CvTabsRow tabs={cvTabs} active={tab} onTab={k => { setTab(k); setPage(1); }}
+            search={dq} onSearch={setQ} placeholder="Search by credential, owner or issue..." />
+          <CvTable columns={columns} rows={rows} rowKey={(x, i) => `${x.credential.id}-${x.type}-${x.resolved_at ?? i}`} loading={loading}
+            empty={error
+              ? <CvEmpty title="Could not run the health check" sub={error} action={<MasterListEmptyAction onClick={() => load()}>Try again</MasterListEmptyAction>} />
+              : <CvEmpty icon={PH_I.fixed} title={dq ? 'No issues match your search' : `All clear — no ${tab === 'all' ? '' : tabLabel.toLowerCase() + ' '}issues`}
+                sub={dq ? 'Try a credential name, ID, owner or issue.' : 'Every credential in this check is healthy.'} />} />
+          <TableFooter loading={loading} unit="issues"
             total={error ? 0 : meta.total} page={meta.current_page} pageSize={perPage}
             onPage={setPage} onPageSize={n => { setPerPage(n); setPage(1); }} />
-        </div>
-      </CvCard>
+        </MasterPanel>
+      </div>
 
       {editId !== null && (
         <CredentialFormModal credentialId={editId} onClose={() => setEditId(null)} onSaved={onSaved} />

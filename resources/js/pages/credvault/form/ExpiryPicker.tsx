@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { MasterInput } from '../../../components/master-kit';
 import { Svg } from '../shared';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -10,8 +11,8 @@ function parse(v: string): { m: number; y: number } | null {
   return r ? { m: Number(r[1]) - 1, y: 2000 + Number(r[2]) } : null;
 }
 
-export default function ExpiryPicker({ id, value, placeholder, className, onChange, onBlur }: {
-  id?: string; value: string; placeholder?: string; className: string;
+export default function ExpiryPicker({ id, value, placeholder, onChange, onBlur }: {
+  id?: string; value: string; placeholder?: string;
   onChange: (v: string) => void; onBlur?: () => void;
 }) {
   const now = new Date();
@@ -67,11 +68,11 @@ export default function ExpiryPicker({ id, value, placeholder, className, onChan
 
   return (
     <div ref={wrapRef} className="crd-exp">
-      <button type="button" data-h40="skip" className={`mapsup-input-ico crd-exp__btn${open ? ' is-open' : ''}`}
+      <button type="button" data-h40="skip" className={`crd-exp__btn${open ? ' is-open' : ''}`}
         aria-label="Pick the expiry month and year" aria-expanded={open} onClick={toggle}>
         <Svg icon="cal" size={13} />
       </button>
-      <input id={id} type="text" className={className} value={value} placeholder={placeholder}
+      <MasterInput id={id} type="text" value={value} placeholder={placeholder}
         maxLength={5} inputMode="numeric" autoComplete="off" onChange={e => onChange(e.target.value)} onBlur={onBlur}
         onClick={() => { if (!open) toggle(); }} />
 

@@ -149,9 +149,8 @@ const IMAGES_PDF = {
   label: 'JPG / JPEG / PNG / WEBP / PDF',
 };
 const DENY_EXT = /\.(exe|bat|cmd|com|scr|msi|js|jse|vbs|vbe|ws[hf]?|ps1|psm1|jar|sh|app|apk|dll|deb|rpm|html?|svg|php|asp[x]?|jsp)$/i;
-const MAX_BYTES = 2 * 1024 * 1024;
 
-export function MasterFile({ file, onPick, placeholder, existingPath, existingUrl, existingName, readOnly, imagesPdfOnly, noDelete, onReplace }: {
+export function MasterFile({ file, onPick, placeholder, existingPath, existingUrl, existingName, readOnly, imagesPdfOnly, types, maxMb = 2, noDelete, onReplace }: {
   file: File | null;
   onPick: (file: File | null) => void;
   placeholder?: string;
@@ -162,30 +161,35 @@ export function MasterFile({ file, onPick, placeholder, existingPath, existingUr
   readOnly?: boolean;
   /** Images and PDF only, instead of documents. */
   imagesPdfOnly?: boolean;
+  /** Allowed extensions (['pdf', 'pem']) instead of documents; existingName alone then counts as an uploaded file. */
+  types?: string[];
+  maxMb?: number;
   noDelete?: boolean;
   /** Replace opens the page's own picker instead of the file dialog. */
   onReplace?: () => void;
 }) {
   const toast = useToast();
-  const kind = imagesPdfOnly ? IMAGES_PDF : DOCS;
+  const kind = types
+    ? { accept: types.map(t => `.${t}`).join(','), ext: new RegExp(`\\.(${types.join('|')})$`, 'i'), mime: null, label: types.join(' / ').toUpperCase() }
+    : imagesPdfOnly ? IMAGES_PDF : DOCS;
 
   const onChange = (e: ChangeEvent<HTMLInputElement>) => {
     const picked = e.target.files?.[0] ?? null;
     if (!picked) { onPick(null); return; }
     const reject = (title: string, body: string) => { toast.error(title, body); e.target.value = ''; };
     if (DENY_EXT.test(picked.name)) return reject('Unsafe file type blocked', `${picked.name} — executable / script files are not allowed`);
-    if (!(picked.type && kind.mime.test(picked.type)) && !kind.ext.test(picked.name)) return reject('Unsupported file', `Only ${kind.label} files are allowed`);
-    if (picked.size > MAX_BYTES) return reject('File too large', `${picked.name} exceeds the 2 MB limit`);
+    if (!(picked.type && kind.mime?.test(picked.type)) && !kind.ext.test(picked.name)) return reject('Unsupported file', `Only ${kind.label} files are allowed`);
+    if (picked.size > maxMb * 1024 * 1024) return reject('File too large', `${picked.name} exceeds the ${maxMb} MB limit`);
     onPick(picked);
   };
 
-  const hasFile = !!file || !!existingPath || !!existingUrl;
+  const hasFile = !!file || !!existingPath || !!existingUrl || (!!types && !!existingName);
   if (!hasFile) {
     return (
       <div className="mk-file">
         {!readOnly && <input type="file" className="mk-file__input" accept={kind.accept} onChange={onChange} />}
         <span className="mk-file__icon"><i className="ri-upload-2-line" /></span>
-        <span className="mk-file__text">{readOnly ? 'No files attached' : (placeholder ?? `Choose file (${DOCS.label}, max 2 MB)`)}</span>
+        <span className="mk-file__text">{readOnly ? 'No files attached' : (placeholder ?? `Choose file (${types ? kind.label : DOCS.label}, max ${maxMb} MB)`)}</span>
       </div>
     );
   }

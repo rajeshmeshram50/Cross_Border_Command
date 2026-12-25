@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, rowHints, takeUnlockedHandoff, type AuditEvent, type CredentialDetail, type DetailField, type PageMeta } from '../cvApi';
 import UnlockModal from '../critical/UnlockModal';
-import { bytes, cap, ConfirmModal, copyText, CvPortal, errMsg, fmtDay, fmtTime, IC, Svg, useCvMeta } from '../shared';
+import {
+  MasterPopupButton, MasterPopupEmpty, MasterViewButton, MasterViewDrawer, MasterViewStatus, MkPill, type MkTone,
+} from '../../../components/master-kit';
+import { Shimmer } from '../../../components/ui/Shimmer';
+import { bytes, cap, ConfirmModal, copyText, CvPopup, errMsg, fmtDay, fmtTime, IC, RiskFlag, StrengthCell, Svg, useCvMeta } from '../shared';
 import BinConfirm from './BinConfirm';
 
 export type ViewSource = Pick<typeof cvApi, 'show' | 'activity' | 'reveal' | 'event' | 'attachment'>;
@@ -67,8 +71,8 @@ const fileKind = (n: string) => {
 const launchUrl = (u?: string | null) =>
   u && /^(https?:\/\/|[\w-]+(\.[\w-]+)+(\/|$))/i.test(u) && !/\s/.test(u) && !u.includes('*') ? (/^https?:/i.test(u) ? u : `https://${u}`) : '';
 
-function Badge({ cls, children, dot }: { cls: string; children: ReactNode; dot?: boolean }) {
-  return <span className={`vd-b vd-b--${cls}`}>{dot && <i />}{children}</span>;
+function Badge({ tone = 'cyan', children, dot }: { tone?: MkTone; children: ReactNode; dot?: boolean }) {
+  return <MkPill tone={tone} dot={dot}>{children}</MkPill>;
 }
 
 export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, onShare, source = cvApi, fieldLabels = false }: ViewDrawerProps) {
@@ -80,7 +84,6 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
   const [tab, setTab] = useState<Tab>('overview');
   const [shown, setShown] = useState<Record<string, string>>({});
   const [peek, setPeek] = useState<Set<string>>(new Set());
-  const [open, setOpen] = useState(false);
   const [acts, setActs] = useState<{ rows: AuditEvent[]; meta: PageMeta | null; loading: boolean }>({ rows: [], meta: null, loading: true });
   const [binAsk, setBinAsk] = useState(false);
   const [launchAsk, setLaunchAsk] = useState(false);
@@ -88,7 +91,6 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const viewed = useRef(false);
   const actSeq = useRef(0);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const loadedAt = useRef(0);
 
   const loadActivity = useCallback(async (page = 1) => {
@@ -141,45 +143,28 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     const t = timers.current;
-    return () => { Object.values(t).forEach(clearTimeout); clearTimeout(closeTimer.current); };
+    return () => { Object.values(t).forEach(clearTimeout); };
   }, []);
-  useEffect(() => {
-    if (!d || d.locked) return;
-    const f = requestAnimationFrame(() => setOpen(true));
-    return () => cancelAnimationFrame(f);
-  }, [d]);
-
-  const close = useCallback(() => {
-    setOpen(false);
-    clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(onClose, 260);
-  }, [onClose]);
+  // Escape belongs to a popup that is open over the drawer (bin, launch).
+  const close = useCallback(() => { if (!document.querySelector('.mk-pop-ov')) onClose(); }, [onClose]);
 
   if (failed) {
     return (
-      <CvPortal onClose={onClose}>
-        <div className="vd-ov is-open">
-          <div className="vd-scrim" />
-          <aside className="vd" role="dialog" aria-label="Credential">
-            <div className="vd-body"><div className="vd-pane">
-              <div className="vd-empty"><Svg icon="lock" size={20} /><b>Could not open this credential</b><span>{failed}</span>
-                <button type="button" data-h40="skip" className="vd-btn" onClick={onClose}>Close</button></div>
-            </div></div>
-          </aside>
-        </div>
-      </CvPortal>
+      <CvPopup size="narrow" icon="lock" title="Credential" onClose={onClose} footer={<MasterPopupButton onClick={onClose}>Close</MasterPopupButton>}>
+        <MasterPopupEmpty icon={<Svg icon="lock" />} title="Could not open this credential">{failed}</MasterPopupEmpty>
+      </CvPopup>
     );
   }
   if (!d) {
+    const row = rowHints.get(credentialId);
+    const T0 = typeOf(row?.type);
     return (
-      <CvPortal onClose={onClose}>
-        <div className="vd-ov is-open">
-          <div className="vd-scrim" />
-          <div role="status" aria-live="polite" className="cv-lock vd-loading">
-            <div className="cv-lock__box"><span className="cv-lock__spin" />Opening credential…</div>
-          </div>
-        </div>
-      </CvPortal>
+      <MasterViewDrawer icon={T0 ? <Svg icon={T0.icon} size={24} /> : <Svg icon="lock" size={24} />} code={row?.code ?? '…'} title={row?.name ?? 'Opening credential…'}
+        footerMeta={null} onClose={onClose}>
+        <div className="cvx"><div className="vd-pane" role="status" aria-label="Opening credential">
+          <Shimmer width="100%" height={64} radius={16} /><Shimmer width="100%" height={360} radius={16} />
+        </div></div>
+      </MasterViewDrawer>
     );
   }
   if (d.locked) {
@@ -311,60 +296,8 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
     );
   };
 
-  const hdr = (
-    <div className="vd-hd">
-      <div className="vd-hd__bg" />
-      <div className="vd-hd__top">
-        <span className="vd-hd__ico"><Svg icon={T?.icon ?? 'lock'} size={24} /></span>
-        <div className="vd-hd__t">
-          <h3>{d.name}</h3>
-          <span>{url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => api.event(d.id, 'launch').catch(() => {})}>{d.url}</a> : `${d.type_label} · ${d.category_group}`}</span>
-          <div className="vd-chips">
-            <Badge cls="glass">{d.code}</Badge>
-            <Badge cls="glass">{d.type_label}</Badge>
-            <Badge cls={`glass vd-b--g-${d.risk}`} dot>{cap(d.risk)} risk</Badge>
-            <Badge cls="glass">{vault}</Badge>
-          </div>
-        </div>
-        <button type="button" data-h40="skip" className="vd-x" onClick={close} aria-label="Close"><Svg icon="x" size={14} sw={2.6} /></button>
-      </div>
-      <div className="vd-acts">
-        {fieldLabels ? (
-          <button type="button" data-h40="skip" className="vd-btn vd-btn--p" disabled={!launchTo} onClick={launch}
-            title={launchTo ? `Open ${launchTo}${launchRisky ? ' (asks first — ' + cap(d.risk) + ' risk)' : ''}` : `No website or link is saved for this ${d.type_label}`}>
-            <Svg icon={I.launch} size={14} />Launch
-          </button>
-        ) : url && (
-          <a className="vd-btn vd-btn--p" href={url} target="_blank" rel="noopener noreferrer"
-            onClick={() => api.event(d.id, 'launch').then(() => loadActivity(1)).catch(() => {})}>
-            <Svg icon={I.launch} size={14} />Launch
-          </a>
-        )}
-        {hasSec && secF && (
-          <>
-            <button type="button" data-h40="skip" className="vd-btn" disabled={!can?.reveal} title={can?.reveal ? undefined : 'Your access is Use Only'}
-              onClick={() => { setTab('overview'); reveal(secF.key); }}>
-              <Svg icon={shown[secF.key] !== undefined ? I.eyeOff : 'eye'} size={14} /><span>{shown[secF.key] !== undefined ? 'Hide' : 'Reveal'}</span>
-            </button>
-            <button type="button" data-h40="skip" className="vd-btn" disabled={!can?.copy} title={can?.copy ? undefined : 'Your access does not allow copying'} onClick={() => copySecret(secF.key)}>
-              <Svg icon="copy" size={14} />Copy {secF.label}
-            </button>
-          </>
-        )}
-        {can?.share && onShare && (
-          <button type="button" data-h40="skip" className="vd-btn" onClick={() => onShare(d.id)}><Svg icon="share" size={14} />Share</button>
-        )}
-        {(can?.delete || can?.remove) && (
-          <button type="button" data-h40="skip" className="vd-btn vd-btn--del" title={can?.remove ? 'Remove from your vault' : 'Move to Bin'} onClick={() => setBinAsk(true)}>
-            <Svg icon={I.bin} size={14} />
-          </button>
-        )}
-      </div>
-    </div>
-  );
-
-  const tabs: [Tab, string, string, number | null][] = [
-    ['overview', 'Overview', I.grid, null],
+  const tabs: [Tab, string, string, number | null | false][] = [
+    ['overview', 'Overview', I.grid, false],
     ['details', `${d.type_label} Details`, T?.icon ?? 'lock', detF.length],
     ['access', 'Access', 'share', 1 + shares.length],
     ['activity', 'Activity', I.clock, acts.meta?.total ?? null],
@@ -372,8 +305,6 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
 
   let body: ReactNode;
   if (tab === 'overview') {
-    const pct = d.strength_level * 25;
-    const lv = ['', 'weak', 'fair', 'good', 'strong'][d.strength_level] || 'weak';
     const due = d.next_rotation_due;
     const left = due ? Math.ceil((new Date(due).getTime() - Date.now()) / 864e5) : 0;
     const plain = fields.filter(f => !f.masked && f.kind !== 'file' && f.value && (f.value === d.url || f.value === d.username));
@@ -391,33 +322,30 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
           </>
         )}
         <div className="vd-kvs">
-          {kv('Credential ID', <Badge cls="teal">{d.code}</Badge>)}
+          {kv('Credential ID', <Badge>{d.code}</Badge>)}
           {kv('Type', d.type_label)}
           {kv('Category', d.category_group)}
           {plain.map(f => kv(f.label,
             f.kind === 'url' && url ? <a className="vd-a" href={url} target="_blank" rel="noopener noreferrer">{f.value}</a> : <b>{f.value}</b>,
             copyBtn(() => copyPlain(f.value!, f.key, f.label), f.label)))}
-          {kv('Vault', <Badge cls="teal">{vault}</Badge>)}
+          {kv('Vault', <Badge>{vault}</Badge>)}
           {kv('Owner', (
             <span className="vd-own">
               <span className="mv-ownc__av">{d.owner.initials}</span>
               <span><b>{d.owner.is_me ? 'You' : d.owner.name}</b><small>{shared ? 'Shared this credential with you' : 'Credential owner'}</small></span>
             </span>
           ))}
-          {kv('Your access', <Badge cls="teal">{d.access?.via === 'share' ? `${VIA_LABEL.share} · ${permLabel}` : VIA_LABEL[d.access?.via ?? 'owner'] ?? 'Access'}</Badge>)}
-          {kv('Risk level', <Badge cls={d.risk} dot>{cap(d.risk)}</Badge>)}
+          {kv('Your access', <Badge>{d.access?.via === 'share' ? `${VIA_LABEL.share} · ${permLabel}` : VIA_LABEL[d.access?.via ?? 'owner'] ?? 'Access'}</Badge>)}
+          {kv('Risk level', <RiskFlag risk={d.risk} />)}
           {d.has_password && kv('Password strength', (
-            <div className={`mv-sg mv-sg--${lv} vd-sg`}>
-              <div className="mv-sg__top"><span className="mv-sg__lbl"><i />{d.strength}</span><span className="mv-sg__sc">{pct}<small>/100</small></span></div>
-              <div className="mv-sg__track"><span className="mv-sg__fill" style={{ width: `${pct}%` }} /><span className="mv-sg__knob" style={{ left: `${pct}%` }} /></div>
-            </div>
+            <StrengthCell row={d} />
           ))}
-          {d.twofa !== 'na' && kv('Two-factor (2FA)', d.twofa === 'yes' ? <Badge cls="ok" dot>Enabled</Badge> : <Badge cls="off" dot>Disabled</Badge>)}
-          {d.has_password && kv('Password rotation', d.rotation_days ? <b>Every {d.rotation_days} days</b> : <Badge cls="off">Not set</Badge>)}
+          {d.twofa !== 'na' && kv('Two-factor (2FA)', d.twofa === 'yes' ? <Badge tone="green" dot>Enabled</Badge> : <Badge tone="grey" dot>Disabled</Badge>)}
+          {d.has_password && kv('Password rotation', d.rotation_days ? <b>Every {d.rotation_days} days</b> : <Badge tone="grey">Not set</Badge>)}
           {due && kv('Next rotation due', (
             <>
               <b>{fmtDay(due)}</b>
-              {left < 0 ? <Badge cls="critical" dot>Overdue by {-left} days</Badge> : <Badge cls={left <= 15 ? 'medium' : 'ok'} dot>in {left} days</Badge>}
+              {left < 0 ? <Badge tone="crimson" dot>Overdue by {-left} days</Badge> : <Badge tone={left <= 15 ? 'amber' : 'green'} dot>in {left} days</Badge>}
             </>
           ))}
           {kv('Last updated', <><b>{dt(d.updated_at)}</b><small className="vd-sub">by {d.updated_by ?? d.owner.name ?? '—'}</small></>)}
@@ -472,13 +400,13 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
         <div className="vd-person is-owner">
           <span className="mv-ownc__av">{d.owner.initials}</span>
           <div><b>{d.owner.is_me ? `${d.owner.name ?? 'You'} (You)` : d.owner.name}</b><small>Credential owner</small></div>
-          <Badge cls="teal">Owner · Full control</Badge>
+          <Badge>Owner · Full control</Badge>
         </div>
         {shared && !d.shares && (
           <div className="vd-person">
             <span className="mv-ownc__av">{meta ? meta.me.name.split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase() : 'Y'}</span>
             <div><b>You</b><small>Shared with you by {d.owner.name}</small></div>
-            <Badge cls="teal">{permLabel}</Badge>
+            <Badge>{permLabel}</Badge>
           </div>
         )}
         {shares.length ? shares.map(s => (
@@ -491,19 +419,19 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
                 {s.expires_at ? `Until ${fmtDay(s.expires_at)}` : 'No expiry'}{s.reason ? ` · ${s.reason}` : ''}
               </small>
             </div>
-            <Badge cls="teal">{s.permission_label}</Badge>
+            <Badge>{s.permission_label}</Badge>
           </div>
         )) : !shared && (
           <div className="vd-empty">
             <Svg icon="share" size={20} /><b>Not shared yet</b><span>Only the owner has access to this credential.</span>
-            {can?.share && onShare && <button type="button" data-h40="skip" className="vd-btn vd-btn--p" onClick={() => onShare(d.id)}><Svg icon="share" size={13} />Share credential</button>}
+            {can?.share && onShare && <MasterViewButton primary onClick={() => onShare(d.id)}><Svg icon="share" size={13} />Share credential</MasterViewButton>}
           </div>
         )}
       </>
     );
   } else {
     body = acts.loading && !acts.rows.length ? (
-      <table style={{ width: '100%' }}><tbody>{Array.from({ length: 5 }, (_, i) => <tr key={i} className="cv-shimrow"><td><i style={{ width: `${45 + i * 9}%` }} /></td></tr>)}</tbody></table>
+      <div className="vd-tl" role="status" aria-label="Loading activity">{Array.from({ length: 5 }, (_, i) => <Shimmer key={i} width={`${45 + i * 9}%`} height={14} />)}</div>
     ) : acts.rows.length ? (
       <>
         <div className="vd-tl">
@@ -515,9 +443,9 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
           ))}
         </div>
         {acts.meta && acts.meta.current_page < acts.meta.last_page && (
-          <button type="button" data-h40="skip" className="vd-btn" style={{ marginTop: 10 }} disabled={acts.loading} onClick={() => loadActivity(acts.meta!.current_page + 1)}>
+          <MasterViewButton disabled={acts.loading} onClick={() => loadActivity(acts.meta!.current_page + 1)}>
             {acts.loading ? 'Loading…' : 'Load more'}
-          </button>
+          </MasterViewButton>
         )}
       </>
     ) : (
@@ -527,48 +455,51 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
 
   return (
     <>
-      <CvPortal onClose={binAsk ? undefined : close}>
-        <div className={`vd-ov${open ? ' is-open' : ''}`}>
-          <div className="vd-scrim" />
-          <aside className={`vd${fieldLabels ? ' vd--mv' : ''}`} role="dialog" aria-label={d.name}>
+      <MasterViewDrawer<Tab> icon={<Svg icon={T?.icon ?? 'lock'} size={24} />} code={d.code} title={d.name}
+        subline={url ? <a className="vd-link" href={url} target="_blank" rel="noopener noreferrer" onClick={() => api.event(d.id, 'launch').catch(() => {})}>{d.url}</a> : `${d.type_label} · ${d.category_group}`}
+        chips={<>
+          <MasterViewStatus tone={d.risk === 'low' ? 'ok' : d.risk === 'medium' ? 'warn' : 'bad'}>{cap(d.risk)} risk</MasterViewStatus>
+          <MasterViewStatus tone="ok">{vault}</MasterViewStatus>
+        </>}
+        tabs={tabs.map(([key, label, ico, count]) => ({ key, label, count, icon: <Svg icon={ico} size={13} /> }))} tab={tab} onTab={setTab}
+        footerIcon={<Svg icon="shield" size={14} />} footerMeta={`Updated ${dt(d.updated_at)}`}
+        onClose={close}
+        actions={<>
+          {(fieldLabels || url) && (
+            <MasterViewButton disabled={!launchTo} onClick={fieldLabels ? launch : openLaunch}
+              title={launchTo ? `Open ${launchTo}${fieldLabels && launchRisky ? ` (asks first — ${cap(d.risk)} risk)` : ''}` : `No website or link is saved for this ${d.type_label}`}>
+              <Svg icon={I.launch} size={14} />Launch
+            </MasterViewButton>
+          )}
+          {hasSec && secF && (
             <>
-              {hdr}
-              <div className="vd-body">
-                <div className="smt-proctype-tabs vd-ptabs">
-                  {tabs.map(([k, l, ico, n]) => (
-                    <button key={k} type="button" data-h40="skip" className={`smt-proctype-tab${tab === k ? ' is-active' : ''}`} data-pt="svc-phys" onClick={() => setTab(k)}>
-                      <span className="smt-proctype-tab__ico"><Svg icon={ico} size={13} /></span>
-                      <span className="smt-proctype-tab__lbl">{l}</span>
-                      {n != null && <span className="bst-tab-c parch-main-c">{n}</span>}
-                    </button>
-                  ))}
-                </div>
-                <div className="vd-pane">{body}</div>
-              </div>
-              <div className="vd-ft">
-                <span className="vd-ft__i"><Svg icon="shield" size={14} /><span><b>{d.code}</b><small>Updated {dt(d.updated_at)}</small></span></span>
-                <div className="vd-ft__a">
-                  <button type="button" className="mapsup-footer__btn mapsup-footer__btn--ghost vd-fb" data-h40="skip" onClick={close}>Close</button>
-                  {can?.edit && onEdit && (
-                    <button type="button" className="mapsup-footer__btn mapsup-footer__btn--primary vd-fb" data-h40="skip" onClick={() => onEdit(d.id, reusable(d, loadedAt.current) ? d : undefined)}>
-                      <Svg icon={I.edit} size={13} />Edit Credential
-                    </button>
-                  )}
-                </div>
-              </div>
+              <MasterViewButton disabled={!can?.reveal} title={can?.reveal ? undefined : 'Your access is Use Only'} onClick={() => { setTab('overview'); reveal(secF.key); }}>
+                <Svg icon={shown[secF.key] !== undefined ? I.eyeOff : 'eye'} size={14} />{shown[secF.key] !== undefined ? 'Hide' : 'Reveal'}
+              </MasterViewButton>
+              <MasterViewButton disabled={!can?.copy} title={can?.copy ? undefined : 'Your access does not allow copying'} onClick={() => copySecret(secF.key)}>
+                <Svg icon="copy" size={14} />Copy {secF.label}
+              </MasterViewButton>
             </>
-          </aside>
-        </div>
-      </CvPortal>
+          )}
+          {can?.share && onShare && <MasterViewButton onClick={() => onShare(d.id)}><Svg icon="share" size={14} />Share</MasterViewButton>}
+          {(can?.delete || can?.remove) && (
+            <MasterViewButton title={can?.remove ? 'Remove from your vault' : 'Move to Bin'} onClick={() => setBinAsk(true)}><Svg icon={I.bin} size={14} />{can?.remove ? 'Remove' : 'Move to Bin'}</MasterViewButton>
+          )}
+          {can?.edit && onEdit && (
+            <MasterViewButton primary onClick={() => onEdit(d.id, reusable(d, loadedAt.current) ? d : undefined)}><Svg icon={I.edit} size={13} />Edit Credential</MasterViewButton>
+          )}
+        </>}>
+        <div className="cvx"><div className="vd-pane">{body}</div></div>
+      </MasterViewDrawer>
       {binAsk && (
-        <BinConfirm row={d} lockBusy={fieldLabels} onClose={() => setBinAsk(false)} onDone={() => { setBinAsk(false); onChanged?.(); onClose(); }} />
+        <BinConfirm row={d} onClose={() => setBinAsk(false)} onDone={() => { setBinAsk(false); onChanged?.(); onClose(); }} />
       )}
       {launchAsk && (
         <ConfirmModal
           icon={`<path d="${I.launch}"/>`}
           title={`Open this ${cap(d.risk)} risk credential?`}
           sub="The site opens in a new tab and the launch is recorded in the activity log."
-          cred={{ icon: T?.icon, name: d.name, code: d.code, meta: ` · ${d.type_label}`, risk: d.risk }}
+          cred={{ icon: T?.icon, name: d.name, code: d.code, meta: d.type_label, risk: d.risk }}
           points={[
             { icon: `<path d="${I.launch}"/>`, title: 'Opens', text: <b>{launchTo}</b> },
             { icon: IC.shield, title: `${cap(d.risk)} risk`, text: 'Check you are on the right site before you sign in with these details.' },

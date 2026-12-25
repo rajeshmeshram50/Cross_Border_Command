@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, type ExportSelection } from '../cvApi';
-import { CvPortal, errMsg, Svg } from '../shared';
+import { MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterInput, MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupNote } from '../../../components/master-kit';
+import { Shimmer } from '../../../components/ui/Shimmer';
+import { CvPopup, CvSwitch, errMsg, Svg } from '../shared';
 import { TV_IC } from './tvShared';
 
 /**
@@ -20,45 +22,15 @@ const WARN = '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 
 
 interface Group { group: string; count: number }
 
-function Bone({ w = '100%', h = 12, r = 6 }: { w?: number | string; h?: number; r?: number }) {
-  return <span className="cv-shimrow" style={{ display: 'block' }}><i style={{ width: w, height: h, borderRadius: r }} /></span>;
-}
-
-function SecShim({ children }: { children: ReactNode }) {
-  return (
-    <div className="mapsup-seccard gp-card" aria-hidden="true">
-      <div className="mapsup-sechead">
-        <Bone w={34} h={34} r={10} />
-        <div className="mapsup-sechead__txt" style={{ gap: 6 }}><Bone w={130} h={13} /><Bone w={200} h={10} /></div>
-      </div>
-      {children}
-    </div>
-  );
-}
-
 function ExportShimmer() {
   return (
     <>
-      <SecShim>
-        <div className="ex-cats">{[110, 96, 124, 88].map((w, i) => <Bone key={i} w={w} h={34} r={10} />)}</div>
-        <div style={{ marginTop: 12 }}><Bone h={40} r={10} /></div>
-      </SecShim>
-      <SecShim>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          {[0, 1, 2, 3].map(i => <Bone key={i} h={60} r={12} />)}
-        </div>
-      </SecShim>
+      {[4, 2].map(n => (
+        <MasterPopupCard key={n} icon={<Svg d={FILE} />} title={<Shimmer width={130} height={12} />} sub={<Shimmer width={200} height={9} />}>
+          <div className="ex-cats">{Array.from({ length: n }, (_, i) => <Shimmer key={i} width={n === 2 ? '100%' : 88 + i * 12} height={n === 2 ? 56 : 34} radius={10} />)}</div>
+        </MasterPopupCard>
+      ))}
     </>
-  );
-}
-
-function Toggle({ on, set, label, sub }: { on: boolean; set: (v: boolean) => void; label: string; sub: string }) {
-  return (
-    <label className={`crd-tg gp-tg${on ? ' is-on' : ''}`}>
-      <input type="checkbox" checked={on} onChange={e => set(e.target.checked)} />
-      <span className="crd-tg__sw"><i /></span>
-      <span className="gp-tg__t"><b>{label}</b><small>{sub}</small></span>
-    </label>
   );
 }
 
@@ -145,128 +117,76 @@ export default function ExportModal({ selection, teamName, onClose, preview = fa
 
 
   return (
-    <CvPortal onClose={onClose}>
-      <div id="crd-host">
-        <div className="mapsup-overlay">
-          <div className="mapsup-box crd-box gp-box ex-box" role="dialog" aria-modal="true" aria-label="Export Credentials">
-            <div className="mapsup-header gp-hd">
-              <div className="mapsup-hrow">
-                <div className="mapsup-title-wrap">
-                  <div className="mapsup-hicon crd-hicon"><Svg d={TV_IC.download} size={22} sw={2.1} /></div>
-                  <div className="mapsup-title-block">
-                    <h3 className="mapsup-title">Export Credentials</h3>
-                    <p className="mapsup-sub">
-                      Download {tab === 'mine' ? 'your credentials' : `${teamName ? `${teamName} ` : ''}team credentials`}{q ? ` matching “${q}”` : ''} as a file.
-                    </p>
-                  </div>
-                </div>
-                <div className="crd-hbtns">
-                  <button type="button" className="mapsup-close" onClick={onClose} aria-label="Close"><Svg icon="x" size={13} sw={2.8} /></button>
-                </div>
-              </div>
-            </div>
-
-            <div className="mapsup-body gp-body ex-body">
-              {!groups && !loadErr ? <ExportShimmer /> : <>
-              <div className="mapsup-seccard gp-card">
-                <div className="mapsup-sechead">
-                  <span className="mapsup-sechead__ico"><Svg d={FOLDER} size={14} sw={2.1} /></span>
-                  <div className="mapsup-sechead__txt">
-                    <span className="mapsup-sechead__title">What to export</span>
-                    <span className="mapsup-sechead__sub">Choose the categories to include</span>
-                  </div>
-                  {groups && groups.length > 0 && (
-                    <button type="button" data-h40="skip" className="ex-all" onClick={() => setAll(!allOn)}>{allOn ? 'Clear all' : 'Select all'}</button>
-                  )}
-                </div>
-                {loadErr || !groups ? (
-                  <div className="ex-sum"><Svg d={WARN} size={14} sw={2.1} /><span>{loadErr}</span></div>
-                ) : groups.length === 0 ? (
-                  <div className="ex-sum"><Svg d={SUM} size={14} sw={2.1} /><span>{q ? `No credentials match “${q}”.` : tab === 'mine' ? 'You have no credentials to export yet.' : 'There are no team credentials to export yet.'}</span></div>
-                ) : (
-                  <>
-                    <div className="ex-cats">
-                      {groups.map(g => (
-                        <button key={g.group} type="button" data-h40="skip" className={`ex-cat${cats[g.group] ? ' is-on' : ''}`}
-                          onClick={() => setCats(c => ({ ...c, [g.group]: !c[g.group] }))}>
-                          <span className="ex-cat__box"><Svg icon="check" size={10} sw={3.2} /></span><b>{g.group}</b><i>{g.count}</i>
-                        </button>
-                      ))}
-                    </div>
-                    <div className="ex-sum"><Svg d={SUM} size={14} sw={2.1} /><span><b>{sel}</b> of {all} credentials selected</span></div>
-                    {otherErr && <span className="cv-ferr">{otherErr}</span>}
-                  </>
-                )}
-              </div>
-
-              <div className="mapsup-seccard gp-card">
-                <div className="mapsup-sechead">
-                  <span className="mapsup-sechead__ico"><Svg d={FILE} size={14} sw={2.1} /></span>
-                  <div className="mapsup-sechead__txt">
-                    <span className="mapsup-sechead__title">File format &amp; contents</span>
-                    <span className="mapsup-sechead__sub">A CSV file · choose what each row contains</span>
-                  </div>
-                </div>
-                {/* CSV only (JSON removed on request); the one option spans the row. */}
-                <div className="gp-modes" style={{ gridTemplateColumns: '1fr' }}>
-                  <button type="button" data-h40="skip" className="is-on">
-                    <Svg d={CSV} size={14} sw={2.1} /><span><b>CSV</b><small>Opens in Excel or Sheets</small></span>
+    <CvPopup size="narrow" width={760} icon={TV_IC.download} title="Export Credentials" busy={busy} onClose={onClose} bodyClass="ex-box"
+      sub={`Download ${tab === 'mine' ? 'your credentials' : `${teamName ? `${teamName} ` : ''}team credentials`}${q ? ` matching “${q}”` : ''} as a file.`}
+      footerStart={<MasterPopupNote icon={<Svg icon="lock" size={12} />}>Every export is recorded in the audit log</MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} disabled={!ok} onClick={run}>
+          <Svg d={TV_IC.download} />{busy ? 'Exporting…' : !groups && !loadErr ? 'Loading…' : `Export ${sel} Credential${sel === 1 ? '' : 's'}`}
+        </MasterPopupButton>
+      </>}>
+      {!groups && !loadErr ? <ExportShimmer /> : <>
+        <MasterPopupCard icon={<Svg d={FOLDER} size={14} sw={2.1} />} title="What to export" sub="Choose the categories to include" actions={<>{groups && groups.length > 0 && (
+          <MasterPopupAction onClick={() => setAll(!allOn)}>{allOn ? 'Clear all' : 'Select all'}</MasterPopupAction>
+        )}</>}>
+          {loadErr || !groups ? (
+            <div className="ex-sum"><Svg d={WARN} size={14} sw={2.1} /><span>{loadErr}</span></div>
+          ) : groups.length === 0 ? (
+            <div className="ex-sum"><Svg d={SUM} size={14} sw={2.1} /><span>{q ? `No credentials match “${q}”.` : tab === 'mine' ? 'You have no credentials to export yet.' : 'There are no team credentials to export yet.'}</span></div>
+          ) : (
+            <>
+              <div className="ex-cats">
+                {groups.map(g => (
+                  <button key={g.group} type="button" data-h40="skip" className={`ex-cat${cats[g.group] ? ' is-on' : ''}`}
+                    onClick={() => setCats(c => ({ ...c, [g.group]: !c[g.group] }))}>
+                    <span className="ex-cat__box"><Svg icon="check" size={10} sw={3.2} /></span><b>{g.group}</b><i>{g.count}</i>
                   </button>
-                </div>
-                {/* "Include notes" removed on request: notes stay in the file (include_notes: true, as the
-                    old default), and Include passwords spans the row on its own. */}
-                <div className="gp-opts" style={{ gridTemplateColumns: '1fr' }}>
-                  <Toggle on={pw} set={v => { setPw(v); setAck(false); setPassword(''); setErr(null); }} label="Include passwords" sub="Exported as plain, readable text" />
-                </div>
-                {pw && (
-                  <>
-                    <div className="ex-warn">
-                      <span className="ex-warn__ico"><Svg d={WARN} size={15} sw={2.1} /></span>
-                      <div><b>Passwords will be readable by anyone with the file</b><span>Store it safely and delete it once you are done.{!preview && ' Protected credentials are written as a placeholder.'}</span></div>
-                    </div>
-                    <label className="dl-ack ex-ack">
-                      <input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)} />
-                      <span className="dl-ack__box"><Svg icon="check" size={11} sw={3.2} /></span>
-                      <span>I understand the risk and want to export passwords.</span>
-                    </label>
-                    {fieldErr('acknowledge') && <span className="cv-ferr">{fieldErr('acknowledge')}</span>}
-                    {!preview && <div className="mapsup-ffield" style={{ marginTop: 10 }}>
-                      <label className="mapsup-flabel" htmlFor="tv-ex-pw">Account password<span className="req">*</span></label>
-                      <div className="mapsup-inputwrap">
+                ))}
+              </div>
+              <div className="ex-sum"><Svg d={SUM} size={14} sw={2.1} /><span><b>{sel}</b> of {all} credentials selected</span></div>
+              {otherErr && <span className="cv-ferr">{otherErr}</span>}
+            </>
+          )}
+        </MasterPopupCard>
+
+        <MasterPopupCard icon={<Svg d={FILE} size={14} sw={2.1} />} title={<>File format &amp; contents</>} sub="A CSV file · choose what each row contains">
+          {/* CSV only (JSON removed on request); the one option spans the row. */}
+          <div className="cv-ch1">
+            <MasterChoices>
+              <MasterChoice icon={<Svg d={CSV} />} tag=".csv" title="CSV" desc="Opens in Excel or Sheets" selected onSelect={() => { }} />
+            </MasterChoices>
+          </div>
+          {/* "Include notes" removed on request: notes stay in the file (include_notes: true, as the
+              old default), and Include passwords spans the row on its own. */}
+          <CvSwitch on={pw} text="Include passwords" sub="Exported as plain, readable text" onChange={v => { setPw(v); setAck(false); setPassword(''); setErr(null); }} />
+          {pw && (
+            <>
+              <div className="ex-warn">
+                <span className="ex-warn__ico"><Svg d={WARN} size={15} sw={2.1} /></span>
+                <div><b>Passwords will be readable by anyone with the file</b><span>Store it safely and delete it once you are done.{!preview && ' Protected credentials are written as a placeholder.'}</span></div>
+              </div>
+              <label className="dl-ack ex-ack">
+                <input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)} />
+                <span className="dl-ack__box"><Svg icon="check" size={11} sw={3.2} /></span>
+                <span>I understand the risk and want to export passwords.</span>
+              </label>
+              {fieldErr('acknowledge') && <span className="cv-ferr">{fieldErr('acknowledge')}</span>}
+              {!preview && (
+                <MasterField label="Account password" required error={fieldErr('account_password')} className="ex-pw">
                         {/* The browser fills a saved login's username into the nearest text box before a password
                             field; without this hidden one it landed in the Team Details search (as in BackupModal). */}
                         <input type="text" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" className="ir-ac-trap" />
-                        <input id="tv-ex-pw" type="password" className="mapsup-finput" autoComplete="current-password"
-                          placeholder="Enter your login password to confirm" value={password}
+                  <MasterInput type="password" autoComplete="current-password" placeholder="Enter your login password to confirm" value={password}
                           onChange={e => setPassword(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') run(); }} />
-                      </div>
-                      {/* QA #11: say WHICH password. The placeholder vanishes as soon as the browser autofills
-                          the saved login, leaving a filled box with no clue what it holds. */}
-                      <span style={{ display: 'flex', alignItems: 'flex-start', gap: 6, marginTop: 6, fontSize: 11.5, fontWeight: 500, lineHeight: 1.45, color: '#7f97a3' }}>
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }}><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
-                        This is your login password, the one you sign in to the app with, not a vault or credential password.
-                      </span>
-                      {fieldErr('account_password') && <span className="cv-ferr">{fieldErr('account_password')}</span>}
-                    </div>}
-                  </>
-                )}
-              </div>
-              </>}
-            </div>
-
-            <div className="mapsup-footer">
-              <div className="mapsup-footer__info"><Svg icon="lock" size={12} /> Every export is recorded in the audit log</div>
-              <div className="mapsup-footer__actions">
-                <button type="button" className="mapsup-footer__btn mapsup-footer__btn--ghost" onClick={onClose}>Cancel</button>
-                <button type="button" className="mapsup-footer__btn mapsup-footer__btn--primary ex-go" disabled={!ok} onClick={run}>
-                  <Svg d={TV_IC.download} size={13} sw={2.1} />
-                  {busy ? 'Exporting…' : !groups && !loadErr ? 'Loading…' : `Export ${sel} Credential${sel === 1 ? '' : 's'}`}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </CvPortal>
+                  {/* QA #11: say WHICH password. The placeholder vanishes as soon as the browser autofills. */}
+                  <MasterFieldNote icon={<Svg icon="lock" />}>This is your login password, the one you sign in to the app with, not a vault or credential password.</MasterFieldNote>
+                </MasterField>
+              )}
+            </>
+          )}
+        </MasterPopupCard>
+      </>}
+    </CvPopup>
   );
 }

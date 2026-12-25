@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
-import { Svg } from '../shared';
+import { MasterChoice, MasterChoices, MasterField, MasterInput, MasterPopupButton } from '../../../components/master-kit';
+import { CvSwitch, Svg } from '../shared';
 export const CP_I = {
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   admin: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',
@@ -13,14 +14,7 @@ export const CP_I = {
 };
 
 function StepToggle({ on, onChange, disabled, title }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; title?: string }) {
-  return (
-    <label className={`crd-tg${on ? ' is-on' : ''}`} title={title}
-      style={disabled ? { opacity: .55, cursor: 'not-allowed' } : undefined}>
-      <input type="checkbox" checked={on} disabled={disabled} onChange={e => onChange(e.target.checked)} />
-      <span className="crd-tg__sw"><i /></span>
-      <span className="crd-tg__st">{on ? 'Required' : 'Off'}</span>
-    </label>
-  );
+  return <CvSwitch on={on} text={on ? 'Required' : 'Off'} title={title} disabled={disabled} onChange={onChange} />;
 }
 
 function Row({ n, ico, t, d, extra, toggle, panel }: { n: number; ico: string; t: string; d: string; extra?: ReactNode; toggle?: ReactNode; panel?: ReactNode }) {
@@ -103,9 +97,7 @@ export function CodeRow({ ico, title, label, code, onCode, onSubmit, btn, busy, 
         <span className="cp-keybar__ico"><Svg d={ico} size={14} /></span>
         <div className="k2-code__t"><span>{title}</span><small>{label}</small></div>
         <Digits code={code} onCode={onCode} onEnter={onSubmit} bad={!!error} />
-        <button type="button" className="cp-btn cp-btn--pri k2-code__btn" onClick={onSubmit} disabled={busy}>
-          <Svg d={CP_I.check} size={13} /> {busy ? 'Checking…' : btn}
-        </button>
+        <MasterPopupButton primary busy={busy} onClick={onSubmit}><Svg d={CP_I.check} />{busy ? 'Checking…' : btn}</MasterPopupButton>
       </div>
       {error && <div className="k2-code__err">{error}</div>}
     </div>
@@ -138,7 +130,7 @@ export function AuthBox({ a, onRelink, onRetry, onCopyKey, onCode, onVerify, ver
               ? 'Code verified — the app is linked to this credential when you save. A 6-digit code will then be required each time it is revealed.'
               : 'A 6-digit code from your authenticator app will be required each time this credential is revealed.'}</span>
           </div>
-          <button type="button" className="cp-btn cp-btn--ghost" onClick={onRelink}>Re-link app</button>
+          <MasterPopupButton onClick={onRelink}>Re-link app</MasterPopupButton>
         </div>
       </div>
     );
@@ -151,7 +143,7 @@ export function AuthBox({ a, onRelink, onRetry, onCopyKey, onCode, onVerify, ver
       <div className="cp-auth">
         <div className="cp-auth__full cv-auth-wait">
           <span className="cp-err">{a.failed}</span>
-          <button type="button" className="cp-btn cp-btn--ghost" onClick={onRetry}>Try again</button>
+          <MasterPopupButton onClick={onRetry}>Try again</MasterPopupButton>
         </div>
       </div>
     );
@@ -195,15 +187,13 @@ export function AuthBox({ a, onRelink, onRetry, onCopyKey, onCode, onVerify, ver
           <span><b>Shared with a team?</b> Scan this QR code on the phone of everyone who should be able to open this credential.</span>
         </div>
       </div>
-      <div className="cp-vcard" data-f="totp_code">
+      <div className="cp-vcard" data-field="totp_code">
         <div className="cp-vcard__hd">
           <span className="cp-vcard__ico"><Svg d={CP_I.phone} size={16} /></span>
           <div><b>Verify your app</b><span>Enter the code shown in the app</span></div>
         </div>
         <Digits code={a.code} onCode={onCode} onEnter={onVerify} bad={!!a.error} />
-        <button type="button" className="cp-btn cp-btn--pri cp-btn--block" onClick={onVerify} disabled={verifying}>
-          <Svg d={CP_I.check} size={13} /> {verifying ? 'Checking…' : 'Verify & link'}
-        </button>
+        <MasterPopupButton primary busy={verifying} onClick={onVerify}><Svg d={CP_I.check} />{verifying ? 'Checking…' : 'Verify & link'}</MasterPopupButton>
         <div className="cp-err cp-err--c">{a.error}</div>
         <div className="cp-vcard__ft"><Svg d={CP_I.clock} size={11} />Codes refresh every 30 seconds</div>
       </div>
@@ -260,22 +250,15 @@ export function TwofaPicker({ method, readOnly, locked, authBox, onMethod, gmail
       <div className="cp-auth k2-auth">
         <div className={`k2-pick${frozen ? ' k2-pick--ro' : ''}`}>
           {!frozen && <div className="k2-pick__t">How should Kryptone ask for the code? Choose one</div>}
-          <div className="k2-pick__g" role="radiogroup">
+          <MasterChoices>
             {opts.map(o => {
               const on = o.m === method;
               return (
-                <button key={o.m} type="button" data-h40="skip" role="radio" aria-checked={on} disabled={frozen}
-                  onClick={() => { if (!on && !frozen) onMethod(o.m); }}
-                  title={locked && !on ? `Locked — ${method === 'email' ? 'Gmail' : 'the authenticator app'} is already verified` : undefined}
-                  className={`k2-opt${on ? ' is-on' : ''}${frozen ? ' k2-opt--ro' : ''}${frozen && !on ? ' is-off' : ''}`}>
-                  <span className="k2-opt__r" />
-                  <span className="k2-opt__i"><Svg d={o.ico} size={16} /></span>
-                  <span className="k2-opt__t"><b>{o.t}</b><small>{frozen ? o.ro : o.d}</small></span>
-                  {frozen && on && <span className="k2-opt__sel"><Svg d={CP_I.check} size={11} />Selected</span>}
-                </button>
+                <MasterChoice key={o.m} icon={<Svg d={o.ico} />} tag={frozen && on ? 'Selected' : undefined} title={o.t} desc={frozen ? o.ro : o.d}
+                  selected={on} disabled={frozen && !on} onSelect={() => { if (!on && !frozen) onMethod(o.m); }} />
               );
             })}
-          </div>
+          </MasterChoices>
         </div>
         {!readOnly && method === 'google' && (
           <div className="k2-sec">
@@ -287,24 +270,22 @@ export function TwofaPicker({ method, readOnly, locked, authBox, onMethod, gmail
           <div className="k2-sec">
             <div className="k2-sec__t"><Svg d={CP_I.mail} size={13} />Gmail</div>
             <div className="k2-gm">
-              <div className={`k2-gm__f${gmailErr ? ' is-err' : ''}`} data-f="twofa_email">
-                <label className="k2-gm__lbl" htmlFor="k2Gmail">Gmail address <i>*</i></label>
-                <div className="mapsup-inputwrap">
-                  <span className="mapsup-input-ico"><Svg d={CP_I.mail} size={13} /></span>
-                  <input id="k2Gmail" className="mapsup-finput has-ico" type="email" placeholder="name@company.com" autoComplete="off" maxLength={191}
+            <div className="k2-gm__f">
+              <MasterField label="Gmail address" required error={gmailErr} fieldKey="twofa_email">
+                <div className="k2-gm__row">
+                  <MasterInput id="k2Gmail" type="email" placeholder="name@company.com" autoComplete="off" maxLength={191}
                     value={gmail} onChange={e => onGmail(e.target.value)} />
                   {!gm.verified && (
-                    <button type="button" className="cp-btn cp-btn--ghost k2-gm__send" onClick={onSend}
-                      disabled={!gmailOk || gm.sending || gm.wait > 0}>
+                    <MasterPopupButton busy={gm.sending} onClick={onSend} disabled={!gmailOk || gm.wait > 0}>
                       {gm.sending ? 'Sending…' : gm.wait > 0 ? `Resend in ${gm.wait}s` : gm.token ? 'Resend code' : 'Send code'}
-                    </button>
+                    </MasterPopupButton>
                   )}
                 </div>
-                <div className="cp-err">{gmailErr}</div>
+              </MasterField>
                 {gm.verified ? (
                   <div className="k2-gm__ok"><Svg d={CP_I.check} size={13} /><span><b>Gmail verified</b> — {gm.sentTo} is linked when you save.</span></div>
                 ) : gm.token && (
-                  <div data-f="email_otp_code">
+                <div data-field="email_otp_code">
                     <CodeRow ico={CP_I.mail} title="Verify Gmail" label={<>Code sent to <b>{gm.sentTo}</b></>} code={gm.code} onCode={onGmCode} onSubmit={onGmVerify}
                       btn="Verify" busy={gm.verifying} error={gm.error} />
                   </div>
@@ -350,13 +331,13 @@ export function ProtectionBody({ v, set, policy, hasMain, twofaOn, mainChip, aut
         : <AuthChip a={auth} id="cpAuthChip" />;
 
   return (
-    <div className="cp-form mapsup-span-full" style={{ gridColumn: '1/-1' }}>
-      <div data-f="lock_admin">
+    <div className="cp-form cv-full">
+      <div data-field="lock_admin">
         <Row n={1} ico={CP_I.admin} t="Request access to Vault Admin"
           d="The Vault Admin for this credential's branch (the Branch Admin) must approve, with a reason and a time window. Resolved when access is requested."
           toggle={<StepToggle on={v.admin && policy.admin} disabled={!policy.admin} title={policy.admin ? undefined : off} onChange={x => set({ admin: x })} />} />
       </div>
-      <div data-f="lock_manager">
+      <div data-field="lock_manager">
         <Row n={2} ico={CP_I.mgr} t="Request approval from Manager"
           d="After the Vault Admin approves, the requester's own reporting manager must also approve. Resolved per requester when access is requested."
           toggle={<StepToggle on={v.manager && policy.manager} disabled={!policy.manager} title={policy.manager ? undefined : off} onChange={x => set({ manager: x })} />} />
@@ -375,7 +356,7 @@ export function ProtectionBody({ v, set, policy, hasMain, twofaOn, mainChip, aut
           panel={v.otp && policy.otp ? (picker ?? authBox) : null} />
       )}
       {(errors.lock_admin || errors.lock_admin_user_id || errors.lock_manager_user_id) && (
-        <span className="crd-err cv-ferr">{errors.lock_admin || errors.lock_admin_user_id || errors.lock_manager_user_id}</span>
+        <span className="cv-ferr">{errors.lock_admin || errors.lock_admin_user_id || errors.lock_manager_user_id}</span>
       )}
       <div className="cp-form__ft">
         <Svg d={CP_I.lock} size={12} /> Steps run in this order every time someone tries to reveal or copy this credential. Access locks again when the approved window ends.

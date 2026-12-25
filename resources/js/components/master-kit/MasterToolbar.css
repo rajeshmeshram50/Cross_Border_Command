@@ -159,7 +159,7 @@
 }
 .mk-stab__ico svg { width: 12px; height: 12px; }
 .mk-stab:hover .mk-stab__ico { background: #e0f7fb; color: #0891b2; }
-.mk-stab.is-on .mk-stab__ico { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5); }
+.mk-stab.is-on .mk-stab__ico { color: #fff; background: #0891b2 linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5); }
 .mk-stab__n { padding: 3px 9px; border: 1px solid #dde6ea; border-radius: 999px; background: #eef3f5; font-size: 9px; font-weight: 600; letter-spacing: .06em; color: #84a0ab; }
 .mk-stab.is-on .mk-stab__n { border: 1.5px solid #67e8f9; background: linear-gradient(135deg, #d0fbff, #a8f1fa); color: #0e7490; box-shadow: 0 2px 6px -1px rgba(8, 145, 178, .32); }
 [data-bs-theme="dark"] .mk-stabs { box-shadow: inset 0 -1px 0 rgba(34, 211, 238, .14); }

@@ -19,7 +19,7 @@ import { ShimmerTable } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { meetingAccess, meetingsApi, type MeetingCounts, type MeetingQuery } from './salesTodoApi';
-import { MeetingActions, MeetingPopupShimmer, OverdueTag, StatusPill, platformIcon, typeIcon, type MeetingHandlers } from './meeting-planner/MeetingBits';
+import { MeetingActions, MeetingPopupShimmer, StatusPill, WasTag, platformIcon, typeIcon, type MeetingHandlers } from './meeting-planner/MeetingBits';
 import { loadMeetingOptions } from './meeting-planner/meetingOptions';
 import CalendarShimmer from './meeting-planner/CalendarShimmer';
 import {
@@ -204,7 +204,10 @@ export default function SalesTodo() {
   const columns = useMemo<MasterColumn<Meeting>[]>(() => [
     { key: 'sr', label: 'Sr. No', width: 64, render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Meeting Code', width: 116, render: r => <MkCode code={r.code} date={dmy(r.createdAt)} dateTitle="Created on" /> },
-    { key: 'opp', label: 'Opportunity ID', width: 124, render: r => (r.oppId ? <MkCode code={r.oppId} /> : <MkDash />) },
+    { key: 'opp', label: 'Opportunity ID', width: 124, render: r => (r.oppId
+      // Read only: a click on the OPP ID does not open the meeting details (the rest of the row still does).
+      ? <span className="mk-mt-oppc" onClick={e => e.stopPropagation()}><MkCode code={r.oppId} date={dmy(r.oppDate)} dateTitle="Opportunity date" /></span>
+      : <MkDash />) },
     {
       key: 'person', label: 'Person Name (Meeting With)', width: 210, align: 'left',
       render: r => <MkEntity icon={initials(r.personName)} title={r.personName} fit />,
@@ -242,7 +245,7 @@ export default function SalesTodo() {
       render: r => (
         <span className="mk-mt-when">
           <MkTwoLine title={dmy(r.date)} sub={slot(r)} />
-          <OverdueTag m={r} />
+          <WasTag m={r} />
         </span>
       ),
     },
