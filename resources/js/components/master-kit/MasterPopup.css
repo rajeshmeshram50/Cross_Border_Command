@@ -258,7 +258,7 @@
 
 /* Card header extras: subtitle under the title, actions on the right. */
 .mk-pop-card__tw { display: flex; flex-direction: column; min-width: 0; }
-.mk-pop-card__sub { display: block; font-size: 10.5px; font-weight: 500; line-height: 1.4; color: #6a869c; }
+.mk-pop-card__sub { display: block; font-size: 10.5px; font-weight: 700; line-height: 1.4; color: #6a869c; }
 .mk-pop-card__acts { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 /* subInline: "TITLE | sub" on one line. */
 .mk-pop-card__tw.is-inline { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }

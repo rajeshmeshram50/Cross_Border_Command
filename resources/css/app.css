@@ -4148,7 +4148,7 @@ html[data-bs-theme="dark"] .hr-mega-leaf-link.active {
 [data-tooltip] {
   position: relative;
   --tt-bg: #ffffff;
-  --tt-fg: #000000;
+  --tt-fg: #64748b;
   --tt-arrow: #ffffff;
   --tt-border: 1px solid #d1d5db;
   --tt-shadow: 0 12px 26px -6px rgba(15, 23, 42, 0.22), 0 4px 10px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.06);
@@ -4178,8 +4178,9 @@ html[data-bs-theme="dark"] .hr-mega-leaf-link.active {
   color: var(--tt-fg);
   border: var(--tt-border);
   font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  font-weight: 400;
+  font-family: var(--font-sans);
+  letter-spacing: normal;
   padding: 5px 10px;
   border-radius: 6px;
   white-space: normal;
