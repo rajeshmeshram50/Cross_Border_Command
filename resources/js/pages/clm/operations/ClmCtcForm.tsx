@@ -10,7 +10,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = PdfjsWorkerUrl as unknown as string;
 import { MasterFormStyles } from '../../master/masterFormKit';
 import ClmInsertPlaceholderModal from '../document-masters/ClmInsertPlaceholderModal';
 import HeaderFooterPanel, { DEFAULT_HEADER, DEFAULT_FOOTER, formatPageNumber, type HeaderConfig, type FooterConfig } from '../../hrms/doc-templates/HeaderFooterPanel';
-import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, waitForPagination, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins } from './CtcRichEditor';
+import { useCtcEditor, useCtcPageCount, CtcEditorContent, waitForPagination, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins } from './CtcRichEditor';
 import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
@@ -1115,7 +1115,6 @@ function Stage1(p: {
                   }}
                   onSaveShortcut={() => { if (!p.editLock) void saveDraftClick(); }}
                 >
-                  <style>{CTC_EDITOR_CSS}</style>
                   <div className="clm-editor-split">
                     <div className="ctc-de-scroll">
                       <HeaderFooterPanel

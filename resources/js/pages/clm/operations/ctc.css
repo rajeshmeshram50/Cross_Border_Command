@@ -537,7 +537,7 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .cfh.is-collapsed .cfh-strip { box-shadow: none; }
 .cfh-left { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .cfh-ttl { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
-.cfh-id { font: 800 20px/1 'Geist Mono', ui-monospace, monospace; letter-spacing: -.4px; color: #0c4a6e; white-space: nowrap; }
+.cfh-id { font: 800 20px/1 var(--font-sans); letter-spacing: -.4px; color: #0c4a6e; white-space: nowrap; }
 .cfh-eb { display: flex; align-items: center; gap: 6px; margin-top: 4px; overflow: hidden; font: 800 9px/1.2 'DM Sans', system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #0e7490; opacity: .9; white-space: nowrap; }
 .cfh-eb > i { flex: 0 0 auto; width: 5px; height: 5px; margin: 0 2px 0 1px; border-radius: 50%; background: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .2); }
 .cfh-right { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
@@ -1644,19 +1644,12 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 @keyframes confettiFall { 0% { transform: translateY(-24px) rotate(0deg); } 100% { transform: translateY(100vh) rotate(560deg); } }
 @media (max-width: 1600px) and (min-width: 761px) {
   .ctl-kit .mk-toolbar { flex-wrap: nowrap; }
-  .ctl-kit .mk-tabs { flex: 0 1 auto; min-width: 0; height: 42px; gap: 3px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .ctl-kit .mk-tabs { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   .ctl-kit .mk-tabs::-webkit-scrollbar { display: none; }
-  .ctl-kit .mk-tab { flex: 0 0 auto; height: 34px; gap: 6px; padding: 0 9px 0 5px; border-radius: 9px; font-size: 11px; }
-  .ctl-kit .mk-tab__ico { width: 23px; height: 23px; border-radius: 7px; }
-  .ctl-kit .mk-tab__ico svg { width: 13px; height: 13px; }
-  .ctl-kit .mk-tab__cnt { min-width: 16px; height: 15px; padding: 0 5px; font-size: 9px; }
+  .ctl-kit .mk-tab { flex: 0 0 auto; }
   .ctl-kit .mk-toolbar__tools { flex: 1 1 200px; min-width: 180px; }
-  .ctl-kit .mk-search { height: 42px; padding: 0 10px 0 12px; }
 }
 @media (max-width: 1280px) and (min-width: 761px) {
-  .ctl-kit .mk-tab { gap: 5px; padding: 0 7px 0 4px; font-size: 10.5px; }
-  .ctl-kit .mk-tab__ico { width: 20px; height: 20px; border-radius: 6px; }
-  .ctl-kit .mk-tab__ico svg { width: 12px; height: 12px; }
   .ctl-kit .mk-toolbar__tools { flex-basis: 170px; min-width: 150px; }
 }
 .ctq-hero { container-type: inline-size; }
