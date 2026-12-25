@@ -1003,8 +1003,3 @@
 [data-bs-theme="dark"] .hfc-count { color: #94a3b8; }
 [data-bs-theme="dark"] .hfc-count.is-over { color: #fb7185; }
 [data-bs-theme="dark"] .hfc-warn { color: #fbbf24; }
-.cdhf-cb { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font: 600 12.5px/1.2 var(--mk-font); color: #334155; cursor: pointer; }
-.cdhf-cb input { width: 16px; height: 16px; margin: 0; accent-color: #0891b2; cursor: pointer; }
-.cdhf-cb small { flex-basis: 100%; padding-left: 24px; font-size: 11px; font-weight: 500; color: #64748b; }
-[data-bs-theme="dark"] .cdhf-cb { color: #e2e8f0; }
-[data-bs-theme="dark"] .cdhf-cb small { color: #94a3b8; }

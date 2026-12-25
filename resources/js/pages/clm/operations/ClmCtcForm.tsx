@@ -15,7 +15,6 @@ import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
 import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
-import ClmHfEdgeModal from '../shared/doc-editor/ClmHfEdgeModal';
 import { PH_FIELDS, type PhAccess } from '../shared/placeholder-catalog';
 
 const loadDocPreview = () => import('../shared/doc-editor/ClmDocPreviewModal');
@@ -664,7 +663,6 @@ function Stage1(p: {
   const [pageSetup, setPageSetup] = useState<ClmPageSetup>(DEFAULT_PAGE_SETUP);
   const [viewOnly, setViewOnly] = useState(false);
   const [hfRequest, setHfRequest] = useState<{ zone: 'header' | 'footer'; n: number; settings?: boolean }>();
-  const [hfEdgeZone, setHfEdgeZone] = useState<'header' | 'footer' | null>(null);
   const previewHtml = useRef<string | null>(null);
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [resubmitApprovalOpen, setResubmitApprovalOpen] = useState(false);
@@ -1042,7 +1040,7 @@ function Stage1(p: {
                       { group: PH_GROUP_LABEL.standard, items: PH_FIELDS.standard },
                     ],
                     onInsertToken: token => guard(() => insertText(token))(),
-                    onHeaderFooter: zone => { if (!readOnlyDoc) setHfEdgeZone(zone); },
+                    onHeaderFooter: zone => { if (!readOnlyDoc) setHfRequest(r => ({ zone, n: (r?.n ?? 0) + 1 })); },
                     onRemoveHeaderFooter: zone => guard(() => removeHeaderFooter(zone))(),
                     onPageNumbers: guard(() => {
                       setFooter({ ...footer, show_page_number: true });
@@ -1104,7 +1102,7 @@ function Stage1(p: {
                   ruler={p.editLock ? undefined : { margins, onChange: setMargins }}
                   note={p.editLock ? <>This contract is locked — <b>view only</b>.</> : <>Your draft for <b><MkClip text={docTitle} max={40} /></b> is kept when you return to the form.</>}
                   saving={draftSaving || docxBusy}
-                  blockKeys={phOpen || clauseOpen || previewOpen || hfEdgeZone !== null}
+                  blockKeys={phOpen || clauseOpen || previewOpen}
                   returnLabel={p.editLock ? 'Return' : 'Save & Return'}
                   onCancel={closeEditor}
                   onReturn={async () => {
@@ -1139,20 +1137,6 @@ function Stage1(p: {
                       </HeaderFooterPanel>
                     </div>
                   </div>
-                  {hfEdgeZone && (
-                    <ClmHfEdgeModal
-                      header={header}
-                      footer={footer}
-                      zIndex={220000}
-                      onClose={() => setHfEdgeZone(null)}
-                      onApply={next => {
-                        setHeader(next.header);
-                        setFooter(next.footer);
-                        setHfRequest(r => ({ zone: hfEdgeZone, n: (r?.n ?? 0) + 1, settings: true }));
-                        setHfEdgeZone(null);
-                      }}
-                    />
-                  )}
                   {phOpen && <ClmInsertPlaceholderModal open={phOpen} hideProductTab counterparties={p.cps.map(c => ({ name: c.name, code: String(c.sourceId ?? ''), role: (c.sourceType || c.badge || '').toLowerCase(), type: c.sourceType, id: c.sourceId, dbId: c.sourceDbId }))} onClose={() => setPhOpen(false)} onInsert={tok => { const isHtml = /^\s*</.test(tok); toast.success(isHtml ? 'Inserted' : 'Placeholder added', isHtml ? 'Added to the agreement draft.' : tok); if (isHtml) insertHtml(tok); else insertText(tok); }} />}
                   {clauseOpen && <ClmClausePicker docCode={p.code} docKind="contract" documentHtml={ctcEd.editor?.getHTML() ?? p.draft ?? ''} onClose={() => setClauseOpen(false)} onInsert={html => insertHtml(html)} />}
                 </ClmDocEditor>

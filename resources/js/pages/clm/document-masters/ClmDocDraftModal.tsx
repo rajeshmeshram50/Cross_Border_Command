@@ -15,7 +15,6 @@ import ClmInsertPlaceholderModal from './ClmInsertPlaceholderModal';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
 import { PH_FIELDS, allowedPartiesOf, placeholderAccess } from '../shared/placeholder-catalog';
 import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
-import ClmHfEdgeModal from '../shared/doc-editor/ClmHfEdgeModal';
 import HeaderFooterPanel, {
   DEFAULT_HEADER, DEFAULT_FOOTER, FOOTER_TEXT_MAX, HEADER_TEXT_MAX, formatPageNumber, hfCommitEdit,
   type HeaderConfig, type FooterConfig,
@@ -295,7 +294,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   const pageTotal = useCtcPageCount(ted.editor);
   const [viewOnly, setViewOnly] = useState(false);
   const [hfRequest, setHfRequest] = useState<{ zone: 'header' | 'footer'; n: number; settings?: boolean }>();
-  const [hfEdgeZone, setHfEdgeZone] = useState<'header' | 'footer' | null>(null);
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
@@ -847,7 +845,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           { group: PH_GROUP_LABEL.standard, items: PH_FIELDS.standard },
         ],
         onInsertToken: token => ted.insertText(token),
-        onHeaderFooter: zone => { if (!viewOnly) setHfEdgeZone(zone); },
+        onHeaderFooter: zone => { if (!viewOnly) setHfRequest(r => ({ zone, n: (r?.n ?? 0) + 1 })); },
         onRemoveHeaderFooter: removeHeaderFooter,
         onPageNumbers: () => {
           setFooterConfig(ft => ({ ...ft, show_page_number: true }));
@@ -916,7 +914,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       ruler={{ margins, onChange: setMargins }}
       note={<>Your draft for <b><MkClip text={docTitle} max={40} /></b> is kept when you return to the form.</>}
       saving={saving || docxUploading}
-      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || segAddOpen || previewOpen || hfEdgeZone !== null || wordFile !== null}
+      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || segAddOpen || previewOpen || wordFile !== null}
       onCancel={closeFullPage}
       onReturn={() => void saveAndReturn()}
       onSaveShortcut={() => void handleSave(false)}
@@ -954,21 +952,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           </HeaderFooterPanel>
         </div>
       </div>
-      {hfEdgeZone && (
-        <ClmHfEdgeModal
-          header={headerConfig}
-          footer={footerConfig}
-          zIndex={220000}
-          onClose={() => setHfEdgeZone(null)}
-          onApply={next => {
-            setHeaderConfig(next.header);
-            setFooterConfig(next.footer);
-            setDirty(true);
-            setHfRequest(r => ({ zone: hfEdgeZone, n: (r?.n ?? 0) + 1, settings: true }));
-            setHfEdgeZone(null);
-          }}
-        />
-      )}
       {previewOpen && (
         <Suspense fallback={null}>
           <ClmDocPreviewModal

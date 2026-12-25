@@ -31,7 +31,6 @@ export interface HeaderConfig {
   logo_height?: number;         // px — clamped 24-200, width auto-scales (legacy rows: undefined → 62)
   pages?: HfPageScope;
   custom_pages?: string;
-  edge_in?: number;
   first_page?: HfFirstPage;
 }
 
@@ -47,7 +46,6 @@ export type HfPageScope = 'all' | 'first' | 'custom';
 export const HF_CUSTOM_PAGES_MAX = 60;
 const HF_PAGE_LIMIT = 2000;
 export const HF_SKIP_FIRST = `2-${HF_PAGE_LIMIT}`;
-export const HF_EDGE_BASE_IN = 0.5;
 export const hfSkipsFirst = (cfg: { pages?: HfPageScope | string | null; custom_pages?: string | null }) =>
   cfg.pages === 'custom' && (cfg.custom_pages || '').replace(/\s/g, '') === HF_SKIP_FIRST;
 export const hfFirstPageOn = (header: HeaderConfig, footer: FooterConfig) =>
@@ -64,7 +62,6 @@ export function hfSetFirstPage(header: HeaderConfig, footer: FooterConfig, on: b
   };
   return { header: { ...plainHeader, pages: 'all', custom_pages: '', first_page }, footer: plainFooter };
 }
-const hfEdgeExtra = (edge?: number) => (edge && edge > HF_EDGE_BASE_IN ? Math.round((edge - HF_EDGE_BASE_IN) * 96) : 0);
 
 export function parseHfPages(str: string | null | undefined): number[] {
   const out = new Set<number>();
@@ -98,7 +95,6 @@ export interface FooterConfig {
   page_number_format: PageNumberFormat;
   pages?: HfPageScope;
   custom_pages?: string;
-  edge_in?: number;
 }
 
 // Default positions match the old "space-between" layout — logo on the left,
@@ -623,6 +619,7 @@ export default function HeaderFooterPanel({
 
   const enterHf = (zone: 'header' | 'footer') => {
     if (readOnly) return;
+    if (zone === 'header' && first && headerRef.current?.hasAttribute('data-hf-first')) { setEditFirst(true); setHfMode('header'); return; }
     if (zone === 'header' && !header.show_title) setHeader({ ...header, show_title: true });
     setEditFirst(false);
     setHfMode(zone);
@@ -656,8 +653,6 @@ export default function HeaderFooterPanel({
     enterRef.current(hfRequest.zone);
     if (hfRequest.settings && !readOnly) setOpenZone(hfRequest.zone);
   }, [pageChrome, hfRequest, readOnly]);
-  const headExtra = pageChrome ? hfEdgeExtra(header.edge_in) : 0;
-  const footExtra = pageChrome ? hfEdgeExtra(footer.edge_in) : 0;
 
   useEffect(() => {
     if (hfMode === 'footer') { footerInputRef.current?.focus(); return; }
@@ -776,8 +771,7 @@ export default function HeaderFooterPanel({
           setOpenZone(openZone === 'header' ? null : 'header');
         }}
         onDoubleClick={pageChrome && hfMode !== 'header' ? () => {
-          if (first && !readOnly && headerRef.current?.hasAttribute('data-hf-first')) { setEditFirst(true); setHfMode('header'); }
-          else enterHf('header');
+          enterHf('header');
         } : undefined}
         title={readOnly ? '' : pageChrome ? (hfMode === 'header' || minOn('header') ? '' : 'Double-click to edit the header') : 'Drag the logo / title; click any empty area to edit settings'}
         style={{
@@ -785,10 +779,9 @@ export default function HeaderFooterPanel({
           // +28 keeps the same vertical breathing room the baked-in value used
           // to provide. Without the titleBlockH term a wrapped title spills out
           // of the band and gets clipped.
-          minHeight: Math.max(HEADER_HEIGHT, logoHeightPx + 28, titleBlockH + 28) + headExtra,
+          minHeight: Math.max(HEADER_HEIGHT, logoHeightPx + 28, titleBlockH + 28),
           background: bandBg(header.background), color: header.text_color,
           borderBottom: pageChrome ? undefined : '2px solid #f3f4f6',
-          borderTop: headExtra ? `${headExtra}px solid ${bandBg(header.background)}` : undefined,
           cursor: readOnly || pageChrome ? 'default' : 'pointer',
           position: 'relative',
           paddingTop: pageChrome ? 14 : 32, paddingBottom: 12,
@@ -1042,8 +1035,7 @@ export default function HeaderFooterPanel({
         onDoubleClick={pageChrome && hfMode !== 'footer' ? () => enterHf('footer') : undefined}
         title={readOnly ? '' : pageChrome ? (hfMode === 'footer' || minOn('footer') ? '' : 'Double-click to edit the footer') : 'Click to edit footer'}
         style={{
-          height: FOOTER_HEIGHT + footExtra, minHeight: FOOTER_HEIGHT + footExtra, maxHeight: FOOTER_HEIGHT + footExtra,
-          borderBottom: footExtra ? `${footExtra}px solid ${bandBg(footer.background)}` : undefined,
+          height: FOOTER_HEIGHT, minHeight: FOOTER_HEIGHT, maxHeight: FOOTER_HEIGHT,
           ...(printMode ? { maxWidth: pageWidth, marginLeft: 'auto', marginRight: 'auto', boxSizing: 'border-box' as const } : null),
           background: bandBg(footer.background), color: footer.text_color,
           borderTop: pageChrome ? undefined : '2px solid #f3f4f6',
