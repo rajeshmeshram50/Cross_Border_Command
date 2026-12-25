@@ -435,7 +435,7 @@ export default function ClmAgreementsToApprovePage() {
         const i = infoOf(clarRow), x = extra[clarRow.dbId];
         const open = clarRow.status === 'pending' || clarRow.status === 'clarification';
         return (
-          <CtcClarificationDrawer mode="approver" code={clarRow.id} title={clarRow.title} state={barState(clarRow)}
+          <CtcClarificationDrawer mode="approver" contractId={clarRow.dbId} code={clarRow.id} title={clarRow.title} state={barState(clarRow)}
             type={i.type} typeCode={i.typeCode} version={x?.version}
             counterparty={i.names?.[0]} moreCounterparties={Math.max(0, (i.names?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarRow)} referred={x?.referred}
             from={i.from} to={i.to} sent={clarRow.date}

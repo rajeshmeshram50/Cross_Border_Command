@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import api from '../../../api';
 import { MasterIcon, MasterPopupButton, MkSpin } from '../../../components/master-kit';
 import { useTyping } from '../../../hooks/useTyping';
 import { TypingIndicator } from '../../../components/TypingIndicator';
@@ -13,6 +14,8 @@ type Person = { name: string; status?: string; role?: string; desig?: string; ac
 
 export type CtcClarificationDrawerProps = {
   mode: 'owner' | 'approver';
+  /** The contract's id: the chat then loads from GET {id}/messages, PAGE at a time (latest first, older on scroll up). */
+  contractId?: number;
   code: string;
   title: string;
   type?: string;
@@ -75,6 +78,17 @@ const stamp = (s?: string): { at: number; time: string; day: string } => {
 const same = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const FU_RE = /^Follow-up on #(\d+):\s*/;
+
+/* One message of GET /clm/ctc-contracts/{id}/messages. */
+type ApiMsg = {
+  key: string; type: 'question' | 'follow_up' | 'response' | 'note' | 'approver_approved' | 'approver_rejected'; role?: string;
+  text: string; by?: string | null; at?: string | null; at_iso?: string | null; pending?: boolean; quote?: string | null;
+  clarification_id?: number | null; clarification_no?: number; follow_up_of_no?: number | null;
+  resolved?: boolean; asked_by?: string | null;
+};
+type Feed = { msgs: ApiMsg[]; hasOlder: boolean; total: number };
+const msgsOf = (r: { data?: { data?: ApiMsg[]; meta?: { has_older?: boolean; total?: number } } }) =>
+  ({ msgs: Array.isArray(r.data?.data) ? r.data!.data! : [], hasOlder: !!r.data?.meta?.has_older, total: Number(r.data?.meta?.total ?? 0) });
 const SUGGEST = [
   'Please confirm whether price escalation is capped at 5% per annum.',
   'Who bears freight and insurance up to the delivery point?',
@@ -91,10 +105,6 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
   const [resolving, setResolving] = useState(0);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  /* The latest PAGE messages show first; scrolling to the top loads the next PAGE older ones (loader, scroll position kept). */
-  const [shown, setShown] = useState(PAGE);
-  const [older, setOlder] = useState(false);
-  const keep = useRef<{ h: number; top: number } | null>(null);
   const { typingName, notifyTyping, stopTyping } = useTyping(code, { expect: [createdBy, ...approvers.map(a => a.name), ...list.map(c => c.by)] });
 
   const waiting = list.filter(c => !c.response).length;
@@ -144,34 +154,111 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
   });
   items.sort((x, y) => x.at - y.at);
 
-  useLayoutEffect(() => { const el = bodyRef.current; if (el) el.scrollTop = el.scrollHeight; }, [items.length]);
+  /* Server chat (contractId): page 1 is the latest PAGE messages; scrolling up loads the next older page.
+     After a send / response / resolve / note (the props change) page 1 is read again and merged by key.
+     Without contractId, or if the API fails, the chat is built from the props and paged on screen. */
+  const [feed, setFeed] = useState<Feed | null>(null);
+  const loadedRef = useRef<ApiMsg[]>([]);
+  const sig = [list.length, list.map(c => (c.response ? 1 : 0) + (c.resolved ? 2 : 0)).join(''), (p.notes ?? []).length,
+    approvers.map(a => String(a.status ?? '')).join(',')].join('|');
+  useEffect(() => {
+    if (!p.contractId) return;
+    let alive = true;
+    api.get(`/clm/ctc-contracts/${p.contractId}/messages`, { params: { page: 1, per_page: PAGE } })
+      .then(r => {
+        if (!alive) return;
+        const page = msgsOf(r);
+        const prev = loadedRef.current;
+        const fresh = new Map(page.msgs.map(m => [m.key, m]));
+        // Messages already shown keep their place (updated), new ones join at the end; older pages stay loaded.
+        const merged = prev.map(m => fresh.get(m.key) ?? m);
+        for (const m of page.msgs) if (!prev.some(x => x.key === m.key)) merged.push(m);
+        loadedRef.current = merged;
+        setFeed(f => ({ msgs: merged, hasOlder: f && prev.length ? f.hasOlder : page.hasOlder, total: page.total }));
+      })
+      .catch(() => { if (alive && !loadedRef.current.length) setFeed(null); });
+    return () => { alive = false; };
+  }, [p.contractId, sig]);
+  const toItem = (m: ApiMsg): Item => {
+    const t = stamp(m.at ?? '');
+    const at = Date.parse(m.at_iso ?? '') || t.at;
+    if (m.type === 'approver_approved' || m.type === 'approver_rejected') {
+      return { kind: 'event', at, time: t.time, day: t.day, who: m.by || 'Approver', text: `${m.type === 'approver_approved' ? 'approved' : 'rejected'} this contract`, tone: m.type === 'approver_approved' ? 'ok' : 'x' };
+    }
+    if (m.type === 'note') {
+      const role = m.role === 'drafter' ? 'Drafter' : m.role === 'admin' ? 'Admin' : 'Approver';
+      const mine = same(m.by ?? '', me) || (mode === 'owner' && !me && m.role === 'drafter');
+      return { kind: 'msg', at, time: t.time, day: t.day, mine, who: mine ? 'You' : (m.by || role), role, tag: 'Note · to everyone', text: m.text, note: true };
+    }
+    const no = m.clarification_no ?? 0;
+    const fuNo = m.follow_up_of_no ?? 0;
+    if (m.type === 'response') {
+      const askedByMe = mode === 'approver' && same(m.asked_by ?? '', me);
+      return {
+        kind: 'msg', at, time: t.time, day: t.day, mine: mode === 'owner', who: mode === 'owner' ? 'You' : (m.by || drafter),
+        role: 'Drafter', tag: `#${no} · Response`, text: m.text,
+        resolved: !!m.resolved, resolveId: askedByMe && !m.resolved && m.clarification_id ? Number(m.clarification_id) : undefined,
+        quoteHead: `Re: ${askedByMe ? 'your' : `${m.asked_by || 'Approver'}'s`} ${fuNo ? 'follow-up' : 'question'} · #${no}`, quote: m.quote ?? undefined,
+      };
+    }
+    const askedByMe = mode === 'approver' && same(m.by ?? '', me);
+    return {
+      kind: 'msg', at, time: t.time, day: t.day, mine: askedByMe, who: askedByMe ? 'You' : (m.by || 'Approver'), role: 'Approver',
+      tag: `#${no} · ${fuNo ? 'Follow-up' : 'Question'}`, text: m.text, pending: !!m.pending,
+      ...(fuNo && m.quote ? { quoteHead: `Follow-up on #${fuNo}`, quote: m.quote } : {}),
+    };
+  };
+  const remote = !!feed;
+  const view: Item[] = feed ? feed.msgs.map(toItem) : items;
+
+  const [shown, setShown] = useState(PAGE);
+  const [older, setOlder] = useState(false);
+  const keep = useRef<{ h: number; top: number } | null>(null);
+  /* New messages: to the bottom. Older ones added at the top: stay on the message being read. */
   useLayoutEffect(() => {
-    const el = bodyRef.current, k = keep.current;
-    if (el && k) { el.scrollTop = el.scrollHeight - k.h + k.top; keep.current = null; }
-  }, [shown]);
-  /* A new message joins the window instead of pushing its oldest message out. */
+    const el = bodyRef.current;
+    if (!el) return;
+    const k = keep.current;
+    if (k) { el.scrollTop = el.scrollHeight - k.h + k.top; keep.current = null; } else el.scrollTop = el.scrollHeight;
+  }, [view.length, shown]);
+  /* On-screen paging (no API): a new message joins the window instead of pushing its oldest message out. */
   const seenLen = useRef(items.length);
   useLayoutEffect(() => {
     const grew = items.length - seenLen.current;
     seenLen.current = items.length;
     if (grew > 0 && grew < items.length) setShown(n => n + grew); // not the first load of the conversation
   }, [items.length]);
-  const from = Math.max(0, items.length - shown);
-  /* Short messages that do not fill the panel cannot be scrolled up: load older ones until it scrolls. */
+  const from = remote ? 0 : Math.max(0, items.length - shown);
+  const olderLeft = remote ? (feed!.hasOlder ? Math.max(0, feed!.total - feed!.msgs.length) : 0) : from;
+  const loadOlder = () => {
+    const el = bodyRef.current;
+    if (!el || older || !olderLeft) return;
+    setOlder(true);
+    if (!remote) {
+      window.setTimeout(() => { keep.current = { h: el.scrollHeight, top: el.scrollTop }; setShown(n => n + PAGE); setOlder(false); }, 350);
+      return;
+    }
+    // The next older page: it may repeat a few shown messages when new ones arrived meanwhile (merged by key).
+    const page = Math.floor(feed!.msgs.length / PAGE) + 1;
+    api.get(`/clm/ctc-contracts/${p.contractId}/messages`, { params: { page, per_page: PAGE } })
+      .then(r => {
+        const got = msgsOf(r);
+        const have = new Set(loadedRef.current.map(m => m.key));
+        const add = got.msgs.filter(m => !have.has(m.key));
+        keep.current = { h: el.scrollHeight, top: el.scrollTop };
+        loadedRef.current = [...add, ...loadedRef.current];
+        setFeed({ msgs: loadedRef.current, hasOlder: got.hasOlder && add.length > 0, total: got.total });
+      })
+      .catch(() => { /* scrolling up again retries */ })
+      .finally(() => setOlder(false));
+  };
+  /* Messages that do not fill the panel cannot be scrolled up: load older ones until it scrolls. */
   useLayoutEffect(() => {
     const el = bodyRef.current;
-    if (el && from > 0 && el.scrollHeight <= el.clientHeight + 40) setShown(n => n + PAGE);
-  }, [from]);
-  const onScroll = () => {
-    const el = bodyRef.current;
-    if (!el || older || from === 0 || el.scrollTop > 40) return;
-    setOlder(true);
-    window.setTimeout(() => {
-      keep.current = { h: el.scrollHeight, top: el.scrollTop };
-      setShown(n => n + PAGE);
-      setOlder(false);
-    }, 350);
-  };
+    if (el && olderLeft > 0 && !older && el.scrollHeight <= el.clientHeight + 40) loadOlder();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [olderLeft, view.length]);
+  const onScroll = () => { const el = bodyRef.current; if (el && el.scrollTop <= 40) loadOlder(); };
 
   const close = () => { if (sending) return; stopTyping(); p.onClose(); };
 
@@ -274,12 +361,12 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
         </div>
 
         <div className="ccd-body" ref={bodyRef} onScroll={onScroll}>
-          {from > 0 && (
+          {olderLeft > 0 && (
             <div className="ccd-more" aria-live="polite">
-              {older ? <><MkSpin />Loading earlier messages…</> : <>Scroll up for {Math.min(PAGE, from)} earlier message{Math.min(PAGE, from) === 1 ? '' : 's'} · {from} more</>}
+              {older ? <><MkSpin />Loading earlier messages…</> : <>Scroll up for {Math.min(PAGE, olderLeft)} earlier message{Math.min(PAGE, olderLeft) === 1 ? '' : 's'} · {olderLeft} more</>}
             </div>
           )}
-          {items.length === 0 && (
+          {view.length === 0 && (
             <div className="ccd-empty">
               <div className="ccd-empty__ring"><span>{BUBBLE}</span></div>
               <span className="ccd-empty__pill"><i />{mode === 'owner' ? 'No messages yet' : 'No clarifications yet'}</span>
@@ -298,7 +385,7 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
               )}
             </div>
           )}
-          {items.slice(from).map((it, j) => {
+          {view.slice(from).map((it, j) => {
             const i = from + j;
             const sep = it.day && it.day !== lastDay ? <div className="ccd-day"><span>{it.day}</span></div> : null;
             if (it.day) lastDay = it.day;

@@ -249,12 +249,15 @@ export function CtcTermCell({ from, to }: { from?: string; to?: string }) {
 const STATE_LABEL: Record<CtcState, string> = { ok: 'Approved', p: 'Pending', x: 'Rejected', c: 'Clarification' };
 
 export function CtcApprovalBar({ state, ok, n, rej = 0, onOpen }: { state: CtcState; ok: number; n: number; rej?: number; onOpen: () => void }) {
-  const pct = n ? Math.round((ok / n) * 100) : 0;
-  const tip = `View approval details · ${ok} of ${n} approved${rej ? ` · ${rej} rejected` : n - ok ? ` · ${n - ok} pending` : ''}`;
+  /* A rejected contract counts and fills by its rejections (at least the one that rejected it), in red. */
+  const rejected = state === 'x' ? Math.min(n, Math.max(rej, n ? 1 : 0)) : 0;
+  const score = state === 'x' ? rejected : ok;
+  const pct = n ? Math.round((score / n) * 100) : 0;
+  const tip = `View approval details · ${ok} of ${n} approved${rejected ? ` · ${rejected} rejected` : n - ok ? ` · ${n - ok} pending` : ''}`;
   return (
     <Tooltip label={tip}>
       <button type="button" className={`ctc-sg is-${state}`} onClick={onOpen} aria-label={tip}>
-        <span className="ctc-sg__top"><span className="ctc-sg__lbl"><i />{STATE_LABEL[state]}</span><span className="ctc-sg__sc">{ok}<small>/{n}</small></span></span>
+        <span className="ctc-sg__top"><span className="ctc-sg__lbl"><i />{STATE_LABEL[state]}</span><span className="ctc-sg__sc">{score}<small>/{n}</small></span></span>
         <span className="ctc-sg__track"><span className="ctc-sg__fill" style={{ width: `${pct}%` }} /><span className="ctc-sg__knob" style={{ left: `${pct}%` }} /></span>
       </button>
     </Tooltip>

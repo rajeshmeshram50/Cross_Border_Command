@@ -222,7 +222,10 @@ export default function ClmCaseToCasePage() {
     }
     if (r.approval === 'rejected') {
       const who = list.find(a => String(a.status ?? '').toLowerCase() === 'rejected')?.name;
-      return <CtcStatusBox tone="x" icon="x" label="Rejected" value={val} segs={segs} foot={who || 'Rejected by approver'} footIcon={MasterIcon.user()}
+      /* Rejected: the count is the rejections (at least the one that rejected it), with that segment red. */
+      const nRej = Math.min(n, Math.max(rej, n ? 1 : 0));
+      const rSegs = rej ? segs : segs.map((sg, i) => (i === Math.max(0, segs.indexOf('p')) ? 'x' : sg));
+      return <CtcStatusBox tone="x" icon="x" label="Rejected" value={n ? <>{nRej}<small>/{n}</small></> : undefined} segs={rSegs} foot={who || 'Rejected by approver'} footIcon={MasterIcon.user()}
         tip={who ? `Rejected by ${who}` : undefined} />;
     }
     if (clar) return <CtcStatusBox tone="p" icon="c" label="Clarification" value={val} segs={segs} foot={`${clar} query raised`} footIcon={IC.clock} />;
@@ -397,7 +400,7 @@ export default function ClmCaseToCasePage() {
           onClose={() => setViewFor(null)} />
       )}
       {clarFor && (
-        <CtcClarificationDrawer mode="owner" code={clarFor.row.id} title={clarFor.row.title}
+        <CtcClarificationDrawer mode="owner" contractId={clarFor.row.dbId} code={clarFor.row.id} title={clarFor.row.title}
           state={clarFor.row.approval === 'approved' ? 'ok' : clarFor.row.approval === 'rejected' ? 'x' : 'p'}
           type={clarFor.row.type} typeCode={clarFor.row.type ? typeCodes[clarFor.row.type.trim().toLowerCase()] : undefined} version={clarFor.version}
           counterparty={clarFor.row.cp?.[0]} moreCounterparties={Math.max(0, (clarFor.row.cp?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarFor.row)}

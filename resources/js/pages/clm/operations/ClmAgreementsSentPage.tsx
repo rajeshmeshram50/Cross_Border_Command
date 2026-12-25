@@ -330,7 +330,7 @@ export default function ClmAgreementsSentPage() {
           sub={[viewFor.title.trim(), viewFor.id, viewType].filter(Boolean).join(' · ')} />
       )}
       {clarRow && (
-        <CtcClarificationDrawer mode="owner" code={clarRow.id} title={clarRow.title} state={stateOf(clarRow)}
+        <CtcClarificationDrawer mode="owner" contractId={clarRow.dbId} code={clarRow.id} title={clarRow.title} state={stateOf(clarRow)}
           type={clarType} typeCode={typeCodeOf(clarRow) || (clarType ? typeCodes[clarType.trim().toLowerCase()] : undefined)}
           version={clarRow.version ?? extra[clarRow.dbId]?.version}
           counterparty={clarRow.cp?.[0]} moreCounterparties={Math.max(0, (clarRow.cp?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarRow)} referred={extra[clarRow.dbId]?.referred}
