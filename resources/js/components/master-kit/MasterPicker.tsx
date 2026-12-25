@@ -259,7 +259,14 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     document.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', onMove, true);
+    /* Picking rows grows the selected list under the field, which resizes (and re-centres) the popup: keep the menu on the field. */
+    const box = trigRef.current?.closest<HTMLElement>('.mk-pop') ?? trigRef.current?.parentElement ?? null;
+    let raf = 0;
+    const ro = box && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(place); }) : null;
+    if (box) ro?.observe(box);
     return () => {
+      ro?.disconnect();
+      cancelAnimationFrame(raf);
       document.removeEventListener('mousedown', onDown, true);
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', place);

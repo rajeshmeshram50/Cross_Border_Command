@@ -323,9 +323,13 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   };
 
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
-  const saveDraft = async (): Promise<boolean> => {
+  /* The content as of the last Save Contract Draft click: Submit unlocks only from that button, and locks again if the content changes after it. */
+  const [savedDraft, setSavedDraft] = useState<string | null>(null);
+  const markSaved = () => { setDraftSavedAt(new Date().toISOString()); setSavedDraft(draft); };
+  const formSaved = !!draftSavedAt && savedDraft === draft;
+  const saveDraft = async (mark = false): Promise<boolean> => {
     if (!editing?.dbId) {
-      setDraftSavedAt(new Date().toISOString());
+      if (mark) markSaved();
       toast.success('Draft saved', 'It is kept in this form and saved to the contract when you Submit & Send for Approval.');
       return true;
     }
@@ -335,7 +339,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
         content: draft || null, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: header, footer_config: footer,
         eff_date: effDate || null, end_date: endDate || null,
       });
-      setDraftSavedAt(new Date().toISOString());
+      if (mark) markSaved();
       toast.success('Draft saved', agTitle || 'Contract draft');
       return true;
     } catch (e) {
@@ -515,7 +519,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
               contractId={workingId ?? editing?.dbId ?? null}
               header={header} setHeader={setHeader} footer={footer} setFooter={setFooter}
               submitRef={submitRef}
-              isEditing={!!editing?.dbId} onSaveDraft={saveDraft} draftSavedAt={draftSavedAt} code={ctcCode}
+              isEditing={!!editing?.dbId} onSaveDraft={saveDraft} draftSavedAt={formSaved ? draftSavedAt : null} code={ctcCode}
               createdOn={String((record?.created_at as string) ?? new Date().toISOString())} createdBy={String((record?.created_by_name as string) ?? authUser?.name ?? '')}
               versionNo={mainVersionNo || undefined} onVersions={() => setVhMain(true)}
               onSubmitForApproval={submitForApproval}
@@ -534,8 +538,8 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
             ? <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
             : undefined}
           actionBusy={stage === 1 && resubmitting}
-          actionDisabled={hydrating || (stage === 1 ? editLock || !draftSavedAt : stage >= furthestStage)}
-          actionTitle={stage === 1 && editLock ? 'This contract is locked — it can be edited only if it is rejected or declined' : stage === 1 && !draftSavedAt ? 'Save the contract draft in Draft Contract to enable' : stage === 1 && revising ? 'Resend the revised contract for internal approval' : stage > 1 && stage >= furthestStage ? 'Complete this stage first' : undefined}
+          actionDisabled={hydrating || (stage === 1 ? editLock || !formSaved : stage >= furthestStage)}
+          actionTitle={stage === 1 && editLock ? 'This contract is locked — it can be edited only if it is rejected or declined' : stage === 1 && !formSaved ? 'Click Save Contract Draft in Draft Contract to enable' : stage === 1 && revising ? 'Resend the revised contract for internal approval' : stage > 1 && stage >= furthestStage ? 'Complete this stage first' : undefined}
           onAction={() => { if (stage === 1) submitRef.current?.(); else goStageFromStepper(stage + 1); }} />
       </div>
 
@@ -641,7 +645,7 @@ function Stage1(p: {
   header: HeaderConfig; setHeader: (h: HeaderConfig) => void; footer: FooterConfig; setFooter: (f: FooterConfig) => void;
   margins: CtcMargins; setMargins: (m: CtcMargins) => void;
   submitRef?: React.MutableRefObject<(() => void) | null>;
-  isEditing: boolean; onSaveDraft: () => Promise<boolean>; draftSavedAt: string | null; code?: string; createdOn?: string; createdBy?: string; versionNo?: number; onVersions?: () => void;
+  isEditing: boolean; onSaveDraft: (mark?: boolean) => Promise<boolean>; draftSavedAt: string | null; code?: string; createdOn?: string; createdBy?: string; versionNo?: number; onVersions?: () => void;
   onSubmitForApproval: (approval: { approvers: { name: string; email: string; role: string; mandatory: boolean }[]; days: number; reminder: number }) => Promise<boolean>;
   resubmitMode: boolean; onResubmit: (approval?: { approvers: { name: string; email: string; role: string; mandatory: boolean }[]; days: number; reminder: number }) => Promise<boolean>; resubmitting?: boolean;
   prevApprovers?: { name?: string; email?: string; role?: string; mandatory?: boolean; status?: string }[];
@@ -811,11 +815,11 @@ function Stage1(p: {
   }
   const [navBusy, setNavBusy] = useState(false);
   const [draftSaving, setDraftSaving] = useState(false);
-  const saveDraftClick = async () => {
+  const saveDraftClick = async (mark = false) => {
     if (draftSaving) return;
     if (!htmlTextLength(p.draft ?? '')) { toast.error('Nothing to save', 'Write the contract content in the full page editor first.'); return; }
     setDraftSaving(true);
-    try { await p.onSaveDraft(); } finally { setDraftSaving(false); }
+    try { await p.onSaveDraft(mark); } finally { setDraftSaving(false); }
   };
   const goStep = (n: 1 | 2 | 3) => {
     setNavBusy(true);
@@ -1102,7 +1106,7 @@ function Stage1(p: {
                     ),
                   }}
                   ruler={p.editLock ? undefined : { margins, onChange: setMargins }}
-                  note={p.editLock ? <>This contract is locked — <b>view only</b>.</> : <>Your draft for <b>{docTitle}</b> is kept when you return to the form.</>}
+                  note={p.editLock ? <>This contract is locked — <b>view only</b>.</> : <>Your draft for <b><MkClip text={docTitle} max={30} /></b> is kept when you return to the form.</>}
                   saving={draftSaving || docxBusy}
                   blockKeys={phOpen || clauseOpen || previewOpen || hfEdgeZone !== null}
                   returnLabel={p.editLock ? 'Return' : 'Save & Return'}
@@ -1229,7 +1233,7 @@ function Stage1(p: {
                 );
               })()
             ) : (
-              <MasterHeaderButton busy={draftSaving} disabled={!htmlTextLength(p.draft ?? '')} title={htmlTextLength(p.draft ?? '') ? undefined : 'Write the contract content in the full page editor to enable'} onClick={saveDraftClick}>
+              <MasterHeaderButton busy={draftSaving} disabled={!htmlTextLength(p.draft ?? '')} title={htmlTextLength(p.draft ?? '') ? undefined : 'Write the contract content in the full page editor to enable'} onClick={() => void saveDraftClick(true)}>
                 {draftSaving ? <span className="mk-spin" aria-hidden="true" /> : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>}
                 {draftSaving ? 'Saving…' : 'Save Contract Draft'}
               </MasterHeaderButton>
@@ -1532,11 +1536,12 @@ function PdfPages({ load, loadKey, wm, loadingText, errorText }: { load: () => P
   const wmRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [prog, setProg] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        setLoading(true); setError(false);
+        setLoading(true); setError(false); setProg({ done: 0, total: 0 });
         const buf = await load();
         if (cancelled) return;
         const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
@@ -1544,6 +1549,7 @@ function PdfPages({ load, loadKey, wm, loadingText, errorText }: { load: () => P
         const wrap = wrapRef.current; if (!wrap) return;
         wrap.innerHTML = '';
         const width = Math.min(640, wrap.clientWidth || 600);
+        setProg({ done: 0, total: pdf.numPages });
         for (let i = 1; i <= pdf.numPages; i++) {
           const page = await pdf.getPage(i);
           const base = page.getViewport({ scale: 1 });
@@ -1559,6 +1565,7 @@ function PdfPages({ load, loadKey, wm, loadingText, errorText }: { load: () => P
           wrap.appendChild(pg);
           const ctx = canvas.getContext('2d'); if (ctx) await page.render({ canvasContext: ctx, viewport: vp }).promise;
           if (cancelled) return;
+          setProg({ done: i, total: pdf.numPages });
         }
         setLoading(false);
       } catch { if (!cancelled) { setError(true); setLoading(false); } }
@@ -1569,8 +1576,19 @@ function PdfPages({ load, loadKey, wm, loadingText, errorText }: { load: () => P
   return (
     <div className={wm ? 'crp-wms is-pdf' : undefined}>
       {wm && <div ref={wmRef} hidden><CtcWatermark wm={wm} /></div>}
-      <div ref={wrapRef} />
-      {loading && <div className="ctf-pdfmsg"><svg className="ctc-spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg> {loadingText}</div>}
+      {/* Pages stay hidden until every one is drawn; the loader shows meanwhile. */}
+      <div ref={wrapRef} className={loading ? 'ctf-pdfwrap is-loading' : 'ctf-pdfwrap'} />
+      {loading && (
+        <div className="ctf-pdfld" role="status" aria-live="polite">
+          <div className="ccd-empty">
+            <div className="ccd-empty__ring"><span><svg className="ctc-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg></span></div>
+            <span className="ccd-empty__pill"><i />{prog.total ? `Page ${Math.min(prog.done + 1, prog.total)} of ${prog.total}` : 'Preparing'}</span>
+            <b>{loadingText}</b>
+            <small>The contract is laid out as A4 pages, exactly as it prints and is sent. This takes a moment for long documents.</small>
+            <span className="ctf-pdfld__bar"><i style={{ width: `${prog.total ? Math.round((prog.done / prog.total) * 100) : 6}%` }} /></span>
+          </div>
+        </div>
+      )}
       {error && <div className="ctf-pdfmsg is-err">{errorText}</div>}
     </div>
   );

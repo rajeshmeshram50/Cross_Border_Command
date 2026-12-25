@@ -62,7 +62,8 @@ export default function CtcDrawer(p: {
   const h3 = <h3><MkClip text={p.title || 'Untitled contract'} max={CLIP} /></h3>;
   return createPortal(
     <div className={`ccd-ov${p.className ? ` ${p.className}` : ''}`} style={p.zIndex ? { zIndex: p.zIndex } : undefined} role="dialog" aria-modal="true" aria-label={`${p.label} · ${p.code}`}>
-      <div className="ccd-bd" onClick={p.onClose} />
+      {/* A click outside does not close the drawer: only the × , Close or Esc do. */}
+      <div className="ccd-bd" />
       <aside className="ccd">
         <header className="ccd-hero">
           <div className="ccd-deco"><i /><i /></div>
