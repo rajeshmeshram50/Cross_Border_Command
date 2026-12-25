@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, type Attachment, type CredentialDetail, type FieldDef, type Loose, type Meta, type Risk, type TypeDef } from '../cvApi';
-import { MasterDatePicker } from '../../../components/ui/MasterDatePicker';
+import {
+  MasterAutoInput, MasterDateField, MasterField, MasterFieldNote, MasterFile, MasterFormGrid, MasterInput, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterRequiredMark, MasterTextarea,
+} from '../../../components/master-kit';
 import ExpiryPicker from './ExpiryPicker';
-import { Svg, bytes, cap, copyText, errMsg } from '../shared';
+import { CvPopup, CvSwitch, RiskFlag, Svg, bytes, copyText, errMsg } from '../shared';
 import CrdSelect, { type CrdOption } from './CrdSelect';
 import {
   DOMAIN_CHARS, HOLDER_CHARS, HOST_CHARS, PHONE_CHARS, STR_LBL, checkField, emailError, fieldMax, fieldSpan, fillRows, hasTwofaSwitch, phoneError,
-  secretIsPassword, strengthOf, typeColor,
+  secretIsPassword, strengthOf,
 } from './formHelpers';
 import { quickPassword } from '../generator';
 import {
@@ -86,38 +88,23 @@ const ID_RULES: Record<string, IdRule> = {
 const idRuleFor = (type: string, key: string, idtype?: string): IdRule | null =>
   key !== 'number' ? null : type === 'driver' ? ID_RULES.driver : type === 'govid' && idtype ? ID_RULES[idtype] ?? null : null;
 
-function Lbl({ text, req, badge }: { text: string; req?: boolean; badge?: ReactNode }) {
-  return <label className="mapsup-flabel">{text}{req && <> <span className="req">*</span></>}{badge && <> {badge}</>}</label>;
-}
-const Opt = () => <span className="crd-opt">Optional</span>;
-const Err = ({ msg }: { msg?: string }) => <span className="crd-err cv-ferr">{msg ?? ''}</span>;
+const Err = ({ msg }: { msg?: string }) => (msg ? <span className="cv-ferr">{msg}</span> : null);
+const SPAN = ['', '', 'mk-span-2', 'mk-span-3', 'cv-full'];
 
-function Section({ ico, title, sub, items, wide, after }: {
-  ico: string; title: string; sub: string; wide: boolean; after?: ReactNode;
-  items: { span: number; render: (style: CSSProperties | undefined) => ReactNode }[];
-}) {
-  const spans = wide ? fillRows(items.map(i => i.span)) : null;
+type Item = { span: number; render: (cls: string) => ReactNode };
+function Section({ ico, title, sub, items, after }: { ico: string; title: string; sub: string; after?: ReactNode; items: Item[] }) {
+  const spans = fillRows(items.map(i => i.span));
   return (
-    <div className="mapsup-section">
-      <div className="mapsup-seccard">
-        <div className="mapsup-sechead">
-          <span className="mapsup-sechead__ico"><Svg icon={ico} d={ico.startsWith('<') ? ico : undefined} size={14} /></span>
-          <div className="mapsup-sechead__txt"><span className="mapsup-sechead__title">{title}</span><span className="mapsup-sechead__sub">{sub}</span></div>
-          <span className="mapsup-sechead__line" />
-        </div>
-        <div className="mapsup-fgrid">
-          {items.map((it, i) => <span key={i} style={{ display: 'contents' }}>{it.render(spans ? { gridColumn: `span ${spans[i]}` } : undefined)}</span>)}
-        </div>
-        {after}
-      </div>
-    </div>
+    <MasterPopupCard icon={<Svg icon={ico} />} title={title} sub={sub}>
+      <MasterFormGrid cols={4}>{items.map((it, i) => <Fragment key={i}>{it.render(SPAN[spans[i]] ?? '')}</Fragment>)}</MasterFormGrid>
+      {after}
+    </MasterPopupCard>
   );
 }
 
 const OTP_EMAIL_MSG = 'Enter a valid email address, e.g. name@company.com';
 const otpEmailOk = (v: string) => !!v.trim() && !emailError(v);
 const PROTECT_HINT ='Only the owner or a Vault Admin can change this.';
-const LOCKED_STYLE: CSSProperties = { opacity: .6, cursor: 'not-allowed' };
 
 const fileIco = (n: string) => {
   const e = (n.split('.').pop() || '').toLowerCase();
@@ -175,7 +162,6 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [code, setCode] = useState(detail?.code ?? '');
-  const [wide, setWide] = useState(() => window.innerWidth > 980);
 
   const wasCritical = detail?.vault === 'critical';
   const inCritical = !!init.critical || wasCritical;
@@ -201,13 +187,10 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
   const verifiedAt = useRef(0);
 
   const bodyRef = useRef<HTMLDivElement>(null);
-  const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const r = () => setWide(window.innerWidth > 980);
-    window.addEventListener('resize', r);
-    const t = setTimeout(() => nameRef.current?.focus(), 30);
-    return () => { window.removeEventListener('resize', r); clearTimeout(t); };
+    const t = setTimeout(() => bodyRef.current?.querySelector<HTMLInputElement>('[data-field="name"] input')?.focus(), 30);
+    return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {
@@ -257,13 +240,13 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
   const changed = (k: string) => editing && orig.current![k] !== now[k];
   const changedCount = editing ? Object.keys(now).filter(k => orig.current![k] !== now[k]).length : 0;
   const dirty = Object.keys(now).some(k => orig.current![k] !== now[k]);
-  const askClose = () => onClose();
 
   const clr = (k: string) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; });
   const setVal = (k: string, v: string) => { setVals(s => ({ ...s, [k]: v })); clr('fields.' + k); };
-  const ffCls = (k: string, extra = '') => `mapsup-ffield${extra}${errors[k] ? ' is-err' : ''}${changed(k) ? ' is-edited' : ''}`;
+  /* What every field of the form passes to MasterField: its key, error, grid width and the "Edited" mark. */
+  const ff = (k: string, cls = '', extra = '') => ({ fieldKey: k, error: errors[k], className: `${cls}${extra}${changed(k) ? ' is-edited' : ''}` });
   const jump = (k: string) => {
-    const el = bodyRef.current?.querySelector(`[data-f="${CSS.escape(k)}"]`);
+    const el = bodyRef.current?.querySelector(`[data-field="${CSS.escape(k)}"]`);
     el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   };
   const copyField = (v: string, label?: string) => {
@@ -278,8 +261,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
     const keep = editing && f.secret && had;
     const idRule = idRuleFor(T.key, f.key, vals.idtype);
     const ph = keep ? KEEP : (idRule?.ph ?? f.placeholder ?? '');
-    const cls = `mapsup-finput has-ico${f.mono ? ' crd-mono' : ''}`;
-    const baseCls = span === 4 ? ' mapsup-span-full' : span === 2 ? ' crd-span2' : '';
+    const mono = f.mono ? ' crd-mono' : '';
     const val = vals[f.key] ?? '';
     const onText = (raw: string) => {
       const v = f.key === 'acno' ? raw.replace(/\D/g, '').slice(0, 18)
@@ -306,51 +288,29 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
 
     return {
       span,
-      render: (style: CSSProperties | undefined) => {
+      render: (cls: string) => {
         if (f.kind === 'toggle') {
           const on = val === 'yes';
           return (
-            <div className={ffCls(k, baseCls)} data-f={k} style={style}>
-              <Lbl text={f.label} req={f.required} />
-              <label className={`crd-tg${on ? ' is-on' : ''}`} title={canProtect ? undefined : PROTECT_HINT} style={canProtect ? undefined : LOCKED_STYLE}>
-                <input type="checkbox" checked={on} disabled={!canProtect} onChange={e => setVal(f.key, e.target.checked ? 'yes' : 'no')} />
-                <span className="crd-tg__sw"><i /></span><span className="crd-tg__st">{on ? 'Enabled' : 'Disabled'}</span>
-              </label>
-              <Err msg={errors[k]} />
-            </div>
+            <MasterField {...ff(k, cls)} label={f.label} required={f.required}>
+              <CvSwitch on={on} text={on ? 'Enabled' : 'Disabled'} disabled={!canProtect} title={canProtect ? undefined : PROTECT_HINT} onChange={v => setVal(f.key, v ? 'yes' : 'no')} />
+            </MasterField>
           );
         }
         if (f.kind === 'file') {
           const picked = fieldFiles[f.key];
           const existing = dField.get(f.key)?.value;
-          const txt = picked?.name ?? existing ?? 'Click to upload';
-          const accept = meta.file_types.file_fields.map(x => '.' + x).join(',');
           return (
-            <div className={ffCls(k, baseCls)} data-f={k} style={style}>
-              <Lbl text={f.label} req={req} />
-              <label className={`crd-file${picked || existing ? ' has-file' : ''}`}>
-                <input type="file" accept={accept} onChange={e => {
-                  const file = e.target.files?.[0];
-                  if (file && file.size > meta.file_types.max_mb * 1048576) {
-                    e.target.value = '';
-                    setErrors(x => ({ ...x, [k]: `File must be ${meta.file_types.max_mb} MB or smaller` }));
-                    toast.warning(`File must be ${meta.file_types.max_mb} MB or smaller`);
-                    return;
-                  }
-                  setFieldFiles(s => { const n = { ...s }; if (file) n[f.key] = file; else delete n[f.key]; return n; });
-                  clr(k);
-                }} />
-                <span className="crd-file__ico"><Svg icon="up" size={14} /></span>
-                <span className="crd-file__txt">{txt}</span>
-                <span className="crd-file__hint">{f.placeholder ?? ''}</span>
-              </label>
-              <Err msg={errors[k]} />
-            </div>
+            <MasterField {...ff(k, cls)} label={f.label} required={req}>
+              <MasterFile file={picked ?? null} existingName={existing || undefined} types={meta.file_types.file_fields} maxMb={meta.file_types.max_mb}
+                placeholder={f.placeholder || undefined} noDelete={!picked}
+                onPick={file => { setFieldFiles(s => { const n = { ...s }; if (file) n[f.key] = file; else delete n[f.key]; return n; }); clr(k); }} />
+            </MasterField>
           );
         }
         let ctl: ReactNode;
         let meter: ReactNode = null;
-        let wrapCls = 'mapsup-inputwrap';
+        let wrapCls = '';
         if (f.kind === 'select') {
           ctl = (
             <CrdSelect id={`crdF_${f.key}`} value={val} onChange={v => setVal(f.key, v)}
@@ -359,10 +319,10 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
         } else if (f.kind === 'textarea') {
           const eye = !!f.secret;
           const vis = eye && shown.has(f.key);
-          if (eye) wrapCls += ' crd-pw crd-pw--ta';
+          if (eye) wrapCls = 'crd-pw crd-pw--ta';
           ctl = (
             <>
-              <textarea id={`crdF_${f.key}`} className={`${cls} crd-ta${f.secret && !vis ? ' crd-secret-ta' : ''}${eye ? ' crd-pw__in' : ''}`} rows={3} value={val}
+              <MasterTextarea id={`crdF_${f.key}`} className={`${mono}${f.secret && !vis ? ' crd-secret-ta' : ''}${eye ? ' crd-pw__in' : ''}`} rows={3} value={val}
                 placeholder={ph} maxLength={fieldMax(f)} autoComplete="off" onChange={e => onText(e.target.value)} />
               {eye && (
                 <span className="crd-pw__btns">
@@ -377,11 +337,11 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
           );
         } else if (f.kind === 'password' || f.kind === 'secret') {
           const vis = shown.has(f.key);
-          wrapCls += ' crd-pw';
+          wrapCls = 'crd-pw';
           ctl = (
             <>
-              <input id={`crdF_${f.key}`} type={vis ? 'text' : 'password'}
-                className={`${cls} crd-pw__in${f.kind === 'password' ? ' crd-pw__in--3' : ''}${f.kind === 'password' && inCritical && genTick ? ` crd-gen-flash${genTick % 2}` : ''}`}
+              <MasterInput id={`crdF_${f.key}`} type={vis ? 'text' : 'password'}
+                className={`${mono} crd-pw__in${f.kind === 'password' ? ' crd-pw__in--3' : ''}${f.kind === 'password' && inCritical && genTick ? ` crd-gen-flash${genTick % 2}` : ''}`}
                 value={f.key === 'cardno' ? val.replace(/(\d{4})(?=\d)/g, '$1 ') : val} placeholder={ph}
                 maxLength={f.key === 'acno' ? 18 : f.key === 'cardno' ? 23 : idRule ? idRule.max : fieldMax(f)} autoComplete="new-password"
                 inputMode={f.key === 'acno' || f.key === 'cardno' || idRule?.numeric ? 'numeric' : undefined}
@@ -425,7 +385,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
           const other = paired ? vals[f.key === 'issue' ? 'expiry' : 'issue'] ?? '' : '';
           const bound = ISO_DAY.test(other) ? shiftDay(other, f.key === 'issue' ? -1 : 1) : undefined;
           const dob = !inCritical && f.key === 'dob';
-          ctl = <MasterDatePicker value={val} placeholder={ph || 'Select date'} invalid={!!errors[k]} popupClassName="crd-cal"
+          ctl = <MasterDateField value={val} placeholder={ph || 'Select date'} invalid={!!errors[k]} popupClassName="crd-cal"
             minDate={paired && f.key === 'expiry' ? bound : undefined}
             maxDate={dob ? adultCutoff() : paired && f.key === 'issue' ? bound : undefined}
             onChange={v => {
@@ -437,80 +397,54 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
               if (m) setErrors(e => ({ ...e, 'fields.expiry': m })); else clr('fields.expiry');
             }} />;
         } else if (f.key === 'exp' && !inCritical) {
-          ctl = <ExpiryPicker id={`crdF_${f.key}`} className={cls} value={val} placeholder={ph} onChange={onText} onBlur={onLeave} />;
+          ctl = <ExpiryPicker id={`crdF_${f.key}`} value={val} placeholder={ph} onChange={onText} onBlur={onLeave} />;
         } else {
           ctl = (
-            <input id={`crdF_${f.key}`} type={f.kind} className={cls} value={val} placeholder={ph}
+            <MasterInput id={`crdF_${f.key}`} type={f.kind} className={mono} value={val} placeholder={ph}
               maxLength={f.kind === 'tel' ? 16 : f.kind === 'email' ? 191 : fieldMax(f)} autoComplete="off"
               inputMode={f.kind === 'tel' ? 'tel' : f.kind === 'email' ? 'email' : undefined}
               onChange={e => onText(e.target.value)} onBlur={onLeave} />
           );
         }
         return (
-          <div className={ffCls(k, baseCls + (generated.has(f.key) ? ' gp-filled' : ''))} data-f={k} style={style}>
-            <Lbl text={f.label} req={req}
-              badge={generated.has(f.key) && f.key === prefillKey
-                ? <span className="mapsup-lock mapsup-lock--auto"><Svg icon="key" size={9} sw={2.6} /> Generated</span> : undefined} />
-            <div className={wrapCls}>
-              {f.kind !== 'date' && !(f.key === 'exp' && !inCritical) && <span className="mapsup-input-ico"><Svg icon={f.icon ?? 'tag'} size={13} /></span>}
-              {ctl}
-            </div>
+          <MasterField {...ff(k, cls, generated.has(f.key) ? ' gp-filled' : '')} label={f.label} required={req}
+            badge={generated.has(f.key) && f.key === prefillKey ? 'Generated' : undefined}>
+            {wrapCls ? <div className={wrapCls}>{ctl}</div> : ctl}
             {meter}
-            <Err msg={errors[k]} />
-          </div>
+          </MasterField>
         );
       },
     };
   };
 
-  const frozen = (lbl: string, ico: string, value: string) => ({
-    span: 1,
-    render: (style: CSSProperties | undefined) => (
-      <div className="mapsup-ffield" style={style}>
-        <Lbl text={lbl} badge={<span className="mapsup-lock"><Svg icon="lock" size={9} sw={2.6} /> Auto</span>} />
-        <div className="mapsup-inputwrap is-frozen is-inert">
-          <span className="mapsup-input-ico"><Svg icon={ico} size={13} /></span>
-          <input className="mapsup-finput has-ico" type="text" value={value} readOnly tabIndex={-1} aria-readonly="true" />
-          <span className="mapsup-freeze-ico"><Svg icon="lock" size={9} sw={2.6} /></span>
-        </div>
-      </div>
-    ),
+  const frozen = (label: string, value: string): Item => ({
+    span: 1, render: cls => <MasterField label={label} className={cls}><MasterAutoInput value={value} label={label} /></MasterField>,
   });
 
-  const selItem = (k: string, lbl: string, ico: string, req: boolean, value: string, options: CrdOption[], onChange: (v: string) => void, span = 1, lockedSel = false,
+  const selItem = (k: string, lbl: string, req: boolean, value: string, options: CrdOption[], onChange: (v: string) => void, span = 1, lockedSel = false,
     onBlocked?: (o: { value: string; label: string }) => void) => ({
     span,
-    render: (style: CSSProperties | undefined) => (
-      <div className={ffCls(k)} data-f={k} style={style}>
-        <Lbl text={lbl} req={req} />
-        <div className="mapsup-inputwrap">
-          <span className="mapsup-input-ico"><Svg icon={ico} size={13} /></span>
+      render: (cls: string) => (
+        <MasterField {...ff(k, cls)} label={lbl} required={req}>
           <CrdSelect id={`crdF_${k}`} value={value} options={options} onChange={v => { onChange(v); clr(k); }} disabled={lockedSel} onBlocked={onBlocked} rich={richSel} />
-        </div>
-        {lockedSel ? <span className="cv-ferr" style={{ color: '#64748b' }}>{PROTECT_HINT}</span> : <Err msg={errors[k]} />}
-      </div>
+          {lockedSel && <MasterFieldNote>{PROTECT_HINT}</MasterFieldNote>}
+        </MasterField>
     ),
   });
 
-  const s1 = [
-    frozen('Credential ID', 'hash', code || '…'),
+  const s1: Item[] = [
+    frozen('Credential ID', code || '…'),
     {
       span: 1,
-      render: (style: CSSProperties | undefined) => (
-        <div className={ffCls('name')} data-f="name" style={style}>
-          <Lbl text="Credential Name" req />
-          <div className="mapsup-inputwrap">
-            <span className="mapsup-input-ico"><Svg icon="tag" size={13} /></span>
-            <input ref={nameRef} className="mapsup-finput has-ico" type="text" value={name} maxLength={150} autoComplete="off"
-              placeholder={`e.g. ${T.key === 'login' ? 'Zoho Books Admin' : `${T.label} — ${T.key === 'bank' ? 'ICICI Current A/c' : 'Main'}`}`}
-              onChange={e => { setName(e.target.value); clr('name'); }} />
-          </div>
-          <Err msg={errors.name} />
-        </div>
+      render: (cls: string) => (
+        <MasterField {...ff('name', cls)} label="Credential Name" required>
+          <MasterInput value={name} maxLength={150} autoComplete="off" placeholder={`e.g. ${T.key === 'login' ? 'Zoho Books Admin' : `${T.label} — ${T.key === 'bank' ? 'ICICI Current A/c' : 'Main'}`}`}
+            onChange={e => { setName(e.target.value); clr('name'); }} />
+        </MasterField>
       ),
     },
-    frozen('Credential Category', 'folder', T.label),
-    frozen('Owner', 'user', editing ? (detail!.owner.is_me ? meta.me.name : detail!.owner.name ?? '—') : meta.me.name),
+    frozen('Credential Category', T.label),
+    frozen('Owner', editing ? (detail!.owner.is_me ? meta.me.name : detail!.owner.name ?? '—') : meta.me.name),
   ];
 
   const maxAtt = meta.file_types.max_attachments;
@@ -533,15 +467,12 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
     if (next.length) setAttNew(a => [...a, ...next]);
     if (err) { setErrors(e => ({ ...e, attachments: err })); toast.warning(err); }
   };
-  const xtItems: { span: number; render: (s: CSSProperties | undefined) => ReactNode }[] = [];
-  const xtInp = (k: string, lbl: string, type: string, ph: string, ico: string, span: number, hint: string, value: string, set: (v: string) => void) => ({
+  const xtItems: Item[] = [];
+  const xtInp = (k: string, lbl: string, type: string, ph: string, span: number, hint: string, value: string, set: (v: string) => void) => ({
     span,
-    render: (style: CSSProperties | undefined) => (
-      <div className={ffCls(k)} data-f={k} style={style}>
-        <Lbl text={lbl} badge={<Opt />} />
-        <div className="mapsup-inputwrap">
-          <span className="mapsup-input-ico"><Svg icon={ico} size={13} /></span>
-          <input className="mapsup-finput has-ico" type={type} value={value} placeholder={ph} autoComplete="off"
+    render: (cls: string) => (
+      <MasterField {...ff(k, cls)} label={lbl} hint="Optional">
+        <MasterInput type={type} value={value} placeholder={ph} autoComplete="off"
             maxLength={type === 'tel' ? 16 : 191} inputMode={type === 'tel' ? 'tel' : 'email'}
             onChange={e => {
               let v = type === 'tel' ? PHONE_CHARS(e.target.value) : e.target.value;
@@ -555,25 +486,21 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
               const m = v ? (type === 'tel' ? phoneError(v) : emailError(v)) : null;
               if (m) setErrors(e => ({ ...e, [k]: m }));
             }} />
-        </div>
-        <span className="crd-hint">{hint}</span>
-        <Err msg={errors[k]} />
-      </div>
+        <MasterFieldNote>{hint}</MasterFieldNote>
+      </MasterField>
     ),
   });
-  if (ex.reg_email) xtItems.push(xtInp('reg_email', 'Registered Email', 'email', 'e.g. accounts@inorbvict.com', 'mail', 2, 'The email this account is registered with', regEmail, setRegEmail));
-  if (ex.reg_phone) xtItems.push(xtInp('reg_phone', 'Registered Phone', 'tel', '+91 98200 11223', 'phone', ex.reg_email ? 2 : 4,
+  if (ex.reg_email) xtItems.push(xtInp('reg_email', 'Registered Email', 'email', 'e.g. accounts@inorbvict.com', 2, 'The email this account is registered with', regEmail, setRegEmail));
+  if (ex.reg_phone) xtItems.push(xtInp('reg_phone', 'Registered Phone', 'tel', '+91 98200 11223', ex.reg_email ? 2 : 4,
     T.key === 'email' ? 'Phone linked to this mailbox for sign-in codes' : 'Mobile number that receives OTPs for this account', regPhone, setRegPhone));
   if (ex.recovery_key) {
     const vis = shown.has('_rkey');
     xtItems.push({
       span: 4,
-      render: (style) => (
-        <div className={ffCls('recovery_key')} data-f="recovery_key" style={style}>
-          <Lbl text="Secret / Recovery Key" badge={<Opt />} />
-          <div className="mapsup-inputwrap crd-pw">
-            <span className="mapsup-input-ico"><Svg icon="key" size={13} /></span>
-            <input type={vis ? 'text' : 'password'} className="mapsup-finput has-ico crd-pw__in crd-mono" value={rkey} autoComplete="new-password"
+      render: (cls) => (
+        <MasterField {...ff('recovery_key', cls)} label="Secret / Recovery Key" hint="Optional">
+          <div className="crd-pw">
+            <MasterInput type={vis ? 'text' : 'password'} className="crd-pw__in crd-mono" value={rkey} autoComplete="new-password"
               placeholder={editing && (detail!.recovery?.has_recovery_key || locked) ? KEEP : 'Recovery key, backup code or security answer'}
               maxLength={500} onChange={e => { setRkey(e.target.value); clr('recovery_key'); }} />
             <span className="crd-pw__btns">
@@ -584,9 +511,8 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
               <button type="button" data-h40="skip" className="crd-pw__b" title={inCritical ? 'Copy' : 'Copy recovery key'} onClick={() => copyField(rkey, 'Recovery key')}><Svg icon="copy" size={14} /></button>
             </span>
           </div>
-          <span className="crd-hint crd-hint--key"><Svg icon="shield" size={11} />Use this to get back into the account if the password is forgotten. It is encrypted like the password and every reveal is logged.</span>
-          <Err msg={errors.recovery_key} />
-        </div>
+          <MasterFieldNote icon={<Svg icon="shield" />}>Use this to get back into the account if the password is forgotten. It is encrypted like the password and every reveal is logged.</MasterFieldNote>
+        </MasterField>
       ),
     });
   }
@@ -594,8 +520,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
     xtItems.push({
       span: 4,
       render: () => (
-        <div className={ffCls('attachments', ' mapsup-span-full')} style={{ gridColumn: '1/-1' }} data-f="attachments">
-          <Lbl text="Attachments" badge={<span className="crd-opt">{attCount ? `${attCount} of ${maxAtt} files` : `Optional · up to ${maxAtt} files`}</span>} />
+        <MasterField {...ff('attachments', 'cv-full')} label="Attachments" hint={attCount ? `${attCount} of ${maxAtt} files` : `Optional · up to ${maxAtt} files`}>
           <label className="crd-att"
             onDragOver={e => { e.preventDefault(); e.currentTarget.classList.add('is-over'); }}
             onDragLeave={e => e.currentTarget.classList.remove('is-over')}
@@ -641,8 +566,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
               );
             })}
           </div>
-          <Err msg={errors.attachments} />
-        </div>
+        </MasterField>
       ),
     });
   }
@@ -653,29 +577,24 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
   const xtSub = 'Optional — ' + xtParts.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' for this ' + T.label.toLowerCase();
 
   const nSec = 1 + (T.twofa ? 1 : 0) + (isPw ? 1 : 0);
-  const s3 = [
-    selItem('risk', 'Risk Level', 'shield', true, risk,
+  const s3: Item[] = [
+    selItem('risk', 'Risk Level', true, risk,
       meta.risks
         .filter(r => (inCritical ? true : r.key !== 'critical'))
         .map(r => ({ value: r.key, label: r.label, dot: r.key })),
       v => setRisk(v as Risk), 1, !canProtect),
   ];
   if (isPw) {
-    s3.push(selItem('rotation_days', 'Password Rotation', 'cal', false, rotation,
+    s3.push(selItem('rotation_days', 'Password Rotation', false, rotation,
       meta.rotations.map(r => ({ value: String(r.days ?? ''), label: r.label })), setRotation));
   }
   if (T.twofa) {
     s3.push({
       span: 1,
-      render: (style) => (
-        <div className={ffCls('twofa')} data-f="twofa" style={style}>
-          <Lbl text="2FA" />
-          <label className={`crd-tg${twofa ? ' is-on' : ''}`} title={canProtect ? undefined : PROTECT_HINT} style={canProtect ? undefined : LOCKED_STYLE}>
-            <input type="checkbox" checked={twofa} disabled={!canProtect} onChange={e => { setTwofa(e.target.checked); clr('twofa'); }} />
-            <span className="crd-tg__sw"><i /></span><span className="crd-tg__st">{twofa ? 'Enabled' : 'Disabled'}</span>
-          </label>
-          <Err msg={errors.twofa} />
-        </div>
+      render: (cls) => (
+        <MasterField {...ff('twofa', cls)} label="2FA">
+          <CvSwitch on={twofa} text={twofa ? 'Enabled' : 'Disabled'} disabled={!canProtect} title={canProtect ? undefined : PROTECT_HINT} onChange={v => { setTwofa(v); clr('twofa'); }} />
+        </MasterField>
       ),
     });
   }
@@ -683,16 +602,11 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
     const sp = (4 - nSec) || 4;
     s3.push({
       span: sp,
-      render: (style) => (
-        <div className={ffCls('notes')} data-f="notes" style={style}>
-          <Lbl text="Remark" />
-          <div className="mapsup-inputwrap">
-            <span className="mapsup-input-ico"><Svg icon="note" size={13} /></span>
-            <textarea className="mapsup-finput has-ico crd-ta crd-ta--notes" rows={1} value={notes} maxLength={5000}
-              placeholder={locked ? KEEP : 'Add a remark…'} onChange={e => { setNotes(e.target.value); clr('notes'); }} />
-          </div>
-          <Err msg={errors.notes} />
-        </div>
+      render: (cls) => (
+        <MasterField {...ff('notes', cls)} label="Remark">
+          <MasterTextarea className="crd-ta--notes" rows={1} value={notes} maxLength={5000}
+            placeholder={locked ? KEEP : 'Add a remark…'} onChange={e => { setNotes(e.target.value); clr('notes'); }} />
+        </MasterField>
       ),
     });
   }
@@ -997,92 +911,47 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
     : '—';
 
   return (
-    <div className="mapsup-overlay">
-      <div className="mapsup-box crd-box" role="dialog" aria-modal="true" aria-busy={saving} aria-label={`${editing ? 'Edit' : 'Add'} ${formNoun}`}
-        style={{ position: 'relative' }}>
-        {saving && !inCritical && (
-          <div role="status" aria-live="polite" aria-busy="true" className="cv-lock">
-            <div className="cv-lock__box"><span className="cv-lock__spin" />{editing ? 'Updating…' : 'Saving…'}</div>
+    <CvPopup size="form" width={1240} icon={T.icon} title={`${editing ? 'Edit' : 'Add'} ${formNoun}`} titleTag={<RiskFlag risk={risk} />} busy={saving} onClose={onClose}
+      sub={editing
+        ? <>Update <b>{detail!.name}</b> <b>{detail!.code}</b> — every field is pre-filled, change only what you need.</>
+        : <>Save {subPhrase} securely in your vault with its details, risk level and remark.</>}
+      footerStart={editing
+        ? <MasterPopupNote icon={<Svg d={CP_I.clock} size={12} />}>Last updated {updated} <b>{changedCount ? `${changedCount} field${changedCount === 1 ? '' : 's'} changed` : 'No changes yet'}</b></MasterPopupNote>
+        : <MasterPopupNote>Adding a {T.label} to {inCritical ? 'Critical Vault' : canProtect && scope === 'team' ? 'Team Vault' : 'My Vault'} · fields marked <MasterRequiredMark /> are required</MasterPopupNote>}
+      footer={<>
+        {!editing && onChangeType && <MasterPopupButton onClick={onChangeType}><Svg icon="swap" />Change type</MasterPopupButton>}
+        <MasterPopupButton onClick={onClose}>Close</MasterPopupButton>
+        <MasterPopupButton primary busy={saving} onClick={save} disabled={editing && !changedCount && !attNew.length && !attRemoved.length}
+          title={editing && !changedCount && !attNew.length && !attRemoved.length ? 'Change a field to update this credential' : undefined}>
+          <Svg icon="check" sw={2.6} />{saving ? (editing ? 'Updating…' : 'Saving…') : editing ? 'Update Credential' : 'Save Credential'}
+        </MasterPopupButton>
+      </>}>
+      <div className="cv-pop" ref={bodyRef}>
+        {locked && (
+          <div className="cv-form-note">
+            <Svg d={CP_I.lock} size={14} />
+            <span>This credential is locked, so its details are not shown. Anything you leave untouched keeps its saved value — fill in only what you want to change.</span>
           </div>
         )}
-        {saving && inCritical && (
-          <div role="status" style={{ position: 'absolute', inset: 0, zIndex: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 'inherit', background: 'rgba(8, 30, 40, .28)', backdropFilter: 'blur(1.5px)', cursor: 'progress' }}>
-            <div className="mapsup-seccard cv-saving" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 18px' }}>
-              <span className="cp-spin" />
-              <b className="mapsup-sechead__title">{editing ? 'Updating credential…' : 'Saving credential…'}</b>
-            </div>
+        <Section ico="lock" title="Credential Details" sub={`ID, name and category of this ${l} credential`} items={s1} />
+        <Section ico={T.icon} title={`${T.label} Details`} sub={`${T.description || `Only the fields a ${l} needs`} — only what a ${l} needs`}
+          items={typeItems} after={T.twofa ? undefined : twofaCard} />
+        {xtItems.length > 0 && <Section ico={SHIELD_CHECK} title="Recovery & Proof" sub={xtSub} items={xtItems} />}
+        <Section ico="shield" title="Security Details" sub={secSub} items={s3} after={T.twofa ? twofaCard : undefined} />
+        {critical && canProtect && (
+          <div id="cpSec">
+            <Section ico="lock" title="Critical Access Protection" sub="Locks this credential behind approvals and 2FA — applied every time it is revealed"
+              items={[{
+                span: 4,
+                render: () => (
+                  <ProtectionBody key="cp" v={prot} policy={policyGate} hasMain={twofaLocks} twofaOn={twofaOn} mainChip={twofaChip}
+                    set={p => { setProt(s => ({ ...s, ...p })); clr('lock_admin'); }}
+                    auth={auth} authBox={authBox} picker={step3Picker} errors={errors} />
+                ),
+              }]} />
           </div>
         )}
-        <div className="mapsup-header">
-          <div className="mapsup-hrow">
-            <div className="mapsup-title-wrap">
-              <div className="mapsup-hicon crd-hicon" style={{ '--tc': typeColor(T.key) } as CSSProperties}><Svg icon={T.icon} size={20} /></div>
-              <div className="mapsup-title-block">
-                <h3 className="mapsup-title">{editing ? 'Edit ' : 'Add '}{formNoun}</h3>
-                <p className="mapsup-sub">
-                  {editing
-                    ? <>Update <b>{detail!.name}</b> <span className="crd-edit-id">{detail!.code}</span> — every field is pre-filled, change only what you need.</>
-                    : <>Save {subPhrase} securely in your vault with its details, risk level and remark.</>}
-                </p>
-              </div>
-            </div>
-            <div className="crd-hbtns">
-              <span className={`znm-flag mv-rk mv-rk--${risk}`} title="Risk level"><i />{cap(risk)}</span>
-              <button type="button" className="mapsup-close" onClick={askClose} aria-label="Close"><Svg icon="x" size={13} sw={2.8} /></button>
-            </div>
-          </div>
-        </div>
-
-        <div className="mapsup-body" ref={bodyRef}>
-          <fieldset disabled={saving} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: 'contents' }}>
-          {locked && (
-            <div className="cv-form-note">
-              <Svg d={CP_I.lock} size={14} />
-              <span>This credential is locked, so its details are not shown. Anything you leave untouched keeps its saved value — fill in only what you want to change.</span>
-            </div>
-          )}
-          <Section ico="lock" title="Credential Details" sub={`ID, name and category of this ${l} credential`} items={s1} wide={wide} />
-          <Section ico={T.icon} title={`${T.label} Details`} sub={`${T.description || `Only the fields a ${l} needs`} — only what a ${l} needs`}
-            items={typeItems} wide={wide} after={T.twofa ? undefined : twofaCard} />
-          {xtItems.length > 0 && <Section ico={SHIELD_CHECK} title="Recovery & Proof" sub={xtSub} items={xtItems} wide={wide} />}
-          <Section ico="shield" title="Security Details" sub={secSub} items={s3} wide={wide} after={T.twofa ? twofaCard : undefined} />
-          {critical && canProtect && (
-            <div id="cpSec">
-              <Section ico="lock" title="Critical Access Protection" sub="Locks this credential behind approvals and 2FA — applied every time it is revealed" wide={false}
-                items={[{
-                  span: 4,
-                  render: () => (
-                    <ProtectionBody key="cp" v={prot} policy={policyGate} hasMain={twofaLocks} twofaOn={twofaOn} mainChip={twofaChip}
-                      set={p => { setProt(s => ({ ...s, ...p })); clr('lock_admin'); }}
-                      auth={auth} authBox={authBox} picker={step3Picker} errors={errors} />
-                  ),
-                }]} />
-            </div>
-          )}
-          </fieldset>
-        </div>
-
-        <div className="mapsup-footer">
-          <div className="mapsup-footer__info">
-            {editing
-              ? <><Svg d='<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2"/>' size={12} /> Last updated <b>{updated}</b> · <span>{changedCount ? <b className="crd-chg">{changedCount} field{changedCount === 1 ? '' : 's'} changed</b> : 'No changes yet'}</span></>
-              : <>Adding a <b>{T.label}</b> to {inCritical ? 'Critical Vault' : canProtect && scope === 'team' ? 'Team Vault' : 'My Vault'} · fields marked <span style={{ color: '#e11d48', fontWeight: 800 }}>*</span> are required</>}
-          </div>
-          <div className="mapsup-footer__actions">
-            {!editing && onChangeType && (
-              <button type="button" data-h40="skip" className="mapsup-footer__btn mapsup-footer__btn--ghost crd-change-ft" onClick={onChangeType} disabled={saving}>
-                <Svg icon="swap" size={13} />Change type
-              </button>
-            )}
-            <button type="button" className="mapsup-footer__btn mapsup-footer__btn--ghost" onClick={askClose} disabled={saving}>Close</button>
-            <button type="button" className={`mapsup-footer__btn mapsup-footer__btn--primary${editing && !changedCount ? ' is-dim' : ''}`}
-              onClick={save} disabled={saving || (editing && !changedCount && !attNew.length && !attRemoved.length)}
-              title={editing && !changedCount && !attNew.length && !attRemoved.length ? 'Change a field to update this credential' : undefined}>
-              <Svg icon="check" size={13} sw={2.6} />{saving ? (editing ? 'Updating…' : 'Saving…') : editing ? 'Update Credential' : 'Save Credential'}
-            </button>
-          </div>
-        </div>
       </div>
-    </div>
+    </CvPopup>
   );
 }

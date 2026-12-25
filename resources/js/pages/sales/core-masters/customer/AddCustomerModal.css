@@ -354,11 +354,6 @@ body.po-supplier-teal .master-select-badge-pop-item { background: #cffafe; color
   box-shadow: 0 4px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04);
 }
 
-/* Stage 1 "+" quick-add: a little wider, 8px around the field card and the footer. */
-.master-modal.mp-tealf.acm-qadd .modal-dialog { max-width: 620px; }
-.master-modal.mp-tealf.acm-qadd .modal-body.mp-tealf-body { padding: 8px; }
-.master-modal.mp-tealf.acm-qadd .spi-mdl-foot { padding: 8px; }
-
 /* app.css slides rows up 12px on appear, which flashes a scrollbar in scrolling tables; fade only here. */
 .acm-root tbody tr { animation-name: fadeIn; }
 

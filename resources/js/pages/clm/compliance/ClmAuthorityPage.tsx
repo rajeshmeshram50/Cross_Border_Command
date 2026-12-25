@@ -194,12 +194,6 @@ export default function ClmAuthorityPage() {
 
   return (
     <MasterPage className="clm-page auth-kit" busy={exporting}>
-      <style>{`
-        .auth-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
-        [data-bs-theme="dark"] .auth-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .28); }
-        .auth-kit .auth-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; color: #475569; }
-        [data-bs-theme="dark"] .auth-kit .auth-desc { color: #cbd5e1; }
-      `}</style>
 
       <MasterHeader
         icon={AUTH_HEAD_ICO}
@@ -313,7 +307,6 @@ export function AuthorityForm(props: { existing: Authority | null; nextCode: str
     <MasterFormOverlay>
       <MasterFormBox className="auth-form" aria-label={title}>
         <ClmKitFormStyles />
-        <style>{'.auth-form { --mk-form-w: 760px; }'}</style>
         <MasterPopupHeader form
           icon={AUTH_ICO}
           title={title}

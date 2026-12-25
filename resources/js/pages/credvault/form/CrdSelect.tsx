@@ -1,4 +1,4 @@
-import { MasterSelect } from '../../../components/ui/MasterSelect';
+import { MasterSelectField } from '../../../components/master-kit';
 
 export interface CrdOption { value: string; label: string; dot?: string; disabled?: boolean; disabledReason?: string }
 
@@ -12,7 +12,7 @@ export default function CrdSelect({ id, value, options, onChange, placeholder = 
   const dots = !!rich && options.some(o => o.dot);
   return (
     <div id={id} className="crd-ms">
-      <MasterSelect
+      <MasterSelectField
         value={value === '' && options.some(o => o.value === '') ? NONE : value}
         options={opts}
         placeholder={placeholder}

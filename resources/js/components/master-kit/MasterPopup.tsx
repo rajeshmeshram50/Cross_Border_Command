@@ -300,3 +300,29 @@ export function MasterPopupEmpty({ icon, title, children }: { icon?: ReactNode; 
     </div>
   );
 }
+
+/** Vertical timeline in a popup card (audit / history). One MasterTimelineItem per event. */
+export function MasterTimeline({ children }: { children: ReactNode }) {
+  return <div className="mk-tl">{children}</div>;
+}
+
+/** One event: tinted dot icon, title, then "by" / when meta. `tone`: teal (default), green, amber, red. */
+export function MasterTimelineItem({ icon, title, by, byLabel, at, tone = 'teal' }: {
+  icon: ReactNode; title: ReactNode; by?: ReactNode; byLabel?: string; at?: ReactNode; tone?: 'teal' | 'green' | 'amber' | 'red';
+}) {
+  return (
+    <div className={cx('mk-tl__item', `is-${tone}`)}>
+      <span className="mk-tl__dot">{icon}</span>
+      <span className="mk-tl__b">
+        <span className="mk-tl__t">{title}</span>
+        {(by || at) && (
+          <span className="mk-tl__meta">
+            {by && <>{byLabel && <span className="mk-tl__lbl">{byLabel}</span>}<span className="mk-tl__by">{MasterIcon.user(11)}{by}</span></>}
+            {by && at && <span className="mk-tl__sep">·</span>}
+            {at && <span className="mk-tl__at">{MasterIcon.clock(11)}{at}</span>}
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}

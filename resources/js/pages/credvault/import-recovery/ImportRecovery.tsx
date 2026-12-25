@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, type PageMeta, type TransferRow } from '../cvApi';
-import { CvCard, CvPage, CvStrip, CvTabsRow, Svg, errMsg, useDebounced } from '../shared';
+import { MasterPanel } from '../../../components/master-kit';
+import { CvPage, CvStrip, CvTabsRow, StripBtn, errMsg } from '../shared';
 import BackupModal, { type BackupInfo } from './BackupModal';
 import ImportModal from './ImportModal';
 import { HistoryCard, IR_I } from './irShared';
@@ -24,16 +25,15 @@ export default function ImportRecovery() {
   const [bk, setBk] = useState<Hist>(EMPTY);
   const [info, setInfo] = useState<BackupInfo | null>(null);
   const [importing, setImporting] = useState(false);
-  const [q, setQ] = useState('');
-  const [qBk, setQBk] = useState('');
+  // The search box waits for a typing pause itself.
+  const [dq, setQ] = useState('');
+  const [dqBk, setQBk] = useState('');
   const [backingUp, setBackingUp] = useState(false);
   const toast = useToast();
   const impSeq = useRef(0);
   const bkSeq = useRef(0);
   const impPer = useRef(10);
   const bkPer = useRef(10);
-  const dq = useDebounced(q.trim(), 250);   // a short history list: answer sooner after the last keystroke
-  const dqBk = useDebounced(qBk.trim(), 250);
   const impQ = useRef('');
   const bkQ = useRef('');
 
@@ -71,42 +71,39 @@ export default function ImportRecovery() {
   const isImport = tab === 'import';
 
   return (
-    <CvPage className="mv-page ir-page tv-page">
+    <CvPage className="ir-page tv-page">
       <CvStrip icon={IR_I.db} title="Import & Recovery"
-        sub="Bring credentials into My Vault in bulk, and download password-locked backups whenever you need them." />
+        sub="Bring credentials into My Vault in bulk, and download password-locked backups whenever you need them."
+        brief={{
+          sub: 'Moving credentials in from a file, and keeping a protected copy of them outside CredVault.',
+          steps: [
+            { icon: IR_I.down, title: 'Download the Sample', desc: 'Pick a category and get its Excel or CSV sheet with the right columns.' },
+            { icon: IR_I.up, title: 'Upload & Review', desc: 'Every row is checked for missing values, duplicates and weak passwords before anything is saved.' },
+            { icon: IR_I.lock, title: 'Back Up Safely', desc: 'Download a backup and lock the Excel file with a password of your own.' },
+            { icon: IR_I.hist, title: 'Track the History', desc: 'See who imported or downloaded what, when, and whether it was protected.' },
+          ],
+        }} />
 
-      <CvCard pane>
+      <MasterPanel>
         <CvTabsRow active={tab} onTab={k => setTab(k as Tab)} tabs={[
           { key: 'import', label: 'Import Bulk Credentials', icon: IR_I.up, count: imp.meta?.total ?? null },
           { key: 'backup', label: 'Download Credentials Backup', icon: IR_I.down, count: bk.meta?.total ?? null },
         ]}
-          search={isImport ? q : qBk} onSearch={isImport ? setQ : setQBk}
+          search={isImport ? dq : dqBk} onSearch={isImport ? setQ : setQBk}
           placeholder={isImport ? 'Search by import ID, file, format or who imported...' : 'Search by backup ID, format, scope, status or who downloaded...'}
-          after={isImport ? (
-            <button type="button" className="cstrip__action-btn ir-import-btn" onClick={() => setImporting(true)}>
-              <span className="cstrip__action-btn-sheen" />
-              <Svg d={IR_I.up} size={13} />Import data
-            </button>
-          ) : (
-            <button type="button" className="cstrip__action-btn ir-import-btn" onClick={() => setBackingUp(true)}>
-              <span className="cstrip__action-btn-sheen" />
-              <Svg d={IR_I.down} size={13} />Download backup
-            </button>
-          )} />
-        <div className="ir-body is-fill">
-          <div style={{ display: isImport ? 'contents' : 'none' }}>
-            <HistoryCard kind="import" rows={imp.rows} meta={imp.meta} searching={!!dq}
-              shimmer={q.trim() !== dq || (imp.loading && imp.q !== dq)}
-              loading={imp.loading} error={imp.error} onPage={loadImports}
-              onPageSize={n => { impPer.current = n; loadImports(1); }} />
-          </div>
-          <div style={{ display: isImport ? 'none' : 'contents' }}>
-            <HistoryCard kind="backup" rows={bk.rows} meta={bk.meta} searching={!!dqBk}
-              shimmer={qBk.trim() !== dqBk || (bk.loading && bk.q !== dqBk)} loading={bk.loading} error={bk.error} onPage={loadBackups}
-              onPageSize={n => { bkPer.current = n; loadBackups(1); }} />
-          </div>
-        </div>
-      </CvCard>
+          after={isImport
+            ? <StripBtn icon={IR_I.up} onClick={() => setImporting(true)}>Import data</StripBtn>
+            : <StripBtn icon={IR_I.down} onClick={() => setBackingUp(true)}>Download backup</StripBtn>} />
+        {isImport ? (
+          <HistoryCard key="import" kind="import" rows={imp.rows} meta={imp.meta} searching={!!dq} shimmer={imp.loading && imp.q !== dq}
+            loading={imp.loading} error={imp.error} onPage={loadImports}
+            onPageSize={n => { impPer.current = n; loadImports(1); }} />
+        ) : (
+          <HistoryCard key="backup" kind="backup" rows={bk.rows} meta={bk.meta} searching={!!dqBk} shimmer={bk.loading && bk.q !== dqBk}
+            loading={bk.loading} error={bk.error} onPage={loadBackups}
+            onPageSize={n => { bkPer.current = n; loadBackups(1); }} />
+        )}
+      </MasterPanel>
 
       {importing && <ImportModal onClose={() => setImporting(false)} onImported={saved} />}
       {backingUp && <BackupModal info={info} infoError={info ? '' : bk.error} infoLoading={bk.loading}

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '../../../contexts/ToastContext';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import { MasterPanel, MkActions, MkBadge, MkClip, MkCode, MkId, MkLine, MkPill, MkSr, MkStack, MkTag, TableFooter, type MasterColumn, type MkTone } from '../../../components/master-kit';
 import { cvApi, CvApiError, setListSync, takeListSynced, type CredentialDetail, type CredentialRow, type PageMeta, type ShareRow } from '../cvApi';
 import UnlockModal from '../critical/UnlockModal';
 import CredentialFormModal from '../form/CredentialFormModal';
 import {
-  ActBtn, ConfirmModal, copyText, CvBrief, CvCard, CvPage, CvStrip, CvTabsRow, EmptyRow, errMsg, fmtDay,
-  IC, IdCell, NameCell, ShimRows, StripBtn, UpdatedCell, useCvMeta, useDebounced,
+  ActBtn, ConfirmModal, copyText, CvEmpty, CvPage, CvStrip, CvTable, CvTabsRow, DateCell, errMsg, fmtDate, IC, NameCell, PersonCell, StripBtn, useCvMeta,
 } from '../shared';
 import CredentialTable from './CredentialTable';
 import BinConfirm from './BinConfirm';
@@ -38,9 +37,9 @@ const STEPS = [
 const BAN = '<circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>';
 
 const STATE_LABEL: Record<ShareRow['state'], string> = { active: 'Active', soon: 'Expiring soon', expired: 'Expired', revoked: 'Revoked' };
-const STATE_FLAG: Record<ShareRow['state'], string> = { active: 'mv-rk mv-rk--low', soon: 'mv-rk mv-rk--medium', expired: 'znm-flag--no', revoked: 'mv-rk mv-rk--critical' };
-const SB_COLS = ['Sr. No', 'Credential ID', 'Credential Name', 'Shared With', 'Permission', 'Shared On', 'Expires', 'Reason', 'Status', 'Action'];
+const STATE_TONE: Record<ShareRow['state'], MkTone> = { active: 'green', soon: 'amber', expired: 'grey', revoked: 'crimson' };
 
+const isDead = (s: ShareRow) => s.state === 'revoked' || s.state === 'expired';
 function expiresLeft(s: ShareRow): string {
   if (s.state === 'revoked') return '—';
   const ms = new Date(s.expires_at!).getTime() - Date.now();
@@ -56,8 +55,7 @@ export default function MyVault() {
   const [params, setParams] = useSearchParams();
 
   const [tab, setTab] = useState<TabKey>('all');
-  const [q, setQ] = useState('');
-  const dq = useDebounced(q.trim(), 350);
+  const [dq, setQ] = useState('');   // the search box waits for a typing pause itself
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
   const [rows, setRows] = useState<CredentialRow[]>([]);
@@ -193,10 +191,35 @@ export default function MyVault() {
       : tab === 'shared' ? 'Credentials that colleagues share with you will appear here.'
         : `Credentials you add to ${tab === 'all' ? 'My Vault' : tabLabel} will appear here.`;
 
+  const shareCols: MasterColumn<ShareRow>[] = [
+    { key: 'sr', label: 'Sr. No', width: 56, render: (_s, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Credential ID', width: 110, render: s => <MkCode code={s.credential?.code ?? '—'} date={fmtDate(s.credential?.updated_at)} /> },
+    { key: 'name', label: 'Credential Name', width: 236, align: 'left', render: s => (s.credential ? <NameCell row={s.credential} typeIcon={typeOf(s.credential.type)?.icon} /> : <MkId>Deleted credential</MkId>) },
+    { key: 'to', label: 'Shared With', width: 190, align: 'left',
+      render: s => <PersonCell name={s.recipient.name} initials={s.recipient.type === 'team' ? 'T' : s.recipient.initials}><MkBadge tone="teal">{s.recipient.sub}</MkBadge></PersonCell> },
+    { key: 'perm', label: 'Permission', width: 110, render: s => <MkTag>{s.permission_label}</MkTag> },
+    { key: 'on', label: 'Shared On', width: 110, render: s => <DateCell iso={s.shared_at} /> },
+    { key: 'exp', label: 'Expires', width: 130,
+      render: s => (s.expires_at ? <DateCell iso={s.expires_at} sub={expiresLeft(s)} /> : <MkStack><MkId>No expiry</MkId><MkLine>Until revoked</MkLine></MkStack>) },
+    { key: 'reason', label: 'Reason', width: 220, align: 'left', render: s => <MkLine><MkClip text={s.reason || '—'} max={34} /></MkLine> },
+    { key: 'status', label: 'Status', width: 130, render: s => <MkPill dot tone={STATE_TONE[s.state]}>{STATE_LABEL[s.state]}</MkPill> },
+    { key: 'act', label: 'Action', width: 110,
+      render: s => {
+        const c = s.credential;
+        return (
+          <MkActions>
+            <ActBtn icon={IC.view} title="View credential" disabled={!c} onClick={() => c && setViewId(c.id)} />
+            <ActBtn icon={BAN} title={isDead(s) ? STATE_LABEL[s.state] : 'Revoke access'} disabled={isDead(s)} onClick={() => setRevoke(s)} />
+          </MkActions>
+        );
+      } },
+  ];
+
   return (
-    <CvPage className="mv-page tv-page myv-page">
+    <CvPage>
       <CvStrip icon={IC.lock} title="My Vault"
         sub="Store and manage your personal logins, secure notes, and secrets — encrypted and visible only to you."
+        brief={{ sub: 'Saving your personal credentials securely, keeping them organised and strong, and sharing them only when needed.', steps: STEPS }}
         actions={(
           <>
             <StripBtn ghost icon={IC.key} onClick={() => setGen(true)}>Generate Password</StripBtn>
@@ -204,63 +227,15 @@ export default function MyVault() {
           </>
         )} />
 
-      <CvBrief icon={IC.lock} label="My Vault"
-        sub="Saving your personal credentials securely, keeping them organised and strong, and sharing them only when needed."
-        steps={STEPS} />
-
-      <CvCard pane fit>
+      <MasterPanel>
         <CvTabsRow tabs={TABS.map(t => ({ key: t.k, label: t.l, icon: t.i, count: counts ? counts[t.k] ?? 0 : null }))}
-          active={tab} onTab={onTab} search={q} onSearch={setQ}
+          active={tab} onTab={onTab} search={dq} onSearch={setQ}
           placeholder={tab === 'sharedby' ? 'Search by credential ID, name, person, team or reason...' : 'Search by credential ID, name, category, username or owner...'} />
 
-        <div className="tvc-list">
         {tab === 'sharedby' ? (
-          <div className="whm-tblwrap">
-            <table className="whm-tbl mv-tbl sb-tbl">
-              <thead><tr>{SB_COLS.map(c => <th key={c}>{c}</th>)}</tr></thead>
-              <tbody>
-                {loading ? <ShimRows cols={SB_COLS.length} rows={6} />
-                  : !shares.length ? (
-                    <EmptyRow cols={SB_COLS.length}
-                      title={failed ? 'Could not load your shares' : dq ? 'No shares match your search' : 'You haven’t shared any credentials yet'}
-                      sub={failed ?? (dq ? 'Try a credential name, ID, person or team.' : 'Use Share on any of your credentials and it will be tracked here.')} />
-                  ) : shares.map((s, i) => {
-                    const c = s.credential;
-                    const dead = s.state === 'revoked' || s.state === 'expired';
-                    return (
-                      <tr key={s.id} style={dead ? { opacity: .6 } : undefined}>
-                        <td><span className="whm-sr">{start + i + 1}</span></td>
-                        <td><IdCell code={c?.code ?? '—'} date={c?.updated_at} /></td>
-                        <td>{c ? <NameCell row={{ name: c.name, url: c.url, access: undefined } as unknown as CredentialRow} typeIcon={typeOf(c.type)?.icon} /> : <b>Deleted credential</b>}</td>
-                        <td>
-                          <div className="mv-ownc">
-                            <span className="mv-ownc__av">{s.recipient.type === 'team' ? 'T' : s.recipient.initials}</span>
-                            <div><b title={s.recipient.name ?? undefined}>{s.recipient.name ?? '—'}</b><em className={s.recipient.type === 'team' ? 'mv-team' : 'mv-pers'}>{s.recipient.sub}</em></div>
-                          </div>
-                        </td>
-                        <td><span className="whm-idpill">{s.permission_label}</span></td>
-                        <td><UpdatedCell iso={s.shared_at} /></td>
-                        <td>
-                          <div className="whm-idcell">
-                            {s.expires_at
-                              ? <><b className="mv-upd-d">{fmtDay(s.expires_at)}</b><span className="whm-iddate">{expiresLeft(s)}</span></>
-                              : <><b className="mv-upd-d">No expiry</b><span className="whm-iddate">Until revoked</span></>}
-                          </div>
-                        </td>
-                        <td><span className="mv-user sb-reason" title={s.reason ?? undefined}>{s.reason ?? '—'}</span></td>
-                        <td><div className="znm-flagcell"><span className={`znm-flag ${STATE_FLAG[s.state]}`}><i />{STATE_LABEL[s.state]}</span></div></td>
-                        <td>
-                          <div className="whm-acts">
-                            <ActBtn icon={IC.view} title="View credential" disabled={!c} onClick={() => c && setViewId(c.id)} />
-                            <ActBtn icon={BAN} title={dead ? STATE_LABEL[s.state] : 'Revoke access'} tone="danger" disabled={dead} onClick={() => setRevoke(s)} />
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-          </div>
+          <CvTable columns={shareCols} rows={shares} rowKey={s => s.id} rowClassName={s => (isDead(s) ? 'cv-dead' : undefined)} loading={loading}
+            empty={<CvEmpty title={failed ? 'Could not load your shares' : dq ? 'No shares match your search' : 'You haven’t shared any credentials yet'}
+              sub={failed ?? (dq ? 'Try a credential name, ID, person or team.' : 'Use Share on any of your credentials and it will be tracked here.')} />} />
         ) : (
           <CredentialTable secretLabels rows={rows} startIndex={start} loading={loading} emptyTitle={emptyTitle} emptySub={emptySub}
             onEdit={r => setForm({ credentialId: r.id })}
@@ -270,11 +245,10 @@ export default function MyVault() {
             onDelete={r => setBinRow(r)} />
         )}
 
-        <WorklistPager className="wl-teal" loading={loading}
+        <TableFooter loading={loading} unit={tab === 'sharedby' ? 'shares' : 'credentials'}
           total={pm?.total ?? 0} page={pm?.current_page ?? page} pageSize={perPage}
           onPage={setPage} onPageSize={n => { setPerPage(n); setPage(1); }} />
-        </div>
-      </CvCard>
+      </MasterPanel>
 
       {form && (
         <CredentialFormModal credentialId={form.credentialId} prefillPassword={form.prefillPassword} initialDetail={form.detail}
@@ -286,8 +260,8 @@ export default function MyVault() {
           onEdit={(id, detail) => { setViewId(null); setForm({ credentialId: id, detail }); }}
           onShare={id => { setViewId(null); setShareId(id); }} />
       )}
-      {shareId != null && <ShareModal saveLock credentialId={shareId} onClose={() => setShareId(null)} onShared={reload} />}
-      {binRow && <BinConfirm row={binRow} lockBusy onClose={() => setBinRow(null)} onDone={() => { setBinRow(null); afterWrite(); }} />}
+      {shareId != null && <ShareModal credentialId={shareId} onClose={() => setShareId(null)} onShared={reload} />}
+      {binRow && <BinConfirm row={binRow} onClose={() => setBinRow(null)} onDone={() => { setBinRow(null); afterWrite(); }} />}
       {unlockId != null && (
         <UnlockModal credentialId={unlockId} onClose={() => setUnlockId(null)} onChanged={afterWrite}
           onFullDetails={id => { setUnlockId(null); setViewId(id); }} />
@@ -297,10 +271,9 @@ export default function MyVault() {
           sub="They lose access immediately. You can share it again later."
           cred={revoke.credential ? { icon: typeOf(revoke.credential.type)?.icon, name: revoke.credential.name, code: revoke.credential.code, meta: revoke.credential.type_label, risk: revoke.credential.risk } : undefined}
           busy={revoking} confirmLabel="Revoke" confirmIcon={BAN} onConfirm={doRevoke} onClose={() => setRevoke(null)}>
-          <div className="dl-text" style={{ textAlign: 'left' }}>
-            <b>{revoke.recipient.name}</b> will immediately lose access to <b>{revoke.credential?.name}</b>{' '}
-            <span className="dl-id">{revoke.credential?.code}</span>. You can share it again later.
-          </div>
+          <p className="cv-note">
+            <b>{revoke.recipient.name}</b> will immediately lose access to <b>{revoke.credential?.name}</b> ({revoke.credential?.code}). You can share it again later.
+          </p>
         </ConfirmModal>
       )}
     </CvPage>

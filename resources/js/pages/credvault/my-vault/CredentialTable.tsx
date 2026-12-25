@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
+import { MasterListEmptyAction, MkActions, MkClip, MkCode, MkDash, MkId, MkSr, type MasterColumn } from '../../../components/master-kit';
 import type { CredentialRow } from '../cvApi';
-import {ActBtn, CategoryCell, EmptyRow, IC, IdCell, NameCell, OwnerCell, RiskFlag, ShimCredRows, StrengthCell, Svg, TwofaCell,
-  UpdatedCell, useCvMeta,
+import {
+  ActBtn, CategoryCell, CvEmpty, CvTable, DateCell, fmtDate, IC, NameCell, OwnerCell, RiskFlag, StrengthCell, TwofaCell, useCvMeta,
 } from '../shared';
 
 export interface CredentialTableProps {
@@ -23,9 +24,6 @@ export interface CredentialTableProps {
 }
 
 const USER_SHOWN = 12;
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
-
-const COLS = ['Sr. No', 'Credential ID', 'Credential Name', 'Category', 'Username', 'Owner', 'Risk', 'Strength', '2FA', 'Last Updated'];
 
 export default function CredentialTable({ rows, startIndex, loading, emptyTitle, emptySub, onAdd, onEdit, onShare, onView, onCopy, onDelete, actions, extra, critical = false, secretLabels = false }: CredentialTableProps) {
   const { typeOf } = useCvMeta();
@@ -33,56 +31,40 @@ export default function CredentialTable({ rows, startIndex, loading, emptyTitle,
     const t = typeOf(type);
     return t?.fields.find(f => f.key === t.sec)?.label ?? 'Password';
   };
-  const cols = [...COLS, ...(extra ? [extra.header] : []), 'Action'];
+  const columns: MasterColumn<CredentialRow>[] = [
+    { key: 'sr', label: 'Sr. No', width: 56, render: (_r, i) => <MkSr n={startIndex + i + 1} /> },
+    { key: 'code', label: 'Credential ID', width: 100, render: r => <MkCode code={critical ? r.critical_code ?? r.code : r.code} date={fmtDate(r.created_at)} /> },
+    { key: 'name', label: 'Credential Name', width: 206, align: 'left', render: r => <NameCell row={r} typeIcon={typeOf(r.type)?.icon} /> },
+    { key: 'category', label: 'Category', width: 130, render: r => <CategoryCell label={r.type_label} group={r.category_group} /> },
+    { key: 'username', label: 'Username', width: 112, render: r => (r.username ? <MkId><MkClip text={r.username} max={USER_SHOWN} /></MkId> : <MkDash />) },
+    { key: 'owner', label: 'Owner', width: 160, align: 'left', render: r => <OwnerCell row={r} /> },
+    { key: 'risk', label: 'Risk', width: 96, render: r => <RiskFlag risk={r.risk} /> },
+    { key: 'strength', label: 'Strength', width: 144, render: r => <StrengthCell row={r} /> },
+    { key: 'twofa', label: '2FA', width: 96, render: r => <TwofaCell twofa={r.twofa} type={typeOf(r.type)} /> },
+    { key: 'updated', label: 'Last Updated', width: 104, render: r => <DateCell iso={r.updated_at} /> },
+    ...(extra ? [{ key: 'extra', label: extra.header, width: 156, render: extra.cell }] : []),
+    {
+      key: 'act', label: 'Action', width: actions ? 152 : onShare ? 240 : 198,
+      render: r => (
+        <MkActions>
+          {actions ? actions(r) : (
+            <>
+              <ActBtn icon={IC.edit} title="Edit" tone="edit" disabled={!r.can?.edit} onClick={() => onEdit?.(r)} />
+              {onShare && <ActBtn icon={IC.share} title="Share" disabled={!r.can?.share} onClick={() => onShare(r)} />}
+              <ActBtn icon={IC.view} disabled={r.access === null}
+                title={r.access === null ? 'Personal credential — only its owner, or someone they share it with, can open it' : 'View'}
+                onClick={() => onView?.(r)} />
+              <ActBtn icon={IC.copy} title={secretLabels ? `Copy ${secLabel(r.type)}` : 'Copy Password'} disabled={!r.can?.copy} onClick={() => onCopy?.(r)} />
+              <ActBtn icon={IC.del} title={r.can?.remove ? 'Remove from your vault' : 'Move to Bin'} disabled={!(r.can?.delete || r.can?.remove)} onClick={() => onDelete?.(r)} />
+            </>
+          )}
+        </MkActions>
+      ),
+    },
+  ];
 
   return (
-    <div className="whm-tblwrap">
-      <table className="whm-tbl mv-tbl">
-        <thead><tr>{cols.map((c, i) => <th key={c} className={`mv-th-${i}`}>{c}</th>)}</tr></thead>
-        <tbody>
-          {loading ? <ShimCredRows rows={8} extra={!!extra} />
-            : rows.length === 0 ? (
-              <EmptyRow cols={cols.length} title={emptyTitle} sub={emptySub}
-                action={onAdd ? (
-                  <button type="button" className="mv-empty__btn" onClick={onAdd}><Svg d={IC.plus} size={13} />Add Credential</button>
-                ) : undefined} />
-            ) : rows.map((r, i) => {
-              const can = r.can;
-              const binTitle = can?.remove ? 'Remove from your vault' : 'Move to Bin';
-              const canCopy = !!can?.copy;
-              return (
-                <tr key={r.id}>
-                  <td><span className="whm-sr">{startIndex + i + 1}</span></td>
-                  <td><IdCell code={critical ? r.critical_code ?? r.code : r.code} date={r.created_at} /></td>
-                  <td><NameCell row={r} typeIcon={typeOf(r.type)?.icon} /></td>
-                  <td><CategoryCell label={r.type_label} group={r.category_group} /></td>
-                  <td><span className="mv-user" title={r.username || undefined}>{r.username ? clip(r.username, USER_SHOWN) : <span className="mv-str--na">—</span>}</span></td>
-                  <td><OwnerCell row={r} /></td>
-                  <td><RiskFlag risk={r.risk} /></td>
-                  <td><StrengthCell row={r} /></td>
-                  <td><TwofaCell twofa={r.twofa} type={typeOf(r.type)} /></td>
-                  <td><UpdatedCell iso={r.updated_at} /></td>
-                  {extra && <td>{extra.cell(r)}</td>}
-                  <td>
-                    <div className="whm-acts">
-                      {actions ? actions(r) : (
-                        <>
-                          <ActBtn icon={IC.edit} title="Edit" tone="edit" disabled={!can?.edit} onClick={() => onEdit?.(r)} />
-                          {onShare && <ActBtn icon={IC.share} title="Share" disabled={!can?.share} onClick={() => onShare(r)} />}
-                          <ActBtn icon={IC.view} disabled={r.access === null}
-                            title={r.access === null ? 'Personal credential — only its owner, or someone they share it with, can open it' : 'View'}
-                            onClick={() => onView?.(r)} />
-                          <ActBtn icon={IC.copy} title={secretLabels ? `Copy ${secLabel(r.type)}` : 'Copy Password'} disabled={!canCopy} onClick={() => onCopy?.(r)} />
-                          <ActBtn icon={IC.del} title={binTitle} tone="danger" disabled={!(can?.delete || can?.remove)} onClick={() => onDelete?.(r)} />
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-        </tbody>
-      </table>
-    </div>
+    <CvTable columns={columns} rows={rows} rowKey={r => r.id} loading={loading}
+      empty={<CvEmpty title={emptyTitle} sub={emptySub} action={onAdd && <MasterListEmptyAction onClick={onAdd}>Add Credential</MasterListEmptyAction>} />} />
   );
 }

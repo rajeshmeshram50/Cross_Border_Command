@@ -24,11 +24,11 @@ export type SpellIssue = { word: string; suggestion?: string };
 export type SpellResult = { score: number; words: number; issues: SpellIssue[] };
 
 /* Curated common English + business/legal misspellings → correction. */
-const COMMON_MISSPELLINGS: Record<string, string> = {
+export const COMMON_MISSPELLINGS: Record<string, string> = {
   teh: 'the', adn: 'and', nad: 'and', taht: 'that', thier: 'their', recieve: 'receive',
   recieved: 'received', recieving: 'receiving', beleive: 'believe', beleived: 'believed',
   acheive: 'achieve', acheived: 'achieved', wich: 'which', occured: 'occurred',
-  occurence: 'occurrence', occurrence: 'occurrence', seperate: 'separate', seperated: 'separated',
+  occurence: 'occurrence', seperate: 'separate', seperated: 'separated',
   definately: 'definitely', goverment: 'government', enviroment: 'environment',
   neccessary: 'necessary', necesary: 'necessary', accomodate: 'accommodate',
   accomodation: 'accommodation', adress: 'address', adressed: 'address', agreeement: 'agreement',
@@ -74,7 +74,7 @@ const NO_VOWEL_OK = new Set(['ltd', 'pvt', 'mfg', 'pkg', 'mrs', 'hrs', 'pcs', 'k
 
 /* Looks like a typo even though it's not in the misspelling map. Applied only
  * to real word tokens (letters), skipping all-uppercase acronyms. */
-function looksLikeGibberish(lower: string, original: string): boolean {
+export function looksLikeGibberish(lower: string, original: string): boolean {
   if (lower.length < 3) return false;
   if (original === original.toUpperCase()) return false;       // acronym (GST, DGFT…)
   if (/(.)\1\1/.test(lower)) return true;                       // same letter 3+ in a row

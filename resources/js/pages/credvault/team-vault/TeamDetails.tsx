@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../../contexts/AuthContext';
 import type { Loose } from '../cvApi';
+import { MasterListEmptyAction, MasterPopupSearch } from '../../../components/master-kit';
 import { errMsg, initials, Svg } from '../shared';
 import { TV_DUMMY, tvData } from './tvData';
 import {
@@ -169,7 +170,7 @@ export default function TeamDetails({ dept, onOpenDept, selected, onSelect }: {
       return (
         <div className="tvo-none">
           {listErr}<br />
-          <button type="button" data-h40="skip" className="ex-all" style={{ marginTop: 8 }} onClick={loadList}>Try again</button>
+          <MasterListEmptyAction onClick={loadList}>Try again</MasterListEmptyAction>
         </div>
       );
     }
@@ -311,14 +312,8 @@ export default function TeamDetails({ dept, onOpenDept, selected, onSelect }: {
     <div className="tv-pane__bd tvo-bd" ref={bdRef}>
       {dept ? renderDept(dept) : (
         <>
-          <div className="tvo-search">
-            <Svg d={TV_IC.search} size={13} sw={2.3} />
-            <input placeholder="Search department or HOD..." value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Escape' && q) setQ(''); }} aria-label="Search department or HOD" />
-            {q && (
-              <button type="button" className="tvo-search__x" onClick={() => setQ('')} title="Clear search" aria-label="Clear search">
-                <Svg d={TV_IC.close} size={11} sw={2.6} />
-              </button>
-            )}
+          <div onKeyDown={e => { if (e.key === 'Escape' && q) setQ(''); }}>
+            <MasterPopupSearch block value={q} onChange={setQ} placeholder="Search department or HOD..." />
           </div>
           {renderList()}
         </>

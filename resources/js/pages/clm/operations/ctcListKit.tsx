@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  MkSr, MkEntity, MkLine, MkClip, MkPill, MkDash, MkTwoLine, MasterIcon,
+  MkSr, MkEntity, MkLine, MkClip, MkPill, MkDash, MkTwoLine, MkRow, MkCode, MasterIcon,
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MasterMapCard,
   type MasterColumn, type MkTone,
 } from '../../../components/master-kit';
@@ -249,12 +249,15 @@ export function CtcTermCell({ from, to }: { from?: string; to?: string }) {
 const STATE_LABEL: Record<CtcState, string> = { ok: 'Approved', p: 'Pending', x: 'Rejected', c: 'Clarification' };
 
 export function CtcApprovalBar({ state, ok, n, rej = 0, onOpen }: { state: CtcState; ok: number; n: number; rej?: number; onOpen: () => void }) {
-  const pct = n ? Math.round((ok / n) * 100) : 0;
-  const tip = `View approval details · ${ok} of ${n} approved${rej ? ` · ${rej} rejected` : n - ok ? ` · ${n - ok} pending` : ''}`;
+  /* A rejected contract counts and fills by its rejections (at least the one that rejected it), in red. */
+  const rejected = state === 'x' ? Math.min(n, Math.max(rej, n ? 1 : 0)) : 0;
+  const score = state === 'x' ? rejected : ok;
+  const pct = n ? Math.round((score / n) * 100) : 0;
+  const tip = `View approval details · ${ok} of ${n} approved${rejected ? ` · ${rejected} rejected` : n - ok ? ` · ${n - ok} pending` : ''}`;
   return (
     <Tooltip label={tip}>
       <button type="button" className={`ctc-sg is-${state}`} onClick={onOpen} aria-label={tip}>
-        <span className="ctc-sg__top"><span className="ctc-sg__lbl"><i />{STATE_LABEL[state]}</span><span className="ctc-sg__sc">{ok}<small>/{n}</small></span></span>
+        <span className="ctc-sg__top"><span className="ctc-sg__lbl"><i />{STATE_LABEL[state]}</span><span className="ctc-sg__sc">{score}<small>/{n}</small></span></span>
         <span className="ctc-sg__track"><span className="ctc-sg__fill" style={{ width: `${pct}%` }} /><span className="ctc-sg__knob" style={{ left: `${pct}%` }} /></span>
       </button>
     </Tooltip>
@@ -310,8 +313,8 @@ export function CtcCounterpartiesPopup({ code, title, dbId, names, labeled, onCl
     const party = [
       <MkSr n={i + 1} />,
       <MkTwoLine title={<MkClip text={p.name || '—'} max={30} />}
-        sub={<span className="aws-cprow">{p.source_id && <span className="aws-code">{p.source_id}</span>}{typeOf(p)}</span>} />,
-      p.referred ? <span className="aws-refpill"><i /><MkClip text={p.referred} max={22} /></span> : <MkDash />
+        sub={<MkRow>{p.source_id && <MkCode code={p.source_id} />}{typeOf(p)}</MkRow>} />,
+      p.referred ? <MkPill tone="teal" icon={IC.tag}><MkClip text={p.referred} max={22} /></MkPill> : <MkDash />
     ];
     if (!rec) return [...party, <MkDash />, <MkDash />, <MkDash />];
     const person = rec.name || '';

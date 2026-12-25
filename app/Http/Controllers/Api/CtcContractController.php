@@ -1142,7 +1142,7 @@ class CtcContractController extends Controller
             $query->where('branch_id', $branchFilter);
         }
 
-        $candidates = $query->get(['id', 'name', 'email', 'user_type', 'client_id', 'branch_id']);
+        $candidates = $query->get(['id', 'name', 'email', 'user_type', 'client_id', 'branch_id', 'department_id', 'designation', 'employee_code']);
 
         $clmUserIds = \App\Models\Permission::whereIn('user_id', $candidates->pluck('id'))
             ->where('can_view', true)
@@ -1150,24 +1150,33 @@ class CtcContractController extends Controller
             ->pluck('user_id')->unique()->flip();
 
         $employees = \App\Models\Employee::whereIn('user_id', $candidates->pluck('id'))
-            ->with(['designation:id,name', 'department:id,name'])
-            ->get()->keyBy('user_id');
+            ->with(['designation:id,name', 'department:id,name', 'primaryRole:id,name'])
+            ->get(['id', 'user_id', 'emp_code', 'department_id', 'designation_id', 'primary_role_id'])
+            ->keyBy('user_id');
+
+        // Users without an employee record (or with an empty one) fall back to their own department.
+        $userDeptIds = $candidates->pluck('department_id')->filter()->unique();
+        $userDepts = $userDeptIds->isEmpty() ? collect()
+            : \App\Models\Masters\Departments::whereIn('id', $userDeptIds)->pluck('name', 'id');
 
         $order = ['branch_user' => 0, 'employee' => 1];
         $rows = $candidates
             ->filter(fn($u) => $u->user_type === 'branch_user' || $clmUserIds->has($u->id))
             ->sortBy(fn($u) => [$order[$u->user_type] ?? 9, strtolower($u->name ?? '')])
             ->values()
-            ->map(function ($u) use ($employees) {
+            ->map(function ($u) use ($employees, $userDepts) {
                 $emp = $employees->get($u->id);
                 return [
                     'id'          => $u->id,
                     'name'        => $u->name,
                     'email'       => $u->email,
                     'user_type'   => $u->user_type,
+                    'emp_code'    => $emp?->emp_code ?: ($u->employee_code ?: null),
                     'branch_name' => $u->branch->name ?? null,
-                    'designation' => $emp?->designation?->name,
-                    'department'  => $emp?->department?->name,
+                    'department'  => $emp?->department?->name ?: ($userDepts[$u->department_id] ?? null),
+                    'designation' => $emp?->designation?->name ?: ($u->designation ?: null),
+                    'role'        => $emp?->primaryRole?->name
+                        ?: ($u->user_type === 'branch_user' ? 'Branch Admin' : null),
                 ];
             });
 
@@ -1611,6 +1620,103 @@ class CtcContractController extends Controller
             ],
             'reminder_count' => $this->reminderCount($row),
         ]]);
+    }
+
+    /**
+     * GET {id}/messages?page=1&per_page=10: the Clarification Chat, page by page.
+     * Page 1 is the latest per_page messages, page 2 the ones before them, and so on (scroll up = next page).
+     * Each page is in chat order, oldest first. Messages: question (or follow-up), response, note, approver decision.
+     */
+    public function messagesIndex(Request $request, int $id)
+    {
+        $data = $request->validate([
+            'page'     => 'nullable|integer|min:1',
+            'per_page' => 'nullable|integer|min:1|max:50',
+        ]);
+        $row     = $this->findFor($request, $id);
+        $page    = (int) ($data['page'] ?? 1);
+        $perPage = (int) ($data['per_page'] ?? 10);
+
+        $clars = $this->clarificationsOut($row);
+        $noOf  = [];
+        foreach ($clars as $i => $q) if ($q['id'] !== null) $noOf[(int) $q['id']] = $i + 1;
+        $drafter = $row->created_by_name ?? null;
+
+        $msgs = [];
+        foreach ($clars as $i => $q) {
+            $no   = $i + 1;
+            $text = (string) $q['query'];
+            $fuNo = $q['follow_up_of'] ? ($noOf[(int) $q['follow_up_of']] ?? null) : null;
+            // Older entries carry the link only as a "Follow-up on #n:" prefix in the text.
+            if (preg_match('/^Follow-up on #(\d+):\s*/', $text, $m)) {
+                $fuNo ??= (int) $m[1];
+                $text = substr($text, strlen($m[0]));
+            }
+            $parent = $fuNo ? ($clars[$fuNo - 1] ?? null) : null;
+            $common = ['clarification_id' => $q['id'], 'clarification_no' => $no, 'follow_up_of' => $q['follow_up_of'], 'follow_up_of_no' => $fuNo];
+
+            $msgs[] = $common + [
+                'key' => 'q-' . ($q['id'] ?? $no), 'type' => $fuNo ? 'follow_up' : 'question', 'role' => 'approver',
+                'text' => $text, 'by' => $q['by'], 'by_email' => $q['by_email'], 'at' => $q['date'], 'at_iso' => $q['date_iso'],
+                'pending' => $q['response'] === '',
+                'quote' => $parent ? preg_replace('/^Follow-up on #\d+:\s*/', '', (string) $parent['query']) : null,
+            ];
+            if ($q['response'] !== '') {
+                $msgs[] = $common + [
+                    'key' => 'r-' . ($q['id'] ?? $no), 'type' => 'response', 'role' => 'drafter',
+                    'text' => $q['response'], 'by' => $q['responded_by'] ?: $drafter, 'by_email' => null,
+                    'at' => $q['response_date'] ?? $q['date'], 'at_iso' => $q['response_date_iso'] ?? $q['date_iso'],
+                    'resolved' => $q['resolved'], 'resolved_at' => $q['resolved_at'], 'resolved_by' => $q['resolved_by'],
+                    'quote' => $text, 'asked_by' => $q['by'], 'asked_by_email' => $q['by_email'],
+                ];
+            }
+        }
+        foreach ($this->notesOut($row) as $n) {
+            $msgs[] = [
+                'key' => 'n-' . ($n['id'] ?? count($msgs)), 'type' => 'note', 'role' => $n['by_role'] ?: 'approver', 'note_id' => $n['id'],
+                'audience' => $n['audience'], 'text' => $n['text'], 'by' => $n['by'], 'by_email' => $n['by_email'],
+                'at' => $n['date'], 'at_iso' => $n['date_iso'],
+            ];
+        }
+        foreach ($this->approversOut($row) as $a) {
+            if (!in_array($a['status'], ['approved', 'rejected'], true) || !$a['acted_at_iso']) continue;
+            $msgs[] = [
+                'key' => 'a-' . ($a['email'] ?? $a['name']), 'type' => 'approver_' . $a['status'], 'role' => 'approver',
+                'text' => $a['name'] . ' ' . $a['status'] . ' this contract', 'remark' => $a['remark'],
+                'by' => $a['name'], 'by_email' => $a['email'], 'at' => $a['acted_at'], 'at_iso' => $a['acted_at_iso'],
+            ];
+        }
+        // Oldest first; a response never sorts before its question (same order the drawer used).
+        $seq = array_keys($msgs);
+        array_multisort(array_map(fn ($m) => (string) $m['at_iso'], $msgs), SORT_ASC, SORT_STRING, $seq, SORT_ASC, $msgs);
+
+        $total    = count($msgs);
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        $end      = max(0, $total - ($page - 1) * $perPage);
+        $start    = max(0, $end - $perPage);
+        $slice    = $page > $lastPage ? [] : array_slice($msgs, $start, $end - $start);
+
+        return response()->json([
+            'status' => true,
+            'data'   => array_values($slice),
+            'meta'   => [
+                'current_page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => $lastPage,
+                'has_older'    => $start > 0,
+            ],
+            'summary' => [
+                'clar_total'  => count($clars),
+                // Waiting = no response yet; still open (approver view) = no response, or answered and not resolved.
+                'waiting'     => count(array_filter($clars, fn ($q) => $q['response'] === '')),
+                'still_open'  => count(array_filter($clars, fn ($q) => $q['response'] === '' || !$q['resolved'])),
+                'note_count'  => count($this->notesOut($row)),
+                // For the "Answers #n" picker: the clarifications that still need a response.
+                'open_clarifications' => array_values(array_map(
+                    fn ($q) => ['id' => $q['id'], 'no' => $noOf[(int) $q['id']] ?? null, 'query' => preg_replace('/^Follow-up on #\d+:\s*/', '', (string) $q['query']), 'by' => $q['by']],
+                    array_filter($clars, fn ($q) => $q['response'] === '')
+                )),
+                'last_message_at' => $row->last_message_at?->setTimezone(self::DISPLAY_TZ)->toIso8601String(),
+            ],
+        ]);
     }
 
     /** GET next-code: the code a new agreement of this user's branch will get (shown on the form; store assigns it). */

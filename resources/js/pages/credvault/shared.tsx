@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
-import { useScrollLock } from '../../hooks/useScrollLock';
-import { IdCell as DtIdCell, PillCell, TruncCell, type DataTableColumn, type DataTableTab } from '../../components/ui/DataTable';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  MasterFieldSkeleton, MasterFormGrid, MasterHeader, MasterHeaderButton, MasterListEmpty, MasterPage, MasterPopup, MasterPopupButton, MasterPopupCard, MasterScrollArea, MasterSearch,
+  MasterTable, MasterTabs, MasterToolbar, MkAction, MkBadge, MkClip, MkDash, MkEntity, MkId, MkLine, MkPill, MkStack, MkSwitch, MkTag,
+  type MasterColumn, type MasterPopupSize, type MkTone,
+} from '../../components/master-kit';
+import { ClmTableSkeleton } from '../clm/shared/clmKitForm';
 import { Shimmer } from '../../components/ui/Shimmer';
-import { cvApi, CvApiError, type CredentialRow, type Meta, type PageMeta, type Perm, type Risk, type Twofa, type TypeDef } from './cvApi';
+import AnimatedNumber from '../../components/ui/AnimatedNumber';
+import { cvApi, CvApiError, type CredentialRow, type Meta, type Risk, type Twofa, type TypeDef } from './cvApi';
 import { CV_ICONS } from './cvIcons';
-import '../../components/ui/DataTable.css';
-import '../p2p/p2p-master-management/supplier-management/supplier-management.css';
-import '../sales/core-masters/customer/SalesCustomers.css';
 import './credvault.css';
 import './credvault-app.css';
 
@@ -122,95 +123,31 @@ export function useCvMeta(): {
   return { meta, typeOf: (key) => (key ? byKey.get(key) : undefined), error, reload };
 }
 
-export function useDebounced<T>(value: T, ms = 350): T {
-  const [v, setV] = useState(value);
-  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
-  return v;
-}
-
 export function useNow(active = true): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { if (!active) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [active]);
   return now;
 }
 
-export function CvPage({ className = '', children }: { className?: string; children: ReactNode }) {
-  return <div className={`cvx smc-root whm-page ${className}`}>{children}</div>;
+export function CvPage({ className, children }: { className?: string; children: ReactNode }) {
+  return <MasterPage className={`cvx ${className ?? ''}`}>{children}</MasterPage>;
 }
 
-export function CvStrip({ icon, title, sub, actions, tone = 'teal' }: {
-  icon: string; title: string; sub: ReactNode; actions?: ReactNode; tone?: string;
+export function CvStrip({ icon, title, sub, actions, brief }: {
+  icon: string; title: string; sub: string; actions?: ReactNode;
+  /** The "What We Are Doing Here" box under the strip. */
+  brief?: { sub: string; steps: { icon: string; title: string; desc: string }[] };
 }) {
   return (
-    <div className="sup-fig">
-      <div className={`cstrip cstrip--${tone}`}>
-        <span className="cstrip__accent" />
-        <span className="cstrip__glow" />
-        <span className="cstrip__sheen" />
-        <div className="cstrip__left">
-          <div className="cstrip__avatar-wrap">
-            <div className="cstrip__avatar"><Svg d={icon} size={17} stroke="#fff" /></div>
-            <span className="cstrip__online-dot" />
-          </div>
-          <div className="min-w-0">
-            <div className="cstrip__title">{title}</div>
-            <div className="cstrip__sub">{sub}</div>
-          </div>
-        </div>
-        {actions && <div className="cstrip__right">{actions}</div>}
-      </div>
-    </div>
+    <MasterHeader icon={<Svg d={icon} />} title={title} subtitle={sub} actions={actions}
+      brief={brief && { label: title, subtitle: brief.sub, steps: brief.steps.map(s => ({ ...s, icon: <Svg d={s.icon} /> })) }} />
   );
 }
 
 export function StripBtn({ icon, children, onClick, ghost, disabled, title }: {
   icon: string; children: ReactNode; onClick?: () => void; ghost?: boolean; disabled?: boolean; title?: string;
 }) {
-  return (
-    <button type="button" className={`cstrip__action-btn${ghost ? ' cstrip__action-btn--ghost' : ''}`}
-      onClick={onClick} disabled={disabled} title={title}>
-      {!ghost && <span className="cstrip__action-btn-sheen" />}
-      <Svg d={icon} size={13} />{children}
-    </button>
-  );
-}
-
-export function CvBrief({ icon, label, sub, steps, defaultOpen = false }: {
-  icon: string; label: string; sub: string;
-  steps: { icon: string; title: string; desc: string }[];
-  defaultOpen?: boolean;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <div className="sup-fig">
-      <div className={`bref-box bref-box--teal${open ? '' : ' is-collapsed'}`}>
-        <div className="bref-box__header" onClick={() => setOpen(o => !o)} role="button" aria-expanded={open}>
-          <div className="bref-box__header-ico"><Svg d={icon} size={15} /></div>
-          <div className="bref-box__header-mid">
-            <div className="bref-box__header-row">
-              <div className="bref-box__header-label">{label}</div>
-              <div className="bref-box__header-sep" />
-              <div className="bref-box__header-title">What We Are Doing Here</div>
-            </div>
-            <div className="bref-box__header-sub">{sub}</div>
-          </div>
-          <div className="bref-box__header-right"><div className="bref-box__toggle"><Svg d={IC.chevDown} size={10} /></div></div>
-        </div>
-        <div className="bref-box__body">
-          {steps.map((s, i) => (
-            <div className="bref-item" key={s.title}>
-              <div className="bref-item__top">
-                <div className="bref-item__ico"><Svg d={s.icon} size={12} /></div>
-                <span className="bref-item__num">Step {String(i + 1).padStart(2, '0')}</span>
-              </div>
-              <div className="bref-item__title">{s.title}</div>
-              <div className="bref-item__desc">{s.desc}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+  return <MasterHeaderButton ghost={ghost} onClick={onClick} disabled={disabled} title={title}><Svg d={icon} />{children}</MasterHeaderButton>;
 }
 
 /**
@@ -246,145 +183,40 @@ export function useFillToFoot(ref: RefObject<HTMLElement | null>, apply: (el: HT
   }, [min]);
 }
 
-export function CvCard({ children, pane = false, fit = false }: { children: ReactNode; pane?: boolean; fit?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useFillToFoot(ref, (el, px) => {
-    if (fit) { el.style.height = `${px}px`; el.style.minHeight = '0'; } else el.style.minHeight = `${px}px`;
-  }, 240, () => (pane ? ref.current : ref.current?.parentElement ?? null));
-  if (pane) {
-    return (
-      <section className={`tv-pane tv-pane--r${fit ? ' tv-pane--fit' : ''}`} ref={ref} style={fit ? undefined : { height: 'auto' }}>
-        <div className="tv-pane__bd tvc-bd">{children}</div>
-      </section>
-    );
-  }
-  return <div className="bst-wrap"><div className="bst-card" ref={ref}>{children}</div></div>;
-}
-
 export interface CvTab { key: string; label: string; icon: string; count?: number | null }
-export function CvTabsRow({ tabs, active, onTab, search, onSearch, placeholder, extra, after, className = 'tvc-top' }: {
+/** The toolbar above a list: tabs, the search box and anything after it. */
+export function CvTabsRow({ tabs, active, onTab, search, onSearch, searchName, placeholder = 'Search...', extra, after }: {
   tabs: CvTab[]; active: string; onTab: (k: string) => void;
-  search?: string; onSearch?: (v: string) => void; placeholder?: string; extra?: ReactNode;
+  /** Handed over once typing pauses, trimmed (MasterSearch). */
+  search?: string; onSearch?: (v: string) => void; searchName?: string; placeholder?: string; extra?: ReactNode;
   /** Rendered after the search box (e.g. the row's main action button). */
-  after?: ReactNode; className?: string;
+  after?: ReactNode;
 }) {
   return (
-    <div className={`parch-main-row whm-main-row ${className}`}>
-      <div className="smt-proctype-tabs parch-main-tabs" role="tablist">
-        {tabs.map(t => (
-          <button key={t.key} type="button" role="tab" aria-selected={active === t.key} data-pt="svc-phys"
-            className={`smt-proctype-tab${active === t.key ? ' is-active' : ''}`} onClick={() => onTab(t.key)}>
-            <span className="smt-proctype-tab__ico">
-              {t.icon.startsWith('ri-') ? <i className={t.icon} style={{ fontSize: 15 }} /> : <Svg icon={t.icon} d={t.icon.startsWith('<') ? t.icon : undefined} size={15} />}
-            </span>
-            <span className="smt-proctype-tab__lbl">{t.label}</span>
-            <span className="bst-tab-c parch-main-c">{t.count ?? 0}</span>
-          </button>
-        ))}
-      </div>
+    <MasterToolbar tabs={<MasterTabs tabs={tabs.map(t => ({ ...t, icon: <Svg icon={t.icon} /> }))} value={active} onChange={onTab} />}>
       {extra}
-      {onSearch && (
-        // Its own form (display: contents, so the row's layout is unchanged): a browser filling a saved
-        // login for a password field elsewhere on the page never reaches into this one.
-        <form role="search" autoComplete="off" noValidate className="cv-search-form" onSubmit={e => e.preventDefault()}>
-          <div className="bst-search parch-search whm-main-search">
-            <Svg d={IC.search} size={14} stroke="#94a3b8" />
-            {/* type="search" + its own name: browsers do not treat it as a username box. */}
-            <input type="search" name="cv-tabs-search" value={search ?? ''} placeholder={placeholder} onChange={e => onSearch(e.target.value)}
-              aria-label="Search" autoComplete="off" autoCorrect="off" spellCheck={false} data-lpignore="true" data-1p-ignore="true" />
-            {search ? (
-              <button type="button" className="bst-search-clear" onClick={() => onSearch('')} aria-label="Clear search">
-                <Svg d={IC.close} size={13} sw={2.4} />
-              </button>
-            ) : null}
-          </div>
-        </form>
-      )}
+      {onSearch && <MasterSearch name={searchName ?? 'credvault-search'} value={search ?? ''} onSearch={onSearch} placeholder={placeholder} />}
       {after}
-    </div>
+    </MasterToolbar>
   );
 }
 
-export function CvPager({ page, lastPage, total, perPage, noun = 'credentials', onPage }: {
-  page: number; lastPage: number; total: number; perPage: number; noun?: string; onPage: (p: number) => void;
+/** The rows area of a list: skeleton while loading, `empty` when there is nothing, else the table. */
+export function CvTable<R>({ columns, rows, rowKey, rowClassName, loading, skeletonRows = 8, empty }: {
+  columns: MasterColumn<R>[]; rows: R[]; rowKey: (row: R, index: number) => string | number; rowClassName?: (row: R) => string | undefined;
+  loading: boolean; skeletonRows?: number; empty: ReactNode;
 }) {
-  if (!total) return null;
-  const start = (page - 1) * perPage;
-  if (lastPage <= 1) {
-    return <div className="bst-pager whm-pager"><span className="bst-pg-info">Showing <b>{total}</b> {total === 1 ? noun.replace(/s$/, '') : noun}</span></div>;
-  }
-  const from = Math.max(1, Math.min(page - 2, lastPage - 4));
-  const nums = Array.from({ length: Math.min(5, lastPage) }, (_, i) => from + i);
   return (
-    <div className="bst-pager whm-pager">
-      <span className="bst-pg-info">Showing <b>{start + 1}–{Math.min(start + perPage, total)}</b> of <b>{total}</b> {noun}</span>
-      <div className="bst-pg-ctrls">
-        <button type="button" className="bst-pg-btn" disabled={page <= 1} onClick={() => onPage(page - 1)}>Prev</button>
-        {nums.map(n => (
-          <button key={n} type="button" className={`bst-pg-num${n === page ? ' is-active' : ''}`} onClick={() => onPage(n)}>{n}</button>
-        ))}
-        <button type="button" className="bst-pg-btn" disabled={page >= lastPage} onClick={() => onPage(page + 1)}>Next</button>
-      </div>
-    </div>
+    <MasterScrollArea>
+      {loading ? <ClmTableSkeleton columns={columns} rows={skeletonRows} />
+        : !rows.length ? empty
+          : <MasterTable columns={columns} rows={rows} rowKey={rowKey} rowClassName={rowClassName} empty="" />}
+    </MasterScrollArea>
   );
 }
 
-export function ShimRows({ cols, rows = 6 }: { cols: number; rows?: number }) {
-  return (
-    <>
-      {Array.from({ length: rows }, (_, r) => (
-        <tr key={r} className="cv-shimrow">{Array.from({ length: cols }, (_, c) => <td key={c}><i style={{ width: `${55 + ((r * 7 + c * 13) % 40)}%` }} /></td>)}</tr>
-      ))}
-    </>
-  );
-}
-
-/* ── Loading skeletons shaped like what they stand in for ── */
-
-const skCol = (center: boolean, gap = 6): CSSProperties =>
-  ({ display: 'flex', flexDirection: 'column', alignItems: center ? 'center' : 'flex-start', gap });
-const skRow = (gap = 10, center = false): CSSProperties =>
-  ({ display: 'flex', alignItems: 'center', justifyContent: center ? 'center' : 'flex-start', gap });
-
-/**
- * The credential table's rows while loading (CredentialTable): each cell takes the shape
- * of its column — Sr pill, ID pill + date, icon + name, category pill, owner avatar,
- * risk pill, strength box, 2FA pill, date + time, the access pill (extra) and the actions.
- */
-export function ShimCredRows({ rows = 8, extra = false }: { rows?: number; extra?: boolean }) {
-  return (
-    <>
-      {Array.from({ length: rows }, (_, r) => {
-        const v = (base: number, spread: number) => base + ((r * 37) % spread);
-        return (
-          <tr key={r} className="cv-skrow">
-            <td><div style={skRow(0, true)}><Shimmer width={24} height={24} radius={7} /></div></td>
-            <td><div style={skCol(true)}><Shimmer width={76} height={22} radius={7} /><Shimmer width={58} height={9} /></div></td>
-            <td>
-              <div style={skRow(10)}>
-                <Shimmer width={32} height={32} radius={10} />
-                <div style={skCol(false)}><Shimmer width={v(110, 50)} height={12} /><Shimmer width={v(80, 40)} height={9} /></div>
-              </div>
-            </td>
-            <td><div style={skCol(true)}><Shimmer width={v(64, 24)} height={18} radius={999} /><Shimmer width={v(84, 30)} height={10} /></div></td>
-            <td><Shimmer width={v(70, 30)} height={11} /></td>
-            <td>
-              <div style={skRow(8)}>
-                <Shimmer width={28} height={28} radius={8} />
-                <div style={skCol(false)}><Shimmer width={v(70, 30)} height={11} /><Shimmer width={40} height={14} radius={999} /></div>
-              </div>
-            </td>
-            <td><div style={skRow(0, true)}><Shimmer width={66} height={22} radius={999} /></div></td>
-            <td><div style={skRow(0, true)}><Shimmer width={124} height={40} radius={12} /></div></td>
-            <td><div style={skRow(0, true)}><Shimmer width={70} height={22} radius={999} /></div></td>
-            <td><div style={skCol(true)}><Shimmer width={74} height={11} /><Shimmer width={36} height={9} /></div></td>
-            {extra && <td><div style={skCol(true)}><Shimmer width={78} height={22} radius={999} /><Shimmer width={96} height={9} /></div></td>}
-            <td><div style={skRow(6, true)}>{[0, 1, 2].map(i => <Shimmer key={i} width={30} height={30} radius={10} />)}</div></td>
-          </tr>
-        );
-      })}
-    </>
-  );
+export function CvEmpty({ icon = IC.lock, title, sub, action }: { icon?: string; title: string; sub: string; action?: ReactNode }) {
+  return <MasterListEmpty icon={<Svg d={icon} />} title={title}>{sub}{action && <> {action}</>}</MasterListEmpty>;
 }
 
 /** The add / edit form while the credential loads: the real section cards, each with label + input placeholders. */
@@ -392,101 +224,66 @@ export function ShimCredForm({ sections = [4, 6, 3, 4] }: { sections?: number[] 
   return (
     <>
       {sections.map((n, s) => (
-        <div className="mapsup-section" key={s}>
-          <div className="mapsup-seccard">
-            <div className="mapsup-sechead">
-              <Shimmer width={36} height={36} radius={10} />
-              <div style={skCol(false, 7)}><Shimmer width={150 + (s % 2) * 40} height={13} /><Shimmer width={240 + (s % 3) * 50} height={9} /></div>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '14px 20px' }}>
-              {Array.from({ length: n }, (_, f) => (
-                <div key={f} style={skCol(false, 8)}>
-                  <Shimmer width={70 + ((s * 3 + f) * 17) % 50} height={9} />
-                  <Shimmer width="100%" height={46} radius={12} />
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <MasterPopupCard key={s} icon={<Svg d={IC.lock} />} title={<Shimmer width={150 + (s % 2) * 40} height={11} />} sub={<Shimmer width={240 + (s % 3) * 50} height={8} />}>
+          <MasterFormGrid cols={4}>
+            {Array.from({ length: n }, (_, f) => <MasterFieldSkeleton key={f} />)}
+          </MasterFormGrid>
+        </MasterPopupCard>
       ))}
     </>
   );
 }
 
-export function EmptyRow({ cols, title, sub, action }: { cols: number; title: string; sub: string; action?: ReactNode }) {
+/** Kit popup whose body still takes CredVault's own (.cvx / #crd-host) field styles. */
+export function CvPopup({ icon, bodyClass, children, ...rest }: {
+  icon: string; title: string; titleTag?: ReactNode; sub?: ReactNode; size?: MasterPopupSize; width?: number; zIndex?: number; busy?: boolean; onClose: () => void;
+  stages?: ReactNode; footerStart?: ReactNode; footer?: ReactNode; bodyClass?: string; children: ReactNode;
+}) {
   return (
-    <tr>
-      <td colSpan={cols} className="mv-empty">
-        <div className="mv-empty__box">
-          <div className="mv-empty__ico"><Svg d={`${IC.lock}<circle cx="12" cy="16" r="1.4"/>`} size={24} /></div>
-          <div className="mv-empty__t">{title}</div>
-          <div className="mv-empty__s">{sub}</div>
-          {action}
-        </div>
-      </td>
-    </tr>
+    <MasterPopup {...rest} icon={<Svg icon={icon} />}>
+      <div className="cvx"><div id="crd-host"><div className={`cv-pop ${bodyClass ?? ''}`}>{children}</div></div></div>
+    </MasterPopup>
   );
 }
 
-export function CvPortal({ children }: { onClose?: () => void; children: ReactNode }) {
-  useScrollLock(true, '.cv-portal');
-  return createPortal(<div className="cvx cv-portal">{children}</div>, document.body);
-}
-
-export function ConfirmModal({ title, sub, icon, cred, points, ackLabel, confirmLabel, confirmIcon, busy, busyLabel, lockBusy, onConfirm, onClose, children }: {
+export function ConfirmModal({ title, sub, icon, cred, points, ackLabel, confirmLabel, confirmIcon, busy, busyLabel, onConfirm, onClose, children }: {
   title: string; sub?: ReactNode; icon: string;
   cred?: { icon?: string; name: string; code: string; meta?: string; risk?: Risk };
   points?: { icon: string; title: ReactNode; text: ReactNode }[];
-  ackLabel?: ReactNode; confirmLabel: string; confirmIcon?: string; busy?: boolean;
-  /** While busy: a spinner on the confirm button, and Cancel / × / the tick are locked (CS-1445, My Vault). */
-  lockBusy?: boolean; busyLabel?: string;
+  ackLabel?: ReactNode; confirmLabel: string; confirmIcon?: string; busy?: boolean; busyLabel?: string;
   onConfirm: () => void; onClose: () => void; children?: ReactNode;
 }) {
   const [ack, setAck] = useState(!ackLabel);
-  const locked = !!(lockBusy && busy);
   return (
-    <CvPortal onClose={onClose}>
-      <div className="dl-ov">
-        <div className="dl-modal mb" role="dialog" aria-modal="true" aria-label={title}>
-          <div className="mb-hd">
-            <span className="mb-hd__ico"><Svg d={icon} size={24} sw={2.1} /></span>
-            <div><b>{title}</b>{sub && <small>{sub}</small>}</div>
-            <button type="button" data-h40="skip" className="mb-x" disabled={locked} onClick={onClose} aria-label="Close"><Svg icon="x" size={13} sw={2.8} /></button>
-          </div>
-          <div className="mb-bd">
-            {cred && (
-              <div className="mb-cred">
-                <span className="mb-cred__ico"><Svg icon={cred.icon ?? 'lock'} size={18} /></span>
-                <div className="mb-cred__t"><b>{cred.name}</b><small><i className="whm-idpill">{cred.code}</i>{cred.meta}</small></div>
-                {cred.risk && <span className={`znm-flag mv-rk mv-rk--${cred.risk}`}><i />{cap(cred.risk)}</span>}
-              </div>
-            )}
-            {points && points.length > 0 && (
-              <div className="mb-pts">
-                {points.map((p, i) => (
-                  <div className="mb-pt" key={i}><span><Svg d={p.icon} size={13} /></span><div><b>{p.title}</b><small>{p.text}</small></div></div>
-                ))}
-              </div>
-            )}
-            {children}
-            {ackLabel && (
-              <label className="mb-ack">
-                <input type="checkbox" checked={ack} disabled={locked} onChange={e => setAck(e.target.checked)} />
-                <span className="dl-ack__box"><Svg icon="check" size={11} sw={3.2} /></span>
-                <span>{ackLabel}</span>
-              </label>
-            )}
-          </div>
-          <div className="mb-ft">
-            <button type="button" data-h40="skip" className="mb-btn mb-btn--ghost" disabled={locked} onClick={onClose}>Cancel</button>
-            <button type="button" data-h40="skip" className="mb-btn mb-btn--go" disabled={!ack || busy} aria-busy={locked || undefined} onClick={onConfirm}>
-              {locked ? <span className="cp-spin cp-spin--sm" /> : confirmIcon && <Svg d={confirmIcon} size={14} />}
-              {busy ? (locked && busyLabel) || 'Working…' : confirmLabel}
-            </button>
-          </div>
+    <CvPopup size="narrow" icon={icon} title={title} sub={sub} busy={busy} onClose={onClose}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} disabled={!ack} onClick={onConfirm}>
+          {confirmIcon && <Svg d={confirmIcon} />}{busy ? busyLabel ?? 'Working…' : confirmLabel}
+        </MasterPopupButton>
+      </>}>
+      {cred && (
+        <div className="mb-cred">
+          <MkEntity icon={<Svg icon={cred.icon ?? 'lock'} />} title={cred.name} maxChars={32}><MkLine><MkTag>{cred.code}</MkTag>{cred.meta}</MkLine></MkEntity>
+          {cred.risk && <RiskFlag risk={cred.risk} />}
         </div>
-      </div>
-    </CvPortal>
+      )}
+      {points && points.length > 0 && (
+        <div className="mb-pts">
+          {points.map((p, i) => (
+            <div className="mb-pt" key={i}><span><Svg d={p.icon} size={13} /></span><div><b>{p.title}</b><small>{p.text}</small></div></div>
+          ))}
+        </div>
+      )}
+      {children}
+      {ackLabel && (
+        <label className="mb-ack">
+          <input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)} />
+          <span className="dl-ack__box"><Svg icon="check" size={11} sw={3.2} /></span>
+          <span>{ackLabel}</span>
+        </label>
+      )}
+    </CvPopup>
   );
 }
 
@@ -515,12 +312,51 @@ export async function copyText(text: string, clearAfter = 0): Promise<void> {
 
 const STR_LV = ['', 'weak', 'fair', 'good', 'strong'];
 
-export function RiskFlag({ risk }: { risk: Risk }) {
-  return <div className="znm-flagcell"><span className={`znm-flag mv-rk mv-rk--${risk}`}><i />{cap(risk)}</span></div>;
+const RISK_TONE: Record<string, MkTone> = { low: 'green', medium: 'amber', high: 'red', critical: 'crimson' };
+/** The kit switch with its text beside it; the whole row switches it. */
+export function CvSwitch({ on, text, sub, title, disabled, onChange }: {
+  on: boolean; text: string; sub?: ReactNode;
+  /** Tooltip, e.g. why it is locked. */
+  title?: string; disabled?: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <div className={`cv-sw${on ? ' is-on' : ''}${disabled ? ' is-off' : ''}`} onClick={disabled ? undefined : () => onChange(!on)}>
+      <MkSwitch on={on} label={title ?? text} disabled={disabled} onClick={() => onChange(!on)} />
+      <span className="cv-sw__t"><b>{text}</b>{sub && <small>{sub}</small>}</span>
+    </div>
+  );
+}
+
+/** KPI tile: accent rail on the left, icon tile on the right, count-up value. */
+export function CvKpi({ tone, icon, label, value, tag, sub, title, active, onClick }: {
+  tone: 'teal' | 'sky' | 'amber' | 'rose' | 'green'; icon: string; label: string;
+  /** null while loading. */
+  value: number | null;
+  tag?: ReactNode; sub: string; title?: string; active?: boolean; onClick?: () => void;
+}) {
+  const body = (
+    <>
+      <span className="cv-kpi__t">
+        <small>{label}</small>
+        <span className="cv-kpi__v"><b>{value === null ? '—' : <AnimatedNumber value={value} />}</b>{tag && <em>{tag}</em>}</span>
+        <span className="cv-kpi__s">{sub}</span>
+      </span>
+      <span className="cv-kpi__ico"><Svg d={icon} size={17} /></span>
+    </>
+  );
+  const cls = `cv-kpi cv-kpi--${tone}${active ? ' is-active' : ''}`;
+  return onClick
+    ? <button type="button" className={cls} title={title} aria-pressed={active} onClick={onClick}>{body}</button>
+    : <div className={cls} title={title}>{body}</div>;
+}
+
+export function RiskFlag({ risk }: { risk: string }) {
+  return <span className="cv-risk"><MkPill dot tone={RISK_TONE[risk] ?? 'grey'}>{cap(risk)}</MkPill></span>;
 }
 
 export function StrengthCell({ row }: { row: Pick<CredentialRow, 'has_password' | 'strength' | 'strength_level'> }) {
-  if (!row.has_password) return <span className="znm-flag znm-flag--no">N/A</span>;
+  if (!row.has_password) return <MkPill tone="grey">N/A</MkPill>;
   const pct = row.strength_level * 25;
   const lv = STR_LV[row.strength_level] || 'weak';
   return (
@@ -538,128 +374,49 @@ export const typeHasTwofa = (T?: TypeDef) => !!T && (T.twofa || T.fields.some(f 
 
 export function TwofaCell({ twofa, type }: { twofa: Twofa; type?: TypeDef }) {
   const supported = type ? typeHasTwofa(type) || twofa === 'yes' : twofa !== 'na';
-  return (
-    <div className="znm-flagcell">
-      {!supported ? <span className="znm-flag znm-flag--no">N/A</span>
-        : twofa === 'yes' ? <span className="znm-flag mv-2on"><Svg icon="shield" size={11} />Enabled</span>
-          : <span className="znm-flag znm-flag--no">Disabled</span>}
-    </div>
-  );
+  if (!supported) return <MkPill tone="grey">N/A</MkPill>;
+  return twofa === 'yes' ? <MkPill tone="cyan" icon={<Svg icon="shield" />}>Enabled</MkPill> : <MkPill tone="grey">Disabled</MkPill>;
 }
 
-export function IdCell({ code, date }: { code: string; date?: string | null }) {
-  return <div className="whm-idcell"><span className="whm-idpill">{code}</span><span className="whm-iddate">{fmtDate(date)}</span></div>;
-}
-
-const NAME_MAX = 20;
-
-export function NameCell({ row, typeIcon }: { row: Pick<CredentialRow, 'name' | 'url' | 'access'>; typeIcon?: string }) {
-  const shared = row.access?.via === 'share';
-  const sub = row.url ?? '';
-  const subIcon = shared ? IC.sharedWithYou : (/^https?:|\.[a-z]{2,}/i.test(sub) ? 'globe' : 'tag');
+export function NameCell({ row, typeIcon, sub }: {
+  row: { name: string; url?: string | null; access?: CredentialRow['access'] }; typeIcon?: string;
+  /** Replaces the web address line. */
+  sub?: ReactNode;
+}) {
+  const url = row.url ?? '';
+  const urlIcon = row.access?.via === 'share' ? IC.sharedWithYou : (/^https?:|\.[a-z]{2,}/i.test(url) ? 'globe' : 'tag');
   return (
-    <div className="whm-namecell">
-      <span className="whm-namecell__ico"><Svg icon={typeIcon ?? 'lock'} size={15} /></span>
-      <div className="whm-namecell__t">
-        <b title={row.name.length > NAME_MAX ? row.name : undefined}>{row.name.length > NAME_MAX ? `${row.name.slice(0, NAME_MAX).trimEnd()}…` : row.name}</b>
-        {sub && <span className="whm-namecell__loc" title={sub}><Svg icon={subIcon} size={11} />{sub}</span>}
-      </div>
-    </div>
+    <MkEntity icon={<Svg icon={typeIcon ?? 'lock'} />} title={row.name}>
+      {sub ? <MkLine>{sub}</MkLine> : url && <MkLine icon={<Svg icon={urlIcon} />}><MkClip text={url} max={26} /></MkLine>}
+    </MkEntity>
   );
 }
 
 export function CategoryCell({ label, group }: { label: string; group: string }) {
-  return <div className="znm-whcell mv-catc"><span className="whm-idpill znm-whid">{label}</span><b>{group}</b></div>;
+  return <MkStack><MkTag>{label}</MkTag><MkLine>{group}</MkLine></MkStack>;
 }
 
-export function OwnerCell({ row }: { row: Pick<CredentialRow, 'owner' | 'scope' | 'access'> }) {
-  const badge = row.access?.via === 'share' ? <em className="mv-shared">Shared with you</em>
-    : row.scope === 'team' ? <em className="mv-team">Team</em> : <em className="mv-pers">Personal</em>;
+/** A person: initials, name and what stands under it. */
+export function PersonCell({ name, initials: ini, children }: { name?: string | null; initials?: string | null; children?: ReactNode }) {
+  return <MkEntity icon={ini || initials(name)} title={name || '—'}>{children}</MkEntity>;
+}
+export const ScopeBadge = ({ scope }: { scope?: string | null }) => (scope ? <MkBadge tone="teal">{scope === 'team' ? 'Team' : 'Personal'}</MkBadge> : null);
+
+export function OwnerCell({ row }: { row: Pick<CredentialRow, 'owner' | 'scope'> & { access?: CredentialRow['access'] } }) {
   return (
-    <div className="mv-ownc">
-      <span className="mv-ownc__av">{row.owner.initials}</span>
-      <div><b title={row.owner.is_me ? undefined : row.owner.name ?? undefined}>{row.owner.is_me ? 'You' : row.owner.name}</b>{badge}</div>
-    </div>
+    <PersonCell name={row.owner.is_me ? 'You' : row.owner.name} initials={row.owner.initials ?? initials(row.owner.name)}>
+      {row.access?.via === 'share' ? <MkBadge tone="green">Shared with you</MkBadge> : <ScopeBadge scope={row.scope} />}
+    </PersonCell>
   );
 }
 
-export function UpdatedCell({ iso }: { iso?: string | null }) {
-  return <div className="whm-idcell"><b className="mv-upd-d">{fmtDay(iso)}</b><span className="whm-iddate">{fmtTime(iso)}</span></div>;
+/** A date over a small line: the time, unless `sub` says otherwise. */
+export function DateCell({ iso, sub }: { iso?: string | null; sub?: ReactNode }) {
+  return iso ? <MkStack><MkId>{fmtDay(iso)}</MkId><MkLine>{sub ?? fmtTime(iso)}</MkLine></MkStack> : <MkDash />;
 }
 
-export function ActBtn({ icon, title, onClick, tone, disabled, className }: {
-  icon: string; title: string; onClick: () => void; tone?: 'edit' | 'danger'; disabled?: boolean; className?: string;
+export function ActBtn({ icon, title, onClick, tone, disabled }: {
+  icon: string; title: string; onClick: () => void; tone?: 'edit'; disabled?: boolean;
 }) {
-  return (
-    <button type="button" className={`whm-act${tone ? ` whm-act--${tone}` : ''}${className ? ` ${className}` : ''}`} title={title} aria-label={title}
-      onClick={onClick} disabled={disabled} style={disabled ? { opacity: .35, cursor: 'not-allowed' } : undefined}>
-      <Svg d={icon} size={14} />
-    </button>
-  );
-}
-export type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'accent';
-
-export const RISK_TONE: Record<Risk, Tone> = { low: 'success', medium: 'warning', high: 'danger', critical: 'danger' };
-export const STRENGTH_TONE: Tone[] = ['danger', 'danger', 'warning', 'info', 'success'];
-export const PERM_TONE: Record<Perm, Tone> = { use: 'neutral', view: 'info', copy: 'accent', full: 'success' };
-
-export function TwoLine({ top, sub }: { top: ReactNode; sub?: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <div className="text-truncate">{top}</div>
-      {sub ? <div className="text-muted text-truncate" style={{ fontSize: 11 }}>{sub}</div> : null}
-    </div>
-  );
-}
-
-export const emptyState = (text: ReactNode, icon = 'ri-lock-2-line') => (
-  <><i className={`${icon} d-block mb-2`} style={{ fontSize: 32, opacity: 0.4 }} />{text}</>
-);
-
-export function cvTableProps({ tabs, activeTab, onTabChange, search, onSearch, placeholder, loading, empty, paging, minWidth = 1100 }: {
-  tabs?: DataTableTab[]; activeTab?: string; onTabChange?: (k: string) => void;
-  search?: string; onSearch?: (v: string) => void; placeholder?: string;
-  loading: boolean; empty: ReactNode; minWidth?: number;
-  paging?: { meta: PageMeta | null; page: number; setPage: (p: number) => void; setPerPage: (n: number) => void };
-}) {
-  return {
-    leadingToolbar: tabs || onSearch ? (
-      <CvTabsRow tabs={(tabs ?? []).map(t => ({ key: t.key, label: t.label, icon: t.icon ?? '', count: t.count ?? null }))}
-        active={activeTab ?? ''} onTab={k => onTabChange?.(k)} search={search} onSearch={onSearch} placeholder={placeholder} />
-    ) : undefined,
-    searchable: false,
-    className: 'hr-dt mv-tbl', serial: true, disableSorting: true, accent: 'teal' as const, minWidth,
-    fitToViewport: true, autoFitRows: true, fillToFooter: true, loading, emptyMessage: empty,
-    ...(paging ? {
-      serverPagination: {
-        total: paging.meta?.total ?? 0,
-        pageIndex: paging.page - 1,
-        onPageChange: (p: number) => paging.setPage(p + 1),
-        onPageSizeChange: (sz: number) => { paging.setPerPage(Math.min(100, sz)); paging.setPage(1); },
-      },
-    } : {}),
-  };
-}
-
-export function credentialColumns({ critical = false, typeOf }: { critical?: boolean; typeOf: (t?: string | null) => TypeDef | undefined }): DataTableColumn<CredentialRow>[] {
-  return [
-    { header: 'Credential ID', id: 'code', meta: { width: '9%' },
-      cell: ({ row: { original: r } }) => <IdCell code={critical ? r.critical_code ?? r.code : r.code} date={critical ? r.updated_at : r.created_at} /> },
-    { header: 'Credential Name', id: 'name', meta: { width: '16%' },
-      cell: ({ row: { original: r } }) => <NameCell row={r} typeIcon={typeOf(r.type)?.icon} /> },
-    { header: 'Category', id: 'category', meta: { width: '10%', align: 'center' },
-      cell: ({ row: { original: r } }) => <CategoryCell label={r.type_label} group={r.category_group} /> },
-    { header: 'Username', id: 'username', meta: { width: '10%' },
-      cell: ({ row: { original: r } }) => <span className="mv-user" title={r.username || undefined}>{r.username || <span className="mv-str--na">—</span>}</span> },
-    { header: 'Owner', id: 'owner', meta: { width: '10%' },
-      cell: ({ row: { original: r } }) => <OwnerCell row={r} /> },
-    { header: 'Risk', id: 'risk', meta: { width: '7%', align: 'center' },
-      cell: ({ row: { original: r } }) => <RiskFlag risk={r.risk} /> },
-    { header: 'Strength', id: 'strength', meta: { width: '10%', align: 'center' },
-      cell: ({ row: { original: r } }) => <StrengthCell row={r} /> },
-    { header: '2FA', id: 'twofa', meta: { width: '7%', align: 'center' },
-      cell: ({ row: { original: r } }) => <TwofaCell twofa={r.twofa} type={typeOf(r.type)} /> },
-    { header: 'Last Updated', id: 'updated', meta: { width: '8%' },
-      cell: ({ row: { original: r } }) => <UpdatedCell iso={r.updated_at} /> },
-  ];
+  return <MkAction soft={tone !== 'edit'} icon={<Svg d={icon} />} label={title} disabled={disabled} onClick={onClick} />;
 }

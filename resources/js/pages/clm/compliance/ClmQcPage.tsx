@@ -245,18 +245,6 @@ export default function ClmQcPage() {
 
   return (
     <MasterPage className="clm-page qc-kit" busy={exporting}>
-      <style>{`
-        .qc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
-        [data-bs-theme="dark"] .qc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .28); }
-        .qc-kit .qc-txt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font: 500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #334155; }
-        .qc-kit .qc-nil { font: 600 11.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #94a3b8; }
-        .qc-kit .qc-auths { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; }
-        .qc-kit .qc-auth { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfe9f1; font: 700 10.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); letter-spacing: .1px; color: #0e7490; white-space: nowrap; }
-        .qc-kit .qc-auth svg { width: 11px; height: 11px; }
-        .qc-kit .qc-amore { display: inline-flex; align-items: center; justify-content: center; height: 21px; min-width: 28px; padding: 0 8px; border-radius: 999px; border: 1px solid #bfe9f1; background: #ecfeff; font: 800 10px/1 var(--mk-font, 'DM Sans', sans-serif); letter-spacing: .2px; color: #0e7490; cursor: default; }
-        [data-bs-theme="dark"] .qc-kit .qc-txt { color: #cbd5e1; }
-        [data-bs-theme="dark"] .qc-kit :is(.qc-auth, .qc-amore) { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }
-      `}</style>
 
       <MasterHeader
         icon={ICO.hQc}
@@ -454,14 +442,6 @@ function QcKitForm(props: {
     <MasterFormOverlay>
       <MasterFormBox className="qc-form" aria-label={title}>
         <ClmKitFormStyles />
-        <style>{`
-          .qc-form { --mk-form-w: 860px; }
-          .qc-form .mk-f__label { height: 18px; flex-wrap: nowrap; }
-          .qc-pick-menu .mk-pick__t > b { max-width: 36ch; }
-          .qc-pick-menu .mk-pick__opt { padding: 8px 12px 8px 8px; }
-          .qc-pick-menu .mk-pick__gh { padding-left: 17px; }
-          .qc-form textarea.qc-ta { height: 84px; min-height: 84px; resize: vertical; line-height: 1.45; }
-        `}</style>
         <MasterPopupHeader form
           icon={QC_ICO}
           title={title}

@@ -4,6 +4,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 // @ts-ignore — Vite's ?worker&url import handled at build time
 import PdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&url';
 import api from '../../../api';
+import { MasterHeaderButton, MasterPopupButton } from '../../../components/master-kit';
 import { useToast } from '../../../contexts/ToastContext';
 import type { HeaderConfig, FooterConfig } from '../../hrms/doc-templates/HeaderFooterPanel';
 import { saveBlob } from './ctcListKit';
@@ -553,7 +554,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
                     onDragStart={e => { e.dataTransfer.setData(DRAG_MIME, s.key); e.dataTransfer.effectAllowed = 'copy'; }}>
                     <span className="esr-drag__g">{I.grip}</span>
                     <span className="esr-drag__t"><small>{I.pen}{list.length ? 'Drag another signature field' : 'Drag signature field'}</small><b>{s.name}</b></span>
-                    <button type="button" className="esr-place" disabled={!pdfReady || readOnly} onClick={() => place(s.key)}>{list.length ? 'Add field' : 'Place'}</button>
+                    <MasterHeaderButton disabled={!pdfReady || readOnly} onClick={() => place(s.key)}>{list.length ? 'Add field' : 'Place'}</MasterHeaderButton>
                   </div>
                 </div>
               );
@@ -577,11 +578,11 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
 
       <footer className="esr-ft">
         <span className={`esr-ft__n${missingEmail.length ? ' is-x' : ''}`}><span>{I.info}<span>{hint}</span></span></span>
-        <button type="button" className="esr-btn" onClick={p.onClose} disabled={sending}>{I.x}Cancel</button>
-        <button type="button" className="esr-btn is-p" onClick={() => { if (ready) setPickOpen(true); }} disabled={!ready || sending}
+        <MasterPopupButton onClick={p.onClose} disabled={sending}>{I.x}Cancel</MasterPopupButton>
+        <MasterPopupButton primary busy={sending} onClick={() => { if (ready) setPickOpen(true); }} disabled={!ready}
           title={readOnly ? `Switch to v${version} to send` : ready ? 'Send the contract to every signer via Zoho Sign' : 'Place a signature field for every signing party first'}>
-          {sending ? <span className="mk-spin" aria-hidden="true" /> : I.send}{sending ? 'Sending…' : 'Send for Signature'}
-        </button>
+          {!sending && I.send}{sending ? 'Sending…' : 'Send for Signature'}
+        </MasterPopupButton>
       </footer>
 
       {pickOpen && (

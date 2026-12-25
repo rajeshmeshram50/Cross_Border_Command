@@ -370,11 +370,6 @@ export default function ClmSegmentPage() {
 
   return (
     <MasterPage className="clm-page seg-kit" busy={exporting}>
-      <style>{`
-        :is(.seg-kit, .ibp-rtbl) .mk-pill.is-red > i { box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
-        .seg-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
-        [data-bs-theme="dark"] .seg-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .28); }
-      `}</style>
 
       <MasterHeader
         icon={ICO.hSeg}
@@ -535,40 +530,6 @@ function SegmentRulePrompt({ segment, busy, onLater, onAdd }: { segment: Segment
         <MasterPopupButton primary autoFocus busy={busy} onClick={onAdd}>{!busy && MasterIcon.plus(13, 2.6)}{busy ? 'Opening…' : 'Add Segment Rule'}</MasterPopupButton>
       </>}
     >
-      <style>{`
-        .srp-card { position: relative; border: 1px solid var(--mk-line-soft); border-radius: 14px; background: var(--mk-surface);
-          padding: 8px 8px 8px 12px; overflow: hidden; box-shadow: 0 6px 20px -14px rgba(var(--mk-teal-rgb), .55); }
-        .srp-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--mk-grad-accent); }
-        .srp-q { display: flex; gap: 12px; align-items: flex-start; }
-        .srp-q__ico { flex: 0 0 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: #fff;
-          background: var(--mk-grad-icon); box-shadow: var(--mk-shadow-icon); }
-        .srp-q__ico svg { width: 22px; height: 22px; }
-        .srp-q__title { font-size: 15px; font-weight: 600; color: var(--vz-heading-color, var(--vz-body-color)); line-height: 1.35; }
-        .srp-q__sub { margin-top: 4px; font-size: 12.5px; color: #64748b; line-height: 1.55; }
-        .srp-seg { margin-top: 8px; display: flex; align-items: center; gap: 12px; padding: 8px;
-          border: 1px solid var(--mk-line-soft); border-radius: 12px; background: linear-gradient(180deg, #f8feff, #fff); }
-        .srp-seg__ico { flex: 0 0 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: #fff; background: var(--mk-grad-icon); }
-        .srp-seg__ico svg { width: 18px; height: 18px; }
-        .srp-seg__txt { flex: 1; min-width: 0; }
-        .srp-seg__name { display: flex; align-items: center; gap: 8px; min-width: 0; }
-        .srp-seg__name b { font-size: 14px; font-weight: 600; color: var(--vz-heading-color, var(--vz-body-color)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .srp-seg__code { flex: none; font-size: 11.5px; font-weight: 700; color: var(--mk-teal-700); padding: 3px 9px; border-radius: 7px;
-          border: 1px solid var(--mk-line); background: #ecfeff; }
-        .srp-seg__cc { margin-top: 4px; font-size: 12px; color: #64748b; }
-        .srp-seg__cc b { font-weight: 700; color: var(--mk-teal-700); }
-        .srp-steps { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px;
-          border: 1px dashed #8fdcea; border-radius: 12px; background: #f0fdff; }
-        .srp-step { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--mk-teal-700); white-space: nowrap; }
-        .srp-step i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
-          font-size: 11px; border: 1px solid #8fdcea; background: #fff; }
-        .srp-steps > svg { flex: none; width: 13px; height: 13px; color: var(--mk-teal-400); }
-        :is(.seg-kit, .srp) .mk-pill.is-red > i { box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
-        [data-bs-theme="dark"] .srp-q__sub, [data-bs-theme="dark"] .srp-seg__cc { color: var(--mk-sub); }
-        [data-bs-theme="dark"] .srp-seg, [data-bs-theme="dark"] .srp-steps { background: rgba(255, 255, 255, .03); border-color: var(--mk-line); }
-        [data-bs-theme="dark"] .srp-seg__code, [data-bs-theme="dark"] .srp-step i { background: transparent; color: var(--mk-label); }
-        [data-bs-theme="dark"] .srp-step, [data-bs-theme="dark"] .srp-seg__cc b { color: var(--mk-label); }
-        @media (max-width: 600px) { .srp-steps { flex-wrap: wrap; justify-content: flex-start; } .srp-steps > svg { display: none; } }
-      `}</style>
       <div className="srp-card">
         <div className="srp-q">
           <span className="srp-q__ico">{SRP_DOC}</span>
@@ -670,7 +631,6 @@ export function SegmentModal(props: {
     <MasterFormOverlay>
       <MasterFormBox className="seg-form" aria-label={title}>
       <ClmKitFormStyles />
-      <style>{'.seg-form { --mk-form-w: 760px; }'}</style>
       <MasterPopupHeader form
         icon={MasterIcon.grid(null)}
         title={title}

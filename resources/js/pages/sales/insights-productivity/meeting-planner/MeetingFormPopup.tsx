@@ -5,11 +5,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MasterPopup, MasterPopupCard, MasterPopupButton, MasterPopupNote,
-  MasterFormGrid, MasterField, MasterInput, MasterTextarea, MasterSelectField, MasterDateField, MasterIcon,
+  MasterFormGrid, MasterField, MasterInput, MasterTextarea, MasterSelectField, MasterIcon,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import { meetingsApi } from '../salesTodoApi';
 import { ModeChoice, ModeChoices, TimeField } from './MeetingBits';
+import { MeetingDateField } from './MeetingDateField';
 import { OPTIONS_FAILED, useMeetingOptions } from './meetingOptions';
 import {
   AGENDA_MAX, addDays, DAY_END, DAY_START, EMAIL_RE, START_MAX, TIME_STEP, URL_RE,
@@ -151,7 +152,7 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
   /* ── Step 1: mode ── */
   if (step === 'mode') {
     return (
-      <MasterPopup size="medium" width={860} icon={MasterIcon.calendar(null)} title="Add Meeting" sub="Step 1 of 2 · Choose the meeting mode" onClose={onClose}
+      <MasterPopup size="medium" formHeader width={860} className="mk-mt-pop" icon={MasterIcon.calendar(null)} title="Add Meeting" sub="Step 1 of 2 · Choose the meeting mode" onClose={onClose}
         footerStart={<MasterPopupNote icon={MasterIcon.info()}>Select a meeting mode to continue</MasterPopupNote>}
         footer={<>
           <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
@@ -170,7 +171,7 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
   /* ── Step 2: opportunity link ── */
   if (step === 'link') {
     return (
-      <MasterPopup size="medium" width={860} icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={`Add ${virt ? 'Virtual' : 'Physical'} Meeting`} sub="Step 2 of 2 · Link the meeting to an opportunity" onClose={onClose}
+      <MasterPopup size="medium" formHeader width={860} className="mk-mt-pop" icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={`Add ${virt ? 'Virtual' : 'Physical'} Meeting`} sub="Step 2 of 2 · Link the meeting to an opportunity" onClose={onClose}
         footerStart={<MasterPopupNote icon={MasterIcon.info()}>Select an option to open the meeting form</MasterPopupNote>}
         footer={<>
           <MasterPopupButton onClick={() => setStep('mode')}>{MasterIcon.chevronLeft(14, 2.4)}Back</MasterPopupButton>
@@ -193,7 +194,7 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
     ? `Edit ${virt ? 'Virtual' : 'Physical'} Meeting · ${editing.code}`
     : `Add ${virt ? 'Virtual' : 'Physical'} Meeting · Without Opportunity ID`;
   return (
-    <MasterPopup size="form" width={860} icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={title}
+    <MasterPopup size="form" width={860} className="mk-mt-pop" icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={title}
       sub={virt ? 'Schedule an online meeting and share the meeting link' : 'Schedule an in-person meeting at a venue'}
       busy={saving} onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
@@ -244,7 +245,7 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
               </MasterField>
             )}
             <MasterField label="Meeting Date" required fieldKey="date" error={err.date}>
-              <MasterDateField value={f.date} minDate={minDate} invalid={!!err.date}
+              <MeetingDateField value={f.date} minDate={minDate} invalid={!!err.date}
                 onChange={v => { set('date', v); setErr(p => ({ ...p, start: '' })); }} />
             </MasterField>
             <MasterField label="Start Time" required fieldKey="start" error={err.start}>

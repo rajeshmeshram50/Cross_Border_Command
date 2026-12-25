@@ -244,18 +244,6 @@ export default function ClmDocMasterPage({ cfg }: { cfg: ClmDocMasterConfig }) {
 
   return (
     <MasterPage className="clm-page cdm-kit" busy={exporting}>
-      <style>{`
-        .cdm-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
-        [data-bs-theme="dark"] .cdm-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .28); }
-        .cdm-kit .cdm-nil { font: 600 11.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #94a3b8; }
-        .cdm-kit .cdm-auths { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; }
-        .cdm-kit .cdm-auth { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfe9f1; font: 700 10.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); letter-spacing: .1px; color: #0e7490; white-space: nowrap; }
-        .cdm-kit .cdm-auth svg { width: 11px; height: 11px; }
-        .cdm-kit .cdm-amore { display: inline-flex; align-items: center; justify-content: center; height: 21px; min-width: 28px; padding: 0 8px; border-radius: 999px; border: 1px solid #bfe9f1; background: #ecfeff; font: 800 10px/1 var(--mk-font, 'DM Sans', sans-serif); letter-spacing: .2px; color: #0e7490; cursor: pointer; transition: background .15s, color .15s, transform .15s; }
-        .cdm-kit .cdm-amore:hover { background: linear-gradient(135deg,#22d3ee,#0891b2); color: #fff; border-color: transparent; transform: translateY(-1px); }
-        .cdm-kit .cdm-amore:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
-        [data-bs-theme="dark"] .cdm-kit :is(.cdm-auth, .cdm-amore) { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }
-      `}</style>
 
       <MasterHeader
         icon={cfg.headerIcon}
@@ -454,7 +442,6 @@ function DocForm(props: {
     <MasterFormOverlay>
       <MasterFormBox className="cdm-form" aria-label={title}>
         <ClmKitFormStyles />
-        <style>{'.cdm-form { --mk-form-w: 860px; }'}</style>
         <MasterPopupHeader form icon={cfg.icon} title={title} sub={isEdit ? cfg.formEditSub : cfg.formAddSub} onClose={onClose} busy={saving} />
         <MasterFormBody inert={saving || undefined}>
           <MasterPopupCard icon={cfg.icon} title={cfg.cardTitle} sub={cfg.cardSub}>

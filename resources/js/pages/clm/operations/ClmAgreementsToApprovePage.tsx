@@ -7,7 +7,7 @@ import { type AtaContract, PER_PAGE } from './clmOpsData';
 import {
   MasterPage, MasterHeader, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkActions, MkAction,
+  MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
@@ -15,7 +15,7 @@ import { ClmTableSkeleton } from '../shared/clmKitForm';
 import { type CtcVersion } from './clmCtcModals';
 import CtcVersionsPopup from './CtcVersionsPopup';
 import CtcRejectPopup from './CtcRejectPopup';
-import CtcViewPopup from './CtcViewPopup';
+import CtcDocPreview from './CtcDocPreview';
 import {
   IC, saveBlob, useCtcLookups, useCtcExtras,
   CtcTypeCell, CtcPartyCell, CtcOrgCell, CtcTermCell, CtcApprovalBar, CtcCounterpartiesPopup, CtcApproversPopup, CtcDownloadMenu,
@@ -304,7 +304,7 @@ export default function ClmAgreementsToApprovePage() {
     { key: 'title', label: 'Contract Title', width: 300, align: 'left',
       render: r => (
         <MkEntity size="lg" icon={IC.doc} title={r.title || 'Untitled contract'} maxChars={34}>
-          <MkLine teal icon={IC.inbox}>From {r.createdBy || '—'} · {dateTimeParts(r.date).date}</MkLine>
+          <MkSubLine icon={IC.inbox}>From {r.createdBy || '—'} · {dateTimeParts(r.date).date}</MkSubLine>
         </MkEntity>
       ) },
     { key: 'type', label: 'Agreement Type', width: 210, align: 'left',
@@ -328,7 +328,7 @@ export default function ClmAgreementsToApprovePage() {
           </span>
         );
       } },
-    { key: 'act', label: 'Action', width: 240,
+    { key: 'act', label: 'Action', width: 290,
       render: r => {
         const open = r.status === 'pending' || r.status === 'clarification';
         const n = (r.clarifications ?? []).length;
@@ -344,6 +344,8 @@ export default function ClmAgreementsToApprovePage() {
               <MkAction soft icon={IC.bubble} label={clarLabel} disabled={!open && !n} onClick={() => setClarId(r.id)} />
               {n > 0 && <em>{n}</em>}
             </span>
+            <MkAction soft icon={IC.ok} label={open ? 'Approve Contract' : 'Approve Contract · only a contract awaiting your decision can be approved'} disabled={!open}
+              onClick={() => setApproveId(r.id)} />
             <MkAction soft icon={IC.ban} label={open ? 'Reject Contract' : 'Reject Contract · only a contract awaiting your decision can be rejected'} disabled={!open}
               onClick={() => setRejectId(r.id)} />
             <span onClickCapture={(e) => {
@@ -361,7 +363,6 @@ export default function ClmAgreementsToApprovePage() {
 
   return (
     <MasterPage className="aws-kit ata-kit" busy={dlId !== null}>
-      <style>{ATA_CSS}</style>
 
       <MasterHeader
         icon={IC.check}
@@ -426,25 +427,15 @@ export default function ClmAgreementsToApprovePage() {
         return <CtcVersionsPopup code={verFor.code} dbId={verFor.dbId} versions={verFor.versions} rounds={verFor.rounds} sub={sub} onClose={() => setVerFor(null)} />;
       })()}
 
-      {reviewContract && (() => {
-        const i = infoOf(reviewContract);
-        const open = reviewContract.status === 'pending' || reviewContract.status === 'clarification';
-        return (
-          <CtcViewPopup code={reviewContract.id} title={reviewContract.title} dbId={reviewContract.dbId} type={i.type} typeCode={i.typeCode}
-            from={i.from} to={i.to} org={i.org} createdBy={reviewContract.createdBy} approver
-            rejectedNote={reviewContract.status === 'rejected' ? (reviewContract.rejReason ?? '') : undefined}
-            rejectedBy={rejectedBy(reviewContract, user?.name) ?? undefined}
-            onClarify={open ? () => { setClarId(reviewContract.id); setReviewId(null); } : undefined}
-            onReject={open ? () => setRejectId(reviewContract.id) : undefined}
-            onApprove={open ? () => setApproveId(reviewContract.id) : undefined}
-            onClose={() => setReviewId(null)} />
-        );
-      })()}
+      {reviewContract && (
+        <CtcDocPreview dbId={reviewContract.dbId} onClose={() => setReviewId(null)}
+          sub={[reviewContract.title.trim(), reviewContract.id, infoOf(reviewContract).type].filter(Boolean).join(' · ')} />
+      )}
       {clarRow && (() => {
         const i = infoOf(clarRow), x = extra[clarRow.dbId];
         const open = clarRow.status === 'pending' || clarRow.status === 'clarification';
         return (
-          <CtcClarificationDrawer mode="approver" code={clarRow.id} title={clarRow.title} state={barState(clarRow)}
+          <CtcClarificationDrawer mode="approver" contractId={clarRow.dbId} code={clarRow.id} title={clarRow.title} state={barState(clarRow)}
             type={i.type} typeCode={i.typeCode} version={x?.version}
             counterparty={i.names?.[0]} moreCounterparties={Math.max(0, (i.names?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarRow)} referred={x?.referred}
             from={i.from} to={i.to} sent={clarRow.date}
@@ -471,23 +462,3 @@ export default function ClmAgreementsToApprovePage() {
   );
 }
 
-const ATA_CSS = `
-@keyframes ataSlideUp { from { opacity:0; transform:translateY(18px) scale(.97); } to { opacity:1; transform:none; } }
-
-/* ── Responsive Take Action modal ──
-   Clarify runs two panes side by side on a laptop: the thread on the left, the
-   new query on the right. Below this width they stack, thread first. */
-@media (max-width: 820px) {
-  .ata-action-body { grid-template-columns: 1fr !important; }
-}
-@keyframes ataSpin { to { transform: rotate(360deg); } }
-
-/* Slim scrollbar for the clarification thread — see the note on .aws-thread in
-   the initiator-side page; same rule, cyan to match this modal. */
-.ata-thread { scrollbar-width: thin; scrollbar-color: rgba(6,182,212,.4) transparent; }
-.ata-thread::-webkit-scrollbar { width: 5px; }
-.ata-thread::-webkit-scrollbar-track { background: transparent; }
-.ata-thread::-webkit-scrollbar-thumb { background: rgba(6,182,212,.32); border-radius: 999px; }
-.ata-thread::-webkit-scrollbar-thumb:hover { background: rgba(6,182,212,.55); }
-.ata-spin { animation: ataSpin .8s linear infinite; }
-`;

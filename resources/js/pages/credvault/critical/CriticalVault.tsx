@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import WorklistPager from '../../../components/ui/WorklistPager';
+import { MasterPanel, MkClip, MkLine, MkPill, MkStack, TableFooter, type MkTone } from '../../../components/master-kit';
 import type { CredentialDetail, CredentialRow, LockStep, PageMeta } from '../cvApi';
 import { setListSync, takeListSynced } from '../cvApi';
-import { ActBtn, CvBrief, CvPage, CvStrip, CvTabsRow, IC, StripBtn, Svg, errMsg, mmss, useDebounced, useNow } from '../shared';
-import { FitCard } from '../fitCard';
+import { ActBtn, CvPage, CvStrip, CvTabsRow, IC, StripBtn, Svg, errMsg, mmss, useNow } from '../shared';
 import CredentialTable from '../my-vault/CredentialTable';
 import CredentialFormModal from '../form/CredentialFormModal';
 import ViewDrawer from '../my-vault/ViewDrawer';
@@ -43,61 +42,46 @@ const STAGE: Record<LockStep, string> = { admin: 'Vault Admin', manager: 'Manage
  *  included — goes through the unlock steps. */
 const isDirect = (u?: CredentialRow['unlock']) => !!u && u.state === 'open' && !u.request_id;
 
-/** Access Status, as the prototype draws it (cv-acc): Locked, Pending, In progress, or Unlocked with its countdown. */
+/** Access Status: Locked, Pending, In progress, or Unlocked with its countdown. */
 function AccessCell({ row, left }: { row: CredentialRow; left: number | null }) {
-  if (isDirect(row.unlock)) return <div className="cv-acc cv-acc--owner"><span className="cv-acc__b"><Svg d={IC.view} size={12} />Vault Admin</span><span className="cv-acc__t">Full access · no approval</span></div>;
   const a = row.unlock;
-  if (!a) return <div className="cv-acc cv-acc--locked"><span className="cv-acc__b">Open</span><span className="cv-acc__t">No unlock steps</span></div>;
+  const cell = (tone: MkTone, label: string, sub: ReactNode, icon?: string) => (
+    <MkStack><MkPill tone={tone} icon={icon && <Svg d={icon} />}>{label}</MkPill><MkLine>{sub}</MkLine></MkStack>
+  );
+  if (isDirect(a)) return cell('cyan', 'Vault Admin', 'Full access · no approval', IC.view);
+  if (!a) return cell('grey', 'Open', 'No unlock steps');
   // The window ran out: it is locked again, even while the API still reads 'open' until its sweep.
-  if (a.state === 'open' && (left ?? 0) <= 0) {
-    return <div className="cv-acc cv-acc--locked"><span className="cv-acc__b"><Svg d={IC.lock} size={12} />Locked</span><span className="cv-acc__t">Window ended · request again</span></div>;
-  }
+  if (a.state === 'open' && (left ?? 0) <= 0) return cell('crimson', 'Locked', 'Window ended · request again', IC.lock);
   if (a.state === 'open') {
     const l = Math.max(0, left ?? 0);
     const pct = a.total_seconds ? Math.min(100, (l / a.total_seconds) * 100) : 0;
     return (
       <div className={`cv-acc cv-acc--open${l < 60 ? ' is-low' : ''}`}>
-        <span className="cv-acc__b"><Svg d={IC.unlock} size={12} />Unlocked</span>
-        <span className="cv-acc__t"><b>{mmss(l)}</b> left</span>
+        {cell(l < 60 ? 'amber' : 'green', 'Unlocked', <><b>{mmss(l)}</b> left</>, IC.unlock)}
         <span className="cv-acc__bar"><i style={{ width: `${pct}%` }} /></span>
       </div>
     );
   }
-  if (a.state === 'pending') {
-    return (
-      <div className="cv-acc cv-acc--wait">
-        <span className="cv-acc__b"><span className="cp-spin cp-spin--sm" />Pending</span>
-        <span className="cv-acc__t">{a.waiting_for ? `${a.waiting_for.role} · ${a.waiting_for.name}` : a.label}</span>
-      </div>
-    );
-  }
-  if (a.state === 'progress') {
-    return (
-      <div className="cv-acc cv-acc--prog">
-        <span className="cv-acc__b"><Svg d={IC.clock} size={12} />In progress</span>
-        <span className="cv-acc__t">{a.step ? `Step ${a.step.number} of ${a.step.of}` : a.label}{a.stage ? ` · ${STAGE[a.stage]}` : ''}</span>
-      </div>
-    );
-  }
-  return <div className="cv-acc cv-acc--locked"><span className="cv-acc__b"><Svg d={IC.lock} size={12} />Locked</span><span className="cv-acc__t">Approval needed</span></div>;
+  if (a.state === 'pending') return cell('amber', 'Pending', <MkClip text={a.waiting_for ? `${a.waiting_for.role} · ${a.waiting_for.name}` : a.label ?? ''} max={26} />, IC.clock);
+  if (a.state === 'progress') return cell('sky', 'In progress', `${a.step ? `Step ${a.step.number} of ${a.step.of}` : a.label}${a.stage ? ` · ${STAGE[a.stage]}` : ''}`, IC.clock);
+  return cell('crimson', 'Locked', 'Approval needed', IC.lock);
 }
 
-/** The row's unlock button: its icon, title and colour follow the access state (cv-lk). */
-function lockAction(row: CredentialRow, left: number | null = null): { icon: string; cls: string; title: string } {
+/** The row's unlock button: its icon and title follow the access state. */
+function lockAction(row: CredentialRow, left: number | null = null): { icon: string; title: string } {
   const s = row.unlock?.state;
-  if (!row.unlock) return { icon: IC.view, cls: '', title: 'View credential' };
-  if (s === 'open' && left !== null && left <= 0) return { icon: IC.lock, cls: 'cv-lk cv-lk--locked', title: 'Unlock credential' };
-  if (s === 'open') return { icon: IC.unlock, cls: 'cv-lk cv-lk--open', title: 'Unlocked — view credential' };
-  if (s === 'pending') return { icon: IC.clock, cls: 'cv-lk cv-lk--wait', title: 'Waiting for approval — view request' };
-  if (s === 'progress') return { icon: IC.clock, cls: 'cv-lk cv-lk--wait', title: 'Continue unlocking' };
-  return { icon: IC.lock, cls: 'cv-lk cv-lk--locked', title: 'Unlock credential' };
+  if (!row.unlock) return { icon: IC.view, title: 'View credential' };
+  if (s === 'open' && left !== null && left <= 0) return { icon: IC.lock, title: 'Unlock credential' };
+  if (s === 'open') return { icon: IC.unlock, title: 'Unlocked — view credential' };
+  if (s === 'pending') return { icon: IC.clock, title: 'Waiting for approval — view request' };
+  if (s === 'progress') return { icon: IC.clock, title: 'Continue unlocking' };
+  return { icon: IC.lock, title: 'Unlock credential' };
 }
 
 export default function CriticalVault() {
   const [params, setParams] = useSearchParams();
   const [tab, setTab] = useState<TabKey>('all');
-  const [q, setQ] = useState('');
-  const dq = useDebounced(q);
+  const [dq, setQ] = useState('');   // the search box waits for a typing pause itself
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
   const [rows, setRows] = useState<CredentialRow[]>([]);
@@ -196,53 +180,48 @@ export default function CriticalVault() {
       : tab === 'mine' ? 'Critical credentials you add will appear here.' : 'Critical credentials you add, or that your team owns, will appear here.');
 
   return (
-    <CvPage className="mv-page tv-page cv-page">
+    <CvPage className="cv-page">
       <CvStrip
         icon={SHIELD}
         title="Critical Vault"
         sub="High-risk credentials such as bank, tax, root and treasury accounts — unlocked only after approval, for a limited time."
         actions={<StripBtn icon={IC.plus} onClick={() => setOverlay({ kind: 'add' })}>Add Critical Credential</StripBtn>}
-      />
-
-      <CvBrief
-        icon={SHIELD}
-        label="Critical Vault"
-        sub="Protecting the company's most sensitive credentials with approval-based, time-limited access and a full record of every use."
-        steps={[
+        brief={{
+          sub: "Protecting the company's most sensitive credentials with approval-based, time-limited access and a full record of every use.",
+          steps: [
           { icon: BRIEF_IC.req, title: 'Request Access', desc: 'Ask for access to a critical credential with a reason and how long you need it.' },
           { icon: BRIEF_IC.approve, title: 'Get Approval', desc: 'The credential owner or an admin reviews the request and approves or rejects it.' },
           { icon: IC.unlock, title: 'Unlock for a Limited Time', desc: 'Approved access opens a short unlock window; every reveal and copy is recorded.' },
           { icon: BRIEF_IC.timer, title: 'Auto-Lock & Review', desc: 'Access locks again automatically when the window ends, and all activity is kept for review.' },
-        ]}
+          ],
+        }}
       />
 
-      <FitCard pane>
+      <MasterPanel>
         <CvTabsRow tabs={TABS.map(t => ({ key: t.key, label: t.label, icon: t.icon, count: tabs?.[t.api] ?? 0 }))}
-          active={tab} onTab={k => setTab(k as TabKey)} search={q} onSearch={setQ}
+          active={tab} onTab={k => setTab(k as TabKey)} search={dq} onSearch={setQ}
           placeholder="Search by credential ID, name, category, username or owner..." />
 
-        <div className="tvc-list">
           <CredentialTable critical rows={rows} startIndex={(page - 1) * perPage} loading={loading}
             emptyTitle={emptyTitle} emptySub={emptySub}
             // No "Add Credential" button in the empty state: the strip's "Add Critical Credential" is the one add.
             extra={{ header: 'Access Status', cell: r => <AccessCell row={r} left={leftOf(r)} /> }}
             actions={r => {
               const own = isDirect(r.unlock);   // Branch Admin: straight to the credential
-              const lk = own ? { icon: IC.view, title: 'View credential', cls: '' } : lockAction(r, leftOf(r));
+            const lk = own ? { icon: IC.view, title: 'View credential' } : lockAction(r, leftOf(r));
               return (
                 <>
                   <ActBtn icon={IC.edit} title="Edit" tone="edit" disabled={!r.can?.edit} onClick={() => setOverlay({ kind: 'edit', id: r.id })} />
-                  <ActBtn icon={lk.icon} title={lk.title} className={lk.cls} onClick={() => (own ? setOverlay({ kind: 'view', id: r.id }) : openRow(r))} />
-                  <ActBtn icon={IC.del} title="Move to Bin" tone="danger" disabled={!r.can?.delete} onClick={() => setOverlay({ kind: 'bin', row: r })} />
+                <ActBtn icon={lk.icon} title={lk.title} onClick={() => (own ? setOverlay({ kind: 'view', id: r.id }) : openRow(r))} />
+                <ActBtn icon={IC.del} title="Move to Bin" disabled={!r.can?.delete} onClick={() => setOverlay({ kind: 'bin', row: r })} />
                 </>
               );
             }} />
 
-          <WorklistPager className="wl-teal" loading={loading}
+        <TableFooter loading={loading} unit="credentials"
             total={meta?.total ?? 0} page={meta?.current_page ?? page} pageSize={perPage}
             onPage={setPage} onPageSize={n => { setPerPage(n); setPage(1); }} />
-        </div>
-      </FitCard>
+      </MasterPanel>
 
       {overlay?.kind === 'add' && (
         <CredentialFormModal critical onClose={close}
@@ -266,7 +245,7 @@ export default function CriticalVault() {
       )}
       {overlay?.kind === 'bin' && (
         // CS-1445: while the move runs the popup is locked (checkbox, Cancel, ×) and shows a spinner.
-        <BinConfirm row={overlay.row} lockBusy onClose={close} onDone={() => { close(); afterWrite(); }} />
+        <BinConfirm row={overlay.row} onClose={close} onDone={() => { close(); afterWrite(); }} />
       )}
     </CvPage>
   );

@@ -105,3 +105,33 @@ textarea.mk-scrollbar::-webkit-scrollbar-track { margin: 10px 0; }
 .mk-scrollbar::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 .mk-scrollbar::-webkit-scrollbar-corner { background: transparent; }
 [data-bs-theme="dark"] .mk-scrollbar::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
+
+/* One disabled look for every kit text button (the HTML's disabled Consignee button): flat grey, dashed border,
+   no shadow or lift, not-allowed cursor. Add .mk-btn-off to show the same look on a button that is not disabled.
+   A busy button (saving, spinner) is disabled too but keeps its own look. */
+:is(.mk-strip__btn, .mk-pop-btn, .mk-vw-btn, .mk-fx-fbtn, .mk-btn-off):is(:disabled, [aria-disabled="true"], .mk-btn-off):not(.is-busy, [aria-busy="true"]) {
+  border: 1px dashed #b4c0cf !important;
+  background: #e3e8ef !important;
+  color: #a9b4c2 !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  filter: none !important;
+  transform: none !important;
+  cursor: not-allowed !important;
+}
+:is(.mk-strip__btn, .mk-pop-btn, .mk-vw-btn, .mk-fx-fbtn, .mk-btn-off):is(:disabled, [aria-disabled="true"], .mk-btn-off):not(.is-busy, [aria-busy="true"])::before { display: none !important; }
+:is(.mk-strip__btn, .mk-pop-btn, .mk-vw-btn, .mk-fx-fbtn, .mk-btn-off):is(:disabled, [aria-disabled="true"], .mk-btn-off):not(.is-busy, [aria-busy="true"]) svg { color: #b3bdca; }
+[data-bs-theme="dark"] :is(.mk-strip__btn, .mk-pop-btn, .mk-vw-btn, .mk-fx-fbtn, .mk-btn-off):is(:disabled, [aria-disabled="true"], .mk-btn-off):not(.is-busy, [aria-busy="true"]) {
+  border-color: rgba(148, 163, 184, .35) !important;
+  background: rgba(255, 255, 255, .04) !important;
+  color: #64748b !important;
+}
+[data-bs-theme="dark"] :is(.mk-strip__btn, .mk-pop-btn, .mk-vw-btn, .mk-fx-fbtn, .mk-btn-off):is(:disabled, [aria-disabled="true"], .mk-btn-off):not(.is-busy, [aria-busy="true"]) svg { color: #64748b; }
+
+/* Font icons (Remix <i class="ri-…">) inside the kit icon tiles, sized like the kit's svg icons. */
+:is(.mk-strip__avatar, .mk-entity__ico, .mk-tbtitle__ico, .mk-tab__ico, .mk-empty__ico, .mk-pop-card__ico) > i { font-size: 16px; line-height: 1; }
+:is(.mk-pop-hd__ico, .mk-choice__ico) > i { font-size: 20px; line-height: 1; }
+.mk-pop-card__ico > i { font-size: 14px; }
+.mk-strip__avatar > i { font-size: 17px; }
+.mk-tab__ico > i { font-size: 14px; }

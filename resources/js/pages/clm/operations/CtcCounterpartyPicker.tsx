@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterIcon,
+  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterIcon, MasterHeaderButton,
 } from '../../../components/master-kit';
 import api from '../../../api';
 import { Shimmer } from '../../../components/ui/Shimmer';
@@ -72,6 +72,37 @@ const entry = (name: unknown, country: unknown, phone: unknown, email: unknown, 
 /** Customer / consignee light row: type, state and contact person are read when the backend sends them. */
 const partyMore = (x: Record<string, unknown>) => ({ type: x.type ?? x.category ?? x.customer_type, state: x.state, contact: x.contact_person ?? x.cp_name });
 
+/* One row. Memoised: picking a row redraws only the old and the new pick, not all of them (was ~1s with 1,000+). */
+const PickRow = memo(function PickRow({ p, picked, onPick, usedFor }: { p: Entry; picked: boolean; onPick?: (p: Entry) => void; usedFor?: string[] }) {
+  const click = onPick ? () => onPick(p) : undefined;
+  return (
+    <div className={`ccp-row${picked ? ' is-on' : ''}${click ? '' : ' is-static'}`} role={click ? 'radio' : undefined} aria-checked={click ? picked : undefined}
+      tabIndex={click ? 0 : undefined} onClick={click} onKeyDown={click ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); click(); } } : undefined}>
+      {click && <span className="ccp-radio" />}
+      <span className="ccp-av">{p.initials}</span>
+      <div className="ccp-main">
+        <div className="ccp-l1"><span className="ccp-code">{p.id}</span><b title={p.name}>{p.name}</b>
+          {usedFor?.length ? <span className="ccp-use" title={`Already used as the Same as Customer source for ${usedFor.join(', ')}`}>{COPY}Used for Consignee – {usedFor[0]}{usedFor.length > 1 ? ` +${usedFor.length - 1}` : ''}</span> : null}</div>
+        <div className="ccp-l2">
+          {/* Prototype: type · state, country · contact person. Email / phone only when the list has no contact person. */}
+          {p.type && <><span title={p.type}>{TYPE_IC}{p.type}</span><i /></>}
+          <span>{PIN}{[p.state, has(p.country) ? p.country : ''].filter(Boolean).join(', ') || 'No location'}</span>
+          {p.contact
+            ? <><i /><span title={p.contact}>{USER}{p.contact}</span></>
+            : <>
+              {has(p.email) && <><i /><span title={p.email}>{MAIL}{p.email}</span></>}
+              {has(p.phone) && <><i /><span>{PHONE}{p.phone}</span></>}
+            </>}
+        </div>
+      </div>
+      <span className="ccp-scope">{GLOBE}{isDomestic(p.country) ? 'Domestic' : 'International'}</span>
+    </div>
+  );
+});
+
+/* Rows drawn at first, and added each time the list scrolls near its end. */
+const ROWS_STEP = 100;
+
 export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}, initial = null, zIndex, onClose, onPick }: CtcCounterpartyPickerProps) {
   const initialKind = initial && (KINDS as string[]).includes(initial.sourceType) ? initial.sourceType as PartyKind : null;
   const used = new Set(usedTypes.map(s => s.toLowerCase()));
@@ -142,6 +173,16 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
     [`International ${LABEL[kind][1]}`, shown.filter(p => !isDomestic(p.country))],
   ];
   const loading = !ready[kind];
+  /* Only the first `limit` rows are drawn (in group order); scrolling near the end of the list adds ROWS_STEP more. */
+  const [limit, setLimit] = useState(ROWS_STEP);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => { setLimit(ROWS_STEP); if (listRef.current) listRef.current.scrollTop = 0; }, [kind, q]);
+  let left = limit;
+  const drawn = groups.map(([label, rows]) => { const take = rows.slice(0, Math.max(0, left)); left -= take.length; return [label, rows, take] as const; });
+  const onListScroll = () => {
+    const el = listRef.current;
+    if (el && limit < shown.length && el.scrollTop + el.clientHeight > el.scrollHeight - 400) setLimit(l => l + ROWS_STEP);
+  };
   const one = LABEL[kind][0];
 
   const pickKind = (k: PartyKind) => { if (used.has(k)) return; setKind(k); setSearch(''); setSelected(null); };
@@ -153,30 +194,6 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
       badge: kind.toUpperCase(), referred: referred.trim(), sourceType: kind, sourceId: selected.id, sourceDbId: selected.dbId,
     });
   };
-
-  const row = (p: Entry, picked: boolean, click?: () => void) => (
-    <div key={p.id} className={`ccp-row${picked ? ' is-on' : ''}${click ? '' : ' is-static'}`} role={click ? 'radio' : undefined} aria-checked={click ? picked : undefined}
-      tabIndex={click ? 0 : undefined} onClick={click} onKeyDown={click ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); click(); } } : undefined}>
-      {click && <span className="ccp-radio" />}
-      <span className="ccp-av">{p.initials}</span>
-      <div className="ccp-main">
-        <div className="ccp-l1"><span className="ccp-code">{p.id}</span><b title={p.name}>{p.name}</b>
-          {kind === 'buyer' && (() => { const u = usedAs.get(norm(p.name)); return u?.length ? <span className="ccp-use" title={`Already used as the Same as Customer source for ${u.join(', ')}`}>{COPY}Used for Consignee – {u[0]}{u.length > 1 ? ` +${u.length - 1}` : ''}</span> : null; })()}</div>
-        <div className="ccp-l2">
-          {/* Prototype: type · state, country · contact person. Email / phone only when the list has no contact person. */}
-          {p.type && <><span title={p.type}>{TYPE_IC}{p.type}</span><i /></>}
-          <span>{PIN}{[p.state, has(p.country) ? p.country : ''].filter(Boolean).join(', ') || 'No location'}</span>
-          {p.contact
-            ? <><i /><span title={p.contact}>{USER}{p.contact}</span></>
-            : <>
-              {has(p.email) && <><i /><span title={p.email}>{MAIL}{p.email}</span></>}
-              {has(p.phone) && <><i /><span>{PHONE}{p.phone}</span></>}
-            </>}
-        </div>
-      </div>
-      <span className="ccp-scope">{GLOBE}{isDomestic(p.country) ? 'Domestic' : 'International'}</span>
-    </div>
-  );
 
   return (
     <MasterPopup className="ctc-pop"
@@ -238,7 +255,7 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
             sub={loading ? <Shimmer width={120} height={9} radius={5} /> : `${shown.length} of ${all.length} ${LABEL[kind][1].toLowerCase()} shown`}
             actions={<MasterPopupSearch value={search} onChange={setSearch} placeholder="Search name, code, location, contact..." />}>
             <div className="ccp-menu">
-            <div className="ccp-list" role="radiogroup" aria-label={`Select ${one}`}>
+            <div className="ccp-list" ref={listRef} onScroll={onListScroll} role="radiogroup" aria-label={`Select ${one}`}>
               {loading && (
                 <div className="ccp-grp" aria-busy="true" aria-label={`Loading ${LABEL[kind][1].toLowerCase()}`}>
                   <div className="ccp-grp__hd"><Shimmer width={130} height={9} radius={5} /></div>
@@ -263,10 +280,10 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
                     : `There are no ${LABEL[kind][1].toLowerCase()} to pick yet.`}</small>
                 </div>
               )}
-              {!loading && groups.map(([label, rows]) => rows.length > 0 && (
+              {!loading && drawn.map(([label, rows, take]) => take.length > 0 && (
                 <div className="ccp-grp" key={label}>
                   <div className="ccp-grp__hd">{label}<i>{rows.length}</i></div>
-                  {rows.map(p => row(p, selected?.id === p.id, () => setSelected(p)))}
+                  {take.map(p => <PickRow key={p.id} p={p} picked={selected?.id === p.id} onPick={setSelected} usedFor={kind === 'buyer' ? usedAs.get(norm(p.name)) : undefined} />)}
                 </div>
               ))}
             </div>
@@ -276,7 +293,7 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
       ) : selected && (
         <div className="ccp">
           <MasterPopupCard icon={KIND_ICON.buyer} title="Selected Counterparty" sub={`Picked from the ${one.toLowerCase()} master`}
-            actions={<button type="button" className="ccp-change" onClick={() => setStep(1)}>{PREV}Change</button>}>
+            actions={<MasterHeaderButton ghost onClick={() => setStep(1)}>{PREV}Change</MasterHeaderButton>}>
             <div className="ccp-row is-static is-on">
               <span className="ccp-av">{selected.initials}</span>
               <div className="ccp-main">

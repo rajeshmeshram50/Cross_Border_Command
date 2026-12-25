@@ -20,17 +20,7 @@
 .cvx.al-page .alh2-det{flex:0 1 auto;max-width:min(640px, 48%);}
 .cvx.al-page .alh2-det.is-open{max-width:none;flex:1 1 auto;}
 .cvx.al-page .alh2-meta{margin-left:auto;}
-
-/* The card fills to the bottom of the screen (CvCard sets its min-height): the list grows into the
-   free space, the empty state sits centred in it, and the pager stays pinned at the foot. */
-.cvx.al-page .bst-card{display:flex;flex-direction:column;}
-.cvx.al-page .bst-card>.alh,
-.cvx.al-page .bst-card>.alh-empty,
-.cvx.al-page .bst-card>.cva-shim{flex:1 0 auto;}
-.cvx.al-page .bst-card>.alh-empty{justify-content:center;}
-.cvx.al-page .bst-card>.wl-pager{margin-top:auto;flex-shrink:0;}
 .cvx .cva-busy{opacity:.55;transition:opacity .15s;}
-.cvx .cva-retry{margin-top:8px;}
 .cvx .cva-shim{display:flex;flex-direction:column;gap:10px;padding:14px;}
 .cvx .cva-shim__row{display:flex;align-items:center;gap:12px;height:56px;padding:0 14px;border-radius:14px;background:#f8fcfd;border:1px solid #e6f4f7;}
 .cvx .cva-shim__row i{display:block;height:12px;border-radius:6px;background:linear-gradient(90deg,#eef6f8 25%,#dff0f4 50%,#eef6f8 75%);background-size:200% 100%;animation:cvaShim 1.2s linear infinite;}
@@ -48,7 +38,7 @@
   background: linear-gradient(180deg, rgba(71, 175, 209, 0.12), rgba(72, 163, 208, 0.12));
   border: 1.5px solid rgba(119, 168, 187, 0.3);
 }
-[data-bs-theme="dark"] .cvx.al-page .al-range button {
+[data-bs-theme="dark"] .cvx.al-page .al-range button:not(.is-on) {
   color: #8fb3c2;
 }
 [data-bs-theme="dark"] .cvx.al-page .al-sev--info {
@@ -130,16 +120,6 @@
 [data-bs-theme="dark"] .cvx.al-page .alh-id {
   color: #8fb3c2;
 }
-[data-bs-theme="dark"] .cvx.al-page .alh-empty>span {
-  color: rgba(118, 224, 249, 1);
-  background: linear-gradient(145deg, rgba(26, 243, 255, 0.12), rgba(26, 235, 255, 0.12));
-}
-[data-bs-theme="dark"] .cvx.al-page .alh-empty b {
-  color: #e2f4f8;
-}
-[data-bs-theme="dark"] .cvx.al-page .alh-empty small {
-  color: #8fb3c2;
-}
 [data-bs-theme="dark"] .cvx.al-page .alh-it--critical .alh-card {
   border-color: rgba(96, 187, 210, 0.3) !important;
   background: rgba(255, 255, 255, 0.05) !important;
@@ -170,22 +150,6 @@
 }
 [data-bs-theme="dark"] .cvx.al-page .al-pop__hd b {
   color: #e2f4f8;
-}
-[data-bs-theme="dark"] .cvx.al-page .al-pop__f label {
-  color: rgba(162, 194, 205, 1);
-}
-[data-bs-theme="dark"] .cvx.al-page .al-pop__f input {
-  border: 1.5px solid rgba(116, 164, 190, 0.3);
-  background: rgba(48, 171, 232, 0.12);
-  color: #e2f4f8;
-}
-[data-bs-theme="dark"] .cvx.al-page .al-pop__err {
-  color: rgba(243, 125, 153, 1);
-}
-[data-bs-theme="dark"] .cvx.al-page .al-pop__btn {
-  color: rgba(125, 217, 242, 1);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(26, 243, 255, 0.12));
-  border: 1.5px solid rgba(78, 206, 228, 0.3);
 }
 [data-bs-theme="dark"] .cvx.al-page .alh-card.alh2 {
   background: linear-gradient(100deg, rgba(255, 255, 255, 0.05) 60%, rgba(26, 213, 255, 0.12)) !important;
@@ -280,21 +244,6 @@
   --al-t2: #c4d6de;
   --al-t3: #8aa4b1;
 }
-/* the page card, the tabs row and the search */
-[data-bs-theme="dark"] .cvx.al-page .bst-card {
-  background: var(--al-surf) !important;
-  border: 1px solid var(--al-line) !important;
-  box-shadow: 0 14px 34px -22px rgba(0, 0, 0, .75) !important;
-}
-[data-bs-theme="dark"] .cvx.al-page .tvc-top { background: transparent !important; border-color: var(--al-line) !important; }
-[data-bs-theme="dark"] .cvx.al-page .smt-proctype-tabs { background: rgba(255, 255, 255, .03) !important; border-color: var(--al-line) !important; }
-[data-bs-theme="dark"] .cvx.al-page .smt-proctype-tab:not(.active):not(.is-on) .smt-proctype-tab__lbl { color: var(--al-t2) !important; }
-[data-bs-theme="dark"] .cvx.al-page .bst-search {
-  background: rgba(255, 255, 255, .04) !important;
-  border-color: var(--al-line) !important;
-}
-[data-bs-theme="dark"] .cvx.al-page .bst-search input { color: var(--al-t1) !important; background: transparent !important; }
-[data-bs-theme="dark"] .cvx.al-page .bst-search input::placeholder { color: var(--al-t3) !important; }
 [data-bs-theme="dark"] .cvx.al-page .al-range { background: rgba(255, 255, 255, .03); border-color: var(--al-line); }
 [data-bs-theme="dark"] .cvx.al-page .al-range button:not(.is-on) { color: var(--al-t2); }
 [data-bs-theme="dark"] .cvx.al-page .al-range button:not(.is-on):hover { color: #fff; background: rgba(255, 255, 255, .06); }
@@ -330,36 +279,6 @@
 [data-bs-theme="dark"] .cvx.al-page .alh2-meta span { color: var(--al-t3); }
 [data-bs-theme="dark"] .cvx.al-page .alh-id { color: var(--al-t2); }
 
-/* pager */
-[data-bs-theme="dark"] .cvx.al-page .bst-pager { background: transparent !important; border-color: var(--al-line) !important; }
-[data-bs-theme="dark"] .cvx.al-page .bst-pg-info { color: var(--al-t3) !important; }
-[data-bs-theme="dark"] .cvx.al-page .bst-pg-info b { color: var(--al-t1) !important; }
-[data-bs-theme="dark"] .cvx.al-page .bst-pg-btn,
-[data-bs-theme="dark"] .cvx.al-page .bst-pg-num {
-  color: var(--al-t2) !important;
-  background: rgba(255, 255, 255, .04) !important;
-  border: 1px solid var(--al-line) !important;
-  box-shadow: none !important;
-}
-[data-bs-theme="dark"] .cvx.al-page .bst-pg-btn:hover:not(:disabled),
-[data-bs-theme="dark"] .cvx.al-page .bst-pg-num:hover:not(.is-active) {
-  color: #fff !important;
-  background: rgba(34, 211, 238, .12) !important;
-  border-color: rgba(34, 211, 238, .35) !important;
-}
-[data-bs-theme="dark"] .cvx.al-page .bst-pg-num.is-active {
-  color: #fff !important;
-  background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee) !important;
-  border-color: transparent !important;
-  box-shadow: 0 6px 14px -8px rgba(34, 211, 238, .7) !important;
-}
-[data-bs-theme="dark"] .cvx.al-page .bst-pg-btn:disabled {
-  color: rgba(138, 164, 177, .55) !important;
-  background: rgba(255, 255, 255, .02) !important;
-  border-color: rgba(148, 197, 214, .08) !important;
-  opacity: 1 !important;
-}
-
 /* Custom date range popup · dark mode: a solid panel (the rows behind no longer show through),
    lifted with a shadow, and Apply is the filled primary button again (the generic dark
    .al-pop__btn rule above had turned it into a second ghost button). */
@@ -373,32 +292,15 @@
   padding-bottom: 10px;
   border-bottom: 1px solid rgba(34, 211, 238, .14);
 }
-[data-bs-theme="dark"] .cvx.al-page .al-pop__btn.is-pri {
-  color: #fff !important;
-  border: 0 !important;
-  background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee) !important;
-  box-shadow: 0 8px 18px -8px rgba(8, 145, 178, .7) !important;
-}
-[data-bs-theme="dark"] .cvx.al-page .al-pop__btn.is-pri:hover { filter: brightness(1.08); }
 
 /* The From / To calendar (MasterDatePicker) is portalled to <body> at z-index 11100; the shared
    .al-pop sits at 99999, so the calendar opened behind it. Keep the popup above the page
    (topbar ≈1002) but under the calendar. Audit Logs only. */
 .cvx.al-page .al-pop { z-index: 1060; }
-
-/* Tabs row, as the Figma: tab group · time range · search sit on one 48px line with even 14px
-   gaps; the range group is the same height as the tabs, and the search takes the rest of the row
-   (the old 340px cap left a gap before it). Audit Logs only. */
-.cvx.al-page .al-top { gap: 14px; }
-/* The tab row sits straight in .bst-card (Team / Critical Vault have a padded pane body round it),
-   so .tvc-top's padding:0 left it stuck to the card's top border. Same 10px breathing room. */
-.cvx.al-page .bst-card > .tvc-top.al-top { padding: 10px 12px 0 !important; }
-.cvx.al-page .al-tools { gap: 14px; justify-content: flex-start; align-items: stretch; }
 .cvx.al-page .cva-rangewrap { display: flex; flex-shrink: 0; }
 .cvx.al-page .al-range { height: 48px; box-sizing: border-box; align-items: center; padding: 0 5px; gap: 4px; border-radius: 13px; }
 .cvx.al-page .al-range button { height: 38px; padding: 0 14px; border-radius: 10px; font-size: 12px; }
 .cvx.al-page .al-range .al-cust { display: inline-flex; align-items: center; gap: 6px; }
-.cvx.al-page .al-tools .whm-main-search { flex: 1 1 auto; max-width: none; min-width: 220px; }
 
 /* Custom date range: the From / To date boxes. The CredVault reset (.cvx :where(...) { padding: 0 })
    loads after MasterDatePicker.css at the same specificity and wiped the toggle's 12px inset, so the
@@ -409,14 +311,3 @@
   padding: 0 12px;
   border-radius: 11px;
 }
-
-/* Fit mode (CvCard fit): the card is a column of exactly the space down to the footer - tabs,
-   optional filter chip, the timeline, then the pager. Only the timeline scrolls, so the page itself
-   never does (a whole-page scroll here lagged). */
-.cvx.al-page .bst-card{display:flex;flex-direction:column;}
-.cvx.al-page .bst-card > *{flex-shrink:0;}
-.cvx.al-page .bst-card > :is(.alh,.alh-empty){flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;}
-/* The timeline has 14px of top padding and a sticky header stops inside that padding, so the first
-   event of the stuck day showed through the 14px gap above its own header. -14px pins the header flush
-   with the top edge of the scrolling timeline. */
-.cvx.al-page .bst-card > .alh .alh-day__hd{top:-14px;}

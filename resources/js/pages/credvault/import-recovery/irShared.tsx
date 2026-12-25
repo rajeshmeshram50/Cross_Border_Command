@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
 import type { PageMeta, TransferRow } from '../cvApi';
-import WorklistPager from '../../../components/ui/WorklistPager';
-import { Svg, bytes, fmtDay, fmtTime, initials } from '../shared';
+import {
+  MasterToolbar, MasterToolbarTitle, MkClip, MkCodeChip, MkDash, MkId, MkLine, MkPill, MkSr, MkTag, MkTwoLine, TableFooter, type MasterColumn,
+} from '../../../components/master-kit';
+import { CvEmpty, CvTable, DateCell, PersonCell, Svg, bytes } from '../shared';
 
 export const IR_I = {
   up: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
@@ -34,122 +35,55 @@ export function fmtIcon(f?: string | null): string {
   return IR_I.file;
 }
 
-export function IrCard({ icon, title, sub, extra, className, children }: {
-  icon: string; title: ReactNode; sub: ReactNode; extra?: ReactNode; className?: string; children: ReactNode;
-}) {
-  return (
-    <section className={`tv-pane tv-pane--r${className ? ` ${className}` : ''}`} style={{ minHeight: 0 }}>
-      <div className="tv-pane__hd">
-        <span className="tv-pane__ico"><Svg d={icon} size={14} sw={2.1} /></span>
-        <div className="tv-pane__t"><b>{title}</b><small>{sub}</small></div>
-        {extra}
-      </div>
-      <div className="tv-pane__bd tvc-bd">{children}</div>
-    </section>
-  );
-}
-
-function Who({ t }: { t: TransferRow }) {
-  return (
-    <div className="mv-ownc">
-      <span className="mv-ownc__av">{initials(t.by)}</span>
-      <div><b>{t.by_me ? 'You' : (t.by ?? '—')}</b><span className="al-sub">{t.by_role ?? ''}</span></div>
-    </div>
-  );
-}
-function When({ iso }: { iso: string | null }) {
-  return <div className="whm-idcell"><b className="mv-upd-d">{fmtDay(iso)}</b><span className="whm-iddate">{fmtTime(iso)}</span></div>;
-}
-function FmtBadge({ t }: { t: TransferRow }) {
-  return <span className="ir-fmt"><Svg d={fmtIcon(t.format)} size={11} />{t.format_label || 'CSV'}</span>;
-}
-
-type Col = [label: string, align: 'c' | 'l', width: number];
-const IMPORT_COLS: Col[] = [['Sr. No', 'c', 64], ['Import ID', 'c', 105], ['Imported On', 'c', 120], ['Imported By', 'l', 190], ['File', 'l', 210], ['Format', 'c', 100], ['Imported', 'c', 90], ['Skipped', 'c', 85], ['Weak', 'c', 80], ['Duplicates', 'c', 95]];
-const BACKUP_COLS: Col[] = [['Sr. No', 'c', 64], ['Backup ID', 'c', 105], ['Downloaded On', 'c', 125], ['Downloaded By', 'l', 190], ['Format', 'c', 100], ['Scope', 'c', 110], ['Items', 'c', 75], ['Size', 'c', 80], ['Protection', 'c', 150], ['Status', 'c', 110]];
+const start = (meta: PageMeta | null) => (meta ? (meta.current_page - 1) * meta.per_page : 0);
+const cols = (kind: 'import' | 'backup', from: number): MasterColumn<TransferRow>[] => {
+  const by: MasterColumn<TransferRow> = { key: 'by', label: kind === 'import' ? 'Imported By' : 'Downloaded By', width: 190, align: 'left',
+    render: t => <PersonCell name={t.by_me ? 'You' : t.by}>{t.by_role && <MkLine>{t.by_role}</MkLine>}</PersonCell> };
+  const fmt: MasterColumn<TransferRow> = { key: 'fmt', label: 'Format', width: 110, render: t => <MkPill icon={<Svg d={fmtIcon(t.format)} />}>{t.format_label || 'CSV'}</MkPill> };
+  const lead: MasterColumn<TransferRow>[] = [
+    { key: 'sr', label: 'Sr. No', width: 56, render: (_t, i) => <MkSr n={from + i + 1} /> },
+    { key: 'id', label: kind === 'import' ? 'Import ID' : 'Backup ID', width: 110, render: t => <MkCodeChip>{t.code}</MkCodeChip> },
+    { key: 'on', label: kind === 'import' ? 'Imported On' : 'Downloaded On', width: 120, render: t => <DateCell iso={t.at} /> },
+    by,
+  ];
+  if (kind === 'import') {
+    return [...lead,
+    { key: 'file', label: 'File', width: 260, align: 'left',
+      render: t => <MkTwoLine title={<MkClip text={t.file_name || '—'} max={34} />} sub={`${t.source ?? ''} · into ${t.scope_label ?? 'My Vault'}`} /> },
+      fmt,
+    { key: 'n', label: 'Imported', width: 90, render: t => <MkId>{t.items}</MkId> },
+    { key: 'skip', label: 'Skipped', width: 90, render: t => <MkId>{t.skipped || 0}</MkId> },
+    { key: 'weak', label: 'Weak', width: 90, render: t => <MkPill tone={t.weak ? 'crimson' : 'grey'}>{t.weak}</MkPill> },
+    { key: 'dup', label: 'Duplicates', width: 100, render: t => <MkPill tone={t.duplicates ? 'amber' : 'grey'}>{t.duplicates}</MkPill> },
+    ];
+  }
+  const ok = (t: TransferRow) => t.status !== 'failed';
+  return [...lead, fmt,
+  { key: 'scope', label: 'Scope', width: 120, render: t => (t.scope_label ? <MkTag>{t.scope_label}</MkTag> : <MkDash />) },
+  { key: 'n', label: 'Items', width: 80, render: t => (ok(t) ? <MkId>{t.items}</MkId> : <MkDash />) },
+  { key: 'size', label: 'Size', width: 90, render: t => (ok(t) && t.size_bytes ? <MkId>{bytes(t.size_bytes)}</MkId> : <MkDash />) },
+  { key: 'lock', label: 'Protection', width: 160,
+    render: t => (t.locked ? <MkPill tone="cyan" icon={<Svg d={IR_I.lock} />}>Password locked</MkPill> : <MkPill tone="grey" icon={<Svg d={IR_I.unlock} />}>Not locked</MkPill>) },
+  { key: 'status', label: 'Status', width: 130, render: t => <MkPill dot tone={ok(t) ? 'green' : 'crimson'} title={t.failure_reason ?? undefined}>{ok(t) ? 'Downloaded' : 'Failed'}</MkPill> },
+  ];
+};
 
 export function HistoryCard({ kind, rows, meta, loading, error, onPage, onPageSize, searching, shimmer }: {
   kind: 'import' | 'backup'; rows: TransferRow[]; meta: PageMeta | null; loading: boolean; error: string; onPage: (p: number) => void;
   onPageSize?: (n: number) => void; searching?: boolean; shimmer?: boolean;
 }) {
-  const head = kind === 'import' ? IMPORT_COLS : BACKUP_COLS;
-  const start = meta ? (meta.current_page - 1) * meta.per_page : 0;
-  const td = (i: number, node: ReactNode) => <td className={`ir-a${head[i][1]}`}>{node}</td>;
-
-  let body: ReactNode;
-  if (shimmer || (loading && !rows.length)) {
-    body = Array.from({ length: 3 }, (_, r) => (
-      <tr key={r} className="cv-shimrow">{head.map((_, c) => <td key={c}><i style={{ width: `${55 + ((r * 7 + c * 13) % 40)}%` }} /></td>)}</tr>
-    ));
-  } else if (error || !rows.length) {
-    body = (
-      <tr><td colSpan={10} className="mv-empty"><div className="mv-empty__box">
-        <div className="mv-empty__ico"><Svg d={error ? IR_I.warn : IR_I.hist} size={24} /></div>
-        <div className="mv-empty__t">{error ? 'Could not load the history' : searching ? 'No matching records' : 'Nothing here yet'}</div>
-        <div className="mv-empty__s">{error || (searching ? 'Nothing matches your search. Try a different word or clear the search.' : kind === 'import' ? 'Imports you run will be listed here.' : 'Backups you download will be listed here.')}</div>
-      </div></td></tr>
-    );
-  } else if (kind === 'import') {
-    body = rows.map((h, i) => (
-      <tr key={h.id}>
-        {td(0, <span className="whm-sr">{start + i + 1}</span>)}
-        {td(1, <span className="whm-idpill">{h.code}</span>)}
-        {td(2, <When iso={h.at} />)}
-        {td(3, <Who t={h} />)}
-        {td(4, <div className="ix-fc"><b title={h.file_name ?? ''}>{h.file_name || '—'}</b><small>{h.source ?? ''} · into {h.scope_label ?? 'My Vault'}</small></div>)}
-        {td(5, <FmtBadge t={h} />)}
-        {td(6, <b className="ir-n">{h.items}</b>)}
-        {td(7, <b className="ir-n is-mute">{h.skipped || 0}</b>)}
-        {td(8, <span className={`ir-cnt${h.weak ? ' is-bad' : ''}`}>{h.weak}</span>)}
-        {td(9, <span className={`ir-cnt${h.duplicates ? ' is-warn' : ''}`}>{h.duplicates}</span>)}
-      </tr>
-    ));
-  } else {
-    body = rows.map((h, i) => {
-      const ok = h.status !== 'failed';
-      return (
-        <tr key={h.id}>
-          {td(0, <span className="whm-sr">{start + i + 1}</span>)}
-          {td(1, <span className="whm-idpill">{h.code}</span>)}
-          {td(2, <When iso={h.at} />)}
-          {td(3, <Who t={h} />)}
-          {td(4, <FmtBadge t={h} />)}
-          {td(5, <span className="ir-src">{h.scope_label ?? '—'}</span>)}
-          {td(6, <b className="ir-n">{ok ? h.items : '—'}</b>)}
-          {td(7, <span className="ir-src">{ok && h.size_bytes ? bytes(h.size_bytes) : '—'}</span>)}
-          {td(8, h.locked
-            ? <span className="ix-lk is-on"><Svg d={IR_I.lock} size={11} />Password locked</span>
-            : <span className="ix-lk"><Svg d={IR_I.unlock} size={11} />Not locked</span>)}
-          {td(9, <span className={`ir-st ir-st--${ok ? 'ok' : 'bad'}`} title={h.failure_reason ?? undefined}><i />{ok ? 'Downloaded' : 'Failed'}</span>)}
-        </tr>
-      );
-    });
-  }
-
+  const imp = kind === 'import';
   return (
-    <IrCard icon={IR_I.hist} className="ir-hist"
-      title={kind === 'import' ? 'Imported Credentials History' : 'Downloaded Backup History'}
-      sub={kind === 'import' ? 'Every import into My Vault — who ran it, which file and what was checked' : 'Every backup download — format, scope and whether it was password-locked'}
-      extra={<span className="znm-flag mv-2on">{meta?.total ?? 0} records</span>}>
-      <div className="tvc-list">
-        <div className="whm-tblwrap">
-          <table className="whm-tbl mv-tbl">
-            <colgroup>{head.map(c => <col key={c[0]} style={{ width: c[2] }} />)}</colgroup>
-            <thead><tr>{head.map(c => <th key={c[0]} className={`ir-a${c[1]}`}>{c[0]}</th>)}</tr></thead>
-            <tbody>{body}</tbody>
-          </table>
-        </div>
-        <WorklistPager className="wl-teal" loading={loading} total={error ? 0 : meta?.total ?? 0}
-          page={meta?.current_page ?? 1} pageSize={meta?.per_page ?? 10} onPage={onPage} onPageSize={onPageSize} />
-      </div>
-    </IrCard>
-  );
-}
-
-export function ImportVeil({ label }: { label: string }) {
-  return (
-    <div role="status" aria-live="polite" aria-busy="true" className="cv-lock">
-      <div className="cv-lock__box"><span className="cv-lock__spin" />{label}</div>
-    </div>
+    <>
+      <MasterToolbar tabs={<MasterToolbarTitle icon={<Svg d={IR_I.hist} />} count={meta?.total ?? null}
+        title={imp ? 'Imported Credentials History' : 'Downloaded Backup History'}
+        sub={imp ? 'Every import into My Vault — who ran it, which file and what was checked' : 'Every backup download — format, scope and whether it was password-locked'} />} />
+      <CvTable columns={cols(kind, start(meta))} rows={error ? [] : rows} rowKey={t => t.id} loading={!!shimmer || (loading && !rows.length)} skeletonRows={3}
+        empty={<CvEmpty icon={error ? IR_I.warn : IR_I.hist}
+          title={error ? 'Could not load the history' : searching ? 'No matching records' : 'Nothing here yet'}
+          sub={error || (searching ? 'Nothing matches your search. Try a different word or clear the search.' : imp ? 'Imports you run will be listed here.' : 'Backups you download will be listed here.')} />} />
+      <TableFooter loading={loading} unit={imp ? 'imports' : 'backups'} total={error ? 0 : meta?.total ?? 0}
+        page={meta?.current_page ?? 1} pageSize={meta?.per_page ?? 10} onPage={onPage} onPageSize={onPageSize} />
+    </>
   );
 }

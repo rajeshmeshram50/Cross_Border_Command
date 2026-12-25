@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../../../api';
-import { MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterIcon, MasterField, MasterPicker } from '../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterIcon, MasterField, MasterPicker, MkClip } from '../../../components/master-kit';
 import type { MasterPickOption } from '../../../components/master-kit/MasterPicker';
 
 type Person = { key: string; name: string; email: string; role: string; dept: string; desig: string; branch: string; code?: string; status?: string };
@@ -12,9 +12,10 @@ const I = {
   send: <><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></>,
   file: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="16" y2="17" /></>,
   users: <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>,
-  dept: <><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="22" x2="9" y2="18" /><line x1="15" y1="22" x2="15" y2="18" /><line x1="8" y1="6" x2="8.01" y2="6" /><line x1="16" y1="6" x2="16.01" y2="6" /><line x1="8" y1="10" x2="8.01" y2="10" /><line x1="16" y1="10" x2="16.01" y2="10" /></>,
-  user: <><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>,
-  shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />,
+  // Department: org chart · Designation: briefcase · Role: shield with a check.
+  dept: <><rect x="9" y="2" width="6" height="5" rx="1" /><rect x="2" y="17" width="6" height="5" rx="1" /><rect x="16" y="17" width="6" height="5" rx="1" /><path d="M5 17v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" /><line x1="12" y1="7" x2="12" y2="13" /></>,
+  desig: <><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" /><path d="M2 13h20" /></>,
+  role: <><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></>,
 };
 const initials = (s: string) => (s || '').trim().split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?';
 const dmy = (iso?: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
@@ -27,9 +28,11 @@ function fromRow(e: Record<string, unknown>): Person {
   const name = String(e.name ?? 'User');
   const email = String(e.email ?? '');
   const code = String(e.emp_code ?? e.employee_code ?? '');
+  // The employee's role (Employee Master primary role); until the API sends it, the user type stands in.
+  const apiRole = e.role ? String(e.role) : '';
   return {
     key: keyOf(name, email), name, email, dept, desig, code,
-    role: ut === 'branch_user' ? 'Director / CEO' : ut === 'client_admin' ? 'Client Administrator' : (desig || 'Employee'),
+    role: apiRole || (ut === 'branch_user' ? 'Director / CEO' : ut === 'client_admin' ? 'Client Administrator' : (desig || 'Employee')),
     branch: e.branch_name ? String(e.branch_name) : '',
   };
 }
@@ -79,7 +82,8 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
       tag: at > -1 ? { label: `Approver ${at + 1}` } : undefined,
       status: p.status === 'approved' ? { label: 'Approved', ok: true } : p.status === 'rejected' ? { label: 'Rejected', ok: false } : undefined,
       code: p.code || undefined,
-      meta: [{ icon: svg(I.dept, 2.2), text: p.dept || '—' }, { icon: svg(I.user, 2.2), text: p.desig || '—' }, { icon: svg(I.shield, 2.2), text: p.role || '—' }],
+      // Always Department · Designation · Role, in the order the list heading names them ("—" when not set).
+      meta: [{ icon: svg(I.dept, 2.2), text: p.dept || '—' }, { icon: svg(I.desig, 2.2), text: p.desig || '—' }, { icon: svg(I.role, 2.2), text: p.role || '—' }],
       keywords: [p.code, p.email, p.branch, p.role].filter(Boolean).join(' '),
     };
   });
@@ -110,7 +114,7 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
       </>}>
       <div className="ctca-ctx">
         <span className="ctca-ctx__ic">{svg(I.file)}</span>
-        <div className="ctca-ctx__t"><b title={title}>{title || 'Untitled contract'}</b><small>{sub}</small></div>
+        <div className="ctca-ctx__t"><b><MkClip text={title || 'Untitled contract'} max={60} /></b><small><MkClip text={sub} max={80} /></small></div>
         {!!version && <span className="ctca-pill"><i />Contract V{version}</span>}
       </div>
       <MasterPopupCard icon={svg(I.users)} title="Select Internal Approvers"
@@ -118,9 +122,10 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
         <div className="ctca-card">
           <MasterField label="Internal Approvers" required error={tried && !n ? 'Select at least one internal approver' : undefined}>
             <MasterPicker options={options} selected={sel} onChange={setSel} loading={loading} noun="approver"
-              tick flat snug softCode hideCount footer showCount pageSize={50} groupIcon={svg(I.users)} chipIcon={svg(I.users)}
+              tick flat snug softCode hideCount showCount chipCode pageSize={50} menuClassName="ctc-pick-menu" groupIcon={svg(I.users)} chipIcon={svg(I.users)}
               placeholder={loading ? 'Loading…' : (people.length ? 'Select internal approvers' : 'No internal approvers available')}
-              groupTitle="Active internal approvers · Employee Master" searchPlaceholder="Search by name, code, department, designation or role…" />
+              emptyHint="Select one or more internal approvers to see them here, in approval order." emptyIcon={svg(I.users)}
+              groupTitle="Active internal approvers · Employee Master" groupHint="Department · Designation · Role" searchPlaceholder="Search by name, code, department, designation or role…" />
           </MasterField>
         </div>
       </MasterPopupCard>
