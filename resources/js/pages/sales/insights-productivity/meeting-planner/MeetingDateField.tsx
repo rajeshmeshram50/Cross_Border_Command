@@ -1,5 +1,5 @@
 /**
- * Planner date field (prototype .mtf-trig + .sh-cal): a field-style button showing dd/mm/yyyy that opens a
+ * Planner date field (prototype .mtf-trig + .sh-cal): a field-style button showing DD-Mon-YYYY (the app's date display) that opens a
  * month calendar (Sunday first) with Today / Tomorrow / +7 days. Days before minDate cannot be picked.
  * Value in and out is YYYY-MM-DD, the same as the kit MasterDateField it replaces in the planner forms.
  */
@@ -69,7 +69,6 @@ export function MeetingDateField({ value, onChange, minDate, invalid, placeholde
   const today = todayIso();
   const lead = new Date(view.y, view.m, 1).getDay();
   const days = new Date(view.y, view.m + 1, 0).getDate();
-  const prevBlocked = !!minDate && isoOf(new Date(view.y, view.m, 0)) < minDate;
   const quick: [string, string][] = [['Today', today], ['Tomorrow', addDays(today, 1)], ['+7 days', addDays(today, 7)]];
 
   return (
@@ -83,7 +82,7 @@ export function MeetingDateField({ value, onChange, minDate, invalid, placeholde
         <div ref={pop} className="mk-mt-cal" role="dialog" aria-label="Choose a date"
           style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}>
           <div className="mk-mt-cal__hd">
-            <button type="button" className="mk-mt-cal__nav" disabled={prevBlocked} onClick={() => nav(-1)} aria-label="Previous month">{MasterIcon.chevronLeft(14, 2.6)}</button>
+            <button type="button" className="mk-mt-cal__nav" onClick={() => nav(-1)} aria-label="Previous month">{MasterIcon.chevronLeft(14, 2.6)}</button>
             <b>{MONTHS[view.m]} {view.y}</b>
             <button type="button" className="mk-mt-cal__nav" onClick={() => nav(1)} aria-label="Next month">{MasterIcon.chevronRight(14, 2.6)}</button>
           </div>

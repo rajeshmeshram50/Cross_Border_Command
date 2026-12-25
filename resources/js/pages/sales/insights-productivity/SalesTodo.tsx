@@ -24,7 +24,7 @@ import { loadMeetingOptions } from './meeting-planner/meetingOptions';
 import CalendarShimmer from './meeting-planner/CalendarShimmer';
 import {
   TO_API, dmy, initials, isFinal, slot, toMeeting,
-  type Meeting, type MeetingMode, type StatusFilter,
+  type CalendarCache, type Meeting, type MeetingMode, type StatusFilter,
 } from './meeting-planner/meetingModel';
 import './meeting-planner/MeetingPlanner.css';
 
@@ -94,6 +94,11 @@ export default function SalesTodo() {
     cache.current.delete(k); cache.current.set(k, d);
     if (cache.current.size > CACHE_MAX) cache.current.delete(cache.current.keys().next().value!);
   };
+
+  /* Calendar months already loaded (both tabs), kept while the planner is open, so switching back to the calendar
+     or to the other tab draws the month at once instead of a skeleton. Lives with this page (not the module): a
+     sign-out drops it with the page. */
+  const calCache = useRef<CalendarCache>(new Map());
 
   const reqRef = useRef(0);
   const fetchPage = useCallback((q: typeof query, k: string, quiet = false) => {
@@ -309,7 +314,7 @@ export default function SalesTodo() {
         <MasterScrollArea>
           {view === 'cal' ? (
             <Suspense fallback={<CalendarShimmer />}>
-              <MeetingCalendar query={calQuery} version={version} mode={mode} sub={sub} onSub={changeSub} canAdd={canAdd} denyEdit={denyEdit} {...h} />
+              <MeetingCalendar query={calQuery} cache={calCache.current} version={version} mode={mode} sub={sub} onSub={changeSub} canAdd={canAdd} denyEdit={denyEdit} {...h} />
             </Suspense>
           ) : loading && !shown ? (
             /* As the Customers list: ShimmerTable, one bar per column; at least 10 rows, up to the page size. */

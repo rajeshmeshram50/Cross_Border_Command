@@ -43,6 +43,9 @@ export type Meeting = {
   notes: MeetingNotes;
 };
 
+/** A loaded calendar range (the month grid's meetings and the "Up next" list), keyed by query + range + version. */
+export type CalendarCache = Map<string, { rows: Meeting[]; later: Meeting[] }>;
+
 const FROM_API: Record<ApiStatus, MeetingStatus> = {
   'In Progress': 'Pending', Done: 'Completed', Postponed: 'Postponed', Cancelled: 'Cancelled',
 };
@@ -139,11 +142,11 @@ export const isoOf = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${
 export const todayIso = () => isoOf(new Date());
 export const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + n); return isoOf(d); };
 
-/** YYYY-MM-DD (or a full timestamp) → dd/mm/yyyy. */
+/** YYYY-MM-DD (or a full timestamp) → DD-Mon-YYYY (25-Dec-2026), the app's date display (kit MasterDatePicker, CLM lists). */
 export const dmy = (v: string | null | undefined) => {
   if (!v) return '';
   const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00`) : new Date(v);
-  return Number.isNaN(d.getTime()) ? '' : `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`;
+  return Number.isNaN(d.getTime()) ? '' : `${p2(d.getDate())}-${MONTHS[d.getMonth()].slice(0, 3)}-${d.getFullYear()}`;
 };
 
 export const toMin = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return (h || 0) * 60 + (m || 0); };

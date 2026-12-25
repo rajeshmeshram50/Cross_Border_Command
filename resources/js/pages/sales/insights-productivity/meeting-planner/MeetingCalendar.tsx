@@ -15,11 +15,13 @@ import './MeetingCalendar.css';
 import { MeetingActions, StatusPill, lockLabel, type MeetingHandlers } from './MeetingBits';
 import {
   MONTHS, STATUS_KEY, WEEKDAYS, addDays, dmy, doneWait, initials, isFinal, isOverdue, isoOf, slot, startsAt, todayIso, hm12, toMeeting,
-  type Meeting, type MeetingMode, type StatusFilter,
+  type CalendarCache, type Meeting, type MeetingMode, type StatusFilter,
 } from './meetingModel';
 
 const cx = (...n: (string | false | null | undefined)[]) => n.filter(Boolean).join(' ');
 const keyOf = (m: Meeting) => (isOverdue(m) ? 'od' : STATUS_KEY[m.status]);
+/** Status chip / filter match: a pending or postponed meeting past its end time counts as Overdue only, not under its status. */
+const inStatus = (m: Meeting, s: Meeting['status']) => m.status === s && !isOverdue(m);
 const movable = (m: Meeting) => m.status === 'Pending' || m.status === 'Postponed';
 
 type Handlers = MeetingHandlers & { onAdd: (date: string) => void };
@@ -28,10 +30,14 @@ type Float = { id: number; rect: DOMRect };
 
 /** Upcoming meetings fetched for "Up next" (enough to skip completed / cancelled ones). */
 const UP_NEXT_FETCH = 50;
+/** Ranges kept in the page's calendar cache (oldest dropped first). */
+const CAL_CACHE_MAX = 12;
 
-export default function MeetingCalendar({ query, version, mode, sub, onSub, canAdd, denyEdit, ...h }: Handlers & {
+export default function MeetingCalendar({ query, cache, version, mode, sub, onSub, canAdd, denyEdit, ...h }: Handlers & {
   /** Scope, tab and search of the page; the calendar adds the date range. */
   query: MeetingQuery;
+  /** Ranges already loaded, owned by the page so they outlive a switch to the list view. */
+  cache: CalendarCache;
   /** Changes after every save, so the month reloads. */
   version: number;
   mode: MeetingMode;
@@ -44,8 +50,6 @@ export default function MeetingCalendar({ query, version, mode, sub, onSub, canA
   const today = todayIso();
   const [ym, setYm] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [sel, setSel] = useState(today);
-  /** First day of the side panel's 7-day strip (see the strip below). */
-  const [stripFrom, setStripFrom] = useState(today);
   const [od, setOd] = useState(false);
   const [tip, setTip] = useState<Float | null>(null);
   const [peek, setPeek] = useState<Float | null>(null);
@@ -61,28 +65,42 @@ export default function MeetingCalendar({ query, version, mode, sub, onSub, canA
   const from = isoOf(new Date(ym.y, ym.m, 1 - lead));
   const to = addDays(from, cells + 6);
 
-  const [rows, setRows] = useState<Meeting[] | null>(null);
-  const [later, setLater] = useState<Meeting[]>([]);
+  const qKey = JSON.stringify(query);
+  /* What the grid shows, read while rendering so a range seen before (switch back to the calendar, the other tab,
+     an earlier month) is there from the very first frame: no skeleton, and never the old tab's meetings under the
+     new tab. Not seen yet: the last loaded range of this tab stays until its data lands (the pills then fade in);
+     another tab not loaded yet shows the skeleton. */
+  const [data, setData] = useState<{ type: MeetingQuery['type']; rows: Meeting[]; later: Meeting[] } | null>(null);
+  const hitNow = cache.get(`${qKey}|${from}|${to}|${today}|${version}`);
+  const cur = hitNow ?? (data?.type === query.type ? data : null);
+  const rows = cur?.rows ?? null;
+  const later = cur?.later ?? [];
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const qKey = JSON.stringify(query);
   const reqRef = useRef(0);
-  const typeRef = useRef(query.type);
   useEffect(() => {
     const token = ++reqRef.current;
     const q: MeetingQuery = JSON.parse(qKey);
-    setFailed(false);
-    // Another tab: drop the old tab's meetings (skeleton) instead of showing them under the new tab.
-    if (q.type !== typeRef.current) { typeRef.current = q.type; setRows(null); }
-    Promise.all([
-      meetingsApi.all({ ...q, date_from: from, date_to: to }),
-      meetingsApi.soonest({ ...q, date_from: today }, UP_NEXT_FETCH),
+    const keyOf = (x: MeetingQuery) => `${JSON.stringify(x)}|${from}|${to}|${today}|${version}`;
+    const load = (x: MeetingQuery) => Promise.all([
+      meetingsApi.all({ ...x, date_from: from, date_to: to }),
+      meetingsApi.soonest({ ...x, date_from: today }, UP_NEXT_FETCH),
     ]).then(([inRange, next]) => {
+      const d = { rows: inRange.map(toMeeting), later: next.map(toMeeting) };
+      cache.delete(keyOf(x)); cache.set(keyOf(x), d);
+      if (cache.size > CAL_CACHE_MAX) cache.delete(cache.keys().next().value!);
+      return d;
+    });
+    setFailed(false);
+    // Always fetched: a cached range is on screen already and is refreshed quietly.
+    load(q).then(d => {
       if (token !== reqRef.current) return;
-      setRows(inRange.map(toMeeting));
-      setLater(next.map(toMeeting));
+      setData({ type: q.type, ...d });
+      // The other tab's same range, in the background, so switching tabs shows its month without a skeleton.
+      const other: MeetingQuery = { ...q, type: q.type === 'virtual' ? 'physical' : 'virtual' };
+      if (!cache.has(keyOf(other))) load(other).catch(() => { /* fetched again when that tab opens */ });
     }).catch(() => { if (token === reqRef.current) setFailed(true); });
-  }, [qKey, from, to, today, version, retry]);
+  }, [qKey, from, to, today, version, retry, cache]);
 
   /* The page scrolls inside the planner's scroll area, not the window: size the sticky side panel to that area
      (less the 12px top offset and 12px air below), so it never outgrows it and slides under the toolbar. */
@@ -114,7 +132,7 @@ export default function MeetingCalendar({ query, version, mode, sub, onSub, canA
   }, [peek]);
 
   const all = useMemo(() => rows ?? [], [rows]);
-  const shown = useMemo(() => all.filter(x => (sub === 'all' || x.status === sub) && (!od || isOverdue(x))), [all, sub, od]);
+  const shown = useMemo(() => all.filter(x => (sub === 'all' || inStatus(x, sub)) && (!od || isOverdue(x))), [all, sub, od]);
   const byDay = useMemo(() => {
     const map = new Map<string, Meeting[]>();
     for (const x of shown) { const l = map.get(x.date); if (l) l.push(x); else map.set(x.date, [x]); }
@@ -124,7 +142,7 @@ export default function MeetingCalendar({ query, version, mode, sub, onSub, canA
 
   const monthKey = `${ym.y}-${String(ym.m + 1).padStart(2, '0')}`;
   const month = useMemo(() => all.filter(x => x.date.slice(0, 7) === monthKey), [all, monthKey]);
-  const count = (s: Meeting['status']) => month.filter(x => x.status === s).length;
+  const count = (s: Meeting['status']) => month.filter(x => inStatus(x, s)).length;
 
   const byId = (id: number) => all.find(x => x.id === id) ?? later.find(x => x.id === id);
   const selDate = new Date(`${sel}T00:00:00`);
@@ -178,7 +196,9 @@ export default function MeetingCalendar({ query, version, mode, sub, onSub, canA
     const d = new Date(ym.y, ym.m, 1 - lead + i), k = isoOf(d), items = byDay.get(k) ?? [];
     const out = d.getMonth() !== ym.m, past = k < today, wk = d.getDay() === 0 || d.getDay() === 6;
     grid.push(
-      <div key={k} role="button" tabIndex={0} style={{ ['--i' as string]: i }}
+      // Keyed by position: a month change rewrites the same 35/42 tiles instead of re-mounting them, so their entry
+      // animation plays once (first load) and the grid never flashes when months, filters or data change.
+      <div key={i} role="button" tabIndex={0} style={{ ['--i' as string]: i }}
         className={cx('mk-cal-c', out && 'is-out', k === today && 'is-today', k === sel && 'is-sel', past && 'is-past', wk && 'is-wk',
           drop?.k === k && (drop.ok ? 'is-drop' : 'is-nodrop'))}
         onClick={() => pick(k)} onKeyDown={e => { if (e.key === 'Enter') pick(k); }}
@@ -214,14 +234,13 @@ export default function MeetingCalendar({ query, version, mode, sub, onSub, canA
     );
   }
 
-  /* The strip keeps its window while the picked day is inside it, so a click only moves the highlight (no jump of
-     every tab). It restarts at the picked day when that day falls outside it, or before the loaded range. */
-  if (sel < stripFrom || sel > addDays(stripFrom, 6) || stripFrom < from) setStripFrom(sel);
+  /* As in the prototype, the strip starts at the picked day, so that day is always the first (active) tab. The tabs are
+     keyed by position, not date: a pick only rewrites their text, the same seven buttons stay (nothing re-mounts or flashes). */
   const strip: ReactNode[] = [];
   for (let j = 0; j < 7; j++) {
-    const k = addDays(stripFrom, j), d = new Date(`${k}T00:00:00`), n = byDay.get(k)?.length ?? 0;
+    const k = addDays(sel, j), d = new Date(`${k}T00:00:00`), n = byDay.get(k)?.length ?? 0;
     strip.push(
-      <button key={k} type="button" className={cx('mk-cal-ws', k === sel && 'is-on', k === today && 'is-tdy')} onClick={() => pick(k)} aria-label={`${dmy(k)}, ${n} meetings`}>
+      <button key={j} type="button" className={cx('mk-cal-ws', j === 0 && 'is-on', k === today && 'is-tdy')} onClick={() => pick(k)} aria-label={`${dmy(k)}, ${n} meetings`} aria-pressed={j === 0}>
         <small>{WEEKDAYS[d.getDay()].slice(0, 2)}</small><b>{d.getDate()}</b><i>{Array.from({ length: Math.min(n, 3) }, (_, z) => <em key={z} />)}</i>
       </button>,
     );
