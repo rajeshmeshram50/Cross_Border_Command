@@ -311,7 +311,7 @@ export function CtcCounterpartiesPopup({ code, title, dbId, names, labeled, onCl
       <MkSr n={i + 1} />,
       <MkTwoLine title={<MkClip text={p.name || '—'} max={30} />}
         sub={<MkRow>{p.source_id && <MkCode code={p.source_id} />}{typeOf(p)}</MkRow>} />,
-      p.referred ? <MkPill tone="teal" dot><MkClip text={p.referred} max={22} /></MkPill> : <MkDash />
+      p.referred ? <MkPill tone="teal" icon={IC.tag}><MkClip text={p.referred} max={22} /></MkPill> : <MkDash />
     ];
     if (!rec) return [...party, <MkDash />, <MkDash />, <MkDash />];
     const person = rec.name || '';

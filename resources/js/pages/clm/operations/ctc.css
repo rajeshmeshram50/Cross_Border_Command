@@ -872,10 +872,12 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .cpc-tile__t > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 12px/1.25 'DM Sans', system-ui, sans-serif; color: #0c2c3a; }
 .cpc-tile__t > b.is-nil { font-weight: 500; color: #94a3b8; }
 .cpt-wrap { overflow: hidden; border: 1px solid #d7eef4; border-radius: 12px; font-family: 'DM Sans', system-ui, sans-serif; }
-.cpt { width: 100%; min-width: 0; border-collapse: collapse; table-layout: fixed; }
+/* Zoomed in (125–175%) the table keeps its width and the rows scroll sideways, bar above the footer. */
+.cpt-scroll { overflow-x: auto; overflow-y: hidden; }
+.cpt { width: 100%; min-width: 820px; border-collapse: collapse; table-layout: fixed; }
 .cpt-c1 { width: 52px; }
-.cpt-c3 { width: 20%; }
-.cpt-c4 { width: 24%; }
+.cpt-c3 { width: 18%; }
+.cpt-c4 { width: 22%; }
 .cpt-c5 { width: 152px; }
 .cpt th { padding: 8px; overflow: hidden; border-bottom: 1px solid #d7eef4; background: linear-gradient(#f0fbfd, #e6f7fb); text-align: left; text-overflow: ellipsis; white-space: nowrap; font: 800 9.5px/1.3 'DM Sans', system-ui, sans-serif; letter-spacing: .07em; text-transform: uppercase; color: #0e7490; }
 .cpt td { padding: 8px; border-bottom: 1px solid #eef6f8; vertical-align: middle; font: 600 12.5px 'DM Sans', system-ui, sans-serif; color: #0f172a; }
@@ -887,6 +889,9 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .cpt-av { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 11px; background: linear-gradient(140deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 6px 14px -8px rgba(8, 145, 178, .7); font: 800 12px/1 'DM Sans', system-ui, sans-serif; color: #fff; }
 .cpt-b { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .cpt-b > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 12px/1.3 'DM Sans', system-ui, sans-serif; color: #0c2c3a; }
+/* Code + type badges keep their full width; on a narrow column the type moves to a second line instead of being cut. */
+.cpt-b > .mk-row { flex-wrap: wrap; row-gap: 4px; }
+.cpt-b > .mk-row > .mk-pill { flex-shrink: 0; }
 .cpt-ct { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; }
 .cpt-ct > b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 12px/1.3 'DM Sans', system-ui, sans-serif; color: #0c2c3a; }
 .cpt-ct > small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px/1.35 'DM Sans', system-ui, sans-serif; color: #64748b; }
@@ -896,30 +901,22 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .cpt-act > svg { width: 15px; height: 15px; }
 .cpt-act.is-main { background: linear-gradient(140deg, #22d3ee 0, #0891b2 55%, #0e7490 100%); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .3); color: #fff; }
 .cpt-act.is-main:hover { background: linear-gradient(140deg, #0891b2, #0e7490 60%, #0b4f63); }
-.cpt-ft { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px; border-top: 1px solid #eef6f8; background: #fff; font: 600 11px/1.2 'DM Sans', system-ui, sans-serif; color: #64748b; }
-.cpt-ft b { font-weight: 800; color: #0c2c3a; }
-.cpt-pg { display: inline-flex; align-items: center; gap: 6px; }
-.cpt-pg > button { min-width: 40px; height: 40px; padding: 0 10px; border: 1px solid #eef2f7; border-radius: 9px; background: #fff; cursor: pointer; font: 700 11.5px/1 'DM Sans', system-ui, sans-serif; color: #475569; }
-.cpt-pg > button:disabled { opacity: .45; cursor: not-allowed; }
-.cpt-pg > button.is-on { border-color: transparent; background: linear-gradient(140deg, #22d3ee 0, #0891b2 55%, #0e7490 100%); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .75); color: #fff; }
 [data-bs-theme="dark"] .cpc-hd { border-bottom-color: var(--mk-d-line-soft); }
 [data-bs-theme="dark"] :is(.cpc-hd__t > b, .cpt th) { color: #67e8f9; }
-[data-bs-theme="dark"] :is(.cpc-hero, .cpt-av, .cpt-act.is-main, .cpt-pg > button.is-on, .cpc-hd__t > i) { background: linear-gradient(140deg, var(--mk-teal-700, #0e7490), #0b4f63); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+[data-bs-theme="dark"] :is(.cpc-hero, .cpt-av, .cpt-act.is-main, .cpc-hd__t > i) { background: linear-gradient(140deg, var(--mk-teal-700, #0e7490), #0b4f63); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
 [data-bs-theme="dark"] :is(.cpc-card, .cpt-wrap) { border-color: rgba(34, 211, 238, .22); background: rgba(16, 34, 43, .72); box-shadow: none; }
 [data-bs-theme="dark"] .cpc-hero__av { background: var(--mk-d-field); color: #67e8f9; }
 [data-bs-theme="dark"] :is(.cpc-code, .cpc-type, .cpc-ref > b, .cpc-hd__lk, .cpt-sr) { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
 [data-bs-theme="dark"] :is(.cpc-type)::before { box-shadow: none; }
 [data-bs-theme="dark"] .cpc-ref { border-color: rgba(34, 211, 238, .2); background: rgba(255, 255, 255, .04); box-shadow: none; }
-[data-bs-theme="dark"] :is(.cpc-ref > span, .cpc-tile__t > small, .cpt-ct > small, .cpt-ft) { color: #a3bfcb; }
+[data-bs-theme="dark"] :is(.cpc-ref > span, .cpc-tile__t > small, .cpt-ct > small) { color: #a3bfcb; }
 [data-bs-theme="dark"] .cpc-tile { border-color: rgba(255, 255, 255, .08); background: rgba(255, 255, 255, .03); }
 [data-bs-theme="dark"] .cpc-tile__ic { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); box-shadow: none; color: #67e8f9; }
-[data-bs-theme="dark"] :is(.cpc-tile__t > b:not(.is-nil), .cpt-b > b, .cpt-ct > b, .cpt td, .cpt-ft b) { color: #e2f3f7; }
+[data-bs-theme="dark"] :is(.cpc-tile__t > b:not(.is-nil), .cpt-b > b, .cpt-ct > b, .cpt td) { color: #e2f3f7; }
 [data-bs-theme="dark"] .cpt th { border-bottom-color: rgba(255, 255, 255, .1); background: rgba(34, 211, 238, .06); }
 [data-bs-theme="dark"] .cpt td { border-bottom-color: rgba(255, 255, 255, .06); }
 [data-bs-theme="dark"] .cpt tbody tr:hover td { background: rgba(34, 211, 238, .04); }
 [data-bs-theme="dark"] .cpt-act:not(.is-main) { background: var(--mk-d-field); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .3); color: #67e8f9; }
-[data-bs-theme="dark"] .cpt-ft { border-top-color: rgba(255, 255, 255, .06); background: transparent; }
-[data-bs-theme="dark"] .cpt-pg > button:not(.is-on) { border-color: rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .04); color: #cbd5e1; }
 .mk-pop .cpc-card { box-shadow: none; }
 .mk-pop .cpc-card:hover { transform: none; }
 .csp { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #9fdcea transparent; font-family: 'DM Sans', system-ui, sans-serif; }
@@ -1095,8 +1092,11 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .cfm-ft button { box-sizing: border-box; min-height: 40px; }
 .cfm-sec { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; }
 .cfm-sec:first-of-type { margin-top: 0; }
-.cfm-sec > span { display: inline-flex; align-items: center; gap: 6px; font: 800 10px/1 'DM Sans', system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #0e7490; }
+.cfm-sec > span { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; font: 800 10px/1 'DM Sans', system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #0e7490; }
 .cfm-sec > span > svg { width: 12px; height: 12px; color: #0891b2; }
+/* Figma: a thin line after the section name, up to the badge on the right (or the card edge). */
+.cfm-sec > span::after { content: ""; flex: 1 1 auto; height: 1px; margin-left: 4px; background: linear-gradient(90deg, #cdeef5, rgba(205, 238, 245, .25)); }
+[data-bs-theme="dark"] .cfm-sec > span::after { background: linear-gradient(90deg, rgba(34, 211, 238, .28), rgba(34, 211, 238, .04)); }
 .cfm-sec > em { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; font: 700 10.5px/1 'DM Sans', system-ui, sans-serif; font-style: normal; color: #0e7490; white-space: nowrap; }
 .cfm-sec > em.is-nil { border-color: #e2e8f0; background: #f8fafc; color: #94a3b8; }
 .cfm-sec > em > svg { width: 11px; height: 11px; }
@@ -1270,8 +1270,9 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 [data-bs-theme="dark"] .cal-empty b { color: #cbd5e1; }
 [data-bs-theme="dark"] .cal-list { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
 
-.ctc-form, .ctc-form * { scrollbar-width: thin; scrollbar-color: #9fdcea transparent; }
-[data-bs-theme="dark"] :is(.ctc-form, .ctc-form *, .csp, .ccp-list, .ctv-list, .ccd-body) { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
+/* Kit scroll areas (.mk-scrollbar) keep the master kit bar, the same as the lists. */
+.ctc-form, .ctc-form *:not(.mk-scrollbar) { scrollbar-width: thin; scrollbar-color: #9fdcea transparent; }
+[data-bs-theme="dark"] :is(.ctc-form, .ctc-form *:not(.mk-scrollbar), .csp, .ccp-list, .ctv-list, .ccd-body) { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
 
 /* ── Rejection Remarks drawer (reuses the .ccd shell) ── */
 .rjd .ccd-t { gap: 9px; }
@@ -1615,7 +1616,7 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 body:has(.ctc-form) .mk-pop-ov:not([style*="z-index"]) { z-index: 9100; }
 
 /* Gradient fills behind a transparent border: size the gradient to the border box, or its far colour repeats into the 1px border as a dark edge. */
-:is(.ctv-row.is-cur .ctv-no, .mk-pop-btn.atq-go, .cfp-sub.is-current .cfp-sub__ico, .ccp-type.is-on .ccp-type__ic, .ccp-type.is-on .ccp-type__r, .ccp-row.is-on .ccp-radio, .ccp-chip.is-on, .cpt-pg > button.is-on, .csp-ev.is-x .csp-ev__dot) { background-origin: border-box; }
+:is(.ctv-row.is-cur .ctv-no, .mk-pop-btn.atq-go, .cfp-sub.is-current .cfp-sub__ico, .ccp-type.is-on .ccp-type__ic, .ccp-type.is-on .ccp-type__r, .ccp-row.is-on .ccp-radio, .ccp-chip.is-on, .csp-ev.is-x .csp-ev__dot) { background-origin: border-box; }
 /* Kit buttons (.mk-pop-btn, .mk-strip__btn) take the master kit disabled look from tokens.css; other CTC buttons fade. */
 :is(.ctc-form, .ctc-pop) button:disabled:not(.is-busy, .mk-pop-btn, .mk-strip__btn, .mk-vw-btn, .mk-fx-fbtn) { opacity: .45; cursor: not-allowed; box-shadow: none; transform: none; filter: grayscale(.2); }
 

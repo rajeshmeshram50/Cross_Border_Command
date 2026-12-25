@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MasterHeaderButton, MkRow, MkPill, MkClip, MkDash } from '../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MasterHeaderButton, MkRow, MkPill, MkClip, MkDash, TableFooter } from '../../../components/master-kit';
 import Tooltip from '../../../components/ui/Tooltip';
 import api from '../../../api';
 import './ctc.css';
@@ -126,10 +126,12 @@ export function CtcPartyTable({ parties, locked, zIndex, onEdit, onRemove }: Com
   const contacts = useContacts(parties);
   return (
     <div className="cpt-wrap">
+      {/* As in the kit lists: the rows scroll sideways when zoomed in, the footer stays fixed below. */}
+      <div className="cpt-scroll mk-scrollbar">
       <table className="cpt">
         <colgroup><col className="cpt-c1" /><col /><col className="cpt-c3" /><col className="cpt-c4" /><col className="cpt-c5" /></colgroup>
         <thead>
-          <tr><th className="c">Sr. No</th><th>Counterparty</th><th className="c">Referred As</th><th className="c">Contact Person</th><th className="c">Action</th></tr>
+          <tr><th className="c">Sr. No</th><th>Counterparty</th><th>Referred As</th><th className="c">Contact Person</th><th className="c">Action</th></tr>
         </thead>
         <tbody>
           {rows.map((p, k) => {
@@ -149,7 +151,7 @@ export function CtcPartyTable({ parties, locked, zIndex, onEdit, onRemove }: Com
                     </div>
                   </div>
                 </td>
-                <td className="c">{p.referred ? <MkPill tone="teal" dot title={p.referred}><MkClip text={p.referred} max={22} /></MkPill> : <MkDash />}</td>
+                <td>{p.referred ? <MkPill tone="teal" icon={I.tag} title={p.referred}><MkClip text={p.referred} max={22} /></MkPill> : <MkDash />}</td>
                 <td className="c">
                   <div className="cpt-ct">
                     <b title={contacts[contactKey(p)] || undefined}>{contacts[contactKey(p)] || '—'}</b>
@@ -178,16 +180,14 @@ export function CtcPartyTable({ parties, locked, zIndex, onEdit, onRemove }: Com
           })}
         </tbody>
       </table>
-      <div className="cpt-ft">
-        <span>Showing <b>{parties.length ? start + 1 : 0}–{Math.min(start + PAGE, parties.length)}</b> of <b>{parties.length}</b> {parties.length === 1 ? 'entry' : 'entries'}</span>
-        <div className="cpt-pg">
-          <button type="button" disabled={safe <= 1} onClick={() => setPage(safe - 1)}>Prev</button>
-          {Array.from({ length: pages }, (_, n) => (
-            <button type="button" key={n} className={n + 1 === safe ? 'is-on' : ''} onClick={() => setPage(n + 1)}>{n + 1}</button>
-          ))}
-          <button type="button" disabled={safe >= pages} onClick={() => setPage(safe + 1)}>Next</button>
-        </div>
       </div>
+      <TableFooter
+        unit={parties.length === 1 ? 'counterparty' : 'counterparties'}
+        total={parties.length}
+        page={safe}
+        pageSize={PAGE}
+        onPage={setPage}
+      />
       {viewing && viewIdx != null && (
         <MasterPopup className="ctc-pop" size="medium" width={520} zIndex={zIndex} icon={I.users}
           title={`Counterparty · ${viewing.sourceId ?? ''}`} sub={`${kindOf(viewing)} on this contract`}
