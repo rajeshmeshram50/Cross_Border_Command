@@ -35,11 +35,12 @@ class ClmAuthorityController extends Controller
 
         if ($search = trim((string) ($request->input('q') ?? $request->input('search', ''))) ) {
             $like = '%' . addcslashes($search, '%_\\') . '%';
-            $q->where(function ($w) use ($like) {
+            $q->where(function ($w) use ($like, $search) {
                 $w->where('name', 'ilike', $like)
                     ->orWhere('code', 'ilike', $like)
                     ->orWhere('description', 'ilike', $like)
                     ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
+                \App\Support\ClmDateSearch::orWhereDateMatches($w, $search);
             });
         }
 

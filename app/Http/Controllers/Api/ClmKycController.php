@@ -45,6 +45,7 @@ class ClmKycController extends Controller
                 $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like)
                     ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
                 ClmAuthority::orWhereStoredNameMatches($w, 'authority', $clientId, $search);
+                \App\Support\ClmDateSearch::orWhereDateMatches($w, $search);
             });
         }
 

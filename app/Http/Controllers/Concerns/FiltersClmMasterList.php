@@ -159,11 +159,13 @@ trait FiltersClmMasterList
         $term = trim((string) ($request->input('q') ?? $request->input('search', '')));
         if ($term !== '' && ($searchCols || $extra)) {
             $like = '%' . addcslashes($term, '%_\\') . '%';
-            $q->where(function ($w) use ($like, $searchCols, $extra) {
+            $q->where(function ($w) use ($like, $searchCols, $extra, $term) {
                 foreach ($searchCols as $col) {
                     $w->orWhere($col, 'ilike', $like);
                 }
                 if ($extra) $extra($w, $like);
+                // "20-Nov-2026" finds the rows created that day, as the list shows the date.
+                \App\Support\ClmDateSearch::orWhereDateMatches($w, $term);
             });
         }
         $this->filterClmStatus($q, $request);
