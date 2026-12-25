@@ -877,7 +877,8 @@ class ClmSignatureController extends Controller
                 'notes'           => (string) ($data['notes'] ?? 'Please review and sign this agreement.'),
                 'actions'         => $actions,
             ]];
-            $filenames = [Str::slug($requestName) ?: ('ctc_' . $c->id)];
+            // The code first, so the file still says which contract it is once the title is cut short.
+            $filenames = [Str::slug(trim(($c->code ?? '') . ' ' . ($c->title ?? ''))) ?: ('ctc_' . $c->id)];
 
             $createResp    = $this->zoho->createRequestMultipart($tempPaths, $filenames, $requestBody);
             $zohoRequestId = data_get($createResp, 'requests.request_id');
