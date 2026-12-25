@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import api, { isCanceled } from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import './clm-page.css';
+import './clm-masters.css';
 
 /**
  * What to say when a CLM list fails to load.

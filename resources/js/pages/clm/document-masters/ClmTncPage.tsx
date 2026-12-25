@@ -390,38 +390,6 @@ export default function ClmTncPage() {
 
   return (
     <MasterPage className="clm-page tnc-kit">
-      <style>{`
-        .tnc-kit .mk-pill.is-red > i { box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
-        .tnc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: linear-gradient(140deg,#cbd5e1,#94a3b8); box-shadow: none; }
-        [data-bs-theme="dark"] .tnc-kit .mk-tbl tbody tr.is-off .mk-entity__ico { background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .28); }
-        .tnc-kit .mk-entity__ico { position: relative; overflow: visible; }
-        .tnc-kit .tnc-ibadge { box-sizing: border-box; position: absolute; right: -4px; bottom: -4px; width: 15px; height: 15px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 50%; color: #fff; }
-        .tnc-kit .tnc-ibadge svg { width: 8px; height: 8px; fill: none; stroke: #fff; stroke-width: 2.8; }
-        .tnc-kit .tnc-ibadge.is-red { background: #ef4444; }
-        .tnc-kit .tnc-ibadge.is-green { background: #10b981; }
-        .tnc-kit .tnc-chip { flex-shrink: 0; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid #a5e6f1; border-radius: 6px; background: #ecfeff; font: 800 10.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
-        .tnc-kit .tnc-meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 3px; font: 500 11px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; white-space: nowrap; overflow: hidden; }
-        .tnc-kit .tnc-meta > span { display: inline-flex; align-items: center; gap: 4px; }
-        .tnc-kit .tnc-meta svg { flex: none; width: 12px; height: 12px; color: #0891b2; }
-        .tnc-kit .tnc-meta .is-hi svg { color: #ef4444; }
-        .tnc-kit .tnc-meta .is-lo svg { color: #10b981; }
-        .tnc-kit .tnc-meta__dot { flex: none; width: 3px; height: 3px; border-radius: 50%; background: #a5c4cf; }
-        .tnc-kit .tnc-meta--type { font-weight: 600; color: var(--mk-teal-700, #0e7490); }
-        [data-bs-theme="dark"] .tnc-kit .tnc-meta.tnc-meta--type { color: #67e8f9; }
-        [data-bs-theme="dark"] .tnc-kit .tnc-meta { color: #94a3b8; }
-        .tnc-kit .mk-line svg { flex-shrink: 0; }
-        .tnc-kit .mk-line--teal { align-items: center; gap: 5px; }
-        [data-bs-theme="dark"] .tnc-kit .tnc-chip { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }
-        [data-bs-theme="dark"] .tnc-kit .tnc-ibadge { border-color: #09141a; }
-        .tnc-kit .tnc-txt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; font: 500 11.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #334155; }
-        .tnc-kit .tnc-nil { font: 600 11.5px/1 var(--mk-font, 'DM Sans', sans-serif); color: #94a3b8; }
-        .tnc-kit .tnc-segs { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 5px; }
-        .tnc-kit .tnc-segs__row { display: inline-flex; align-items: center; gap: 5px; }
-        .tnc-kit .tnc-seg { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; background: #ecfeff; border: 1px solid #bfe9f1; font: 700 10.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; white-space: nowrap; }
-        .tnc-kit .tnc-more { display: inline-flex; align-items: center; justify-content: center; height: 21px; min-width: 28px; padding: 0 8px; border-radius: 999px; border: 1px solid #bfe9f1; background: #ecfeff; font: 800 10px/1 var(--mk-font, 'DM Sans', sans-serif); color: #0e7490; cursor: default; }
-        [data-bs-theme="dark"] .tnc-kit .tnc-txt { color: #cbd5e1; }
-        [data-bs-theme="dark"] .tnc-kit :is(.tnc-seg, .tnc-more) { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.3); color: #67e8f9; }
-      `}</style>
 
       <MasterHeader
         icon={ICO.hTnc}
