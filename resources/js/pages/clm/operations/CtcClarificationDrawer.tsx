@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { MasterIcon } from '../../../components/master-kit';
+import { MasterIcon, MasterPopupButton } from '../../../components/master-kit';
 import { useTyping } from '../../../hooks/useTyping';
 import { TypingIndicator } from '../../../components/TypingIndicator';
 import { inits, type Clarification } from './clmOpsData';
@@ -218,7 +218,7 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
         ? `${waiting} clarification${waiting === 1 ? '' : 's'} awaiting ${mode === 'owner' ? 'your response' : 'the drafter’s response'}`
         : list.length ? 'All clarifications responded' : (mode === 'owner' ? 'No clarifications received' : 'No clarifications raised')}
       footActions={p.onView && (
-        <button type="button" className="ccd-btn is-primary" disabled={sending} onClick={() => { const view = p.onView; close(); view?.(); }}>{MasterIcon.eye()}View Contract</button>
+        <MasterPopupButton primary disabled={sending} onClick={() => { const view = p.onView; close(); view?.(); }}>{MasterIcon.eye()}View Contract</MasterPopupButton>
       )}
       onClose={close}>
 

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterIcon,
+  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterIcon, MasterHeaderButton,
 } from '../../../components/master-kit';
 import api from '../../../api';
 import { Shimmer } from '../../../components/ui/Shimmer';
@@ -276,7 +276,7 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
       ) : selected && (
         <div className="ccp">
           <MasterPopupCard icon={KIND_ICON.buyer} title="Selected Counterparty" sub={`Picked from the ${one.toLowerCase()} master`}
-            actions={<button type="button" className="ccp-change" onClick={() => setStep(1)}>{PREV}Change</button>}>
+            actions={<MasterHeaderButton ghost onClick={() => setStep(1)}>{PREV}Change</MasterHeaderButton>}>
             <div className="ccp-row is-static is-on">
               <span className="ccp-av">{selected.initials}</span>
               <div className="ccp-main">

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon } from '../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MasterHeaderButton } from '../../../components/master-kit';
 import Tooltip from '../../../components/ui/Tooltip';
 import api from '../../../api';
 import './ctc.css';
@@ -106,7 +106,7 @@ export function CtcPartyCards({ parties, locked, canAdd = true, onAdd, onRemove 
         <span className="cpc-hd__t"><b>Counterparties</b><i>{parties.length}</i></span>
         {locked
           ? <span className="cpc-hd__lk" title="Counterparties are locked once the contract is sent for internal approval">{I.lock}Locked</span>
-          : canAdd && onAdd && <button type="button" className="cpc-hd__add" onClick={onAdd}>{I.plus}Add Counterparty</button>}
+          : canAdd && onAdd && <MasterHeaderButton onClick={onAdd}>{I.plus}Add Counterparty</MasterHeaderButton>}
       </div>
       {parties.map((p, i) => (
         <PartyCard key={`${p.sourceType}-${p.sourceId}-${i}`} p={p} index={i} contact={contacts[contactKey(p)]} onRemove={!locked && onRemove ? () => onRemove(i) : undefined} />
