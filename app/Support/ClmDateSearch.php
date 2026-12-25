@@ -27,12 +27,13 @@ final class ClmDateSearch
      * Adds "or the row's date matches the typed date" inside a search where() group.
      * Does nothing when the term is not a date.
      */
-    public static function orWhereDateMatches($w, string $term, string|array $columns = 'created_at'): void
+    public static function orWhereDateMatches($w, string $term, $columns = 'created_at'): void
     {
         $match = self::parse($term);
         if (!$match) return;
 
-        foreach ((array) $columns as $col) {
+        // A column name, a DB::raw() expression (e.g. coalesce(a, b)), or a list of either.
+        foreach (is_array($columns) ? $columns : [$columns] as $col) {
             if ($match['type'] === 'range') {
                 $w->orWhereBetween($col, [$match['from'], $match['to']]);
             } else {
@@ -45,6 +46,24 @@ final class ClmDateSearch
                 );
             }
         }
+    }
+
+    /** The same match in PHP, for lists built after the query. $value is a UTC date / time. */
+    public static function matchesValue($value, string $term): bool
+    {
+        $match = self::parse($term);
+        if (!$match || $value === null || $value === '' || $value === '—') return false;
+        try {
+            $utc = \Illuminate\Support\Carbon::parse($value, 'UTC')->utc();
+        } catch (\Throwable $e) {
+            return false;
+        }
+        if ($match['type'] === 'range') {
+            $at = $utc->format('Y-m-d H:i:s');
+            return $at >= $match['from'] && $at <= $match['to'];
+        }
+        $local = $utc->copy()->setTimezone(self::timezone());
+        return (int) $local->month === $match['month'] && (int) $local->day === $match['day'];
     }
 
     /**

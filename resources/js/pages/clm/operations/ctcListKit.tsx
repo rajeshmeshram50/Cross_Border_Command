@@ -75,6 +75,8 @@ export const IC = {
 };
 
 export const dashDate = (s?: string | null): string => (s && s !== '—' ? s.trim().replace(/\s+/g, '-') : '—');
+
+export { dateSearchText } from '../shared/clmDateSearch';
 const partyType = (label?: string): string => /\(([^)]+)\)\s*$/.exec(label ?? '')?.[1] ?? '';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fromIso = (s?: string | null): string => {

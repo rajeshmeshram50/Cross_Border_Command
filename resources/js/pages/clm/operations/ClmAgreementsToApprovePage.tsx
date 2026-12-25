@@ -17,7 +17,7 @@ import CtcVersionsPopup from './CtcVersionsPopup';
 import CtcRejectPopup from './CtcRejectPopup';
 import CtcDocPreview from './CtcDocPreview';
 import {
-  IC, saveBlob, useCtcLookups, useCtcExtras,
+  IC, dateSearchText, saveBlob, useCtcLookups, useCtcExtras,
   CtcTypeCell, CtcPartyCell, CtcOrgCell, CtcTermCell, CtcApprovalBar, CtcCounterpartiesPopup, CtcApproversPopup, CtcDownloadMenu,
   type CtcState, type DraftRound,
 } from './ctcListKit';
@@ -268,7 +268,7 @@ export default function ClmAgreementsToApprovePage() {
     if (!q) return true;
     const b = basics[r.dbId];
     const hay = [r.id, r.title, r.createdBy, r.approver, b?.type, r.agreementTypeCode || (b?.type ? typeCodes[b.type.trim().toLowerCase()] : ''), b?.org,
-      ...(b?.cpLabeled ?? b?.cp ?? []), ...(r.counterparties ?? []).flatMap(c => [c.code, c.referredAs]), ...(r.approvers ?? []).map(a => a.name), r.date, r.rejReason]
+      ...(b?.cpLabeled ?? b?.cp ?? []), ...(r.counterparties ?? []).flatMap(c => [c.code, c.referredAs]), ...(r.approvers ?? []).map(a => a.name), dateSearchText(r.date), r.rejReason]
       .filter(Boolean).join(' ').toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
   }), [ata, tab, q, basics, typeCodes]);

@@ -808,10 +808,19 @@ class CtcContractController extends Controller
     }
 
     /** Title, code, organisation or drafter containing ?search (case-insensitive). */
-    private function applySearch($q, Request $request)
+    private function applySearch($q, Request $request, bool $dateInSql = true)
     {
         $term = trim((string) $request->query('search', ''));
         if ($term === '') return $q;
+        /* A typed date ("20-Nov-2026", "20/11/2026", "Nov-2026") finds the contracts sent that day,
+           the date the lists show. The to-approve list matches its own round date in PHP instead. */
+        if (\App\Support\ClmDateSearch::parse($term)) {
+            if ($dateInSql) {
+                $q->where(fn ($w) => \App\Support\ClmDateSearch::orWhereDateMatches(
+                    $w, $term, DB::raw('coalesce(ctc_contracts.submitted_at, ctc_contracts.created_at)')));
+            }
+            return $q;
+        }
         // Every word must match some field (as the list pages search): CTC ID, title, agreement type name / code,
         // our organisation, drafter, counterparty names / codes / roles, approver names / emails, rejection reason.
         $jsonText = fn (string $col, string $keys) => "exists (select 1 from json_array_elements(case when json_typeof(ctc_contracts.$col) = 'array' "
@@ -922,9 +931,15 @@ class CtcContractController extends Controller
                     ->orWhere('primary_approver_email', $email);
             });
         // My status first (cheap), so counts, the tab and the page are cut before any row is built.
-        $mine = $this->applySearch($q, $request)->orderByDesc('id')->get()
+        $mine = $this->applySearch($q, $request, false)->orderByDesc('id')->get()
             ->map(fn ($c) => [$c, $this->myRound($c, $name, $email)])
             ->values();
+        // A date search matches the date this list shows: when this approver's round was sent.
+        $term = trim((string) $request->query('search', ''));
+        if (\App\Support\ClmDateSearch::parse($term)) {
+            $mine = $mine->filter(fn ($x) => \App\Support\ClmDateSearch::matchesValue(
+                $x[1]['date'] ?: ($x[0]->submitted_at ?: $x[0]->created_at), $term))->values();
+        }
 
         $out = ['status' => true];
         if ($request->filled('per_page') || $request->boolean('with_counts')) {
