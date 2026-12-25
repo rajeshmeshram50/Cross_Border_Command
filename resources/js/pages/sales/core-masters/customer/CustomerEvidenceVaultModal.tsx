@@ -19,6 +19,10 @@ import SalesCustomerSendForSignatureModal, {
 import { SigningTrackerModal } from '../../opportunity-pipeline/SigningTrackerModal';
 import SalesDocSendForSignatureModal from '../../opportunity-pipeline/matrix/stages/SalesDocSendForSignatureModal';
 import '../../../p2p/p2p-master-management/supplier-management/supplier-evidence-vault.css';
+import { VaultHeader, type VaultHeaderTile, type VaultRiskTone } from '../../../../components/evidence-vault/VaultHeader';
+import { VaultGroupTabs } from '../../../../components/evidence-vault/VaultGroupTabs';
+import { VaultStats, VaultStatCard } from '../../../../components/evidence-vault/VaultStatCard';
+import { VAULT_ICON } from '../../../../components/evidence-vault/vaultIcons';
 export type VaultStatus = 'Verified' | 'Pending' | 'Expiring' | 'Signed';
 
 export type ShipmentSendParty = 'buyer' | 'consignee' | 'both';
@@ -127,6 +131,8 @@ interface Props {
 export type TabKey = 'company-dd' | 'owner-kyc' | 'trade-licenses' | 'trade-documents' | 'shipment-agreements';
 
 type GroupKey = 'standard' | 'case-to-case';
+
+const SEG_BADGE_ON_DARK: CSSProperties = { marginLeft: 0, background: '#fff' };
 
 const GROUPS: { key: GroupKey; title: string; sub: string; icon: string; overview: string }[] = [
   { key: 'standard',     title: 'Standard Documents',                  sub: 'ONE TIME · KYC, DD & LICENSES',      icon: 'ri-shield-check-line', overview: 'All Standard Document Overview' },
@@ -585,134 +591,76 @@ export default function CustomerEvidenceVaultModal({ open, customer, onClose, da
 
   const showSkeleton = loading && !vaultLive && !data;
 
+  const catSplit = (rows: VaultDoc[]) => { const up = rows.filter(isUploaded).length; return { done: up, open: rows.length - up }; };
+  const openTab = (t: TabKey) => { if (!uploading) setTab(t); };
+  const segItems: SegmentItem[] = vaultLive?.segment_rows?.length
+    ? vaultLive.segment_rows
+    : String(customer.segment ?? '').split(',').map(x => x.trim()).filter(Boolean).map(name => ({ name }));
+  const riskName = (customer.risk ?? '').replace(/\s*risk$/i, '').trim();
+  const riskTone = (/high/i.test(riskName) ? 'hi' : /med/i.test(riskName) ? 'md' : 'lo') as VaultRiskTone;
+  const location = [customer.contactCity, customer.country].filter(Boolean).join(', ');
+  const headerTiles: VaultHeaderTile[] = [
+    ...(segItems.length ? [{
+      key: 'segment', icon: VAULT_ICON.layers, label: 'Segment', text: segItems[0].name,
+      extra: <>
+        <SegmentItemBadge item={segItems[0]} style={SEG_BADGE_ON_DARK} />
+        {segItems.length > 1 && (
+          <button type="button" className="evv-tile__more" title={`${segItems.length} segments — click to see all`}
+            onClick={e => { const b = e.currentTarget.getBoundingClientRect(); setSegPop(prev => prev ? null : { items: segItems, x: b.left, y: b.bottom + 6 }); }}>
+            +{segItems.length - 1} more
+          </button>
+        )}
+      </>,
+    }] : []),
+    ...(customer.type ? [{ key: 'class', icon: VAULT_ICON.flag, label: 'Classification & Flags', text: customer.type }] : []),
+    ...(riskName ? [{ key: 'risk', icon: VAULT_ICON.shield, label: 'Risk Level', tone: riskTone, text: `${riskName} Risk`, lead: <span className="evv-tile__dot" /> }] : []),
+    ...(location ? [{ key: 'loc', icon: VAULT_ICON.mapPin, label: 'Location', text: location }] : []),
+    ...(customer.contact ? [{ key: 'contact', icon: VAULT_ICON.user, label: 'Contact Person', text: customer.contact }] : []),
+  ];
+
   return createPortal(
     <ActionLockProvider>
     <div className="cev-overlay sev-overlay" role="dialog" aria-modal="true">
       <style>{CLM_CSS}</style>
       <div className="cev-card sev" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="cev-header">
-          <div className="cev-header-bg" aria-hidden />
-          <span className="cev-header-orb" aria-hidden />
-          <div className="cev-header-content">
-            <div className="cev-header-left">
-              <div className="cev-vault-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="2" y="3" width="20" height="5" rx="1.5" />
-                  <path d="M4 8v12a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V8" />
-                  <line x1="10" y1="13" x2="14" y2="13" />
-                  <line x1="10" y1="17" x2="14" y2="17" />
-                </svg>
-                <span className="cev-vault-icon-tick" aria-hidden>
-                  <svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round"><polyline points="20 6 9 17 4 12" /></svg>
-                </span>
-              </div>
-              <div className="cev-header-text">
-                <div className="cev-header-eyebrow">PARTY WISE CLM: CUSTOMER EVIDENCE VAULT</div>
-                <div className="cev-header-title">
-                  <span className="sev-hd-code">{customer.id}</span>
-                  <span className="sev-hd-dash" aria-hidden>—</span>
-                  <span className="sev-hd-nm">{customer.company}</span>
-                </div>
-                <div className="cev-header-chips">
-                  {customer.contact && (
-                    <span className="cev-chip cev-chip-contact">
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                      {customer.contact}
-                    </span>
-                  )}
-                  {customer.contactCity && <span className="cev-chip cev-chip-city">{customer.contactCity}</span>}
-                  {customer.type && <span className="cev-chip cev-chip-type">{customer.type}</span>}
-                  {customer.segment && (() => {
-                    // Segment rows from the vault API (id-exact); the name list is the fallback.
-                    const segItems: SegmentItem[] = vaultLive?.segment_rows?.length
-                      ? vaultLive.segment_rows
-                      : String(customer.segment).split(',').map(s => s.trim()).filter(Boolean).map(name => ({ name }));
-                    const segs = segItems.map(s => s.name);
-                    if (segs.length === 0) return null;
-                    const first = segs[0];
-                    const extra = segs.length - 1;
-                    const short = first.length > 20 ? first.slice(0, 20) + '…' : first;
-                    /* One badge rather than a chip plus a separate "+N more"
-                       button: the named segment carries the count inline and the
-                       whole thing opens the full list. */
-                    if (extra === 0) {
-                      return <Tooltip label={first}><span className="cev-chip cev-chip-seg" style={{ display: 'inline-flex', alignItems: 'center' }}>{short}<SegmentItemBadge item={segItems[0]} /></span></Tooltip>;
-                    }
-                    return (
-                      <Tooltip label={`${segs.length} segments — click to see all`}>
-                        <button
-                          type="button"
-                          className="cev-chip cev-chip-seg sev-chip-more"
-                          onClick={e => { const b = e.currentTarget.getBoundingClientRect(); setSegPop(prev => prev ? null : { items: segItems, x: b.left, y: b.bottom + 6 }); }}
-                        >{short}<SegmentItemBadge item={segItems[0]} /><span className="cev-chip-seg-count">+{extra}</span></button>
-                      </Tooltip>
-                    );
-                  })()}
-                  {customer.country && <span className="cev-chip cev-chip-country">{customer.country}</span>}
-                  {(() => {
-                    const risk = (customer.risk ?? '').replace(/\s*risk$/i, '').trim();
-                    if (!risk) return null;
-                    return <span className="cev-chip cev-chip-risk" data-risk={risk.toLowerCase()}>{risk} Risk</span>;
-                  })()}
-                </div>
-              </div>
-            </div>
-            <div className="cev-header-right">
-              <button type="button" className="cev-close" onClick={() => { if (!uploading) onClose(); }} disabled={uploading} title={uploading ? 'Please wait — an upload is in progress' : 'Close vault'} style={uploading ? { opacity: .5, cursor: 'not-allowed' } : undefined} aria-label="Close vault">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-              </button>
-            </div>
-          </div>
-        </div>
+        <VaultHeader
+          eyebrow="Customer Evidence Vault"
+          code={customer.id}
+          name={customer.company}
+          tiles={headerTiles}
+          onClose={() => { if (!uploading) onClose(); }}
+          closeDisabled={uploading}
+          closeTitle={uploading ? 'Please wait — an upload is in progress' : 'Close vault'}
+        />
 
         {showSkeleton ? <VaultSkeleton /> : (<>
-        <div className="cev-groups-wrap">
-          <div className="cev-groups">
-            {GROUPS.map(g => (
-              <div key={g.key} className={`cev-group ${group === g.key ? 'is-active' : ''}`}>
-                <Tooltip label={`${g.title} — ${g.sub}`}>
-                  <button
-                    type="button"
-                    className="cev-group-main"
-                    onClick={() => selectGroup(g.key)}
-                  >
-                    <span className="cev-group-icon"><i className={g.icon} aria-hidden /></span>
-                    <span className="cev-group-text">
-                      <span className="cev-group-title">{g.title}</span>
-                      <span className="cev-group-sub">{g.sub}</span>
-                    </span>
-                  </button>
-                </Tooltip>
-                <button
-                  type="button"
-                  className="cev-group-overview"
-                  onClick={() => { setOverview(g.key); setOvShip(null); }}
-                  title="View all documents in one list"
-                >
-                  <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" aria-hidden><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></svg> {g.overview}
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
+        <VaultGroupTabs
+          active={group}
+          onSelect={selectGroup}
+          groups={GROUPS.map(g => ({
+            key: g.key, title: g.title, sub: g.sub, action: g.overview,
+            icon: g.key === 'standard' ? VAULT_ICON.shieldCheck : VAULT_ICON.clipboardCheck,
+            onAction: () => { setOverview(g.key); setOvShip(null); },
+          }))}
+        />
 
-        <div className="sev-stats">
+        <VaultStats>
           {group === 'standard' ? (<>
-            <SevStat tone="slate" icon="ri-file-list-3-line"     label="Total Standard Documents" value={stdTotal} part={stdTotal} whole={stdTotal} split={{ up: stdUp, pend: stdPend }} />
-            <SevStat tone="green" icon="ri-checkbox-circle-line" label="Verified / Uploaded"      value={stdUp}    part={stdUp}    whole={stdTotal} tag="Compliant" />
-            <SevStat tone="red"   icon="ri-error-warning-line"   label="Pending"                  value={stdPend}  part={stdPend}  whole={stdTotal} tag="Action needed" />
-            <SevStat tone="teal"  icon="ri-building-2-line"      label="Company Due Diligence"    value={vault.company_dd.length}     {...catStat(vault.company_dd)} />
-            <SevStat tone="teal"  icon="ri-user-3-line"          label="Owner KYC"                value={vault.owner_kyc.length}      {...catStat(vault.owner_kyc)} />
-            <SevStat tone="teal"  icon="ri-file-shield-2-line"   label="Trade License"            value={vault.trade_licenses.length} {...catStat(vault.trade_licenses)} />
+            <VaultStatCard tone="sky"   icon={VAULT_ICON.file}        label="Total Standard Documents" value={stdTotal} total={stdTotal} split={{ done: stdUp, open: stdPend }} />
+            <VaultStatCard tone="green" icon={VAULT_ICON.checkCircle} label="Verified / Uploaded"      value={stdUp}    total={stdTotal} status={{ text: 'Compliant' }} />
+            <VaultStatCard tone="rose"  icon={VAULT_ICON.warning}     label="Pending"                  value={stdPend}  total={stdTotal} status={{ text: stdPend ? 'Action needed' : 'All clear', bad: true }} />
+            <VaultStatCard tone="teal"   icon={VAULT_ICON.home}    label="Company Due Diligence" value={vault.company_dd.length}     total={stdTotal} split={catSplit(vault.company_dd)}     onClick={() => openTab('company-dd')} />
+            <VaultStatCard tone="violet" icon={VAULT_ICON.owner}   label="Owner KYC"             value={vault.owner_kyc.length}      total={stdTotal} split={catSplit(vault.owner_kyc)}      onClick={() => openTab('owner-kyc')} />
+            <VaultStatCard tone="amber"  icon={VAULT_ICON.monitor} label="Trade License"         value={vault.trade_licenses.length} total={stdTotal} split={catSplit(vault.trade_licenses)} onClick={() => openTab('trade-licenses')} />
           </>) : (<>
-            <SevStat tone="slate" icon="ri-file-list-3-line"     label="Total Case to Case Documents" value={c2cTotal} part={c2cTotal} whole={c2cTotal} split={{ up: c2cDone, pend: c2cPend, upLabel: 'signed', pendLabel: 'pending' }} />
-            <SevStat tone="green" icon="ri-checkbox-circle-line" label="Total Signed"                 value={c2cDone}  part={c2cDone}  whole={c2cTotal} tag="Complete" />
-            <SevStat tone="red"   icon="ri-error-warning-line"   label="Pending for Sign"             value={c2cPend}  part={c2cPend}  whole={c2cTotal} tag="Action needed" />
-            <SevStat tone="teal"  icon="ri-article-line"         label="Trade Documents"              value={tdTotal}  part={tdTotal}  whole={c2cTotal} split={{ up: tdDone,  pend: tdTotal - tdDone,   upLabel: 'signed', pendLabel: 'pending' }} />
-            <SevStat tone="amber" icon="ri-draft-line"           label="Total Agreements"             value={agrTotal} part={agrTotal} whole={c2cTotal} split={{ up: agrDone, pend: agrTotal - agrDone, upLabel: 'signed', pendLabel: 'pending' }} />
-            <SevStat tone="slate" icon="ri-truck-line"           label="Total Shipments"              value={vault.total_shipments} part={vault.total_shipments} whole={vault.total_shipments} />
+            <VaultStatCard tone="sky"    icon={VAULT_ICON.file}        label="Total Case to Case Documents" value={c2cTotal} total={c2cTotal} split={{ done: c2cDone, open: c2cPend, doneLabel: 'signed' }} />
+            <VaultStatCard tone="green"  icon={VAULT_ICON.checkCircle} label="Total Signed"                 value={c2cDone}  total={c2cTotal} status={{ text: 'Complete' }} />
+            <VaultStatCard tone="rose"   icon={VAULT_ICON.warning}     label="Pending for Sign"             value={c2cPend}  total={c2cTotal} status={{ text: c2cPend ? 'Action needed' : 'All clear', bad: true }} />
+            <VaultStatCard tone="teal"   icon={VAULT_ICON.file}        label="Trade Documents"              value={tdTotal}  total={c2cTotal} split={{ done: tdDone, open: tdTotal - tdDone, doneLabel: 'signed' }} />
+            <VaultStatCard tone="amber"  icon={VAULT_ICON.pen}         label="Total Agreements"             value={agrTotal} total={c2cTotal} split={{ done: agrDone, open: agrTotal - agrDone, doneLabel: 'signed' }} />
+            <VaultStatCard tone="violet" icon={VAULT_ICON.truck}       label="Total Shipments"              value={vault.total_shipments} total={vault.total_shipments} />
           </>)}
-        </div>
+        </VaultStats>
 
         {/* Customer =/≠ Consignee — the same pill toggle the Supplier vault uses
             for its transaction switch, now above the tab row rather than buried
