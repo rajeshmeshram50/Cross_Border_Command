@@ -79,7 +79,7 @@ export const dashDate = (s?: string | null): string => (s && s !== '—' ? s.tri
 export { dateSearchText } from '../shared/clmDateSearch';
 const partyType = (label?: string): string => /\(([^)]+)\)\s*$/.exec(label ?? '')?.[1] ?? '';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const fromIso = (s?: string | null): string => {
+export const fromIso = (s?: string | null): string => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s ?? ''));
   return m ? `${m[3]} ${MONTHS[Number(m[2]) - 1] ?? ''} ${m[1]}` : '';
 };
