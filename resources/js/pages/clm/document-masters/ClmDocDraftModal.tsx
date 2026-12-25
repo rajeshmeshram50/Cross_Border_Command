@@ -937,6 +937,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
             pageTotal={pageTotal}
             pageChrome
             pageScope
+            minimizable
             skin="clm"
           >
             <div className="tdw-editor">

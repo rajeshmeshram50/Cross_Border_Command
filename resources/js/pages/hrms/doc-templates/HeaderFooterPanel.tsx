@@ -228,6 +228,7 @@ export default function HeaderFooterPanel({
   hfRequest,
   pageTotal,
   pageScope = false,
+  minimizable = false,
   onSave,
   children,
 }: {
@@ -280,11 +281,13 @@ export default function HeaderFooterPanel({
   hfRequest?: { zone: 'header' | 'footer'; n: number; settings?: boolean };
   pageTotal?: number;
   pageScope?: boolean;
+  minimizable?: boolean;
   onSave?: () => Promise<boolean>;
   children: ReactNode;
 }) {
   const [openZone, setOpenZone] = useState<'header' | 'footer' | null>(null);
   const [hfMode, setHfMode] = useState<'header' | 'footer' | null>(null);
+  const [hfMin, setHfMin] = useState({ header: false, footer: false });
   const [hfSaving, setHfSaving] = useState(false);
   const [editFirst, setEditFirst] = useState(false);
   const firstNoteRef = useRef<HTMLDivElement | null>(null);
@@ -620,6 +623,27 @@ export default function HeaderFooterPanel({
     setHfMode(zone);
   };
 
+  useEffect(() => { if (hfMode) setHfMin(m => (m[hfMode] ? { ...m, [hfMode]: false } : m)); }, [hfMode]);
+  const minOn = (zone: 'header' | 'footer') => minimizable && hfMin[zone] && hfMode !== zone;
+  const hfMinBar = (zone: 'header' | 'footer') => {
+    const min = minOn(zone);
+    const name = zone === 'header' ? 'Header' : 'Footer';
+    const up = (zone === 'header') !== min;
+    return (
+      <div className="tpl-hf-min" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+        {min && (
+          <span className="tpl-hf-min__l" title={zone === 'header' ? header.title || name : undefined}>
+            <b>{name}</b>{zone === 'header' ? header.title : <span className="tpl-page-num">{formatPageNumber(footer.page_number_format, 1, pageTotal ?? 1)}</span>}
+          </span>
+        )}
+        <button type="button" className="tpl-hf-min__b" title={min ? `Show the ${name.toLowerCase()}` : `Minimize the ${name.toLowerCase()}`} aria-label={min ? `Show the ${name.toLowerCase()}` : `Minimize the ${name.toLowerCase()}`}
+          onClick={() => setHfMin(m => ({ ...m, [zone]: !min }))}>
+          <i className={up ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} />
+        </button>
+      </div>
+    );
+  };
+
   const enterRef = useRef(enterHf);
   enterRef.current = enterHf;
   useEffect(() => {
@@ -718,6 +742,7 @@ export default function HeaderFooterPanel({
         className={`tpl-page-header${editingFirst ? ' is-first-edit' : ''}`}
         data-hf-pages={pageScope ? header.pages || 'all' : undefined}
         data-hf-custom={pageScope ? header.custom_pages || '' : undefined}
+        data-hf-min={minOn('header') ? '' : undefined}
         onClick={(e) => {
           // Only open the settings popover when the click landed on the
           // empty header backdrop — not on the title/subtitle (which is
@@ -937,6 +962,7 @@ export default function HeaderFooterPanel({
             {editingFirst && hfBar('header')}
           </div>
         )}
+        {minimizable && hfMode !== 'header' && hfMinBar('header')}
         {!readOnly && pageChrome && !hfMode && <span className="tpl-hf-hint">Double-click to edit the header</span>}
         {pageChrome && hfMode === 'header' && !editingFirst && hfBar('header')}
         {!readOnly && !pageChrome && (
@@ -986,6 +1012,7 @@ export default function HeaderFooterPanel({
         className="tpl-page-footer"
         data-hf-pages={pageScope ? footer.pages || 'all' : undefined}
         data-hf-custom={pageScope ? footer.custom_pages || '' : undefined}
+        data-hf-min={minOn('footer') ? '' : undefined}
         onClick={() => !readOnly && !pageChrome && setOpenZone(openZone === 'footer' ? null : 'footer')}
         onDoubleClick={pageChrome && hfMode !== 'footer' ? () => enterHf('footer') : undefined}
         title={readOnly ? '' : pageChrome ? (hfMode === 'footer' ? '' : 'Double-click to edit the footer') : 'Click to edit footer'}
@@ -1037,6 +1064,7 @@ export default function HeaderFooterPanel({
             </div>
           );
         })}
+        {minimizable && hfMode !== 'footer' && hfMinBar('footer')}
         {!readOnly && pageChrome && !hfMode && <span className="tpl-hf-hint tpl-hf-hint--f">Double-click to edit the footer</span>}
         {pageChrome && hfMode === 'footer' && hfBar('footer')}
         {!readOnly && !pageChrome && (
