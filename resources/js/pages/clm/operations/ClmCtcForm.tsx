@@ -536,7 +536,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
             ? (resubmitting ? 'Resubmitting…' : revising ? 'Resend for Internal Approval' : editing?.dbId ? 'Update & Send for Approval' : 'Submit & Send for Approval')
             : stage < furthestStage ? 'Next Stage' : undefined}
           actionIcon={stage === 1
-            ? <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
+            ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
             : undefined}
           actionBusy={stage === 1 && resubmitting}
           actionDisabled={hydrating || (stage === 1 ? editLock || !formSaved : stage >= furthestStage)}

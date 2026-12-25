@@ -277,6 +277,9 @@ const BOX_IC: Record<string, ReactNode> = {
 const SEG_RANK: Record<SegState, number> = { x: 0, ok: 1, c: 2, p: 3, n: 4 };
 export const sortSegs = <T extends string>(segs: T[]) => [...segs].sort((a, b) => (SEG_RANK[a as SegState] ?? 9) - (SEG_RANK[b as SegState] ?? 9));
 
+/** Status box labels are master kit pills, in the Segment Low / High Regulatory style. */
+const BOX_TONE = { ok: 'green', x: 'red', p: 'cyan', none: 'grey', rdy: 'sky' } as const;
+
 export function CtcStatusBox({ tone, icon, label, value, segs = [], foot, footIcon, tip, onClick }: {
   tone: 'ok' | 'p' | 'x' | 'none' | 'rdy'; icon: keyof typeof BOX_IC; label: string; value?: ReactNode;
   segs?: SegState[]; foot: string; footIcon?: ReactNode; tip?: string; onClick?: () => void;
@@ -285,7 +288,7 @@ export function CtcStatusBox({ tone, icon, label, value, segs = [], foot, footIc
     <>
       <span className="ctc-st__hd">
         <span className="ctc-st__ic">{BOX_IC[icon]}</span>
-        <span className="ctc-st__h"><span className="ctc-st__lb"><i />{label}</span>{value != null && value !== '' && <b className="ctc-st__v">{value}</b>}</span>
+        <span className="ctc-st__h"><MkPill tone={BOX_TONE[tone]} dot>{label}</MkPill>{value != null && value !== '' && <b className="ctc-st__v">{value}</b>}</span>
       </span>
       <span className="ctc-st__seg">{segs.length ? sortSegs(segs).map((s, i) => <i key={i} className={`is-${s}`} />) : <i className="is-n" />}</span>
       <span className="ctc-st__ft">{footIcon ?? IC.clock}<span>{foot}</span></span>

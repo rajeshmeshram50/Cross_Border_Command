@@ -117,6 +117,16 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
   const [boxes, setBoxes] = useState<Record<string, Box[]>>({});
   const [active, setActive] = useState<{ key: string; idx: number } | null>(null);
   const [viewPage, setViewPage] = useState(0);
+  /* The page box in the pager: typed text, applied on Enter / blur (clamped to 1..pageCount). */
+  const [pgText, setPgText] = useState('');
+  useEffect(() => { setPgText(String(viewPage + 1)); }, [viewPage]);
+  const goPage = () => {
+    const n = parseInt(pgText, 10);
+    if (Number.isNaN(n)) { setPgText(String(viewPage + 1)); return; }
+    const to = Math.min(pageCount, Math.max(1, n)) - 1;
+    setPgText(String(to + 1));
+    if (to !== viewPage) setViewPage(to);
+  };
   const [pageCount, setPageCount] = useState(1);
   const [loading, setLoading] = useState(true);
   const [pdfReady, setPdfReady] = useState(false);
@@ -471,7 +481,13 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
           <div className="esr-pv__b">
             <div className="esr-pg">
               {pageCount > 1 && <button type="button" onClick={() => setViewPage(v => Math.max(0, v - 1))} disabled={viewPage <= 0} aria-label="Previous page">{I.prev}</button>}
-              <span>Page {viewPage + 1} of {pageCount} · V{shownNo}</span>
+              <span>Page{pageCount > 1
+                ? <input className="esr-pg__in" type="text" inputMode="numeric" aria-label={`Go to page (1 to ${pageCount})`} value={pgText}
+                    style={{ width: `${Math.max(2, String(pageCount).length) + 1}ch` }}
+                    onChange={e => setPgText(e.target.value.replace(/\D/g, '').slice(0, String(pageCount).length))}
+                    onFocus={e => e.target.select()} onBlur={goPage}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); goPage(); (e.target as HTMLInputElement).blur(); } else if (e.key === 'Escape') { e.stopPropagation(); setPgText(String(viewPage + 1)); (e.target as HTMLInputElement).blur(); } }} />
+                : ` ${viewPage + 1} `}of {pageCount} · V{shownNo}</span>
               {pageCount > 1 && <button type="button" onClick={() => setViewPage(v => Math.min(pageCount - 1, v + 1))} disabled={viewPage >= pageCount - 1} aria-label="Next page">{I.next}</button>}
             </div>
             <div ref={wrapRef} className={`esr-sheet${dropOn ? ' is-drop' : ''}`}
