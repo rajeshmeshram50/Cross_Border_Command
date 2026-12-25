@@ -1098,6 +1098,7 @@ function Stage1(p: {
                     body: (
                       <ClmPlaceholderPanel
                         access={access}
+                        lockProduct
                         detailsLabel="Contract Basic Details"
                         content={p.draft ?? ''}
                         onInsertText={x => guard(() => insertText(x))()}

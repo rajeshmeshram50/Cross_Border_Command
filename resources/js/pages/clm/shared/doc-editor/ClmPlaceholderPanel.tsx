@@ -68,9 +68,11 @@ type Props = {
   onInsertText: (token: string) => void;
   onInsertHtml: (html: string) => void;
   onReplaceHtml: (html: string) => void;
+  /** Locks the Product placeholders (Case to Case contracts have no product data). Other callers leave it off. */
+  lockProduct?: boolean;
 };
 
-export default function ClmPlaceholderPanel({ access, detailsLabel, content, onInsertText, onInsertHtml, onReplaceHtml }: Props) {
+export default function ClmPlaceholderPanel({ access, detailsLabel, content, onInsertText, onInsertHtml, onReplaceHtml, lockProduct }: Props) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<Partial<Record<GroupKey, boolean>>>({});
   const [cols, setCols] = useState<Record<TableKind, Set<string>>>(() => ({
@@ -82,7 +84,7 @@ export default function ClmPlaceholderPanel({ access, detailsLabel, content, onI
   const used = useMemo(() => tokensIn(html), [html]);
   const tableIn = useMemo(() => ({ product: TABLE_MARKER.product.test(html), service: TABLE_MARKER.service.test(html) }), [html]);
 
-  const can = (k: GroupKey) => k === 'standard' || (k === 'product' && !SERVICE_ON) || access[k];
+  const can = (k: GroupKey) => (k === 'product' && lockProduct) ? false : (k === 'standard' || (k === 'product' && !SERVICE_ON) || access[k]);
   const anyParty = access.customer || access.consignee || access.supplier;
   const kind = access.supplier ? 'Purchase' : anyParty ? 'Sales' : 'No party selected';
   const needle = q.trim().toLowerCase();
@@ -158,7 +160,7 @@ export default function ClmPlaceholderPanel({ access, detailsLabel, content, onI
           const on = can(g.k);
           const shown = isOpen(g.k);
           const n = g.table ? 0 : g.f.filter(f => used.has(f.token)).length;
-          const why = on ? g.d : WHY[g.k] ?? g.d;
+          const why = on ? g.d : (g.k === 'product' && lockProduct ? 'Not available in Case to Case contracts' : WHY[g.k] ?? g.d);
           return (
             <div key={g.k} className={`cde-ph-g cde-ph-g--${g.k}${shown ? ' is-open' : ''}${on ? '' : ' is-lock'}`}>
               <button type="button" className="cde-ph-g__hd" onClick={() => toggle(g.k)} aria-expanded={shown}>
