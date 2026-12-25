@@ -36,7 +36,6 @@ export interface HeaderConfig {
 }
 
 export type HfFirstPage = Pick<HeaderConfig, 'title' | 'subtitle' | 'title_html' | 'subtitle_html' | 'show_logo' | 'show_title' | 'logo_path' | 'logo_url' | 'logo_height'> & { note?: string; note_html?: string };
-export const HF_NOTE_MAX = 500;
 const hfAlignIn = (x: number, start: number, end: number): 'left' | 'center' | 'right' => {
   const rel = ((x - start) / Math.max(1, end - start)) * 100;
   return rel <= 33.34 ? 'left' : rel >= 66.66 ? 'right' : 'center';
@@ -163,6 +162,7 @@ export const FOOTER_TEXT_MAX = 64;
 // two-field (title + subtitle), so it has the vertical room the single-line
 // footer strip does not.
 export const HEADER_TEXT_MAX = 75;
+export const HF_NOTE_MAX = 2000;
 
 const HF_CLIP: React.CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
 const HF_WRAP: React.CSSProperties = { whiteSpace: 'pre-line', overflowWrap: 'anywhere' };
@@ -228,6 +228,7 @@ export default function HeaderFooterPanel({
   hfRequest,
   pageTotal,
   pageScope = false,
+  minimizable = false,
   onSave,
   children,
 }: {
@@ -280,11 +281,14 @@ export default function HeaderFooterPanel({
   hfRequest?: { zone: 'header' | 'footer'; n: number; settings?: boolean };
   pageTotal?: number;
   pageScope?: boolean;
+  minimizable?: boolean;
   onSave?: () => Promise<boolean>;
   children: ReactNode;
 }) {
   const [openZone, setOpenZone] = useState<'header' | 'footer' | null>(null);
   const [hfMode, setHfMode] = useState<'header' | 'footer' | null>(null);
+  const [hfMin, setHfMin] = useState({ header: false, footer: false });
+  const [noteLen, setNoteLen] = useState<number | null>(null);
   const [hfSaving, setHfSaving] = useState(false);
   const [editFirst, setEditFirst] = useState(false);
   const firstNoteRef = useRef<HTMLDivElement | null>(null);
@@ -606,6 +610,8 @@ export default function HeaderFooterPanel({
   const firstLogoAlign = logoOnLeft ? leftAlign : rightAlign;
   const firstTitleAlign = logoOnLeft ? rightAlign : leftAlign;
   const editingFirst = !!first && editFirst && hfMode === 'header';
+  const firstNoteLen = noteLen ?? (first?.note ?? '').length;
+  useEffect(() => { setNoteLen(null); }, [first?.note, editingFirst]);
   const firstNoteShown = !!first && (editingFirst || !!first.note);
   const firstLogoShown = !!first?.show_logo && (!!firstLogo || editingFirst);
 
@@ -618,6 +624,27 @@ export default function HeaderFooterPanel({
     if (zone === 'header' && !header.show_title) setHeader({ ...header, show_title: true });
     setEditFirst(false);
     setHfMode(zone);
+  };
+
+  useEffect(() => { if (hfMode) setHfMin(m => (m[hfMode] ? { ...m, [hfMode]: false } : m)); }, [hfMode]);
+  const minOn = (zone: 'header' | 'footer') => minimizable && hfMin[zone] && hfMode !== zone;
+  const hfMinBar = (zone: 'header' | 'footer') => {
+    const min = minOn(zone);
+    const name = zone === 'header' ? 'Header' : 'Footer';
+    const up = (zone === 'header') !== min;
+    return (
+      <div className="tpl-hf-min" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+        {min && (
+          <span className="tpl-hf-min__l" title={zone === 'header' ? header.title || name : undefined}>
+            <b>{name}</b>{zone === 'header' ? header.title : <span className="tpl-page-num">{formatPageNumber(footer.page_number_format, 1, pageTotal ?? 1)}</span>}
+          </span>
+        )}
+        <button type="button" className="tpl-hf-min__b" title={min ? `Show the ${name.toLowerCase()}` : `Minimize the ${name.toLowerCase()}`} aria-label={min ? `Show the ${name.toLowerCase()}` : `Minimize the ${name.toLowerCase()}`}
+          onClick={() => setHfMin(m => ({ ...m, [zone]: !min }))}>
+          <i className={up ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} />
+        </button>
+      </div>
+    );
   };
 
   const enterRef = useRef(enterHf);
@@ -697,6 +724,11 @@ export default function HeaderFooterPanel({
         </button>
       )}
       <button type="button" className="tpl-hf-bar__b" title="Close header and footer (Esc)" onClick={() => setHfMode(null)}><i className="ri-close-line" />Close</button>
+      {zone === 'header' && editingFirst && (
+        <span className={`tpl-hf-bar__n${firstNoteLen >= HF_NOTE_MAX ? ' is-over' : ''}`} title="Characters used in the text under the logo">
+          {firstNoteLen.toLocaleString('en-IN')} / {HF_NOTE_MAX.toLocaleString('en-IN')}
+        </span>
+      )}
     </div>
   );
 
@@ -718,6 +750,7 @@ export default function HeaderFooterPanel({
         className={`tpl-page-header${editingFirst ? ' is-first-edit' : ''}`}
         data-hf-pages={pageScope ? header.pages || 'all' : undefined}
         data-hf-custom={pageScope ? header.custom_pages || '' : undefined}
+        data-hf-min={minOn('header') ? '' : undefined}
         onClick={(e) => {
           // Only open the settings popover when the click landed on the
           // empty header backdrop — not on the title/subtitle (which is
@@ -732,7 +765,7 @@ export default function HeaderFooterPanel({
           if (first && !readOnly && headerRef.current?.hasAttribute('data-hf-first')) { setEditFirst(true); setHfMode('header'); }
           else enterHf('header');
         } : undefined}
-        title={readOnly ? '' : pageChrome ? (hfMode === 'header' ? '' : 'Double-click to edit the header') : 'Drag the logo / title; click any empty area to edit settings'}
+        title={readOnly ? '' : pageChrome ? (hfMode === 'header' || minOn('header') ? '' : 'Double-click to edit the header') : 'Drag the logo / title; click any empty area to edit settings'}
         style={{
           // Grow the header to fit whichever of the logo / title is taller.
           // +28 keeps the same vertical breathing room the baked-in value used
@@ -926,6 +959,7 @@ export default function HeaderFooterPanel({
                   placeholder="[Type here]"
                   readOnly={readOnly || !editingFirst}
                   maxLength={HF_NOTE_MAX}
+                  onLength={setNoteLen}
                   onChange={(v, h) => setHeader({ ...header, first_page: { ...first, note: v.slice(0, HF_NOTE_MAX), note_html: h } })}
                   style={{ ...HF_WRAP, fontSize: 11, lineHeight: 1.4 }}
                 />
@@ -934,9 +968,11 @@ export default function HeaderFooterPanel({
             {!editingFirst && !firstLogo && !first.note && !(first.show_title && (first.title || first.subtitle)) && !readOnly && (
               <span className="tpl-hf-first__hint">First page header · double-click to type</span>
             )}
+            {minimizable && hfMode !== 'header' && hfMinBar('header')}
             {editingFirst && hfBar('header')}
           </div>
         )}
+        {minimizable && hfMode !== 'header' && hfMinBar('header')}
         {!readOnly && pageChrome && !hfMode && <span className="tpl-hf-hint">Double-click to edit the header</span>}
         {pageChrome && hfMode === 'header' && !editingFirst && hfBar('header')}
         {!readOnly && !pageChrome && (
@@ -986,9 +1022,10 @@ export default function HeaderFooterPanel({
         className="tpl-page-footer"
         data-hf-pages={pageScope ? footer.pages || 'all' : undefined}
         data-hf-custom={pageScope ? footer.custom_pages || '' : undefined}
+        data-hf-min={minOn('footer') ? '' : undefined}
         onClick={() => !readOnly && !pageChrome && setOpenZone(openZone === 'footer' ? null : 'footer')}
         onDoubleClick={pageChrome && hfMode !== 'footer' ? () => enterHf('footer') : undefined}
-        title={readOnly ? '' : pageChrome ? (hfMode === 'footer' ? '' : 'Double-click to edit the footer') : 'Click to edit footer'}
+        title={readOnly ? '' : pageChrome ? (hfMode === 'footer' || minOn('footer') ? '' : 'Double-click to edit the footer') : 'Click to edit footer'}
         style={{
           height: FOOTER_HEIGHT + footExtra, minHeight: FOOTER_HEIGHT + footExtra, maxHeight: FOOTER_HEIGHT + footExtra,
           borderBottom: footExtra ? `${footExtra}px solid ${bandBg(footer.background)}` : undefined,
@@ -1037,6 +1074,7 @@ export default function HeaderFooterPanel({
             </div>
           );
         })}
+        {minimizable && hfMode !== 'footer' && hfMinBar('footer')}
         {!readOnly && pageChrome && !hfMode && <span className="tpl-hf-hint tpl-hf-hint--f">Double-click to edit the footer</span>}
         {pageChrome && hfMode === 'footer' && hfBar('footer')}
         {!readOnly && !pageChrome && (
@@ -1352,7 +1390,7 @@ function PageScopeField({ cfg, onChange }: {
  * editing, so popover edits / external resets stay visible.
  */
 function EditableText({
-  value, html, rich, placeholder, readOnly, onChange, style, maxLength, titleAttr,
+  value, html, rich, placeholder, readOnly, onChange, style, maxLength, titleAttr, onLength,
 }: {
   value: string;
   html?: string;
@@ -1368,6 +1406,7 @@ function EditableText({
      slices as a backstop, which also trims any over-long value that was
      saved before this cap existed). */
   maxLength?: number;
+  onLength?: (length: number) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [focused, setFocused] = useState(false);
@@ -1435,6 +1474,7 @@ function EditableText({
         if (room <= 0) return;
         document.execCommand('insertText', false, e.clipboardData.getData('text/plain').slice(0, room));
       }}
+      onInput={onLength ? (e) => onLength((e.currentTarget.innerText || '').length) : undefined}
       onMouseDown={stop}
       onClick={stop}
       onKeyDown={(e) => {
