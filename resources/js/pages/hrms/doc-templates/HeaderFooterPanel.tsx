@@ -289,6 +289,8 @@ export default function HeaderFooterPanel({
   const [hfMode, setHfMode] = useState<'header' | 'footer' | null>(null);
   const [hfMin, setHfMin] = useState({ header: false, footer: false });
   const [noteLen, setNoteLen] = useState<number | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const lockedWarnAt = useRef(0);
   const [hfSaving, setHfSaving] = useState(false);
   const [editFirst, setEditFirst] = useState(false);
   const firstNoteRef = useRef<HTMLDivElement | null>(null);
@@ -691,13 +693,25 @@ export default function HeaderFooterPanel({
       if (band?.contains(t)) return;
       setHfMode(null);
     };
+    const onLocked = (e: MouseEvent) => {
+      const b = bodyRef.current?.getBoundingClientRect();
+      if (!b || e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) return;
+      if ((e.target as HTMLElement).closest('.tpl-page-header, .tpl-page-footer, .tpl-hf-bar, .tpl-popover-backdrop, [data-hf-keep]')) return;
+      const now = Date.now();
+      if (now - lockedWarnAt.current < 4000) return;
+      lockedWarnAt.current = now;
+      toast.warning(`The ${hfMode} is open for editing`, `Click Save or Close on the ${hfMode} bar to edit the page.`);
+    };
+    const lockBody = skin === 'clm' && pageChrome;
     window.addEventListener('keydown', onKey, true);
     if (skin !== 'clm') document.addEventListener('mousedown', onDown, true);
+    if (lockBody) document.addEventListener('mousedown', onLocked, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
       document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('mousedown', onLocked, true);
     };
-  }, [hfMode, openZone, skin]);
+  }, [hfMode, openZone, skin, pageChrome, toast]);
 
   const hfBar = (zone: 'header' | 'footer') => (
     <div className={`tpl-hf-bar tpl-hf-bar--${zone === 'header' ? 'h' : 'f'}`} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
@@ -1009,7 +1023,7 @@ export default function HeaderFooterPanel({
       {/* 18px here plus the editor surface’s own inset stacked into a wide
           double margin, so the editable area sat well inside the page shell it
           is meant to represent. */}
-      <div className="tpl-page-body" inert={skin === 'clm' && pageChrome && !!hfMode} style={pageChrome ? undefined : { padding: 8, background: '#fff', ...(fillHeight ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : { minHeight: 320 }) }}>
+      <div ref={bodyRef} className="tpl-page-body" inert={skin === 'clm' && pageChrome && !!hfMode} style={pageChrome ? undefined : { padding: 8, background: '#fff', ...(fillHeight ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : { minHeight: 320 }) }}>
         {children}
       </div>
 
