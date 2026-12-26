@@ -1,15 +1,10 @@
 .cvx .cva-rangewrap{position:relative;}
 .cvx .cva-pop{top:calc(100% + 8px);right:0;}
-.cvx .cva-filters{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 14px;border-top:1px solid #e6f4f7;border-bottom:1px solid #e6f4f7;background:#fbfeff;}
 .cvx .cva-filters__l{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#5f7d8b;}
 .cvx .cva-filters__n{margin-left:auto;font-size:11px;color:#94a3b8;}
-.cvx .cva-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 6px 0 10px;border-radius:999px;background:#ecfeff;border:1px solid #a5f3fc;font-size:11.5px;font-weight:700;color:#0e7490;}
-.cvx .cva-chip button{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:0;border-radius:50%;background:rgba(14,116,144,.12);color:#0e7490;cursor:pointer;}
 .cvx .cva-clear{border:0;background:none;font:inherit;font-size:11.5px;font-weight:700;color:#e11d48;cursor:pointer;}
 /* A long credential name never stretches the card or the chip: one line, "…", full name on hover. */
 .cvx.al-page .alh-cr{display:inline-block;max-width:min(420px,40vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;}
-.cvx .cva-chip{max-width:min(520px,100%);}
-.cvx .cva-chip__t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .cvx .cva-link{cursor:pointer;}
 .cvx .cva-link:hover{text-decoration:underline;}
 .cvx .cva-det{cursor:pointer;}
@@ -34,13 +29,6 @@
 
 /* ── Dark mode (Audit Logs only: every rule under .cvx.al-page) ──────────────────────────
    Generated from the light .alh / .al- / .cva- colours with the CredVault dark recipe. */
-[data-bs-theme="dark"] .cvx.al-page .al-range {
-  background: linear-gradient(180deg, rgba(71, 175, 209, 0.12), rgba(72, 163, 208, 0.12));
-  border: 1.5px solid rgba(119, 168, 187, 0.3);
-}
-[data-bs-theme="dark"] .cvx.al-page .al-range button:not(.is-on) {
-  color: #8fb3c2;
-}
 [data-bs-theme="dark"] .cvx.al-page .al-sev--info {
   color: #8fb3c2;
   background: rgba(71, 140, 209, 0.12);
@@ -201,24 +189,11 @@
   background: linear-gradient(180deg, rgba(71, 175, 209, 0.12), rgba(69, 169, 211, 0.12)) !important;
   border-color: rgba(116, 164, 190, 0.3) !important;
 }
-[data-bs-theme="dark"] .cvx.al-page .cva-filters {
-  border-top: 1px solid rgba(100, 187, 206, 0.3);
-  border-bottom: 1px solid rgba(100, 187, 206, 0.3);
-  background: rgba(26, 198, 255, 0.12);
-}
 [data-bs-theme="dark"] .cvx.al-page .cva-filters__l {
   color: #8fb3c2;
 }
 [data-bs-theme="dark"] .cvx.al-page .cva-filters__n {
   color: #8fb3c2;
-}
-[data-bs-theme="dark"] .cvx.al-page .cva-chip {
-  background: rgba(26, 243, 255, 0.12);
-  border: 1px solid rgba(58, 229, 248, 0.3);
-  color: rgba(125, 217, 242, 1);
-}
-[data-bs-theme="dark"] .cvx.al-page .cva-chip button {
-  color: rgba(125, 217, 242, 1);
 }
 [data-bs-theme="dark"] .cvx.al-page .cva-clear {
   color: rgba(239, 129, 153, 1);
@@ -244,9 +219,6 @@
   --al-t2: #c4d6de;
   --al-t3: #8aa4b1;
 }
-[data-bs-theme="dark"] .cvx.al-page .al-range { background: rgba(255, 255, 255, .03); border-color: var(--al-line); }
-[data-bs-theme="dark"] .cvx.al-page .al-range button:not(.is-on) { color: var(--al-t2); }
-[data-bs-theme="dark"] .cvx.al-page .al-range button:not(.is-on):hover { color: #fff; background: rgba(255, 255, 255, .06); }
 
 /* day header */
 /* The day header is sticky: it stays at the top of the timeline while that day's events scroll
@@ -298,9 +270,6 @@
    (topbar ≈1002) but under the calendar. Audit Logs only. */
 .cvx.al-page .al-pop { z-index: 1060; }
 .cvx.al-page .cva-rangewrap { display: flex; flex-shrink: 0; }
-.cvx.al-page .al-range { height: 48px; box-sizing: border-box; align-items: center; padding: 0 5px; gap: 4px; border-radius: 13px; }
-.cvx.al-page .al-range button { height: 38px; padding: 0 14px; border-radius: 10px; font-size: 12px; }
-.cvx.al-page .al-range .al-cust { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Custom date range: the From / To date boxes. The CredVault reset (.cvx :where(...) { padding: 0 })
    loads after MasterDatePicker.css at the same specificity and wiped the toggle's 12px inset, so the

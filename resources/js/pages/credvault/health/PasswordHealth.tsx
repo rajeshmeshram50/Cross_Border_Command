@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../contexts/ToastContext';
-import { MasterListEmptyAction, MasterPanel, MkActions, MkCode, MkDash, MkLine, MkPill, MkSr, TableFooter, type MasterColumn, type MkTone } from '../../../components/master-kit';
+import {
+  MasterBanner, type MasterColumn, MasterKpi, type MasterKpiTone, MasterListEmptyAction, MasterMore, MasterPanel, MasterScoreRing, MkActions, MkCode, MkCodeChip,
+  MkDash, MkLine, MkPill, MkSr, type MkTone, TableFooter,
+} from '../../../components/master-kit';
 import { cvApi, CV_ROUTES, type CredentialDetail, type HealthIssue, type Loose, type PageMeta } from '../cvApi';
 import {
-  ActBtn, CvEmpty, CvKpi, CvPage, CvStrip, CvTable, CvTabsRow, IC, NameCell, PersonCell, RiskFlag, ScopeBadge, StrengthCell, StripBtn, Svg,
+  ActBtn, CvEmpty, CvPage, CvStrip, CvTable, CvTabsRow, IC, NameCell, PersonCell, RiskFlag, ScopeBadge, StrengthCell, StripBtn, Svg,
   errMsg, fmtDay, useCvMeta, type CvTab,
 } from '../shared';
 import CredentialFormModal from '../form/CredentialFormModal';
@@ -44,50 +46,36 @@ const FIX_LBL: Record<string, string> = {
 const PERM_LBL: Record<string, string> = { use: 'Use Only', view: 'View', copy: 'Copy', full: 'Full Access' };
 const STR_LBL = ['None', 'Weak', 'Fair', 'Good', 'Strong'];
 const PER_PAGE = 10;
-const RING = 2 * Math.PI * 34;
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const num = (v: unknown) => (typeof v === 'number' ? v : Number(v ?? 0) || 0);
 
 
-type KpiTone = Parameters<typeof CvKpi>[0]['tone'];
 
 function Summary({ s, tabs, active, onPick }: { s: Loose | null; tabs: Record<string, number>; active: string; onPick: (k: string) => void }) {
   const score = num(s?.score ?? 0);
-  const level = s ? (score >= 80 ? ['Good', 'is-good'] : score >= 60 ? ['Fair', 'is-fair'] : ['At risk', 'is-bad']) : ['—', 'is-good'];
+  const level: { label: string; tone?: 'warn' | 'bad' } = s ? (score >= 80 ? { label: 'Good' } : score >= 60 ? { label: 'Fair', tone: 'warn' as const } : { label: 'At risk', tone: 'bad' as const }) : { label: '—' };
   const pwN = s ? num(s.with_passwords) : 0;
   const all = s ? num(s.checked) : 0;
   const pctOf = (n: number, of: number) => (of ? Math.round(n / of * 100) : 0);
   const api = (k: string) => ((s?.cards ?? []) as Loose[]).find(c => c.key === k);
-  const card = (cls: KpiTone, ico: string, k: string, l: string, sub: (n: number) => string, fallbackOf: number) => {
+  const card = (cls: MasterKpiTone, ico: string, k: string, l: string, sub: (n: number) => string, fallbackOf: number) => {
     const c = api(k);
     const value = s ? num(c ? c.failed : tabs[k] ?? 0) : 0;
     const of = c ? num(c.of) : fallbackOf;
     const on = active === k;
     const p = c ? num(c.pct) : pctOf(value, of);
     return (
-      <CvKpi tone={cls} icon={ico} label={l} value={s ? value : null} tag={`${p}%`} sub={s ? (c?.sub ?? sub(value)) : '…'}
+      <MasterKpi tone={cls} icon={<Svg d={ico} />} label={l} value={s ? value : null} tag={`${p}%`} sub={s ? (c?.sub ?? sub(value)) : '…'}
         title={on ? 'Clear filter — show all issues' : `Filter the list to ${l}`} active={on} onClick={() => onPick(k)} />
     );
   };
   return (
     <div className="phx">
-      <div className={`phx-score ${level[1]}`}>
-        <span className="phx-score__dots" />
-        <div className="phx-ring" style={{ ['--p' as string]: score }}>
-          <svg viewBox="0 0 80 80">
-            <circle cx="40" cy="40" r="34" className="phx-ring__bg" />
-            <circle cx="40" cy="40" r="34" className="phx-ring__fg" style={{ strokeDasharray: RING.toFixed(1), strokeDashoffset: ((1 - score / 100) * RING).toFixed(1) }} />
-          </svg>
-          <div className={s && score >= 100 ? 'is-full' : undefined}><b>{s ? score : '—'}</b><small>/100</small></div>
-        </div>
-        <div className="phx-score__t">
-          <small>Vault health score</small>
-          <b>{level[0]}</b>
-          <span>{s ? `${num(s.passed ?? s.safe)} of ${num(s.total ?? s.checked)} credentials are healthy` : 'Checking your credentials…'}</span>
-          <em><Svg d={PH_I.weak} size={11} />{s ? `${num(s.failed ?? s.at_risk)} need attention` : '…'}</em>
-        </div>
-      </div>
+      <MasterBanner visual={<MasterScoreRing value={s ? score : null} tone={level.tone} />} label="Vault health score" title={level.label} tone={level.tone}
+        foot={<><Svg d={PH_I.weak} size={11} />{s ? `${num(s.failed ?? s.at_risk)} need attention` : '…'}</>}>
+        {s ? `${num(s.passed ?? s.safe)} of ${num(s.total ?? s.checked)} credentials are healthy` : 'Checking your credentials…'}
+      </MasterBanner>
       {card('teal', PH_I.weak, 'weak', 'Weak passwords', n => `${n} of ${pwN} passwords below policy`, pwN)}
       {card('sky', PH_I.reused, 'reused', 'Reused passwords', n => `${n} of ${pwN} share a password`, pwN)}
       {card('amber', PH_I.twofa, 'twofa', 'Missing 2FA', n => `${n} of ${all} credentials without 2FA`, all)}
@@ -100,60 +88,21 @@ function Summary({ s, tabs, active, onPick }: { s: Loose | null; tabs: Record<st
 const REF_SHOWN = 2;
 
 function RefList({ items, total }: { items: { id: number; code: string; name: string }[]; total?: number }) {
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const btn = useRef<HTMLButtonElement>(null);
   const rest = items.slice(REF_SHOWN);
   // The API names at most 50 and sends the full count as `total` when there are more.
   const restCount = Math.max(rest.length, (total ?? items.length) - REF_SHOWN);
   const unnamed = restCount - rest.length;
-  const place = () => {
-    const r = btn.current?.getBoundingClientRect();
-    if (!r || r.bottom < 0 || r.top > window.innerHeight) return null;
-    return { top: r.bottom + 6, left: Math.min(r.left, window.innerWidth - 300) };
-  };
-  const open = !!pos;
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: Event) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.('.ph-refpop') || btn.current?.contains(t)) return;
-      setPos(null);
-    };
-    const follow = (e: Event) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.('.ph-refpop')) return;
-      setPos(place());
-    };
-    const away = () => setPos(null);
-    document.addEventListener('mousedown', close, true);
-    window.addEventListener('scroll', follow, true);
-    window.addEventListener('resize', away);
-    return () => {
-      document.removeEventListener('mousedown', close, true);
-      window.removeEventListener('scroll', follow, true);
-      window.removeEventListener('resize', away);
-    };
-  }, [open]);
-  const toggle = () => setPos(pos ? null : place());
   const ref = (o: { id: number; code: string; name: string }) => (
-    <span className="ph-ref" key={o.id} title={`${o.code} · ${o.name}`}><i className="whm-idpill">{o.code}</i><span className="ph-ref__n">{o.name}</span></span>
+    <MkLine strong key={o.id} title={`${o.code} · ${o.name}`}><MkCodeChip>{o.code}</MkCodeChip><span className="ph-ref__n">{o.name}</span></MkLine>
   );
   return (
     <>
       {items.slice(0, REF_SHOWN).map(ref)}
       {restCount > 0 && (
-        <button ref={btn} type="button" data-h40="skip" className={`ph-more${pos ? ' is-on' : ''}`} aria-expanded={!!pos}
-          title={`Show the other ${restCount}`} onClick={toggle}>+{restCount}</button>
-      )}
-      {pos && createPortal(
-        <div className="cvx">
-          <div className="ph-refpop" role="dialog" aria-label="Same password as" style={{ top: pos.top, left: pos.left }}>
-            <small>Also the same password · {restCount}</small>
-            {rest.map(ref)}
-            {unnamed > 0 && <small>and {unnamed} more</small>}
-          </div>
-        </div>,
-        document.body,
+        <MasterMore count={restCount} title={`Also the same password · ${restCount}`}>
+          {rest.map(ref)}
+          {unnamed > 0 && <small>and {unnamed} more</small>}
+        </MasterMore>
       )}
     </>
   );

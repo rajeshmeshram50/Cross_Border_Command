@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../../contexts/AuthContext';
 import type { Loose } from '../cvApi';
-import { MasterListEmptyAction, MasterPopupSearch } from '../../../components/master-kit';
+import { MasterBanner, MasterGroupCard, MasterGroupChip, MasterListEmptyAction, MasterPopupSearch, MasterSegment } from '../../../components/master-kit';
 import { errMsg, initials, Svg } from '../shared';
 import { TV_DUMMY, tvData } from './tvData';
 import {
@@ -193,53 +193,25 @@ export default function TeamDetails({ dept, onOpenDept, selected, onSelect }: {
         <div className="tvo-meta"><span>{filtered.length} Departments</span><span>{scoped ? branch?.length ?? 0 : adm.members ?? 0} Members</span></div>
         <div className="tvo-depts">
           {showSelf && (
-            <button type="button" data-h40="skip" className="tvx-adm" onClick={() => onOpenDept({ key: 'admin', name: selfName })}>
-              <span className="tvx-hero__dots" />
-              <span className="tvx-adm__top">
-                <span className="tvx-adm__av">{initials(selfName)}<i><Svg d={TV_IC.shieldPlain} size={9} sw={2.6} /></i></span>
-                <span className="tvx-adm__t"><small>You</small><b>{selfName}</b><span>Your team · everyone reporting to you</span></span>
-                <span className="tvx-adm__n"><b>{branch?.length ?? 0}</b><small>Members</small></span>
-              </span>
-              <span className="tvx-adm__bot">
-                <span className="tvx-adm__chip"><Svg d={TV_IC.grid} size={11} sw={2.4} />{scopedDeptCount} Departments</span>
-                <span className="tvx-dc__go">View all<Svg d={TV_IC.arrow} size={11} sw={2.6} /></span>
-              </span>
-            </button>
+            <MasterGroupCard hero icon={initials(selfName)} eyebrow="You" title={selfName} sub="Your team · everyone reporting to you" count={branch?.length ?? 0} countLabel="Members" go="View all"
+              foot={<MasterGroupChip icon={<Svg d={TV_IC.grid} size={11} sw={2.4} />}>{scopedDeptCount} Departments</MasterGroupChip>}
+              onClick={() => onOpenDept({ key: 'admin', name: selfName })} />
           )}
           {showAdm && (
-            <button type="button" data-h40="skip" className="tvx-adm" onClick={() => onOpenDept({ key: 'admin', name: 'Administration' })}>
-              <span className="tvx-hero__dots" />
-              <span className="tvx-adm__top">
-                <span className="tvx-adm__av">{initials(adminName)}<i><Svg d={TV_IC.shieldPlain} size={9} sw={2.6} /></i></span>
-                <span className="tvx-adm__t"><small>Admin</small><b>{adminName}</b><span>Vault Administrator{admins.length > 1 ? ` · +${admins.length - 1} more` : ''}</span></span>
-                <span className="tvx-adm__n"><b>{adm.members ?? 0}</b><small>Members</small></span>
-              </span>
-              <span className="tvx-adm__bot">
-                <span className="tvx-adm__chip"><Svg d={TV_IC.grid} size={11} sw={2.4} />{adm.departments ?? 0} Departments</span>
-                <span className="tvx-adm__chip"><Svg d={TV_IC.people} size={11} sw={2.4} />{adm.hods ?? 0} HODs</span>
-                <span className="tvx-dc__go">View all<Svg d={TV_IC.arrow} size={11} sw={2.6} /></span>
-              </span>
-            </button>
+            <MasterGroupCard hero icon={initials(adminName)} badge={<Svg d={TV_IC.shield} size={9} sw={2.6} />} eyebrow="Admin" title={adminName} sub={`Vault Administrator${admins.length > 1 ? ` · +${admins.length - 1} more` : ''}`}
+              count={adm.members ?? 0} countLabel="Members" go="View all"
+              foot={<>
+                <MasterGroupChip icon={<Svg d={TV_IC.grid} size={11} sw={2.4} />}>{adm.departments ?? 0} Departments</MasterGroupChip>
+                <MasterGroupChip icon={<Svg d={TV_IC.people} size={11} sw={2.4} />}>{adm.hods ?? 0} HODs</MasterGroupChip>
+              </>}
+              onClick={() => onOpenDept({ key: 'admin', name: 'Administration' })} />
           )}
           {filtered.length ? filtered.map(d => (
-            <button key={d.id} type="button" data-h40="skip" className="tvx-dc" onClick={() => onOpenDept({ key: d.id, name: d.name })}>
-              <span className="tvx-dc__top">
-                <span className="tvx-dc__ico"><Svg d={deptIcon(d.name)} size={17} sw={2.1} /></span>
-                <span className="tvx-dc__t">
-                  <b>{d.name}</b>
-                  <small>
-                    {d.hod?.name && (!scoped || (d.hod.id != null && branch?.some(m => Number(m.user_id) === Number(d.hod.id))))
-                      ? <><span className="tvx-mini">{initials(d.hod.name)}</span>{d.hod.name} · HOD</>
-                      : <>{scoped ? 'Your team' : 'No HOD assigned'}</>}
-                  </small>
-                </span>
-                <span className="tvx-dc__n"><b>{d.members ?? 0}</b><small>Members</small></span>
-              </span>
-              <span className="tvx-dc__bot">
-                <Dist cnt={toCounts(d.levels)} />
-                <span className="tvx-dc__go">View team<Svg d={TV_IC.arrow} size={11} sw={2.6} /></span>
-              </span>
-            </button>
+            <MasterGroupCard key={d.id} icon={<Svg d={deptIcon(d.name)} size={17} sw={2.1} />} title={d.name} count={d.members ?? 0} countLabel="Members" go="View team"
+              sub={d.hod?.name && (!scoped || (d.hod.id != null && branch?.some(m => Number(m.user_id) === Number(d.hod.id))))
+                ? <><span className="tvx-mini">{initials(d.hod.name)}</span>{d.hod.name} · HOD</>
+                : scoped ? 'Your team' : 'No HOD assigned'}
+              foot={<Dist cnt={toCounts(d.levels)} />} onClick={() => onOpenDept({ key: d.id, name: d.name })} />
           )) : (!showAdm && <div className="tvo-none">No department matches “{q}”</div>)}
           {!t && !departments.length && <div className="tvo-none">No departments with active members yet. Departments come from HR.</div>}
         </div>
@@ -258,39 +230,26 @@ export default function TeamDetails({ dept, onOpenDept, selected, onSelect }: {
     const levelCount = lvls.length;
     return (
       <>
-        <div className="tvx-hero">
-          <span className="tvx-hero__dots" />
-          <div className="tvx-hero__top">
-            <button type="button" data-h40="skip" className="tvx-back" onClick={() => onOpenDept(null)} title="All departments"><Svg d={TV_IC.chevLeft} size={14} sw={2.6} /></button>
-            <span className="tvx-hero__ico"><Svg d={isAdm ? TV_IC.shield : deptIcon(d.name)} size={20} sw={2.1} /></span>
-            <div className="tvx-hero__t"><small>{isAdm ? 'Organisation' : 'Department'}</small><b>{d.name}</b></div>
-          </div>
-          <div className="tvx-hero__stats">
-            {isAdm ? (
-              <>
-                <span><b>{totalMembers}</b>Members</span>
-                <span><b>{scoped ? scopedDeptCount : (stats?.departments ?? list?.admin?.departments ?? 0)}</b>Departments</span>
-                <span><b>{scoped ? (tree?.cnt?.hod ?? 0) : (list?.admin?.hods ?? stats?.hods ?? 0)}</b>HODs</span>
-              </>
-            ) : (
-              <>
-                <span><b>{totalMembers}</b>Members</span>
-                <span><b>{levelCount}</b>Levels</span>
-                <span><b>{stats?.teams ?? cnt.tl ?? 0}</b>Teams</span>
-              </>
-            )}
-          </div>
-          <Dist cnt={cnt} cls="tvx-dist tvx-dist--hero" />
-        </div>
+        <MasterBanner compact icon={<Svg d={isAdm ? TV_IC.shield : deptIcon(d.name)} size={20} sw={2.1} />} label={isAdm ? 'Organisation' : 'Department'} title={d.name}
+          onBack={() => onOpenDept(null)} backLabel="All departments"
+          stats={isAdm ? [
+            { value: totalMembers, label: 'Members' },
+            { value: scoped ? scopedDeptCount : (stats?.departments ?? list?.admin?.departments ?? 0), label: 'Departments' },
+            { value: scoped ? (tree?.cnt?.hod ?? 0) : (list?.admin?.hods ?? stats?.hods ?? 0), label: 'HODs' },
+          ] : [
+            { value: totalMembers, label: 'Members' },
+            { value: levelCount, label: 'Levels' },
+            { value: stats?.teams ?? cnt.tl ?? 0, label: 'Teams' },
+          ]}
+          after={<Dist cnt={cnt} cls="tvx-dist tvx-dist--hero" />} />
         <div className="tvx-lvls">
           {lvls.map(l => <div key={l} className={`tvx-lvl tvx-lv--${l}`}><i /><b>{cnt[l]}</b><small>{LV_SHORT[l]}</small></div>)}
         </div>
         <div className="tvx-bar">
           <span><Svg d={TV_IC.tree} size={13} sw={2.2} />Team Hierarchy</span>
-          <div className="tvx-seg">
-            <button type="button" data-h40="skip" className={exp !== 'col' ? 'is-on' : ''} onClick={() => expandAll(true)}><Svg d={TV_IC.expand} size={12} sw={2.6} />Expand</button>
-            <button type="button" data-h40="skip" className={exp === 'col' ? 'is-on' : ''} onClick={() => expandAll(false)}><Svg d={TV_IC.collapse} size={12} sw={2.6} />Collapse</button>
-          </div>
+          <MasterSegment ariaLabel="Team hierarchy" value={exp === 'col' ? 'col' : 'all'} onChange={k => expandAll(k === 'all')} options={[
+            { value: 'all', label: 'Expand', icon: <Svg d={TV_IC.expand} size={12} sw={2.6} /> }, { value: 'col', label: 'Collapse', icon: <Svg d={TV_IC.collapse} size={12} sw={2.6} /> },
+          ]} />
         </div>
         <div className="tvx-tree">
           {treeLoading ? (

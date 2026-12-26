@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
-import { MasterChoice, MasterChoices, MasterField, MasterInput, MasterPopupButton } from '../../../components/master-kit';
-import { CvSwitch, Svg } from '../shared';
+import { MasterChoice, MasterChoices, MasterCodeInput, MasterCopyBar, MasterField, MasterInput, MasterPopupButton, MasterSwitchRow } from '../../../components/master-kit';
+import { Svg } from '../shared';
 export const CP_I = {
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   admin: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',
@@ -14,7 +14,7 @@ export const CP_I = {
 };
 
 function StepToggle({ on, onChange, disabled, title }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; title?: string }) {
-  return <CvSwitch on={on} text={on ? 'Required' : 'Off'} title={title} disabled={disabled} onChange={onChange} />;
+  return <MasterSwitchRow on={on} text={on ? 'Required' : 'Off'} title={title} disabled={disabled} onChange={onChange} />;
 }
 
 function Row({ n, ico, t, d, extra, toggle, panel }: { n: number; ico: string; t: string; d: string; extra?: ReactNode; toggle?: ReactNode; panel?: ReactNode }) {
@@ -52,39 +52,11 @@ export function AuthChip({ a, id }: { a: AuthState; id?: string }) {
   );
 }
 
-function Digits({ code, onCode, onEnter, bad }: { code: string; onCode: (c: string) => void; onEnter: () => void; bad: boolean }) {
-  const digs = useRef<(HTMLInputElement | null)[]>([]);
-  const arr = code.padEnd(6, ' ').slice(0, 6).split('');
-  const setAt = (i: number, ch: string) => { const n = [...arr]; n[i] = ch || ' '; onCode(n.join('')); };
+/** The form keeps a code as one text, a space for each empty box. */
+function Digits({ code, onCode, onEnter, bad, small }: { code: string; onCode: (c: string) => void; onEnter: () => void; bad: boolean; small?: boolean }) {
   return (
-    <div className="cp-digs">
-      {arr.map((ch, i) => (
-        <span key={i} style={{ display: 'contents' }}>
-          <input ref={el => { digs.current[i] = el; }} className={`cp-d${ch.trim() ? ' is-f' : ''}${bad ? ' is-bad' : ''}`}
-            type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={1} aria-label={`Digit ${i + 1}`}
-            value={ch.trim()}
-            onChange={e => {
-              const v = e.target.value.replace(/[^0-9]/g, '').slice(-1);
-              setAt(i, v);
-              if (v) digs.current[i + 1]?.focus();
-            }}
-            onKeyDown={e => {
-              if (e.key === 'Backspace' && !ch.trim() && i > 0) { e.preventDefault(); setAt(i - 1, ''); digs.current[i - 1]?.focus(); }
-              else if (e.key === 'ArrowLeft') digs.current[i - 1]?.focus();
-              else if (e.key === 'ArrowRight') digs.current[i + 1]?.focus();
-              else if (e.key === 'Enter') { e.preventDefault(); onEnter(); }
-            }}
-            onPaste={e => {
-              const t = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6);
-              if (!t) return;
-              e.preventDefault();
-              onCode(t.padEnd(6, ' '));
-              digs.current[Math.min(t.length, 5)]?.focus();
-            }} />
-          {i === 2 && <span className="cp-d__sep" />}
-        </span>
-      ))}
-    </div>
+    <MasterCodeInput size={small ? 'sm' : 'md'} invalid={bad} value={code.padEnd(6, ' ').slice(0, 6).split('').map(d => d.trim())}
+      onChange={v => onCode(v.map(d => d || ' ').join(''))} onEnter={onEnter} />
   );
 }
 
@@ -94,9 +66,9 @@ export function CodeRow({ ico, title, label, code, onCode, onSubmit, btn, busy, 
   return (
     <div className={`k2-code${error ? ' has-err' : ''}`}>
       <div className="k2-code__bar">
-        <span className="cp-keybar__ico"><Svg d={ico} size={14} /></span>
+        <span className="k2-code__ico"><Svg d={ico} size={14} /></span>
         <div className="k2-code__t"><span>{title}</span><small>{label}</small></div>
-        <Digits code={code} onCode={onCode} onEnter={onSubmit} bad={!!error} />
+        <Digits small code={code} onCode={onCode} onEnter={onSubmit} bad={!!error} />
         <MasterPopupButton primary busy={busy} onClick={onSubmit}><Svg d={CP_I.check} />{busy ? 'Checking…' : btn}</MasterPopupButton>
       </div>
       {error && <div className="k2-code__err">{error}</div>}
@@ -175,13 +147,8 @@ export function AuthBox({ a, onRelink, onRetry, onCopyKey, onCode, onVerify, ver
           {step(2, 'Scan this QR code', <>Or choose “Enter a setup key” and type the key below</>)}
           {step(3, 'Enter the 6-digit code', <>The app shows a new code for <b>Kryptone</b> every 30 seconds — then press <b>Verify &amp; link</b></>)}
         </ol>
-        <div className="cp-keybar">
-          <span className="cp-keybar__ico"><Svg d='<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="M17 6l3 3"/>' size={14} /></span>
-          <div className="cp-keybar__t"><span>Setup key</span><code>{a.display}</code></div>
-          <button type="button" className="cp-keybar__cp" onClick={onCopyKey} title="Copy key">
-            <Svg d='<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>' size={13} />Copy
-          </button>
-        </div>
+        <MasterCopyBar label="Setup key" value={a.display} onCopy={onCopyKey}
+          icon={<Svg d='<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="M17 6l3 3"/>' size={14} />} />
         <div className="k2-note">
           <Svg d={CP_I.users} size={13} />
           <span><b>Shared with a team?</b> Scan this QR code on the phone of everyone who should be able to open this credential.</span>
