@@ -168,7 +168,7 @@ export default function ClmClauseLibraryPage() {
     { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Clause Type ID', width: 140, render: r => <MkCode code={clauseCode(r.code)} date={clmDate(r.created_at)} /> },
     {
-      key: 'type', label: 'Clause Type', width: 850, align: 'left', indent: true,
+      key: 'type', label: 'Clause Type', width: 850, align: 'left',
       render: r => (
         <MkEntity size="lg" icon={ICON.type} title={r.name} maxChars={60}
           extra={<MkPill tone="cyan" dot>{plural(r.in_use ?? 0, 'clause')}</MkPill>}>
@@ -201,7 +201,7 @@ export default function ClmClauseLibraryPage() {
     { key: 'sr', label: 'Sr. No', width: 64, render: (_, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Clause ID', width: 116, render: r => <MkCode code={clauseCode(r.code)} date={clmDate(r.created_at)} /> },
     {
-      key: 'name', label: 'Clause Name', width: 290, align: 'left', indent: true,
+      key: 'name', label: 'Clause Name', width: 290, align: 'left',
       render: r => (
         <MkEntity size="lg" icon={ICON.clause} title={r.name || 'Untitled clause'} maxChars={32}>
           <CreatedBy name={creatorOf(r)} />
@@ -209,7 +209,7 @@ export default function ClmClauseLibraryPage() {
       ),
     },
     {
-      key: 'type', label: 'Clause Type', width: 250, align: 'left', indent: true,
+      key: 'type', label: 'Clause Type', width: 250, align: 'left',
       render: r => {
         const t = typeByName.get(r.clause_type.trim().toLowerCase());
         return (
@@ -224,7 +224,7 @@ export default function ClmClauseLibraryPage() {
       render: r => {
         const text = previewText(r.content ?? r.content_preview ?? null);
         return text
-          ? <Tooltip label={text.length > 600 ? `${text.slice(0, 600)}…` : text}><div className="cll-preview">{text}</div></Tooltip>
+          ? <Tooltip label={text.length > 600 ? `${text.slice(0, 600)}…` : text} maxWidth={460}><div className="cll-preview">{text}</div></Tooltip>
           : <span className="cll-none">{r.has_content ? 'Content saved' : 'No content yet'}</span>;
       },
     },

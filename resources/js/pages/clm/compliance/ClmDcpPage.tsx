@@ -448,7 +448,10 @@ function SrCheck({ on, indet, title, onClick }: { on: boolean; indet?: boolean; 
 }
 
 const SR_DOC_TYPES: MasterPickOption[] = [{ value: 'domestic', title: 'Domestic' }, { value: 'international', title: 'International' }];
-const SR_REGS: MasterPickOption[] = [{ value: 'highly', title: 'High Regulatory' }, { value: 'less', title: 'Low Regulatory' }];
+const SR_REGS: MasterPickOption[] = [
+  { value: 'highly', title: 'High Regulatory', end: <MkPill tone="red" dot>High</MkPill> },
+  { value: 'less', title: 'Low Regulatory', end: <MkPill tone="green" dot>Low</MkPill> },
+];
 
 function SegmentRuleModal(props: {
   existing: SegRule | null; authorities: ClmAuthority[];
@@ -713,7 +716,7 @@ function SegmentRuleModal(props: {
 
         {stage === 1 ? (
           <>
-            <MasterPopupCard icon={SR_ICON.grid} title="Segment & Regulatory Details" subInline
+            <MasterPopupCard icon={SR_ICON.grid} title="Segment & Regulatory Details"
               sub="Document type, regulatory status & segment — segments are filtered by status">
               <MasterFormGrid cols={3}>
                 <MasterField label="Document Type" required error={errors.type}>
@@ -736,7 +739,7 @@ function SegmentRuleModal(props: {
                 </MasterField>
                 <MasterField label="Segment" required error={errors.seg}
                   badge={reg ? `${segRegTotal} available` : undefined}>
-                  <MasterPicker single showIcon flat softCode rowStatus keys searchCount hideCount menuStart menuClassName="clm-pk is-seg" noun="segment" menuMinWidth={460} rows={5}
+                  <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart noun="segment" menuMinWidth={460} rows={5}
                     disabled={!reg} loading={segLoading} onSearch={setSegQ} total={segMore}
                     placeholder={reg ? `Select ${regLabel} Segment` : 'Select Regulatory Status First'}
                     searchPlaceholder="Search segment name or SG code"
@@ -744,8 +747,8 @@ function SegmentRuleModal(props: {
                     selected={segCode ? [segCode] : []}
                     options={segments.map(sg => ({
                       value: sg.code, title: sg.name, code: sg.code, icon: SR_ICON.grid,
-                      meta: [{ text: 'Customer ≠ Consignee:', value: sg.buyer_consignee === 'allowed' ? { text: 'Allowed', ok: true } : { text: 'Not Allowed' } }],
-                      status: { label: sg.regulatory_status === 'highly' ? 'High Regulatory' : 'Low Regulatory', ok: sg.regulatory_status !== 'highly' },
+                      meta: [{ text: `Customer ≠ Consignee: ${sg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}` }],
+                      end: sg.regulatory_status === 'highly' ? <MkPill tone="red" dot>High Regulatory</MkPill> : <MkPill tone="green" dot>Low Regulatory</MkPill>,
                     }))}
                     onChange={v => {
                       const code = v[0] ?? '';
@@ -785,7 +788,7 @@ function SegmentRuleModal(props: {
               onChange={k => { setActiveCat(k); setDocPage(1); }}
               tabs={SR_CATS.map(c => ({ key: c.key, label: c.tab, icon: c.icon, count: totalSel(c.key) || undefined }))} />
 
-            <MasterPopupCard className="dcp-docs" icon={cat.icon} title={cat.title} subInline
+            <MasterPopupCard className="dcp-docs" icon={cat.icon} title={cat.title}
               sub="Tick the documents this segment needs and mark each Mandatory or Optional"
               actions={<>
                 <MasterPopupCount>
