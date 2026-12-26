@@ -731,7 +731,7 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .ccp-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .ccp-l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ccp-l1 > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 12.5px/1.2 'DM Sans', system-ui, sans-serif; color: #0c2c3a; }
-.ccp-code { flex: 0 0 auto; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 6px; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 4px 10px -6px rgba(8, 145, 178, .8); font: 800 10px/1 'DM Sans', system-ui, sans-serif; letter-spacing: .03em; color: #fff; white-space: nowrap; }
+.ccp-code { flex: 0 0 auto; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 6px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 4px 10px -6px rgba(8, 145, 178, .8); font: 800 10px/1 'DM Sans', system-ui, sans-serif; letter-spacing: .03em; color: #fff; white-space: nowrap; }
 .ccp-l2 { display: flex; align-items: center; gap: 7px; min-width: 0; font: 600 10.5px/1.2 'DM Sans', system-ui, sans-serif; color: #64748b; }
 .ccp-l2 > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ccp-l2 > span > svg { flex: 0 0 auto; width: 11px; height: 11px; color: #0891b2; }
@@ -769,7 +769,7 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .ccp-sug { margin-right: 4px; font: 800 9.5px/1 'DM Sans', system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #94a3b8; }
 .ccp-chip { max-width: 100%; height: 28px; padding: 0 12px; overflow: hidden; border: 1px solid #cdeef5; border-radius: 999px; background: #fff; cursor: pointer; text-overflow: ellipsis; white-space: nowrap; font: 700 11.5px/1 'DM Sans', system-ui, sans-serif; color: #0e7490; }
 .ccp-chip:hover { border-color: #a5e6f1; background: #ecfeff; }
-.ccp-chip.is-on { border-color: transparent; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 6px 14px -8px rgba(8, 145, 178, .8); color: #fff; }
+.ccp-chip.is-on { border-color: transparent; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 6px 14px -8px rgba(8, 145, 178, .8); color: #fff; }
 [data-bs-theme="dark"] .ccp-kind { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); color: #67e8f9; }
 [data-bs-theme="dark"] .ccp-lbl { color: #67e8f9; }
 [data-bs-theme="dark"] .ccp-inwrap { border-color: rgba(34, 211, 238, .3); background: var(--mk-d-field); }
@@ -839,10 +839,10 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .cpt-ct > small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px/1.35 'DM Sans', system-ui, sans-serif; color: #64748b; }
 .cpt-acts { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .cpt-act { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: linear-gradient(150deg, #fff 0, #e6fafd 100%); box-shadow: 0 2px 6px -2px rgba(8, 145, 178, .35), inset 0 1px 0 #fff; cursor: pointer; color: #0e7490; transition: background .15s, color .15s; }
-.cpt-act:hover { background: #0891b2; color: #fff; }
+.cpt-act:hover { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn-hover); color: #fff; }
 .cpt-act > svg { width: 15px; height: 15px; }
 .cpt-act.is-main { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .3); color: #fff; }
-.cpt-act.is-main:hover { background: linear-gradient(140deg, #0891b2, #0e7490 60%, #0b4f63); }
+.cpt-act.is-main:hover { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn-hover); }
 [data-bs-theme="dark"] .cpc-hd { border-bottom-color: var(--mk-d-line-soft); }
 [data-bs-theme="dark"] :is(.cpc-hd__t > b, .cpt th) { color: #67e8f9; }
 [data-bs-theme="dark"] :is(.cpc-hero, .cpt-av, .cpt-act.is-main, .cpc-hd__t > i) { background: linear-gradient(140deg, var(--mk-teal-700, #0e7490), #0b4f63); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
@@ -895,7 +895,7 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .csp-cq__t { position: relative; z-index: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
 .csp-cq__t > b { font: 800 14px/1.2 'DM Sans', sans-serif; color: #0c2c3a; }
 .csp-cq__t > small { font: 500 11px/1.3 'DM Sans', sans-serif; color: #64748b; }
-.csp-cq__pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .7); font: 700 9px/1 'DM Sans', sans-serif; letter-spacing: .4px; text-transform: uppercase; color: #fff; }
+.csp-cq__pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .7); font: 700 9px/1 'DM Sans', sans-serif; letter-spacing: .4px; text-transform: uppercase; color: #fff; }
 .csp-cq__pill > i { width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, .35); }
 .csp-cq__strip { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px; border: 1px solid #e3f2f6; border-radius: 11px; background: #fff; }
 .csp-cq__strip > span { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; font: 700 9px/1 'DM Sans', sans-serif; letter-spacing: .5px; text-transform: uppercase; color: #64748b; }
