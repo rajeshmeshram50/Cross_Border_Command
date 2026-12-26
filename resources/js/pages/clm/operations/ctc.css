@@ -26,8 +26,8 @@
 [data-bs-theme="dark"] .aws-kit :is(.aws-type > b, .aws-org > b, .aws-term > b) { color: #f1f5f9; }
 [data-bs-theme="dark"] .aws-kit .aws-term > small { color: #94a3b8; }
 [data-bs-theme="dark"] .aws-kit .aws-ref { color: #67e8f9; }
-.aws-kit .aws-clar.is-ata > em { top: -5px; right: -5px; min-width: 16px; height: 16px; font-size: 9px; background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: none; }
-.aws-kit .aws-clar.is-ata.is-new > em { background: linear-gradient(135deg, #0e7490, #0891b2); }
+.aws-kit .aws-clar.is-ata > em { top: -5px; right: -5px; min-width: 16px; height: 16px; font-size: 9px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: none; }
+.aws-kit .aws-clar.is-ata.is-new > em { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn-hover); }
 [data-bs-theme="dark"] .aws-kit .aws-clar > em { border-color: #0f2233; }
 [data-bs-theme="dark"] .aws-dt { color: #f1f5f9; }
 [data-bs-theme="dark"] .aws-rm { color: #cbd5e1; }
@@ -385,7 +385,7 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .ctv-acts { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding-left: 12px; border-left: 1px dashed #d7eef4; }
 .ctv-ab { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: linear-gradient(150deg, #fff 0, #e6fafd 100%); box-shadow: 0 2px 6px -2px rgba(8, 145, 178, .35), inset 0 1px 0 #fff; cursor: pointer; color: #0e7490; transition: background .15s, color .15s; }
 .ctv-ab.is-p { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .3); color: #fff; }
-.ctv-ab:hover:not(:disabled) { background: #0891b2; color: #fff; }
+.ctv-ab:hover:not(:disabled) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn-hover); color: #fff; }
 .ctv-ab:disabled { opacity: .4; cursor: not-allowed; }
 .ctv-ab > svg { width: 15px; height: 15px; }
 .ctv-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 12px; text-align: center; color: #64748b; }
