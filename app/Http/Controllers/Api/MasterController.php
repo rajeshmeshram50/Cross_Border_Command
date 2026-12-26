@@ -1226,6 +1226,9 @@ class MasterController extends Controller
         'departments'      => ['col' => 'code', 'prefix' => 'DEPT-', 'pad' => 3],
         'expense_category' => ['col' => 'code', 'prefix' => 'EXC-',  'pad' => 2],
         'roles'            => ['col' => 'code', 'prefix' => 'ROL-',  'pad' => 2],
+        // owner: numbered within the rows the new record will belong to (its client and branch, as
+        // saved), so the first asset of a client or branch is AST-0001.
+        'assets'           => ['col' => 'code', 'prefix' => 'AST-',  'pad' => 4, 'owner' => true],
     ];
 
     public function nextCode(Request $request, string $slug)
@@ -1251,7 +1254,13 @@ class MasterController extends Controller
         $modelClass = $this->resolveModel($slug);
 
         $q = $modelClass::query();
-        $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
+        if (!empty($cfg['owner'])) {
+            [$clientId, $branchId] = $this->resolveOwnership($request, $request->user());
+            $clientId === null ? $q->whereNull('client_id') : $q->where('client_id', $clientId);
+            $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId);
+        } else {
+            $this->applyScope($q, $request->user(), $request->integer('branch_id') ?: null);
+        }
 
         $codes = $q->pluck($col);
         $max = 0;
