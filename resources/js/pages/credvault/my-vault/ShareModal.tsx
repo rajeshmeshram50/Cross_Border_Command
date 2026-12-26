@@ -3,7 +3,8 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useBranchSwitcher } from '../../../contexts/BranchSwitcherContext';
 import { cvApi, CvApiError, type CredentialDetail, type CredentialRow, type Loose, type Perm } from '../cvApi';
 import {
-  MasterChoice, MasterChoices, MasterDateField, MasterField, MasterFieldNote, MasterFieldSkeleton, MasterPopupButton, MasterPopupCard, MasterPopupInfo, MasterPopupInfoItem, MasterPopupNote, MasterTextarea, MkEntity, MkLine, MkTag,
+  MasterChoice, MasterChoices, MasterDateField, MasterField, MasterFieldNote, MasterFieldSkeleton, MasterMiniLabel, MasterPopupButton, MasterPopupCard,
+  MasterPopupInfo, MasterPopupInfoItem, MasterPopupNote, MasterSegment, MasterTextarea, MkEntity, MkLine, MkTag,
 } from '../../../components/master-kit';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import { cap, CvPopup, errMsg, RiskFlag, Svg, useCvMeta } from '../shared';
@@ -185,10 +186,8 @@ export default function ShareModal({ credentialId, previewRow, previewRecipients
 
             <MasterPopupCard icon={<Svg icon="user" />} title="Recipient" sub="A person or a whole team inside your organisation" className="sh-c--rec">
               <div className="sh-row">
-                <div className="gp-seg sh-type">
-                  <button type="button" data-h40="skip" className={type === 'user' ? 'is-on' : ''} onClick={() => { setType('user'); setWho(''); }}><Svg icon="user" size={12} />Individual</button>
-                  <button type="button" data-h40="skip" className={type === 'team' ? 'is-on' : ''} onClick={() => { setType('team'); setWho(''); }}><Svg icon={TEAM_ICO} size={12} />Team</button>
-                </div>
+                <MasterSegment block ariaLabel="Share with" value={type} onChange={t => { setType(t); setWho(''); }}
+                  options={[{ value: 'user', label: 'Individual', icon: <Svg icon="user" size={12} /> }, { value: 'team', label: 'Team', icon: <Svg icon={TEAM_ICO} size={12} /> }]} />
               </div>
               <MasterField label="Share With" required error={errs.who} fieldKey="who">
                 <CrdSelect id="crdF_shwho" value={who} options={options.map(x => ({ value: x.id, label: x.label }))}
@@ -220,17 +219,12 @@ export default function ShareModal({ credentialId, previewRow, previewRecipients
               </MasterChoices>
               {errs.perm && <span className="cv-ferr">{errs.perm}</span>}
               <div className="sh-durrow">
-                <span className="gp-len__top"><b>Access Duration</b></span>
-                <div className="gp-seg sh-dur">
-                  {meta.share_durations.map(d => {
-                    const k = String(d.days ?? 0);
+                <span className="sh-durl"><MasterMiniLabel>Access Duration</MasterMiniLabel></span>
+                <MasterSegment ariaLabel="Access duration" value={dur} onChange={k => { setDur(k); clr('dur'); }}
+                  options={meta.share_durations.map(d => {
                     const dis = crit && !d.critical_allowed;
-                    return (
-                      <button key={k} type="button" data-h40="skip" className={dur === k ? 'is-on' : ''} disabled={dis}
-                        title={dis ? 'Critical credentials must expire' : undefined} onClick={() => { setDur(k); clr('dur'); }}>{d.label}</button>
-                    );
-                  })}
-                </div>
+                    return { value: String(d.days ?? 0), label: d.label, disabled: dis, title: dis ? 'Critical credentials must expire' : undefined };
+                  })} />
                 <div className="sh-date">
                   <MasterDateField popupClassName="crd-cal" value={dur.startsWith('date:') ? dur.slice(5) : ''} minDate={isoDay(new Date(Date.now() + 864e5))}
                     placeholder="Pick an end date" invalid={!!errs.dur} onChange={v => { if (v) { setDur(`date:${v}`); clr('dur'); } }} />
