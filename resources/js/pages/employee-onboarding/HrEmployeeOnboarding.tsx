@@ -968,7 +968,7 @@ export default function HrEmployeeOnboarding() {
 
 const EDIT_DEPT_OPTIONS = DEPT_OPTIONS.filter(o => o.value !== 'All');
 const EDIT_STATUS_OPTIONS = OPT('Active', 'On Probation', 'Inactive');
-const EDIT_WORK_TYPE_OPTIONS = OPT('Full Time', 'Part Time', 'Contract', 'Intern');
+const EDIT_WORK_TYPE_OPTIONS = OPT('Full Time', 'Part Time', 'Contract', 'Intern', 'Consultant', 'Temporary');
 
 function EditEmployeeModal({ isOpen, onClose, emp }: { isOpen: boolean; onClose: () => void; emp: OnboardRow | null }) {
   const [firstName, setFirstName]     = useState('');
@@ -2044,6 +2044,7 @@ function InitiateOnboardingModal({
     location:         '',
     reporting_manager: '',
     date_of_joining:  '',
+    work_type:        '',
     probation_policy: '',
     notice_period:    '',
 
@@ -2423,6 +2424,7 @@ useEffect(() => {
           ? `${x.reporting_manager_user.user_type}:${x.reporting_manager_user_id}`
           : ''),
     date_of_joining:  x.date_of_joining ? String(x.date_of_joining).slice(0, 10) : '',
+    work_type:        String(x.work_type ?? ''),
     probation_policy: String(x.probation_policy ?? ''),
     notice_period:    String(x.notice_period    ?? ''),
 
@@ -3329,7 +3331,7 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
         : { ok: false, reason: v.message || 'Complete the previous employment section before continuing.' };
     }
     if (activeStage === 3) {
-      const emailErr = validateOfficialEmail(s1.official_email);
+      const emailErr = validateOfficialEmail(s1.official_email || s1.email);
       if (!emailErr) return { ok: true };
 
       // Raise it on the field too, not only in the toast.
@@ -3939,20 +3941,12 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
     value={s1.email}
     onChange={e => {
       const next = normaliseEmail(e.target.value);
-      setS1(p => {
-        const stillMirrored =
-          !p.official_email || p.official_email === p.email;
-        return {
-          ...p,
-          email: next,
-          official_email: stillMirrored ? next : p.official_email,
-        };
+      // One address, so Stage 3's Official Email always follows this field.
+      setS1(p => ({ ...p, email: next, official_email: next }));
+      setS1Errors(p => {
+        const msg = next ? validateOfficialEmail(next) : '';
+        return { ...p, email: msg, official_email: msg };
       });
-      setS1Errors(p => ({
-        ...p,
-        email: next ? validateOfficialEmail(next) : '',
-        official_email: '',
-      }));
     }}
     onBlur={e => setS1Errors(p => ({ ...p, email: validateOfficialEmail(e.target.value) }))}
     autoComplete="email"
@@ -4030,7 +4024,7 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
                   <Col md={4} data-field="designation_id"><label className="onb-init-label">Designation<span className="req">*</span></label><MasterSelect options={designationOpts} loading={mastersLoading} placeholder="Select designation" value={s1.designation_id} invalid={!!s1Errors.designation_id} onChange={(v) => { setS1(p => ({ ...p, designation_id: v })); setS1Errors(p => ({ ...p, designation_id: '', reporting_manager: '' })); }} />{s1Errors.designation_id && <div className="onb-error-msg">{s1Errors.designation_id}</div>}</Col>
                   <Col md={4} data-field="primary_role_id"><label className="onb-init-label">Primary Role<span className="req">*</span></label><MasterSelect options={roleOpts.filter(o => !(s1.ancillary_role_ids ?? []).includes(o.value))} loading={mastersLoading} placeholder="Select role" value={s1.primary_role_id} invalid={!!s1Errors.primary_role_id} onChange={(v) => { setS1(p => ({ ...p, primary_role_id: v, ancillary_role_ids: (p.ancillary_role_ids ?? []).filter((id: string) => id !== v) })); setS1Errors(p => ({ ...p, primary_role_id: '' })); }} />{s1Errors.primary_role_id && <div className="onb-error-msg">{s1Errors.primary_role_id}</div>}</Col>
                   <Col md={4}><label className="onb-init-label">Ancillary Role <span className="auto" style={{ textTransform: 'none', letterSpacing: 0 }}>select multiple</span></label><MasterMultiSelect options={roleOpts.filter(o => o.value !== String(s1.primary_role_id ?? ''))} value={s1.ancillary_role_ids ?? []} placeholder="Select one or more roles" onChange={(v) => setS1(p => ({ ...p, ancillary_role_ids: v }))} /></Col>
-                  <Col md={4}><label className="onb-init-label">Work Type <span className="auto">AUTO</span></label><input className="onb-init-input is-autofilled" readOnly value="Full Time" /></Col>
+                  <Col md={4} data-field="work_type"><label className="onb-init-label">Work Type</label><MasterSelect options={EDIT_WORK_TYPE_OPTIONS} placeholder="Select work type" value={s1.work_type} onChange={(v) => setS1(p => ({ ...p, work_type: v }))} /></Col>
                 </Row>
 
                 <p className="onb-init-subgroup">Organisational Details</p>
@@ -4716,9 +4710,9 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
       }
 
       if (activeStage === 3) {
-        const emailErr = validateOfficialEmail(s1.official_email);
+        const emailErr = validateOfficialEmail(s1.official_email || s1.email);
         if (emailErr) {
-          toast.error('Official email — fix this first', emailErr);
+          toast.error('Work email — fix this in Stage 1', emailErr);
           setS1Errors(p => ({ ...p, official_email: emailErr }));
           const el = document.getElementById('field-official-email') as HTMLInputElement | null;
           el?.focus();
@@ -6276,6 +6270,10 @@ function Stage3Provisioning({
         </div>
         <div className="onb-prov-section-body">
           <Row className="g-3">
+{/* Stage 1 Work Email and this field are ONE address, mirrored both ways: shown
+    here when Stage 1 has it, and a change here writes Stage 1 back. Before, the
+    mirror was one-way and broke on the first edit here, so the record kept one
+    address and provisioning another. (QA #175) */}
 <Col md={6}>
   <label className="onb-init-label">
     Official Email Address <span className="req">*</span>
@@ -6289,16 +6287,21 @@ function Stage3Provisioning({
     maxLength={254}
     className={`onb-init-input is-required${s1Errors.official_email ? ' is-invalid' : ''}`}
     placeholder="firstname.lastname@company.com"
-    value={s1.official_email}
+    value={s1.official_email || s1.email}
     onChange={e => {
       const v = normaliseEmail(e.target.value);
-      setS1((p: any) => ({ ...p, official_email: v }));
-      setS1Errors(p => ({ ...p, official_email: v ? validateOfficialEmail(v) : '' }));
+      setS1((p: any) => ({ ...p, official_email: v, email: v }));
+      const msg = v ? validateOfficialEmail(v) : '';
+      setS1Errors(p => ({ ...p, official_email: msg, email: msg }));
     }}
     onBlur={e => {
-      setS1Errors(p => ({ ...p, official_email: validateOfficialEmail(e.target.value) }));
+      const msg = validateOfficialEmail(e.target.value);
+      setS1Errors(p => ({ ...p, official_email: msg, email: msg }));
     }}
   />
+  <div className="onb-init-hint" style={{ fontSize: 11, opacity: 0.7, marginTop: 4 }}>
+    Same address as Stage 1 › Work Email — editing either updates both.
+  </div>
   {s1Errors.official_email && (
     <div className="onb-error-msg">{s1Errors.official_email}</div>
   )}
