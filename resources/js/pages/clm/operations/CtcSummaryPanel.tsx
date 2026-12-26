@@ -159,6 +159,7 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
   const review = useMemo(() => {
     if (!draft.trim() || draft.length > REVIEW_MAX_CHARS) return null;
     const r = full?.draft === draft ? full.r : checkSpelling(draft);
+    if (!r.words) return null; // markup with no words (an empty editor) is not a draft to score
     const g = checkGrammar(draft, r.words);
     // Same weighting as the prototype: spelling and grammar count half each.
     return {
@@ -353,7 +354,7 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
               <div className="ctq-q">
                 <span className="ctq-q__ic">{I.pen}</span>
                 <b>No draft content yet</b>
-                <small>The quality score appears once the contract content is drafted in the full page editor.</small>
+                <small>The quality score appears once the contract content is drafted in the full page editor and saved with Save Draft.</small>
               </div>
             )}
           </Section>

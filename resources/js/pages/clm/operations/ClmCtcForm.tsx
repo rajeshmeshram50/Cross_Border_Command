@@ -305,6 +305,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
       setEffDate(d(r.eff_date));
       setEndDate(d(r.end_date));
       setDraft(String(r.content ?? ''));
+      setQualityDraft(String(r.content ?? ''));
       if (r.org_name) setOrg({ id: 0, name: String(r.org_name), shortCode: String(r.org_short_code ?? '—'), state: String(r.org_state ?? '—'), country: String(r.org_country ?? 'India'), city: '', grad: ORG_GRADS[0], initials: orgInitials(String(r.org_name)), sub: [r.org_short_code, r.org_state].filter(Boolean).join(' · ') });
       const cpArr = (Array.isArray(r.counterparties) ? r.counterparties : []) as Record<string, unknown>[];
       setCps(cpArr.map((c, i) => ({ name: String(c.name ?? ''), initials: orgInitials(String(c.name ?? '')), country: String(c.country ?? ''), phone: String(c.phone ?? ''), email: String(c.email ?? ''), grad: ORG_GRADS[i % ORG_GRADS.length], badge: String(c.badge ?? ''), referred: String(c.referred ?? c.name ?? ''), sourceType: c.source_type ? String(c.source_type) : undefined, sourceId: (c.source_id as string | number | undefined) ?? undefined, sourceDbId: (c.source_db_id as number | undefined) ?? undefined })));
@@ -330,10 +331,13 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   /* The content as of the last Save Contract Draft click: Submit unlocks only from that button, and locks again if the content changes after it. */
   const [savedDraft, setSavedDraft] = useState<string | null>(null);
   const markSaved = () => { setDraftSavedAt(new Date().toISOString()); setSavedDraft(draft); };
+  /* Draft Quality scores the content as of the last Save Draft (or as loaded from the server), not the live editor. */
+  const [qualityDraft, setQualityDraft] = useState('');
   const formSaved = !!draftSavedAt && savedDraft === draft;
   const saveDraft = async (mark = false): Promise<boolean> => {
     if (!editing?.dbId) {
       if (mark) markSaved();
+      setQualityDraft(draft);
       toast.success('Draft saved', 'It is kept in this form and saved to the contract when you Submit & Send for Approval.');
       return true;
     }
@@ -344,6 +348,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
         eff_date: effDate || null, end_date: endDate || null,
       });
       if (mark) markSaved();
+      setQualityDraft(draft);
       toast.success('Draft saved', agTitle || 'Contract draft');
       return true;
     } catch (e) {
@@ -519,7 +524,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
               onAddCp={() => setPicker(true)} onRemoveCp={(idx) => setCps(cps.filter((_, j) => j !== idx))} onEditCp={(idx) => setEditCp(idx)} onAddAgType={() => setAgTypeAdd(true)}
               agTitle={agTitle} setAgTitle={setAgTitle} agType={agType} setAgType={setAgType}
               effDate={effDate} setEffDate={setEffDate} endDate={endDate} setEndDate={setEndDate}
-              draft={draft} setDraft={setDraft}
+              draft={draft} setDraft={setDraft} qualityDraft={qualityDraft}
               contractId={workingId ?? editing?.dbId ?? null}
               header={header} setHeader={setHeader} footer={footer} setFooter={setFooter}
               submitRef={submitRef}
@@ -644,7 +649,7 @@ function Stage1(p: {
   onAddCp: () => void; onRemoveCp: (idx: number) => void; onEditCp: (idx: number) => void; onAddAgType?: () => void;
   agTitle: string; setAgTitle: (s: string) => void; agType: string; setAgType: (s: string) => void;
   effDate: string; setEffDate: (s: string) => void; endDate: string; setEndDate: (s: string) => void;
-  draft: string; setDraft: (s: string) => void;
+  draft: string; setDraft: (s: string) => void; qualityDraft: string;
   contractId: number | null;
   header: HeaderConfig; setHeader: (h: HeaderConfig) => void; footer: FooterConfig; setFooter: (f: FooterConfig) => void;
   margins: CtcMargins; setMargins: (m: CtcMargins) => void;
@@ -1249,7 +1254,7 @@ function Stage1(p: {
             savedNote={p.isEditing ? 'Saved contract — changes are sent with Submit & Send for Approval' : 'Not saved yet — saved when you Submit & Send for Approval'}
             title={p.agTitle} typeName={p.agType || undefined} version={p.versionNo} onVersions={p.onVersions}
             parties={p.cps.map(c => ({ name: c.name, initials: c.initials, code: c.sourceId, type: cpKindLabel(c), referred: c.referred }))} effDate={p.effDate} endDate={p.endDate} createdOn={p.createdOn} createdBy={p.createdBy}
-            draft={p.draft} />
+            draft={p.qualityDraft} />
         </Panel>}
       </div>
     </div>
