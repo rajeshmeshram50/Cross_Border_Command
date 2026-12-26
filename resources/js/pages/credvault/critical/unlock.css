@@ -70,28 +70,6 @@
 [data-bs-theme="dark"] .cvx .rv-box .cp-stp span b {
   color: rgba(125, 217, 242, 1);
 }
-[data-bs-theme="dark"] .cvx .rv-box .cp-keybar {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(93, 187, 213, 0.3);
-}
-[data-bs-theme="dark"] .cvx .rv-box .cp-keybar__ico {
-  background: rgba(26, 214, 255, 0.12);
-  color: rgba(125, 217, 242, 1);
-}
-[data-bs-theme="dark"] .cvx .rv-box .cp-keybar__t span {
-  color: #8fb3c2;
-}
-[data-bs-theme="dark"] .cvx .rv-box .cp-keybar__t code {
-  color: rgba(125, 217, 242, 1);
-}
-[data-bs-theme="dark"] .cvx .rv-box .cp-keybar__cp {
-  border: 1px solid rgba(94, 192, 212, 0.3);
-  background: rgba(30, 217, 251, 0.12);
-  color: rgba(125, 217, 242, 1);
-}
-[data-bs-theme="dark"] .cvx .rv-box .cp-keybar__cp:hover {
-  background: rgba(26, 214, 255, 0.12);
-}
 [data-bs-theme="dark"] .cvx .rv-box .cp-vcard {
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(93, 187, 213, 0.3);
@@ -101,20 +79,6 @@
 }
 [data-bs-theme="dark"] .cvx .rv-box .cp-vcard__hd span:not(.cp-vcard__ico) {
   color: #8fb3c2;
-}
-[data-bs-theme="dark"] .cvx .rv-box .cp-d {
-  color: #e2f4f8;
-  border: 1.5px solid rgba(113, 172, 193, 0.3);
-  background: rgba(48, 201, 232, 0.12);
-}
-[data-bs-theme="dark"] .cvx .rv-box .cp-d:focus {
-  background: rgba(255, 255, 255, 0.05);
-}
-[data-bs-theme="dark"] .cvx .rv-box .cp-d.is-f {
-  background: rgba(255, 255, 255, 0.05);
-}
-[data-bs-theme="dark"] .cvx .rv-box .cp-d.is-bad {
-  background: rgba(255, 26, 26, 0.12);
 }
 [data-bs-theme="dark"] .cvx .rv-box .cp-vcard__ft {
   color: #8fb3c2;
@@ -156,11 +120,6 @@
   color: rgba(125, 217, 242, 1);
   background: rgba(26, 214, 255, 0.12);
 }
-[data-bs-theme="dark"] .cvx .rv-box .rv-chip {
-  border: 1.5px solid rgba(118, 169, 188, 0.3);
-  background: rgba(255, 255, 255, 0.05);
-  color: #8fb3c2;
-}
 [data-bs-theme="dark"] .cvx .rv-box .rv-sum>div {
   border: 1px solid rgba(114, 172, 192, 0.3);
   background: rgba(255, 255, 255, 0.05);
@@ -197,36 +156,6 @@
 [data-bs-theme="dark"] .cvx .rv-box .rv-timer span {
   color: #e2f4f8;
 }
-[data-bs-theme="dark"] .cvx .rv-box .rv-fields {
-  border: 1px solid rgba(96, 186, 210, 0.3);
-  background: rgba(255, 255, 255, 0.05);
-}
-[data-bs-theme="dark"] .cvx .rv-box .rv-f {
-  border-bottom: 1px solid rgba(112, 173, 194, 0.3);
-}
-[data-bs-theme="dark"] .cvx .rv-box .rv-f:nth-child(even) {
-  background: rgba(41, 190, 240, 0.12);
-}
-[data-bs-theme="dark"] .cvx .rv-box .rv-f__l {
-  color: #8fb3c2;
-}
-[data-bs-theme="dark"] .cvx .rv-box .rv-f__v {
-  color: #e2f4f8;
-}
-[data-bs-theme="dark"] .cvx .rv-box .rv-f__v.is-shown {
-  color: rgba(125, 217, 242, 1);
-}
-[data-bs-theme="dark"] .cvx .rv-box .rv-ib {
-  border: 1px solid rgba(100, 184, 206, 0.3);
-  background: rgba(30, 217, 251, 0.12);
-  color: rgba(125, 217, 242, 1);
-}
-[data-bs-theme="dark"] .cvx .rv-box .rv-ib:hover {
-  background: rgba(26, 214, 255, 0.12);
-}
-[data-bs-theme="dark"] .cvx .rv-box .rv-empty {
-  color: #8fb3c2;
-}
 [data-bs-theme="dark"] .cvx .rv-foot__t b {
   color: #e2f4f8;
 }
@@ -259,29 +188,7 @@
   border: 1px solid rgba(108, 176, 198, 0.3);
   background: rgba(255, 255, 255, 0.05);
 }
-[data-bs-theme="dark"] .cvx .rv-box .rv-chip {
-  border: 1.5px solid rgba(118, 169, 188, 0.3);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(65, 185, 215, 0.12));
-}
-[data-bs-theme="dark"] .cvx .rv-box .rv-chip b {
-  color: #e2f4f8;
-}
-[data-bs-theme="dark"] .cvx .rv-box .rv-chip span {
-  color: #8fb3c2;
-}
 /* Selected duration: the dark chip rules above outrank the base .rv-chip.is-on, so restate it here */
-[data-bs-theme="dark"] .cvx .rv-box .rv-chip.is-on {
-  border-color: rgba(103, 232, 249, 0.7);
-  background: linear-gradient(145deg, #22b8cf, #0e7490);
-  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.18), 0 10px 22px -8px rgba(8, 145, 178, 0.6);
-}
-[data-bs-theme="dark"] .cvx .rv-box .rv-chip.is-on b,
-[data-bs-theme="dark"] .cvx .rv-box .rv-chip.is-on span {
-  color: #fff;
-}
-[data-bs-theme="dark"] .cvx .rv-box .rv-chip:hover:not(.is-on) {
-  border-color: rgba(103, 232, 249, 0.55);
-}
 [data-bs-theme="dark"] .cvx .rv-box .rv-sum>div {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(65, 185, 215, 0.12));
   border: 1px solid rgba(109, 176, 197, 0.3);
@@ -338,34 +245,12 @@
 [data-bs-theme="dark"] .cvx .rv-foot__t span { color: var(--u-t3) !important; }
 [data-bs-theme="dark"] .cvx .rv-box .rv-to,
 [data-bs-theme="dark"] .cvx .rv-box .rv-card,
-[data-bs-theme="dark"] .cvx .rv-box .rv-fields,
 [data-bs-theme="dark"] .cvx .rv-box .rv-sum {
   background: rgba(255, 255, 255, .035) !important; border-color: var(--u-line) !important; box-shadow: none !important;
 }
-[data-bs-theme="dark"] .cvx .rv-box .rv-f { border-color: var(--u-line) !important; }
-[data-bs-theme="dark"] .cvx .rv-box .rv-f__l { color: var(--u-t3) !important; }
-[data-bs-theme="dark"] .cvx .rv-box .rv-f__v { color: var(--u-t1) !important; }
 [data-bs-theme="dark"] .cvx .rv-box textarea,
 [data-bs-theme="dark"] .cvx .rv-box input {
   background: rgba(255, 255, 255, .04) !important; border-color: var(--u-line) !important; color: var(--u-t1) !important;
 }
 [data-bs-theme="dark"] .cvx .rv-box textarea::placeholder,
 [data-bs-theme="dark"] .cvx .rv-box input::placeholder { color: var(--u-t3) !important; }
-
-/* Unlock request being sent (row 28): the reason box and the duration chips are locked and read as
-   such, in both themes. */
-.cvx .rv-box .rv-card.is-busy .rv-chip {
-  opacity: .6;
-  cursor: not-allowed;
-  pointer-events: none;
-}
-
-/* Verify in progress: the code boxes are locked and read as such, both themes. */
-.cvx .rv-box .cp-digs-wrap.is-busy {
-  opacity: .6;
-  pointer-events: none;
-  cursor: progress;
-}
-.cvx .rv-box .cp-digs-wrap.is-busy .cp-d {
-  caret-color: transparent;
-}

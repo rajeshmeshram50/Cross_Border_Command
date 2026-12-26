@@ -1,14 +1,5 @@
 import type { FieldDef, Policy, TypeDef } from '../cvApi';
 
-export const TYPE_COLOR: Record<string, string> = {
-  login: '#0d9488', password: '#0891b2', note: '#d97706', document: '#64748b', card: '#db2777', bank: '#2563eb',
-  crypto: '#ea580c', rewards: '#7c3aed', api: '#4f46e5', ssh: '#0f172a', database: '#0e7490', server: '#059669',
-  license: '#9333ea', wifi: '#0891b2', cert: '#d97706', totp: '#7c3aed', passkey: '#0d9488', email: '#dc2626',
-  membership: '#db2777', identity: '#2563eb', passport: '#0e7490', driver: '#0f766e', govid: '#4338ca',
-  medical: '#e11d48', outdoor: '#15803d',
-};
-export const typeColor = (k: string) => TYPE_COLOR[k] ?? '#0891b2';
-
 export function strengthOf(pw: string): number {
   if (!pw) return 0;
   const mixed = /\p{L}/u.test(pw) && /\p{N}/u.test(pw) && /[^\p{L}\p{N}\s]/u.test(pw);

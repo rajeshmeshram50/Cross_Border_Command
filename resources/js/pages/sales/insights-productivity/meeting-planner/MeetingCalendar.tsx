@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MasterIcon, MasterListEmpty, MasterListEmptyAction, MkCodeChip } from '../../../../components/master-kit';
+import { MasterIcon, MasterListEmpty, MasterListEmptyAction, MkAction, MkCodeChip } from '../../../../components/master-kit';
 import { meetingsApi, type MeetingQuery } from '../salesTodoApi';
 import CalendarShimmer from './CalendarShimmer';
 import './MeetingCalendar.css';
@@ -271,11 +271,12 @@ export default function MeetingCalendar({ query, cache, version, mode, sub, onSu
               <small>{month.length} {unit} meeting{month.length === 1 ? '' : 's'} this month</small>
             </div>
             <div className="mk-cal-nbg">
-              <button type="button" className="mk-cal-nb" onClick={() => nav(-1)} title="Previous month" aria-label="Previous month">{MasterIcon.chevronLeft(16)}</button>
+              {/* Month arrows: the kit soft action button (CredVault), 40×40 */}
+              <MkAction soft icon={MasterIcon.chevronLeft(null)} label="Previous month" onClick={() => nav(-1)} />
               <button type="button" className={cx('mk-cal-today', sel !== today && 'is-away')} onClick={goToday} title={sel === today ? 'Showing today' : 'Jump back to today'}>
                 {sel === today ? 'Today' : <>{MasterIcon.revert(12, 2.4)}{selDate.getDate()} {MONTHS[selDate.getMonth()].slice(0, 3)} {selDate.getFullYear()}</>}
               </button>
-              <button type="button" className="mk-cal-nb" onClick={() => nav(1)} title="Next month" aria-label="Next month">{MasterIcon.chevronRight(16)}</button>
+              <MkAction soft icon={MasterIcon.chevronRight(null)} label="Next month" onClick={() => nav(1)} />
             </div>
           </div>
           <div className="mk-cal-sum">
@@ -425,7 +426,7 @@ function PeekCard({ m, rect, deny, onClose, run, h }: {
   const virt = m.mode === 'virtual';
   const lock = lockLabel(m, deny);
   const b = (label: string, icon: ReactNode, fn: (m: Meeting) => void, cls?: string, wait = '') => (
-    <button type="button" className={cx('mk-cal-pk__b', cls)} disabled={!!(lock || wait)} title={lock || wait || label}
+    <button type="button" className={cx('mk-cal-pk__b', cls)} disabled={!!(lock || wait)} aria-label={lock || wait || label}
       onClick={() => run(fn)}>
       <span className="mk-cal-pk__bi">{icon}</span><span>{label}</span>
     </button>
@@ -434,7 +435,7 @@ function PeekCard({ m, rect, deny, onClose, run, h }: {
     <div ref={f.ref} className={cx('mk-cal-fl mk-cal-pk', f.on && 'is-in')} style={f.style} role="dialog" aria-label={`${m.code} quick actions`}
       onClick={e => e.stopPropagation()}>
       <FloatHead m={m}>
-        <button type="button" className="mk-cal-pk__x" onClick={onClose} aria-label="Close">{MasterIcon.x(12, 2.6)}</button>
+        <button type="button" className="mk-cal-pk__x" onClick={onClose} aria-label="Close">{MasterIcon.x(14, 2.6)}</button>
       </FloatHead>
       <div className="mk-cal-pk__bd">
         <div className="mk-cal-fl__row is-flush"><MkCodeChip>{m.code}</MkCodeChip><StatusPill m={m} /></div>

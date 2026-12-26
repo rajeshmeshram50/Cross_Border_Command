@@ -12,9 +12,7 @@
 .mk-cal-ttl { font: 800 17px/1.1 var(--mk-font); color: var(--mt-ink); letter-spacing: -.2px; }
 .mk-cal-ttlw small { font: 500 10px/1.2 var(--mk-font); color: var(--mt-muted); }
 .mk-cal-nbg { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border-radius: 14px; background: #f1f9fb; border: 1px solid #dcf0f5; }
-.mk-cal-nb { width: 36px; height: 36px; border-radius: 11px; border: 0; display: flex; align-items: center; justify-content: center; color: var(--mk-teal-700); background: #fff; box-shadow: 0 2px 6px -2px rgba(8, 145, 178, .35); cursor: pointer; transition: all .2s; }
-.mk-cal-nb:hover { color: #fff; background: var(--mt-grad); transform: translateY(-1px); }
-.mk-cal-today { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 11px; border: 0; background: transparent; color: var(--mk-teal-700); font: 700 11.5px/1 var(--mk-font); cursor: pointer; transition: all .2s; }
+.mk-cal-today { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 10px; border: 0; background: transparent; color: var(--mk-teal-700); font: 700 11.5px/1 var(--mk-font); cursor: pointer; transition: all .2s; }
 .mk-cal-today:hover, .mk-cal-today.is-away { background: #fff; box-shadow: 0 2px 6px -2px rgba(8, 145, 178, .35); }
 /* Showing a date (not today): hover fills it with the teal gradient, like the month arrows (prototype .mcal-today.is-away:hover) */
 .mk-cal-today.is-away:hover { color: #fff; background: var(--mt-grad); }
@@ -121,8 +119,9 @@
 .mk-cal-ag__ven svg { color: var(--mk-teal-600); flex-shrink: 0; }
 .mk-cal-ag__a { padding-top: 8px; border-top: 1px dashed var(--mt-line-soft); }
 /* Five equal buttons: 40px when there is room, narrower in a slim side panel (zoomed in / small laptop). */
-.mk-cal-ag__a .mk-acts { display: grid; grid-template-columns: repeat(5, minmax(0, 40px)); justify-content: start; gap: 6px; }
-.mk-cal-ag__a .mk-act { width: 100%; min-width: 0; height: 36px; }
+/* Kit (CredVault) action buttons at full size, 40×40; in a slim side panel (zoomed in / small laptop) they wrap
+   to a second row instead of shrinking. */
+.mk-cal-ag__a .mk-acts { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
 .mk-cal-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 10px 18px; text-align: center; }
 .mk-cal-empty__ic { width: 52px; height: 52px; border-radius: 16px; display: flex; align-items: center; justify-content: center; color: #fff; background: var(--mt-grad); box-shadow: 0 12px 22px -10px rgba(8, 145, 178, .8); margin-bottom: 4px; }
 .mk-cal-empty b { font: 800 13px/1.3 var(--mk-font); color: var(--mt-ink); }
@@ -186,19 +185,21 @@
 .mk-cal-fl__it b { font: 650 12px/1.25 var(--mk-font); color: var(--mt-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mk-cal-tip__ft { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid #e9f5f8; background: linear-gradient(180deg, #fbfeff, #f3fafc); font: 600 10.5px/1.2 var(--mk-font); color: var(--mt-muted); }
 .mk-cal-tip__ft svg { color: var(--mk-teal-600); }
-.mk-cal-pk__x { position: relative; z-index: 1; margin-left: auto; width: 30px; height: 30px; flex-shrink: 0; border-radius: 9px; border: 1px solid rgba(255, 255, 255, .3); background: rgba(255, 255, 255, .15); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+/* Same size as the popup header close button (40×40) */
+.mk-cal-pk__x { position: relative; z-index: 1; margin-left: auto; width: 40px; height: 40px; flex-shrink: 0; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .3); background: rgba(255, 255, 255, .15); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .mk-cal-pk__x:hover { background: rgba(255, 255, 255, .28); }
 .mk-cal-pk__bd { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
 .mk-cal-pk__view { height: 40px; width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 13px; cursor: pointer; color: #fff; font: 700 11.5px/1 var(--mk-font); background: var(--mk-grad-btn); box-shadow: 0 8px 18px -8px rgba(8, 145, 178, .7); }
 .mk-cal-pk__view:hover { background: var(--mk-grad-btn-hover); }
 .mk-cal-pk__acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.mk-cal-pk__b { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; border-radius: 13px; border: 1px solid var(--mt-line-soft); background: linear-gradient(180deg, #fff, #f6fbfd); font: 700 11.5px/1 var(--mk-font); color: var(--mk-teal-700); cursor: pointer; transition: transform .15s, box-shadow .15s, border-color .15s; }
-.mk-cal-pk__bi { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--mk-teal-700); background: linear-gradient(150deg, #fff, #e6fafd); box-shadow: 0 2px 6px -2px rgba(8, 145, 178, .35), inset 0 1px 0 #fff; transition: all .15s; }
+.mk-cal-pk__b { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; border-radius: 13px; border: 1px solid var(--mt-line-soft); background: linear-gradient(180deg, #fff, #f6fbfd); font: 700 10.5px/1 var(--mk-font); color: var(--mk-teal-700); cursor: pointer; transition: transform .15s, box-shadow .15s, border-color .15s; }
+.mk-cal-pk__bi { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--mk-teal-700); background: linear-gradient(150deg, #fff, #e6fafd); box-shadow: 0 2px 6px -2px rgba(8, 145, 178, .35), inset 0 1px 0 #fff; transition: all .15s; }
 .mk-cal-pk__b:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--mt-hover); box-shadow: 0 12px 20px -14px rgba(8, 145, 178, .7); background: #fff; }
 .mk-cal-pk__b:hover:not(:disabled) .mk-cal-pk__bi { color: #fff; background: var(--mt-grad); }
 .mk-cal-pk__b.is-x:hover:not(:disabled) { border-color: var(--mt-red-edge); color: var(--mt-red-ink); }
 .mk-cal-pk__b.is-x:hover:not(:disabled) .mk-cal-pk__bi { background: linear-gradient(135deg, #fb7185, #e11d48); }
 .mk-cal-pk__b:disabled { cursor: not-allowed; color: #a3b8c2; }
+.mk-cal-pk__bi svg { width: 15.5px; height: 15.5px; }
 .mk-cal-pk__b:disabled .mk-cal-pk__bi svg { opacity: .35; }
 .mk-cal-pk__lock { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 10px; background: #f8fafc; border: 1px dashed #e2e8f0; font: 600 10.5px/1.3 var(--mk-font); color: var(--mt-slate); }
 /* Dark mode */
@@ -213,7 +214,7 @@
 [data-bs-theme="dark"] .mk-cal-c .mk-cal-ev { border: 0; outline: 0; background: var(--dk, rgba(255, 255, 255, .05)); box-shadow: none; }
 [data-bs-theme="dark"] :is(.mk-cal-ag__card, .mk-cal-up__it, .mk-cal-pk__b) { background: var(--mk-d-field); border-color: var(--mk-d-line); }
 [data-bs-theme="dark"] :is(.mk-cal-side__ft, .mk-cal-tip__ft, .mk-cal-nbg) { background: var(--mk-d-base); border-color: var(--mk-d-line); }
-[data-bs-theme="dark"] :is(.mk-cal-nb, .mk-cal-up__d, .mk-cal-pk__bi) { background: var(--mk-d-field-hover); color: var(--mt-d-accent); }
+[data-bs-theme="dark"] :is(.mk-cal-up__d, .mk-cal-pk__bi) { background: var(--mk-d-field-hover); color: var(--mt-d-accent); }
 [data-bs-theme="dark"] .mk-cal-ag__dot { background: var(--mk-d-card); box-shadow: 0 0 0 3px var(--mk-d-card); }
 [data-bs-theme="dark"] .mk-cal-c__cnt { color: var(--mt-d-accent); background: rgba(34, 211, 238, .12); border-color: var(--mt-d-edge); }
 [data-bs-theme="dark"] .mk-cal-c__tdy { color: var(--mt-d-accent); background: rgba(34, 211, 238, .12); border-color: var(--mt-d-edge); }
@@ -226,7 +227,7 @@
 [data-bs-theme="dark"] .mk-cal-ws:hover { background: var(--mt-d-soft); }
 [data-bs-theme="dark"] .mk-cal-ws.is-on { color: var(--mt-d-accent); background: rgba(34, 211, 238, .16); border-color: var(--mk-teal-400); box-shadow: none; }
 [data-bs-theme="dark"] .mk-cal-ws.is-on em { background: var(--mk-teal-400); }
-[data-bs-theme="dark"] :is(.mk-cal-nb, .mk-cal-today):hover, [data-bs-theme="dark"] .mk-cal-today.is-away { background: var(--mk-d-field-hover); color: var(--mt-d-accent); box-shadow: none; }
+[data-bs-theme="dark"] .mk-cal-today:hover, [data-bs-theme="dark"] .mk-cal-today.is-away { background: var(--mk-d-field-hover); color: var(--mt-d-accent); box-shadow: none; }
 [data-bs-theme="dark"] .mk-cal-today.is-away:hover { color: #0b1e26; background: var(--mk-teal-400); }
 [data-bs-theme="dark"] .mk-cal-pk__b:hover:not(:disabled) { background: var(--mk-d-field-hover); }
 /* Dark palette per status (same readers as above): --dk fill, --db border, --don selected chip fill. */
