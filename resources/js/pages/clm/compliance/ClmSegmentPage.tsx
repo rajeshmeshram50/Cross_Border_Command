@@ -25,6 +25,7 @@ import { clmBlobProblem, usePagedList } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmSwitchBox, ClmTableSkeleton } from '../shared/clmKitForm';
 import ClmFilterPopup, { type ClmFilterGroup, type ClmFilterValue } from '../shared/ClmFilterPopup';
+import type { MasterFilterValue } from '../../../components/master-kit';
 import Tooltip from '../../../components/ui/Tooltip';
 import { bustCustomerMasterBundle } from '../../sales/core-masters/customer/customerBundleCache';
 import { bustProductMasterBundle } from '../../p2p/p2p-master-management/product-management/productBundleCache';
@@ -51,7 +52,7 @@ const SEG_FILTER_GROUPS: ClmFilterGroup[] = [
   ] },
   { key: 'own', title: 'Status & Ownership', icon: FX_USER, fields: [
     { key: 'status', label: 'Segment Status', placeholder: 'Select segment status' },
-    { key: 'created_by', label: 'Created By', placeholder: 'Select created by', single: true, search: true },
+    { key: 'created_by', label: 'Created By', placeholder: 'Select created by', search: true },
   ] },
 ];
 const SEG_QUICK_ICONS: Record<string, React.ReactNode> = {
@@ -60,11 +61,18 @@ const SEG_QUICK_ICONS: Record<string, React.ReactNode> = {
   'buyer_consignee:allowed': fxIco(<><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><polyline points="17 11 19 13 23 9" /></>),
   'status:inactive': fxIco(<><path d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line x1="12" y1="2" x2="12" y2="12" /></>),
 };
+/* Filters are kept as comma-joined values. A yes/no field with both values picked
+   (High + Low, Active + Inactive) matches every row, so it is not sent. */
+const one = (v?: string) => (v && !v.includes(',') ? v : '');
 const segFilterParams = (f: ClmFilterValue): Record<string, string | number> => ({
-  ...(f.buyer_consignee ? { buyer_consignee: f.buyer_consignee === 'allowed' ? 'allowed' : 'not_allowed' } : {}),
-  ...(f.status ? { status: f.status } : {}),
-  ...(f.created_by ? { created_by: Number(f.created_by) } : {}),
+  ...(one(f.buyer_consignee) ? { buyer_consignee: f.buyer_consignee === 'allowed' ? 'allowed' : 'not_allowed' } : {}),
+  ...(one(f.status) ? { status: f.status } : {}),
+  ...(f.created_by ? { created_by: f.created_by } : {}),
 });
+const joinFilters = (d: MasterFilterValue): ClmFilterValue =>
+  Object.fromEntries(Object.entries(d).filter(([, v]) => v?.length).map(([k, v]) => [k, v.join(',')]));
+const splitFilters = (f: ClmFilterValue): MasterFilterValue =>
+  Object.fromEntries(Object.entries(f).filter(([, v]) => v).map(([k, v]) => [k, v.split(',')]));
 
 const SEG_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /></svg>;
 
@@ -163,9 +171,9 @@ export default function ClmSegmentPage() {
   const counts: Counts = meta.counts ?? { all: 0, highly: 0, less: 0 };
   const narrowed = !!search.trim() || hasFilters;
 
-  const countFor = async (draft: ClmFilterValue) => {
-    const { regulatory_status: picked, ...rest } = draft;
-    const reg = picked || (tab !== 'all' ? tab : '');
+  const countFor = async (multi: MasterFilterValue) => {
+    const { regulatory_status: picked, ...rest } = joinFilters(multi);
+    const reg = picked ? one(picked) : (tab !== 'all' ? tab : '');
     const { data } = await api.get<{ total?: number }>('/clm/segments', {
       params: {
         ...(reg ? { regulatory_status: reg } : {}),
@@ -176,7 +184,8 @@ export default function ClmSegmentPage() {
     });
     return Number(data?.total ?? 0);
   };
-  const applyFilters = (draft: ClmFilterValue) => {
+  const applyFilters = (multi: MasterFilterValue) => {
+    const draft = joinFilters(multi);
     const reg = draft.regulatory_status;
     if (reg === 'highly' || reg === 'less') setTab(reg);
     setFilters(draft);
@@ -485,7 +494,8 @@ export default function ClmSegmentPage() {
           groups={SEG_FILTER_GROUPS}
           quickIcons={SEG_QUICK_ICONS}
           optionLabels={{ 'buyer_consignee:allowed': 'Allowed', 'buyer_consignee:not_allowed': 'Not Allowed' }}
-          applied={filters}
+          multi
+          applied={splitFilters(filters)}
           countFor={countFor}
           onApply={applyFilters}
           onClose={() => setDrawerOpen(false)}
