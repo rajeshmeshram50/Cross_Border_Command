@@ -1415,7 +1415,12 @@ export default function Inbox() {
               </div>
 
               <div className="inbox-form-card ib-form-card">
-                <label className="inbox-input-label ib-input-label">Remark</label>
+                {/* Required only on the reject path (actOnLeave refuses an empty one),
+                    so the mark follows that condition rather than sitting there
+                    on an approve-only review. (QA #291) */}
+                <label className="inbox-input-label ib-input-label">
+                  Remark{leaveReviewVerdict !== 'approve' && <span className="ib-req"> *</span>}
+                </label>
                 <textarea
                   className="inbox-input ib-input-textarea"
                   rows={3}
