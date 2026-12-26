@@ -235,7 +235,7 @@
 .mk-radio__dot > i { width: 0; height: 0; border-radius: 50%; transition: width .15s, height .15s; }
 .mk-radio__dot svg { width: 10px; height: 10px; }
 .mk-radio__opt.is-on .mk-radio__dot { border-color: #0891b2; }
-.mk-radio__opt.is-on .mk-radio__dot > i { width: 10px; height: 10px; background: linear-gradient(135deg, #22d3ee, #0891b2); }
+.mk-radio__opt.is-on .mk-radio__dot > i { width: 10px; height: 10px; background: var(--mk-grad-btn); }
 .mk-radio__badge {
   flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px;
   font-size: 9.5px; font-weight: 800; line-height: 1; white-space: nowrap;

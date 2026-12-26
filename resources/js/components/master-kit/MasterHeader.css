@@ -94,7 +94,7 @@
 .mk-wdh__ico {
   flex-shrink: 0; width: 36px; height: 36px; border-radius: 11px;
   display: flex; align-items: center; justify-content: center;
-  color: #fff; background: var(--mk-grad-icon); box-shadow: var(--mk-shadow-icon);
+  color: #fff; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: var(--mk-shadow-icon);
 }
 .mk-wdh__ico svg { width: 13px; height: 13px; }
 .mk-wdh__mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }

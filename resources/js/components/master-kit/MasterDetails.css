@@ -17,7 +17,7 @@
 .mk-dts-sec__t svg { color: #0e7490; }
 
 .mk-secret { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border: 1.5px solid #a5e6f1; border-radius: 16px; background: linear-gradient(120deg, #ecfeff, #f0fdfa 60%, #e0f7fb); font-family: var(--mk-font); }
-.mk-secret__ico { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; }
+.mk-secret__ico { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff; }
 .mk-secret__t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mk-secret__t small { font-size: 9.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #45707f; }
 .mk-secret__t b { overflow: hidden; font-size: 17px; font-weight: 800; letter-spacing: .14em; color: #0c2c3a; text-overflow: ellipsis; white-space: nowrap; }
@@ -27,7 +27,7 @@
 .mk-secret__note { display: flex; align-items: center; gap: 6px; font: 600 11px/1.4 var(--mk-font); color: #be123c; }
 
 .mk-pl { display: flex; align-items: center; gap: 9px; min-width: 0; font-family: var(--mk-font); }
-.mk-pl__av { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 9px; background: linear-gradient(140deg, #22d3ee, #0891b2); color: #fff; font-size: 10px; font-weight: 800; }
+.mk-pl__av { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 9px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff; font-size: 10px; font-weight: 800; }
 .mk-pl__t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
 .mk-pl__t b { font-size: 13px; font-weight: 700; color: #0c2c3a; }
 .mk-pl__t small { font-size: 11px; font-weight: 500; color: #6a869c; }
