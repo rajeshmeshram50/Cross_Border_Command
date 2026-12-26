@@ -29,6 +29,7 @@ import Tooltip from '../../../components/ui/Tooltip';
 import { bustCustomerMasterBundle } from '../../sales/core-masters/customer/customerBundleCache';
 import { bustProductMasterBundle } from '../../p2p/p2p-master-management/product-management/productBundleCache';
 import { bustVendorMasterBundle } from '../../p2p/p2p-master-management/supplier-management/vendorBundleCache';
+import { bustServiceMasterCaches } from '../../p2p/p2p-master-management/service-management/serviceApi';
 
 const loadRuleForm = () => import('./ClmDcpPage');
 type RuleFormMod = Awaited<ReturnType<typeof loadRuleForm>>;
@@ -84,6 +85,7 @@ function bustSegmentConsumerBundles(): void {
   bustCustomerMasterBundle();
   bustProductMasterBundle();
   bustVendorMasterBundle();
+  bustServiceMasterCaches();
 }
 
 const clipName = (s?: string | null, n = 40) => (s && s.length > n ? s.slice(0, n) + '…' : (s ?? ''));

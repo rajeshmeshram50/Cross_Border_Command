@@ -107,6 +107,9 @@
   font-family: inherit; transition: border-color .15s, box-shadow .15s, background .15s;
 }
 .mk-pick__opt:hover:not(.is-on) { border-color: #a5e6f1; }
+/* An inactive master value: greyed out, not pickable (a picked one can still be removed). */
+.mk-pick__opt.is-off { opacity: .5; cursor: not-allowed; }
+.mk-pick__opt.is-off.is-on { cursor: pointer; }
 .mk-pick__opt.is-on {
   border-color: #67e8f9;
   background: linear-gradient(100deg, #ecfeff 0%, #f7fdfe 55%, #fff 100%);

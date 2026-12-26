@@ -798,16 +798,16 @@ class CustomerController extends Controller
         $user = $request->user();
         // `?packed=1` (the Sales screens): `states` packed by packStates(), about 80 KB instead of 270 KB.
         $packed = $request->boolean('packed');
-        $cacheKey = MasterBundleCache::key('customer:master-bundle' . ($packed ? ':packed' : ''), $user?->id);
+        $cacheKey = MasterBundleCache::key('customer:master-bundle:all' . ($packed ? ':packed' : ''), $user?->id);
 
         $build = function () use ($user) {
             $scope = fn($q) => MasterVisibility::applyReadScope($q, $user);
 
+            // Every row, active and inactive, with its status: the form lists inactive ones greyed out (not selectable).
             $active = function (string $modelClass, array $cols) use ($scope) {
                 return [$modelClass::query()
-                    ->whereRaw('LOWER(status) = ?', ['active'])
                     ->tap($scope)
-                    ->orderBy('id'), $cols];
+                    ->orderBy('id'), [...$cols, 'status']];
             };
 
             // Segments with a document rule: codes of the rules (empty / "0" codes ignored),
@@ -818,11 +818,13 @@ class CustomerController extends Controller
                 ->whereNotNull('segment_code')
                 ->whereNotIn('segment_code', ['', '0'])
                 ->select('segment_code');
+            // Active segments with a rule, and every inactive segment (listed greyed out by the form).
             $segments = Segments::query()
-                ->whereRaw('LOWER(status) = ?', ['active'])
                 ->tap($scope)
-                ->where(fn ($w) => $w->whereIn('code', $ruleCodes)
-                    ->orWhere(fn ($e) => $e->where('code', '')->whereNotExists($ruleCodes->toBase())))
+                ->where(fn ($s) => $s->whereRaw('LOWER(status) <> ?', ['active'])
+                    ->orWhere(fn ($a) => $a->whereRaw('LOWER(status) = ?', ['active'])
+                        ->where(fn ($w) => $w->whereIn('code', $ruleCodes)
+                            ->orWhere(fn ($e) => $e->where('code', '')->whereNotExists($ruleCodes->toBase())))))
                 ->orderBy('id');
 
             // The state of each state code (as with('state:id,name,country_id') loads it; state_id
@@ -836,12 +838,14 @@ class CustomerController extends Controller
             // Every list in one round trip (see readLists).
             $lists = self::readLists([
                 'customer_types'           => $active(CustomerTypes::class,           ['id', 'name']),
-                'segments'                 => [$segments, ['id', 'name', 'code', 'regulatory_status']],
+                'segments'                 => [$segments, ['id', 'name', 'code', 'regulatory_status', 'status']],
                 'customer_classifications' => $active(CustomerClassifications::class, ['id', 'name']),
                 'risk_levels'              => $active(RiskLevels::class,              ['id', 'name']),
                 'address_types'            => $active(AddressTypes::class,            ['id', 'name']),
                 'countries'                => $active(Countries::class,               ['id', 'name']),
-                'states'                   => $active(States::class,                  ['id', 'name', 'country_id']),
+                // Active states stay in 'states' (packed by packStates); inactive ones come apart, with no status column.
+                'states'                   => [States::query()->whereRaw('LOWER(status) = ?', ['active'])->tap($scope)->orderBy('id'), ['id', 'name', 'country_id']],
+                'states_inactive'          => [States::query()->whereRaw('LOWER(status) <> ?', ['active'])->tap($scope)->orderBy('id'), ['id', 'name', 'country_id']],
                 'state_codes'              => [$stateCodes, ['id', 'state_id', 'state_code', 'status', '__state' => $state]],
                 'designations'             => $active(Designations::class,            ['id', 'name']),
                 'document_type'            => $active(DocumentType::class,            ['id', 'title']),

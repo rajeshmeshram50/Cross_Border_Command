@@ -11,7 +11,7 @@ import { SegmentPicker } from './supplier-map-kit';
 import { CityField, LockField, SupplierTypeSelect } from './supplier-wizard-fields';
 import { SectionCard, type FieldErrs } from './supplier-wizard-ui';
 
-type Opt = { value: string; label: string };
+type Opt = { value: string; label: string; disabled?: boolean; disabledReason?: string };
 
 /** Company and Legal Name: the longest name the cleaners keep. */
 export const COMPANY_NAME_MAX = 100;

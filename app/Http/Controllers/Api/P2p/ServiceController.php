@@ -176,23 +176,27 @@ class ServiceController extends Controller
             : self::BUNDLE_SECTIONS;
         sort($only);
         $type = $request->query('service_type');
-        $key = MasterBundleCache::key('service:master-bundle:v4:'.md5(implode(',', $only).':'.($type ?? 'all')), $user?->id);
+        $key = MasterBundleCache::key('service:master-bundle:v5:'.md5(implode(',', $only).':'.($type ?? 'all')), $user?->id);
 
         $bundle = MasterBundleCache::remember($key, now()->addMinutes(5), function () use ($user, $only, $type) {
             $active = fn (string $cls, array $cols) => $this->masterQuery($cls, $user)->orderBy('id')->select($cols);
+            // Every row, active and inactive, with its status: the form lists inactive ones greyed out (not selectable).
+            $all = fn (string $cls, array $cols) => $cls::query()
+                ->tap(fn ($q) => MasterVisibility::applyReadScope($q, $user))
+                ->orderBy('id')->select([...$cols, 'status']);
             // Master lists: all requested ones are read in ONE query (JsonEagerLoad::many).
             $queries = array_intersect_key([
                 'service_categories' => fn () => $this->masterQuery(ServiceCategory::class, $user)
                     ->when($type, fn ($q) => $q->where('service_type', $type))
                     ->orderBy('id')->select(['id', 'name', 'service_type', 'classification']),
-                'segments' => fn () => $active(Segments::class, ['id', 'name', 'regulatory_status']),
-                'hsn_codes' => fn () => $active(HsnCodes::class, ['id', 'hsn_code', 'description']),
-                'uom' => fn () => $active(Uom::class, ['id', 'title', 'short_code', 'unit_type']),
-                'haz_class' => fn () => $active(HazClass::class, ['id', 'name']),
-                'conditions' => fn () => $active(Conditions::class, ['id', 'title']),
-                'packaging_material' => fn () => $active(PackagingMaterial::class, ['id', 'title']),
-                'departments' => fn () => $active(Departments::class, ['id', 'name', 'code']),
-                'gst_percentage' => fn () => $active(GstPercentage::class, ['id', 'percentage']),
+                'segments' => fn () => $all(Segments::class, ['id', 'name', 'regulatory_status']),
+                'hsn_codes' => fn () => $all(HsnCodes::class, ['id', 'hsn_code', 'description']),
+                'uom' => fn () => $all(Uom::class, ['id', 'title', 'short_code', 'unit_type']),
+                'haz_class' => fn () => $all(HazClass::class, ['id', 'name']),
+                'conditions' => fn () => $all(Conditions::class, ['id', 'title']),
+                'packaging_material' => fn () => $all(PackagingMaterial::class, ['id', 'title']),
+                'departments' => fn () => $all(Departments::class, ['id', 'name', 'code']),
+                'gst_percentage' => fn () => $all(GstPercentage::class, ['id', 'percentage']),
                 'currencies' => fn () => $active(Currencies::class, ['id', 'code', 'name', 'symbol', 'exchange_rate']),
             ], array_flip($only));
             $rows = $queries ? JsonEagerLoad::many(array_map(fn ($q) => $q(), $queries)) : [];
@@ -208,6 +212,7 @@ class ServiceController extends Controller
                         'name' => $seg->name,
                         'title' => $seg->title,
                         'regulatory_status' => strtolower((string) $seg->regulatory_status) === 'highly' ? 'High' : 'Low',
+                        'status' => $seg->status,
                     ])->values(),
                 'supplier_origins' => fn () => [
                     ['value' => SupplierPricing::DOMESTIC,      'label' => 'Domestic Supplier',      'note' => 'Supplier based in India — price in ₹ with GST applied'],

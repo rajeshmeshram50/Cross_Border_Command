@@ -185,7 +185,6 @@ export default function ClmTncPage() {
     () => (globAdding ? cats.filter(c => c.status !== 'inactive' && pending.some(p => p.category === c.name)) : cats.filter(c => c.name === globEdit?.category)),
     [cats, pending, globAdding, globEdit],
   );
-  const activeCats = useMemo(() => cats.filter(c => c.status !== 'inactive'), [cats]);
   const segOpts = useMemo(
     () => segs.filter(s => s.name).map(s => ({ name: s.name, regulatory_status: s.regulatory_status, code: s.code, buyer_consignee: s.buyer_consignee, status: s.status })),
     [segs],
@@ -453,7 +452,7 @@ export default function ClmTncPage() {
       <ClmTncWizardModal
         open={libOpen}
         existing={libEdit}
-        cats={activeCats}
+        cats={cats}
         segments={segOpts}
         library={lib}
         nextCode={libEdit?.code ?? nextTncCode}

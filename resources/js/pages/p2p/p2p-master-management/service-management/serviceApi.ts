@@ -256,6 +256,13 @@ export function loadServiceBundle(force = false): Promise<ServiceBundle> {
   return bundlePromise;
 }
 
+/** Drops the cached master bundle and category lists, so a master made inactive (or edited) elsewhere
+    is gone from the Service form dropdowns on its next open. Called from bustAllMasterBundles. */
+export function bustServiceMasterCaches(): void {
+  bundlePromise = null;
+  categoryCache.clear();
+}
+
 export async function loadSupplierPool(bucket?: SupplierBucket | null): Promise<BundleVendor[]> {
   const out: BundleVendor[] = [];
   const scope = bucket
@@ -277,6 +284,8 @@ export type Opt = {
   /** The whole name, when `label` is cut short (shown in the option tooltip). */
   fullLabel?: string;
   badges?: Array<{ text: string; reg?: string | null; tone?: 'green' | 'red' | 'gray' | 'violet' }>;
+  /** An inactive master value (a record's saved one): greyed out, not selectable. */
+  disabled?: boolean; disabledReason?: string;
 };
 
 interface ApiDetail {
@@ -308,6 +317,14 @@ interface ApiDetail {
   images?: Array<{ id: number; is_primary: boolean; original_name: string | null; file_path: string }>;
   attachments?: Array<{ id: number; original_name: string | null; file_path?: string; size?: number | null }>;
   suppliers?: ApiSupplierRow[];
+  category?: { name?: string | null } | null;
+  segment?: { name?: string | null } | null;
+  hsn?: { hsn_code?: string | null; description?: string | null } | null;
+  uom?: { title?: string | null; short_code?: string | null } | null;
+  haz_class?: { name?: string | null } | null;
+  condition?: { title?: string | null } | null;
+  packaging?: { title?: string | null } | null;
+  department?: { name?: string | null } | null;
 }
 
 export interface ExistingImage { id: number; isPrimary: boolean; name: string; path: string }
@@ -354,6 +371,16 @@ export async function fetchServiceDetail(id: number): Promise<ServiceDetail> {
       status: d.status,
       active: d.status !== 'inactive',
       suppliers: (d.suppliers ?? []).filter(x => x.status !== 'inactive').map(supplierFromApi),
+      savedLabels: {
+        category: d.category?.name ?? undefined,
+        segment: d.segment?.name ?? undefined,
+        hsn: d.hsn?.hsn_code ? (d.hsn.description ? `${d.hsn.hsn_code} · ${d.hsn.description}` : d.hsn.hsn_code) : undefined,
+        uom: d.uom?.title ? (d.uom.short_code ? `${d.uom.title} (${d.uom.short_code})` : d.uom.title) : undefined,
+        dept: d.department?.name ?? undefined,
+        hazClass: d.haz_class?.name ?? undefined,
+        condition: d.condition?.title ?? undefined,
+        packaging: d.packaging?.title ?? undefined,
+      },
       vals: {
         name: d.name ?? '',
         desc: d.description ?? '',
