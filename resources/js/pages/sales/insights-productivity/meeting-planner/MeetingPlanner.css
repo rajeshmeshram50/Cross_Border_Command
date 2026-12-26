@@ -57,6 +57,8 @@
 }
 
 /* ── Toolbar: search takes the free room; list / calendar view switch ── */
+/* Planner: 8px between the main tabs, like the sub-tabs and the other gaps on the page (kit default is 5px) */
+.mk-mt-page .mk-tabs { gap: 8px; }
 .mk-mt-page .mk-toolbar__tools { flex: 1; min-width: 0; justify-content: flex-end; }
 .mk-mt-page .mk-toolbar__tools .mk-search { flex: 1; max-width: none; }
 .mk-viewsw { display: inline-flex; align-items: center; gap: 4px; height: 48px; padding: 3px; flex-shrink: 0; border-radius: 12px; background: #f4fbfd; border: 1px solid var(--mt-edge); }
@@ -257,13 +259,14 @@ div.master-select-menu.mk-select-menu.mk-mt-red-menu.dropdown-menu { border-colo
 
 /* ── Add flow: mode / link option cards (prototype .mtf-ch) ── */
 .mk-mt-chs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.mk-mt-ch { position: relative; display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 14px; border: 1.5px solid var(--mt-edge); background: linear-gradient(135deg, #fff, #f6fcfd); cursor: pointer; text-align: left; font-family: var(--mk-font); transition: border-color .15s, box-shadow .15s, transform .15s; }
+/* Fixed 70px, the kit stepper (MasterStages) height */
+.mk-mt-ch { position: relative; display: flex; align-items: center; gap: 12px; height: 70px; padding: 0 16px; border-radius: 14px; border: 1.5px solid var(--mt-edge); background: linear-gradient(135deg, #fff, #f6fcfd); cursor: pointer; text-align: left; font-family: var(--mk-font); transition: border-color .15s, box-shadow .15s, transform .15s; }
 .mk-mt-ch:hover:not(:disabled) { border-color: var(--mt-tag-edge); transform: translateY(-1px); }
 .mk-mt-ch.is-on { border-color: var(--mk-teal-400); background: linear-gradient(135deg, var(--mt-soft), #e0f7fb); box-shadow: 0 0 0 4px rgba(34, 211, 238, .14); }
 .mk-mt-ch:disabled { cursor: not-allowed; opacity: .55; filter: grayscale(.35); }
-.mk-mt-ch__ic { width: 46px; height: 46px; flex: 0 0 46px; border-radius: 13px; display: flex; align-items: center; justify-content: center; color: #fff; background: var(--mt-grad-2); box-shadow: 0 8px 16px -8px rgba(8, 145, 178, .8); }
-.mk-mt-ch__ic svg { width: 22px; height: 22px; }
-.mk-mt-ch__t { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.mk-mt-ch__ic { width: 42px; height: 42px; flex: 0 0 42px; border-radius: 13px; display: flex; align-items: center; justify-content: center; color: #fff; background: var(--mt-grad-2); box-shadow: 0 8px 16px -8px rgba(8, 145, 178, .8); }
+.mk-mt-ch__ic svg { width: 20px; height: 20px; }
+.mk-mt-ch__t { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .mk-mt-ch__t b { display: flex; align-items: center; gap: 6px; font: 800 15px/1.2 var(--mk-font); color: #0c4a6e; }
 .mk-mt-ch__t small { font: 500 11.5px/1.45 var(--mk-font); color: #5b7a88; }
 .mk-mt-ch__tag { font: 800 10px/1 var(--mk-font); font-style: normal; padding: 3px 8px; border-radius: 999px; color: #b45309; background: #fef3c7; border: 1px solid #fde68a; }

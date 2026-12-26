@@ -265,7 +265,7 @@ export default function MeetingCalendar({ query, cache, version, mode, sub, onSu
       <div className="mk-cal-main">
         <div className="mk-cal-tb">
           <div className="mk-cal-nav">
-            <span className="mk-cal-ico">{MasterIcon.calendar(18)}</span>
+            <span className="mk-cal-ico">{MasterIcon.calendar(17)}</span>
             <div className="mk-cal-ttlw">
               <b className="mk-cal-ttl">{MONTHS[ym.m]} {ym.y}</b>
               <small>{month.length} {unit} meeting{month.length === 1 ? '' : 's'} this month</small>
