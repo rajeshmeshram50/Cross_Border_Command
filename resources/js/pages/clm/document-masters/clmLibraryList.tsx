@@ -7,7 +7,7 @@ import { Shimmer } from '../../../components/ui/Shimmer';
 import Tooltip from '../../../components/ui/Tooltip';
 import {
   MasterIcon, MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTableBox, MasterTable, MasterFormGrid, MasterStagesSkeleton,
-  MkSr, MkEntity, MkLine, MkLineSep, MkClip, MkTag, MkPill, MkBadge,
+  MkSr, MkEntity, MkLine, MkClip, MkTag, MkPill, MkBadge, MkSubLines, MkSubLine,
   type MasterColumn,
 } from '../../../components/master-kit';
 import { plural } from '../shared/clmShared';
@@ -91,14 +91,17 @@ export function ClmLibSegmentCell({ segment, regulatory, segByName }: {
   const seg = list[0] ? segByName.get(keyOf(list[0])) : undefined;
   const high = (seg?.regulatory_status ?? regulatory) === 'highly';
   return (
-    <div className="cdl-seg">
-      <MkEntity size="lg" icon={<>{ICON.seg}<i className={high ? 'cdl-seg__sh is-hi' : 'cdl-seg__sh'}>{ICON.shield}</i></>}
-        title={list[0] ?? 'All segments'} maxChars={26}
-        extra={<>{seg && <MkTag>{seg.code}</MkTag>}{list.length > 1 && <MkBadge title={list.join(', ')}>+{list.length - 1}</MkBadge>}</>}>
-        <MkLine teal>
-          <span className={high ? 'cdl-reg is-hi' : 'cdl-reg'}>{ICON.shield}{high ? 'High Regulatory' : 'Low Regulatory'}</span>
-          {seg?.buyer_consignee && <><MkLineSep />{ICON.users}C≠C {seg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}</>}
-        </MkLine>
+    <div className="cdl-seg tnc-kit">
+      <MkEntity size="lg" icon={<>{ICON.seg}<i className={`tnc-ibadge ${high ? 'is-red' : 'is-green'}`} /></>}
+        title={list[0] ?? 'All segments'} fit
+        extra={<>
+          {seg?.code && <span className="tnc-chip">{seg.code}</span>}
+          {list.length > 1 && <Tooltip label={list.slice(1).join(', ')}><span className="tnc-more">+{list.length - 1}</span></Tooltip>}
+        </>}>
+        <MkSubLines>{[
+          <MkSubLine icon={ICON.shield}>{high ? 'High Regulatory' : 'Low Regulatory'}</MkSubLine>,
+          seg?.buyer_consignee ? <MkSubLine icon={ICON.user}>C≠C {seg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}</MkSubLine> : null,
+        ]}</MkSubLines>
       </MkEntity>
     </div>
   );

@@ -7,7 +7,7 @@ import {
   MkSr, MkCode, MkEntity, MkSwitch, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
-import { CLM_CSS, loadFailed, clmDate } from '../shared/clmShared';
+import { loadFailed, clmDate } from '../shared/clmShared';
 import ClmListPane from '../shared/ClmListPane';
 import { CLM_ICON as ICON, ByLine, creatorOf, useClmRowStatus } from '../shared/clmMasterList';
 import ClmDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, nextSeqCode, nextTypeCode, tdShownCode, tdStoredSearch } from './ClmDocTypeModal';
@@ -190,7 +190,6 @@ export default function ClmTradeDocumentsPage() {
 
   return (
     <MasterPage className="clm-page cdl-page">
-      {draft && <style>{CLM_CSS}</style>}
       <MasterHeader
         icon={ICON.page}
         title="Trade Documents"

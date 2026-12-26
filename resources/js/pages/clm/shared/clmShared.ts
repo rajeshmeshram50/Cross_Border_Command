@@ -353,48 +353,6 @@ export const CLM_CSS = `
 @media (max-width: 1100px) { .clm-bref-body { grid-template-columns: repeat(4, 1fr); } }
 @media (max-width: 700px)  { .clm-bref-body { grid-template-columns: repeat(2, 1fr); } }
 
-/* ──────────────────────────────────────────────────────────
- * TABS WRAP + TABS BAR — table card top section.
- * ────────────────────────────────────────────────────────── */
-.clm-tabs-wrap { background: #fff; overflow: visible; }
-/* 8px, the one number for the band a tab rail sits in, everywhere in CLM.
-   Measured across the module this was 10px 14px here, 16px 18px 0 plus a 14px
-   bottom margin on the Document Control Panel, and 8px on the three operations
-   pages — the same rail with three different amounts of room around it. The
-   gap goes to 8 as well; it was 6 here, 12 on DCP, 10/12 on Case to Case and
-   Agreements We Sent, 6 on Agreements To Approve. */
-.clm-tabs-bar {
-  display: flex; align-items: center;
-  padding: 8px;
-  background: #fff;
-  border-bottom: 1px solid rgba(6,182,212,.12);
-  gap: 8px; position: relative;
-  flex-wrap: wrap;
-}
-/* The capsule the tabs sit in. Case to Case, Agreements We Sent and Agreements
-   To Approve each draw this inline; on the master pages the tabs sat bare on
-   the toolbar, so the same rail read as two different controls across the
-   module. These are those pages' numbers. */
-.clm-tabrail {
-  display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  /* 3px, as DataTable's .dt-tabs: the rail has no explicit height, so its box
-     is tab + padding x2 + border x2. At 4px a 40px tab made a 50px rail; at
-     3px it is 48, which is what Customers renders. */
-  /* 48px stated, not inferred. The rail used to size itself as tab + padding
-     x2 + border x2, which came out 48 here and 50 on the pill rails, and the
-     search beside it had to guess which. Every toolbar control in CLM is 48
-     now; see .clm-search. */
-  height: 48px; box-sizing: border-box;
-  padding: 3px; border-radius: 11px;
-  /* The Customers capsule: a pale accent wash under an accent hairline
-     (DataTable.css:1152, color-mix resolved). CLM had white .6 on a .28
-     accent border, which reads as a box drawn round the tabs rather than
-     a track they stand in. */
-  background: linear-gradient(180deg, #f6feff, #f0fdff);
-  border: 1px solid #c9f8fd;
-}
-[data-bs-theme="dark"] .clm-tabrail { background: rgba(6,182,212,.10); border-color: rgba(6,182,212,.22); }
-
 .clm-tab {
   display: inline-flex; align-items: center; gap: 7px;
   /* The shared rail's geometry and type: a 40px tab on 0 14px, 12.5px/700
@@ -460,86 +418,6 @@ export const CLM_CSS = `
   text-shadow: 0 1px 2px rgba(14,116,144,.4);
 }
 .clm-tab.active:hover { opacity: .95; }
-.clm-tab-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-.clm-tab.active .clm-tab-dot { background: rgba(255,255,255,.9) !important; box-shadow: none !important; }
-.clm-tab-count {
-  display: inline-flex; align-items: center; justify-content: center;
-  /* Wide enough for two digits, and tabular so every digit is the same
-     width. The count changes as you type - "All Contracts 50" becomes "3" -
-     and a chip that sizes to its content made the whole rail resize on each
-     keystroke (measured: 728px to 722px on Case to Case, 666 to 653 on
-     Segment). The rail breathing is what reads as the page jumping. */
-  min-width: 28px; height: 18px; border-radius: 999px; padding: 0 6px;
-  font-size: 10px; font-weight: 800; line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.clm-tab.active .clm-tab-count {
-  background: rgba(255,255,255,.9); color: #155e75;
-  border: 1px solid rgba(255,255,255,.75);
-}
-/* Accent-100 disc with an accent-200 hairline and the accent numeral — the
-   Customers count. A white disc needed the tab under it to be tinted; on a
-   transparent tab it vanished into the toolbar. */
-.clm-tab:not(.active) .clm-tab-count {
-  background: #ccfbf1; color: #0e7490;
-  border: 1px solid #a5f3fc;
-}
-
-/* Premium pill switcher for 2-tab header strips (TD/TNC/AGR/CL) */
-.clm-pill-group {
-  display: flex; align-items: center; gap: 0; flex-shrink: 0;
-  height: 48px; box-sizing: border-box;
-  /* The same track as .clm-tabrail — a pale accent wash under an accent
-     hairline. This was a frosted white capsule on a 1.5px white border with a
-     20px shadow, which is a different object again on pages that sit next to
-     the ones using the rail. */
-  background: linear-gradient(180deg, #f6feff, #f0fdff);
-  border-radius: 11px; padding: 3px;
-  border: 1px solid #c9f8fd;
-}
-.clm-pill {
-  position: relative; overflow: hidden;
-  display: inline-flex; align-items: center; gap: 7px;
-  /* 40px stated, the same inner height as .clm-tab, inside the same 48px
-     group. It ran on 9px of vertical padding instead, which came out around
-     33 — a shorter control than every other tab in the module, sitting in a
-     rail of the identical 48. */
-  height: 40px; padding: 0 20px; box-sizing: border-box; border-radius: 10px;
-  font-family: inherit; font-size: 12.5px; font-weight: 600;
-  cursor: pointer; border: none; background: transparent;
-  color: #0891b2; box-shadow: none;
-  /* Not "all". The active pill's background is a gradient, and a gradient
-     cannot interpolate — it snaps the moment the class lands. The colour,
-     though, was animating from teal to white over 200ms, so for those 200ms
-     half-faded teal text sat on an already-dark pill and could not be read.
-     Leaving the tab did the reverse: near-white text on a light background.
-     Paint changes instantly, so the text and its background always agree;
-     only the shadow, which has nothing behind it to clash with, eases. */
-  transition: box-shadow .2s; letter-spacing: .01em;
-}
-.clm-pill.active {
-  background: linear-gradient(135deg, #0891b2, #0e7490);
-  color: #fff; font-weight: 700;
-  box-shadow: 0 4px 14px rgba(8,145,178,.45), inset 0 1px 0 rgba(255,255,255,.2);
-}
-.clm-pill.active::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 50%;
-  background: linear-gradient(180deg, rgba(255,255,255,.18), transparent);
-  border-radius: 10px 10px 0 0; pointer-events: none;
-}
-.clm-pill-ico {
-  display: flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; border-radius: 6px;
-  background: rgba(8,145,178,.1);
-  border: 1px solid rgba(8,145,178,.2);
-  flex-shrink: 0;
-  color: #0891b2;
-}
-.clm-pill.active .clm-pill-ico {
-  background: rgba(255,255,255,.18);
-  border-color: rgba(255,255,255,.25);
-  color: #fff;
-}
 
 /* Search input */
 .clm-search {
@@ -567,9 +445,7 @@ export const CLM_CSS = `
      surface somewhere to travel, which is what makes it look lit. */
   background: linear-gradient(180deg, #ffffff 0%, #f4fdff 48%, #e8fbff 100%);
   /* Fixed, for the same reason as .ops-search (QA #107): a growable search
-     resizes itself as the tab counts beside it change. The page-level
-     modifiers below (.clm-search-fixed / -grow) already pin a width; this is
-     the fallback for a bar that uses neither. */
+     resizes itself as the tab counts beside it change. */
   flex: 0 0 500px; max-width: 100%; min-width: 0;
   /* Only the focus chrome (border + glow) transitions. Width is deliberately
      NOT animated — as a flex item this bar's width changes when the page gains
@@ -620,50 +496,6 @@ export const CLM_CSS = `
   box-shadow: 0 0 0 1000px #f6feff inset !important;
   transition: background-color 9999s ease-in-out 0s;
 }
-/* Width stays constant on focus — only the border/glow reacts. Growing the bar
-   on focus made it jump wider when clicked and snap back on blur (reported: the
-   search bar changes size on focus). */
-
-/* Fixed-width search box (not flex-grow). Pairs with the toolbar's
-   space-between so a Total badge or an Add button sits at the far right.
-   500px is the width every CLM list search now shares. The -grow modifier is
-   the same rule: it used to leave the box on the base flex 1 1 240px, so on the four
-   document-master pages — Trade Documents, Agreements, T&C, Clause Library —
-   where the search is the only thing in its toolbar row, it stretched the full
-   width of the card (measured 1629px to 1874px at 1920) while the same search
-   on KYC or Authority was 500px. Two names are kept because the markup uses
-   both; there is no longer any difference between them. */
-.clm-tabs-bar .clm-search-fixed,
-.clm-tabs-bar .clm-search-grow {
-  flex: 0 0 auto; width: 500px; max-width: 100%;
-  transition: border-color .15s ease, box-shadow .15s ease;
-}
-/* The search ends its toolbar on every CLM page. On the four document-master
-   pages (T&C, Clause Library, Trade Documents, Agreements) it is the row's
-   ONLY item, so there is nothing for space-between to push it against — the
-   auto margin carries it right. HRMS handles that same case the same way; see
-   .dt-toolbar:not(:has(.dt-toolbar-actions)) .dt-search in DataTable.css.
-   Scoped to a DIRECT child so a search nested inside a page's own toolbar
-   group (Authority's actions group, Segment's .seg-toolbar) keeps its place
-   within that group. */
-.clm-tabs-bar > .clm-search { margin-left: auto; }
-@media (max-width: 1280px) {
-  .clm-tabs-bar .clm-search-fixed,
-  .clm-tabs-bar .clm-search-grow { width: 360px; }
-}
-/* Once the search goes full-width, stack the toolbar so the search input and
-   the Total badge each take their own row instead of colliding / mis-aligning
-   (reported: search bar not responsive on mobile). Matches the search's
-   full-width breakpoint so there's no awkward in-between band. */
-@media (max-width: 760px) {
-  .clm-tabs-bar .clm-search-fixed,
-  .clm-tabs-bar .clm-search-grow { width: 100%; }
-  .clm-tabs-bar { flex-direction: column; align-items: stretch; }
-  .clm-tabs-bar .clm-total { align-self: stretch; }
-  /* In a column flex the search's flex-basis (240px) becomes its HEIGHT — reset
-     it so the bar keeps its natural 34px height and just spans full width. */
-  .clm-tabs-bar .clm-search { flex: 0 0 auto; width: 100%; min-width: 0; }
-}
 
 /* ──────────────────────────────────────────────────────────
  * Toolbar section heading  (.clm-total — see ClmSubHead)
@@ -676,14 +508,10 @@ export const CLM_CSS = `
  * it did not already say.
  *
  * It is a section heading now: the name of what the table holds, a count chip,
- * and a line underneath describing it. The class name stays .clm-total so the
- * toolbar's own layout rules (.clm-tabs-bar .clm-total, and the stacking
- * breakpoint above) keep working untouched.
+ * and a line underneath describing it.
  * ────────────────────────────────────────────────────────── */
-/* Indented past the toolbar's own 8px. The table header below starts at 9px
-   (.clm-table thead th), so at 8 the heading sat on the same vertical as the
-   first column and read as the table's own top row rather than as the title
-   above it. 12 more gives it a left edge of its own. */
+/* Indented past the toolbar's own 8px so the heading has a left edge of its
+   own instead of reading as the table's top row. */
 .clm-total {
   display: flex; align-items: center;
   height: auto; min-height: 48px; box-sizing: border-box;
@@ -725,179 +553,17 @@ export const CLM_CSS = `
   font-size: 10.5px; font-weight: 800; line-height: 1; letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
-/* The toolbar row the heading sits in. Taking the slab out left the title
-   alone on a sheet of white with the search far to the right and nothing
-   between — it read as a deletion rather than a heading. This is the wash the
-   table header below already uses, so heading, count and table read as one
-   block instead of a white gap between the info strip and the column names. */
-.clm-tabs-bar:has(.clm-total) {
-  background: linear-gradient(180deg, #f6feff, #f0fdff);
-  border-bottom: 1px solid #cdf3fa;
-}
 [data-bs-theme="dark"] .clm-subhead-title { color: #e2e8f0; }
 [data-bs-theme="dark"] .clm-subhead-sub   { color: #7dd3fc; }
 [data-bs-theme="dark"] .clm-subhead-count {
   background: rgba(6,182,212,.18); color: #67e8f9; border-color: rgba(34,211,238,.30);
 }
-[data-bs-theme="dark"] .clm-tabs-bar:has(.clm-total) {
-  background: rgba(6,182,212,.07);
-  border-bottom-color: rgba(6,182,212,.20);
-}
-
-/* ──────────────────────────────────────────────────────────
- * TABLE
- * ────────────────────────────────────────────────────────── */
-.clm-tab-body {
-  background: #fff;
-  display: flex; align-items: center; justify-content: center;
-  min-height: 90px; overflow: hidden;
-}
-.clm-tab-body.has-data { display: block; }
-
-.clm-table-wrap { overflow-x: auto; background: #fff; }
-/* Fill mode: the wrap stretches to a computed min-height (set inline) so the
- * card covers the page even with few rows, and the pagination is pushed to the
- * bottom. Opt-in via the .clm-table-fill class so other pages are unaffected. */
-/* The stretch leaves empty space under the last row whenever the page is not
-   full — a search that matched one row, the final page of a set. Plain #fff
-   read as a hole punched in the card; a soft cyan tint reads as surface, the
-   same family as the table head. The table keeps its own white so the rows
-   stay crisp against it. */
-/* The rows' own scroll box, inside a card pinned to the viewport.
-   The card carries height + maxHeight (see useAutoFitRows' fillH) and
-   overflow:hidden; this takes the space left after the pager and scrolls the
-   rows alone, so the sticky <thead> and the pager below both stay put.
-/* A filter <select> carrying a funnel, for any CLM toolbar that has one.
-   Without the glyph the control is a bare box of text beside a search that
-   does carry one, so two halves of the same toolbar row do not read as the
-   same kind of thing.
-
-   The icon is a child of the wrapper sitting OVER the toggle, so it has to
-   stay out of the click path — otherwise it swallows the first press on the
-   left edge of its own control. 34px of padding on the toggle is 12 of gutter
-   + the 14px glyph + 8 of gap, the rhythm .clm-search uses between its
-   magnifier and its text.
-
-   Note the glyph eats about 22px of the label's room, so a control sized to
-   fit its longest option before gaining an icon needs widening by that much
-   or the option truncates. */
-.clm-filter-ms { position: relative; }
-.clm-filter-ms .clm-filter-ico {
-  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
-  color: #22d3ee; pointer-events: none; z-index: 2;
-}
-.clm-filter-ms .master-select-toggle { padding-left: 34px; }
-/* 40px like the Add button beside it - the toggle came out 38. */
-.clm-filter-ms .master-select-toggle { height: 40px !important; min-height: 40px !important; box-sizing: border-box; }
-[data-bs-theme="dark"] .clm-filter-ms .clm-filter-ico { color: #67e8f9; }
-
-/* .clm-rows-scroll is gone. It gave the rows their own scroll box inside a
-   pinned card, which only Authority / KYC / DD ever used, and it put a second
-   scrollbar inside those three tables when the rows did not quite fit. It was
-   also the last scrollbar-gutter: stable left in CLM. All three lists now use
-   the plain minHeight floor the rest of the module uses. */
-.clm-table-fill { display: flex; flex-direction: column; background: linear-gradient(180deg, #fafeff, #f3fafc); }
-.clm-table-fill > .clm-table, .clm-table-fill > .clm-tscroll > .clm-table { background: #fff; }
-.clm-table-fill.clm-fill-empty { background: #fff; }
-[data-bs-theme="dark"] .clm-table-fill.clm-fill-empty { background: #0f172a; }
-.clm-table-fill > .clm-pag, .clm-table-fill > .wl-pager { margin-top: auto; }
-/* Opened from the Master Control Center (/master/..., wrapped in .clm-mc):
- * table scrollbar, not a page scrollbar -- the fill wrap is capped at the
- * space above the app footer and only the rows scroll (.clm-tscroll), under
- * the sticky column headings, with the pager below. From the CLM menu the
- * page keeps its own CLM look: the wrap only has a minimum height, the page
- * scrolls, and .clm-tscroll is a plain box. */
-body:not(:has(.clm-mc)) .clm-table-fill { max-height: none !important; }
-.clm-mc .clm-table-fill { overflow: hidden; }
-.clm-mc .clm-tscroll {
-  flex: 1 1 0; min-height: 0; min-width: 0;
-  overflow: auto; overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-/* Empty list: the rows box holds only the <thead>, and the empty state
-   (flex: 1) beside it claims the free height. With the rows box also at
-   flex 1 1 0 / min-height 0 the two split the space and the head was squeezed
-   to a sliver — the column titles showed half-clipped behind a scrollbar.
-   Let the head keep its natural height; the empty state takes the rest. */
-.clm-mc .clm-fill-empty > .clm-tscroll { flex: 0 0 auto; overflow-x: auto; overflow-y: hidden; }
-.clm-mc .clm-tscroll::-webkit-scrollbar { width: 8px; height: 8px; }
-.clm-mc .clm-tscroll::-webkit-scrollbar-track { background: transparent; }
-.clm-mc .clm-tscroll::-webkit-scrollbar-thumb { background: #a5e8f5; border-radius: 8px; }
-.clm-mc .clm-tscroll::-webkit-scrollbar-thumb:hover { background: #67e8f9; }
-[data-bs-theme="dark"] .clm-mc .clm-tscroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .22); }
-/* From the CLM menu: the sideways scroll belongs to the rows, not the card.
-   The wrap used to scroll horizontally with the pager inside it, so on zoom /
-   narrow screens the scrollbar sat UNDER the pager, at the card's foot. Now the
-   wrap clips and .clm-tscroll (table only) scrolls, so the bar sits right under
-   the last row and the pager stays below it - as on Case to Case. */
-body:not(:has(.clm-mc)) .clm-table-fill { overflow-x: hidden; }
-body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll {
-  flex: 0 0 auto; min-width: 0; max-width: 100%;
-  overflow-x: auto; overflow-y: hidden;
-  scrollbar-width: thin;
-}
-body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll::-webkit-scrollbar { height: 8px; }
-body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll::-webkit-scrollbar-track { background: transparent; }
-body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll::-webkit-scrollbar-thumb { background: #a5e8f5; border-radius: 8px; }
-[data-bs-theme="dark"] body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .22); }
 /* Master Control Center header insets, as on the Master lists: 12px sides
  * plus 6px before the icon, the What We Are Doing Here strip lined up under it. */
 .clm-mc .clm-head-strip { padding: 0 12px; }
 .clm-mc .clm-head-strip-left { padding-left: 6px; }
 .clm-mc .clm-bref-head { gap: 13px; padding: 7px 12px 7px 18px; }
 .clm-mc .clm-bref-ico { width: 38px; height: 38px; border-radius: 12px; }
-/* The pager lives inside the horizontally-scrolling table wrap. Without this it
- * stretches to the table's full scroll width (e.g. 1100px), so on zoom / narrow
- * viewports the "Showing…" pill and the page arrows are pushed outside the
- * visible area and only reappear when you scroll the table sideways. Pin it to
- * the wrap's *visible* width (% resolves against client width, not scroll width)
- * and make it sticky so it stays in view while the table scrolls horizontally. */
-.clm-table-wrap > .wl-pager { position: sticky; left: 0; width: 100%; box-sizing: border-box; }
-.clm-table { width: 100%; border-collapse: collapse; min-width: 880px; }
-/* Measured off the HRMS employee table rather than taken from DataTable's
-   default: that head is NOT a dark strip. It is a very light accent tint
-   (#fdfaff -> #f2f0ff there) carrying 9.5px/800 uppercase in the accent
-   colour, on 9px, pinned while the body scrolls. CLM's fill and colour were
-   already right in spirit — only the type was off at 11px/500 on 8px 16px.
-   So the tint stays CLM's teal and only the lettering changes. */
-.clm-table thead th {
-  position: sticky; top: 0; z-index: 3;
-  padding: 9px;
-  background: linear-gradient(110deg, #f0fdff, #e8fbfd);
-  border-bottom: 1.5px solid rgba(6,182,212,.20);
-  font-size: 9.5px; font-weight: 800; letter-spacing: .07em;
-  color: #0e7490; text-transform: uppercase;
-  line-height: 1.3; vertical-align: middle;
-  white-space: nowrap; text-align: left;
-}
-.clm-table tbody tr {
-  border-bottom: 1px solid rgba(6,182,212,.07);
-  transition: background .12s, box-shadow .12s;
-}
-.clm-table tbody tr:nth-child(even) { background: rgba(240,253,255,.5); }
-.clm-table tbody tr:hover { background: rgba(6,182,212,.06); box-shadow: inset 3px 0 0 #0891b2; }
-.clm-table tbody td { padding: 7px 9px; font-size: 11.5px; font-weight: 500; line-height: 1.45; color: #0c4a6e; vertical-align: middle; }
-.clm-td-num  { text-align: center; color: #94a3b8; font-weight: 700; width: 48px; }
-/* Wrap long, space-less names/descriptions instead of letting the cell grow
-   and stretch the whole table past its container. */
-.clm-td-name { font-weight: 700; color: #0c4a6e; letter-spacing: -.15px; text-align: left; font-size: 13.5px; text-transform: capitalize; overflow-wrap: anywhere; word-break: break-word; }
-.clm-td-desc { font-size: 12px; color: #475569; text-transform: capitalize; overflow-wrap: anywhere; word-break: break-word; }
-.clm-td-desc::first-letter { text-transform: uppercase; }
-/* Single-line ellipsis for the (bold) Trade Document Title — keeps its
-   .clm-td-name weight/colour but stops long titles wrapping like Purpose. */
-/* inline-block, so the text box is as wide as its text and no wider. As a
-   block it filled the cell, and TruncCell anchors its tooltip to this element
-   — on a full-width cell that put the pill in the middle of empty space
-   instead of over the name. max-width: 100% keeps the ellipsis working: the
-   box still stops at the cell's cap and clips there. */
-.clm-td-name-trunc { display: inline-block; max-width: 100%; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* 100%, not a fixed 260. The cell carries the ceiling (.clm-td-trunc-cell);
-   a fixed width on the text meant that whenever the column was squeezed
-   narrower than 260 — which a ten-column table does — the span kept its
-   260 and ran out of the cell into the next column, truncating at a width
-   the column did not have. */
-.clm-td-trunc { display: inline-block; max-width: 100%; vertical-align: middle; font-size: 12px; color: #475569; text-transform: capitalize; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.clm-td-trunc::first-letter { text-transform: uppercase; }
 
 /* Code chip */
 .clm-code-pill {
@@ -909,25 +575,6 @@ body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll::-webkit-scrollbar-thumb 
   padding: 4px 9px; border-radius: 7px;
   border: 1px solid rgba(6,182,212,.25);
   white-space: nowrap;
-}
-
-/* How many records reference this master row. Muted at zero rather than
-   coloured: a lookup nothing points at yet is the ordinary case on a fresh
-   tenant, not something to flag. It earns the accent once it is in use, which
-   is also when the row's edit and delete are locked. */
-.clm-use-count {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 26px; height: 20px; padding: 0 8px;
-  border-radius: 999px;
-  font-size: 11px; font-weight: 700; line-height: 1;
-  color: #94a3b8;
-  background: rgba(148,163,184,.12);
-  border: 1px solid rgba(148,163,184,.22);
-}
-.clm-use-count.is-used {
-  color: #0891b2;
-  background: rgba(6,182,212,.10);
-  border-color: rgba(6,182,212,.25);
 }
 
 /* Overflow popover (opened from a +N count badge in a table cell). Positioned
@@ -960,168 +607,12 @@ body:not(:has(.clm-mc)) .clm-table-fill > .clm-tscroll::-webkit-scrollbar-thumb 
   border: 1px solid; white-space: nowrap;
   letter-spacing: .01em; line-height: 1.35;
 }
-/* Width-capped badge for values the user types, where one long entry would
-   otherwise set the column's width for the whole table — a segment named
-   "Healthcareeeee…" stretched the SEGMENT column until the rest of the row was
-   squeezed off screen.
-   A modifier rather than a change to .clm-badge itself: most badges hold short
-   fixed labels (Less / High / Customer) that should keep sizing to their text,
-   and this class is shared by every CLM page.
-   max-width only bites when the content exceeds it, so a normal segment name
-   still renders in full. Hover shows the whole value — the call sites already
-   wrap this badge in a Tooltip carrying the untruncated name.
-   vertical-align keeps the pill on the text baseline; inline-block with
-   overflow hidden otherwise sits low against its neighbours. */
-.clm-badge-trunc {
-  max-width: 180px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  vertical-align: middle;
-}
-
-/* Legacy dot kept in JSX but hidden — visual cleanup without
-   touching markup. Light + dark mode both pick this up. */
-.clm-badge-dot { display: none; }
 .clm-badge-teal    { background: rgba(8,145,178,.08); color: #0891b2; border-color: rgba(6,182,212,.22); }
-.clm-auth-plain { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px/1.3 'DM Sans', sans-serif; color: #334155; }
-.clm-auth-more { flex-shrink: 0; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border: 1px solid #bfe9f1; border-radius: 999px; background: #ecfeff; color: #0e7490; font: 800 10px/1 'DM Sans', sans-serif; cursor: pointer; transition: background .15s, color .15s; }
-.clm-auth-more:hover { background: #cffafe; }
-[data-bs-theme="dark"] .clm-auth-plain { color: #cbd5e1; }
-[data-bs-theme="dark"] .clm-auth-more { border-color: rgba(34,211,238,.35); background: rgba(8,145,178,.2); color: #a5f3fc; }
-.clm-badge-emerald { background: rgba(13,148,136,.07); color: #0d9488; border-color: rgba(13,148,136,.22); }
-.clm-badge-red     { background: rgba(220,38,38,.07); color: #dc2626; border-color: rgba(220,38,38,.22); }
-.clm-badge-amber   { background: rgba(245,158,11,.08); color: #d97706; border-color: rgba(245,158,11,.22); }
-.clm-badge-green   { background: rgba(22,163,74,.08); color: #16a34a; border-color: rgba(22,163,74,.22); }
-.clm-badge-orange  { background: rgba(234,88,12,.08); color: #ea580c; border-color: rgba(234,88,12,.22); }
 .clm-badge-violet  { background: rgba(124,58,237,.07); color: #7c3aed; border-color: rgba(124,58,237,.22); }
-.clm-badge-indigo  { background: rgba(79,70,229,.07); color: #4338ca; border-color: rgba(79,70,229,.22); }
-.clm-badge-pink    { background: rgba(190,24,93,.06); color: #be185d; border-color: rgba(190,24,93,.22); }
-.clm-badge-slate   { background: rgba(100,116,139,.07); color: #475569; border-color: rgba(100,116,139,.22); }
-
-/* Actions */
-.clm-actions { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.clm-act {
-  width: 30px; height: 30px; border-radius: 7px; cursor: pointer;
-  border: 1px solid; background: transparent; padding: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  transition: background .18s ease, border-color .18s ease, color .18s ease, transform .18s ease, box-shadow .22s ease;
-}
-.clm-act:hover { transform: translateY(-1px); }
-/* Row actions follow the Team Vault table: Edit is the solid teal tile with a
-   white icon; Delete / View / Download are soft white-to-cyan tiles with a teal
-   icon that fill solid teal on hover. Locked ones are faded. */
-.clm-act-edit, .clm-act-del, .clm-act-view, .clm-act-dl { border-radius: 10px; border: 0; }
-.clm-act-edit {
-  color: #fff;
-  background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%);
-  box-shadow: 0 6px 12px -6px rgba(8,145,178,.75), inset 0 1px 0 rgba(255,255,255,.3);
-}
-.clm-act-del, .clm-act-view, .clm-act-dl {
-  color: #0e7490;
-  background: linear-gradient(150deg, #ffffff 0%, #e6fafd 100%);
-  box-shadow: 0 2px 6px -2px rgba(8,145,178,.35), inset 0 1px 0 #fff;
-}
-.clm-act-edit:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: linear-gradient(140deg, #0891b2, #0e7490 60%, #0b4f63);
-  box-shadow: 0 8px 16px -6px rgba(8,145,178,.7), inset 0 1px 0 rgba(255,255,255,.3);
-}
-.clm-act-del:hover:not(:disabled):not([aria-disabled="true"]),
-.clm-act-view:hover:not(:disabled):not([aria-disabled="true"]),
-.clm-act-dl:hover:not(:disabled):not([aria-disabled="true"]) {
-  color: #fff;
-  background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%);
-  box-shadow: 0 8px 16px -6px rgba(8,145,178,.7), inset 0 1px 0 rgba(255,255,255,.3);
-}
-.clm-act[aria-disabled="true"] { opacity: .45; cursor: not-allowed; transform: none; }
-
-/* Empty / loading */
-.clm-status { text-align: center; padding: 24px 12px; color: #94a3b8; font-style: italic; font-size: 12.5px; }
-
-/* Shimmer skeleton — shown while the table (re)loads, e.g. right after a
-   T&C is saved and the list is being refetched. A grey bar with a moving
-   light sweep reads as "loading" far better than the old static "Loading…"
-   text. Each cell can drop a <span class="clm-skel"> sized to its column. */
-.clm-skel {
-  display: block;
-  height: 12px;
-  border-radius: 6px;
-  background: linear-gradient(90deg, #eef2f6 0%, #f6f9fb 40%, #eef2f6 80%);
-  background-size: 200% 100%;
-  animation: clmShimmer 1.2s ease-in-out infinite;
-}
-.clm-skel-pill { height: 20px; border-radius: 999px; }
-.clm-skel-cell { padding: 13px 14px !important; }
 /* Full-page master shimmer — while <ShimmerClmMaster> is mounted (only during
    load), hide every other direct child of .clm-root so the skeleton replaces
    the whole page instead of stacking on top of the real content. */
 .clm-root:has(> .clm-fullpage-shimmer) > *:not(.clm-fullpage-shimmer):not(style) { display: none !important; }
-@keyframes clmShimmer {
-  0%   { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-[data-bs-theme="dark"] .clm-skel {
-  background: linear-gradient(90deg, #1e293b 0%, #28384d 40%, #1e293b 80%);
-  background-size: 200% 100%;
-}
-.clm-empty {
-  text-align: center; padding: 28px 16px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 6px; width: 100%;
-}
-.clm-empty-ico {
-  width: 42px; height: 42px; border-radius: 12px;
-  background: linear-gradient(135deg, #e0f9ff, #b3f0fb);
-  display: flex; align-items: center; justify-content: center;
-  color: #0891b2;
-}
-.clm-empty-title { font-size: 13px; font-weight: 700; color: #0c4a6e; }
-.clm-empty-sub   { font-size: 11px; color: #94A3B8; }
-
-/* Pagination — clean flat row. Plain "Showing X of Y" on left,
-   numbered chips on right with teal gradient on the active chip. */
-/* Footer pagination — mirrors the Customers/Sales-page footer shape:
- * tinted pastel strip, "Showing N of M Results" on the left, circular
- * page buttons on the right with a filled accent for the active page. */
-.clm-pag {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 9px 16px;
-  border-top: 1.5px solid #cffafe;
-  background: linear-gradient(180deg, #f0fdff, #ecfeff);
-  flex-shrink: 0; flex-wrap: wrap; gap: 10px;
-}
-.clm-pag-info {
-  font-size: 11.5px; font-weight: 600; color: #0891b2;
-  background: #fff; border: 1.5px solid #a5f3fc;
-  padding: 3px 12px; border-radius: 20px;
-}
-.clm-pag-info b { color: #0c4a6e; font-weight: 700; }
-.clm-pag-btns { display: inline-flex; align-items: center; gap: 6px; }
-.clm-pag-btn {
-  width: 28px; height: 28px; padding: 0;
-  border-radius: 50%;
-  border: 1.5px solid #a5f3fc;
-  background: #fff;
-  color: #0891b2;
-  font-size: 12.5px; font-weight: 700; cursor: pointer;
-  font-family: inherit;
-  transition: background .15s ease, border-color .15s ease, color .15s ease, box-shadow .22s ease;
-  display: inline-flex; align-items: center; justify-content: center;
-}
-.clm-pag-btn:hover:not(:disabled):not(.on) {
-  background: #cffafe;
-  border-color: #67e8f9;
-  color: #0c4a6e;
-}
-.clm-pag-btn:disabled { opacity: 0.40; cursor: not-allowed; }
-.clm-pag-btn.on {
-  background: linear-gradient(135deg, #06b6d4, #0891b2 60%, #0e7490);
-  /* Same as .clm-tab.active: the border goes transparent rather than away, so
-     against the padding box the ramp's lightest stop smeared into that 1px and
-     outlined the current page button. */
-  background-origin: border-box;
-  border-color: transparent; color: #fff;
-  box-shadow: 0 3px 10px rgba(8,145,178,.40), inset 0 1px 0 rgba(255,255,255,.18);
-  cursor: default;
-}
 
 /* ──────────────────────────────────────────────────────────
  * MODAL — gradient teal head, body with cyan gradient bg.
@@ -1152,15 +643,9 @@ body:has(.clm-modal-bd) { -webkit-user-select: none; user-select: none; }
    less ink at the same size and weight.
    The box drawer (.vti-dw-modal-backdrop) and the Zebra dialog (.s4zv-ov) hit
    this and fixed it the same way; CLM's modals had not. */
-.clm-modal-bd, .clm-modal {
+.clm-modal-bd {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-}
-/* Full-page drafting mode portals the editor shell OUT to <body> (a sibling of
-   .clm-modal-bd), so it doesn't inherit the re-enable above — restore selection
-   on the editor shells explicitly so the TipTap content stays selectable. */
-.tnw-editor-shell {
-  -webkit-user-select: text; user-select: text;
 }
 /* MasterSelect portals its dropdown menu to <body> at z-index 11000.
    CLM modal backdrop is at 200000 — without this override, the
@@ -1170,224 +655,6 @@ body:has(.clm-modal-bd) { -webkit-user-select: none; user-select: none; }
 body > .dropdown-menu.master-select-menu,
 .master-select-menu.dropdown-menu { z-index: 250000 !important; }
 @keyframes clmFadeIn { from { opacity: 0 } to { opacity: 1 } }
-.clm-modal {
-  width: 100%; max-width: 620px; max-height: calc(100vh - 40px);
-  border-radius: 18px; overflow: hidden;
-  display: flex; flex-direction: column;
-  background: #fff;
-  margin: auto;
-  /* Anchors .clm-saving-veil. Deliberately on the CARD, not on
-     .clm-modal-body — the body is overflow-y:auto, so a veil anchored there
-     would scroll away from the visible area instead of pinning over it.
-     Anchoring here also lets the veil cover the head + footer. */
-  position: relative;
-  box-shadow:
-    0 28px 70px rgba(15,23,42,.45),
-    0 12px 32px rgba(6,182,212,.22),
-    0 0 0 1px rgba(255,255,255,.06);
-  border: 1px solid rgba(6,182,212,.25);
-  animation: clmSlideUp .24s cubic-bezier(.22,1,.36,1) both;
-}
-@keyframes clmSlideUp { from { opacity: 0; transform: translateY(24px) scale(.96) } to { opacity: 1; transform: none } }
-
-.clm-modal-head {
-  position: relative; overflow: hidden;
-  background: linear-gradient(110deg, #0891b2 0%, #0e7490 45%, #0c6680 100%);
-  /* 10 on every side, the same as the body and the footer below. The three
-     bands ran 14/18, 14/16 and 10/18, so the head's icon, the body's first
-     field and the footer's buttons each started at a different distance from
-     the dialog's edge - three left margins down one narrow card.
-     10 rather than 8: at 8 the content sat against the edge of the card. */
-  padding: 10px;
-  display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  flex-shrink: 0;
-}
-.clm-modal-head::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 55%;
-  background: linear-gradient(180deg, rgba(255,255,255,.16), transparent);
-  pointer-events: none;
-}
-.clm-modal-head::after {
-  content: ''; position: absolute; bottom: -30px; right: -30px;
-  width: 120px; height: 120px; border-radius: 50%;
-  background: rgba(255,255,255,.05); pointer-events: none;
-}
-
-/* The dropdown is portalled to <body>, so it is themed through the
-   clm-mms-menu class CLM forms pass as menuClassName. */
-.mms-menu.clm-mms-menu { border-color: rgba(6,182,212,.25); }
-.clm-mms-menu .mms-search:focus { border-color: #0891b2; box-shadow: 0 0 0 3px rgba(8,145,178,.14); }
-.clm-mms-menu .mms-item:hover { background: rgba(6,182,212,.07); }
-/* 500, against the component's 600 for a ticked row. These lists are mostly
-   ticked — you open them to review what is already selected — so at 600 the
-   whole menu came out bold and the tick, the tint and the colour were already
-   saying "selected" three times over without the weight. */
-.clm-mms-menu .mms-item.is-on { background: rgba(6,182,212,.12); color: #0e7490; font-weight: 500; }
-.clm-mms-menu .mms-item.is-on .mms-check { background: #0891b2; border-color: #0891b2; }
-
-/* There are TWO multi-selects in this app with the same exported name:
-   components/ui/MasterMultiSelect (.mms-*, themed above) and the one in
-   pages/master/masterFormKit, which is built on .master-select-* instead.
-   CLM's DCP uses the second. Its selected row, tick and search focus come
-   from MasterSelect.css as indigo — #6366f1 with !important, and #7c5cfc on
-   the tick — and that sheet is shared with Sales, HRMS and P2P, so it cannot
-   be changed. Re-themed here through the class CLM forms already pass, which
-   is how the P2P order page handles the same clash (body:has(.ord-page) in
-   order.css). !important because the rule being overridden carries it. */
-.master-select-menu.clm-mms-menu .master-select-item.active {
-  background: rgba(6,182,212,.12) !important;
-  color: #0e7490 !important;
-  /* 500, as the .mms- menu above: these lists are mostly ticked, and the
-     tick and tint already say so without the weight. */
-  font-weight: 500;
-}
-.master-select-menu.clm-mms-menu .master-select-check.is-on {
-  background: #0891b2; border-color: #0891b2;
-}
-.master-select-menu.clm-mms-menu .master-select-search-input:focus {
-  border-color: #0891b2; box-shadow: 0 0 0 2px rgba(8,145,178,.15);
-}
-.clm-mms-menu .mms-done { background: #0891b2; }
-.clm-mms-menu .mms-done:hover { background: #0e7490; }
-[data-bs-theme="dark"] .clm-mms-menu .mms-item.is-on { background: rgba(6,182,212,.18); color: #67e8f9; }
-[data-bs-theme="dark"] .clm-mms-menu .mms-item:hover { background: rgba(6,182,212,.10); }
-/* Hairline divider under the auto-code strip (matches Figma seg-modal-divider).
- * The negative margin is the point: this is a flex child of .clm-modal-body,
- * so it collects a FULL gap on each side — 14 + 1 + 14 = 29px between the
- * auto-code strip and the first field, against 14 between any two fields. The
- * block under the code looked pushed away from the form. Pulling 7.5px off
- * each side brings the whole run back to 14, with the hairline sitting in the
- * middle of it. */
-.clm-modal-divider {
-  height: 1px; background: linear-gradient(90deg, transparent, rgba(6,182,212,.2), transparent);
-  margin-top: -7.5px; margin-bottom: -7.5px;
-}
-.clm-select {
-  /* 6px of vertical padding, down from 7. Two pixels a control, and a form
-     like QC carries five of them. The 12.5px text still clears the border. */
-  width: 100%; padding: 6px 12px;
-  border: 1.5px solid rgba(6,182,212,.25); border-radius: 9px;
-  background: #fff; font-family: inherit;
-  font-size: 12.5px; color: #0c4a6e;
-  transition: border-color .15s, box-shadow .15s; outline: none;
-  box-shadow: 0 1px 4px rgba(6,182,212,.08), inset 0 1px 0 rgba(255,255,255,.9);
-  box-sizing: border-box;
-}
-.clm-select:focus {
-  border-color: #0891b2; box-shadow: 0 0 0 3.5px rgba(8,145,178,.14), inset 0 1px 0 rgba(255,255,255,.9);
-}
-.clm-select {
-  appearance: none; cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%230891b2' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
-  background-repeat: no-repeat; background-position: right 13px center;
-  padding-right: 36px;
-}
-.clm-dup-alert { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
-[data-bs-theme="dark"] .clm-dup-alert { background: rgba(239, 68, 68, .12); border-color: rgba(248, 113, 113, .35); color: #fca5a5; }
-
-/* ──────────────────────────────────────────────────────────
- * 2-STAGE STEPPER MODAL — used by T&C Library "Add T&C".
- * Body has a stepper bar with active/done/idle cards and a 2-bar progress indicator.
- * ────────────────────────────────────────────────────────── */
-.clm-modal-head-right { display: flex; align-items: center; gap: 8px; position: relative; z-index: 1; flex-shrink: 0; }
-
-/* Stepper bar — sits between modal head and body */
-.clm-stepper { background: #fff; padding: 14px 24px; border-bottom: 1.5px solid rgba(6,182,212,.1); flex-shrink: 0; display: flex; align-items: center; gap: 0; flex-wrap: wrap; }
-.clm-step-card { display: flex; align-items: center; gap: 11px; padding: 10px 18px; border-radius: 12px; cursor: pointer; transition: all .2s; flex-shrink: 0; border: 1.5px solid transparent; position: relative; overflow: hidden; }
-.clm-step-card.active { background: linear-gradient(135deg, #0891b2, #0e7490); box-shadow: 0 4px 16px rgba(8,145,178,.32), inset 0 1px 0 rgba(255,255,255,.18); }
-.clm-step-card.active::before { content: ''; position: absolute; inset: 0; height: 50%; background: linear-gradient(180deg, rgba(255,255,255,.14), transparent); pointer-events: none; border-radius: 12px 12px 0 0; }
-.clm-step-card.done { background: rgba(236,253,245,.9); border-color: rgba(34,197,94,.28); box-shadow: 0 2px 10px rgba(34,197,94,.12); }
-.clm-step-card.idle { background: rgba(241,245,249,.7); border-color: rgba(203,213,225,.5); }
-.clm-step-num { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; flex-shrink: 0; position: relative; z-index: 1; }
-.clm-step-card.active .clm-step-num { background: rgba(255,255,255,.2); border: 1.5px solid rgba(255,255,255,.35); color: #fff; }
-.clm-step-card.done .clm-step-num { background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff; border: 1.5px solid rgba(34,197,94,.5); box-shadow: 0 2px 6px rgba(34,197,94,.28); }
-.clm-step-card.idle .clm-step-num { background: #e2e8f0; border: 1.5px solid #cbd5e1; color: #94a3b8; }
-.clm-step-text { position: relative; z-index: 1; }
-.clm-step-title { font-size: 12px; line-height: 1.2; }
-.clm-step-sub { font-size: 9.5px; font-weight: 500; margin-top: 2px; }
-.clm-step-card.active .clm-step-title { color: #fff; font-weight: 500; }
-.clm-step-card.active .clm-step-sub { color: rgba(255,255,255,.72); }
-.clm-step-card.done .clm-step-title { color: #15803d; font-weight: 700; }
-.clm-step-card.done .clm-step-sub { color: rgba(21,128,61,.65); }
-.clm-step-card.idle .clm-step-title { color: #94a3b8; font-weight: 700; }
-.clm-step-card.idle .clm-step-sub { color: #b0bec5; }
-.clm-step-conn { display: flex; align-items: center; gap: 3px; padding: 0 10px; flex-shrink: 0; }
-.clm-step-conn-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(8,145,178,.18); }
-.clm-step-conn-dot.filled { background: rgba(8,145,178,.4); }
-.clm-step-conn-line { width: 28px; height: 2px; border-radius: 2px; background: rgba(6,182,212,.12); }
-.clm-step-conn-line.filled { background: linear-gradient(90deg, rgba(8,145,178,.5), rgba(6,182,212,.2)); }
-.clm-step-conn-dot-sm { width: 4px; height: 4px; border-radius: 50%; background: rgba(8,145,178,.1); }
-.clm-step-progress { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-.clm-step-progress-bars { display: flex; gap: 5px; }
-.clm-step-progress-bar { width: 32px; height: 4px; border-radius: 4px; background: #e2e8f0; transition: all .3s; }
-.clm-step-progress-bar.filled { background: linear-gradient(90deg, #0891b2, #22d3ee); box-shadow: 0 2px 6px rgba(8,145,178,.35); }
-.clm-step-progress-label { font-size: 10px; font-weight: 700; color: #0891b2; background: rgba(8,145,178,.08); border: 1px solid rgba(8,145,178,.18); border-radius: 20px; padding: 3px 10px; }
-
-/* Applies To section — checkbox chips grouped by row */
-.clm-applies-card { padding: 12px 14px; background: rgba(255,255,255,.7); border: 1.5px solid rgba(6,182,212,.15); border-radius: 12px; }
-.clm-applies-head { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; }
-.clm-applies-head-label { font-size: 10.5px; font-weight: 500; color: #0891b2; letter-spacing: .06em; text-transform: uppercase; }
-.clm-applies-all { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: #0891b2; cursor: pointer; user-select: none; }
-.clm-applies-all input { accent-color: #0891b2; width: 13px; height: 13px; }
-.clm-applies-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
-.clm-applies-row:last-child { margin-bottom: 0; }
-.clm-applies-row-label { font-size: 9px; font-weight: 500; color: #94a3b8; letter-spacing: .09em; text-transform: uppercase; min-width: 130px; }
-.clm-party-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 9px; border: 1.5px solid rgba(6,182,212,.2); background: #fff; font-size: 11.5px; font-weight: 600; color: #0c4a6e; cursor: pointer; transition: all .14s; box-shadow: 0 1px 3px rgba(6,182,212,.06); user-select: none; }
-.clm-party-chip:hover { border-color: #0891b2; background: rgba(240,253,255,.9); }
-.clm-party-chip.on { border-color: #0891b2; background: rgba(8,145,178,.08); box-shadow: 0 2px 8px rgba(8,145,178,.12); }
-.clm-party-chip input { accent-color: #0891b2; width: 13px; height: 13px; flex-shrink: 0; }
-.clm-party-chip-emoji { font-size: 14px; line-height: 1; }
-.clm-applies-hint { font-size: 9.5px; color: #64748b; margin-top: 7px; opacity: .8; }
-
-/* Segment Regulatory Status strip — radio cards picked BEFORE
- * the Segment dropdown. High requires a specific segment; Less
- * implicitly defaults to General and the segment dropdown is hidden. */
-.clm-reg-card {
-  padding: 12px 14px;
-  background: rgba(255,255,255,.7);
-  border: 1.5px solid rgba(6,182,212,.15);
-  border-radius: 12px;
-}
-.clm-reg-head { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; }
-.clm-reg-head-label { font-size: 10.5px; font-weight: 500; color: #0891b2; letter-spacing: .06em; text-transform: uppercase; }
-/* Two-up on anything roomy, stacked on a phone. Each option is a title plus
-   two lines of explanation, so at 1fr 1fr on a 390px screen the pair ran about
-   160px wide and the explanations broke to four or five lines each. */
-.clm-reg-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-@media (max-width: 560px) { .clm-reg-options { grid-template-columns: 1fr; } }
-.clm-reg-option {
-  display: flex; align-items: flex-start; gap: 10px;
-  padding: 11px 14px; border-radius: 10px;
-  border: 1.5px solid rgba(203,213,225,.5);
-  background: #fff;
-  cursor: pointer;
-  transition: all .15s;
-  user-select: none;
-}
-.clm-reg-option:hover { background: rgba(248,250,252,.95); }
-.clm-reg-option input[type="radio"] { accent-color: #0891b2; flex-shrink: 0; margin-top: 2px; width: 14px; height: 14px; }
-.clm-reg-option-body { flex: 1; }
-.clm-reg-option-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; color: #0c4a6e; line-height: 1.2; }
-.clm-reg-option-dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
-.clm-reg-option-desc { font-size: 10.5px; color: #64748b; margin-top: 4px; line-height: 1.4; }
-/* High = red tint */
-.clm-reg-option.high { border-color: rgba(239,68,68,.25); background: rgba(254,242,242,.4); }
-.clm-reg-option.high.on { border-color: rgba(239,68,68,.55); background: rgba(254,242,242,.85); box-shadow: 0 2px 10px rgba(239,68,68,.12); }
-.clm-reg-option.high .clm-reg-option-dot { background: #ef4444; box-shadow: 0 0 6px rgba(239,68,68,.4); }
-.clm-reg-option.high.on .clm-reg-option-title { color: #991b1b; }
-/* Less = green tint */
-.clm-reg-option.less { border-color: rgba(34,197,94,.25); background: rgba(240,253,244,.4); }
-.clm-reg-option.less.on { border-color: rgba(34,197,94,.55); background: rgba(240,253,244,.85); box-shadow: 0 2px 10px rgba(34,197,94,.12); }
-.clm-reg-option.less .clm-reg-option-dot { background: #22c55e; box-shadow: 0 0 6px rgba(34,197,94,.4); }
-.clm-reg-option.less.on .clm-reg-option-title { color: #166534; }
-
-/* Back button — left-side in stage 2 footer */
-.clm-btn-back { display: inline-flex; align-items: center; gap: 5px; padding: 9px 18px; border: 1.5px solid rgba(6,182,212,.25); border-radius: 10px; font-family: inherit; font-size: 12.5px; font-weight: 600; color: #0891b2; cursor: pointer; background: #fff; transition: all .15s; }
-.clm-btn-back:hover { background: rgba(240,253,255,.9); border-color: #0891b2; }
-
-/* Inline field hint variant for stepper modal (smaller, blue-tinted) */
-.clm-field-hint-sm { font-size: 9.5px; color: #0891b2; margin-top: 3px; opacity: .75; }
-@keyframes clmSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
 /* ── Dark mode ── */
 [data-bs-theme="dark"] .clm-root { color: #e2e8f0; background: transparent; }
@@ -1429,8 +696,6 @@ body > .dropdown-menu.master-select-menu,
 [data-bs-theme="dark"] .clm-bref-body { background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%); }
 [data-bs-theme="dark"] .clm-bref-item { background: #1e293b; border-color: rgba(6,182,212,.18); }
 [data-bs-theme="dark"] .clm-bref-item-title { color: #e2e8f0; }
-[data-bs-theme="dark"] .clm-tabs-wrap { background: #0f172a; }
-[data-bs-theme="dark"] .clm-tabs-bar { background: #0f172a; border-bottom-color: rgba(6,182,212,.18); }
 /* Restrict the dim slate color to INACTIVE tabs only — without :not(.active)
  * this rule was clobbering .clm-tab.active's white text (same specificity,
  * later in the cascade wins), leaving the active tab readable as a muddy
@@ -1444,7 +709,6 @@ body > .dropdown-menu.master-select-menu,
 /* Dark has no white to lift with, so the chip is the lightest surface the
    rail can carry — but the border goes here too, for the same reason. */
 [data-bs-theme="dark"] .clm-tab:not(.active):hover { color: #a5f3fc; background: rgba(255,255,255,.08); border-color: transparent; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
-[data-bs-theme="dark"] .clm-tab:not(.active) .clm-tab-count { background: rgba(6,182,212,.18); color: #67e8f9; border-color: rgba(34,211,238,.30); }
 /* Dark: the same idea inverted, and the same values HRMS uses — a translucent
    wash of the accent rather than a flat panel colour, so the field reads as a
    tint of the surface it sits on instead of a lighter box on top of it. */
@@ -1487,83 +751,7 @@ body > .dropdown-menu.master-select-menu,
   box-shadow: 0 0 0 1000px #1e293b inset !important;
   transition: background-color 9999s ease-in-out 0s;
 }
-[data-bs-theme="dark"] .clm-table-wrap { background: #0f172a; }
-/* Same idea in dark: the filler under a short page lifts slightly off the card
-   instead of matching it exactly, so the empty space still reads as surface. */
-[data-bs-theme="dark"] .clm-table-fill { background: linear-gradient(180deg, #101d2e, #0f172a); }
-[data-bs-theme="dark"] .clm-table-fill > .clm-table, [data-bs-theme="dark"] .clm-table-fill > .clm-tscroll > .clm-table { background: #0f172a; }
-/* The header has to read as a header (QA #9). On the dark surface a 18% teal
-   wash sat only a shade above the rows, the labels were weight 500 like the
-   data, and the rule under them was a 1.5px line at 30% — so the first row of
-   values looked like part of the heading. Solid band, bolder labels, and a
-   proper rule beneath it. */
-[data-bs-theme="dark"] .clm-table thead th {
-  background: #12303d;
-  color: #a5f3fc;
-  font-weight: 700;
-  border-bottom: 2px solid rgba(34,211,238,.55);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
-}
-[data-bs-theme="dark"] .clm-table tbody tr { border-bottom-color: rgba(6,182,212,.10); }
-[data-bs-theme="dark"] .clm-table tbody tr:nth-child(even) { background: rgba(8,145,178,.06); }
-[data-bs-theme="dark"] .clm-table tbody tr:hover { background: rgba(8,145,178,.16); }
-[data-bs-theme="dark"] .clm-table tbody td { color: #e2e8f0; }
-[data-bs-theme="dark"] .clm-td-name { color: #f1f5f9; }
-/* The cell inherits the light text, but these two carry their own slate-600
-   from light mode — on the dark table that reads as almost nothing, which is
-   how the Trade Documents "Purpose" column went missing. Muted, not invisible. */
-[data-bs-theme="dark"] .clm-td-desc,
-[data-bs-theme="dark"] .clm-td-trunc { color: #cbd5e1; }
-
-[data-bs-theme="dark"] .clm-pag {
-  background: linear-gradient(180deg, rgba(8,145,178,.10), rgba(8,145,178,.06));
-  border-top-color: rgba(6,182,212,.25);
-}
-[data-bs-theme="dark"] .clm-pag-info {
-  background: rgba(8,145,178,.18); color: #67e8f9; border-color: rgba(6,182,212,.35);
-}
-[data-bs-theme="dark"] .clm-pag-info b { color: #cffafe; }
-[data-bs-theme="dark"] .clm-pag-btn {
-  background: rgba(8,145,178,.10);
-  color: #67e8f9;
-  border-color: rgba(6,182,212,.30);
-}
-[data-bs-theme="dark"] .clm-pag-btn:hover:not(:disabled):not(.on) {
-  background: rgba(8,145,178,.14);
-  color: #67e8f9;
-  border-color: rgba(103,232,249,.40);
-}
-[data-bs-theme="dark"] .clm-pag-btn.on {
-  background: linear-gradient(135deg, #06b6d4, #0891b2 60%, #0e7490);
-  /* Restated, because background is a shorthand and resets background-origin
-     to padding-box - without this line the pale outline the light rule fixes
-     would come straight back in dark mode. */
-  background-origin: border-box;
-  color: #fff; border-color: transparent;
-}
-[data-bs-theme="dark"] .clm-modal { background: #0f172a; }
-/* Use background-color (not shorthand) so we don't reset the
-   chevron background-image + no-repeat set in the base rule.
-   Bug: shorthand "background: #1e293b" was clearing background-repeat
-   to default (repeat), causing the chevron icon to tile across the
-   whole width and produce a "v v v v v" pattern in dark mode. */
-[data-bs-theme="dark"] .clm-select { background-color: #1e293b; border-color: rgba(6,182,212,.30); color: #e2e8f0; }
-/* The light field's lit top edge (inset 0 1px 0 white .9, at rest AND on
-   focus) was never cleared in dark, so every CLM form field - the KYC name,
-   which opens focused, most visibly - drew a white line along its top. Dark
-   gets a .05 sheen, a dark drop, and the teal ring on focus. */
-[data-bs-theme="dark"] .clm-select { box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 1px 3px rgba(0,0,0,.25); }
-[data-bs-theme="dark"] .clm-select:focus { border-color: #22d3ee; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 0 0 3px rgba(34,211,238,.18); }
-[data-bs-theme="dark"] .clm-pill-group { background: rgba(15,23,42,.55); border-color: rgba(6,182,212,.30); }
-[data-bs-theme="dark"] .clm-pill { color: #67e8f9; }
-[data-bs-theme="dark"] .clm-pill-ico { background: rgba(8,145,178,.18); border-color: rgba(8,145,178,.32); color: #67e8f9; }
-[data-bs-theme="dark"] .clm-pill.active .clm-pill-ico { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.25); color: #fff; }
 [data-bs-theme="dark"] .clm-code-pill { color: #67e8f9; background: linear-gradient(135deg, rgba(8,145,178,.20), rgba(6,182,212,.10)); border-color: rgba(6,182,212,.35); }
-[data-bs-theme="dark"] .clm-use-count { color: #64748b; background: rgba(148,163,184,.10); border-color: rgba(148,163,184,.18); }
-[data-bs-theme="dark"] .clm-use-count.is-used { color: #67e8f9; background: rgba(6,182,212,.18); border-color: rgba(6,182,212,.35); }
-[data-bs-theme="dark"] .clm-empty-ico { background: linear-gradient(135deg, rgba(8,145,178,.20), rgba(8,145,178,.10)); color: #67e8f9; }
-[data-bs-theme="dark"] .clm-empty-title { color: #e2e8f0; }
-[data-bs-theme="dark"] .clm-empty-sub   { color: #64748b; }
 [data-bs-theme="dark"] .clm-bref-label    { color: #67e8f9; }
 /* Step description + "STEP 01" label brightened in dark mode —
    previous #94a3b8 was the same as light mode and read as
@@ -1575,28 +763,9 @@ body > .dropdown-menu.master-select-menu,
 [data-bs-theme="dark"] .clm-bref-sub      { color: #cffafe; }
 [data-bs-theme="dark"] .clm-bref-toggle { background: rgba(15,23,42,.65); border-color: rgba(8,145,178,.32); color: #67e8f9; box-shadow: 0 1px 4px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.06); }
 [data-bs-theme="dark"] .clm-bref-head:hover .clm-bref-toggle { background: rgba(8,145,178,.22); border-color: rgba(8,145,178,.55); box-shadow: 0 2px 8px rgba(6,182,212,.25), inset 0 1px 0 rgba(255,255,255,.08); }
-[data-bs-theme="dark"] .clm-status { color: #64748b; }
-[data-bs-theme="dark"] .clm-modal-divider { background: linear-gradient(90deg, transparent, rgba(6,182,212,.32), transparent); }
-[data-bs-theme="dark"] .clm-tab-body  { background: #0f172a; }
 [data-bs-theme="dark"] .clm-modal-bd  { background: rgba(2,8,23,.78); }
-[data-bs-theme="dark"] .clm-badge-slate { background: rgba(100,116,139,.16); color: #cbd5e1; border-color: rgba(148,163,184,.32); }
 [data-bs-theme="dark"] .clm-badge-teal,
-[data-bs-theme="dark"] .clm-badge-emerald,
-[data-bs-theme="dark"] .clm-badge-red,
-[data-bs-theme="dark"] .clm-badge-amber,
-[data-bs-theme="dark"] .clm-badge-green,
-[data-bs-theme="dark"] .clm-badge-orange,
-[data-bs-theme="dark"] .clm-badge-violet,
-[data-bs-theme="dark"] .clm-badge-indigo,
-[data-bs-theme="dark"] .clm-badge-pink { filter: brightness(1.15); }
-[data-bs-theme="dark"] .clm-act-edit { color: #fff; box-shadow: 0 6px 14px -6px rgba(8,145,178,.6), inset 0 1px 0 rgba(255,255,255,.18); }
-[data-bs-theme="dark"] .clm-act-del,
-[data-bs-theme="dark"] .clm-act-view,
-[data-bs-theme="dark"] .clm-act-dl { color: #67e8f9; background: rgba(6,182,212,.08); box-shadow: inset 0 0 0 1px rgba(34,211,238,.28); }
-[data-bs-theme="dark"] .clm-act-del:hover:not(:disabled):not([aria-disabled="true"]),
-[data-bs-theme="dark"] .clm-act-view:hover:not(:disabled):not([aria-disabled="true"]),
-[data-bs-theme="dark"] .clm-act-dl:hover:not(:disabled):not([aria-disabled="true"]) { color: #fff; background: #0891b2; box-shadow: none; }
-[data-bs-theme="dark"] .clm-select { background-image: url("data:image/svg+xml,%3Csvg width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2367e8f9' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E"); }
+[data-bs-theme="dark"] .clm-badge-violet { filter: brightness(1.15); }
 
 /* (The dark inactive-tab colour lives with the rest of the .clm-tab dark rules
    above. A second declaration down here, added to brighten the old dim #94a3b8,
@@ -1608,18 +777,13 @@ body > .dropdown-menu.master-select-menu,
 /* Tablet ≤ 1024px — bref-box grid drops to 3 columns; pill text smaller */
 @media (max-width: 1024px) {
   .clm-bref-body { grid-template-columns: repeat(3, 1fr); }
-  .clm-pill { padding: 8px 14px; font-size: 11.5px; }
-  .clm-pill-ico { width: 20px; height: 20px; }
 }
 
 /* Mid tablet ≤ 900px — head-strip wraps; search inputs go full-width */
 @media (max-width: 900px) {
   .clm-head-strip { flex-wrap: wrap; padding: 10px 12px 10px 16px; gap: 10px; min-height: 0; }
   .clm-head-strip-left { flex: 1 1 100%; }
-  .clm-pill-group { flex: 1 1 auto; }
-  .clm-pill { flex: 1; justify-content: center; }
   .clm-add-btn { flex: 1 1 auto; justify-content: center; }
-  .clm-tabs-bar { gap: 8px; }
 }
 
 /* Phone ≤ 640px — single column layout, head-strip stacks fully */
@@ -1630,12 +794,9 @@ body > .dropdown-menu.master-select-menu,
   .clm-head-strip-title { font-size: 15px; white-space: normal; }
   .clm-head-strip-sub   { white-space: normal; line-height: 1.35; }
   .clm-add-btn { width: 100%; }
-  .clm-pill-group { width: 100%; }
   .clm-bref-head { padding: 7px 10px; gap: 8px; }
   .clm-bref-ico { width: 32px; height: 32px; }
   .clm-bref-body { grid-template-columns: repeat(2, 1fr); }
-  /* Stacks on a phone, but the band keeps its 8. */
-  .clm-tabs-bar { flex-direction: column; align-items: stretch; padding: 8px; }
   .clm-tab { justify-content: center; }
   .clm-search { width: 100%; }
   .clm-total { align-self: stretch; }
@@ -1643,16 +804,12 @@ body > .dropdown-menu.master-select-menu,
      subtitle can ellipsis instead of forcing the row wider. (.clm-total-lbl
      here before, which was the old slab's filled label.) */
   .clm-subhead-text { flex: 1; }
-  .clm-modal { max-width: 100%; max-height: 100vh; border-radius: 0; }
-  .clm-pag { flex-direction: column; align-items: stretch; gap: 8px; }
-  .clm-pag-btns { flex-wrap: wrap; justify-content: center; }
 }
 
 /* Tiny phone ≤ 420px — bref-box drops to 1 column for readability */
 @media (max-width: 420px) {
   .clm-bref-body { grid-template-columns: 1fr; }
   .clm-head-strip-title { font-size: 14px; }
-  .clm-modal-head { padding: 12px 14px; }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -1702,18 +859,6 @@ body > .dropdown-menu.master-select-menu,
 .clm-mc .clm-page-card { border: 1px solid #d6eef5; border-radius: 16px; box-shadow: 0 4px 16px rgba(6, 182, 212, .06); }
 [data-bs-theme="dark"] .clm-mc .clm-page-card { background: #0e1b24; border-color: rgba(34, 211, 238, .18); box-shadow: 0 6px 22px rgba(0, 0, 0, .4); }
 
-/* Toolbar: the tab pill on the left, the search after it, actions last */
-.clm-mc .clm-tabs-bar,
-.clm-mc .clm-tabs-bar:has(.clm-total) {
-  gap: 14px; padding: 14px;
-  background: transparent;
-  border-bottom: 1px solid #eef5f8;
-}
-@media (min-width: 769px) and (max-width: 1800px) {
-  .clm-mc .clm-tabs-bar, .clm-mc .clm-tabs-bar:has(.clm-total) { gap: 10px; padding: 10px 12px; }
-}
-[data-bs-theme="dark"] .clm-mc .clm-tabs-bar, [data-bs-theme="dark"] .clm-mc .clm-tabs-bar:has(.clm-total) { background: transparent; border-bottom-color: rgba(148, 163, 184, .14); }
-
 /* The toolbar heading becomes the Master list's single "All …" tab */
 .clm-mtab { display: none; }
 .clm-mc .clm-total:has(> .clm-mtab) { padding-left: 0; min-height: 0; }
@@ -1757,8 +902,6 @@ body > .dropdown-menu.master-select-menu,
 [data-bs-theme="dark"] .clm-mc .clm-mtab-btn:not(.is-active) { color: #67e8f9; }
 [data-bs-theme="dark"] .clm-mc .clm-mtab-btn:not(.is-active):hover { color: #a5f3fc; background: rgba(34, 211, 238, .08); }
 [data-bs-theme="dark"] .clm-mc .clm-mtab-btn:not(.is-active) .clm-mtab-c { border-color: rgba(34, 211, 238, .28); background: rgba(34, 211, 238, .12); color: #67e8f9; }
-/* A status dropdown the tabs replace (T&C's Highly / Less Regulatory). */
-.clm-mc .clm-status-dd { display: none !important; }
 /* Dropdowns in CLM forms and wizards open exactly as wide as their field:
    MasterSelect sizes a menu to its longest option (max-content), so one long
    name pushed the menu past the edge of the form. Long options now end in an
@@ -1773,129 +916,14 @@ body:has(:is(.clm-modal-bd, .clm-conf-bd, .tnw-overlay, .tdw-overlay, .dr-overla
 }
 [data-bs-theme="dark"] .clm-mc .clm-mtab { border-color: rgba(34, 211, 238, .2); background: rgba(12, 38, 48, .55); }
 
-/* Search: the Master list's wide tinted field */
-.clm-mc .clm-root .clm-tabs-bar .clm-search {
-  flex: 1 1 460px; width: auto; min-width: 260px; max-width: 594px;
-  height: 52px; margin-left: auto; padding: 0 16px;
-  border: 1.5px solid #d4f3f9; border-radius: 14px;
-  background: linear-gradient(180deg, #f4fdff, #eafafd);
-  box-shadow: none;
-}
-.clm-mc .clm-root .clm-tabs-bar .clm-search:focus-within { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34, 211, 238, .12); }
-.clm-mc .clm-root .clm-tabs-bar .clm-search > svg { stroke: #7ba6b8; }
-.clm-mc .clm-root .clm-tabs-bar .clm-search input { font-size: 13px; font-weight: 600; color: #0c4a6e; }
-.clm-mc .clm-root .clm-tabs-bar .clm-search input::placeholder { color: #9fb7c2; font-weight: 500; }
-@media (min-width: 769px) and (max-width: 1800px) {
-  .clm-mc .clm-root .clm-tabs-bar .clm-search { flex-basis: 400px; height: 46px; }
-}
-@media (min-width: 769px) and (max-width: 1280px) {
-  .clm-mc .clm-root .clm-tabs-bar .clm-search { flex-basis: 280px; min-width: 200px; }
-}
-@media (max-width: 768px) {
-  .clm-mc .clm-root .clm-tabs-bar .clm-search { flex: 1 1 100%; max-width: 100%; margin-left: 0; }
-}
-[data-bs-theme="dark"] .clm-mc .clm-root .clm-tabs-bar .clm-search { border-color: rgba(34, 211, 238, .2); background: rgba(12, 38, 48, .55); }
-[data-bs-theme="dark"] .clm-mc .clm-root .clm-tabs-bar .clm-search > svg { stroke: #5f8ea1; }
-[data-bs-theme="dark"] .clm-mc .clm-root .clm-tabs-bar .clm-search input { color: #e2e8f0; }
-
-/* Table: the Master list's head, rows and spacing */
-.clm-mc .clm-table-wrap, .clm-mc .clm-tab-body { background: #fff; }
-.clm-mc .clm-table thead th {
-  padding: 11px 12px;
-  font-size: 9.5px; font-weight: 800; letter-spacing: .07em; color: #0e7490;
-  background: linear-gradient(180deg, #f0fdff, #e3f7fb);
-  border-bottom: 1px solid #c9ebf2; box-shadow: none;
-}
-.clm-mc .clm-table tbody tr { background: #fff; border-bottom: 0; }
-.clm-mc .clm-table tbody tr:nth-child(even) { background: #fbfeff; }
-.clm-mc .clm-table tbody tr:hover { background: #f0fbfd; box-shadow: none; }
-.clm-mc .clm-table tbody td { padding: 12px; font-size: 11.5px; color: #1e293b; border-bottom: 1px solid #eef5f8; }
-.clm-mc .clm-table tbody tr:last-child td { border-bottom: 0; }
-.clm-mc .clm-table thead th:last-child, .clm-mc .clm-table tbody td:last-child { padding-right: 18px; }
-.clm-mc .clm-td-num { color: #0e7490; font-weight: 800; }
-[data-bs-theme="dark"] .clm-mc .clm-table-wrap, [data-bs-theme="dark"] .clm-mc .clm-tab-body { background: transparent; }
-[data-bs-theme="dark"] .clm-mc .clm-table thead th { color: #67e8f9; font-weight: 800; background: linear-gradient(180deg, #102a34, #0f222c); border-bottom: 1px solid rgba(34, 211, 238, .2); box-shadow: none; }
-[data-bs-theme="dark"] .clm-mc .clm-table tbody tr { background: transparent; }
-[data-bs-theme="dark"] .clm-mc .clm-table tbody tr:nth-child(even) { background: rgba(148, 163, 184, .04); }
-[data-bs-theme="dark"] .clm-mc .clm-table tbody tr:hover { background: rgba(34, 211, 238, .07); }
-[data-bs-theme="dark"] .clm-mc .clm-table tbody td { color: #cbd5e1; border-bottom-color: rgba(148, 163, 184, .14); }
-[data-bs-theme="dark"] .clm-mc .clm-td-num { color: #67e8f9; }
-
-/* Row buttons: the Master list's solid teal squares, delete included */
-.clm-mc .clm-actions { gap: 8px; }
-.clm-mc .clm-act.clm-act {
-  width: 32px; height: 32px; border: 0; border-radius: 10px; color: #fff;
-  background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%);
-  box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .3);
-}
-.clm-mc .clm-act.clm-act:hover:not(:disabled) { background: linear-gradient(140deg, #0891b2, #0e7490 60%, #0b4f63); transform: translateY(-1px); }
-.clm-mc .clm-act.clm-act svg { stroke: currentColor; }
-.clm-mc .clm-act.clm-act:disabled { opacity: .45; cursor: not-allowed; transform: none; }
-[data-bs-theme="dark"] .clm-mc .clm-act.clm-act { color: #fff; }
-/* Team Vault look: only Edit is solid; the other row actions are soft teal tiles */
-.clm-mc .clm-act.clm-act:is(.clm-act-del, .clm-act-view, .clm-act-dl) {
-  color: #0e7490;
-  background: linear-gradient(150deg, #ffffff 0%, #e6fafd 100%);
-  box-shadow: 0 2px 6px -2px rgba(8,145,178,.35), inset 0 1px 0 #fff;
-}
-.clm-mc .clm-act.clm-act:is(.clm-act-del, .clm-act-view, .clm-act-dl):hover:not(:disabled):not([aria-disabled="true"]) {
-  color: #fff; background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%);
-}
-[data-bs-theme="dark"] .clm-mc .clm-act.clm-act:is(.clm-act-del, .clm-act-view, .clm-act-dl) {
-  color: #67e8f9; background: rgba(6,182,212,.08); box-shadow: inset 0 0 0 1px rgba(34,211,238,.28);
-}
-[data-bs-theme="dark"] .clm-mc .clm-act.clm-act:is(.clm-act-del, .clm-act-view, .clm-act-dl):hover:not(:disabled):not([aria-disabled="true"]) {
-  color: #fff; background: #0891b2;
-}
-
-/* Tab rails (Segments' All / Highly / Less Regulated): the Master list's tabs */
-.clm-mc .clm-tabrail {
-  gap: 4px; padding: 4px; border-radius: 14px;
-  border: 1px solid #d4f3f9;
-  background: linear-gradient(180deg, #f4fdff, #eafafd);
-  box-shadow: none;
-}
-.clm-mc .clm-tabrail .clm-tab {
-  height: 42px; gap: 7px; padding: 0 12px; border: 0; border-radius: 11px;
-  font-size: 12.5px; font-weight: 800; letter-spacing: -.2px; white-space: nowrap;
-  color: #0e7490; background: transparent; box-shadow: none;
-}
-.clm-mc .clm-tabrail .clm-tab:not(.active):hover { color: #0891b2; background: rgba(8, 145, 178, .06); }
-.clm-mc .clm-tabrail .clm-tab.active {
-  color: #fff;
-  background: linear-gradient(120deg, #0e7490, #0891b2 55%, #22d3ee);
-  box-shadow: 0 10px 22px -8px rgba(15, 58, 77, .4), inset 0 1px 0 rgba(255, 255, 255, .2);
-  text-shadow: 0 1px 2px rgba(14, 116, 144, .4);
-}
-.clm-mc .clm-tabrail .clm-tab .clm-tab-count {
-  min-width: 18px; height: auto; margin-left: 1px; padding: 2px 7px;
-  border: 1px solid #c2ecf3; border-radius: 20px; background: #e0f7fb;
-  font-size: 10.5px; font-weight: 800; line-height: 1.1; color: #0e7490;
-}
-.clm-mc .clm-tabrail .clm-tab.active .clm-tab-count { border-color: rgba(255, 255, 255, .75); background: rgba(255, 255, 255, .9); color: #0b5563; text-shadow: none; }
-@media (min-width: 769px) and (max-width: 1800px) {
-  .clm-mc .clm-tabrail { gap: 2px; }
-  .clm-mc .clm-tabrail .clm-tab { height: 38px; gap: 6px; padding: 0 10px; font-size: 11.5px; }
-}
-[data-bs-theme="dark"] .clm-mc .clm-tabrail { border-color: rgba(34, 211, 238, .2); background: rgba(12, 38, 48, .55); }
-[data-bs-theme="dark"] .clm-mc .clm-tabrail .clm-tab { color: #67e8f9; }
-[data-bs-theme="dark"] .clm-mc .clm-tabrail .clm-tab:not(.active):hover { color: #a5f3fc; background: rgba(34, 211, 238, .08); }
-[data-bs-theme="dark"] .clm-mc .clm-tabrail .clm-tab.active { color: #fff; }
-[data-bs-theme="dark"] .clm-mc .clm-tabrail .clm-tab .clm-tab-count { border-color: rgba(34, 211, 238, .28); background: rgba(34, 211, 238, .12); color: #67e8f9; }
-[data-bs-theme="dark"] .clm-mc .clm-tabrail .clm-tab.active .clm-tab-count { border-color: rgba(255, 255, 255, .6); background: rgba(255, 255, 255, .9); color: #0b5563; }
-
 /* One toolbar height, at every width: the tab rail, the search and every
    toolbar button are 48px -- a 40px tab inside 3px of rail padding and a 1px
    border. The Master list's own 42/38px tabs and 52/46px search made the rail,
    the field and the buttons three different heights side by side. */
-.clm-mc .clm-mtab, .clm-mc .clm-tabrail { padding: 3px; }
-.clm-mc .clm-mtab-btn, .clm-mc .clm-tabrail .clm-tab { height: 40px; }
-.clm-mc .clm-root .clm-tabs-bar .clm-search { height: 48px; }
-.clm-mc .clm-root .clm-tabs-bar :is(.auth-xl-btn, .clm-ie-btn, .clm-add-btn, .tdl-dl-btn) { height: 48px; box-sizing: border-box; }
-.clm-mc .clm-root .clm-tabs-bar .clm-filter-ms .master-select-toggle { height: 48px; min-height: 48px; box-sizing: border-box; }
+.clm-mc .clm-mtab { padding: 3px; }
+.clm-mc .clm-mtab-btn { height: 40px; }
 @media (min-width: 769px) and (max-width: 1800px) {
-  .clm-mc .clm-mtab-btn, .clm-mc .clm-tabrail .clm-tab { height: 40px; }
-  .clm-mc .clm-root .clm-tabs-bar .clm-search { height: 48px; }
+  .clm-mc .clm-mtab-btn { height: 40px; }
 }
 `;
 
