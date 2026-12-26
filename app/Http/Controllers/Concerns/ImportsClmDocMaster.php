@@ -38,7 +38,10 @@ trait ImportsClmDocMaster
         $request->validate($this->importRowsRule(), $this->importRowsMessages());
         @set_time_limit(300);
 
-        $authScoped = ClmAuthority::scopedByName((int) $user->client_id, $user->branch_id);
+        $authScoped = [];
+        foreach ($this->clmVisibleAuthorities($user, $request->integer('branch_id') ?: null)->get(['id', 'name', 'status']) as $a) {
+            $authScoped[mb_strtolower(trim((string) $a->name))] = ['id' => (string) $a->id, 'status' => (string) $a->status];
+        }
         $authByName = array_map(fn ($a) => $a['id'], $authScoped);
         $authStatus = array_column($authScoped, 'status', 'id');
         $warnings = [];
