@@ -18,8 +18,10 @@
   --mt-tag-edge: #a5e8f2;     /* small tags, mode card hover */
   --mt-soft: #ecfeff;         /* soft teal fill */
   --mt-tile: #f7fcfd;         /* info / history tile fill */
-  --mt-grad: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600) 55%, var(--mk-teal-700));
-  --mt-grad-2: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600));
+  /* Icon tiles, avatars and active states: the app's header build, dark teal on the left fading to light cyan on the
+     right, with the top-half gloss (kit --mk-grad-btn, same as the header button, Edit action and list avatars). */
+  --mt-grad: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
+  --mt-grad-2: var(--mt-grad);
   --mt-band: linear-gradient(120deg, #0b4f63 0%, var(--mk-teal-700) 40%, var(--mk-teal-600) 75%, var(--mk-teal-400) 100%);
   --mt-glow: rgba(8, 145, 178, .9);
 
@@ -86,8 +88,6 @@
 .mk-mt-info .mk-codepill { line-height: 1.3; }
 /* Row actions: prototype radius 12 and 15px icons (list, calendar agenda, peek) */
 .mk-mt-acts { display: contents; }
-.mk-mt-acts .mk-act { border-radius: 12px; }
-.mk-mt-acts .mk-act svg { width: 15px; height: 15px; }
 .mk-mt-tbl .mk-stack .mk-line { color: var(--mt-body); }
 .mk-mt-tbl .mk-stack .mk-line svg { width: 11px; height: 11px; color: var(--mk-teal-600); }
 .mk-mt-mail { color: inherit; text-decoration: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
@@ -178,11 +178,15 @@
 /* Font sheet: popup close button 40×40 (icon 14px) */
 .mk-pop.mk-mt-pop .mk-pop-hd__x { width: 40px; height: 40px; }
 /* Font sheet: all buttons 11.5px */
-.mk-pop.mk-mt-pop .mk-pop-ft .mk-pop-btn { height: 42px; font-size: 11.5px; font-weight: 700; }
+.mk-pop.mk-mt-pop .mk-pop-ft .mk-pop-btn { font-size: 11.5px; font-weight: 700; }
 .mk-pop.mk-mt-pop .mk-pop-card { padding: 8px 16px 8px 20px; }
 .mk-pop.mk-mt-pop .mk-pop-card__bar { gap: 10px; }
 /* Font sheet: card icon 14px in a 34×34 tile */
 .mk-pop.mk-mt-pop .mk-pop-card__ico { width: 34px; height: 34px; border-radius: 10px; }
+/* The 34px icon overhangs the 33px title block by 1px each side instead of stretching the bar, and the bar is 0.25px
+   shorter below, so the form body stays at the prototype height (508.4px). */
+.mk-pop.mk-mt-pop .mk-pop-card__ico { margin-block: -1px; }
+.mk-pop.mk-mt-pop .mk-pop-card__bar { padding-bottom: 7.75px; }
 .mk-pop.mk-mt-pop .mk-pop-card__sub { margin-top: 1px; }
 /* Meeting form fields (prototype .cpo-fg 8/14 gap, .cpo-f label→box 8px, agenda 84px) */
 .mk-pop.mk-mt-pop .mk-mt-form :is(.mk-grid-2, .mk-grid-3) { gap: 8px 14px; }
@@ -192,6 +196,10 @@
 .mk-pop.mk-mt-pop .mk-f__count { position: static; display: block; margin-top: 8px; text-align: right; }
 .mk-pop.mk-mt-pop .mk-f__box > .mk-input { padding-right: 13px; }
 .mk-pop.mk-mt-pop .mk-f__box > textarea.mk-input { padding-bottom: 10px; }
+/* Text fields and textareas (name, email, contact, venue, agenda, remarks) and the date field: typed / chosen text
+   11.5px / 700, placeholder 11.5px / 500 */
+.mk-pop.mk-mt-pop :is(input.mk-input, textarea.mk-input, .mk-mt-dt) { font-size: 11.5px; font-weight: 700; }
+.mk-pop.mk-mt-pop :is(input.mk-input, textarea.mk-input)::placeholder { font-size: 11.5px; font-weight: 500; }
 
 /* ── Action popups (Complete / Postpone / Cancel): cards stacked with the kit's 8px gap ── */
 .mk-pop.mk-mt-act .mk-pop-bd { display: flex; flex-direction: column; gap: var(--mk-gap); }
@@ -284,18 +292,18 @@ div.master-select-menu.mk-select-menu.mk-mt-red-menu.dropdown-menu { border-colo
 .mk-mt-cal__hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .mk-mt-cal__hd b { font-size: 13.5px; font-weight: 800; color: #0c2c3a; }
 .mk-mt-cal__nav { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 10px; border: 1px solid #c9eef5; background: #ecfeff; color: #0891b2; cursor: pointer; transition: background .12s, color .12s; }
-.mk-mt-cal__nav:hover:not(:disabled) { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; }
+.mk-mt-cal__nav:hover:not(:disabled) { color: #fff; background: var(--mt-grad); border-color: transparent; }
 .mk-mt-cal__nav:disabled { opacity: .35; cursor: not-allowed; }
 .mk-mt-cal__wk, .mk-mt-cal__g { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
 .mk-mt-cal__wk span { padding: 4px 0; text-align: center; font-size: 9.5px; font-weight: 800; letter-spacing: .05em; color: #7b97a6; }
 .mk-mt-cal__g button { height: 40px; padding: 0; border: 0; border-radius: 10px; background: transparent; cursor: pointer; font: 700 12px/1 var(--mk-font); color: #24485a; transition: background .12s; }
 .mk-mt-cal__g button:hover:not(:disabled) { background: #ecfeff; color: #0e7490; }
 .mk-mt-cal__g button.is-today { box-shadow: inset 0 0 0 1.5px #67e8f9; color: #0e7490; }
-.mk-mt-cal__g button.is-sel { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .8); }
+.mk-mt-cal__g button.is-sel { color: #fff; background: var(--mt-grad); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .8); }
 .mk-mt-cal__g button:disabled { opacity: .35; cursor: not-allowed; }
 .mk-mt-cal__ft { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf5f8; }
-.mk-mt-cal__ft button { height: 40px; border-radius: 9px; border: 1px solid #c9eef5; background: #f5fdff; color: #0e7490; font: 800 11px/1 var(--mk-font); cursor: pointer; transition: background .12s, color .12s; }
-.mk-mt-cal__ft button:hover:not(:disabled) { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; }
+.mk-mt-cal__ft button { height: 40px; border-radius: 9px; border: 1px solid #c9eef5; background: #f5fdff; color: #0e7490; font: 700 11.5px/1 var(--mk-font); cursor: pointer; transition: background .12s, color .12s; }
+.mk-mt-cal__ft button:hover:not(:disabled) { color: #fff; background: var(--mt-grad); border-color: transparent; }
 .mk-mt-cal__ft button:disabled { opacity: .45; cursor: not-allowed; }
 [data-bs-theme="dark"] .mk-mt-dt.is-open { border-color: #22d3ee; background: var(--mk-d-field); box-shadow: 0 0 0 4px rgba(34, 211, 238, .16); }
 [data-bs-theme="dark"] .mk-mt-dt > svg { color: var(--mt-d-accent); }

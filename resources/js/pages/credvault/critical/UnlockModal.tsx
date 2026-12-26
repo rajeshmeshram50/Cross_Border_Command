@@ -4,9 +4,11 @@ import { Shimmer } from '../../../components/ui/Shimmer';
 import Tooltip from '../../../components/ui/Tooltip';
 import { useToast } from '../../../contexts/ToastContext';
 import { CvApiError, unlockedHandoff, type AccessRequestRow, type CredentialDetail, type LockStep, type UnlockState } from '../cvApi';
-import { MasterField, MasterPopupButton, MasterStages, MasterStagesSkeleton, MasterTextarea, MkEntity, MkLine, MkTag } from '../../../components/master-kit';
+import {
+  MasterCodeInput, MasterDetail, MasterDetails, MasterDetailText, MasterField, MasterIconButton, MasterPopupButton, MasterPopupEmpty, MasterStages,
+  MasterStagesSkeleton, MasterTextarea, MasterValueTiles, MkEntity, MkLine, MkTag,
+} from '../../../components/master-kit';
 import { CvPopup, IC, RiskFlag, Svg, copyText, errMsg, fmtTime, initials, mmss, useCvMeta, useNow } from '../shared';
-import OtpDigits from './OtpDigits';
 import { cvData, type OtpSetup } from './cvData';
 import './unlock.css';
 
@@ -625,16 +627,8 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
                   placeholder="e.g. Need the bank portal login to complete the month-end tax payment" />
               </MasterField>
               <MasterField label="How long do you need access?" error={err.duration}>
-                <div className="rv-chips">
-                  {durations.map(m => {
-                    const [big, un] = durLabel(m);
-                    return (
-                      <button key={m} type="button" className={`rv-chip${m === dur ? ' is-on' : ''}`} data-m={m} disabled={busy} onClick={() => setDur(m)}>
-                        <b>{big}</b><span>{un}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <MasterValueTiles ariaLabel="Access duration" value={dur} onChange={setDur}
+                  options={durations.map(m => { const [big, unit] = durLabel(m); return { value: m, big, unit, disabled: busy }; })} />
               </MasterField>
               <div className="cp-err" id="cpErr">{err.general ?? ''}</div>
             </div>
@@ -693,9 +687,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
                   <span className="cp-vcard__ico"><Svg d={CP_I.check} size={16} /></span>
                   <div><b>Verified</b><span>{isMail ? 'Gmail code accepted' : 'Authenticator code accepted'}</span></div>
                 </div>
-                <div className="cp-digs-wrap is-busy" aria-busy="true">
-                  <OtpDigits value={digits} onChange={() => { }} onEnter={() => { }} autoFocus={false} />
-                </div>
+                <MasterCodeInput size="lg" busy value={digits} onChange={() => { }} />
                 <div className="cp-vcard__ft"><span className="cp-spin cp-spin--sm" /> Loading the reveal step…</div>
               </div>
             </div>
@@ -721,9 +713,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
                   <span className="cp-vcard__ico"><Svg d={CP_I.mail} size={16} /></span>
                   <div><b>Enter the code</b><span>{mail.sentTo ? `Sent to ${mail.sentTo}` : 'Press Send code to get one'}</span></div>
                 </div>
-                <div className={`cp-digs-wrap${busy ? ' is-busy' : ''}`} aria-busy={busy || undefined}>
-                  <OtpDigits value={digits} bad={otpBad} onChange={v => { setDigits(v); if (otpErr) setOtpErr(''); }} onEnter={verify} />
-                </div>
+                <MasterCodeInput size="lg" autoFocus busy={busy} value={digits} invalid={otpBad} onChange={v => { setDigits(v); if (otpErr) setOtpErr(''); }} onEnter={verify} />
                 <div className="cp-err cp-err--c" id="cpFormErr">{otpErr}</div>
                 <MasterPopupButton busy={mail.sending} onClick={sendMailCode} disabled={mail.wait > 0 || busy}>
                   <Svg d={CP_I.send} />{sendLbl}
@@ -766,7 +756,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
                 <span className="cp-vcard__ico"><Svg d={CP_I.phone} size={16} /></span>
                 <div><b>Enter your OTP</b><span>6-digit code from your authenticator app</span></div>
               </div>
-              <OtpDigits value={digits} bad={otpBad} onChange={v => { setDigits(v); if (otpErr) setOtpErr(''); }} onEnter={verify} />
+              <MasterCodeInput size={setup ? 'md' : 'lg'} autoFocus busy={busy} value={digits} invalid={otpBad} onChange={v => { setDigits(v); if (otpErr) setOtpErr(''); }} onEnter={verify} />
               <div className="cp-err cp-err--c" id="cpFormErr">{otpErr}</div>
               <div className="cp-vcard__ft"><Svg d={CP_I.clock} size={11} />Codes refresh every 30 seconds{left3 !== undefined && left3 < 3 ? ` · ${left3} attempt${left3 === 1 ? '' : 's'} left` : ''}</div>
             </div>
@@ -802,21 +792,21 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
             <div><b id="rvTime">{mmss(left)}</b><span>until auto-lock</span></div>
           </div>
         </div>
-        <div className="rv-fields">
-          {rows.length ? rows.map(x => {
-            const val = revealed[x.key];
-            return (
-              <div className="rv-f" key={x.key}>
-                <span className="rv-f__l">{x.label}</span>
-                <span className={`rv-f__v${x.secret ? ' is-sec' : ''}${val !== undefined ? ' is-shown' : ''}`}>{x.secret ? (val ?? MASK) : x.value}</span>
-                <div className="rv-f__a">
-                  {x.secret && <button type="button" className="rv-ib" title="Show / hide" onClick={() => toggleField(x.key)}><Svg d={IC.view} size={14} /></button>}
-                  <button type="button" className="rv-ib" title="Copy" onClick={() => copyField(x.key, x.secret, x.value)}><Svg d={IC.copy} size={14} /></button>
-                </div>
-              </div>
-            );
-          }) : <div className="rv-empty">No fields stored on this credential.</div>}
-        </div>
+        {rows.length ? (
+          <MasterDetails>
+            {rows.map(x => {
+              const val = revealed[x.key];
+              return (
+                <MasterDetail key={x.key} label={x.label} actions={<>
+                  {x.secret && <MasterIconButton icon={<Svg d={IC.view} size={13} />} label={val !== undefined ? `Hide ${x.label}` : `Show ${x.label}`} on={val !== undefined} onClick={() => toggleField(x.key)} />}
+                  <MasterIconButton icon={<Svg d={IC.copy} size={13} />} label={`Copy ${x.label}`} onClick={() => copyField(x.key, x.secret, x.value)} />
+                </>}>
+                  <MasterDetailText masked={x.secret && val === undefined}>{x.secret ? (val ?? MASK) : x.value}</MasterDetailText>
+                </MasterDetail>
+              );
+            })}
+          </MasterDetails>
+        ) : <MasterPopupEmpty>No fields stored on this credential.</MasterPopupEmpty>}
       </>
     );
   }
