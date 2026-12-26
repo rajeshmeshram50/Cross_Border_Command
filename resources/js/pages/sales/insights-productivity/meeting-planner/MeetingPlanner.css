@@ -59,6 +59,9 @@
 /* ── Toolbar: search takes the free room; list / calendar view switch ── */
 /* Planner: 8px between the main tabs, like the sub-tabs and the other gaps on the page (kit default is 5px) */
 .mk-mt-page .mk-tabs { gap: 8px; }
+/* List empty state icon: soft teal shadow and gradient, the CLM list pages' treatment (clm-list-pane.css .clp-empty) */
+.mk-mt-page .mk-lempty__ico { margin-bottom: 6px; border-radius: 19px; background: linear-gradient(150deg, #ecfeff, #cffafe); box-shadow: 0 12px 28px -10px rgba(8, 145, 178, .35), inset 0 1px 0 rgba(255, 255, 255, .85); }
+[data-bs-theme="dark"] .mk-mt-page .mk-lempty__ico { color: #22d3ee; background: linear-gradient(150deg, #134452, #0f2f3a); box-shadow: 0 12px 28px -10px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .05); }
 .mk-mt-page .mk-toolbar__tools { flex: 1; min-width: 0; justify-content: flex-end; }
 .mk-mt-page .mk-toolbar__tools .mk-search { flex: 1; max-width: none; }
 .mk-viewsw { display: inline-flex; align-items: center; gap: 4px; height: 48px; padding: 3px; flex-shrink: 0; border-radius: 12px; background: #f4fbfd; border: 1px solid var(--mt-edge); }
