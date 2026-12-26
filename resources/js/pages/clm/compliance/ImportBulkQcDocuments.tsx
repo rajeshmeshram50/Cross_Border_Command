@@ -8,6 +8,7 @@ import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/impo
 import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
 import { clmCheckGuard, clmFetchAll, clmImportInChunks, clmImportWarning, clmTemplateGuard } from '../shared/clmShared';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
+import '../shared/clm-masters.css';
 
 type St = 'active' | 'inactive';
 type Auth = { id: number; code: string; name: string; status?: string };
@@ -127,20 +128,20 @@ function reviewCell(k: string, val: string | null | undefined) {
   if (!s) return '—';
   switch (k) {
     case 'name': return (
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+      <span className="clm-imp-name">
         <Tooltip label={s} maxWidth={420}><b className="ibp-cell">{s}</b></Tooltip>
-        <small style={{ font: "500 10.5px/1.2 'DM Sans', sans-serif", color: '#7b97a2' }}>QC code generated on import</small>
+        <small className="clm-imp-sub">QC code generated on import</small>
       </span>
     );
     case 'auth': return (
       <Tooltip label={s} maxWidth={420}>
-        <span style={{ display: 'inline-flex', minWidth: 0, maxWidth: '100%' }}><ImportTag tone="cyan">{s}</ImportTag></span>
+        <span className="clm-imp-tag"><ImportTag tone="cyan">{s}</ImportTag></span>
       </Tooltip>
     );
     case 'type': return <ImportTag>{s}</ImportTag>;
     case 'purpose': return (
       <Tooltip label={s} maxWidth={460}>
-        <span style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', whiteSpace: 'normal', overflowWrap: 'anywhere', lineHeight: 1.45 }}>{s}</span>
+        <span className="clm-imp-clamp">{s}</span>
       </Tooltip>
     );
     case 'status': return /^inactive$/i.test(s) ? <MkPill tone="grey" dot>Inactive</MkPill>

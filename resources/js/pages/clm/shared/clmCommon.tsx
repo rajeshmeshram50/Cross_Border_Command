@@ -1,4 +1,5 @@
 import Tooltip from '../../../components/ui/Tooltip';
+import './clm-masters.css';
 
 /**
  * A name inside a "+N / view more" popover (segments, parties, counterparties,
@@ -13,7 +14,7 @@ export function PopName({ text, max = POP_NAME_MAX }: { text: string; max?: numb
   const shown = cut ? `${text.slice(0, max).trimEnd()}…` : text;
   return (
     <Tooltip label={text} position="top" zIndex={200200} disabled={!cut}>
-      <span style={{ whiteSpace: 'nowrap' }}>{shown}</span>
+      <span className="clm-nowrap">{shown}</span>
     </Tooltip>
   );
 }

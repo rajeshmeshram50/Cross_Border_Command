@@ -20,7 +20,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { PER_PAGE, clmApiProblem, clmBlobProblem, clmFetchAll, clmListLoad } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
-import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
+import { ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
 import { clip } from '../shared/clmCommon';
 import { AuthorityForm } from './ClmAuthorityPage';
 
@@ -442,7 +442,6 @@ function QcKitForm(props: {
   return (
     <MasterFormOverlay>
       <MasterFormBox className="qc-form" aria-label={title}>
-        <ClmKitFormStyles />
         <MasterPopupHeader form
           icon={QC_ICO}
           title={title}

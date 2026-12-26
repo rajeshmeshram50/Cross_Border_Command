@@ -8,6 +8,7 @@ import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/impo
 import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
 import { clmCheckGuard, clmFetchAll, clmImportInChunks, clmImportWarning, clmTemplateGuard } from '../shared/clmShared';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
+import '../shared/clm-masters.css';
 
 type Reg = 'highly' | 'less';
 type BC = 'allowed' | 'not_allowed';
@@ -114,9 +115,9 @@ function reviewCell(k: string, val: string | null | undefined) {
   if (!s) return '—';
   switch (k) {
     case 'name': return (
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+      <span className="clm-imp-name">
         <Tooltip label={s} maxWidth={420}><b className="ibp-cell">{s}</b></Tooltip>
-        <small style={{ font: "500 10.5px/1.2 'DM Sans', sans-serif", color: '#7b97a2' }}>Segment ID generated on import</small>
+        <small className="clm-imp-sub">Segment ID generated on import</small>
       </span>
     );
     case 'reg': return /^(high|highly)/i.test(s) ? <MkPill tone="red" dot>High Regulatory</MkPill>

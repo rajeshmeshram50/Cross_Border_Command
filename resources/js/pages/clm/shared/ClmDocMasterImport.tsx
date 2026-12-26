@@ -9,6 +9,7 @@ import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-mas
 import { clmCheckGuard, clmFetchAll, clmImportInChunks, clmImportWarning, clmTemplateGuard } from './clmShared';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
 import type { ClmDocMasterConfig } from './ClmDocMasterPage';
+import './clm-masters.css';
 
 type Auth = { id: number; code: string; name: string; status?: string };
 type SheetRow = Record<string, string>;
@@ -103,9 +104,9 @@ export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: 
     if (!s) return '—';
     if (k === 'name') {
       return (
-        <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+        <span className="clm-imp-name">
           <Tooltip label={s} maxWidth={420}><b className="ibp-cell">{s}</b></Tooltip>
-          <small style={{ font: "500 10.5px/1.2 'DM Sans', sans-serif", color: '#7b97a2' }}>{cfg.codeLabel.replace(/ Code$/, ' code')} generated on import</small>
+          <small className="clm-imp-sub">{cfg.codeLabel.replace(/ Code$/, ' code')} generated on import</small>
         </span>
       );
     }

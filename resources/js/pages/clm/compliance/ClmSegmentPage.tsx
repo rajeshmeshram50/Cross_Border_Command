@@ -23,7 +23,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { clmBlobProblem, usePagedList } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
-import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmSwitchBox, ClmTableSkeleton } from '../shared/clmKitForm';
+import { ClmAutoCode, ClmCharCount, ClmSwitchBox, ClmTableSkeleton } from '../shared/clmKitForm';
 import ClmFilterPopup, { type ClmFilterGroup, type ClmFilterValue } from '../shared/ClmFilterPopup';
 import type { MasterFilterValue } from '../../../components/master-kit';
 import Tooltip from '../../../components/ui/Tooltip';
@@ -642,7 +642,6 @@ export function SegmentModal(props: {
   return (
     <MasterFormOverlay>
       <MasterFormBox className="seg-form" aria-label={title}>
-      <ClmKitFormStyles />
       <MasterPopupHeader form
         icon={MasterIcon.grid(null)}
         title={title}

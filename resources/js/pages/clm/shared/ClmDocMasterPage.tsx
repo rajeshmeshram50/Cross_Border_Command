@@ -17,7 +17,7 @@ import { saveBlobResponse } from '../../../utils/downloadFile';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { PER_PAGE, clmBlobProblem, clmFetchAll, clmListLoad } from './clmShared';
-import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from './clmKitForm';
+import { ClmAutoCode, ClmCharCount, ClmTableSkeleton } from './clmKitForm';
 import { clip } from './clmCommon';
 import { AuthorityForm } from '../compliance/ClmAuthorityPage';
 import ClmAuthListPopup, { AUTH_ICO, findAuth, splitList, type ClmAuthority } from './ClmAuthListPopup';
@@ -442,7 +442,6 @@ function DocForm(props: {
   return (
     <MasterFormOverlay>
       <MasterFormBox className="cdm-form" aria-label={title}>
-        <ClmKitFormStyles />
         <MasterPopupHeader form icon={cfg.icon} title={title} sub={isEdit ? cfg.formEditSub : cfg.formAddSub} onClose={onClose} busy={saving} />
         <MasterFormBody inert={saving || undefined}>
           <MasterPopupCard icon={cfg.icon} title={cfg.cardTitle} sub={cfg.cardSub}>

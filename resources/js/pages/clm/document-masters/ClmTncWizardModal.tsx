@@ -5,7 +5,7 @@ import {
   MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell,
   type MasterPickOption, type MasterStageItem,
 } from '../../../components/master-kit';
-import { ClmKitFormStyles, ClmAutoCode } from '../shared/clmKitForm';
+import { ClmAutoCode } from '../shared/clmKitForm';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import { useSelectionLock } from '../../../hooks/useSelectionLock';
@@ -341,7 +341,6 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
   return (
     <MasterFormOverlay>
       <MasterFormBox className="tnw-kit" aria-label={title}>
-        <ClmKitFormStyles />
         {saving && (
           <div className="tnw-importing" role="status" aria-live="polite">
             <span className="tnw-importing__ring" />
