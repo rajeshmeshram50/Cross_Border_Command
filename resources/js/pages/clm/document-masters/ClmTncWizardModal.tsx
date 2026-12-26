@@ -13,7 +13,7 @@ import { useScrollLock } from '../../../hooks/useScrollLock';
 import { SegmentModal, nextSegmentCode, type SegmentForm, type SaveResult } from '../compliance/ClmSegmentPage';
 import '../shared/clm-wizard.css';
 
-export type Cat = { id: number; code: string; name: string };
+export type Cat = { id: number; code: string; name: string; status?: string | null };
 export type Lib = {
   id: number;
   code: string;
@@ -296,25 +296,28 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
   const keepSaved = !isGlobal && !!existing && existing.content == null && !!existing.has_content;
   const isEdit = isGlobal ? !!existing : !!editingId;
   const typedCats = docType ? cats.filter(c => docTypeOfCat(c.name) === docType) : [];
-  const catOptions: { value: string; label: string; code?: string }[] = [
-    ...typedCats.map(c => ({ value: c.name, label: c.name, code: c.code })),
+  const catOptions: { value: string; label: string; code?: string; off?: boolean }[] = [
+    ...typedCats.map(c => ({ value: c.name, label: c.name, code: c.code, off: String(c.status ?? '').toLowerCase() === 'inactive' })),
     ...(category && !typedCats.find(c => c.name === category) ? [{ value: category, label: category }] : []),
   ];
   const catPickOptions: MasterPickOption[] = catOptions
     .map(o => ({ o, kind: catKindOf(o.value) }))
-    .sort((a, b) => CAT_KINDS.indexOf(a.kind) - CAT_KINDS.indexOf(b.kind))
+    .sort((a, b) => CAT_KINDS.indexOf(a.kind) - CAT_KINDS.indexOf(b.kind) || Number(!!a.o.off) - Number(!!b.o.off))
     .map(({ o, kind }) => {
       const icon = kind === 'Purchase Order' ? TNW_IC.cart : TNW_IC.doc;
-      return { value: o.value, title: o.label, code: o.code, icon, group: kind, groupIcon: icon, meta: [{ text: `${kind} · ${docTypeOfCat(o.value)}` }] };
+      return { ...(o.off ? { off: `${o.label} · Inactive in the master · cannot be selected` } : {}), value: o.value, title: o.label, code: o.code, icon, group: kind, groupIcon: icon, meta: [{ text: `${kind} · ${docTypeOfCat(o.value)}` }] };
     });
   const tncCount = (name: string) => {
     const key = name.trim().toLowerCase();
     return library.filter(row => (row.segment ?? '').split(',').some(x => x.trim().toLowerCase() === key)).length;
   };
-  const segPickOptions: MasterPickOption[] = segmentOptions.map(o => {
+  /* Inactive segments stay listed, greyed out and not selectable (one already saved can still be removed); they sort last. */
+  const segOff = (name: string) => String(segments.find(x => x.name === name)?.status ?? '').toLowerCase() === 'inactive';
+  const segPickOptions: MasterPickOption[] = [...segmentOptions].sort((a, b) => Number(segOff(a.value)) - Number(segOff(b.value))).map(o => {
     const seg = segments.find(x => x.name === o.value);
     const n = tncCount(o.value);
     return {
+      ...(segOff(o.value) ? { off: `${o.label} · Inactive segment · cannot be selected` } : {}),
       value: o.value,
       title: o.label,
       code: seg?.code,
@@ -383,7 +386,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                     />
                   </MasterField>
                   <MasterField label="Document Category" required fieldKey="category" error={errors.category}
-                    badge={docType ? `${catOptions.length} available` : undefined}>
+                    badge={docType ? `${catOptions.filter(o => !o.off).length} available` : undefined}>
                     <MasterPicker
                       key={`tnw-cat-${cats.length}-${docType}`}
                       options={catPickOptions}
@@ -433,7 +436,7 @@ export default function ClmTncWizardModal({ open, existing, cats: initialCats, s
                       />
                     </MasterField>
                     <MasterField label="Segment" required fieldKey="segment" error={errors.segment}
-                      badge={`${segPickOptions.length} available`}
+                      badge={`${segPickOptions.filter(o => !o.off).length} available`}
                       onAdd={() => setQuickAddSegmentOpen(true)} addTitle="Add a new segment">
                       <MasterPicker
                         key={`tnw-seg-${regulatory}`}

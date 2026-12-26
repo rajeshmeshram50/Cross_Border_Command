@@ -6,7 +6,7 @@ import { MasterField, MasterSelectField } from '../../../../components/master-ki
 
 export type OptBadge = { text: string; tone?: 'green' | 'red' | 'gray' | 'violet' | 'cyan'; title?: string; items?: (string | { text: string; reg?: string | null })[]; reg?: string | null };
 
-export type Opt = string | { value: string; label: string; code?: string; badges?: OptBadge[] };
+export type Opt = string | { value: string; label: string; code?: string; badges?: OptBadge[]; disabled?: boolean; disabledReason?: string };
 
 export function Field(props: {
   label: string;

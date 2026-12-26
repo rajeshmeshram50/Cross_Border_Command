@@ -49,10 +49,12 @@ type Bundle = {
   vendor_types?: Named[]; risk_levels?: Named[]; vendor_behaviour?: Named[];
 };
 const names = (list?: Named[]) => (list ?? []).map(x => (x.name ?? '').trim()).filter(Boolean);
+/* The bundle also sends inactive rows (status 'inactive', listed greyed out in the Add form); an import uses active ones only. */
+const activeRows = <T,>(rows?: T[]): T[] => (rows ?? []).filter(r => String((r as { status?: string | null }).status ?? '').trim().toLowerCase() !== 'inactive');
 const masterNames = (b: Bundle | null): SupplierMasterNames => ({
-  segments: (b?.segments ?? []).map(s => (s.name || s.title || '').trim()).filter(Boolean),
-  countries: (b?.countries ?? []).map(c => c.name),
-  types: names(b?.vendor_types), risks: names(b?.risk_levels), behaviours: names(b?.vendor_behaviour),
+  segments: activeRows(b?.segments).map(s => (s.name || s.title || '').trim()).filter(Boolean),
+  countries: activeRows(b?.countries).map(c => c.name),
+  types: names(activeRows(b?.vendor_types)), risks: names(activeRows(b?.risk_levels)), behaviours: names(activeRows(b?.vendor_behaviour)),
 });
 
 /* POST /vendors/import answer (dry run, import, or 422 with the row errors). */

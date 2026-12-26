@@ -375,7 +375,7 @@ function DocForm(props: {
   };
 
   const authOptions: MasterPickOption[] = authorities
-    .filter(a => a.status !== 'inactive' || picked.includes(String(a.id)))
+    // Every authority; inactive ones are greyed out and cannot be picked (a picked one can still be removed).
     .map(a => ({
       value: String(a.id),
       title: a.name,
@@ -388,6 +388,7 @@ function DocForm(props: {
         { icon: MasterIcon.user(), text: a.creator?.name || a.created_by_name || (a.created_by != null && authUser && a.created_by === authUser.id ? authUser.name : '') },
       ],
       status: { label: a.status === 'inactive' ? 'Inactive' : 'Active', ok: a.status !== 'inactive' },
+      ...(a.status === 'inactive' ? { off: `${a.name} · Inactive in the master · cannot be selected` } : {}),
     }));
 
   const openAuthAdd = async () => {

@@ -8,7 +8,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
 import {
   KIND_SUB, KIND_TITLE, MATERIAL_NAME_PH, OTHER_NAME_PH, OTHER_TYPES,
-  type MappedSupplier, type OtherType, type ServiceKind, type ServiceRecord, type ServiceVals,
+  type MappedSupplier, type OtherType, type ServiceKind, type ServiceRecord, type ServiceVals, type SavedField,
 } from './serviceData';
 import {
   fetchServiceSuppliers, loadServiceBundle, loadServiceCategories, loadServiceFile, saveServiceCore,
@@ -98,14 +98,19 @@ type FormOpts = {
 
 const buildOpts = (b: ServiceBundle | null, kind: ServiceKind, otype?: OtherType, cats?: ServiceCategoryRow[] | null, segCodes: Record<string, string> = {}): FormOpts => {
   const type = kind === 'soft' ? 'soft_digital' : kind === 'other' ? 'other_operational' : 'self_consumable';
+  /* Bundle rows with status 'inactive' are listed after the active ones, greyed out and not selectable. */
+  const isOff = (r: unknown) => String((r as { status?: string | null })?.status ?? '').trim().toLowerCase() === 'inactive';
+  const lastOff = (list: Opt[]) => list.sort((x, y) => Number(!!x.disabled) - Number(!!y.disabled));
   const o = <T,>(rows: T[] | undefined, id: (r: T) => number, label: (r: T) => string): Opt[] =>
-    (rows ?? []).map(r => ({ value: String(id(r)), label: label(r) }));
+    lastOff((rows ?? []).map(r => (isOff(r)
+      ? { value: String(id(r)), label: label(r), disabled: true, disabledReason: `${label(r)} · Inactive in the master · cannot be selected` }
+      : { value: String(id(r)), label: label(r) })));
   return {
     categories: o(
       (cats ?? []).filter(c => c.service_type === type && (type !== 'other_operational' || c.classification === (otype ?? 'professional'))),
       c => c.id, c => c.name,
     ),
-    segments: (b?.segments ?? []).map(r => {
+    segments: lastOff((b?.segments ?? []).map(r => {
       const reg = segmentReg(r.regulatory_status);
       const code = segCodes[String(r.id)] || undefined;
       const cut = r.name.length > SEG_NAME_MAX;
@@ -113,8 +118,9 @@ const buildOpts = (b: ServiceBundle | null, kind: ServiceKind, otype?: OtherType
         value: String(r.id), label: cut ? `${r.name.slice(0, SEG_NAME_MAX).trimEnd()}…` : r.name, code,
         ...(cut ? { fullLabel: r.name } : {}),
         ...(reg ? { badges: [{ text: reg === 'highly' ? 'High Regulatory' : 'Low Regulatory', pillText: reg === 'highly' ? 'High' : 'Low', tone: reg === 'highly' ? 'red' as const : 'green' as const, listOutline: true }] } : {}),
+        ...(isOff(r) ? { disabled: true, disabledReason: `${r.name} · Inactive in the master · cannot be selected` } : {}),
       };
-    }),
+    })),
     hsn: o(b?.hsn_codes, r => r.id, r => (r.description ? `${r.hsn_code} · ${r.description}` : r.hsn_code)),
     uom: o(b?.uom, r => r.id, r => (r.short_code ? `${r.title} (${r.short_code})` : r.title)),
     depts: o(b?.departments, r => r.id, r => r.name),
@@ -253,7 +259,24 @@ export default function ServiceFormModal({
     return () => window.clearTimeout(t);
   }, [bundle]);
   useEffect(() => { loadSegmentCodes().then(setSegCodes).catch(() => {}); }, []);
-  const opts = useMemo(() => buildOpts(bundle, kind, vals.otype, categories, segCodes), [bundle, kind, vals.otype, categories, segCodes]);
+  /* The record's saved value stays in its dropdown on edit even when that master is now inactive
+     (the lists hold active rows only), as the Customer form does. */
+  const opts = useMemo(() => {
+    const o = buildOpts(bundle, kind, vals.otype, categories, segCodes);
+    const saved = record?.savedLabels;
+    if (!saved) return o;
+    const keep = <T extends { value: string; label: string }>(list: T[], f: SavedField, field: keyof ServiceVals): T[] => {
+      const v = String(record?.vals[field] ?? ''), label = saved[f];
+      return v && label && vals[field] === v && !list.some(x => x.value === v) ? [...list, { value: v, label, disabled: true, disabledReason: `${label} · Inactive in the master · cannot be selected` } as unknown as T] : list;
+    };
+    return {
+      ...o,
+      categories: keep(o.categories, 'category', 'category'), segments: keep(o.segments, 'segment', 'segment'),
+      hsn: keep(o.hsn, 'hsn', 'hsn'), uom: keep(o.uom, 'uom', 'uom'), depts: keep(o.depts, 'dept', 'dept'),
+      hazClasses: keep(o.hazClasses, 'hazClass', 'hazClass'), conditions: keep(o.conditions, 'condition', 'condition'),
+      packaging: keep(o.packaging, 'packaging', 'packaging'),
+    };
+  }, [bundle, kind, vals.otype, vals.category, vals.segment, vals.hsn, vals.uom, vals.dept, vals.hazClass, vals.condition, vals.packaging, categories, segCodes, record]); // eslint-disable-line react-hooks/exhaustive-deps
   const formLoading = !!input.loading || !bundle || categories === null;
   const fieldOpts = useMemo(() => ({ ...opts, categoriesLoading: catLoading }), [opts, catLoading]);
   const gstRateId = useMemo(() => {

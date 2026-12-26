@@ -64,7 +64,12 @@ export interface ServiceRecord {
   status?: 'draft' | 'active' | 'inactive';
   suppliersCount?: number;
   supplierNames?: string[];
+  /** Labels of the saved master values, from the detail relations: a value made inactive after saving is
+      no longer in the active-only dropdowns, so the edit form adds it back with this label. */
+  savedLabels?: Partial<Record<SavedField, string>>;
 }
+
+export type SavedField = 'category' | 'segment' | 'hsn' | 'uom' | 'dept' | 'hazClass' | 'condition' | 'packaging';
 
 export interface SubType { k: string; l: string; full: string; d: string }
 

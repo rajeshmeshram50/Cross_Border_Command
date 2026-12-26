@@ -144,6 +144,11 @@ export type DocSubTab = 'company-dd' | 'owner-kyc' | 'trade-licence';
 
 export interface MasterOpt { id: number; name: string; code?: string; regulatory_status?: string | null; }
 export interface StateOpt extends MasterOpt { country_id: number; }
+/** The inactive rows of each master the form uses (same shapes as the active lists). */
+export type InactiveMasters = {
+  customerTypes: MasterOpt[]; segments: MasterOpt[]; classifications: MasterOpt[]; riskLevels: MasterOpt[];
+  addressTypes: MasterOpt[]; countries: MasterOpt[]; states: StateOpt[]; designations: MasterOpt[]; documentTypes: MasterOpt[];
+};
 export interface StateCodeOpt { stateName: string; code: string; }
 export interface MasterLists {
   customerTypes:     MasterOpt[];
@@ -156,15 +161,24 @@ export interface MasterLists {
   stateCodes:        StateCodeOpt[];
   designations:      MasterOpt[];
   documentTypes:     MasterOpt[];
+  /** Inactive rows of each master: listed after the active ones, greyed out and not selectable. */
+  inactive?:         InactiveMasters;
 }
 
 const toSelectOpts = (rows: MasterOpt[]) => rows.map(o => ({ value: o.name, label: o.name }));
 
-export const optsWith = (rows: MasterOpt[], current?: string | null) => {
-  const base = toSelectOpts(rows);
+export const INACTIVE_REASON = 'Inactive in the master · cannot be selected';
+type PartyOpt = { value: string; label: string; disabled?: boolean; disabledReason?: string };
+/** Active rows, then the master's inactive rows greyed out (disabled), then the saved value if it is in neither. */
+export const optsWith = (rows: MasterOpt[], current?: string | null, inactive?: Array<{ name: string }>): PartyOpt[] => {
+  const base: PartyOpt[] = toSelectOpts(rows);
+  const seen = new Set(base.map(o => o.value));
+  const off: PartyOpt[] = (inactive ?? []).filter(r => r.name && !seen.has(r.name) && (seen.add(r.name), true))
+    .map(r => ({ value: r.name, label: r.name, disabled: true, disabledReason: `${r.name} · ${INACTIVE_REASON}` }));
   const v = (current ?? '').trim();
-  if (v && !base.some(o => o.value === v)) return [{ value: v, label: v }, ...base];
-  return base;
+  const out = [...base, ...off];
+  if (v && !out.some(o => o.value === v)) return [{ value: v, label: v }, ...out];
+  return out;
 };
 
 const ALLOWED_DOC_EXTS = ['pdf', 'jpg', 'jpeg', 'png'];

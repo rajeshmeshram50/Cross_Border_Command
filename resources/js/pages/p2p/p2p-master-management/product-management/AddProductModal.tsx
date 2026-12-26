@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from 'react';
 import { segmentLabel, SegmentBadgeLine } from '../../../../components/ui/SegmentBadge';
 import './product-form.css';
 import '../supplier-management/supplier-scope-gate-teal.css';
@@ -250,7 +250,7 @@ const parseDmyToIso = (dmy: string): string | null => {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
 };
 
-type MasterOpt = { value: string; label: string; extra?: Record<string, unknown> };
+type MasterOpt = { value: string; label: string; extra?: Record<string, unknown>; disabled?: boolean; disabledReason?: string };
 
 export default function AddProductModal(props: {
   productId?: number | null;
@@ -371,6 +371,16 @@ export default function AddProductModal(props: {
   const [optConditions, setOptConditions] = useState<MasterOpt[]>([]);
   const [optPackaging, setOptPackaging] = useState<MasterOpt[]>([]);
   const [optGst, setOptGst] = useState<MasterOpt[]>([]);
+  /* The record's saved master values, from its relations: the dropdowns hold active rows only, so a value
+     made inactive after saving is added back to its own list on edit (as the Customer form does). */
+  const [savedOpts, setSavedOpts] = useState<Partial<Record<'seg' | 'haz' | 'uom' | 'hsn' | 'cond' | 'pack' | 'gst', MasterOpt>>>({});
+  useEffect(() => {
+    const add = (set: Dispatch<SetStateAction<MasterOpt[]>>, o?: MasterOpt) => {
+      if (o) set(list => (list.some(x => x.value === o.value) ? list : [...list, o]));
+    };
+    add(setOptSegments, savedOpts.seg); add(setOptHazClasses, savedOpts.haz); add(setOptUoms, savedOpts.uom);
+    add(setOptHsn, savedOpts.hsn); add(setOptConditions, savedOpts.cond); add(setOptPackaging, savedOpts.pack); add(setOptGst, savedOpts.gst);
+  }, [savedOpts, optSegments, optHazClasses, optUoms, optHsn, optConditions, optPackaging, optGst]);
   const [mastersLoading, setMastersLoading] = useState<boolean>(true);
 
   const [name, setName] = useState('');
@@ -973,12 +983,17 @@ export default function AddProductModal(props: {
       gst_percentage:     Array<Row & { percentage?: number | string | null }>;
     };
 
+    /* Bundle rows with status 'inactive' are listed after the active ones, greyed out and not selectable. */
+    const isOff = (r: Row) => String(r.status ?? '').trim().toLowerCase() === 'inactive';
     const toOpt = <T extends Row>(rows: T[], labelKey: keyof T, extraKeys?: Array<keyof T>): MasterOpt[] =>
       (rows || []).map(r => {
         const extra: Record<string, unknown> = {};
         extraKeys?.forEach(k => { extra[k as string] = r[k]; });
-        return { value: String(r.id), label: String(r[labelKey] ?? ''), extra };
-      });
+        const label = String(r[labelKey] ?? '');
+        return isOff(r)
+          ? { value: String(r.id), label, extra, disabled: true, disabledReason: `${label} · Inactive in the master · cannot be selected` }
+          : { value: String(r.id), label, extra };
+      }).sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled));
 
     const hydrate = (b: Bundle) => {
       setOptSegments(toOpt(b.segments, 'title', ['regulatory_status' as keyof Row])
@@ -1131,6 +1146,24 @@ export default function AddProductModal(props: {
         setProdAttachmentFile(null);
         setBasePrice(p.base_price != null ? String(p.base_price) : '');
         setGstId(p.gst_id ? String(p.gst_id) : '');
+        {
+          type Rel = Record<string, unknown> | null | undefined;
+          const rel = p as unknown as Record<string, Rel>;
+          const str = (v: unknown) => String(v ?? '').trim();
+          const mk = (r: Rel, label: string, extra?: Record<string, unknown>): MasterOpt | undefined =>
+            (r && r.id != null && label ? { value: String(r.id), label, extra, disabled: true, disabledReason: `${label} · Inactive in the master · cannot be selected` } : undefined);
+          const seg = rel.segment, uom = rel.uom, hsn = rel.hsn, gst = rel.gst_percentage;
+          const pct = parseFloat(str(gst?.percentage));
+          setSavedOpts({
+            seg: mk(seg, str(seg?.title ?? seg?.name) && segmentLabel(str(seg?.title ?? seg?.name), str(seg?.regulatory_status)), { name: str(seg?.title ?? seg?.name), regulatory_status: str(seg?.regulatory_status) }),
+            haz: p.haz_type !== 'Non-Haz' ? mk(rel.haz_class, str(rel.haz_class?.name)) : undefined,
+            uom: mk(uom, str(uom?.title ?? uom?.name) && str(uom?.title ?? uom?.name) + (str(uom?.short_code) ? ` (${str(uom?.short_code)})` : '')),
+            hsn: mk(hsn, str(hsn?.hsn_code) && str(hsn?.hsn_code) + (str(hsn?.description) ? ` — ${str(hsn?.description).slice(0, 40)}` : '')),
+            cond: mk(rel.condition, str(rel.condition?.title ?? rel.condition?.name)),
+            pack: mk(rel.packaging_material, str(rel.packaging_material?.title ?? rel.packaging_material?.name)),
+            gst: mk(gst, Number.isFinite(pct) ? `${Number(pct.toFixed(2))}%` : '', { percentage: gst?.percentage }),
+          });
+        }
         setMarkBottom(p.mark_bottom ?? '');
         setVendors((p.vendor_maps ?? []).map(v => ({
           id: String(v.id),
@@ -1637,7 +1670,7 @@ export default function AddProductModal(props: {
                     </Field>
                     <Field label="Segment" required addNew onAdd={() => setQuickAdd('segments')} error={fieldErrors.segmentId}>
                       <SelectInput value={segmentId} onChange={(v) => { void requestSegmentChange(v); }} placeholder="Select Segment" disabled={segChecking}
-                        options={optSegments.map(o => ({ value: o.value, label: String(o.extra?.name ?? o.label), badges: [{ text: '', reg: o.extra?.regulatory_status as string }] }))} />
+                        options={optSegments.map(o => ({ value: o.value, label: String(o.extra?.name ?? o.label), badges: [{ text: '', reg: o.extra?.regulatory_status as string }], disabled: o.disabled, disabledReason: o.disabledReason }))} />
                     </Field>
                   </div>
 

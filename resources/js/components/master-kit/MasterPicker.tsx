@@ -34,6 +34,9 @@ export type MasterPickOption = {
   keywords?: string;
   /** Shown at the right end of the row in the dropdown (e.g. a status pill). */
   end?: ReactNode;
+  /** Greyed out and not pickable (e.g. an inactive master value), with this reason as the row tooltip.
+      A picked one stays listed and can still be removed. */
+  off?: string;
 };
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
@@ -175,12 +178,13 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   const more = !!pageSize && shown < list.length;
   const allOn = list.length > 0 && list.every(o => selected.includes(o.value));
   const toggle = (v: string) => {
+    if (!selected.includes(v) && options.find(o => o.value === v)?.off) return;
     if (single) { onChange(selected.length === 1 && selected[0] === v ? [] : [v]); setOpen(false); return; }
     onChange(selected.includes(v) ? selected.filter(x => x !== v) : [...selected, v]);
   };
   const toggleAll = () => onChange(allOn
     ? selected.filter(v => !list.some(o => o.value === v))
-    : [...selected, ...list.map(o => o.value).filter(v => !selected.includes(v))]);
+    : [...selected, ...list.filter(o => !o.off).map(o => o.value).filter(v => !selected.includes(v))]);
 
   // Open below the box, or above when there is more room; size the list to fit.
   const place = () => {
@@ -375,7 +379,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                   return (
                     <Fragment key={o.value}>
                     {head}
-                    <button type="button" role="option" aria-selected={on} className={cx('mk-pick__opt', on && 'is-on', keys && i === act && 'is-act')}
+                    <button type="button" role="option" aria-selected={on} aria-disabled={(!!o.off && !on) || undefined} title={o.off}
+                      className={cx('mk-pick__opt', on && 'is-on', o.off && 'is-off', keys && i === act && 'is-act')}
                       onClick={() => toggle(o.value)} onMouseMove={keys ? () => setAct(i) : undefined}>
                       {!single && !tick && <span className="mk-pick__box">{CHECK}</span>}
                       {rowIcon && <span className={cx('mk-pick__av mk-pick__av--lg', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>}

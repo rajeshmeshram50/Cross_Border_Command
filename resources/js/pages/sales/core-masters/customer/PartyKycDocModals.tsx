@@ -208,13 +208,7 @@ export function DocumentSubModal({ sub, masters, customerId, editing, onClose, o
     setD(prev => ({ ...prev, [k]: v }));
     setErrs(prev => { if (!prev[k as string]) return prev; const n = { ...prev }; delete n[k as string]; return n; });
   };
-  const docOptions = (() => {
-    const base = masters.documentTypes.map(x => ({ value: x.name, label: x.name }));
-    if (d.name && !base.some(o => o.value === d.name)) {
-      return [{ value: d.name, label: d.name }, ...base];
-    }
-    return base;
-  })();
+  const docOptions = optsWith(masters.documentTypes, d.name, masters.inactive?.documentTypes);
   const submit = async () => {
     if (saving) return;
     const next: Record<string, string> = {};
@@ -716,7 +710,7 @@ export function OwnerDDSubModal({ masters, customerId, editing, onClose, onSaved
               <input className={`avm-input${errs.ownerName ? ' acm-input-error' : ''}`} value={d.ownerName} onChange={e => set('ownerName', e.target.value)} placeholder="Enter owner name" />
             </Field>
             <Field label="Designation" required error={errs.designation}>
-              <MasterSelectField value={d.designation} options={optsWith(masters.designations, d.designation)} placeholder="Select designation" invalid={!!errs.designation} onChange={v => set('designation', v)} />
+              <MasterSelectField value={d.designation} options={optsWith(masters.designations, d.designation, masters.inactive?.designations)} placeholder="Select designation" invalid={!!errs.designation} onChange={v => set('designation', v)} />
             </Field>
             <Field label="Official Email" required error={errs.officialEmail}>
               <input className={`avm-input${errs.officialEmail ? ' acm-input-error' : ''}`} type="email" value={d.officialEmail} onChange={e => set('officialEmail', e.target.value)} placeholder="name@company.com" />

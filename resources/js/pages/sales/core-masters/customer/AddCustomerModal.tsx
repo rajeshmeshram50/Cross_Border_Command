@@ -224,6 +224,19 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const [bodyScrolled, setBodyScrolled] = useState(false);
 
   const [masters, setMasters] = useState<MasterLists>(EMPTY_MASTERS);
+  /* The record's saved segments (from the edit load). One the bundle no longer sends (made inactive) is added
+     to the inactive list, so its chip stays and it shows greyed out, not selectable. */
+  const [savedSegs, setSavedSegs] = useState<MasterOpt[]>([]);
+  useEffect(() => {
+    if (!savedSegs.length) return;
+    setMasters(m => {
+      const off = m.inactive?.segments ?? [];
+      const miss = savedSegs.filter(x => !m.segments.some(o => o.id === x.id) && !off.some(o => o.id === x.id));
+      if (!miss.length) return m;
+      const base = m.inactive ?? { customerTypes: [], segments: [], classifications: [], riskLevels: [], addressTypes: [], countries: [], states: [], designations: [], documentTypes: [] };
+      return { ...m, inactive: { ...base, segments: [...off, ...miss] } };
+    });
+  }, [savedSegs, masters.segments, masters.inactive]);
   const [mastersLoading, setMastersLoading] = useState<boolean>(true);
   const { ruledCodes: ruledSegCodes, typesByCode: segTypesByCode, loaded: segRulesLoaded } = useRuledSegments(open);
   const segTypesById = useMemo(() => {
@@ -239,18 +252,20 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     if (!open) return;
     let cancelled = false;
 
-    type IdNamed = { id: number | string; name?: string | null };
+    type IdNamed = { id: number | string; name?: string | null; status?: string | null };
     type Bundle = {
       customer_types: IdNamed[];
-      segments: Array<{ id: number | string; name?: string | null; title?: string | null; code?: string | null; regulatory_status?: string | null }>;
+      segments: Array<{ id: number | string; name?: string | null; title?: string | null; code?: string | null; regulatory_status?: string | null; status?: string | null }>;
       customer_classifications: IdNamed[];
       risk_levels: IdNamed[];
       address_types: IdNamed[];
       countries: IdNamed[];
-      states: Array<{ id: number | string; name?: string | null; country_id?: number | string | null }>;
+      states: Array<{ id: number | string; name?: string | null; country_id?: number | string | null; status?: string | null }>;
       state_codes?: Array<{ id: number | string; state_id?: number | string | null; state_code?: string | null; state?: { id: number | string; name?: string | null; country_id?: number | string | null } | null }>;
       designations: IdNamed[];
-      document_type: Array<{ id: number | string; title?: string | null }>;
+      /** Inactive states, sent apart because states arrive packed (states_packed) without a status. */
+      states_inactive?: Array<{ id: number | string; name?: string | null; country_id?: number | string | null }>;
+      document_type: Array<{ id: number | string; title?: string | null; status?: string | null }>;
     };
 
     const pickName = (rows: IdNamed[]): MasterOpt[] => (rows || [])
@@ -260,32 +275,33 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       .map(r => ({ id: Number(r.id), name: String(r.name ?? ''), country_id: Number(r.country_id) }))
       .filter(r => r.name);
 
+    /* Bundle rows that carry status 'inactive' are listed after the active ones in each dropdown, greyed out
+       and not selectable. Rows without a status are active (the bundle sends active rows only until the
+       backend adds the inactive ones with their status). */
+    type St = { status?: string | null };
+    const off = (r: St) => String(r.status ?? '').trim().toLowerCase() === 'inactive';
+    const lists = (b: Bundle, keep: (r: St) => boolean) => {
+      const k = <T extends St>(rows?: T[]) => (rows || []).filter(keep);
+      return {
+        customerTypes:   pickName(k(b.customer_types)),
+        segments:        k(b.segments)
+          .map(r => ({ id: Number(r.id), name: String(r.title ?? r.name ?? ''), code: String(r.code ?? ''), regulatory_status: r.regulatory_status ?? null }))
+          .filter(r => r.name) as MasterOpt[],
+        classifications: pickName(k(b.customer_classifications)),
+        riskLevels:      pickName(k(b.risk_levels)),
+        addressTypes:    pickName(k(b.address_types)),
+        countries:       pickName(k(b.countries).sort((x, y) => String(x.name ?? '').localeCompare(String(y.name ?? '')))),
+        states:          pickStates(k(b.states)),
+        designations:    pickName(k(b.designations)),
+        documentTypes:   k(b.document_type).map(r => ({ id: Number(r.id), name: String(r.title ?? '') })).filter(r => r.name) as MasterOpt[],
+      };
+    };
     const hydrate = (b: Bundle) => {
-      const segments: MasterOpt[] = (b.segments || [])
-        .map(r => ({ id: Number(r.id), name: String(r.title ?? r.name ?? ''), code: String(r.code ?? ''), regulatory_status: r.regulatory_status ?? null }))
-        .filter(r => r.name);
-      const countries = pickName([...(b.countries ?? [])].sort((a, b) =>
-        String(a.name ?? '').localeCompare(String(b.name ?? '')))
-      );
-      const documentTypes: MasterOpt[] = (b.document_type || [])
-        .map(r => ({ id: Number(r.id), name: String(r.title ?? '') }))
-        .filter(r => r.name);
       const stateCodes: StateCodeOpt[] = (b.state_codes || [])
         .map(r => ({ stateName: String(r.state?.name ?? ''), code: String(r.state_code ?? '') }))
         .filter(r => r.stateName && r.code);
-
-      setMasters({
-        customerTypes:   pickName(b.customer_types),
-        segments,
-        classifications: pickName(b.customer_classifications),
-        riskLevels:      pickName(b.risk_levels),
-        addressTypes:    pickName(b.address_types),
-        countries,
-        states:          pickStates(b.states),
-        stateCodes,
-        designations:    pickName(b.designations),
-        documentTypes,
-      });
+      const all: Bundle = { ...b, states: [...(b.states || []), ...(b.states_inactive || []).map(x => ({ ...x, status: 'inactive' }))] };
+      setMasters({ ...lists(all, r => !off(r)), stateCodes, inactive: lists(all, off) });
     };
 
     /* The 5-minute cache is trusted as is: every master edit (Master page, CLM Segment / DCP, quick-add) clears it,
@@ -703,6 +719,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     setGstRows([]);
     setMapLeadLocked(false);
     setLockedSegments([]);
+    setSavedSegs([]);
     setSegReqKeys({});
     setUploadedKeys([]);
     setErrors({});
@@ -739,6 +756,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         setLockedSegmentReasons(d.locked_segment_reasons && typeof d.locked_segment_reasons === 'object' ? d.locked_segment_reasons : {});
         setSegReqKeys(d.segment_required_doc_keys && typeof d.segment_required_doc_keys === 'object' ? d.segment_required_doc_keys : {});
         setUploadedKeys(Array.isArray(d.uploaded_doc_keys) ? d.uploaded_doc_keys : []);
+        setSavedSegs((Array.isArray(d.segments) ? d.segments as Array<{ id: number | string; name?: string | null; code?: string | null; regulatory_status?: string | null }> : [])
+          .filter(x => x && x.id != null && x.name)
+          .map(x => ({ id: Number(x.id), name: String(x.name), code: x.code ?? undefined, regulatory_status: x.regulatory_status ?? null })));
         if (C) {
           const pid = typeof d.customer_id === 'number' ? d.customer_id : null;
           const ids: number[] = Array.isArray(d.customer_ids) ? d.customer_ids.map(Number).filter(Boolean) : [];
