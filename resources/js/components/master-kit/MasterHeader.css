@@ -28,7 +28,8 @@
   position: relative; flex-shrink: 0;
   width: 38px; height: 38px; border-radius: 12px;
   display: flex; align-items: center; justify-content: center;
-  color: #fff; background: var(--mk-grad-icon); box-shadow: var(--mk-shadow-icon);
+  /* Same gradient and top shine as the list row icons (.mk-entity--lg). */
+  color: #fff; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: var(--mk-shadow-icon);
 }
 .mk-strip__avatar svg { width: 17px; height: 17px; }
 .mk-strip__dot {
