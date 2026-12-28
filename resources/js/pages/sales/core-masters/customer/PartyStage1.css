@@ -14,3 +14,5 @@
 [data-bs-theme="dark"] .acm-wa-tg.is-on { background: rgba(34,211,238,.1); border-color: rgba(34,211,238,.35); }
 [data-bs-theme="dark"] .acm-wa-tg.is-on .acm-wa-tg__st { color: #67e8f9; }
 [data-bs-theme="dark"] .acm-addr-err { background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.35); color: #fca5a5; }
+.acm-seg-f { container: acm-seg / inline-size; }
+@container acm-seg (max-width: 259px) { .acm-seg-f .mk-f__badge { display: none; } }
