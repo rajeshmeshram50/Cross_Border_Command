@@ -495,6 +495,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const [savedDbId, setSavedDbId] = useState<number | null>(rec?.db_id ?? null);
 
   const [gstRows, setGstRows] = useState<GstRow[]>([]);
+  const [s2Errs, setS2Errs] = useState<{ bank?: string; gst?: string }>({});
+  useEffect(() => { if (banks.length) setS2Errs(e => (e.bank ? { ...e, bank: undefined } : e)); }, [banks.length]);
+  useEffect(() => { if (gstRows.length) setS2Errs(e => (e.gst ? { ...e, gst: undefined } : e)); }, [gstRows.length]);
   const [mapLeadLocked, setMapLeadLocked] = useState(false);
   const [lockedSegments, setLockedSegments] = useState<string[]>([]);
   const [lockedSegmentReasons, setLockedSegmentReasons] = useState<Record<string, string>>({});
@@ -710,7 +713,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       cpEmail:  customer?.email ?? '',
       cpWa:     customer?.whatsapp === 'No' ? 'no' : 'yes', cpCardName: '', cpCardUrl: '',
     });
-    setLocations([]); setPrimaryMeta({}); setBanks([]); setOriginPick(rec ? null : (initialOrigin ?? null));
+    setLocations([]); setPrimaryMeta({}); setBanks([]); setS2Errs({}); setOriginPick(rec ? null : (initialOrigin ?? null));
     /* Map Consignee passes the customer's db id: it is the primary straight away (no wait for the list). */
     setPrimaryCustId(C && !rec && preselectedCustomerDbId ? preselectedCustomerDbId : null);
     setExtraCustIds([]); setSameAs(false); setSameAsOwn(null); setConsPop(null);
@@ -1249,6 +1252,18 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const submitCustomer = async () => {
     const ccBlock = currencyCountryBlock();
     if (ccBlock) { flagCountryBlock(ccBlock); return; }
+    if (!isEdit && !C) {
+      const next = {
+        bank: banks.length ? undefined : 'Add at least one bank account before submitting the customer.',
+        gst: domesticOrigin && !gstRows.length ? 'Add at least one GST scrutiny record before submitting the customer.' : undefined,
+      };
+      if (next.bank || next.gst) {
+        setS2Errs(next);
+        setKycSub(next.bank ? 'bank' : 'gst'); setKycSearch('');
+        toast.error('Details missing', next.bank && next.gst ? 'Bank Details and GST Scrutiny are mandatory.' : next.bank ? 'Bank Details are mandatory.' : 'GST Scrutiny is mandatory.');
+        return;
+      }
+    }
     if (inFlightRef.current || saving) return;
     inFlightRef.current = true;
     setSaving(true);
@@ -1567,9 +1582,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           {stage === 2 && !showShimmer && (effSub === 'bank' || effSub === 'gst') && (
             <div className="acm-kyc-stage acm-s2">
               {effSub === 'bank'
-                ? <BankDetailsPanel domestic={domesticOrigin} customerName={form.coName || `this ${W.noun}`} rows={banks} setRows={setBanks}
+                ? <BankDetailsPanel domestic={domesticOrigin} customerName={form.coName || `this ${W.noun}`} rows={banks} setRows={setBanks} error={s2Errs.bank}
                     endpoint={(rec?.db_id ?? savedDbId) ? `${BASE}/${rec?.db_id ?? savedDbId}/bank-accounts` : null} />
-                : <GstScrutinyPanel rows={gstRows} onAdd={addGstRow} onDelete={deleteGstRow} defaultGstNumber={form.coGstNumber} customerName={form.coName || `this ${W.noun}`} />}
+                : <GstScrutinyPanel rows={gstRows} onAdd={addGstRow} onDelete={deleteGstRow} error={s2Errs.gst} defaultGstNumber={form.coGstNumber} customerName={form.coName || `this ${W.noun}`} />}
             </div>
           )}
           {stage === 2 && !showShimmer && effSub !== 'bank' && effSub !== 'gst' && (

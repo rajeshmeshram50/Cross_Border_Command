@@ -154,7 +154,7 @@ export function useGstEditor({ onAdd, defaultGstNumber, canAdd, checkGstNumber =
 /* Customer / Consignee Stage 2 > GST Scrutiny (domestic only). */
 export function GstScrutinyPanel({
   rows, onAdd, onDelete, defaultGstNumber, customerName,
-  partyNoun = 'customer', statusOptions = GST_STATUS_OPTS, canAdd, checkGstNumber, lockLastTip, notice, cleanInput,
+  partyNoun = 'customer', statusOptions = GST_STATUS_OPTS, canAdd, checkGstNumber, lockLastTip, notice, cleanInput, error,
 }: {
   rows: GstRow[];
   /** true = saved; field errors = the server refused it (shown on the fields); false = failed (toast shown). */
@@ -173,6 +173,7 @@ export function GstScrutinyPanel({
   /** Shown above the table. */
   notice?: ReactNode;
   cleanInput?: GstEditorOptions['cleanInput'];
+  error?: string;
 }) {
   const gst = useGstEditor({ onAdd, defaultGstNumber: (defaultGstNumber || rows[0]?.gst_number || '') as string, canAdd, checkGstNumber, cleanInput });
   const lastLocked = !!lockLastTip && rows.length <= 1;
@@ -195,6 +196,7 @@ export function GstScrutinyPanel({
         <MasterPopupCount>{rows.length} record{rows.length === 1 ? '' : 's'}</MasterPopupCount>
         <MasterPopupAction onClick={open}>{MasterIcon.plus(13)}Add GST Scrutiny</MasterPopupAction>
       </>}>
+      {error && <div className="acm-addr-err" role="alert"><i className="ri-error-warning-line" /> {error}</div>}
       <MasterPopupTableBox>
         {/* Scrutiny Date = when the row was recorded (created_at); rows without it show "—". */}
         <MasterTable<GstRow> rows={pageRows} rowKey={r => r.id} empty='No GST scrutiny records. Click "Add GST Scrutiny" to begin.' columns={[
@@ -429,7 +431,7 @@ const BANK_COLS_COMPACT = { branch: 130, branchClip: 18, account: 160, address: 
    settings below; left out, the Customer behaviour applies. */
 export function BankDetailsPanel({
   domestic, customerName, rows, setRows, endpoint = null,
-  partyNoun, accountUse = 'used for receipts from', editable = true, lockLastTip, addressOptional = false, proofTypes, rules, compact = false,
+  partyNoun, accountUse = 'used for receipts from', editable = true, lockLastTip, addressOptional = false, proofTypes, rules, compact = false, error,
 }: {
   domestic: boolean; customerName: string; rows: BankRow[];
   setRows?: React.Dispatch<React.SetStateAction<BankRow[]>>;
@@ -450,6 +452,7 @@ export function BankDetailsPanel({
   rules?: Pick<BankEditorOptions, 'validate' | 'cleanInput' | 'checkProof' | 'onSave' | 'onDelete'>;
   /** Narrower columns, for a card narrower than the Customer popup (the Supplier wizard). */
   compact?: boolean;
+  error?: string;
 }) {
   const W = usePartyWords();
   const noun = partyNoun ?? W.noun;
@@ -470,6 +473,7 @@ export function BankDetailsPanel({
         <MasterPopupCount>{rows.length} account{rows.length === 1 ? '' : 's'}</MasterPopupCount>
         <MasterPopupAction onClick={() => bank.open()}>{MasterIcon.plus(13)}Add More Bank</MasterPopupAction>
       </>}>
+      {error && <div className="acm-addr-err" role="alert"><i className="ri-error-warning-line" /> {error}</div>}
       <MasterPopupTableBox>
         <MasterTable<BankRow> rows={rows} rowKey={b => b.id} empty="No bank records added yet." columns={[
           { key: 'sr', label: 'Sr No', width: 56, render: (_b, i) => <MkSr pad n={i + 1} /> },
