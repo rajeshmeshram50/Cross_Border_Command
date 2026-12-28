@@ -146,7 +146,7 @@ body.po-supplier-teal .master-select-badge-pop-item { background: #cffafe; color
 .acm-fileslot-btn:hover:not(:disabled) { background: #cffafe; border-color: #67e8f9; }
 .acm-fileslot-btn:disabled { opacity: .45; cursor: not-allowed; }
 .acm-fileslot-btn-view { border-color: #67e8f9; background: linear-gradient(135deg, #ecfeff, #cffafe); color: #0e7490; }
-.acm-fileslot-btn-view:hover:not(:disabled) { background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; border-color: #0891b2; }
+.acm-fileslot-btn-view:hover:not(:disabled) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff; border-color: #0891b2; }
 .acm-fileslot-btn-del { color: #ef4444; }
 .acm-fileslot-btn-del:hover:not(:disabled) { background: #fee2e2; border-color: #fca5a5; }
 

@@ -206,7 +206,7 @@ function ImportBulkCustomersPopup({ party, onClose, initialScope, onImported }: 
   return (
     <ImportBulkPopup
       {...flow.popup}
-      className="ibc-ov"
+      className="ibc-ov pty-grad"
       title={`Import Bulk ${W.sheet}`}
       sub={W.sub}
       noun={party}

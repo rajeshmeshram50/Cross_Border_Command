@@ -290,6 +290,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
         <MasterMapPopup
           /* Wider than the kit's 1100: the consignee table has origin, segment and location columns. */
           width={1400}
+          className="pty-grad"
           icon={ic(I.truck, 22)}
           title={title}
           sub={custSub}
@@ -310,7 +311,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
       )}
 
       {step === 'choose' && (
-        <MasterPopup
+        <MasterPopup className="pty-grad"
           size="form"
           width={900}
           icon={ic(I.truck, 22)}
@@ -440,7 +441,7 @@ function LinkExisting({ customer, origin, available, loading, onBack, onMapped }
   };
 
   return (
-    <MasterPopup
+    <MasterPopup className="pty-grad"
       size="form"
       width={900}
       icon={ic(I.link, 22)}

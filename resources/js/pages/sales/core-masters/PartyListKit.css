@@ -1,1 +1,5 @@
 .pty-info-pop .mk-pop-tbl tbody tr { animation: none; }
+html:not([data-bs-theme="dark"]) :is(.pty-grad, .acm-root, .acm-addr-pop, .evv-ov, .evv-cov, .evv-pop, .evv-std-ov, .esr) :is(.mk-badge--solid, .mk-count:not(.is-zero), .mk-filecell__b:not(.is-dark), .mk-act:not(.mk-act--soft):not(:hover:not(:disabled)), .mk-act--soft:hover:not(:disabled)) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); }
+html:not([data-bs-theme="dark"]) :is(.acm-root, .acm-addr-pop) .mk-select .master-select-value-text { color: #1e293b; }
+:is(.pty-grad, .acm-root, .acm-addr-pop, .evv-ov, .evv-cov, .evv-pop, .evv-std-ov, .esr) :is(.mk-pop-btn, .mk-pop-act, .mk-strip__btn:not(.mk-strip__btn--icon)) svg { width: 14px; height: 14px; }
+html:not([data-bs-theme="dark"]) .pty-grad .mk-pick__rm:hover { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, linear-gradient(135deg, #b91c1c 0%, #dc2626 55%, #ef4444 100%); }

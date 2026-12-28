@@ -37,7 +37,7 @@ export default function CustomerOriginPicker({ forced = null, leadCurrency = nul
   ];
 
   return (
-    <MasterPopup size="form" width={820} className="mk-pop--plainhd" icon={MasterIcon.userPlus(null, 2.1)} title={`Add ${Noun}`}
+    <MasterPopup size="form" width={820} className="mk-pop--plainhd pty-grad" icon={MasterIcon.userPlus(null, 2.1)} title={`Add ${Noun}`}
       sub={<>Choose the {noun}&rsquo;s origin to continue</>} onClose={onCancel}
       footer={<>
         <MasterPopupButton onClick={onCancel}>Cancel</MasterPopupButton>

@@ -72,7 +72,7 @@
   height: 16px;
   padding: 0 6px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #22d3ee, #0891b2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   color: #fff;
   font: 800 9px/16px var(--font-sans);
 }
@@ -85,7 +85,7 @@
   height: 22px;
   padding: 0 7px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #22d3ee, #0891b2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   color: #fff;
   font: 900 10.5px/1 var(--font-sans);
 }
@@ -125,7 +125,7 @@
   color: transparent;
 }
 .sup-seg-box svg { width: 10px; height: 10px; }
-.sup-seg-opt.is-on .sup-seg-box { border-color: transparent; background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; }
+.sup-seg-opt.is-on .sup-seg-box { border-color: transparent; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff; }
 .sup-seg-code {
   flex-shrink: 0;
   padding: 3px 8px;

@@ -97,14 +97,14 @@
   height: 34px;
   flex-shrink: 0;
   border-radius: 9px;
-  background: linear-gradient(135deg, #22b8d6, #0e7490);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn, linear-gradient(135deg, #0e7490 0%, #0891b2 50%, #06b6d4 100%));
   color: #fff;
 }
 
 /* Stays violet on purpose — the design uses it to tell "Take photo" apart
    from "Upload file" at a glance — but on the design's stops, not ours. */
 .sta-att__ico--cam {
-  background: linear-gradient(135deg, #7c3aed, #a855f7);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, linear-gradient(135deg, #7c3aed, #a855f7);
 }
 
 /* Dark: teal-tinted panel; the arrow inherits the same solid background. */

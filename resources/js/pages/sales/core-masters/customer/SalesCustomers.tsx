@@ -225,7 +225,7 @@ export default function SalesCustomers() {
   ];
 
   return (
-    <MasterPage>
+    <MasterPage className="pty-grad">
       <MasterHeader
         icon={sv(P.users, 17)}
         title="Customer Management"

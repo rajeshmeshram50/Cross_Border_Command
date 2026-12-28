@@ -351,7 +351,7 @@ export function PartyInfoPopup(props: {
   return (
     <MasterPopup
       size={seg ? 'narrow' : 'medium'}
-      className="pty-info-pop"
+      className="pty-info-pop pty-grad"
       zIndex={props.zIndex}
       icon={sv(ico, 22)}
       title={`${props.who} ${seg ? 'Segments' : 'Contact Persons'} · ${props.code}`}
