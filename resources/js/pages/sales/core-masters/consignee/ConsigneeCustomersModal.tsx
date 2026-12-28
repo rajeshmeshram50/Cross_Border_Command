@@ -3,7 +3,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import { ic, I, mapErrorOf, PartyLocCell } from '../customer/CustomerConsigneesModal';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, contactsOf, WA_GLYPH, type PartyContact, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, contactsOf, WA_GLYPH, type PartyContact, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import AddCustomerModalShimmer from '../customer/AddCustomerModalShimmer';
 import {
@@ -381,6 +381,7 @@ function LinkCustomers({ consignee, linkedIds, origin, onBack, onMapped }: {
   const total = found ? Math.max(results.length, found.total - (q.trim() ? excluded : linkedIds.length)) : null;
   const available = [...sel.map(v => kept.get(v)).filter((c): c is CuRow => !!c), ...results.filter(c => !sel.includes(String(c.db_id)))];
   const picked = available.filter(c => sel.includes(String(c.db_id)));
+  const docsStatus = usePickDocsStatus('customer', picked.map(c => c.db_id));
 
   const options: MasterPickOption[] = available.map(c => {
     const st = statusOf(c);
@@ -391,7 +392,7 @@ function LinkCustomers({ consignee, linkedIds, origin, onBack, onMapped }: {
         { icon: MasterIcon.mapPin(11), text: [c.state, c.country].filter(Boolean).join(', ') },
         { icon: MasterIcon.user(11), text: c.contact },
       ],
-      status: { label: st, ok: st === 'Compliant' },
+      status: docsStatus(c.db_id, st),
     };
   });
   const doMap = async () => {

@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import AddCustomerModalShimmer from './AddCustomerModalShimmer';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, WA_GLYPH, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, WA_GLYPH, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import {
@@ -406,6 +406,7 @@ function LinkExisting({ customer, origin, available, loading, onBack, onMapped }
   const [err, setErr] = useState(false);
   const [busy, setBusy] = useState(false);
   const picked = available.filter(c => sel.includes(String(c.db_id)));
+  const docsStatus = usePickDocsStatus('consignee', picked.map(c => c.db_id));
 
   const options: MasterPickOption[] = available.map(c => {
     const src = c.sameAs ? c.customers.find(x => x.id === c.primaryCustomerId) ?? null : null;
@@ -421,7 +422,7 @@ function LinkExisting({ customer, origin, available, loading, onBack, onMapped }
         { icon: MasterIcon.mapPin(11), text: [c.state, c.country].filter(Boolean).join(', ') },
         { icon: MasterIcon.user(11), text: c.contact },
       ],
-      status: { label: st, ok: st === 'Compliant' },
+      status: docsStatus(c.db_id, st),
     };
   });
 

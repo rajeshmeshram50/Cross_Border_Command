@@ -172,6 +172,14 @@ export function usePartyDocsPending<R extends DocsRow>(type: 'customer' | 'consi
     return { rows: out, loading: out.some(r => r.docsPending === null) };
   }, [rows, pendingOf]);
 }
+export function usePickDocsStatus(type: 'customer' | 'consignee', ids: (number | undefined)[]) {
+  const pendingOf = useDocsPending(type, ids);
+  return useCallback((id: number | undefined, status: string): { label: string; ok: boolean } | undefined => {
+    const pending = pendingOf(id);
+    if (pending === null) return undefined;
+    return pending ? { label: 'Non Compliant', ok: false } : { label: status, ok: status === 'Compliant' };
+  }, [pendingOf]);
+}
 export function PartyCompliantPill({ status, pending }: { status: 'Compliant' | 'Non Compliant'; pending?: number | null }) {
   const n = pending ?? 0;
   const ok = status === 'Compliant' && !n;
