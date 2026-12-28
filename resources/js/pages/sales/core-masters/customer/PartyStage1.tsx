@@ -8,7 +8,7 @@ import { type SegDocType } from '../../../../hooks/useRuledSegments';
 import {
   MasterField, MasterFieldNote, MasterFormGrid, MasterInput, MasterPopup, MasterPopupAction, MasterPopupButton, MasterPopupCard,
   MasterPrevCell, MasterPrevGroup, MasterPrevStage,
-  MasterPopupEmpty, MasterPopupNote, MasterPopupTableBox, MasterSelectField, MasterTable, MkAction, MkActions, MkClip, MkEntity,
+  MasterPopupEmpty, MasterPopupNote, MasterPopupTableBox, MasterTable, MkAction, MkActions, MkClip, MkEntity,
   MkFile, MkLine, MkLineSep, MkPill, MkSr, MkStack, MkTag, MasterIcon,
 } from '../../../../components/master-kit';
 import { isDomesticCountry } from '../partyOrigin';
@@ -16,10 +16,11 @@ import { ICON_ADD_PARTY } from './AddCustomerModalShimmer';
 import {
   type LinkCust, type Origin, type MasterLists, type MasterOpt, type LocationRow, type ContactRow,
   DEFAULT_ADDRESS_TYPE, DOMESTIC_COUNTRY, pinError, pinMaxLen, pinSanitize, countryHasStates, optsWith, INACTIVE_REASON, usePartyWords,
-  DropBox, type PartyFormState, type SetPartyField,
+  DropBox, PartyPick, type PartyFormState, type SetPartyField,
 } from './partyFormKit';
 import { GSTIN_RE, gstNumberError } from './PartyGstBankPanels';
 import { SegmentPicker } from '../../../p2p/p2p-master-management/supplier-management/supplier-map-kit';
+import '../PartyListKit.css';
 import './PartyStage1.css';
 
 /** The master a Stage 1 "+" quick-adds. */
@@ -93,7 +94,7 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
           <MasterField label="Company Website" error={errors.coWeb} fieldKey="coWeb"><MasterInput value={form.coWeb} onChange={e => set('coWeb', e.target.value)} placeholder="https://abclogistics.com" /></MasterField>
           <MasterField label={`${W.Noun} Category`} required={!W.isCons} error={errors.coType} fieldKey="coType"
             onAdd={onQuickAdd && (() => onQuickAdd('category'))} addLoading={quickAddLoading === 'category'}>
-            <MasterSelectField value={form.coType} options={optsWith(masters.customerTypes, form.coType, masters.inactive?.customerTypes)} placeholder="Select category" invalid={!!errors.coType} allowDeselect onChange={v => set('coType', v)} />
+            <PartyPick value={form.coType} options={optsWith(masters.customerTypes, form.coType, masters.inactive?.customerTypes)} placeholder="Select category" title={`${W.Noun} categories`} noun="category" clearable onChange={v => set('coType', v)} />
           </MasterField>
 
           <MasterField label={`${W.Noun} Segment`} badge="Multi-select" required error={errors.coSeg} fieldKey="coSeg"
@@ -122,10 +123,10 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
           </MasterField>
           <MasterField label="Classification & Flags" required={!W.isCons} error={errors.coClass} fieldKey="coClass"
             onAdd={onQuickAdd && (() => onQuickAdd('classification'))} addLoading={quickAddLoading === 'classification'}>
-            <MasterSelectField value={form.coClass} options={optsWith(masters.classifications, form.coClass, masters.inactive?.classifications)} placeholder="Select classification" invalid={!!errors.coClass} allowDeselect onChange={v => set('coClass', v)} />
+            <PartyPick value={form.coClass} options={optsWith(masters.classifications, form.coClass, masters.inactive?.classifications)} placeholder="Select classification" title="Classifications & flags" noun="classification" clearable onChange={v => set('coClass', v)} />
           </MasterField>
           <MasterField label="Risk Level" required error={errors.coRisk} fieldKey="coRisk">
-            <MasterSelectField value={form.coRisk} options={optsWith(masters.riskLevels, form.coRisk, masters.inactive?.riskLevels)} placeholder="Select risk level" invalid={!!errors.coRisk} onChange={v => set('coRisk', v)} />
+            <PartyPick value={form.coRisk} options={optsWith(masters.riskLevels, form.coRisk, masters.inactive?.riskLevels)} placeholder="Select risk level" title="Risk levels" noun="risk level" onChange={v => set('coRisk', v)} />
           </MasterField>
           {domestic ? (
             <MasterField label="GST Number" required error={errors.coGstNumber} fieldKey="coGstNumber">
@@ -437,7 +438,7 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, blankType = fa
     </MasterField>
   );
   return (
-    <MasterPopup size="wide" zIndex={10001} icon={ICON_ADD_PARTY} onClose={onClose}
+    <MasterPopup size="wide" zIndex={10001} icon={ICON_ADD_PARTY} className="acm-addr-pop" onClose={onClose}
       title={`${editing ? 'Edit' : 'Add'} ${noAddress ? 'Contact Person' : 'Address & Contact Person'}`}
       sub={`${editing ? 'Update this' : 'Add a'}${noAddress ? '' : editing ? ' address and' : 'n address and'} point of contact for ${customerName}`}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
@@ -451,19 +452,20 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, blankType = fa
           {!noAddress && <MasterPopupCard icon={MasterIcon.mapPin()} title="Address Details" sub="Address type, complete address and location">
             <MasterFormGrid cols={4}>
               <MasterField label="Address Type" required error={errs.type}>
-                <MasterSelectField value={d.type} options={optsWith(masters.addressTypes, d.type, masters.inactive?.addressTypes)} placeholder="Select address type" invalid={!!errs.type} onChange={v => set('type', v)} />
+                <PartyPick value={d.type} options={optsWith(masters.addressTypes, d.type, masters.inactive?.addressTypes)} placeholder="Select address type" title="Address types" noun="address type" onChange={v => set('type', v)} />
               </MasterField>
               <MasterField className="mk-span-3" label="Address" required error={errs.line}>
                 <MasterInput value={d.line} onChange={e => set('line', e.target.value)} placeholder="Enter complete address" maxLength={75} />
               </MasterField>
               <MasterField label="Country" required error={errs.country}>
                 <div onClickCapture={e => { if (countryLocked) { e.stopPropagation(); onCountryLocked?.(); } }}>
-                  <MasterSelectField
+                  <PartyPick
                     value={d.country}
                     options={countryOpts}
                     disabled={domestic || countryLocked}
                     placeholder="Select country"
-                    invalid={!!errs.country}
+                    title="Countries"
+                    noun="country"
                     onChange={v => {
                       const nd = { ...d, country: v, state: '' } as typeof d;
                       setD(nd);
@@ -477,7 +479,7 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, blankType = fa
                 </div>
               </MasterField>
               <MasterField label="State" required={!d.country || locHasStates} hint={d.country && !locHasStates ? 'Not needed for this country' : undefined} error={errs.state}>
-                <MasterSelectField
+                <PartyPick
                   value={d.state}
                   options={(() => {
                     const base: Array<{ value: string; label: string; disabled?: boolean; disabledReason?: string }> = states.map(s => ({ value: s.name, label: s.name }));
@@ -490,7 +492,8 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, blankType = fa
                   })()}
                   placeholder={!d.country ? 'Select country first' : locHasStates ? 'Select state' : 'No states for this country'}
                   disabled={!d.country || !locHasStates}
-                  invalid={!!errs.state}
+                  title="States"
+                  noun="state"
                   onChange={v => set('state', v)}
                 />
               </MasterField>
