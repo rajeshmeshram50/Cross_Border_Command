@@ -1,0 +1,15 @@
+.bpn { flex: 0 0 auto; }
+.bpn-main { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-bottom: 1px solid #e2eef3; }
+.bpn-sub { padding: 8px 14px 0; border-bottom: 1px solid #e2eef3; }
+.bpn-sub .mk-stabs.mk-stabs--list { gap: 14px; padding: 0; }
+.bpn-sub--side .mk-stabs.mk-stabs--list { gap: 18px; }
+.bpn-types { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid #eef3f8; }
+
+@media (max-width: 1100px) {
+  .bpn-types { flex-wrap: wrap; }
+  .bpn-types .mk-search { flex: 1 1 100%; }
+}
+
+[data-bs-theme="dark"] .bpn-main,
+[data-bs-theme="dark"] .bpn-sub,
+[data-bs-theme="dark"] .bpn-types { border-bottom-color: rgba(34, 211, 238, .14); }

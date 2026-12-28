@@ -333,6 +333,11 @@ export type PartyListRow = {
   compliant: 'Compliant' | 'Non Compliant';
 };
 
+const PARTY_CLIP = {
+  list: { country: 11, state: 8, zip: 6, place: 11, contact: 14, email: 15 },
+  profile: { country: 22, state: 18, zip: 10, place: 20, contact: 24, email: 30 },
+};
+
 export function partyColumns<R extends PartyListRow>(o: {
   /** "Customer" or "Consignee": column labels and the created-on hint. */
   noun: string;
@@ -344,7 +349,9 @@ export function partyColumns<R extends PartyListRow>(o: {
   widths: { seg: number; flag: number; loc: number };
   /** "+N more" segments / "+N" contacts. */
   onMore: (row: R, kind: 'seg' | 'contact') => void;
+  profile?: boolean;
 }): Record<'sr' | 'code' | 'name' | 'seg' | 'flag' | 'loc' | 'contact' | 'comp', MasterColumn<R>> {
+  const clip = o.profile ? PARTY_CLIP.profile : PARTY_CLIP.list;
   return {
     sr: { key: 'sr', label: 'Sr. No', width: 46, render: (_, i) => <MkSr n={o.start + i + 1} /> },
     code: { key: 'code', label: `${o.noun} Code`, width: 88, render: r => <MkCode code={r.code} date={dmy(r.created)} dateTitle={`${o.noun} created on`} /> },
@@ -376,11 +383,18 @@ export function partyColumns<R extends PartyListRow>(o: {
     loc: {
       key: 'loc', label: 'Location', width: o.widths.loc, align: 'left',
       render: r => (r.intl ? (
-        <MkPlace icon={sv(P.globe, 15)} title={r.country || '—'} maxChars={11} extra={r.iso ? <MkBadge title="Country code">{r.iso}</MkBadge> : undefined}>
-          <MkLine icon={MasterIcon.mapPin(11)}>{r.state ? <MkClip text={r.state} max={8} /> : '—'}<MkLineSep /><em>ZIP</em>{r.zip ? <MkClip text={r.zip} max={6} /> : '—'}</MkLine>
+        <MkPlace icon={sv(P.globe, 15)} title={r.country || '—'} maxChars={clip.country} extra={r.iso ? <MkBadge title="Country code">{r.iso}</MkBadge> : undefined}>
+          {o.profile ? (
+            <>
+              <MkLine icon={MasterIcon.mapPin(11)}>{r.state ? <MkClip text={r.state} max={clip.state} /> : '—'}</MkLine>
+              <MkLine><em>ZIP</em>{r.zip ? <MkClip text={r.zip} max={clip.zip} /> : '—'}</MkLine>
+            </>
+          ) : (
+            <MkLine icon={MasterIcon.mapPin(11)}>{r.state ? <MkClip text={r.state} max={clip.state} /> : '—'}<MkLineSep /><em>ZIP</em>{r.zip ? <MkClip text={r.zip} max={clip.zip} /> : '—'}</MkLine>
+          )}
         </MkPlace>
       ) : (
-        <MkLoc place={r.state || '—'} region={r.country || 'India'} sub={r.gst ? `GST ${r.gst}` : undefined} none="No GST state code" maxChars={11} />
+        <MkLoc place={r.state || '—'} region={r.country || 'India'} sub={r.gst ? `GST ${r.gst}` : undefined} none="No GST state code" maxChars={clip.place} />
       )),
     },
     contact: {
@@ -389,11 +403,11 @@ export function partyColumns<R extends PartyListRow>(o: {
         if (!r.contact && !r.phone && !r.email) return <MkDash />;
         const extra = Math.max(0, r.contacts.length - 1);
         return (
-          <MkPerson title={r.contact || '—'} maxChars={14} extra={extra > 0 ? <MkBadge tone="teal" title={`View all ${extra + 1} contacts`} onClick={() => o.onMore(r, 'contact')}>+{extra}</MkBadge> : undefined}>
+          <MkPerson title={r.contact || '—'} maxChars={clip.contact} extra={extra > 0 ? <MkBadge tone="teal" title={`View all ${extra + 1} contacts`} onClick={() => o.onMore(r, 'contact')}>+{extra}</MkBadge> : undefined}>
             {r.phone && (r.wa
               ? <MkLine whatsapp icon={WA_GLYPH} title="WhatsApp enabled">{r.phone}</MkLine>
               : <MkLine icon={sv(P.phone, 11)}>{r.phone}</MkLine>)}
-            {r.email && <MkLine icon={MasterIcon.mail()}><a {...mailComposeLink(r.email)}><MkClip text={r.email} max={15} /></a></MkLine>}
+            {r.email && <MkLine icon={MasterIcon.mail()}><a {...mailComposeLink(r.email)}><MkClip text={r.email} max={clip.email} /></a></MkLine>}
           </MkPerson>
         );
       },
