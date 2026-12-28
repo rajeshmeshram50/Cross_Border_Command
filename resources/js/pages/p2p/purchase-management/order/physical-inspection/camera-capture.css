@@ -325,7 +325,7 @@
    app.css's 20000 and Tooltip's 260000. On .cam-layer rather than .pins-layer
    so the physical-inspection pin overlay, which shares that class, keeps its
    own stacking. */
-.spi-mdl-backdrop.cam-layer { z-index: 12000; }
+.spi-mdl-backdrop.cam-layer { position: fixed; inset: 0; z-index: 12000; display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; background: rgba(8, 47, 73, .45); backdrop-filter: blur(4px); }
 
 /* Phones: the whole screen is the camera. */
 @media (max-width: 640px) {
