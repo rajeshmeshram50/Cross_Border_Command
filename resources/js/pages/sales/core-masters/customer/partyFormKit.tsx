@@ -6,7 +6,7 @@ import './partyFormKit.css';
 import Tooltip from '../../../../components/ui/Tooltip';
 import AttachPicker from '../../../p2p/procurement-management/sourcing-tracker/AttachPicker';
 import { isDomesticCountry } from '../partyOrigin';
-import { MasterIcon } from '../../../../components/master-kit';
+import { MasterIcon, MasterPicker } from '../../../../components/master-kit';
 
 /* A failed API call: HTTP status and Laravel's error body (plus extra keys like the 409 confirmation).
    Non-API errors come back empty, so each caller falls back to its own message. */
@@ -169,6 +169,37 @@ const toSelectOpts = (rows: MasterOpt[]) => rows.map(o => ({ value: o.name, labe
 
 export const INACTIVE_REASON = 'Inactive in the master · cannot be selected';
 type PartyOpt = { value: string; label: string; disabled?: boolean; disabledReason?: string };
+const PICK_SEARCH_MIN = 9;
+export function PartyPick({ value, options, placeholder, title, noun, disabled, clearable, onChange }: {
+  value: string | null | undefined;
+  options: PartyOpt[];
+  placeholder: string;
+  title: string;
+  noun: string;
+  disabled?: boolean;
+  clearable?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const long = options.length >= PICK_SEARCH_MIN;
+  return (
+    <MasterPicker
+      options={options.map(o => ({ value: o.value, title: o.label, ...(o.disabled ? { off: o.disabledReason ?? INACTIVE_REASON } : {}) }))}
+      selected={value ? [value] : []}
+      onChange={v => { if (v[0]) onChange(v[0]); else if (clearable) onChange(''); }}
+      single
+      flat
+      hideCount
+      rowIcon={false}
+      searchable={long}
+      pageSize={long ? 50 : undefined}
+      searchPlaceholder={`Search ${noun}`}
+      disabled={disabled}
+      placeholder={placeholder}
+      groupTitle={title}
+      noun={noun}
+    />
+  );
+}
 /** Active rows, then the master's inactive rows greyed out (disabled), then the saved value if it is in neither. */
 export const optsWith = (rows: MasterOpt[], current?: string | null, inactive?: Array<{ name: string }>): PartyOpt[] => {
   const base: PartyOpt[] = toSelectOpts(rows);
