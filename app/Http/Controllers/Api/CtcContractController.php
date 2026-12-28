@@ -2126,7 +2126,14 @@ class CtcContractController extends Controller
             }
             $processedHtml = $this->resolvePartyTokens($processedHtml, $row);
         }
-        $processedHtml = preg_replace('/\{\{[^{}]*\}\}/', '', $processedHtml);
+        /* Preview only: a placeholder that has no value yet (a draft with no saved record, or a party not
+           added) shows as a chip, as in the Trade Document and Agreement previews, instead of vanishing.
+           The version download still drops empty ones. */
+        $processedHtml = preg_replace_callback(
+            '/(<[^>]*>)|\{\{\s*([^{}]+?)\s*\}\}/',
+            fn ($m) => $m[1] !== '' ? $m[1] : '<span style="color:#0e7490;background:#ecfeff;border:1px solid #a5e6f1;border-radius:5px;padding:0 4px;font-size:9pt">{{' . e($m[2]) . '}}</span>',
+            $processedHtml
+        );
 
         $headerConfig = $data['header_config'] ?? (is_array($row->header_config ?? null) ? $row->header_config : []);
         $footerConfig = $data['footer_config'] ?? (is_array($row->footer_config ?? null) ? $row->footer_config : []);

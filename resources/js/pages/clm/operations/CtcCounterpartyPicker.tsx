@@ -12,6 +12,8 @@ type PartyKind = 'buyer' | 'consignee' | 'supplier';
 export type CtcPickedParty = {
   name: string; initials: string; country: string; phone: string; email: string; grad: string;
   badge: string; referred: string; sourceType: string; sourceId: string; sourceDbId: number;
+  /** Customer / supplier type from the master (e.g. Wholesaler), when the list sends it. */
+  category?: string;
 };
 
 export type CtcCounterpartyPickerProps = {
@@ -109,7 +111,7 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
   const [kind, setKind] = useState<PartyKind>(initialKind ?? KINDS.find(k => !used.has(k)) ?? 'buyer');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Entry | null>(initial
-    ? { id: String(initial.sourceId), dbId: initial.sourceDbId, name: initial.name, initials: initial.initials, country: initial.country, phone: initial.phone, email: initial.email, grad: initial.grad }
+    ? { id: String(initial.sourceId), dbId: initial.sourceDbId, name: initial.name, initials: initial.initials, country: initial.country, phone: initial.phone, email: initial.email, grad: initial.grad, type: initial.category }
     : null);
   const [step, setStep] = useState<1 | 2>(initial ? 2 : 1);
   const [referred, setReferred] = useState(initial?.referred ?? '');
@@ -191,7 +193,7 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
     if (!selected || !referred.trim()) return;
     onPick({
       name: selected.name, initials: selected.initials, country: selected.country, phone: selected.phone, email: selected.email, grad: selected.grad,
-      badge: kind.toUpperCase(), referred: referred.trim(), sourceType: kind, sourceId: selected.id, sourceDbId: selected.dbId,
+      badge: kind.toUpperCase(), referred: referred.trim(), sourceType: kind, sourceId: selected.id, sourceDbId: selected.dbId, category: selected.type,
     });
   };
 
