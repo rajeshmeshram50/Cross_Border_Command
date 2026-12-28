@@ -104,7 +104,7 @@ export default function AuthorityBadges({ value, variant = 'teal', plain, onMore
               zIndex: 200101, width: 320, maxHeight: pop.maxH, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', overscrollBehavior: 'contain', borderRadius: 12, padding: 8,
             }}
           >
-            <div className="clm-pop-title" style={{ fontSize: 8, fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', padding: '4px 8px 7px', }}>Issuing Authorities ({list.length})</div>
+            <div className="clm-pop-title" style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.8px', textTransform: 'uppercase', padding: '4px 8px 7px', }}>Issuing Authorities ({list.length})</div>
             {list.map((name, i) => (
               <div key={i} className={i % 2 ? 'clm-pop-row-alt' : ''} style={{ display: 'flex', alignItems: 'center', padding: '6px 8px', borderRadius: 8, minWidth: 0 }}>
                 {v ? (

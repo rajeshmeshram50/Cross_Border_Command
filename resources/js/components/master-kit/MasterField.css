@@ -75,7 +75,7 @@
   transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
 }
 textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; font-size: 11.5px; line-height: 1.45; resize: vertical; }
-textarea.mk-input::placeholder { font-size: 11.5px; }
+textarea.mk-input::placeholder { font-size: 11.5px; color: #94a3b8; }
 .mk-input::placeholder { color: #9fb0bf; font-size: 11.5px; font-weight: 500; opacity: 1; }
 .mk-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: var(--mk-field-hover); background: #fff; box-shadow: 0 2px 6px rgba(8, 145, 178, .08); }
 .mk-input:focus { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-focus-ring); }
@@ -255,6 +255,7 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
 .mk-f__box { position: relative; }
 .mk-f__count { position: absolute; right: 12px; bottom: 5px; pointer-events: none; font: 600 11px/1 var(--font-sans); color: #94a3b8; }
 .mk-f__count.is-full { color: #ef4444; }
+.mk-f__count b { font-weight: 800; }
 .mk-f__box > .mk-input { padding-right: 64px; }
 /* Textarea: clear of the resize handle; block avoids a baseline gap under it. */
 .mk-f__box > textarea.mk-input { display: block; padding-right: 13px; padding-bottom: 22px; }

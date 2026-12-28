@@ -122,10 +122,10 @@
 .mk-pill.is-type { padding: 0 10px; }
 .mk-pill > i { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent); }
 
-/* ── Badges (20px): "+N more", "+1" contacts, country code, regulatory ── */
+/* ── Badges (24px): "+N more", "+1" contacts, country code, regulatory ── */
 .mk-badge {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-  min-width: 20px; height: 20px; padding: 0 7px; white-space: nowrap;
+  min-width: 24px; height: 24px; padding: 0 7px; white-space: nowrap;
   border: 1px solid transparent; border-radius: 999px;
   font: 700 10px/1 var(--mk-font); letter-spacing: -.264px;
 }
@@ -138,8 +138,8 @@
 button.mk-badge { cursor: pointer; transition: box-shadow .15s, transform .15s, background .15s; }
 button.mk-badge--solid:hover { transform: translateY(-1px); box-shadow: 0 6px 14px -4px rgba(var(--mk-teal-rgb), .75); }
 button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); }
-/* Regulatory badge (green = low, crimson = high) is smaller. */
-.mk-badge:is(.is-green, .is-crimson) { height: 20px; font-size: 10px; font-weight: 700; }
+/* Regulatory badge (green = low, crimson = high): 24px tall, 10px text. */
+.mk-badge:is(.is-green, .is-crimson) { height: 24px; font-size: 10px; font-weight: 700; }
 
 /* Tones shared by pills and badges */
 .mk-pill.is-teal { color: var(--mk-teal-700); background: #ecfeff; border-color: #bfe9f1; }
@@ -158,7 +158,8 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-pill.is-amber > i { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, .18); }
 .mk-pill.is-gold { color: #a16207; background: #fefce8; border-color: #fde68a; }
 :is(.mk-pill, .mk-badge).is-red { color: #dc2626; background: #fef2f2; border-color: #fecaca; }
-.mk-pill.is-red > i { background: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
+:is(.mk-pill, .mk-badge):is(.is-red, .is-crimson) > i { background: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, .18); }
+.mk-badge.is-green > i { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); }
 :is(.mk-pill, .mk-badge).is-crimson { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
 .mk-pill.is-grey { color: #64748b; background: #f1f5f9; border-color: #e2e8f0; }
 .mk-pill.is-grey > i { background: #94a3b8; box-shadow: 0 0 0 3px rgba(148, 163, 184, .18); }
@@ -317,14 +318,14 @@ span.mk-count:hover { transform: none; filter: none; }
   border: 0; border-radius: 10px; cursor: pointer;
   font: 700 11.5px/1 var(--mk-font); letter-spacing: .2px; white-space: nowrap;
   color: #fff;
-  /* Same gradient and gloss as the header button (Create … / Add …). */
-  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
-  box-shadow: 0 6px 12px -6px rgba(var(--mk-teal-rgb), .75), inset 0 1px 0 rgba(255, 255, 255, .2);
+  background: linear-gradient(140deg, #22d3ee 0, #0891b2 55%, #0e7490 100%);
+  box-shadow: 0 6px 12px -6px rgba(var(--mk-teal-rgb), .75), inset 0 1px 0 rgba(255, 255, 255, .3);
   transition: background .18s, color .18s, transform .18s, box-shadow .18s, border-color .18s;
 }
+.mk-act:not(.has-label) { width: 40px; }
 .mk-act svg { flex-shrink: 0; width: 15.5px; height: 15.5px; }
-.mk-act.has-label { padding: 0 12px; font-size: 12.5px; }
-.mk-act:hover:not(:disabled) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn-hover); }
+.mk-act.has-label { padding: 0 12px; font-size: 11.5px; }
+.mk-act:hover:not(:disabled) { color: #fff; background: linear-gradient(140deg, #0891b2, #0e7490 60%, #0b4f63); }
 .mk-act.has-label:hover:not(:disabled) { transform: translateY(-1px); }
 .mk-act--soft {
   color: var(--mk-teal-700);
@@ -333,7 +334,7 @@ span.mk-count:hover { transform: none; filter: none; }
 }
 .mk-act--soft:hover:not(:disabled) {
   color: #fff; transform: translateY(-1px);
-  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
+  background: linear-gradient(140deg, #22d3ee 0%, #0891b2 55%, #0e7490 100%);
   box-shadow: 0 8px 16px -6px rgba(var(--mk-teal-rgb), .7), inset 0 1px 0 rgba(255, 255, 255, .3);
 }
 
@@ -452,7 +453,7 @@ span.mk-count:hover { transform: none; filter: none; }
 /* MkSubLine: teal icon + text under an entity title (T&C "Domestic", CTC "Sent … · Contract V1"). */
 .mk-subline { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; margin-top: 3px; font: 600 10.5px/1.2 var(--font-sans); color: var(--mk-teal-700, #0e7490); white-space: nowrap; }
 .mk-subline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mk-subline > svg { flex: none; width: 12px; height: 12px; color: #0891b2; }
+.mk-subline > svg { flex: none; width: 11.5px; height: 11.5px; color: #0891b2; }
 [data-bs-theme="dark"] .mk-subline { color: #67e8f9; }
 [data-bs-theme="dark"] .mk-subline > svg { color: #67e8f9; }
 .mk-sublines { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; margin-top: 3px; overflow: hidden; }

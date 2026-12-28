@@ -13,7 +13,7 @@ export function ClmAutoCode({ value, label }: { value: string; label: string }) 
 }
 
 export function ClmCharCount({ len, max }: { len: number; max: number }) {
-  return <span className={`clm-kf-cnt${len >= max ? ' is-full' : ''}`}>{len}/{max}</span>;
+  return <span className={`clm-kf-cnt${len >= max ? ' is-full' : ''}`}><b>{len}</b>/<b>{max}</b></span>;
 }
 
 export function ClmSwitchBox({ on, onLabel, offLabel, ariaLabel, onChange, disabled }: {

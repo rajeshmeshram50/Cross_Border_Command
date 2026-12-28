@@ -137,7 +137,7 @@
 .mk-pop-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   height: var(--mk-btn-h); padding: 0 22px; border-radius: 13px; white-space: nowrap;
-  font: 800 12px/1.5 var(--mk-font); cursor: pointer;
+  font: 800 11.5px/1.5 var(--mk-font); cursor: pointer;
   transition: background .15s, border-color .15s, color .15s, box-shadow .15s, transform .15s;
 }
 .mk-pop-btn svg { flex-shrink: 0; width: 16px; height: 16px; }
@@ -297,7 +297,7 @@
   flex-shrink: 0; height: 40px; padding: 0 16px;
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   border: none; border-radius: 11px; cursor: pointer; white-space: nowrap;
-  font: 800 12.5px var(--mk-font); color: #fff;
+  font: 800 11.5px var(--mk-font); color: #fff;
   background: linear-gradient(135deg, #0b4f63, #0e7490 35%, #0891b2 70%, #22d3ee);
   box-shadow: 0 8px 18px -6px rgba(8, 145, 178, .6), inset 0 1px 0 rgba(255, 255, 255, .25);
   transition: transform .12s, box-shadow .15s;
@@ -432,7 +432,7 @@
 
 
 /* Header action button (MasterPopupHeadButton) */
-.mk-pop-hd__btn { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, .38); border-radius: 12px; background: rgba(255, 255, 255, .16); color: #fff; font: 700 12px/1 var(--font-sans); white-space: nowrap; cursor: pointer; transition: background .15s; }
+.mk-pop-hd__btn { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, .38); border-radius: 12px; background: rgba(255, 255, 255, .16); color: #fff; font: 700 11.5px/1 var(--font-sans); white-space: nowrap; cursor: pointer; transition: background .15s; }
 .mk-pop-hd__btn svg { width: 14px; height: 14px; flex-shrink: 0; }
 .mk-pop-hd__btn:hover:not(:disabled, [aria-disabled="true"], .is-on) { background: rgba(255, 255, 255, .24); }
 .mk-pop-hd__btn.is-on { border-color: #fff; background: #fff; color: #1986a5; box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }

@@ -150,7 +150,7 @@
 .mk-pick-mono .mk-pick__m > i { background: currentColor; }
 [data-bs-theme="dark"] .mk-pick__d { color: #cbd5e1; }
 .mk-pick__m svg { flex-shrink: 0; width: 11px; height: 11px; color: #0891b2; }
-.mk-pick__m strong { font-weight: 700; }
+.mk-pick__m strong { font-weight: 600; }
 .mk-pick__m strong.is-ok { color: #0e7490; }
 .mk-pick__m > i { flex: 0 0 3px; width: 3px; height: 3px; border-radius: 50%; background: #cbe5ec; }
 
@@ -340,7 +340,7 @@
 .mk-pick__hd { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid #e6f3f7; background: #f7fdfe; }
 .mk-pick__menu .mk-pick__hd > .mk-pick__search,
 .mk-pick__menu .mk-pick__hd > .mk-pick__search:focus-within { flex: 1; min-width: 0; height: 36px; margin: 0; padding: 0 10px; border: 1px solid #dfeaf0; border-radius: 10px; background: #fff; color: #94a3b8; box-shadow: none; }
-.mk-pick__menu .mk-pick__hd > .mk-pick__search svg { width: 14px; height: 14px; }
+.mk-pick__menu .mk-pick__hd > .mk-pick__search svg { width: 13px; height: 13px; }
 .mk-pick__menu .mk-pick__hd > .mk-pick__search input { font-size: 12px; font-weight: 600; color: var(--vz-heading-color, var(--vz-body-color)); }
 .mk-pick__hd-n { flex-shrink: 0; display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; font-size: 10.5px; font-weight: 700; line-height: 1; color: #0e7490; white-space: nowrap; }
 .mk-pick__hd + .mk-pick__list { padding: 6px; }

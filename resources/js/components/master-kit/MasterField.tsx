@@ -67,7 +67,7 @@ export function MasterField({ label, required, hint, badge, error, onAdd, addTit
         <div className="mk-f__box">
           {children}
           <span className={cx('mk-f__count', count.len >= count.max && 'is-full')}>
-            {count.len.toLocaleString('en-IN')}/{count.max.toLocaleString('en-IN')}
+            <b>{count.len.toLocaleString('en-IN')}</b>/<b>{count.max.toLocaleString('en-IN')}</b>
           </span>
         </div>
       ) : children}
