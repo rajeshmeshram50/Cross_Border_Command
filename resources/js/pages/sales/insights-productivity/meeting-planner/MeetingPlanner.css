@@ -154,8 +154,8 @@
 .mk-mt-info__it { display: flex; flex-direction: column; gap: 8px; padding: 8px 11px; border-radius: 12px; background: #f6fbfd; border: 1px solid var(--mt-line-soft); min-width: 0; }
 .mk-mt-info__it.is-s2 { grid-column: span 2; }
 .mk-mt-info__it.is-full { grid-column: 1 / -1; }
-/* Font sheet, read-only summary (kit .mk-prev-cell): label 8.5px / 800 capitals, value 12px / 650 */
-.mk-mt-info__it > span { font: 800 8.5px/1.2 var(--mk-font); letter-spacing: .05em; text-transform: uppercase; color: var(--mt-subtle); }
+/* Font sheet, read-only summary (kit .mk-prev-cell): label 9.5px / 800 capitals, value 12px / 650 */
+.mk-mt-info__it > span { font: 800 9.5px/1.2 var(--mk-font); letter-spacing: .05em; text-transform: uppercase; color: var(--mt-subtle); }
 .mk-mt-info__it > b { font: 650 12px/1.35 var(--mk-font); color: var(--mt-text); word-break: break-word; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .mk-mt-nil { color: var(--mt-nil); }
 .mk-mt-clip { display: block; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -244,8 +244,8 @@
 .mk-pop.mk-mt-red .mk-pop-ft { background: #fff7f7; border-top-color: var(--mt-red-line); }
 .mk-pop.mk-mt-red .mk-pop-btn--ghost { color: #1f2937; background: #fff; border-color: var(--mt-red-edge); }
 .mk-pop.mk-mt-red .mk-pop-btn--ghost:hover:not(:disabled) { background: var(--mt-red-soft); }
-.mk-pop-btn.mk-mt-btn-danger { background: linear-gradient(135deg, #f43f5e, var(--mt-red-ink)); box-shadow: 0 10px 20px -10px rgba(190, 18, 60, .7); }
-.mk-pop-btn.mk-mt-btn-danger:hover:not(:disabled) { background: linear-gradient(135deg, var(--mt-red), var(--mt-red-deep)); }
+.mk-pop-btn.mk-mt-btn-danger { background: linear-gradient(135deg, var(--mt-red-ink), #f43f5e); box-shadow: 0 10px 20px -10px rgba(190, 18, 60, .7); }
+.mk-pop-btn.mk-mt-btn-danger:hover:not(:disabled) { background: linear-gradient(135deg, var(--mt-red-deep), var(--mt-red)); }
 /* Its reason dropdown (portalled to <body>): red menu. */
 div.master-select-menu.mk-select-menu.mk-mt-red-menu.dropdown-menu { border-color: var(--mt-red-edge) !important; box-shadow: 0 18px 36px -18px rgba(136, 19, 55, .35) !important; }
 .master-select-menu.mk-select-menu.mk-mt-red-menu .master-select-item:is(:hover, :focus) { background: var(--mt-red-soft) !important; color: var(--mt-red-ink) !important; }

@@ -180,7 +180,14 @@ class SalesTodoController extends Controller
                   ->orWhere('person_name', 'ilike', $like)
                   ->orWhere('email', 'ilike', $like)
                   ->orWhere('venue', 'ilike', $like)
-                  ->orWhere('platform', 'ilike', $like);
+                  ->orWhere('platform', 'ilike', $like)
+                  ->orWhere('contact', 'ilike', $like)
+                  ->orWhere('link', 'ilike', $like)
+                  // Date, times and status as the list shows them: 25-Mar-2027, 12:00 PM, Pending / Completed.
+                  ->orWhereRaw("to_char(date, 'DD-Mon-YYYY') ilike ?", [$like])
+                  ->orWhereRaw("to_char(start_time, 'HH12:MI AM') ilike ?", [$like])
+                  ->orWhereRaw("to_char(end_time, 'HH12:MI AM') ilike ?", [$like])
+                  ->orWhereRaw("(CASE status WHEN 'In Progress' THEN 'Pending' WHEN 'Done' THEN 'Completed' ELSE status END) ilike ?", [$like]);
             });
         }
         if ($request->filled('date_from')) {
