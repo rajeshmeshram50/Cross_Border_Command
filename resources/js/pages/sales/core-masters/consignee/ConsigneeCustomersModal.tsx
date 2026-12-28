@@ -3,7 +3,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import { ic, I, mapErrorOf, PartyLocCell } from '../customer/CustomerConsigneesModal';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, contactsOf, WA_GLYPH, type PartyContact, PartyFlagPill, PartyRegPill } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, contactsOf, WA_GLYPH, type PartyContact, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import AddCustomerModalShimmer from '../customer/AddCustomerModalShimmer';
 import {
@@ -142,6 +142,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   }, [open, step]);
 
   const rows = useMemo(() => all.filter(c => linkedIds.includes(c.db_id)), [all, linkedIds]);
+  const pendingOf = useDocsPending('customer', rows.map(r => r.db_id), all);
   /* How many same-origin customers are not linked yet: the origin's count less the linked ones of that origin. */
   const available = originTotal === null ? null
     : Math.max(0, originTotal - rows.filter(c => isIndia(c.country) === !intl).length);
@@ -149,7 +150,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   /* Map list search (the kit card pages and filters): code, name, segments, place, contact, status. */
   const matchRow = (r: CuRow, q: string) =>
     [r.id, r.company, r.type, r.classification, r.segment, segsOf(r).map(s => `${s.code ?? ''} ${s.name}`).join(' '),
-      r.country, r.state, r.city, r.contact, r.email, r.phone, statusOf(r)]
+      r.country, r.state, r.city, r.contact, r.email, r.phone, pendingOf(r.db_id) ? 'Non Compliant' : statusOf(r)]
       .join(' ').toLowerCase().includes(q);
 
   if (!open || !consignee) return null;
@@ -213,7 +214,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
         );
       },
     },
-    { key: 'comp', label: 'Compliant Status', width: 130, render: r => (statusOf(r) === 'Compliant' ? <MkPill tone="green" dot>Compliant</MkPill> : <MkPill tone="red" dot>Non Compliant</MkPill>) },
+    { key: 'comp', label: 'Compliant Status', width: 130, render: r => <PartyCompliantPill status={statusOf(r)} pending={pendingOf(r.db_id)} /> },
     {
       key: 'act', label: 'Action', width: 70,
       render: r => {
@@ -249,7 +250,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
           cardTitle="Linked Customers"
           cardSub="Customers this consignee receives goods for"
           action={<MasterPopupAction onClick={() => { setChoice('new'); setStep('choose'); }} disabled={!consignee.db_id}>{MasterIcon.plus(13, 2.2)}Link Customer</MasterPopupAction>}
-          rows={rows} rowKey={r => r.db_id || r.id} columns={cols} loading={loading}
+          rows={rows} rowKey={r => r.db_id || r.id} columns={cols} loading={loading || rows.some(r => pendingOf(r.db_id) === null)}
           searchPlaceholder="Search customer, code, segment or country..." match={matchRow}
           unit="customers"
           emptyTitle="No customers linked yet"

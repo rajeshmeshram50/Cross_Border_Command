@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import api from '../../../api';
 import Tooltip from '../../../components/ui/Tooltip';
 import { useToast } from '../../../contexts/ToastContext';
@@ -130,6 +130,53 @@ export const KEY_ACCOUNTS = ['VIP', 'Premium', 'Strategic / Key Account'];
 const NON_COMPLIANT_FLAGS = ['watchlist', 'credit hold', 'blacklisted', 'new / probation'];
 export const compliantOf = (flag: string, risk: string): 'Compliant' | 'Non Compliant' =>
   (NON_COMPLIANT_FLAGS.includes(flag.trim().toLowerCase()) || risk === 'High') ? 'Non Compliant' : 'Compliant';
+
+type DocTally = { core_total_documents?: number; core_verified_signed?: number };
+const TALLY_POOL = 6;
+type DocsState = { token: unknown; key: string; map: Map<number, number | 'err'> };
+export function useDocsPending(type: 'customer' | 'consignee', ids: (number | undefined)[], token?: unknown) {
+  const key = [...new Set(ids.filter((v): v is number => typeof v === 'number' && v > 0))].join(',');
+  const [st, setSt] = useState<DocsState>({ token: null, key: '', map: new Map() });
+  useEffect(() => {
+    const map = new Map<number, number | 'err'>();
+    if (!key) { setSt({ token, key, map }); return; }
+    let live = true;
+    const queue = key.split(',').map(Number);
+    const worker = async () => {
+      for (let id = queue.shift(); id !== undefined && live; id = queue.shift()) {
+        try {
+          const t = (await api.get<{ data?: DocTally }>(`/segment-uploads/${type}/${id}/vault`, { params: { tally: 1 }, timeout: 8000 })).data?.data ?? {};
+          map.set(id, Math.max(0, Number(t.core_total_documents ?? 0) - Number(t.core_verified_signed ?? 0)));
+        } catch { map.set(id, 'err'); }
+      }
+    };
+    void Promise.all(Array.from({ length: Math.min(TALLY_POOL, queue.length) }, worker)).then(() => { if (live) setSt({ token, key, map }); });
+    return () => { live = false; };
+  }, [type, key, token]);
+  const ready = st.token === token && st.key === key;
+  return useCallback((id?: number): number | null | undefined => {
+    if (typeof id !== 'number' || id <= 0) return undefined;
+    if (!ready) return null;
+    const v = st.map.get(id);
+    return v === 'err' || v === undefined ? undefined : v;
+  }, [ready, st]);
+}
+type DocsRow = { c: { db_id?: number }; compliant: 'Compliant' | 'Non Compliant'; docsPending?: number | null };
+export function usePartyDocsPending<R extends DocsRow>(type: 'customer' | 'consignee', rows: R[]): { rows: R[]; loading: boolean } {
+  const pendingOf = useDocsPending(type, rows.map(r => r.c.db_id), rows);
+  return useMemo(() => {
+    const out = rows.map(r => {
+      const docsPending = pendingOf(r.c.db_id);
+      return docsPending === undefined ? r : { ...r, docsPending, compliant: docsPending ? 'Non Compliant' : r.compliant };
+    });
+    return { rows: out, loading: out.some(r => r.docsPending === null) };
+  }, [rows, pendingOf]);
+}
+export function PartyCompliantPill({ status, pending }: { status: 'Compliant' | 'Non Compliant'; pending?: number | null }) {
+  const n = pending ?? 0;
+  const ok = status === 'Compliant' && !n;
+  return <MkPill tone={ok ? 'green' : 'red'} dot title={n ? `${n} mandatory document${n === 1 ? '' : 's'} pending` : undefined}>{ok ? 'Compliant' : 'Non Compliant'}</MkPill>;
+}
 
 /** "Low" / "Medium" / "High" from a risk-level master value ("Low Risk", "high", …). */
 export const riskOf = (r?: string | null) => {
@@ -331,6 +378,7 @@ export type PartyListRow = {
   contact: string; phone: string; email: string; wa: boolean; contacts: PartyContact[];
   segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[];
   compliant: 'Compliant' | 'Non Compliant';
+  docsPending?: number | null;
 };
 
 const PARTY_CLIP = {
@@ -412,6 +460,6 @@ export function partyColumns<R extends PartyListRow>(o: {
         );
       },
     },
-    comp: { key: 'comp', label: 'Compliant Status', width: 104, render: r => <MkPill tone={r.compliant === 'Compliant' ? 'green' : 'red'} dot>{r.compliant}</MkPill> },
+    comp: { key: 'comp', label: 'Compliant Status', width: 124, render: r => <PartyCompliantPill status={r.compliant} pending={r.docsPending} /> },
   };
 }
