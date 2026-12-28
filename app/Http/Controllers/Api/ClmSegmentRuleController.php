@@ -80,9 +80,15 @@ class ClmSegmentRuleController extends Controller
             $like = '%' . addcslashes($search, '%_\\') . '%';
             /* doc_selections is searched as text so a document code still finds its rule
                even though the list no longer carries the selections. */
-            $query->where(function ($w) use ($like, $search) {
+            /* The column holds highly / less; the list shows High / Low Regulatory: match the labels too (as the Segment list does). */
+            $regHits = array_keys(array_filter(
+                \App\Models\ClmSegment::REG_LABELS,
+                fn ($label) => stripos($label, $search) !== false,
+            ));
+            $query->where(function ($w) use ($like, $search, $regHits) {
                 $w->where('segment_code', 'ilike', $like)->orWhere('rule_code', 'ilike', $like)
                     ->orWhere('document_type', 'ilike', $like)
+                    ->when($regHits, fn ($x) => $x->orWhereIn('regulatory_status', $regHits))
                     ->orWhereRaw('CAST(doc_selections AS TEXT) ilike ?', [$like])
                     ->orWhereRaw('CAST(auths_json AS TEXT) ilike ?', [$like])
                     ->orWhereRaw('segment_id IN (SELECT id FROM clm_segments WHERE name ilike ?)', [$like]);
