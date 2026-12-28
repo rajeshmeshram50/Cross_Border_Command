@@ -1,14 +1,13 @@
 /* Supplier form UI pieces: icons, section cards, upload field and file checks, KYC table, date / expiry helpers, popup shell, API field errors. */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import {
   MasterPopupCard, MasterPopupTableBox, MasterPopupEmpty, MasterTable, MasterIcon, type MasterColumn,
 } from '../../../../components/master-kit';
 import { useIsClipped } from '../../../../hooks/useIsClipped';
-import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
 import AttachPicker from '../../procurement-management/sourcing-tracker/AttachPicker';
-import { FORM_NOTE, MAP_ROW_ICO, MapFormFrame } from './supplier-map-kit';
+import { FORM_NOTE, MapFormFrame } from './supplier-map-kit';
 
 /** A form's field errors, by the form's own field keys. */
 export type FieldErrs = Record<string, string>;
@@ -124,13 +123,7 @@ export function ClippedName({ text }: { text: string }) {
   );
 }
 
-/** Image / PDF upload area; once a file is chosen it shows as a file chip with View / Replace / Delete. */
 export const IMG_PDF_HINT = 'JPG, PNG, WEBP or PDF · max 2 MB';
-/** A stored path's file name without the upload prefix ("1712__card.jpg" -> "card.jpg"). */
-export const storedFileName = (path: string) => {
-  const raw = path.split('/').pop() ?? '';
-  return raw.includes('__') ? raw.slice(raw.indexOf('__') + 2) : raw;
-};
 /** Why an image / PDF upload is refused (toast title + body), or null when it is fine. */
 export function checkImgPdf(f: File): { title: string; body: string } | null {
   if (FILE_DENY_EXT_RE.test(f.name)) return { title: 'Unsafe file type blocked', body: `${f.name} — executable / script files are not allowed` };
@@ -140,25 +133,24 @@ export function checkImgPdf(f: File): { title: string; body: string } | null {
 }
 export function UploadField(props: {
   file: File | null;
-  existingUrl?: string;
-  existingPath?: string;
   existingName?: string;
-  onPick: (f: File | null) => void | Promise<void>;
+  onPick: (f: File) => void | Promise<void>;
   prompt: string;
   camera: { title: string; subject: string; namePrefix: string };
-  noDelete?: boolean;
+  menuZ?: number;
 }) {
   const toast = useToast();
   const tileRef = useRef<HTMLButtonElement>(null);
-  const fileRef = useRef<HTMLDivElement>(null);
+  const nameRef = useRef<HTMLElement | null>(null);
+  const hintRef = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
-  const hasFile = !!props.file || !!props.existingUrl || !!props.existingPath;
-  // A picked file is viewed from a blob URL, released when the file changes or the field closes.
-  const blobUrl = useMemo(() => (props.file ? URL.createObjectURL(props.file) : ''), [props.file]);
-  useEffect(() => () => { if (blobUrl) URL.revokeObjectURL(blobUrl); }, [blobUrl]);
-  const viewUrl = blobUrl || props.existingUrl || (props.existingPath ? resolveFileUrl(props.existingPath) : '');
-  const fileName = props.file?.name || props.existingName || (props.existingPath ? storedFileName(props.existingPath) : '') || 'Attachment';
+  const picked = props.file;
+  const current = props.existingName;
+  const name = picked ? picked.name : current ? 'Click to upload the new document' : props.prompt;
+  const hint = picked ? 'Click to replace' : current ? `Current: ${current} · ${IMG_PDF_HINT}` : IMG_PDF_HINT;
+  const nameCut = useIsClipped(nameRef, name);
+  const hintCut = useIsClipped(hintRef, hint);
   const pick = (f: File) => {
     const refused = checkImgPdf(f);
     if (refused) { toast.error(refused.title, refused.body); return; }
@@ -166,41 +158,14 @@ export function UploadField(props: {
   };
   return (
     <>
-      {hasFile ? (
-        <div ref={fileRef} className="svw-card svw-card--field svw-card--attached">
-          <span className="svw-card__ico">{MasterIcon.clip()}</span>
-          <span className="svw-card__info">
-            <b className="svw-card__n" title={fileName}>{fileName}</b>
-            <small>{(fileName.split('.').pop() || 'File').toUpperCase()} · Attached</small>
-          </span>
-          <div className="prd-lacts svw-card__acts2">
-            {viewUrl && (
-              <Tooltip label={`View ${fileName}`}>
-                <a href={viewUrl} target="_blank" rel="noopener noreferrer" className="prd-lact" aria-label={`View ${fileName}`}>{MAP_ROW_ICO.eye}</a>
-              </Tooltip>
-            )}
-            {viewUrl && (
-              <Tooltip label={`Download ${fileName}`}>
-                <a href={viewUrl} download={fileName} className="prd-lact" aria-label={`Download ${fileName}`}>{MAP_ROW_ICO.down}</a>
-              </Tooltip>
-            )}
-            <Tooltip label="Replace">
-              <button type="button" className="prd-lact" aria-label="Replace file" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(true)}>{MAP_ROW_ICO.reup}</button>
-            </Tooltip>
-            {!props.noDelete && (
-              <Tooltip label="Remove">
-                <button type="button" className="prd-lact" aria-label={`Remove ${fileName}`} onClick={() => { void props.onPick(null); }}>{MAP_ROW_ICO.bin}</button>
-              </Tooltip>
-            )}
-          </div>
-        </div>
-      ) : (
-        <button type="button" ref={tileRef} className="avm-doc-upload" onClick={() => setOpen(true)} aria-haspopup="menu" aria-expanded={open}>
-          <span className="avm-doc-upload-ico"><i className="ri-upload-2-line" /></span>
-          <span className="avm-doc-upload-txt"><b>{props.prompt}</b><small>{IMG_PDF_HINT}</small></span>
-        </button>
-      )}
-      <AttachPicker anchorRef={hasFile ? fileRef : tileRef} open={open} onClose={close} accept={IMG_PDF_ACCEPT} onFile={pick} camera={props.camera} />
+      <button type="button" ref={tileRef} className={picked ? 'avm-doc-upload has-file' : 'avm-doc-upload'} onClick={() => setOpen(true)} aria-haspopup="menu" aria-expanded={open}>
+        <span className="avm-doc-upload-ico">{picked ? MasterIcon.file(14, 2.2) : MasterIcon.upload(14, 2.2)}</span>
+        <span className="avm-doc-upload-txt">
+          <Tooltip label={name} disabled={!nameCut}><b ref={nameRef}>{name}</b></Tooltip>
+          <Tooltip label={hint} disabled={!hintCut}><small ref={hintRef}>{hint}</small></Tooltip>
+        </span>
+      </button>
+      <AttachPicker anchorRef={tileRef} open={open} onClose={close} accept={IMG_PDF_ACCEPT} onFile={pick} camera={props.camera} zIndex={props.menuZ} />
     </>
   );
 }
@@ -212,6 +177,8 @@ export function PopupShell(props: {
   subtitle?: ReactNode;
   saveLabel?: string;
   footNote?: ReactNode;
+  className?: string;
+  zIndex?: number;
   onClose: () => void;
   onSave: () => void | Promise<void>;
   children: ReactNode;
@@ -224,6 +191,8 @@ export function PopupShell(props: {
       icon={typeof props.icon === 'string' ? <i className={props.icon} aria-hidden /> : props.icon}
       saveLabel={props.saveLabel ?? 'Save'}
       note={props.footNote ?? FORM_NOTE.required}
+      className={props.className}
+      zIndex={props.zIndex}
       onClose={props.onClose}
       onSave={props.onSave}
     >

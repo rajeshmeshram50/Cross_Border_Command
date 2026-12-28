@@ -186,6 +186,7 @@ export default function SalesCustomers() {
   const openVault = (c: Customer) => setVaultTarget({
     id: c.id, db_id: c.db_id, company: c.company, type: c.type ?? '', segment: c.segment ?? '',
     country: c.country ?? '', contact: c.contact ?? '', contactCity: c.city ?? undefined, risk: c.riskLevel ?? undefined,
+    flag: c.classification ?? '', phone: c.phone ?? '',
   });
 
   if (!canView) {

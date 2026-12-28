@@ -280,6 +280,7 @@ export function MapPopupFrame(props: {
   width?: number;
   /** An extra class on the popup box. */
   className?: string;
+  zIndex?: number;
   onClose: () => void;
   /** Left of the footer: the pager, or the form's AUTO note. */
   footerStart?: ReactNode;
@@ -296,6 +297,7 @@ export function MapPopupFrame(props: {
       sub={props.sub}
       icon={props.icon}
       busy={props.busy}
+      zIndex={props.zIndex}
       onClose={props.onClose}
       footerStart={props.footerStart}
       footer={props.footer ?? <>
@@ -338,6 +340,8 @@ export function MapFormFrame(props: {
   saveLabel: string;
   note?: ReactNode;
   wide?: boolean;
+  className?: string;
+  zIndex?: number;
   onClose: () => void;
   onSave: () => void | Promise<void>;
   children: ReactNode;
@@ -356,6 +360,8 @@ export function MapFormFrame(props: {
       sub={props.sub}
       icon={props.icon}
       busy={saving}
+      className={props.className}
+      zIndex={props.zIndex}
       onClose={props.onClose}
       footerStart={<MasterPopupNote icon={MAP_ICO.info}>{props.note ?? FORM_NOTE.auto}</MasterPopupNote>}
       footer={<>

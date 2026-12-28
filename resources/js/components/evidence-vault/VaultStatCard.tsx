@@ -7,18 +7,19 @@ export function VaultStats({ children }: { children: ReactNode }) {
   return <div className="evv-stats">{children}</div>;
 }
 
-export function VaultStatCard({ tone, icon, label, value, total, caption, split, status, onClick }: {
+export function VaultStatCard({ tone, icon, label, value, total, pct: pctOf, caption, split, status, onClick }: {
   tone: VaultStatTone;
   icon: ReactNode;
   label: string;
   value: number;
   total: number;
+  pct?: number;
   caption?: string;
   split?: { done: number; open: number; doneLabel?: string; openLabel?: string; plain?: boolean };
   status?: { text: string; bad?: boolean };
   onClick?: () => void;
 }) {
-  const pct = total > 0 ? Math.round((value / total) * 100) : 0;
+  const pct = pctOf ?? (total > 0 ? Math.round((value / total) * 100) : 0);
   const cap = caption ?? `${value.toLocaleString()} of ${total.toLocaleString()} total`;
   const body = (
     <>
@@ -36,7 +37,7 @@ export function VaultStatCard({ tone, icon, label, value, total, caption, split,
         <span className="evv-stat__pct">{pct}%</span>
       </span>
       {split ? (
-        <span className="evv-stat__split">
+        <span className={split.plain ? 'evv-stat__split is-plain' : 'evv-stat__split'}>
           <span><b>{split.done.toLocaleString()}</b><small>{split.doneLabel ?? 'uploaded'}</small></span>
           <span className={split.plain ? undefined : 'is-pd'}><b>{split.open.toLocaleString()}</b><small>{split.openLabel ?? 'pending'}</small></span>
         </span>
