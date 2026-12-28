@@ -765,6 +765,8 @@ function SegmentRuleModal(props: {
                     selected={segCode ? [segCode] : []}
                     options={segments.map(sg => ({
                       value: sg.code, title: sg.name, code: sg.code, icon: SR_ICON.grid,
+                      // Inactive segments are listed too, greyed out and not pickable (as in the T&C / CTC pickers).
+                      ...((sg.status ?? 'active').toLowerCase() === 'inactive' ? { off: `${sg.name} · Inactive segment · cannot be selected` } : {}),
                       meta: [{ text: `Customer ≠ Consignee: ${sg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}` }],
                       end: sg.regulatory_status === 'highly' ? <MkPill tone="red" dot>High Regulatory</MkPill> : <MkPill tone="green" dot>Low Regulatory</MkPill>,
                     }))}
