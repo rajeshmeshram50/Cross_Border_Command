@@ -21,6 +21,9 @@
 .cdcl-sh__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .cdcl-sh__t b { display: inline-flex; align-items: center; gap: 8px; font: 800 11.5px/1.5 'DM Sans', sans-serif; letter-spacing: 1.035px; text-transform: uppercase; color: #0e7490; }
 .cdcl-sh__t b i { font-style: normal; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff; font: 800 10.5px/1 'DM Sans', sans-serif; letter-spacing: 0; }
+/* Count still loading: the app shimmer in the badge's place, same size. */
+.cdcl-sh__t b i.is-shim { width: 28px; padding: 0; background-color: #eef0f4; background-image: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, .55) 50%, rgba(255, 255, 255, 0) 100%); background-size: 200% 100%; background-repeat: no-repeat; background-position: initial; }
+[data-bs-theme="dark"] .cdcl-sh__t b i.is-shim { background-color: #3a4256; background-image: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, .16) 50%, rgba(255, 255, 255, 0) 100%); }
 .cdcl-sh__t small { font: 400 10.5px/1.4 'DM Sans', sans-serif; color: #6a869c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cdcl-search { flex: 0 1 380px; min-width: 200px; display: flex; align-items: center; gap: 8px; height: 40px; margin: 0; padding: 0 14px; border-radius: 12px; background: #fff; border: 1px solid #cdeef5; color: #94a3b8; box-sizing: border-box; cursor: text; transition: border-color .15s, box-shadow .15s; }
 .cdcl-search:focus-within { border-color: #67d8ea; box-shadow: 0 0 0 3px rgba(34, 211, 238, .15); }
