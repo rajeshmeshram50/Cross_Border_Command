@@ -262,7 +262,7 @@ export default function ClmClauseLibraryPage() {
           columns={typeColumns}
           isOff={r => statusOf('type', r) === 'inactive'}
           searchName="clause-type-search"
-          placeholder="Search by clause type ID or clause type..."
+          placeholder="Search by clause type ID, clause type or date..."
           unit={['clause type', 'clause types']}
           emptyIcon={ICON.type}
           addLabel="Add Clause Type"
@@ -277,7 +277,7 @@ export default function ClmClauseLibraryPage() {
           columns={clauseColumns}
           isOff={r => statusOf('lib', r) === 'inactive'}
           searchName="clause-library-search"
-          placeholder="Search by clause ID, clause name, clause type or content..."
+          placeholder="Search by clause ID, clause name, clause type, clause type ID or date..."
           unit={['clause', 'clauses']}
           emptyIcon={ICON.clause}
           addLabel="Add Clauses"
@@ -425,9 +425,13 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
   const code = clauseCode(existing?.code ?? nextCode);
 
   const typeOptions = useMemo(() => {
-    const active = types.filter(t => (t.status ?? 'active').toLowerCase() !== 'inactive');
-    const opts: MasterPickOption[] = active.map(t => ({ value: t.name, title: t.name, code: clauseCode(t.code) }));
-    if (type && !active.some(t => t.name === type)) opts.push({ value: type, title: type });
+    /* Every clause type is listed; an inactive one is greyed out and can't be picked (it stays shown if the clause already uses it). */
+    const isOff = (t: ClType) => (t.status ?? 'active').toLowerCase() === 'inactive';
+    const opts: MasterPickOption[] = types.map(t => ({
+      value: t.name, title: t.name, code: clauseCode(t.code),
+      ...(isOff(t) ? { off: 'Inactive clause type — activate it in Clause Types to use it', status: { label: 'Inactive', ok: false } } : {}),
+    }));
+    if (type && !types.some(t => t.name === type)) opts.push({ value: type, title: type });
     return opts;
   }, [types, type]);
 
@@ -520,7 +524,7 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
                 <MasterAutoInput value={code} label="Clause ID" />
               </MasterField>
               <MasterField label="Clause Type" error={errors.type} onAdd={() => setTypeAdd(true)} addTitle="Add new clause type">
-                <MasterPicker single flat hideCount softCode rowIcon={false} rows={5} searchable={typeOptions.length > 7}
+                <MasterPicker single flat hideCount softCode rowStatus rowIcon={false} rows={5} searchable={typeOptions.length > 7}
                   placeholder="Select clause type" groupTitle="Clause types" noun="clause type"
                   searchPlaceholder="Search clause type or CT code"
                   selected={type ? [type] : []} options={typeOptions}
