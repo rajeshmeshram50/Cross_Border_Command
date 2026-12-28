@@ -25,14 +25,17 @@ class AddressTypes extends Model
         'is_system' => 'boolean',
     ];
 
-    public const FIXED_NAMES = ['Warehouse', 'Registered Office', 'Billing Address'];
+    public const FIXED_NAMES = [
+        'Registered Office', 'Billing Address', 'Shipping / Delivery Address',
+        'Warehouse', 'Branch Office', 'Factory / Plant',
+    ];
 
     protected static function booted(): void
     {
         static::creating(function ($model) {
             throw new \RuntimeException(
                 'Address Types is a fixed master — new rows cannot be created. '
-                . 'Only Warehouse, Registered Office, and Billing Address are allowed.'
+                . 'Only ' . implode(', ', self::FIXED_NAMES) . ' are allowed.'
             );
         });
 

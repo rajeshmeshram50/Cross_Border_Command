@@ -4,6 +4,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useState, type ComponentPropsWithRef } from 'react';
 import { MasterSelectLazyMenu } from '../ui/MasterSelect';
+import { usePopupSwap } from './usePopupSwap';
 import './MasterPopup.css';
 import './MasterForm.css';
 
@@ -13,13 +14,14 @@ const FormLockCtx = createContext<(delta: 1 | -1) => void>(() => {});
 
 /** Page veil. `bare`: no tint/blur (only the form's popups show). `instant`: no open animation.
  *  While a child holds useMasterFormLock (e.g. a "+" quick-add loading its master), the form goes inert. */
-export function MasterFormOverlay({ bare, instant, className, ...rest }: ComponentPropsWithRef<'div'> & { bare?: boolean; instant?: boolean }) {
+export function MasterFormOverlay({ bare, instant, className, ref, ...rest }: ComponentPropsWithRef<'div'> & { bare?: boolean; instant?: boolean }) {
+  const setOv = usePopupSwap(ref);
   const [locks, setLocks] = useState(0);
   const lock = useCallback((d: 1 | -1) => setLocks(n => Math.max(0, n + d)), []);
   return (
     <FormLockCtx.Provider value={lock}>
       <MasterSelectLazyMenu.Provider value>
-        <div {...rest} className={cx('mk-form-ov', bare && 'is-bare', instant && 'is-instant', locks > 0 && 'is-locked', className)}
+        <div {...rest} ref={setOv} className={cx('mk-form-ov', bare && 'is-bare', instant && 'is-instant', locks > 0 && 'is-locked', className)}
           inert={locks > 0 || undefined} aria-busy={locks > 0 || undefined} />
       </MasterSelectLazyMenu.Provider>
     </FormLockCtx.Provider>

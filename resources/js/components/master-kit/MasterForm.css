@@ -34,7 +34,7 @@
   color: #0f172a;
   animation: mkPopIn .24s cubic-bezier(.22, 1, .36, 1);
 }
-.mk-form-ov.is-instant .mk-form { animation: none; }
+:is(.mk-form-ov.is-instant, .mk-form-ov[data-swap]) .mk-form { animation: none; }
 /* Header, stage cards and footer keep their height; only the body scrolls between them. */
 .mk-form > :is(.mk-pop-hd, .mk-stages, .mk-pop-ft) { flex: 0 0 auto; }
 

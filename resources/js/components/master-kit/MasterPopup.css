@@ -41,6 +41,8 @@
 .mk-pop--narrow { max-width: min(560px, calc(100vw - 32px)); }
 /* Scale only, no slide: a slide briefly pushes a tall popup past the overlay and flashes a scrollbar. */
 @keyframes mkPopIn { from { transform: scale(.97); opacity: 0; } }
+/* Replacing another popup (usePopupSwap): no second fade-in, which would read as a blink. */
+.mk-pop-ov[data-swap] > .mk-pop { animation: none; }
 
 /* ── Header (list / narrow) ── */
 .mk-pop-hd {

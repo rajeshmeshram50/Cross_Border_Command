@@ -63,7 +63,7 @@ function ReasonFields({ label, kind, reason, note, err, onReason, onNote, notePl
   return (
     <>
       <MasterField label={label} required fieldKey="reason" error={err.reason} className={wide ? 'mk-span-full' : undefined}>
-        <MasterSelectField value={reason} options={reasonOptions(reasons)} placeholder="Select a reason" loading={lists.loading} emptyText={lists.failed ? OPTIONS_FAILED : undefined} invalid={!!err.reason} onChange={onReason} menuClassName={menuClassName} />
+        <MasterSelectField searchable={false} value={reason} options={reasonOptions(reasons)} placeholder="Select a reason" loading={lists.loading} emptyText={lists.failed ? OPTIONS_FAILED : undefined} invalid={!!err.reason} onChange={onReason} menuClassName={menuClassName} />
       </MasterField>
       <MasterField label="Remarks" hint={reason === 'Other' ? undefined : '(required if reason is Other)'} required={reason === 'Other'}
         fieldKey="note" error={err.note} className={wide ? 'mk-span-full' : undefined} count={noCount ? undefined : { len: note.length, max: REMARKS_MAX }}>
