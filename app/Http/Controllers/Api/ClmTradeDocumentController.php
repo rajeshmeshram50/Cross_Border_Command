@@ -15,6 +15,7 @@ use App\Models\ClmSegment;
 use App\Support\LibrarySegments;
 use App\Support\MasterVisibility;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -399,6 +400,8 @@ class ClmTradeDocumentController extends Controller
         $signedIds = ClmSignatureRequest::signedDraftIds($user->client_id, ClmSignatureRequest::DOC_TRADE);
         $row->setAttribute('is_signed', in_array((int) $row->id, $signedIds, true));
         $row->setAttribute('created_by_name', $row->creator?->name);
+        // Picked in a lead (a signature request drafted, sent or signed): the edit wizard freezes Stage 1.
+        $row->setAttribute('in_lead', ClmSignatureRequest::hasReferencingDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_TRADE));
 
         return response()->json(['status' => true, 'data' => $row]);
     }
@@ -542,12 +545,8 @@ class ClmTradeDocumentController extends Controller
             return response()->json(['status' => true, 'data' => $row->fresh()]);
         }
 
-        if (ClmSignatureRequest::hasSignedDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_TRADE)) {
-            return response()->json([
-                'status'  => false,
-                'message' => 'This trade document has already been signed by the customer/consignee and can no longer be edited.',
-            ], 422);
-        }
+        // Used in a lead: Stage 1 (details and parties) is frozen; only the content, header and footer change.
+        $inLead = ClmSignatureRequest::hasReferencingDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_TRADE);
 
         $data = $request->validate([
             'name'      => 'sometimes|required|string|max:255',
@@ -564,6 +563,9 @@ class ClmTradeDocumentController extends Controller
             'header_config' => 'nullable|array',
             'footer_config' => 'nullable|array',
         ]);
+        if ($inLead) {
+            $data = Arr::except($data, ['name', 'title', 'doc_type', 'document_scope', 'purpose', 'party', 'regulatory', 'segment']);
+        }
 
         if ($bad = $this->rejectLibraryPayload($user, $data, null, $row)) return $bad;
         if (isset($data['title']) || isset($data['name'])) {
