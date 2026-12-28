@@ -14,7 +14,7 @@ import { isDomesticParty } from '../partyOrigin';
 import {
   P, sv, KEY_ACCOUNTS, compliantOf, riskOf, isHighReg, parseDate,
   sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, PartyInfoPopup, contactsOf, type PartyContact, type Sec,
-  sinceDates, waParam, loadPartyBundle, PartyExportButton, type Facet, partyColumns } from '../PartyListKit';
+  sinceDates, waParam, loadPartyBundle, PartyExportButton, type Facet, partyColumns, usePartyDocsPending } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
   MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, TableFooter, MasterFilterDrawer,
@@ -171,7 +171,8 @@ export default function SalesCustomers() {
     // Prefetch the form's chunk so Add Customer opens straight into the form, not the loading shell.
     warm: () => { import('./AddCustomerModal').catch(() => { }); void loadPartyBundle(); },
   });
-  const { scope, rows, total, loading, page, pageSize, nFilt, drawer } = list;
+  const { scope, rows: listRows, total, loading, page, pageSize, nFilt, drawer } = list;
+  const { rows, loading: docsLoading } = usePartyDocsPending('customer', listRows);
   const st = (page - 1) * pageSize;
 
   /* Filter drawer: a draft's match count is one count-only request; Show Results applies it on page 1. */
@@ -268,7 +269,7 @@ export default function SalesCustomers() {
         </MasterToolbar>
 
         <MasterScrollArea>
-          {loading ? (
+          {loading || docsLoading ? (
             /* As many shimmer rows as the list shows now (a full page at first), so the page height does not jump. */
             <ShimmerTable rows={rows.length ? Math.min(pageSize, rows.length) : pageSize} cols={11} />
           ) : rows.length === 0 ? (

@@ -7,8 +7,9 @@ import {
   MasterPopupSearch, MasterPopupTableBox, MasterRadioList, type MasterRadioOption, MasterTable, MkAction, MkActions, MkBadge, MkClip,
   MkCode, MkDash, MkEntity, MkId, MkLine, MkPerson, MkPill, MkSr, MkStack, MkTag, MasterIcon,
 } from '../../../../components/master-kit';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, contactsOf, type PartyContact, PartyFlagPill, PartyRegPill } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, contactsOf, type PartyContact, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill } from '../PartyListKit';
 import { isDomesticCountry, mailComposeLink } from '../partyOrigin';
+import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { ic as cic, I as CI, PartyLocCell } from './CustomerConsigneesModal';
 import { type LinkCust, type Origin } from './partyFormKit';
 
@@ -171,6 +172,7 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
   const [q, setQ] = useState('');
   const word = origin === 'international' ? 'international' : 'domestic';
   const found = useCustomerSearch(search, origin, linked.map(l => l.db_id));
+  const pendingOf = useDocsPending('customer', linked.map(l => l.db_id));
   const availN = found.total ?? 0;
   const ql = q.trim().toLowerCase();
   const rows = linked.filter(c => !ql || [c.id, c.name, c.type, c.classification, c.country, c.state, c.contact, c.segments.map(s => `${s.code ?? ''} ${s.name}`).join(' ')].join(' ').toLowerCase().includes(ql));
@@ -237,7 +239,7 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
         );
       },
     },
-    { key: 'comp', label: 'Compliant Status', width: 130, render: c => (lcStatus(c) === 'Compliant' ? <MkPill tone="green" dot>Compliant</MkPill> : <MkPill tone="red" dot>Non Compliant</MkPill>) },
+    { key: 'comp', label: 'Compliant Status', width: 130, render: c => <PartyCompliantPill status={lcStatus(c)} pending={pendingOf(c.db_id)} /> },
     {
       key: 'act', label: 'Action', width: 70,
       render: c => {
@@ -269,7 +271,7 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
             <MasterPopupEmpty>No linked customer matches “{q.trim()}”.</MasterPopupEmpty>
           ) : (
             <>
-              <MasterPopupTableBox><MasterTable columns={cols} rows={slice} rowKey={c => c.db_id} empty="" /></MasterPopupTableBox>
+              <MasterPopupTableBox>{slice.some(c => pendingOf(c.db_id) === null) ? <ShimmerTable rows={slice.length} cols={cols.length} /> : <MasterTable columns={cols} rows={slice} rowKey={c => c.db_id} empty="" />}</MasterPopupTableBox>
               <TableFooter plain unit={rows.length === 1 ? 'customer' : 'customers'} total={rows.length} page={pg} pageSize={LC_PAGE} onPage={setPage} />
             </>
           )}
