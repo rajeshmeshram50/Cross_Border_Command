@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterIcon, MasterHeaderButton,
+  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupSearch, MasterIcon, MasterHeaderButton, MasterPicker,
 } from '../../../components/master-kit';
 import api from '../../../api';
 import { Shimmer } from '../../../components/ui/Shimmer';
@@ -14,7 +14,13 @@ export type CtcPickedParty = {
   badge: string; referred: string; sourceType: string; sourceId: string; sourceDbId: number;
   /** Customer / supplier type from the master (e.g. Wholesaler), when the list sends it. */
   category?: string;
+  /** The party's contact person who signs this contract (receives the e-sign link). */
+  contact?: CtcPartyContact;
 };
+
+export type CtcPartyContact = { name: string; email?: string; phone?: string; designation?: string };
+type MasterContact = { name?: string | null; email?: string | null; phone?: string | null; designation?: string | null; is_primary?: boolean };
+const contactIni = (s: string) => String(s || '').trim().split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '—';
 
 export type CtcCounterpartyPickerProps = {
   code?: string;
@@ -115,6 +121,34 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
     : null);
   const [step, setStep] = useState<1 | 2>(initial ? 2 : 1);
   const [referred, setReferred] = useState(initial?.referred ?? '');
+  /* Signing contact person: the selected party's contacts from its master; the primary one is picked by default. */
+  const [contacts, setContacts] = useState<CtcPartyContact[] | null>(null);
+  const [contactIdx, setContactIdx] = useState<number | null>(null);
+  const [contactErr, setContactErr] = useState(false);
+  const selKey = selected ? `${kind}:${selected.id}` : '';
+  useEffect(() => {
+    setContacts(null); setContactIdx(null); setContactErr(false);
+    if (step !== 2 || !selected) return;
+    let alive = true;
+    api.get<{ data?: MasterContact[] }>('/clm/ctc-contracts/contact-persons', { params: { type: kind, id: selected.id } })
+      .then(({ data }) => {
+        if (!alive) return;
+        const raw = (data?.data ?? []).filter(c => c.name || c.email);
+        const list: CtcPartyContact[] = raw.map(c => ({ name: String(c.name || c.email || ''), email: c.email ? String(c.email) : undefined, phone: c.phone ? String(c.phone) : undefined, designation: c.designation ? String(c.designation) : undefined }));
+        setContacts(list);
+        // Editing: keep the saved contact; else the master's primary contact with an email, else the first with one.
+        const keep = initial?.contact && String(initial.sourceId) === selected.id
+          ? list.findIndex(c => (initial.contact?.email && c.email === initial.contact.email) || c.name === initial.contact?.name) : -1;
+        const prim = raw.findIndex(c => c.is_primary && c.email);
+        const first = list.findIndex(c => c.email);
+        const i = keep >= 0 ? keep : prim >= 0 ? prim : first;
+        setContactIdx(i >= 0 ? i : null);
+      })
+      .catch(() => { if (alive) setContacts([]); });
+    return () => { alive = false; };
+  }, [step, selKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const contact = contactIdx != null && contacts ? contacts[contactIdx] : undefined;
+  const contactMissing = !!contacts && contacts.length > 0 && (!contact || !contact.email);
   const [dir, setDir] = useState<Record<PartyKind, Entry[]>>({ buyer: [], consignee: [], supplier: [] });
   const [ready, setReady] = useState<Record<PartyKind, boolean>>({ buyer: false, consignee: false, supplier: false });
   // Customer name -> code of its "Same as Customer" consignee, for the "Used for Consignee" badge.
@@ -191,9 +225,10 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
   const next = () => { if (!selected) return; setReferred(r => r || selected.name); setStep(2); };
   const add = () => {
     if (!selected || !referred.trim()) return;
+    if (contacts === null || contactMissing) { setContactErr(true); return; }
     onPick({
       name: selected.name, initials: selected.initials, country: selected.country, phone: selected.phone, email: selected.email, grad: selected.grad,
-      badge: kind.toUpperCase(), referred: referred.trim(), sourceType: kind, sourceId: selected.id, sourceDbId: selected.dbId, category: selected.type,
+      badge: kind.toUpperCase(), referred: referred.trim(), sourceType: kind, sourceId: selected.id, sourceDbId: selected.dbId, category: selected.type, contact,
     });
   };
 
@@ -220,7 +255,7 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
       ) : (
         <>
           <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-          <MasterPopupButton primary disabled={!referred.trim()} onClick={add}>{MasterIcon.check()}{initial ? 'Save Changes' : 'Add Counterparty'}</MasterPopupButton>
+          <MasterPopupButton primary disabled={!referred.trim() || contacts === null} onClick={add}>{MasterIcon.check()}{initial ? 'Save Changes' : 'Add Counterparty'}</MasterPopupButton>
         </>
       )}
     >
@@ -325,6 +360,25 @@ export default function CtcCounterpartyPicker({ code, usedTypes = [], taken = {}
                   <button type="button" key={sug} className={`ccp-chip${referred.trim() === sug ? ' is-on' : ''}`} onClick={() => setReferred(sug)}>{sug}</button>
                 ))}
               </div>
+            </div>
+          </MasterPopupCard>
+          <MasterPopupCard icon={KIND_ICON.buyer} title="Signing Contact Person" sub={`Receives the e-sign link for this ${one.toLowerCase()} when the contract is sent for signature`}>
+            <div className="ccp-ref">
+              <label className="ccp-lbl">Contact person {contacts && contacts.length > 0 && <i>*</i>}</label>
+              <MasterPicker single snug flat softCode showIcon chipIcon={KIND_ICON.buyer} noun="contact person" loading={contacts === null}
+                options={(contacts ?? []).map((c, k) => ({
+                  value: String(k), title: c.name, initials: contactIni(c.name), code: `${selected.id}-CP${k + 1}`,
+                  sub: [c.designation || 'Authorised Signatory', c.email].filter(Boolean).join(' · '),
+                  meta: [{ icon: KIND_ICON.buyer, text: c.designation || 'Authorised Signatory' }, { icon: MAIL, text: c.email || 'No email' }, ...(c.phone ? [{ icon: PHONE, text: c.phone }] : [])],
+                  keywords: [c.email, c.phone, c.designation].filter(Boolean).join(' '),
+                }))}
+                selected={contactIdx != null ? [String(contactIdx)] : []}
+                onChange={v => { if (v[0] !== undefined) { setContactIdx(Number(v[0])); setContactErr(false); } }}
+                disabled={!contacts || !contacts.length}
+                placeholder={contacts === null ? 'Loading contact persons…' : contacts.length ? 'Select contact person' : `No contact person in the ${one.toLowerCase()} master`}
+                groupTitle="Contact Persons" searchPlaceholder="Search by name, designation, email or phone…" />
+              {contactErr && contactMissing && <span className="ccp-err">{contact && !contact.email ? 'This contact has no email — pick another' : 'Select a contact person'}</span>}
+              {contacts && !contacts.length && <span className="ccp-hint">No contact person is added for this {one.toLowerCase()} — the e-sign link goes to its email{has(selected.email) ? ` (${selected.email})` : ''}.</span>}
             </div>
           </MasterPopupCard>
         </div>

@@ -10,7 +10,12 @@ export type CtcPartyRow = {
   badge: string; referred: string; sourceType?: string; sourceId?: string | number;
   /** Customer / supplier type from the master, e.g. Wholesaler. */
   category?: string;
+  /** Signing contact person picked for this contract (else the master's primary contact is shown). */
+  contact?: { name: string; email?: string; phone?: string; designation?: string };
 };
+
+/** The contract's signing contact, else the master's primary contact. */
+const contactOf = (p: CtcPartyRow, fetched: Record<string, string>): string => p.contact?.name || fetched[contactKey(p)] || '';
 
 type CommonProps = {
   parties: CtcPartyRow[];
@@ -129,7 +134,7 @@ export function CtcPartyCards({ parties, locked, canAdd = true, onAdd, onRemove 
           : canAdd && onAdd && <MasterHeaderButton onClick={onAdd}>{I.plus}Add Counterparty</MasterHeaderButton>}
       </div>
       {parties.map((p, i) => (
-        <PartyCard key={`${p.sourceType}-${p.sourceId}-${i}`} p={p} index={i} contact={contacts[contactKey(p)]} onRemove={!locked && onRemove ? () => void askRemove(i) : undefined} />
+        <PartyCard key={`${p.sourceType}-${p.sourceId}-${i}`} p={p} index={i} contact={contactOf(p, contacts)} onRemove={!locked && onRemove ? () => void askRemove(i) : undefined} />
       ))}
     </div>
   );
@@ -211,7 +216,7 @@ export function CtcPartyTable({ parties, locked, zIndex, code, onEdit, onRemove 
                 <td>{p.referred ? <MkPill tone="teal" icon={I.tag} title={p.referred}><MkClip text={p.referred} max={22} /></MkPill> : <MkDash />}</td>
                 <td className="c">
                   <div className="cpt-ct">
-                    <b title={contacts[contactKey(p)] || undefined}>{contacts[contactKey(p)] || '—'}</b>
+                    <b title={contactOf(p, contacts) || undefined}>{contactOf(p, contacts) || '—'}</b>
                     <small title={has(p.email) ? p.email : has(p.phone) ? p.phone : undefined}>{has(p.email) ? p.email : has(p.phone) ? p.phone : ''}</small>
                   </div>
                 </td>
@@ -258,7 +263,7 @@ export function CtcPartyTable({ parties, locked, zIndex, code, onEdit, onRemove 
               title={locked ? 'Counterparties are locked once the contract is sent for internal approval' : undefined}
               onClick={() => { if (locked || !onEdit) return; const i = viewIdx; setViewIdx(null); onEdit(i); }}>{I.edit}Edit</MasterPopupButton>
           </>}>
-          <PartyView p={viewing} contact={contacts[contactKey(viewing)]} />
+          <PartyView p={viewing} contact={contactOf(viewing, contacts)} />
         </MasterPopup>
       )}
     </div>

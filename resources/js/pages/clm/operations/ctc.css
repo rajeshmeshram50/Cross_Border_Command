@@ -765,6 +765,8 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 .ccp-inwrap > input::placeholder { color: #9fb0bf; font-weight: 600; }
 .ccp-inwrap > small { flex: 0 0 auto; font: 600 10.5px/1 'DM Sans', system-ui, sans-serif; color: #94a3b8; }
 .ccp-err { font: 700 10.5px/1.3 'DM Sans', system-ui, sans-serif; color: #dc2626; }
+.ccp-hint { font: 600 10.5px/1.4 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; }
+[data-bs-theme="dark"] .ccp-hint { color: #94a3b8; }
 .ccp-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .ccp-sug { margin-right: 4px; font: 800 9.5px/1 'DM Sans', system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #94a3b8; }
 .ccp-chip { max-width: 100%; height: 28px; padding: 0 12px; overflow: hidden; border: 1px solid #cdeef5; border-radius: 999px; background: #fff; cursor: pointer; text-overflow: ellipsis; white-space: nowrap; font: 700 11.5px/1 'DM Sans', system-ui, sans-serif; color: #0e7490; }
