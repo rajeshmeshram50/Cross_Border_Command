@@ -177,7 +177,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
   /* Map list search (the kit card pages and filters): code, name, segments, place, contact, origin. */
   const matchRow = (r: CRow, q: string) =>
     [r.id, r.company, r.type, r.classification, r.segment, segsOf(r).map(s => `${s.code ?? ''} ${s.name}`).join(' '),
-      r.country, r.state, r.city, r.contact, r.email, r.phone, statusOf(r), isCopyOfThis(r) ? 'same as customer' : r.sameAs ? 'linked' : 'independent']
+      r.country, r.state, r.city, r.contact, r.email, r.phone, statusOf(r), r.sameAs ? 'same as customer' : 'independent']
       .join(' ').toLowerCase().includes(q);
 
   if (!open || !customer) return null;
@@ -200,17 +200,6 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     {
       key: 'origin', label: 'Consignee Origin', width: 160,
       render: r => {
-        /* A Same-as-Customer consignee copied from ANOTHER customer is a normal link for this one. */
-        if (r.sameAs && !isCopyOfThis(r)) {
-          const from = custById(r.primaryCustomerId);
-          return (
-            <MkStack>
-              <MkPill tone="grey" icon={MasterIcon.user(11)} title={from ? `Linked consignee — its profile is copied from ${from.name} (${from.code})` : 'Linked consignee — its profile is copied from another customer'}>Linked</MkPill>
-              <MkId>Linked Consignee</MkId>
-              <MkLine>{from ? <>Copied from <MkClip text={from.code || from.name || ''} max={14} /></> : 'Copied from another customer'}</MkLine>
-            </MkStack>
-          );
-        }
         if (!r.sameAs) {
           return (
             <MkStack>
@@ -221,11 +210,14 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
           );
         }
         const src = custById(r.primaryCustomerId);
+        const own = isCopyOfThis(r);
+        const name = src?.name || (own ? customer.company : '');
+        const code = src?.code || (own ? customer.id : '');
         return (
           <MkStack>
-            <MkPill tone="teal" icon={ic(I.copy, 11)} title={src ? `Profile copied from customer ${src.name} (${src.code})` : 'Profile copied from the customer'}>Same as Customer</MkPill>
-            <MkId><MkClip text={src?.name || customer.company} max={18} /></MkId>
-            <MkRow><MkCode code={src?.code || customer.id} />{src?.type && <MkLine><MkClip text={src.type} max={12} /></MkLine>}</MkRow>
+            <MkPill tone="teal" icon={ic(I.copy, 11)} title={name ? `Profile copied from customer ${name}${code ? ` (${code})` : ''}` : 'Profile copied from another customer'}>Same as Customer</MkPill>
+            <MkId><MkClip text={name || 'Another customer'} max={18} /></MkId>
+            {(code || src?.type) && <MkRow>{code && <MkCode code={code} />}{src?.type && <MkLine><MkClip text={src.type} max={12} /></MkLine>}</MkRow>}
           </MkStack>
         );
       },
