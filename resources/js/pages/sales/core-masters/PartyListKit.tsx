@@ -7,9 +7,10 @@ import { fetchCustomerMasterBundle, readCustomerMasterBundle, writeCustomerMaste
 import {
   MasterHeaderButton, MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable,
   MkSr, MkCodeChip, MkTwoLine, MkTag, MkPill, MkBadge, MkDash, MkClip, MkSpin, useMasterPageLock, type MasterFilterOption, type MkTone,
-  MkCode, MkEntity, MkLine, MkLineSep, MkStack, MkId, MkPlace, MkLoc, MkPerson, type MasterColumn, MasterIcon,
+  MkCode, MkEntity, MkLine, MkLineSep, MkStack, MkId, MkPlace, MkLoc, MkPerson, type MasterColumn, MasterIcon, TableFooter,
 } from '../../../components/master-kit';
 import { mailComposeLink } from './partyOrigin';
+import './PartyListKit.css';
 
 /* Shared pieces of the Customer and Consignee lists: icons, flag / status / date helpers, filter-drawer
    model, contact rows and the "+N more" popup. */
@@ -257,6 +258,7 @@ export const contactsOf = (d: any): PartyContact[] => {
 
 
 /* "+N more" segments / "+N" contacts popup. Segments 560px, contact persons 784px. */
+const INFO_PAGE = 5;
 export function PartyInfoPopup(props: {
   kind: 'seg' | 'contact'; who: 'Customer' | 'Consignee'; code: string; name: string; domestic: boolean;
   segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[];
@@ -265,21 +267,23 @@ export function PartyInfoPopup(props: {
   /** Over another full-screen layer (e.g. the consignee form), pass a higher stacking order. */
   zIndex?: number;
 }) {
+  const [page, setPage] = useState(1);
   const seg = props.kind === 'seg';
   const n = seg ? props.segs.length : props.contacts.length;
   const unit = seg ? 'segment' : 'contact person';
+  const start = (page - 1) * INFO_PAGE;
   const ico = seg ? P.layers : P.users;
   const rows = seg
-    ? props.segs.map((s, i) => [
-      <MkSr n={i + 1} />,
+    ? props.segs.slice(start, start + INFO_PAGE).map((s, i) => [
+      <MkSr n={start + i + 1} />,
       s.code ? <MkCodeChip>{s.code}</MkCodeChip> : <MkDash />,
       <MkTag title={s.name}>{s.name}</MkTag>,
       s.reg ? <PartyRegPill reg={s.reg} /> : <MkDash />,
     ])
-    : props.contacts.map((p, i) => {
+    : props.contacts.slice(start, start + INFO_PAGE).map((p, i) => {
       const loc = [p.city, p.state, p.country].filter((x, k, a) => x && a.indexOf(x) === k).join(', ');
       return [
-        <MkSr n={i + 1} />,
+        <MkSr n={start + i + 1} />,
         /* Long values are cut at 20 characters (full text in a tooltip), as on the list. */
         <MkTwoLine title={<MkClip text={p.name || '—'} max={20} />} sub={<MkClip text={p.desig || '—'} max={20} />} />,
         <MkTwoLine sub={<><MkClip text={loc || '—'} max={20} />{p.zip && ` · ${props.domestic ? 'PIN' : 'ZIP'} ${p.zip}`}</>}>
@@ -292,6 +296,7 @@ export function PartyInfoPopup(props: {
   return (
     <MasterPopup
       size={seg ? 'narrow' : 'medium'}
+      className="pty-info-pop"
       zIndex={props.zIndex}
       icon={sv(ico, 22)}
       title={`${props.who} ${seg ? 'Segments' : 'Contact Persons'} · ${props.code}`}
@@ -303,10 +308,10 @@ export function PartyInfoPopup(props: {
       <MasterPopupCard icon={sv(ico, 14)} title={seg ? 'Mapped Segments' : 'Addresses & Contact Persons'} count={n}>
         <MasterPopupTable
           alignLeft
-          maxRows={5}
           head={seg ? ['Sr. No', 'Segment ID', 'Segment Name', 'Regulatory Type'] : ['Sr. No', 'Contact Person', 'Address Type & Location', 'Contact Details', 'WhatsApp']}
           rows={rows}
         />
+        {n > 0 && <TableFooter plain total={n} page={page} pageSize={INFO_PAGE} onPage={setPage} unit={`${unit}${n === 1 ? '' : 's'}`} />}
       </MasterPopupCard>
     </MasterPopup>
   );
