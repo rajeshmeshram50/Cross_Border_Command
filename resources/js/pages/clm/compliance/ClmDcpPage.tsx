@@ -15,7 +15,7 @@ import {
   MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
   MkSr, MkEntity, MkTag, MkLine, MkPill, MkStack, MkCount, MkActions, MkAction,
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupInfo, MasterRequiredMark, MasterStages,
-  MasterFormGrid, MasterField, MasterSubTabs, MasterPopupSearch, MasterPopupCount,
+  MasterFormGrid, MasterField, MasterFieldNote, MasterSubTabs, MasterPopupSearch, MasterPopupCount,
   MasterPopupTableBox, MasterPicker, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MkCodeChip, MkClip,
   type MasterColumn, type MasterFilterValue, type MasterStageItem, type MasterPickOption,
 } from '../../../components/master-kit';
@@ -54,7 +54,9 @@ const fetchSegmentByCode = (code: string) =>
     .then(({ data }) => (data.data ?? []).find(s => s.code === code));
 
 type Segment   = { id: number; code: string; name: string; regulatory_status: 'highly'|'less'; buyer_consignee: 'allowed'|'not_allowed'; status?: string };
-type DocItem   = { id: number; code: string; name: string; authority?: string; issued_by?: string; title?: string; authority_list?: string[]; authority_names?: string; issued_by_names?: string };
+type DocItem   = { id: number; code: string; name: string; authority?: string; issued_by?: string; title?: string; authority_list?: string[]; authority_names?: string; issued_by_names?: string; status?: string };
+/* Inactive in its master: still listed in the rule (greyed out, like an inactive row in a list) but frozen - it can't be ticked, unticked or changed. */
+const docOff = (d: DocItem) => String(d.status ?? 'active').toLowerCase() === 'inactive';
 
 const CAT_KEYS: Array<keyof DocSelections> = ['kyc', 'dd', 'tl', 'qc'];
 const CAT_LABELS: Record<keyof DocSelections, string> = {
@@ -434,9 +436,9 @@ const authNamesOf = (d: DocItem) => (Array.isArray(d.authority_list) && d.author
   ? d.authority_list
   : String(d.authority_names || d.issued_by_names || d.authority || d.issued_by || '').split(',').map(x => x.trim()).filter(Boolean));
 
-function SrCheck({ on, indet, title, onClick }: { on: boolean; indet?: boolean; title: string; onClick: () => void }) {
+function SrCheck({ on, indet, title, onClick, disabled }: { on: boolean; indet?: boolean; title: string; onClick: () => void; disabled?: boolean }) {
   return (
-    <button type="button" role="checkbox" aria-checked={indet ? 'mixed' : on} aria-label={title}
+    <button type="button" role="checkbox" aria-checked={indet ? 'mixed' : on} aria-label={title} title={disabled ? title : undefined} disabled={disabled}
       className={`dcp-cb${on || indet ? ' is-on' : ''}`} onClick={onClick}>
       {indet ? <i /> : MasterIcon.check(11, 3.2)}
     </button>
@@ -499,6 +501,25 @@ function SegmentRuleModal(props: {
   );
   const isEdit = !!existing || !!matchedRule;
 
+  /* Editing a rule whose segment is already used elsewhere (customers, consignees, vendors, products, agreements, T&C):
+     Stage 1 (document type, regulatory status, segment) is frozen; the CLM documents (Stage 2) stay editable.
+     Segment Rules themselves don't count - every rule uses its segment. */
+  const [segUsedIn, setSegUsedIn] = useState<string[]>([]);
+  useEffect(() => {
+    const code = existing?.segment_code;
+    if (!code) { setSegUsedIn([]); return; }
+    let live = true;
+    api.get<{ data: (Segment & { used_in?: string[] })[] }>('/clm/segments', { params: { q: code, per_page: 20 } })
+      .then(({ data }) => {
+        if (!live) return;
+        const row = (data.data ?? []).find(s => s.code === code);
+        setSegUsedIn((row?.used_in ?? []).filter(l => l !== 'Segment Rules'));
+      })
+      .catch(() => { if (live) setSegUsedIn([]); });
+    return () => { live = false; };
+  }, [existing?.segment_code]);
+  const stage1Locked = !!existing && segUsedIn.length > 0;
+
   useEffect(() => {
     if (!existing && matchedRule) {
       if (keepSel.current) { keepSel.current = false; return; }
@@ -527,6 +548,8 @@ function SegmentRuleModal(props: {
     return () => { live = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /* Segments that already have a rule for this document type are left out (the segment being edited is kept by `segments` below). */
+  const ruledOut = docType ? { exclude_ruled_for: docType } : {};
   useEffect(() => {
     setSegPage(1);
     if (!reg) { setSegOpts([]); setSegTotal(0); setSegRegTotal(0); return; }
@@ -534,7 +557,7 @@ function SegmentRuleModal(props: {
     setSegLoading(true);
     const t = window.setTimeout(() => {
       api.get<{ data: Segment[]; total: number }>('/clm/segments', {
-        params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, page: 1, lite: 1 },
+        params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, page: 1, lite: 1, ...ruledOut },
       }).then(({ data }) => {
         if (req !== segReq.current) return;
         setSegOpts(data.data ?? []);
@@ -544,7 +567,7 @@ function SegmentRuleModal(props: {
         .finally(() => { if (req === segReq.current) setSegLoading(false); });
     }, segQ ? 300 : 0);
     return () => window.clearTimeout(t);
-  }, [reg, segQ]);
+  }, [reg, segQ, docType]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Scrolled to the end of the segment list: append the next page (same status and search).
   const loadMoreSegs = () => {
@@ -553,7 +576,7 @@ function SegmentRuleModal(props: {
     const next = segPage + 1;
     setSegLoading(true);
     api.get<{ data: Segment[]; total: number }>('/clm/segments', {
-      params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, page: next, lite: 1 },
+      params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, page: next, lite: 1, ...ruledOut },
     }).then(({ data }) => {
       if (req !== segReq.current) return;
       setSegOpts(prev => {
@@ -627,17 +650,37 @@ function SegmentRuleModal(props: {
     }).catch(() => { if (req === docReq.current) toast.error('Load failed', `Could not load ${CAT_LABELS[cat]} documents`); });
   }, [stage, docKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /* Documents this rule already had that were made inactive in their master afterwards: kept in the table
+     (greyed out and frozen) instead of vanishing. Inactive documents the rule never had stay hidden. */
+  const [offDocs, setOffDocs] = useState<Partial<Record<keyof DocSelections, DocItem[]>>>({});
+  useEffect(() => {
+    if (stage !== 2 || offDocs[activeCat]) return;
+    const cat = activeCat;
+    const codes = new Set(Object.keys(existing?.doc_selections?.[cat] ?? {}));
+    if (!codes.size) { setOffDocs(p => ({ ...p, [cat]: [] })); return; }
+    api.get<{ data: DocItem[] }>(CAT_URL[cat], { params: { status: 'inactive', lite: 1, per_page: 200, page: 1, sort: 'oldest' } })
+      .then(({ data }) => setOffDocs(p => ({ ...p, [cat]: (data.data ?? []).filter(d => codes.has(d.code)).map(d => ({ ...d, status: 'inactive' })) })))
+      .catch(() => setOffDocs(p => ({ ...p, [cat]: [] })));
+  }, [stage, activeCat]); // eslint-disable-line react-hooks/exhaustive-deps
+  const offShown = useMemo(() => {
+    const q = docQuery.toLowerCase();
+    return (offDocs[activeCat] ?? []).filter(d => !q || [d.code, d.name, d.title, d.authority_names].some(v => String(v ?? '').toLowerCase().includes(q)));
+  }, [offDocs, activeCat, docQuery]);
+
   const docLoading = docRes?.key !== docKey;
-  const docTotal = docRes?.total ?? 0;
-  const docStart = (docPage - 1) * SR_DOC_PAGE;
-  const pagedDocs = useMemo(() => (docRes?.rows ?? []).map(d => ({ d })), [docRes]);
+  const docTotal = (docRes?.total ?? 0) + offShown.length;
+  // The rule's inactive documents head page 1; later pages number on from them.
+  const docStart = docPage > 1 ? (docPage - 1) * SR_DOC_PAGE + offShown.length : 0;
+  const pagedDocs = useMemo(() => [...(docPage === 1 ? offShown : []), ...(docRes?.rows ?? [])].map(d => ({ d })), [docRes, offShown, docPage]);
 
   const totalSel = (cat: keyof DocSelections) => Object.values(docSel[cat] ?? {}).filter(Boolean).length;
   const mandCount = (cat: keyof DocSelections) => Object.values(docSel[cat] ?? {}).filter(v => v === 'M').length;
   const grandTotal = CAT_KEYS.reduce((sum, c) => sum + totalSel(c), 0);
 
-  const allSel  = pagedDocs.length > 0 && pagedDocs.every(({ d }) => !!docSel[activeCat]?.[d.code]);
-  const someSel = pagedDocs.some(({ d }) => !!docSel[activeCat]?.[d.code]);
+  // Select all / clear all acts on the active rows only; inactive ones keep whatever the rule had.
+  const pickable = pagedDocs.filter(({ d }) => !docOff(d));
+  const allSel  = pickable.length > 0 && pickable.every(({ d }) => !!docSel[activeCat]?.[d.code]);
+  const someSel = pickable.some(({ d }) => !!docSel[activeCat]?.[d.code]);
   const cat = SR_CATS.find(c => c.key === activeCat) ?? SR_CATS[0];
 
   type DocRow = (typeof pagedDocs)[number];
@@ -646,7 +689,8 @@ function SegmentRuleModal(props: {
       label: <SrCheck on={allSel} indet={someSel && !allSel} title={allSel ? 'Clear all' : 'Select all'} onClick={() => toggleAllDocs()} />,
       render: ({ d }) => {
         const sel = docSel[activeCat]?.[d.code];
-        return <SrCheck on={!!sel} title={sel ? 'Remove' : 'Select'} onClick={() => setDocReq(activeCat, d.code, sel ? null : 'M')} />;
+        const off = docOff(d);
+        return <SrCheck on={!!sel} disabled={off} title={off ? 'Inactive in the master — cannot be changed' : sel ? 'Remove' : 'Select'} onClick={() => { if (!off) setDocReq(activeCat, d.code, sel ? null : 'M'); }} />;
       } },
     { key: 'sr', label: 'Sr No', width: 72, render: (_r, i) => <MkSr n={docStart + i + 1} pad /> },
     { key: 'code', label: 'Document Code', width: 140, render: ({ d }) => <MkCodeChip>{d.code}</MkCodeChip> },
@@ -657,12 +701,13 @@ function SegmentRuleModal(props: {
     { key: 'req', label: 'Requirement', width: 220,
       render: ({ d }) => {
         const sel = docSel[activeCat]?.[d.code];
+        const lock = !sel || docOff(d);
         return (
-          <span className={`dcp-req${sel ? '' : ' is-dis'}`}>
-            <button type="button" disabled={!sel} className={sel === 'M' ? 'is-on' : undefined} onClick={() => setDocReq(activeCat, d.code, 'M')}>
+          <span className={`dcp-req${lock ? ' is-dis' : ''}`}>
+            <button type="button" disabled={lock} className={sel === 'M' ? 'is-on' : undefined} onClick={() => setDocReq(activeCat, d.code, 'M')}>
               {sel === 'M' && MasterIcon.check(10, 3)}Mandatory
             </button>
-            <button type="button" disabled={!sel} className={sel === 'O' ? 'is-on' : undefined} onClick={() => setDocReq(activeCat, d.code, 'O')}>
+            <button type="button" disabled={lock} className={sel === 'O' ? 'is-on' : undefined} onClick={() => setDocReq(activeCat, d.code, 'O')}>
               Optional
             </button>
           </span>
@@ -678,9 +723,10 @@ function SegmentRuleModal(props: {
     setDocSel(prev => {
       const cat = activeCat;
       const next = { ...prev, [cat]: { ...(prev[cat] ?? {}) } };
-      const every = pagedDocs.length > 0 && pagedDocs.every(({ d }) => !!next[cat]![d.code]);
-      if (every) for (const { d } of pagedDocs) delete next[cat]![d.code];
-      else for (const { d } of pagedDocs) { if (!next[cat]![d.code]) next[cat]![d.code] = 'M'; }
+      const rows = pagedDocs.filter(({ d }) => !docOff(d));
+      const every = rows.length > 0 && rows.every(({ d }) => !!next[cat]![d.code]);
+      if (every) for (const { d } of rows) delete next[cat]![d.code];
+      else for (const { d } of rows) { if (!next[cat]![d.code]) next[cat]![d.code] = 'M'; }
       return next;
     });
   };
@@ -738,7 +784,7 @@ function SegmentRuleModal(props: {
               sub="Document type, regulatory status & segment — segments are filtered by status">
               <MasterFormGrid cols={3}>
                 <MasterField label="Document Type" required error={errors.type}>
-                  <MasterPicker single flat hideCount searchable={false} rowIcon={false}
+                  <MasterPicker single flat hideCount searchable={false} rowIcon={false} disabled={stage1Locked}
                     placeholder="Select Document Type" groupTitle="Document types" noun="document type"
                     selected={docType ? [docType] : []} options={SR_DOC_TYPES}
                     onChange={v => {
@@ -750,7 +796,7 @@ function SegmentRuleModal(props: {
                     }} />
                 </MasterField>
                 <MasterField label="Regulatory Status" required error={errors.reg}>
-                  <MasterPicker single flat hideCount searchable={false} rowIcon={false} disabled={!docType}
+                  <MasterPicker single flat hideCount searchable={false} rowIcon={false} disabled={stage1Locked || !docType}
                     placeholder={docType ? 'Select Regulatory Status' : 'Select Document Type First'} groupTitle="Regulatory status" noun="regulatory status"
                     selected={reg ? [reg] : []} options={SR_REGS}
                     onChange={v => { if (v[0] === 'highly' || v[0] === 'less') { setReg(v[0]); setSegCode(''); clearErr('reg'); } }} />
@@ -758,13 +804,15 @@ function SegmentRuleModal(props: {
                 <MasterField label="Segment" required error={errors.seg}
                   badge={reg ? `${segRegTotal} available` : undefined}>
                   <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart noun="segment" menuMinWidth={460} rows={5}
-                    disabled={!reg} loading={segLoading} onSearch={setSegQ} total={segMore} onMore={loadMoreSegs}
+                    disabled={stage1Locked || !reg} loading={segLoading} onSearch={setSegQ} total={segMore} onMore={loadMoreSegs}
                     placeholder={reg ? `Select ${regLabel} Segment` : 'Select Regulatory Status First'}
                     searchPlaceholder="Search segment name or SG code"
                     groupTitle={`${regLabel} Segments · Segment Master`}
                     selected={segCode ? [segCode] : []}
                     options={segments.map(sg => ({
                       value: sg.code, title: sg.name, code: sg.code, icon: SR_ICON.grid,
+                      // Inactive segments are listed too, greyed out and not pickable (as in the T&C / CTC pickers).
+                      ...((sg.status ?? 'active').toLowerCase() === 'inactive' ? { off: `${sg.name} · Inactive segment · cannot be selected` } : {}),
                       meta: [{ text: `Customer ≠ Consignee: ${sg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}` }],
                       end: sg.regulatory_status === 'highly' ? <MkPill tone="red" dot>High Regulatory</MkPill> : <MkPill tone="green" dot>Low Regulatory</MkPill>,
                     }))}
@@ -776,6 +824,9 @@ function SegmentRuleModal(props: {
                     }} />
                 </MasterField>
               </MasterFormGrid>
+              {stage1Locked && (
+                <MasterFieldNote>Locked — this segment is in use ({segUsedIn.join(', ')}), so its document type, regulatory status and segment can't change. The CLM documents in the next step can still be edited.</MasterFieldNote>
+              )}
               {!existing && matchedRule && (
                 <MasterPopupInfo title={`A rule already exists for this segment (${matchedRule.rule_code})`}
                   note="Save will update that rule instead of creating a new one.">{null}</MasterPopupInfo>
@@ -821,7 +872,7 @@ function SegmentRuleModal(props: {
                   <MasterTable columns={docShimColumns} rows={DOC_SHIM_ROWS} rowKey={i => i} empty={null} />
                 ) : (
                   <MasterTable columns={docColumns} rows={pagedDocs} rowKey={r => r.d.id}
-                    rowClassName={r => (docSel[activeCat]?.[r.d.code] ? 'is-sel' : undefined)}
+                    rowClassName={r => [docSel[activeCat]?.[r.d.code] && 'is-sel', docOff(r.d) && 'is-off'].filter(Boolean).join(' ') || undefined}
                     empty={docQuery
                       ? <MasterListEmpty className="clp-empty" icon={SR_ICON.doc} title={`No ${CAT_LABELS[activeCat]} documents match`}>Try another document name, code or authority, or clear the search.</MasterListEmpty>
                       : <MasterListEmpty className="clp-empty" icon={SR_ICON.doc} title={`No active ${CAT_LABELS[activeCat]} documents`}>Add them in the {CAT_LABELS[activeCat]} master first.</MasterListEmpty>} />

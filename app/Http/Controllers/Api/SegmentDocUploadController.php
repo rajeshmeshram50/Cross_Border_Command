@@ -903,20 +903,22 @@ class SegmentDocUploadController extends Controller
         $leadQ = Lead::where('client_id', $cid);
         if ($type === 'customer') $leadQ->where('customer_id', $entityId);
         else                      $leadQ->where('consignee_id', $entityId);
-        $leads = $leadQ->get(['id', 'opp_code', 'customer_id', 'consignee_id']);
+        $leads = $leadQ->get(['id', 'opp_code', 'customer_id', 'consignee_id', 'created_at']);
         if ($leads->isEmpty()) return [];
 
         $leadIds = $leads->pluck('id')->all();
         $shipLeadIds = [];
         $shipCodeByLead = [];
+        $shipDateByLead = [];
         ShipmentOrder::where('client_id', $cid)
             ->whereIn('lead_id', $leadIds)
             ->orderBy('id')
-            ->get(['lead_id', 'shipment_code'])
-            ->each(function ($s) use (&$shipLeadIds, &$shipCodeByLead) {
+            ->get(['lead_id', 'shipment_code', 'created_at'])
+            ->each(function ($s) use (&$shipLeadIds, &$shipCodeByLead, &$shipDateByLead) {
                 $lid = (int) $s->lead_id;
                 $shipLeadIds[$lid] = true;
                 if ($s->shipment_code) $shipCodeByLead[$lid] = $s->shipment_code;
+                $shipDateByLead[$lid] = $s->created_at;
             });
 
         $custIds = $leads->pluck('customer_id')->filter()->unique()->all();
@@ -965,9 +967,12 @@ class SegmentDocUploadController extends Controller
         $dealCtx = $this->prefetchDealContext($cid, $piByLead, $piIds);
 
         $needsByLead = [];
-        foreach (DB::table('clm_lead_doc_needs')->whereIn('lead_id', $leadIds)->get(['lead_id', 'doc_kind', 'doc_id', 'needed']) as $n) {
+        $attachedAtByLead = [];
+        foreach (DB::table('clm_lead_doc_needs')->whereIn('lead_id', $leadIds)->get(['lead_id', 'doc_kind', 'doc_id', 'needed', 'updated_at']) as $n) {
             $needsByLead[(int) $n->lead_id][$n->doc_kind . ':' . $n->doc_id] = (bool) $n->needed;
+            if ($n->needed && $n->updated_at) $attachedAtByLead[(int) $n->lead_id][$n->doc_kind . ':' . $n->doc_id] = $n->updated_at;
         }
+        $iso = fn($d) => $d ? \Illuminate\Support\Carbon::parse($d)->toISOString() : null;
 
         $dedupe = function (array $rows): array {
             $seen = [];
@@ -993,10 +998,16 @@ class SegmentDocUploadController extends Controller
             $buyerIsConsignee = !$cons || (bool) ($cons->same_as_customer ?? false);
 
             $applicable = $this->applicableShipmentDocs($lead, $cid, $reqs, $owner->segment ?? null, $dealCtx, $needsByLead[$lid] ?? [], $buyerIsConsignee);
-            $tradeBuyer = $applicable['trade_docs_buyer'];
-            $tradeCons  = $applicable['trade_docs_consignee'];
-            $agrBuyer   = $applicable['agreements_buyer'];
-            $agrCons    = $applicable['agreements_consignee'];
+            // generated_at: when the document was attached to the deal (marked needed), else the PI date.
+            $latestPi   = ($piByLead->get($lid) ?? collect())->last();
+            $piMadeAt   = $latestPi?->created_at;
+            $withGenerated = fn(array $rows) => array_map(fn($r) => $r + [
+                'generated_at' => $iso($attachedAtByLead[$lid][($r['doc_type'] ?? '') . ':' . ($r['db_id'] ?? '')] ?? $piMadeAt),
+            ], $rows);
+            $tradeBuyer = $withGenerated($applicable['trade_docs_buyer']);
+            $tradeCons  = $withGenerated($applicable['trade_docs_consignee']);
+            $agrBuyer   = $withGenerated($applicable['agreements_buyer']);
+            $agrCons    = $withGenerated($applicable['agreements_consignee']);
 
             foreach (($piByLead->get($lid) ?? collect()) as $pi) {
                 $sigReq    = $piSigReq[(int) $pi->id] ?? null;
@@ -1028,6 +1039,7 @@ class SegmentDocUploadController extends Controller
                     'signed_url'  => $signedUrl,
                     'pi_id'       => (int) $pi->id,
                     'pi_code'     => (string) ($pi->code ?: ('PI-' . $pi->id)),
+                    'generated_at' => $iso($pi->created_at),
                 ];
                 array_unshift($tradeBuyer, $piRow);
             }
@@ -1049,6 +1061,8 @@ class SegmentDocUploadController extends Controller
                 'id'             => $lid,
                 'shipment_id'    => $shipCodeByLead[$lid] ?? ('SHP-' . str_pad((string) $lid, 3, '0', STR_PAD_LEFT)),
                 'opportunity_id' => $lead->opp_code ?: ('OPP-' . $lid),
+                'shipment_date'    => $iso($shipDateByLead[$lid] ?? null),
+                'opportunity_date' => $iso($lead->created_at),
                 'customer'       => optional($custById->get($lead->customer_id))->company_name ?: ($type === 'customer' ? $owner->company_name : '—'),
                 'consignee'      => $cons->company_name ?? '—',
                 'country'        => '',

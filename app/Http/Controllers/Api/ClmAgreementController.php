@@ -533,6 +533,8 @@ class ClmAgreementController extends Controller
 
         $row = $lookup->firstOrFail();
         $row->setAttribute('created_by_name', $row->creator?->name);
+        // Picked in a lead (a signature request drafted, sent or signed): the edit wizard freezes Stage 1.
+        $row->setAttribute('in_lead', ClmSignatureRequest::hasReferencingDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_AGREEMENT));
         return response()->json(['status' => true, 'data' => $row]);
     }
 
@@ -783,11 +785,20 @@ class ClmAgreementController extends Controller
         $buyerEqualsConsignee = !$consignee || (bool) ($consignee->same_as_customer ?? false);
 
         $needs = [];
+        $attachedAt = [];
         if (Schema::hasTable('clm_lead_doc_needs')) {
             foreach (DB::table('clm_lead_doc_needs')->where('lead_id', $lead->id)->get() as $n) {
                 $needs[$n->doc_kind . ':' . $n->doc_id] = (bool) $n->needed;
+                if ($n->needed && $n->updated_at) $attachedAt[$n->doc_kind . ':' . $n->doc_id] = $n->updated_at;
             }
         }
+        $iso = fn($d) => $d ? \Illuminate\Support\Carbon::parse($d)->toISOString() : null;
+        // generated_at: when the document was attached to the deal (marked needed), else the PI (or quotation) date.
+        $generatedAt = fn(string $kind, $id) => $iso($attachedAt[$kind . ':' . $id] ?? $source?->created_at);
+        $shipment = \App\Models\ShipmentOrder::where('client_id', $user->client_id)
+            ->where('lead_id', $lead->id)
+            ->orderByDesc('id')
+            ->first(['id', 'shipment_code', 'created_at']);
 
         $piDocSig = $pi
             ? ClmSignatureRequest::where('client_id', $user->client_id)
@@ -805,7 +816,7 @@ class ClmAgreementController extends Controller
                 ->filter(fn (ClmAgreementLibrary $a) => $this->partyIncluded($a->party, $buyerEqualsConsignee))
                 ->values();
 
-            $agreementsOut = $agreements->map(function (ClmAgreementLibrary $a) use ($latestPerAgreement, $needs, $light) {
+            $agreementsOut = $agreements->map(function (ClmAgreementLibrary $a) use ($latestPerAgreement, $needs, $light, $generatedAt) {
                 $req = $latestPerAgreement[$a->id] ?? null;
                 $sigOut = null;
                 if ($req) {
@@ -834,6 +845,7 @@ class ClmAgreementController extends Controller
                     'needed'         => $needs['agreement:' . $a->id] ?? null,
                     'updated_at'     => optional($a->updated_at)->toDateString(),
                     'signature_request' => $sigOut,
+                    'generated_at'   => $generatedAt('agreement', $a->id),
                     'content'        => $light ? null : $a->content,
                     'header_config'  => is_array($a->header_config) ? $a->header_config : null,
                     'footer_config'  => is_array($a->footer_config) ? $a->footer_config : null,
@@ -846,7 +858,10 @@ class ClmAgreementController extends Controller
                 'name'       => $seg->name,
                 'regulatory' => $seg->regulatory_status,
                 'agreements' => $agreementsOut,
-                'trade_documents' => $this->segmentTradeDocs($seg, (int) $user->client_id, $partyOwners, $latestPerTradeDoc, $needs, $buyerEqualsConsignee, $tdUploadsByOwner),
+                'trade_documents' => array_map(
+                    fn($d) => $d + ['generated_at' => $generatedAt('trade_doc', $d['db_id'] ?? '')],
+                    $this->segmentTradeDocs($seg, (int) $user->client_id, $partyOwners, $latestPerTradeDoc, $needs, $buyerEqualsConsignee, $tdUploadsByOwner),
+                ),
             ];
         }
 
@@ -864,7 +879,10 @@ class ClmAgreementController extends Controller
                 'buyerEqualsConsignee' => $buyerEqualsConsignee,
                 'lead' => [
                     'id'   => $lead->id,
-                    'code' => $lead->opportunity_code ?? null,
+                    'code' => $lead->opp_code ?? null,
+                    'opportunity_date' => $iso($lead->created_at),
+                    'shipment_code'    => $shipment?->shipment_code,
+                    'shipment_date'    => $iso($shipment?->created_at),
                     'customer' => $customer ? [
                         'id'      => $customer->id,
                         'code'    => $customer->customer_code,
@@ -891,6 +909,7 @@ class ClmAgreementController extends Controller
                     'pi_id'   => (int) $pi->id,
                     'pi_code' => (string) ($pi->code ?: ('PI-' . $pi->id)),
                     'name'    => 'Proforma Invoice (' . ($pi->code ?: ('PI-' . $pi->id)) . ')',
+                    'generated_at' => $iso($pi->created_at),
                     'status'  => $piDocSig?->status ?? 'Pending',
                     'signature_request' => $piDocSig ? (function () use ($piDocSig) {
                         $signedPaths = is_array($piDocSig->signed_document_paths) ? $piDocSig->signed_document_paths : [];

@@ -141,7 +141,7 @@ export default function ClmDocTypeModal({ kind: kindKey = 'trade', existing, cod
             <MasterAutoInput value={code} label={kind.idLabel} />
           </MasterField>
           <MasterField label={kind.nameLabel} required error={errs.name}>
-            <MasterInput autoFocus maxLength={NAME_MAX} value={name} placeholder={kind.namePh}
+            <MasterInput autoFocus={!existing} maxLength={NAME_MAX} value={name} placeholder={kind.namePh}
               onChange={e => { setName(capitalizeFirst(e.target.value)); setErrs(p => ({ ...p, name: undefined })); }}
               onKeyDown={e => {
                 if (e.key !== 'Enter') return;

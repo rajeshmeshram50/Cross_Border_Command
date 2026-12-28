@@ -324,8 +324,9 @@ export default function SalesTodo() {
           ]} />
         }>
           <MasterSearch name="meeting-planner-search" value={search} onSearch={v => { setSearch(v); setPage(1); }}
-            /* Says exactly what the server searches (SalesTodoController::index): code, OPP ID, person, email, platform / meeting type, venue. */
-            placeholder={`Search ${unit} meetings by code, opportunity ID, person, email or ${virt ? 'platform' : 'meeting type or venue'}...`} />
+            /* The server (SalesTodoController::listMeetings) searches every list column: code, OPP ID, customer, person, email,
+               contact, platform / meeting type, link / venue, agenda, date (25-Mar-2027), times (12:00 PM) and status. */
+            placeholder={`Search ${unit} meetings by code, opportunity ID, person, email, contact, ${virt ? 'platform, link' : 'meeting type, venue'}, date or status...`} />
           <div className="mk-viewsw" role="tablist" aria-label="View">
             <button type="button" role="tab" aria-selected={view === 'list'} className={`mk-viewsw__b${view === 'list' ? ' is-on' : ''}`} title="List view" aria-label="List view" onClick={() => setView('list')}>{MasterIcon.list(16)}</button>
             <button type="button" role="tab" aria-selected={view === 'cal'} className={`mk-viewsw__b${view === 'cal' ? ' is-on' : ''}`} title="Calendar view" aria-label="Calendar view" onClick={() => setView('cal')}>{MasterIcon.calendar(16)}</button>

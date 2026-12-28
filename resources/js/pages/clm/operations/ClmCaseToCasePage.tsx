@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
-  MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
+  MasterScrollArea, MasterTable, MasterListEmpty, MasterIcon,
   MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
@@ -371,7 +371,7 @@ export default function ClmCaseToCasePage() {
                 ? <>Try a different CTC ID, title, agreement type or counterparty.</>
                 : EMPTY[tab][1]
                   ? <>{EMPTY[tab][1]}</>
-                  : <>Use <MasterListEmptyAction onClick={openCreate}>Create CTC Contract</MasterListEmptyAction> to create the first record.</>}
+                  : <>Use <b>Create CTC Contract</b> to create the first record.</>}
             </MasterListEmpty>
           ) : (
             <MasterTable columns={columns} rows={pg.slice} rowKey={r => `${r.id}-${r.dbId ?? ''}`} empty="" />

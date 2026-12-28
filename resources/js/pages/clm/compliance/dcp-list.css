@@ -34,6 +34,9 @@
 .dcp-docs .mk-tbl thead th { position: sticky; top: 0; z-index: 2; }
 .dcp-cb { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 1.5px solid #bfe9f1; border-radius: 6px; background: #fff; color: transparent; cursor: pointer; vertical-align: middle; transition: all .12s; }
 .dcp-cb:hover { border-color: var(--mk-teal-400); }
+.dcp-cb:disabled { cursor: not-allowed; }
+.dcp-cb:disabled:hover { border-color: #bfe9f1; }
+.dcp-cb.is-on:disabled:hover { border-color: transparent; }
 .dcp-cb.is-on { border-color: transparent; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff; }
 .dcp-cb > i { width: 8px; height: 2px; border-radius: 2px; background: #fff; }
 .dcp-req { display: inline-flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid #e3edf1; border-radius: 11px; background: linear-gradient(#f8fbfc, #eff5f8); box-shadow: inset 0 1px 3px rgba(15, 58, 77, .05); }

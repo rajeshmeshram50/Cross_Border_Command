@@ -414,6 +414,7 @@ class ClmSignatureController extends Controller
             ];
             $sigReq->created_by          = Auth::id();
             $sigReq->save();
+            $this->storeSentCopies($sigReq, $tempPaths, $filenames);
 
             $message = $finalStatus === 'inprogress'
                 ? 'Documents sent for signature successfully.'
@@ -726,6 +727,7 @@ class ClmSignatureController extends Controller
             ];
             $sigReq->created_by = Auth::id();
             $sigReq->save();
+            $this->storeSentCopies($sigReq, $tempPaths, $filenames);
 
             $isBulk = $orderedAgreements->count() > 1;
             $message = $finalStatus === 'inprogress'
@@ -928,6 +930,7 @@ class ClmSignatureController extends Controller
             ];
             $sigReq->created_by = Auth::id();
             $sigReq->save();
+            $this->storeSentCopies($sigReq, $tempPaths, $filenames);
 
             $perSigner = (array) (($data['document_settings'] ?? [])[$c->id]
                 ?? ($data['document_settings'] ?? [])[(string) $c->id] ?? []);
@@ -1585,6 +1588,7 @@ class ClmSignatureController extends Controller
             ];
             $sigReq->created_by = Auth::id();
             $sigReq->save();
+            $this->storeSentCopies($sigReq, [$tempPath], [$rendered['filename']]);
 
             $label   = $docKind === 'quotation' ? 'Quotation' : 'Proforma Invoice';
 
@@ -2267,15 +2271,90 @@ class ClmSignatureController extends Controller
 
         $entry = $paths[$index] ?? null;
         $path  = is_array($entry) ? ($entry['path'] ?? null) : null;
+        $state = 'signed';
 
         if (!$path || !Storage::disk('public')->exists($path)) {
-            return response()->json(['status' => false, 'message' => 'Signed document not found'], 404);
+            // A signed document shows only its signed copy.
+            if ($row->status === 'completed') {
+                return response()->json(['status' => false, 'message' => 'Signed document not found'], 404);
+            }
+            // Not signed yet: the copy that was sent.
+            $path  = $this->sentCopyPath($row, $index);
+            $state = 'sent';
+        }
+        if (!$path) {
+            return response()->json(['status' => false, 'message' => 'Document not found'], 404);
         }
 
         return response(Storage::disk('public')->get($path), 200, [
-            'Content-Type'        => 'application/pdf',
-            'Content-Disposition' => $disposition . '; filename="' . basename($path) . '"',
+            'Content-Type'          => 'application/pdf',
+            'Content-Disposition'   => $disposition . '; filename="' . basename($path) . '"',
+            'X-Document-State'      => $state,
+            'Access-Control-Expose-Headers' => 'X-Document-State',
         ]);
+    }
+
+    /** Keep a copy of each PDF sent to Zoho, so a sent but unsigned document can be previewed. Never fails the send. */
+    private function storeSentCopies(ClmSignatureRequest $sr, array $pdfPaths, array $filenames): void
+    {
+        try {
+            $disk  = Storage::disk('public');
+            $saved = [];
+            foreach (array_values($pdfPaths) as $i => $tmp) {
+                if (!is_string($tmp) || !is_file($tmp)) continue;
+                $name = Str::slug((string) ($filenames[$i] ?? '')) ?: ('document_' . ($i + 1));
+                $path = 'signed_documents/sent/' . $sr->id . '/' . ($i + 1) . '_' . $name . '.pdf';
+                if ($disk->put($path, file_get_contents($tmp)) === false) continue;
+                $saved[] = ['index' => $i, 'path' => $path, 'name' => $name . '.pdf'];
+            }
+            if ($saved) {
+                $sr->sent_document_paths = $saved;
+                $sr->saveQuietly();
+            }
+        } catch (\Throwable $e) {
+            Log::warning("Saving the sent copy failed for sig {$sr->id}: " . $e->getMessage());
+        }
+    }
+
+    /** Path of the sent copy of document $index: the one saved at send time, else fetched from Zoho once and kept. */
+    private function sentCopyPath(ClmSignatureRequest $row, int $index): ?string
+    {
+        $disk = Storage::disk('public');
+        foreach ((array) ($row->sent_document_paths ?? []) as $e) {
+            if (is_array($e) && (int) ($e['index'] ?? -1) === $index && !empty($e['path']) && $disk->exists($e['path'])) {
+                return $e['path'];
+            }
+        }
+
+        // Sent before copies were kept: fetch it from Zoho.
+        if (!$row->zoho_request_id) return null;
+        $docIds = array_values(array_filter(array_map(
+            fn($d) => is_array($d) ? ($d['document_id'] ?? null) : $d,
+            is_array($row->zoho_document_ids) ? $row->zoho_document_ids : []
+        )));
+        $docId = $docIds[$index] ?? null;
+        if (!$docId && $index > 0) return null;
+
+        try {
+            $pdf = $docId
+                ? $this->zoho->downloadDocumentPdf($row->zoho_request_id, (string) $docId)
+                : $this->zoho->downloadRequestPdf($row->zoho_request_id);
+            if (substr((string) $pdf, 0, 4) !== '%PDF') return null;
+
+            $names = is_array($row->document_names) ? array_values($row->document_names) : [];
+            $name  = Str::slug((string) ($names[$index] ?? $row->request_name ?? '')) ?: ('document_' . ($index + 1));
+            $path  = 'signed_documents/sent/' . $row->id . '/' . ($index + 1) . '_' . $name . '.pdf';
+            if ($disk->put($path, $pdf) === false) return null;
+
+            $list = array_values(array_filter((array) ($row->sent_document_paths ?? []), fn($e) => is_array($e) && (int) ($e['index'] ?? -1) !== $index));
+            $list[] = ['index' => $index, 'path' => $path, 'name' => $name . '.pdf'];
+            $row->sent_document_paths = $list;
+            $row->saveQuietly();
+            return $path;
+        } catch (\Throwable $e) {
+            Log::warning("Sent document fetch failed for sig {$row->id}: " . $e->getMessage());
+            return null;
+        }
     }
 
     public function viewCertificate(Request $request, $id)
