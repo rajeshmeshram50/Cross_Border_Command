@@ -7,7 +7,7 @@ import { Shimmer, ShimmerTable } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
 import { useSelectionLock } from '../../../hooks/useSelectionLock';
 import { bustAllMasterBundles } from '../../../utils/bustMasterBundles';
-import { CLM_CSS, PER_PAGE, plural } from '../shared/clmShared';
+import { PER_PAGE, plural } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import {
@@ -121,20 +121,17 @@ export function SegmentRuleQuickAdd({ segmentCode, authorities, onClose, onSaved
 }) {
   const toast = useToast();
   return (
-    <>
-      <style>{CLM_CSS}</style>
-      <SegmentRuleModal
-        prefillSegmentCode={segmentCode}
-        existing={null}
-        authorities={authorities}
-        onClose={onClose}
-        onSave={async (form, ruleId) => {
-          const res = await saveSegmentRule(toast, form, ruleId);
-          if (res === true) { onSaved?.(); onClose(); return; }
-          return res;
-        }}
-      />
-    </>
+    <SegmentRuleModal
+      prefillSegmentCode={segmentCode}
+      existing={null}
+      authorities={authorities}
+      onClose={onClose}
+      onSave={async (form, ruleId) => {
+        const res = await saveSegmentRule(toast, form, ruleId);
+        if (res === true) { onSaved?.(); onClose(); return; }
+        return res;
+      }}
+    />
   );
 }
 const docCountOf = (r: SegRule, key: keyof DocSelections) =>
@@ -301,7 +298,6 @@ export default function ClmDcpPage() {
 
   return (
     <MasterPage className="clm-page dcpl">
-      {modalOpen && <style>{CLM_CSS}</style>}
 
       <MasterHeader
         icon={ICO.hDcp}
@@ -428,7 +424,7 @@ const DOC_SHIM: Record<string, [number | string, number, number]> = {
 const DOC_SHIM_ROWS = Array.from({ length: SR_DOC_PAGE }, (_, i) => i);
 const docShimCell = (key: string, left?: boolean) => {
   const [w, h, r] = DOC_SHIM[key] ?? ['60%', 12, 4];
-  return <Shimmer width={w} height={h} radius={r} style={left ? undefined : { margin: '0 auto' }} />;
+  return <Shimmer width={w} height={h} radius={r} className={left ? undefined : 'dcp-shim-c'} />;
 };
 const CAT_NOUN: Record<keyof DocSelections, string> = { kyc: 'KYC Document', dd: 'DD Document', tl: 'Trade License', qc: 'QC Document' };
 const CAT_URL: Record<keyof DocSelections, string> = {

@@ -115,13 +115,13 @@ export const MARGIN_WIDE = 144 - PAGE_GUTTER;
 const PAGE_COLOURS: [string, string][] = [['#ffffff', 'White'], ['#fffdf5', 'Ivory'], ['#f5fdff', 'Ice'], ['#f7fef9', 'Mint']];
 const inches = (px: number) => `${Math.round((px / 96) * 100) / 100} in`;
 type StyleKey = 'p' | 'title' | 'subtitle' | 1 | 2 | 3;
-const STYLES: { v: StyleKey; t: string; k: string; st: CSSProperties }[] = [
-  { v: 'p', t: 'Normal text', k: 'Ctrl+Alt+0', st: { font: '400 13px Arial', color: 'var(--cde-st-ink)' } },
-  { v: 'title', t: 'Title', k: '', st: { font: '400 20px Arial', color: 'var(--cde-st-ink)' } },
-  { v: 'subtitle', t: 'Subtitle', k: '', st: { font: '400 15px Arial', color: 'var(--cde-st-sub)' } },
-  { v: 1, t: 'Heading 1', k: 'Ctrl+Alt+1', st: { font: '400 18px Arial', color: 'var(--cde-st-ink)' } },
-  { v: 2, t: 'Heading 2', k: 'Ctrl+Alt+2', st: { font: '400 15.5px Arial', color: 'var(--cde-st-ink)' } },
-  { v: 3, t: 'Heading 3', k: 'Ctrl+Alt+3', st: { font: '700 13.5px Arial', color: 'var(--cde-st-sub)' } },
+const STYLES: { v: StyleKey; t: string; k: string; cls: string }[] = [
+  { v: 'p', t: 'Normal text', k: 'Ctrl+Alt+0', cls: 'cde-st--p' },
+  { v: 'title', t: 'Title', k: '', cls: 'cde-st--title' },
+  { v: 'subtitle', t: 'Subtitle', k: '', cls: 'cde-st--subtitle' },
+  { v: 1, t: 'Heading 1', k: 'Ctrl+Alt+1', cls: 'cde-st--h1' },
+  { v: 2, t: 'Heading 2', k: 'Ctrl+Alt+2', cls: 'cde-st--h2' },
+  { v: 3, t: 'Heading 3', k: 'Ctrl+Alt+3', cls: 'cde-st--h3' },
 ];
 const CHARS = '₹ € £ $ ¥ ¢ © ® ™ ° ± × ÷ ≠ ≤ ≥ ≈ ∞ √ µ § ¶ • · … – — ‘ ’ “ ” « » ← → ↑ ↓ ↔ ⇒ ⇔ ✓ ✔ ✗ ✘ ★ ☆ ♦ ● ○ ■ □ ▲ ½ ¼ ¾ ¹ ² ³ α β γ δ π Σ Ω ∆ ∑ ∏ ∫ ✉ ☎ ⚠'.split(' ');
 const FIGMA_LH = ['1', '1.15', '1.5', '2'];
@@ -179,6 +179,7 @@ type Item = {
   on?: boolean;
   dis?: boolean;
   st?: CSSProperties;
+  cls?: string;
   fn?: () => void;
   sub?: Entry[] | (() => Entry[]);
   panel?: () => ReactNode;
@@ -234,7 +235,7 @@ function MenuLevel({ level, depth, onHover }: { level: Level; depth: number; onH
             onMouseEnter={e => onHover(depth, it, e.currentTarget)}
             onClick={e => { if (it.dis) return; if (it.sub || it.panel) onHover(depth, it, e.currentTarget); else it.fn?.(); }}>
             <span className="cde-mn__ic">{it.ic ? <Ic n={it.ic} s={15} /> : it.on ? <Ic n="tick" s={15} w={2.6} /> : null}</span>
-            <span className="cde-mn__t" style={it.st}>{it.t}</span>
+            <span className={it.cls ? `cde-mn__t ${it.cls}` : 'cde-mn__t'} style={it.st}>{it.t}</span>
             {it.k && <span className="cde-mn__k">{it.k}</span>}
             {(it.sub || it.panel) && <span className="cde-mn__k"><Ic n="right" s={13} /></span>}
           </button>
@@ -601,7 +602,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
   const styleItems = (): Entry[] => {
     const cur = styleOf(editor);
     const kit = hasDocKit(editor);
-    return STYLES.filter(x => kit || typeof x.v === 'number' || x.v === 'p').map(x => ({ t: x.t, k: x.k || undefined, on: cur === x.t, st: x.st, fn: () => setStyle(x.v) }));
+    return STYLES.filter(x => kit || typeof x.v === 'number' || x.v === 'p').map(x => ({ t: x.t, k: x.k || undefined, on: cur === x.t, cls: x.cls, fn: () => setStyle(x.v) }));
   };
 
   const placeholderItems = (): Entry[] => (actions.placeholders?.() ?? []).map(g => ({
@@ -1163,9 +1164,9 @@ function PageSetupDialog({ setup, margins, onApply, onClose }: {
 }
 
 export type ClmWordImportMode = 'replace' | 'insert' | 'append';
-export const WORD_IMPORT_ACCEPT = '.docx,.doc,.htm,.html,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword';
+export const WORD_IMPORT_ACCEPT = '.docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword';
 export const wordImportExt = (file: File) => (/\.([^.]+)$/.exec(file.name)?.[1] ?? '').toLowerCase();
-const WORD_IMPORT_EXTS = ['docx', 'doc', 'htm', 'html', 'txt'];
+const WORD_IMPORT_EXTS = ['docx', 'doc'];
 const WORD_IMPORT_MAX_BYTES = 15 * 1024 * 1024;
 const WORD_IMPORT_MODES: { value: ClmWordImportMode; title: string; desc: string }[] = [
   { value: 'replace', title: 'Replace document', desc: 'Clears the current content and loads the newly uploaded document' },
@@ -1182,7 +1183,7 @@ export function ClmWordImportDialog({ file, replacing, noun, busy, error, onImpo
   useDialogEsc(true);
   const ext = wordImportExt(file);
   const invalid = !WORD_IMPORT_EXTS.includes(ext)
-    ? 'Only Word documents (.docx, .doc), web pages (.html) and text files (.txt) can be uploaded.'
+    ? 'Only Word documents (.docx, .doc) can be uploaded.'
     : file.size > WORD_IMPORT_MAX_BYTES ? 'This file is larger than 15 MB. Please upload a smaller document.' : '';
   const message = invalid || error;
   const modes = replacing ? WORD_IMPORT_MODES : [{ value: 'replace' as const, title: 'Upload document', desc: `Loads the uploaded content into the editor as the ${noun} body` }];
@@ -1192,7 +1193,7 @@ export function ClmWordImportDialog({ file, replacing, noun, busy, error, onImpo
       title={replacing ? 'Replace Word Document' : 'Upload Word Document'}
       sub={replacing ? 'Replace or add to the current draft with another Word document' : `Bring an existing Word document into the ${noun} editor`}
       onClose={onClose}
-      footerStart={<MasterPopupNote icon={<Ic n="info" s={13} />}>.docx, .doc, .html, .txt · max 15 MB</MasterPopupNote>}
+      footerStart={<MasterPopupNote icon={<Ic n="info" s={13} />}>.docx, .doc · max 15 MB</MasterPopupNote>}
       footer={invalid ? <>
         <MasterPopupButton onClick={onPickAnother}><Ic n="dl" s={15} />Choose another file</MasterPopupButton>
         <MasterPopupButton primary onClick={onClose}>Close</MasterPopupButton>

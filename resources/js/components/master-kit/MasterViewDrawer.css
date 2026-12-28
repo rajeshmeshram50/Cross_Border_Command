@@ -271,7 +271,7 @@
   padding: 0 10px;
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(135deg, #22d3ee, #0891b2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   color: #fff;
   font: 700 10px/1 'DM Sans', sans-serif;
   box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6);

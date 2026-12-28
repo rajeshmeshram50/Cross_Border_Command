@@ -87,7 +87,7 @@ function Ring({ value }: { value: number }) {
   return (
     <span className="csp-ring">
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-        <defs><linearGradient id="cspRing" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#22d3ee" /><stop offset="55%" stopColor="#0891b2" /><stop offset="100%" stopColor="#0e7490" /></linearGradient></defs>
+        <defs><linearGradient id="cspRing" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#0e7490" /><stop offset="50%" stopColor="#0891b2" /><stop offset="100%" stopColor="#06b6d4" /></linearGradient></defs>
         <circle cx={size / 2} cy={size / 2} r={r} className="csp-ring__bg" />
         <circle cx={size / 2} cy={size / 2} r={r} className="csp-ring__fg" strokeDasharray={c.toFixed(1)} strokeDashoffset={(c * (1 - value / 100)).toFixed(1)} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
       </svg>
