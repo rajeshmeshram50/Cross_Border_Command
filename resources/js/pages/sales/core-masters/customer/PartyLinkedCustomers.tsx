@@ -7,7 +7,7 @@ import {
   MasterPopupSearch, MasterPopupTableBox, MasterRadioList, type MasterRadioOption, MasterTable, MkAction, MkActions, MkBadge, MkClip,
   MkCode, MkDash, MkEntity, MkId, MkLine, MkPerson, MkPill, MkSr, MkStack, MkTag, MasterIcon,
 } from '../../../../components/master-kit';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, contactsOf, type PartyContact, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, contactsOf, type PartyContact, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
 import { isDomesticCountry, mailComposeLink } from '../partyOrigin';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { ic as cic, I as CI, PartyLocCell } from './CustomerConsigneesModal';
@@ -104,16 +104,20 @@ function CustomerMultiPick({ results, total, onSearch, value, onChange, origin, 
   const options = [...value, ...results.filter(c => !value.some(v => v.db_id === c.db_id))];
   const byId = new Map(options.map(c => [String(c.db_id), c]));
   const sourcesOf = useSameAsSources(options.filter(c => c.sameAsCount > 0).map(c => c.db_id));
+  const docsStatus = usePickDocsStatus('customer', value.map(c => c.db_id));
   const usedTag = (c: LinkCust): MasterPickOption['tag'] => {
     const src = sourcesOf(c.db_id);
     return src.length
       ? { label: `Used for Consignee – ${src[0].code}${src.length > 1 ? ` +${src.length - 1}` : ''}`, tone: 'amber', icon: lcIc(LC_I.copy, 10), title: `Already used as the Same as Customer source for ${src.map(s => `${s.code} ${s.name}`.trim()).join(', ')} — can only be linked` }
       : { label: 'Used for Consignee', tone: 'amber', icon: lcIc(LC_I.copy, 10), title: 'Already the Same as Customer source of another consignee — can only be linked' };
   };
-  const opts = options.map(c => lcOption(c,
-    primaryTag && value[0]?.db_id === c.db_id ? { label: 'Primary', icon: MasterIcon.check(10), title: 'The first customer picked is the primary' }
-      : c.sameAsCount > 0 ? usedTag(c)
-        : undefined));
+  const opts = options.map(c => ({
+    ...lcOption(c,
+      primaryTag && value[0]?.db_id === c.db_id ? { label: 'Primary', icon: MasterIcon.check(10), title: 'The first customer picked is the primary' }
+        : c.sameAsCount > 0 ? usedTag(c)
+          : undefined),
+    status: docsStatus(c.db_id, lcStatus(c)),
+  }));
   return (
     <MasterPicker
       options={opts}
@@ -335,6 +339,7 @@ export function SameAsPop({ linked, sameAsId, ownSourceId, busy, onApply, onTurn
   const usedElsewhere = (c: LinkCust) => c.sameAsCount > 0 && c.db_id !== ownSourceId;
   const free = linked.filter(c => !usedElsewhere(c));
   const [pick, setPick] = useState<number | null>(sameAsId ?? (free.length === 1 ? free[0].db_id : null));
+  const docsStatus = usePickDocsStatus('customer', linked.map(c => c.db_id));
   /* Rows: category · place · "N addresses & contacts" (the contact name when the count is unknown). */
   const options: MasterRadioOption[] = linked.map(c => {
     const used = usedElsewhere(c);
@@ -346,7 +351,7 @@ export function SameAsPop({ linked, sameAsId, ownSourceId, busy, onApply, onTurn
         { icon: MasterIcon.mapPin(11), text: [c.state, c.country].filter(Boolean).join(', ') || '—' },
         nAddr ? { icon: lcIc(LC_I.users, 11), text: `${nAddr} address${nAddr === 1 ? '' : 'es'} & contact${nAddr === 1 ? '' : 's'}` } : { icon: MasterIcon.user(11), text: c.contact || '—' },
       ],
-      status: { label: lcStatus(c), ok: lcStatus(c) === 'Compliant' },
+      status: docsStatus(c.db_id, lcStatus(c)),
       badges: [
         ...(used ? [{ label: 'Used for another consignee', tone: 'amber' as const, icon: lcIc(LC_I.copy, 10) }, { label: 'Link only', tone: 'dashed' as const }] : []),
         ...(sameAsId === c.db_id ? [{ label: 'Current source', tone: 'dashed' as const }] : []),
