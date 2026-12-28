@@ -158,7 +158,7 @@ function salesLeafPath(id: string): string {
     case 'sales.lead_ack_master':      return '/sales/lead-ack-master';
     case 'sales.workplace':            return '/sales/lead-worksheet';
     case 'sales.analytics':            return '/sales/analytics';
-    case 'sales.productivity_tracker': return '/sales/todo';
+    case 'sales.productivity_tracker': return '/sales/meeting-planner';
     case 'sales.quotation_vs_pi':      return '/sales/qpi';
     case 'sales.sign_tracker':         return '/sales/sign-tracker';
     default:                           return '/sales';

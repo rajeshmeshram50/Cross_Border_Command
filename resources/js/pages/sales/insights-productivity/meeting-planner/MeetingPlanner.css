@@ -334,3 +334,9 @@ div.master-select-menu.mk-select-menu.mk-mt-red-menu.dropdown-menu { border-colo
 .mk-mt-tbl.is-compact th { white-space: normal; text-wrap: balance; line-height: 1.3; }
 .mk-mt-tbl .mk-stack, .mk-mt-tbl .mk-stack .mk-line { min-width: 0; max-width: 100%; }
 .mk-mt-tbl .mk-mt-mail { max-width: 100%; }
+
+/* Hover keeps the button's direction: dark teal on the left, light on the right, one shade deeper (the kit hover token
+   runs light to dark). Planner page, its popups and the calendar quick-action card only. */
+:is(.mk-mt-page, .mk-mt-pop, .mk-cal-pk) { --mk-grad-btn-hover: linear-gradient(135deg, #155e75 0%, #0e7490 50%, #0891b2 100%); }
+[data-bs-theme="dark"] :is(.mk-mt-page, .mk-mt-pop, .mk-cal-pk) .mk-act--soft:hover { background: linear-gradient(140deg, var(--mk-teal-600), var(--mk-teal-400)); }
+[data-bs-theme="dark"] :is(.mk-mt-page, .mk-mt-pop, .mk-cal-pk) .mk-act:not(.mk-act--soft):hover:not(:disabled) { background: linear-gradient(140deg, var(--mk-teal-700), var(--mk-teal-600)); }

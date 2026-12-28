@@ -1,5 +1,5 @@
 /**
- * Sales Meeting Planner (/sales/todo): virtual and physical meetings in a list or a calendar,
+ * Sales Meeting Planner (/sales/meeting-planner): virtual and physical meetings in a list or a calendar,
  * filtered by status and search, with add / edit / view / complete / postpone / cancel.
  *
  * The list is paged on the server: each request asks for one page of the tab + status + search (latest
