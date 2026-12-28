@@ -347,3 +347,8 @@ div.master-select-menu.mk-select-menu.mk-mt-red-menu.dropdown-menu { border-colo
 :is(.mk-mt-page, .mk-mt-pop, .mk-cal-pk) { --mk-grad-btn-hover: linear-gradient(135deg, #155e75 0%, #0e7490 50%, #0891b2 100%); }
 [data-bs-theme="dark"] :is(.mk-mt-page, .mk-mt-pop, .mk-cal-pk) .mk-act--soft:hover { background: linear-gradient(140deg, var(--mk-teal-600), var(--mk-teal-400)); }
 [data-bs-theme="dark"] :is(.mk-mt-page, .mk-mt-pop, .mk-cal-pk) .mk-act:not(.mk-act--soft):hover:not(:disabled) { background: linear-gradient(140deg, var(--mk-teal-700), var(--mk-teal-600)); }
+
+/* Popup backdrop fades in with the box instead of snapping the page dark and blurred in one frame (read as a blink).
+   A popup replacing another (data-swap: skeleton -> popup, View -> Edit) keeps the backdrop as it is. */
+@keyframes mkMtOvIn { from { opacity: 0; } }
+.mk-pop-ov:has(> .mk-mt-pop):not([data-swap]) { animation: mkMtOvIn .2s ease-out; }

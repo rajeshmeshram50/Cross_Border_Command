@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useScrollLock } from '../../../../../hooks/useScrollLock';
 import type { OrderRow } from '../po-list/Order';
@@ -14,10 +14,12 @@ import {
 
 import '../../../p2p-detail.css';
 import './manage-payment-requests.css';
+import { preloadable, useIdlePreload } from '../../../../../utils/preloadable';
 
-const DeductTdsModal = lazy(() => import('./DeductTdsModal'));
-const RaisePaymentRequestModal = lazy(() => import('./RaisePaymentRequestModal'));
-const MakePoPaymentModal = lazy(() => import('./MakePoPaymentModal'));
+const DeductTdsModal = preloadable(() => import('./DeductTdsModal'));
+const RaisePaymentRequestModal = preloadable(() => import('./RaisePaymentRequestModal'));
+const MakePoPaymentModal = preloadable(() => import('./MakePoPaymentModal'));
+const POPUPS = [DeductTdsModal, RaisePaymentRequestModal, MakePoPaymentModal];
 
 type ReqStatus = 'approved' | 'pending' | 'rejected';
 
@@ -186,6 +188,7 @@ export default function ManagePaymentRequestsModal({ row, startWithRaise = false
   row: OrderRow; startWithRaise?: boolean; onClose: () => void;
 }) {
   useScrollLock(true, '.mpr-card--history');
+  useIdlePreload(POPUPS);
   // Every figure on this screen is in the PO's own currency.
   const money = moneyIn(row.currency);
 
