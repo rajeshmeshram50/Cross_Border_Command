@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MasterHeaderButton, MkRow, MkPill, MkClip, MkDash, MkCode, TableFooter } from '../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MasterHeaderButton, MasterPanel, MasterTable, MkSr, MkEntity, MkTwoLine, MkActions, MkAction, MkRow, MkPill, MkClip, MkDash, MkCode, TableFooter, type MasterColumn } from '../../../components/master-kit';
 import Tooltip from '../../../components/ui/Tooltip';
 import api from '../../../api';
 import { useConfirm } from '../../../contexts/ConfirmContext';
@@ -189,63 +189,48 @@ export function CtcPartyTable({ parties, locked, zIndex, code, onEdit, onRemove 
   const viewing = viewIdx != null ? parties[viewIdx] : null;
   const contacts = useContacts(parties);
   const askRemove = useAskRemove(parties, onRemove);
+  const columns: MasterColumn<CtcPartyRow>[] = [
+    { key: 'sr', label: 'Sr. No', width: 64, render: (_p, k) => <MkSr n={start + k + 1} /> },
+    {
+      key: 'cp', label: 'Counterparty', width: 240, grow: true, align: 'left',
+      render: p => (
+        <MkEntity icon={p.initials} title={p.name} fit>
+          <MkRow>
+            {p.sourceId != null && <MkCode code={String(p.sourceId)} />}
+            <MkPill tone="teal" dot>{kindOf(p)}</MkPill>
+          </MkRow>
+        </MkEntity>
+      ),
+    },
+    {
+      key: 'ref', label: 'Referred As', width: 170, align: 'left',
+      render: p => (p.referred ? <MkPill tone="teal" icon={I.tag}><MkClip text={p.referred} max={22} /></MkPill> : <MkDash />),
+    },
+    {
+      key: 'ct', label: 'Contact Person', width: 200, align: 'left',
+      render: p => {
+        const who = contactOf(p, contacts);
+        const line = has(emailOf(p)) ? emailOf(p) : has(phoneOf(p)) ? phoneOf(p) : '';
+        return who || line ? <MkTwoLine title={who ? <MkClip text={who} max={26} /> : '—'} sub={line ? <MkClip text={line} max={30} /> : undefined} /> : <MkDash />;
+      },
+    },
+    {
+      key: 'act', label: 'Action', width: 160,
+      render: (p, k) => {
+        const i = start + k;
+        return (
+          <MkActions>
+            {!locked && onEdit && <MkAction icon={I.edit} label="Edit counterparty" onClick={() => onEdit(i)} />}
+            <MkAction soft icon={I.eye} label="View counterparty" onClick={() => setViewIdx(i)} />
+            {!locked && onRemove && <MkAction soft icon={I.trash} label="Remove counterparty" onClick={() => void askRemove(i)} />}
+          </MkActions>
+        );
+      },
+    },
+  ];
   return (
-    <div className="cpt-wrap">
-      {/* As in the kit lists: the rows scroll sideways when zoomed in, the footer stays fixed below. */}
-      <div className="cpt-scroll mk-scrollbar">
-      <table className="cpt">
-        <colgroup><col className="cpt-c1" /><col /><col className="cpt-c3" /><col className="cpt-c4" /><col className="cpt-c5" /></colgroup>
-        <thead>
-          <tr><th className="c">Sr. No</th><th>Counterparty</th><th>Referred As</th><th className="c">Contact Person</th><th className="c">Action</th></tr>
-        </thead>
-        <tbody>
-          {rows.map((p, k) => {
-            const i = start + k;
-            return (
-              <tr key={`${p.sourceType}-${p.sourceId}-${i}`}>
-                <td className="c"><span className="cpt-sr">{i + 1}</span></td>
-                <td>
-                  <div className="cpt-p">
-                    <span className="cpt-av">{p.initials}</span>
-                    <div className="cpt-b">
-                      <b title={p.name}>{p.name}</b>
-                      <MkRow>
-                        {p.sourceId != null && <MkCode code={String(p.sourceId)} />}
-                        <MkPill tone="teal" dot>{kindOf(p)}</MkPill>
-                      </MkRow>
-                    </div>
-                  </div>
-                </td>
-                <td>{p.referred ? <MkPill tone="teal" icon={I.tag} title={p.referred}><MkClip text={p.referred} max={22} /></MkPill> : <MkDash />}</td>
-                <td className="c">
-                  <div className="cpt-ct">
-                    <b title={contactOf(p, contacts) || undefined}>{contactOf(p, contacts) || '—'}</b>
-                    <small title={has(emailOf(p)) ? emailOf(p) : has(phoneOf(p)) ? phoneOf(p) : undefined}>{has(emailOf(p)) ? emailOf(p) : has(phoneOf(p)) ? phoneOf(p) : ''}</small>
-                  </div>
-                </td>
-                <td className="c">
-                  <div className="cpt-acts">
-                    {!locked && onEdit && (
-                      <Tooltip label="Edit counterparty">
-                        <button type="button" className="cpt-act is-main" aria-label={`Edit ${p.name}`} onClick={() => onEdit(i)}>{I.edit}</button>
-                      </Tooltip>
-                    )}
-                    <Tooltip label="View counterparty">
-                      <button type="button" className="cpt-act" aria-label={`View ${p.name}`} onClick={() => setViewIdx(i)}>{I.eye}</button>
-                    </Tooltip>
-                    {!locked && onRemove && (
-                      <Tooltip label="Remove counterparty">
-                        <button type="button" className="cpt-act" aria-label={`Remove ${p.name}`} onClick={() => void askRemove(i)}>{I.trash}</button>
-                      </Tooltip>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      </div>
+    <MasterPanel className="ctc-cpt">
+      <MasterTable columns={columns} rows={rows} rowKey={(p, k) => `${p.sourceType}-${p.sourceId}-${start + k}`} empty="" />
       <TableFooter
         unit={parties.length === 1 ? 'counterparty' : 'counterparties'}
         total={parties.length}
@@ -269,6 +254,6 @@ export function CtcPartyTable({ parties, locked, zIndex, code, onEdit, onRemove 
           <PartyView p={viewing} contact={contactOf(viewing, contacts)} />
         </MasterPopup>
       )}
-    </div>
+    </MasterPanel>
   );
 }
