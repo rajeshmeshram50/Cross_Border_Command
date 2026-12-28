@@ -8,6 +8,7 @@ import { useAuth } from '../../../../contexts/AuthContext';
 
 export default function MeetingViewPopup({ m, canEdit, onClose, onEdit }: { m: Meeting; canEdit: boolean; onClose: () => void; onEdit: () => void }) {
   const virt = m.mode === 'virtual';
+  const withOpp = !!m.oppId;
   const n = m.notes;
   const { user } = useAuth();
   /* Who cancelled: the stored name (older rows), the creator, or the signed-in user when it was them. */
@@ -23,11 +24,16 @@ export default function MeetingViewPopup({ m, canEdit, onClose, onEdit }: { m: M
         <MasterPopupButton onClick={onClose}>Close</MasterPopupButton>
         {!isFinal(m) && canEdit && <MasterPopupButton primary onClick={onEdit}>{MasterIcon.edit(14)}Edit Meeting</MasterPopupButton>}
       </>}>
-      <MasterPopupCard icon={MasterIcon.user(null)} title="Opportunity & Attendee" sub="Linked opportunity and the person you are meeting">
+      {/* Prototype mtfView: a meeting with an Opportunity ID shows "Opportunity & Attendee" (OPP ID, OPP date, customer, then
+          the person); one without shows "Attendee Details" (the person only). */}
+      <MasterPopupCard icon={MasterIcon.user(null)} title={withOpp ? 'Opportunity & Attendee' : 'Attendee Details'}
+        sub={withOpp ? 'Linked opportunity and the person you are meeting' : 'Person you are meeting'}>
         <InfoGrid>
-          <InfoItem label="Opportunity ID">{m.oppId && <MkCode code={m.oppId} />}</InfoItem>
-          <InfoItem label="Opportunity Date">{dmy(m.oppDate)}</InfoItem>
-          <InfoItem label="Customer">{m.customerName}</InfoItem>
+          {withOpp && <>
+            <InfoItem label="Opportunity ID"><MkCode code={m.oppId} /></InfoItem>
+            <InfoItem label="Opportunity Date">{dmy(m.oppDate)}</InfoItem>
+            <InfoItem label="Customer">{m.customerName}</InfoItem>
+          </>}
           <InfoItem label="Person Name">{m.personName}</InfoItem>
           <InfoItem label="Email">{m.email}</InfoItem>
           <InfoItem label="Contact No.">{m.phone}</InfoItem>

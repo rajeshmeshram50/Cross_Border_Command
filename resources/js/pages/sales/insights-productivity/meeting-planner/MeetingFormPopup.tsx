@@ -49,7 +49,7 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
   const [linked, setLinked] = useState(!!editing);
 
   const [f, setF] = useState<Fields>(() => editing
-    ? { name: editing.personName, email: editing.email, phone: editing.phone, platform: editing.platform, link: editing.link, venue: editing.venue, date: editing.date, start: editing.start, end: editing.end, agenda: editing.agenda }
+    ? { name: editing.personName, email: (editing.email || '').toLowerCase(), phone: editing.phone, platform: editing.platform, link: editing.link, venue: editing.venue, date: editing.date, start: editing.start, end: editing.end, agenda: editing.agenda }
     : { name: '', email: '', phone: '', platform: '', link: '', venue: '', date: preDate && preDate >= today ? preDate : firstFreeDay, start: '', end: '', agenda: '' });
   const [err, setErr] = useState<Partial<Record<FieldKey, string>>>({});
   const [saving, setSaving] = useState(false);
@@ -58,10 +58,10 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
   const set = (k: FieldKey, v: string) => { setF(p => ({ ...p, [k]: v })); setErr(p => (p[k] ? { ...p, [k]: '' } : p)); };
 
   const virt = mode === 'virtual';
-  const minDate = editing && editing.date < today ? editing.date : today;
-  /* A meeting today cannot start in the past (the app's existing rule), unless it is the slot already saved. */
-  const keepsSlot = !!editing && f.date === editing.date;
-  const startMin = f.date === today && !keepsSlot ? maxHm(DAY_START, nextStepNow()) : DAY_START;
+  /* Add and Edit share one rule (prototype mtfForm): no past date, and on today no start slot that has passed.
+     Editing does not exempt the saved date or slot: a past one has to be moved to a time still ahead. */
+  const minDate = today;
+  const startMin = f.date === today ? maxHm(DAY_START, nextStepNow()) : DAY_START;
   const endMin = f.start ? fromMin(Math.min(toMin(f.start) + TIME_STEP, toMin(DAY_END))) : startMin;
 
   const lists = useMeetingOptions();
@@ -101,7 +101,7 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
     if (!f.date) e.date = 'Pick a meeting date';
     else if (f.date < minDate) e.date = 'Pick today or a later date';
     if (!f.start) e.start = 'Select a start time';
-    else if (f.date === today && !keepsSlot && toMin(f.start) < toMin(nextStepNow()) - TIME_STEP) e.start = 'This start time has already passed';
+    else if (f.date === today && toMin(f.start) < toMin(nextStepNow()) - TIME_STEP) e.start = 'This start time has already passed';
     if (!f.end) e.end = 'Select an end time';
     else if (f.start && toMin(f.end) <= toMin(f.start)) e.end = 'End time must be after start time';
     e.agenda = agendaError(f.agenda);
@@ -215,8 +215,15 @@ export default function MeetingFormPopup({ preset, editing, preDate, onClose, on
                 onChange={e => set('name', e.target.value)} />
             </MasterField>
             <MasterField label="Person Email" required fieldKey="email" error={err.email}>
-              <MasterInput type="email" placeholder="name@company.com" maxLength={191} value={f.email} tone={err.email ? 'error' : undefined}
-                onChange={e => set('email', e.target.value)} />
+              {/* Emails are lowercase: capitals typed or pasted turn lowercase as they go in. type="text" + inputMode="email"
+                  (not type="email") so the caret can be put back where it was: email inputs give no selection range. */}
+              <MasterInput type="text" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
+                placeholder="name@company.com" maxLength={191} value={f.email} tone={err.email ? 'error' : undefined}
+                onChange={e => {
+                  const el = e.target, low = el.value.toLowerCase();
+                  if (low !== el.value) { const a = el.selectionStart, b = el.selectionEnd; el.value = low; el.setSelectionRange(a, b); }
+                  set('email', low);
+                }} />
             </MasterField>
             <MasterField label="Contact No." required fieldKey="phone" error={err.phone}>
               <MasterInput type="tel" inputMode="tel" placeholder="Enter contact number" maxLength={20} value={f.phone} tone={err.phone ? 'error' : undefined}

@@ -59,6 +59,14 @@
 /* ── Toolbar: search takes the free room; list / calendar view switch ── */
 /* Planner: 8px between the main tabs, like the sub-tabs and the other gaps on the page (kit default is 5px) */
 .mk-mt-page .mk-tabs { gap: 8px; }
+/* Header icon: dark on the left, light on the right, like the planner's other icons and buttons (kit --mk-grad-icon runs the other way) */
+.mk-mt-page .mk-strip__avatar { background: var(--mt-grad); }
+[data-bs-theme="dark"] .mk-mt-page .mk-strip__avatar { background: rgba(34, 211, 238, .14); }
+/* Active sub-tab icon and the header's status dot: the same dark-left, light-right direction (kit runs them light to dark) */
+.mk-mt-page .mk-stab.is-on .mk-stab__ico { background: var(--mt-grad); }
+.mk-mt-page .mk-strip__dot { background: linear-gradient(135deg, #22c55e, #4ade80); }
+/* 8px left/right padding like the CLM pages (kit .mk-stabs--list is 20px) */
+.mk-mt-page .mk-stabs--list { padding-inline: 8px; }
 /* List empty state icon: soft teal shadow and gradient, the CLM list pages' treatment (clm-list-pane.css .clp-empty) */
 .mk-mt-page .mk-lempty__ico { margin-bottom: 6px; border-radius: 19px; background: linear-gradient(150deg, #ecfeff, #cffafe); box-shadow: 0 12px 28px -10px rgba(8, 145, 178, .35), inset 0 1px 0 rgba(255, 255, 255, .85); }
 [data-bs-theme="dark"] .mk-mt-page .mk-lempty__ico { color: #22d3ee; background: linear-gradient(150deg, #134452, #0f2f3a); box-shadow: 0 12px 28px -10px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .05); }
@@ -321,3 +329,8 @@ div.master-select-menu.mk-select-menu.mk-mt-red-menu.dropdown-menu { border-colo
 
 /* ── List OPP ID: read only; a click on it does not open the meeting details ── */
 .mk-mt-oppc { display: inline-flex; cursor: default; }
+
+/* Compact list (screens below 1366px, see SalesTodo LIST_W): long headers wrap to two lines instead of widening their column */
+.mk-mt-tbl.is-compact th { white-space: normal; text-wrap: balance; line-height: 1.3; }
+.mk-mt-tbl .mk-stack, .mk-mt-tbl .mk-stack .mk-line { min-width: 0; max-width: 100%; }
+.mk-mt-tbl .mk-mt-mail { max-width: 100%; }

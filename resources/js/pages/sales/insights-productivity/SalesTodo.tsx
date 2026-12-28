@@ -55,6 +55,15 @@ const SUBS: { key: StatusFilter; label: (virt: boolean) => string; icon: () => R
 /** Pages kept per visit, so tab / page swaps back are instant (oldest dropped first). */
 const CACHE_MAX = 30;
 
+
+/* List column widths (px). The Link / Venue column also takes any spare width. Action: five 40px buttons + 6px gaps + padding.
+   full: sums to LIST_FULL_W, both tabs. compact: sums to 1200, both tabs. */
+const LIST_W = {
+  full: { sr: 50, code: 100, opp: 104, person: 184, contact: 160, platform: 134, type: 150, link: 140, venue: 124, when: 124, status: 108, act: 236 },
+  compact: { sr: 48, code: 96, opp: 100, person: 140, contact: 140, platform: 114, type: 134, link: 106, venue: 86, when: 116, status: 104, act: 236 },
+};
+const LIST_FULL_W = 1340;
+
 export default function SalesTodo() {
   const toast = useToast();
   const { user } = useAuth();
@@ -205,20 +214,37 @@ export default function SalesTodo() {
   const modeCounts = counts?.[mode];
   const subCount = (k: StatusFilter) => (modeCounts ? (k === 'all' ? modeCounts.total : modeCounts[TO_API[k]]) : undefined);
 
+  /* ── Fit the list to the screen ──
+     Full widths sum to 1340px (LIST_FULL_W): a 1366px laptop at 100% shows every column with no sideways scroll.
+     Narrower (1280px, or 1536px at 125%) uses the compact set (1200px): long headers wrap to two lines and
+     long text cuts with "…". Only below that does the table scroll sideways. */
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const fit = () => setCompact(el.clientWidth < LIST_FULL_W);
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [canView]);
+  const W = compact ? LIST_W.compact : LIST_W.full;
+
   /* ── Columns ── */
   const columns = useMemo<MasterColumn<Meeting>[]>(() => [
-    { key: 'sr', label: 'Sr. No', width: 64, render: (_r, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Meeting Code', width: 116, render: r => <MkCode code={r.code} date={dmy(r.createdAt)} dateTitle="Created on" /> },
-    { key: 'opp', label: 'Opportunity ID', width: 124, render: r => (r.oppId
+    { key: 'sr', label: 'Sr. No', width: W.sr, render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Meeting Code', width: W.code, render: r => <MkCode code={r.code} date={dmy(r.createdAt)} dateTitle="Created on" /> },
+    { key: 'opp', label: 'Opportunity ID', width: W.opp, render: r => (r.oppId
       // Read only: a click on the OPP ID does not open the meeting details (the rest of the row still does).
       ? <span className="mk-mt-oppc" onClick={e => e.stopPropagation()}><MkCode code={r.oppId} date={dmy(r.oppDate)} dateTitle="Opportunity date" /></span>
       : <MkDash />) },
     {
-      key: 'person', label: 'Person Name (Meeting With)', width: 210, align: 'left',
+      key: 'person', label: 'Person Name (Meeting With)', width: W.person, align: 'left',
       render: r => <MkEntity icon={initials(r.personName)} title={r.personName} fit />,
     },
     {
-      key: 'contact', label: 'Contact Details', width: 220, align: 'left',
+      key: 'contact', label: 'Contact Details', width: W.contact, align: 'left',
       render: r => (
         <MkStack>
           <MkLine icon={MasterIcon.phone(11)}>{r.phone || '-'}</MkLine>
@@ -229,14 +255,14 @@ export default function SalesTodo() {
       ),
     },
     {
-      key: 'platform', label: virt ? 'Platform' : 'Meeting Type / Format', width: virt ? 170 : 200, align: 'left',
+      key: 'platform', label: virt ? 'Platform' : 'Meeting Type / Format', width: virt ? W.platform : W.type, align: 'left',
       render: r => {
         const [ico, tone] = virt ? platformIcon(r.platform) : [typeIcon(r.platform), 'ty'];
         return <span className={`mk-mt-plt mk-mt-plt--${tone}`}><span className="mk-mt-plt__ico">{ico}</span><b title={r.platform}>{r.platform || '-'}</b></span>;
       },
     },
     {
-      key: 'where', label: virt ? 'Meeting Link' : 'Place / Venue', width: 220, grow: true, align: 'left',
+      key: 'where', label: virt ? 'Meeting Link' : 'Place / Venue', width: virt ? W.link : W.venue, grow: true, align: 'left',
       render: r => (virt
         ? (r.link
           ? <a className={`mk-mt-lnk${isFinal(r) ? ' is-off' : ''}`} href={r.link} target="_blank" rel="noopener noreferrer" title={r.link} onClick={e => e.stopPropagation()}>
@@ -246,7 +272,7 @@ export default function SalesTodo() {
         : <span className="mk-mt-ven" title={r.venue}>{r.venue || '-'}</span>),
     },
     {
-      key: 'when', label: 'Meeting Date & Time', width: 156,
+      key: 'when', label: 'Meeting Date & Time', width: W.when,
       render: r => (
         <span className="mk-mt-when">
           <MkTwoLine title={dmy(r.date)} sub={slot(r)} />
@@ -255,7 +281,7 @@ export default function SalesTodo() {
       ),
     },
     {
-      key: 'status', label: 'Meeting Status', width: 132,
+      key: 'status', label: 'Meeting Status', width: W.status,
       render: r => {
         const n = r.notes, last = n.postponed?.[n.postponed.length - 1];
         const title = r.status === 'Postponed' && last ? `${last.reason}${last.note ? ` — ${last.note}` : ''}`
@@ -263,8 +289,8 @@ export default function SalesTodo() {
         return <StatusPill m={r} title={title} />;
       },
     },
-    { key: 'act', label: 'Action', width: 248, render: r => <MeetingActions m={r} deny={denyEdit(r)} h={h} /> },
-  ], [virt, start, denyEdit, h]);
+    { key: 'act', label: 'Action', width: W.act, render: r => <MeetingActions m={r} deny={denyEdit(r)} h={h} /> },
+  ], [virt, start, denyEdit, h, W]);
 
   if (!canView) {
     return (
@@ -298,7 +324,8 @@ export default function SalesTodo() {
           ]} />
         }>
           <MasterSearch name="meeting-planner-search" value={search} onSearch={v => { setSearch(v); setPage(1); }}
-            placeholder={`Search ${unit} meetings by code, opportunity, person, ${virt ? 'platform' : 'venue'} or date...`} />
+            /* Says exactly what the server searches (SalesTodoController::index): code, OPP ID, person, email, platform / meeting type, venue. */
+            placeholder={`Search ${unit} meetings by code, opportunity ID, person, email or ${virt ? 'platform' : 'meeting type or venue'}...`} />
           <div className="mk-viewsw" role="tablist" aria-label="View">
             <button type="button" role="tab" aria-selected={view === 'list'} className={`mk-viewsw__b${view === 'list' ? ' is-on' : ''}`} title="List view" aria-label="List view" onClick={() => setView('list')}>{MasterIcon.list(16)}</button>
             <button type="button" role="tab" aria-selected={view === 'cal'} className={`mk-viewsw__b${view === 'cal' ? ' is-on' : ''}`} title="Calendar view" aria-label="Calendar view" onClick={() => setView('cal')}>{MasterIcon.calendar(16)}</button>
@@ -311,7 +338,7 @@ export default function SalesTodo() {
             icon: s.key === 'all' ? (virt ? MasterIcon.video(12) : MasterIcon.mapPin(12)) : s.icon(),
           }))} />
 
-        <MasterScrollArea>
+        <MasterScrollArea scrollRef={scrollRef}>
           {view === 'cal' ? (
             <Suspense fallback={<CalendarShimmer />}>
               <MeetingCalendar query={calQuery} cache={calCache.current} version={version} mode={mode} sub={sub} onSub={changeSub} canAdd={canAdd} denyEdit={denyEdit} {...h} />
@@ -326,11 +353,11 @@ export default function SalesTodo() {
           ) : rows.length === 0 ? (
             <MasterListEmpty icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={search ? `No ${subLabel}${unit} meetings match “${search}”` : `No ${subLabel}${unit} meetings yet`}>
               {search
-                ? 'Try a different code, person, date or ' + (virt ? 'platform.' : 'venue.')
+                ? 'Try a different code, opportunity ID, person, email or ' + (virt ? 'platform.' : 'meeting type or venue.')
                 : `${virt ? 'Schedule an online meeting (Google Meet, Teams, Zoom) with a customer' : 'Schedule an in-person meeting or site visit with a customer'} — it will appear here in the list.`}
             </MasterListEmpty>
           ) : (
-            <MasterTable columns={columns} rows={rows} rowKey={r => r.id} className="mk-mt-tbl"
+            <MasterTable columns={columns} rows={rows} rowKey={r => r.id} className={compact ? 'mk-mt-tbl is-compact' : 'mk-mt-tbl'}
               rowClassName={r => (isFinal(r) ? 'is-fin' : undefined)} onRowClick={h.onView} empty="" />
           )}
         </MasterScrollArea>

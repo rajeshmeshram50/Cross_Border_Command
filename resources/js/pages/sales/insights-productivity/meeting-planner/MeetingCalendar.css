@@ -2,7 +2,7 @@
    hover card and quick-action card, and the loading skeleton. Classes "mk-cal-". Colours: the --mt-
    palette in MeetingPlanner.css. */
 /* Side panel 272–340px with the screen, so the two columns hold from 80% to 125% zoom on a laptop; they stack below 960px. */
-.mk-cal { --mk-cal-side-w: clamp(272px, 24vw, 340px); display: grid; grid-template-columns: minmax(0, 1fr) var(--mk-cal-side-w); gap: 8px; padding: 8px 16px 16px; font-family: var(--mk-font); align-items: start; }
+.mk-cal { --mk-cal-side-w: clamp(272px, 24vw, 340px); display: grid; grid-template-columns: minmax(0, 1fr) var(--mk-cal-side-w); gap: 8px; padding: 8px; font-family: var(--mk-font); align-items: start; }
 .mk-cal-main { container: mkcal / inline-size; min-width: 0; background: linear-gradient(180deg, #fbfeff, #f4fbfd); border: 1px solid var(--mt-edge); border-radius: 18px; overflow: hidden; box-shadow: 0 18px 40px -30px rgba(8, 47, 73, .45); }
 .mk-cal-tb { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; background: linear-gradient(135deg, #f2fcfe 0%, #fff 60%); border-bottom: 1px solid var(--mt-line); position: relative; overflow: hidden; }
 .mk-cal-tb::after { content: ""; position: absolute; right: -60px; top: -80px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(34, 211, 238, .10), transparent 70%); pointer-events: none; }
@@ -78,7 +78,7 @@
 /* Right panel */
 /* Sticky inside the planner scroll area; its height comes from that area (--mk-cal-side-h, set in MeetingCalendar).
    Header (date + 7-day strip) and footer never shrink: only the meeting list between them scrolls. */
-.mk-cal-side { position: sticky; top: 12px; display: flex; flex-direction: column; overflow: hidden; background: #fff; border: 1px solid var(--mt-edge); border-radius: 18px; box-shadow: 0 18px 40px -30px rgba(8, 47, 73, .45); max-height: var(--mk-cal-side-h, calc(100vh - 120px)); }
+.mk-cal-side { position: sticky; top: 8px; display: flex; flex-direction: column; overflow: hidden; background: #fff; border: 1px solid var(--mt-edge); border-radius: 18px; box-shadow: 0 18px 40px -30px rgba(8, 47, 73, .45); max-height: var(--mk-cal-side-h, calc(100vh - 120px)); }
 .mk-cal-side__hd { position: relative; z-index: 2; flex-shrink: 0; overflow: hidden; padding: 14px 14px 12px; color: #fff; background: linear-gradient(120deg, #0b4f63 0%, var(--mk-teal-700) 38%, var(--mk-teal-600) 70%, var(--mk-teal-400) 100%); }
 .mk-cal-side__hd::after { content: ""; position: absolute; right: -50px; top: -70px; width: 200px; height: 200px; border-radius: 50%; border: 30px solid rgba(255, 255, 255, .07); }
 .mk-cal-side__top { display: flex; align-items: center; gap: 12px; position: relative; z-index: 1; }
@@ -208,8 +208,15 @@
 [data-bs-theme="dark"] :is(.mk-cal-main, .mk-cal-side, .mk-cal-fl) { background: var(--mk-d-card); border-color: var(--mk-d-line); }
 [data-bs-theme="dark"] .mk-cal-tb { background: var(--mk-d-base); border-color: var(--mk-d-line); }
 [data-bs-theme="dark"] .mk-cal-c { background: var(--mk-d-field); border-color: var(--mk-d-line); box-shadow: none; }
-[data-bs-theme="dark"] .mk-cal-c.is-wk { background: var(--mk-d-base); }
+/* Weekends keep the weekday tile colour (light: the weekend tint is barely visible) */
+[data-bs-theme="dark"] .mk-cal-c.is-wk { background: var(--mk-d-field); }
 [data-bs-theme="dark"] .mk-cal-c.is-out { background: transparent; }
+/* Dark mode follows the light design: other-month days fade back (their light grey would glare on dark) */
+[data-bs-theme="dark"] .mk-cal-c.is-out .mk-cal-c__n { color: rgba(148, 163, 184, .35); }
+/* Today button: readable accent text when it is not raised (light: teal text on the group) */
+[data-bs-theme="dark"] .mk-cal-today { color: var(--mt-d-accent); }
+/* Dividers above the agenda actions and the up-next list: the dark line, not the light one */
+[data-bs-theme="dark"] :is(.mk-cal-ag__a, .mk-cal-up) { border-top-color: var(--mk-d-line); }
 [data-bs-theme="dark"] .mk-cal-c.is-today, [data-bs-theme="dark"] .mk-cal-c.is-sel { background: rgba(34, 211, 238, .08); }
 [data-bs-theme="dark"] .mk-cal-c .mk-cal-ev { border: 0; outline: 0; background: var(--dk, rgba(255, 255, 255, .05)); box-shadow: none; }
 [data-bs-theme="dark"] :is(.mk-cal-ag__card, .mk-cal-up__it, .mk-cal-pk__b) { background: var(--mk-d-field); border-color: var(--mk-d-line); }
@@ -222,11 +229,12 @@
 [data-bs-theme="dark"] .mk-cal-c__add:hover { color: #0b1e26; background: var(--mk-teal-400); }
 [data-bs-theme="dark"] .mk-cal-c.is-today .mk-cal-c__n { color: var(--mt-d-accent); background: rgba(34, 211, 238, .16); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .4); }
 [data-bs-theme="dark"] .mk-cal-side__hd { background: var(--mt-d-band); border-bottom: 1px solid var(--mk-d-line); }
-[data-bs-theme="dark"] .mk-cal-side__ic { color: var(--mt-d-accent); background: rgba(34, 211, 238, .12); border: 1px solid var(--mt-d-edge); box-shadow: none; }
+/* Date tile and selected strip day stand out from the band like the light white tiles: solid teal, white text */
+[data-bs-theme="dark"] .mk-cal-side__ic { color: #fff; background: var(--mt-grad); border: 1px solid rgba(103, 232, 249, .45); box-shadow: 0 10px 22px -10px rgba(0, 0, 0, .7); }
 [data-bs-theme="dark"] .mk-cal-ws { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .18); color: var(--mt-d-body); }
 [data-bs-theme="dark"] .mk-cal-ws:hover { background: var(--mt-d-soft); }
-[data-bs-theme="dark"] .mk-cal-ws.is-on { color: var(--mt-d-accent); background: rgba(34, 211, 238, .16); border-color: var(--mk-teal-400); box-shadow: none; }
-[data-bs-theme="dark"] .mk-cal-ws.is-on em { background: var(--mk-teal-400); }
+[data-bs-theme="dark"] .mk-cal-ws.is-on { color: #fff; background: var(--mt-grad); border-color: rgba(103, 232, 249, .45); box-shadow: 0 8px 16px -8px rgba(0, 0, 0, .6); }
+[data-bs-theme="dark"] .mk-cal-ws.is-on em { background: #fff; }
 [data-bs-theme="dark"] .mk-cal-today:hover, [data-bs-theme="dark"] .mk-cal-today.is-away { background: var(--mk-d-field-hover); color: var(--mt-d-accent); box-shadow: none; }
 [data-bs-theme="dark"] .mk-cal-today.is-away:hover { color: #0b1e26; background: var(--mk-teal-400); }
 [data-bs-theme="dark"] .mk-cal-pk__b:hover:not(:disabled) { background: var(--mk-d-field-hover); }
@@ -243,7 +251,8 @@
 [data-bs-theme="dark"] .mk-cal-tip { box-shadow: 0 30px 60px -26px rgba(0, 0, 0, .8), 0 0 0 1px rgba(34, 211, 238, .22); }
 [data-bs-theme="dark"] .mk-cal-pk { box-shadow: 0 40px 80px -30px rgba(0, 0, 0, .85), 0 0 0 1px rgba(34, 211, 238, .25); }
 [data-bs-theme="dark"] .mk-cal-fl__band { background: var(--mt-d-band); border-bottom: 1px solid var(--mk-d-line); }
-[data-bs-theme="dark"] .mk-cal-fl__av { color: var(--mt-d-accent); background: rgba(34, 211, 238, .12); border: 1px solid var(--mt-d-edge); box-shadow: none; }
+/* Same as the side panel date tile (light: both white on the band) */
+[data-bs-theme="dark"] .mk-cal-fl__av { color: #fff; background: var(--mt-grad); border: 1px solid rgba(103, 232, 249, .45); box-shadow: 0 10px 22px -10px rgba(0, 0, 0, .7); }
 [data-bs-theme="dark"] .mk-cal-fl__who small { color: var(--mt-nil); }
 [data-bs-theme="dark"] .mk-cal-pk__x { color: var(--mt-nil); background: rgba(255, 255, 255, .04); border-color: var(--mk-d-line); }
 [data-bs-theme="dark"] .mk-cal-pk__x:hover { color: var(--mt-d-accent); background: rgba(34, 211, 238, .12); }
