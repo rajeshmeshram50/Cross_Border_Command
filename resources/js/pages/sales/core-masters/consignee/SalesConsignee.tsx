@@ -178,7 +178,7 @@ export default function SalesConsignee() {
 
   const openAdd = () => { setEditing(null); setAddOpen(true); };
   useAddLink(canAdd, openAdd);
-  const openVault = (c: ConsigneeRow) => setVaultTarget({
+  const openVault = ({ c, category, flag, phone }: Row) => setVaultTarget({
     id: c.id,
     db_id: c.db_id,
     company: c.company,
@@ -187,14 +187,12 @@ export default function SalesConsignee() {
     country: c.country,
     contact: c.contact,
     contactCity: c.countryDetail,
+    type: category,
+    flag,
+    phone,
     customerId: c.customerId,
     // Every mapped customer, for the header's "C-208 +2" badge.
     customers: c.customers,
-    /* A mirrored consignee gets a hand-off card, not the vault; the row already has what the card needs. */
-    sameAsCustomer: c.same_as_customer,
-    mirrorCustomer: c.same_as_customer
-      ? ((c.customers ?? []).find((m: any) => Number(m?.id) === Number(c.customer_db_id)) ?? null)
-      : null,
   });
 
   if (!canView) {
@@ -246,7 +244,7 @@ export default function SalesConsignee() {
         <MkActions>
           {canEdit && <MkAction icon={MasterIcon.edit(14)} label="Edit Consignee" onClick={() => { setEditing(r.c); setAddOpen(true); }} />}
           <MkAction soft icon={sv(P.link, 14)} label="Link Customer" onClick={() => setMappedTarget(r.c)} />
-          <MkAction showLabel icon={sv(P.shield, 13)} label="Evidence Vault" onClick={() => openVault(r.c)} />
+          <MkAction showLabel icon={sv(P.shield, 13)} label="Evidence Vault" onClick={() => openVault(r)} />
         </MkActions>
       ),
     },

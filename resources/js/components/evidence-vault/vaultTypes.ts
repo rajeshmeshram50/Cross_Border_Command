@@ -45,9 +45,11 @@ export interface VaultShipmentDoc {
   status: 'Signed' | 'Pending' | 'Declined' | 'Recalled' | 'Expired' | 'Draft';
   uploaded_on: string;
   valid_upto: string;
+  generated_at?: string | null;
   signed_url?: string | null;
   pi_id?: number | null;
   pi_code?: string | null;
+  reminder_count?: number | null;
 }
 
 export interface VaultShipmentRow {

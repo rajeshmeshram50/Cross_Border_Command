@@ -1,4 +1,5 @@
 import type { VaultPartyKey } from '../../utils/vaultSignatureRows';
+import { dmy, parseDate } from '../../pages/sales/core-masters/PartyListKit';
 
 export type VaultParty = 'customer' | 'consignee' | 'supplier';
 
@@ -15,6 +16,12 @@ export const VAULT_PARTIES: Record<VaultParty, VaultPartyConfig> = {
   consignee: { party: 'consignee', noun: 'Consignee', sigModel: 'Consignee', tradeDocParty: 'consignee', syncDealSignatures: true },
   supplier: { party: 'supplier', noun: 'Supplier', sigModel: 'Vendor', tradeDocParty: 'supplier', syncDealSignatures: false },
 };
+
+export const VAULT_POPUP_Z = 11500;
+
+export const vaultPopupOpen = () => !!document.querySelector('.mk-pop-ov, .qpi-trk-overlay, .cfm-overlay');
+
+export const vaultDay = (v?: string | null) => dmy(parseDate(v)) || undefined;
 
 export const vaultUrl = (party: VaultParty, ownerId: number) => `/segment-uploads/${party}/${ownerId}/vault`;
 

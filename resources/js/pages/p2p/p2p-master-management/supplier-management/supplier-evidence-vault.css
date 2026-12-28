@@ -262,14 +262,6 @@
 .cev-chip .seg-reg-badge { flex-shrink: 0; }
 html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !important; }
 
-.cev-seg-pop-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 9.5px;
-  font-weight: 800;
-  color: #0891b2;
-  white-space: nowrap;
-}
-
 .cev-seg-pop-pill::before {
   content: '';
   width: 5px;
@@ -286,10 +278,6 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
 }
 
 [data-bs-theme="dark"] .cev-seg-pop-title {
-  color: #67e8f9;
-}
-
-[data-bs-theme="dark"] .cev-seg-pop-code {
   color: #67e8f9;
 }
 
@@ -1227,12 +1215,6 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
   border-color: rgba(255, 255, 255, .08);
 }
 
-.cev-muted {
-  color: #94a3b8;
-  font-style: italic;
-  font-size: 12px;
-}
-
 .cev-date {
   display: inline-block;
   font-size: 11.5px;
@@ -1305,17 +1287,6 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
   transform: translateY(-1px);
 }
 
-.cev-row-act-download {
-  color: #0891b2;
-  background: rgba(8, 145, 178, .08);
-  border-color: rgba(8, 145, 178, .20);
-}
-
-.cev-row-act-download:hover:not(.is-disabled) {
-  background: rgba(8, 145, 178, .18);
-  transform: translateY(-1px);
-}
-
 .cev-row-act-upload {
   color: #06b6d4;
   background: rgba(8, 145, 178, .08);
@@ -1342,16 +1313,6 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
 
 [data-bs-theme="dark"] .cev-row-act-view:hover:not(.is-disabled) {
   background: rgba(59, 130, 246, .28);
-}
-
-[data-bs-theme="dark"] .cev-row-act-download {
-  color: #67e8f9;
-  background: rgba(8, 145, 178, .18);
-  border-color: rgba(8, 145, 178, .36);
-}
-
-[data-bs-theme="dark"] .cev-row-act-download:hover:not(.is-disabled) {
-  background: rgba(8, 145, 178, .30);
 }
 
 [data-bs-theme="dark"] .cev-row-act-upload {
@@ -1816,24 +1777,6 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
   background: rgba(148, 163, 184, .16) !important;
   color: #cbd5e1 !important;
   border-color: rgba(148, 163, 184, .32) !important;
-}
-
-[data-bs-theme="dark"] .cev-ship-pill--ok {
-  background: rgba(16, 185, 129, .18) !important;
-  color: #6ee7b7 !important;
-  border-color: rgba(16, 185, 129, .4) !important;
-}
-
-[data-bs-theme="dark"] .cev-ship-pill--warn {
-  background: rgba(245, 158, 11, .16) !important;
-  color: #fcd34d !important;
-  border-color: rgba(245, 158, 11, .4) !important;
-}
-
-[data-bs-theme="dark"] .cev-ship-pill--bad {
-  background: rgba(239, 68, 68, .18) !important;
-  color: #fca5a5 !important;
-  border-color: rgba(239, 68, 68, .4) !important;
 }
 
 [data-bs-theme="dark"] .cev-sec-pill-ok {
@@ -3407,67 +3350,6 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
   color: #0891b2;
 }
 
-.sev-ov .sev-ov-acts {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-
-.sev-ov .sev-ov-act {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 11px;
-  border-radius: 7px;
-  font-family: inherit;
-  font-size: 9.5px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.sev-ov .sev-ov-act-send {
-  background: linear-gradient(135deg, #22d3ee, #0891b2);
-  color: #fff;
-  border: 1px solid transparent;
-  box-shadow: 0 2px 8px rgba(8, 145, 178, .30);
-}
-
-.sev-ov .sev-ov-act-send:hover:not(:disabled) {
-  background: linear-gradient(135deg, #06b6d4, #0e7490);
-  box-shadow: 0 4px 12px rgba(8, 145, 178, .42);
-}
-
-.sev-ov .sev-ov-act-track {
-  background: #f0fdff;
-  color: #0891b2;
-  border: 1px solid rgba(6, 182, 212, .30);
-}
-
-.sev-ov .sev-ov-act-track:hover:not(:disabled) {
-  background: #e0f9ff;
-  border-color: rgba(6, 182, 212, .55);
-}
-
-.sev-ov .sev-ov-act:disabled {
-  opacity: .45;
-  cursor: not-allowed;
-  box-shadow: none;
-}
-
-[data-bs-theme="dark"] .sev-ov .sev-ov-act-track {
-  background: rgba(8, 145, 178, .16);
-  color: #67e8f9;
-  border-color: rgba(8, 145, 178, .38);
-}
-
-[data-bs-theme="dark"] .sev-ov .sev-ov-act-track:hover:not(:disabled) {
-  background: rgba(8, 145, 178, .28);
-  border-color: rgba(103, 232, 249, .55);
-}
-
 .cev-sdp-check {
   width: 14px;
   height: 14px;
@@ -3561,10 +3443,6 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
 
 [data-bs-theme="dark"] .cev-sdp-bulk-clear:hover {
   color: #67e8f9;
-}
-
-.sev-ov .cev-shp-toggle.cev-ov-shp-toggle {
-  margin: 12px 22px 10px;
 }
 
 .sev .cev-chip-seg-count {
@@ -3780,15 +3658,6 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
 [data-bs-theme="dark"] .sev-ov .sev-ov-pick-empty {
   color: #8fb8c4;
 }
-
-.cev-shp-toggle.cev-sdp-party {
-  margin: 0 0 10px;
-}
-
-.cev-shp-toggle.cev-sdp-party button b {
-  font-weight: 800;
-  opacity: .85;
-}
 .cev-reup-ov { position:fixed; inset:0; z-index:100000; background:rgba(15,23,42,.5); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; padding:16px; }
 .cev-reup-card { width:100%; max-width:760px; background:#fff; border-radius:16px; overflow:hidden; box-shadow:0 24px 60px rgba(8,40,60,.32); font-family:'DM Sans',system-ui,sans-serif; }
 .cev-reup-hd { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:16px 18px; background:linear-gradient(120deg,#6d28d9,#7c3aed 55%,#8b5cf6); color:#fff; }
@@ -3836,10 +3705,6 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
 .cev-reup-toggle button:hover { background:#f1ebfe; color:#7c3aed; }
 .cev-reup-toggle button.on { background:#7c3aed; color:#fff; }
 
-.cev-reup-code { font-family:'Geist Mono',ui-monospace,Menlo,Consolas,monospace; color:#d97706; font-weight:700; }
-
-.cev-reup-fld-wide { grid-column:1 / -1; }
-
 [data-bs-theme="dark"] .cev-reup-card { background:#0f2731; }
 [data-bs-theme="dark"] .cev-reup-drop { background:#16303b; border-color:#2a4a56; color:#9db3c1; }
 [data-bs-theme="dark"] .cev-reup-cur { background:rgba(139,92,246,.14); border-color:rgba(139,92,246,.35); color:#c4b5fd; }
@@ -3850,75 +3715,11 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
 [data-bs-theme="dark"] .cev-reup-toggle { border-color:#2a4a56; }
 [data-bs-theme="dark"] .cev-reup-toggle button { background:#16303b; color:#9db3c1; }
 [data-bs-theme="dark"] .cev-reup-fld label { color:#c4b5fd; }
-[data-bs-theme="dark"] .cev-reup-code { color:#fbbf24; }
 @media (max-width:560px) { .cev-reup-grid { grid-template-columns:1fr; } }
-
-.cev-reup-expiry { display:flex; align-items:center; gap:10px; }
-.cev-reup-expiry .cev-reup-toggle { flex:0 0 auto; }
-.cev-reup-expiry-date { flex:1 1 auto; min-width:0; }
-
-@media (max-width:560px) {
-  .cev-reup-expiry { flex-direction:column; align-items:stretch; }
-  .cev-reup-expiry-date { width:100%; }
-}
 
 .master-datepicker-popup.cev-reup-cal {
   z-index: 100010 !important;
 }
-
-/* Customer upload dialog — calendar in the header's violet instead of the
-   picker's default teal. The popup is portalled to <body>, so it carries its
-   own class (cev-reup-cal-violet); the field itself sits inside the overlay
-   and is reached through .cev-reup-violet. Hosts that recolour the dialog
-   (Consignee) pass neither class and keep the teal. */
-.cev-reup-violet .master-datepicker-toggle:hover:not([aria-disabled="true"]) {
-  border-color: rgba(124,58,237,.55);
-  box-shadow: 0 2px 6px rgba(124,58,237,.08);
-}
-.cev-reup-violet .master-datepicker-toggle.open {
-  border-color: #7c3aed;
-  box-shadow: 0 0 0 3px rgba(124,58,237,.15), 0 4px 12px rgba(124,58,237,.12);
-}
-.cev-reup-violet .master-datepicker-icon { color: #7c3aed; }
-
-.cev-reup-cal-violet .master-datepicker-nav:hover {
-  background: rgba(124,58,237,.10); color: #7c3aed; border-color: rgba(124,58,237,.30);
-}
-.cev-reup-cal-violet .master-datepicker-title-btn.is-clickable {
-  background: rgba(124,58,237,.08); border-color: rgba(124,58,237,.18); color: #7c3aed;
-}
-.cev-reup-cal-violet .master-datepicker-title-btn.is-clickable:hover {
-  background: rgba(124,58,237,.18); border-color: rgba(124,58,237,.40); color: #6d28d9;
-}
-.cev-reup-cal-violet .master-datepicker-day:hover:not(:disabled):not(.is-selected),
-.cev-reup-cal-violet .master-datepicker-cell:hover:not(.is-selected) {
-  background: rgba(124,58,237,.10); color: #7c3aed;
-}
-.cev-reup-cal-violet .master-datepicker-day.is-today,
-.cev-reup-cal-violet .master-datepicker-cell.is-today {
-  background: rgba(124,58,237,.12); color: #7c3aed;
-}
-.cev-reup-cal-violet .master-datepicker-day.is-selected,
-.cev-reup-cal-violet .master-datepicker-cell.is-selected {
-  background: linear-gradient(135deg, #8b5cf6, #7c3aed); color: #fff;
-  box-shadow: 0 3px 8px rgba(124,58,237,.30);
-}
-.cev-reup-cal-violet .master-datepicker-footer .today-btn { color: #7c3aed; }
-
-[data-bs-theme="dark"] .master-datepicker-popup.cev-reup-cal-violet,
-[data-layout-mode="dark"] .master-datepicker-popup.cev-reup-cal-violet {
-  border-color: rgba(167,139,250,.45);
-  box-shadow: 0 0 0 1px rgba(167,139,250,.18), 0 18px 40px rgba(0,0,0,.55);
-}
-[data-bs-theme="dark"] .cev-reup-cal-violet .master-datepicker-title-btn.is-clickable {
-  background: rgba(167,139,250,.18); border-color: rgba(167,139,250,.35); color: #c4b5fd;
-}
-[data-bs-theme="dark"] .cev-reup-cal-violet .master-datepicker-title-btn.is-clickable:hover {
-  background: rgba(167,139,250,.28); border-color: rgba(167,139,250,.55); color: #ede9fe;
-}
-[data-bs-theme="dark"] .cev-reup-cal-violet .master-datepicker-day.is-today,
-[data-bs-theme="dark"] .cev-reup-cal-violet .master-datepicker-day:hover:not(:disabled):not(.is-selected),
-[data-bs-theme="dark"] .cev-reup-cal-violet .master-datepicker-footer .today-btn { color: #c4b5fd; }
 
 [data-bs-theme="dark"] .cev-reup-toggle button.on {
   background: linear-gradient(135deg, #7c3aed, #8b5cf6);
@@ -3989,10 +3790,6 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
 
 [data-bs-theme="dark"] .cev-reup-fld label {
   color: #c4b5fd;
-}
-
-[data-bs-theme="dark"] .cev-reup-code {
-  color: #fbbf24;
 }
 
 .cev-sk {
@@ -4177,17 +3974,17 @@ html:not([data-bs-theme="dark"]) .cev-chip .seg-reg-badge { background: #fff !im
 .spev-ov.spev-ov-std .cev-ov-table td:last-child { overflow: visible; padding-left: 12px; padding-right: 12px; }
 .spev-ov.spev-ov-std .cev-ov-acts { flex-wrap: nowrap; }
 .spev :is(.cev-row-act, .cev-sdp-act),
-.spev-ov :is(.cev-sdp-act, .sev-ov-act) {
+.spev-ov .cev-sdp-act {
   height: 40px; min-height: 40px; padding: 0 14px; border-radius: 10px; font-size: 11.5px; gap: 6px;
   display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; box-sizing: border-box;
 }
 .spev :is(.cev-row-act, .cev-sdp-act) svg,
-.spev-ov :is(.cev-sdp-act, .sev-ov-act) svg { width: 14px; height: 14px; flex: none; }
+.spev-ov .cev-sdp-act svg { width: 14px; height: 14px; flex: none; }
 .spev .cev-group-overview,
 .cev-card.sev.spev .cev-btn,
 .spev-ov.spev-ov-std :is(.cev-ov-dl, .cev-ov-up),
 .spev :is(.cev-row-act, .cev-sdp-act),
-.spev-ov :is(.cev-sdp-act, .sev-ov-act) { font-size: 12.5px; }
+.spev-ov .cev-sdp-act { font-size: 12.5px; }
 .cev-card.sev.spev .cev-row-act.sev-row-act-txt { height: 40px; padding: 0 14px; border-radius: 10px; font-size: 12.5px; gap: 6px; }
 .spev .cev-reup-ft :is(.cev-reup-cancel, .cev-reup-save),
 :is(body.sup-list-on, body.apm-supplier-wizard-open) :is(.cev-reup-cancel, .cev-reup-save) { height: 40px; padding-top: 0; padding-bottom: 0; font-size: 12.5px; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }

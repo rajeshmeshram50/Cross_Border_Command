@@ -30,9 +30,10 @@ type Props = {
   onFiles?: (files: File[]) => void;
   /** Camera dialog texts and the name prefix of a captured photo. */
   camera: { title: string; subject: string; namePrefix: string };
+  zIndex?: number;
 };
 
-export default function AttachPicker({ anchorRef, open, onClose, accept, onFile, multiple = false, onFiles, camera }: Props) {
+export default function AttachPicker({ anchorRef, open, onClose, accept, onFile, multiple = false, onFiles, camera, zIndex }: Props) {
   const give = (list: File[]) => {
     if (!list.length) return;
     if (onFiles) onFiles(multiple ? list : list.slice(0, 1));
@@ -95,7 +96,7 @@ export default function AttachPicker({ anchorRef, open, onClose, accept, onFile,
       <input ref={fileRef} type="file" accept={accept} hidden multiple={multiple}
         onChange={e => { const list = Array.from(e.target.files ?? []); e.target.value = ''; give(list); }} />
       {at && createPortal(
-        <div ref={menuRef} className={`sta-att sta-att--${at.side}`} role="menu" aria-label="Add attachment" style={{ top: at.top, left: at.left, width: at.width }}>
+        <div ref={menuRef} className={`sta-att sta-att--${at.side}`} role="menu" aria-label="Add attachment" style={{ top: at.top, left: at.left, width: at.width, zIndex }}>
           <div className="sta-att__hd">Add attachment</div>
           <button type="button" className="sta-att__opt" role="menuitem" onClick={() => { onClose(); anchorRef.current?.focus(); fileRef.current?.click(); }}>
             <span className="sta-att__ico"><IcoUpload size={16} /></span>
