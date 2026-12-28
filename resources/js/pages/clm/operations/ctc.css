@@ -697,11 +697,13 @@ button.ccd-to__c:hover .ccd-to__x { opacity: 1; }
 .ccp-type__t { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .ccp-type__t > b { font: 800 13px/1.2 'DM Sans', system-ui, sans-serif; color: #0c2c3a; }
 .ccp-type__t > small { font: 500 10.5px/1.2 'DM Sans', system-ui, sans-serif; color: #64748b; }
-.ccp-type__t > em { display: flex; align-items: center; gap: 5px; overflow: hidden; font: 700 10.5px/1.2 'DM Sans', system-ui, sans-serif; font-style: normal; color: #0e7490; white-space: nowrap; }
+.ccp-type__t > em { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; font: 700 10.5px/1.2 'DM Sans', system-ui, sans-serif; font-style: normal; color: #0e7490; white-space: nowrap; }
+/* The radio sits in the corner so the Domestic / International line gets the card's full width. */
+.ccp-type__t > :is(b, small) { padding-right: 24px; }
 .ccp-type__t > em > svg { flex: 0 0 auto; width: 11px; height: 11px; }
 .ccp-type__t > em > i { flex: 0 0 auto; width: 3px; height: 3px; border-radius: 50%; background: #a5e6f1; }
 .ccp-type__r, .ccp-radio { flex: 0 0 auto; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid #c4dbe3; border-radius: 50%; background: #fff; color: #fff; }
-.ccp-type__r { align-self: flex-start; }
+.ccp-type__r { position: absolute; top: 10px; right: 12px; }
 .ccp-type.is-on .ccp-type__r { border-color: transparent; background: var(--mk-grad-btn); box-shadow: 0 0 0 3px rgba(34, 211, 238, .2); }
 :is(.ccp-type__r, .ccp-radio) > svg { width: 10px; height: 10px; }
 /* Picked row: white circle, teal ring, teal dot (prototype radio). */
@@ -1506,3 +1508,14 @@ body:has(.ctc-form) .mk-pop-ov:not([style*="z-index"]) { z-index: 9100; }
 [data-bs-theme="dark"] .cpv-row__l { color: #94a3b8; }
 [data-bs-theme="dark"] .cpv-row__ic { border-color: rgba(6, 182, 212, .3); background: rgba(6, 182, 212, .12); color: #67e8f9; }
 [data-bs-theme="dark"] :is(.cpv-hero__av, .cpv-code) { background: linear-gradient(140deg, var(--mk-teal-700, #0e7490), #0b4f63); box-shadow: none; }
+
+/* Shimmer placeholders while Version History / Activity Logs load. */
+.ctc-sh { display: block; height: 10px; border-radius: 6px; }
+.ctc-sh.is-l { width: 62%; height: 12px; }
+.ctc-sh.is-m { width: 44%; }
+.ctc-sh.is-s { width: 28%; }
+.ctc-sh.is-no { flex: 0 0 46px; width: 46px; height: 46px; border-radius: 13px; }
+.ctc-sh.is-dot { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; }
+.ctv-row.is-shim, .cal-it.is-shim { pointer-events: none; }
+.ctv-row.is-shim .ctv-mid { display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+.cal-it.is-shim .cal-tx { gap: 7px; padding-top: 4px; }

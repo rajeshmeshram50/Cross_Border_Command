@@ -126,11 +126,18 @@ export default function ClmCaseToCasePage() {
     const { data } = await api.get<{ data?: Detail & { code?: string; title?: string; stage?: number } }>(`/clm/ctc-contracts/${r.dbId}`);
     return data?.data ?? {};
   };
+  const lifeSeq = useRef(0);
+  const [lifeLoading, setLifeLoading] = useState(false);
+  const closeLife = () => { lifeSeq.current++; setLifeLoading(false); setVerFor(null); setLogFor(null); };
   const lifecycle = async (r: Row, kind: 'ver' | 'log') => {
     if (!r.dbId || busy) return;
-    setBusy({ id: r.id, kind });
+    const seq = ++lifeSeq.current;
+    const stub: Lifecycle = { code: r.id, title: String(r.title ?? ''), dbId: r.dbId, stage: 1, versions: [], signers: [], approvers: [], signatureRequestId: null };
+    if (kind === 'ver') setVerFor(stub); else setLogFor(stub);
+    setLifeLoading(true);
     try {
       const d = await detailOf(r) as Record<string, unknown>;
+      if (seq !== lifeSeq.current) return;
       const life: Lifecycle = {
         code: String(d.code ?? r.id), title: String(d.title ?? r.title ?? ''), dbId: r.dbId, stage: Number(d.stage) || 1,
         versions: (Array.isArray(d.versions) ? d.versions : []) as CtcVersion[],
@@ -140,9 +147,11 @@ export default function ClmCaseToCasePage() {
       };
       if (kind === 'ver') setVerFor(life); else setLogFor(life);
     } catch (e) {
+      if (seq !== lifeSeq.current) return;
+      closeLife();
       toast.error('Could not load', clmApiProblem(e, 'Failed to fetch the contract history.'));
     } finally {
-      setBusy(null);
+      if (seq === lifeSeq.current) setLifeLoading(false);
     }
   };
   const signedFile = async (r: Row, kind: 'dl' | 'cert') => {
@@ -238,7 +247,7 @@ export default function ClmCaseToCasePage() {
     const signers = x?.signers ?? [];
     const n = r.cpTotal ?? signers.length, ok = r.cpSigned ?? signers.filter(s => s.state === 'ok').length;
     const val = n ? <>{ok}<small>/{n}</small></> : undefined;
-    const segs: SegState[] = signers.length ? signers.map(s => s.state) : Array.from({ length: n }, (_, i) => (i < ok ? 'ok' : 'p'));
+    const segs: SegState[] = signers.length && signers.length === n ? signers.map(s => s.state) : Array.from({ length: n }, (_, i) => (i < ok ? 'ok' : 'p'));
     if (!r.cpSent && !isSigned(r)) {
       const ready = r.approval === 'approved';
       return <CtcStatusBox tone={ready ? 'rdy' : 'none'} icon={ready ? 'pen' : 'none'} label={ready ? 'Ready' : 'Not Sent'}
@@ -248,7 +257,9 @@ export default function ClmCaseToCasePage() {
     }
     if (declined(r)) {
       const who = signers.find(s => s.state === 'x')?.name;
-      return <CtcStatusBox tone="x" icon="x" label="Declined" value={val} segs={segs.map(s => (s === 'p' ? 'n' : s))} foot={who || 'Declined by counterparty'} footIcon={IC.org} />;
+      /* The party that declined shows red, the rest grey. */
+      const dSegs = segs.includes('x') ? segs : segs.map((sg, i) => (i === segs.indexOf('p') ? 'x' : sg));
+      return <CtcStatusBox tone="x" icon="x" label="Declined" value={val} segs={dSegs.map(s => (s === 'p' ? 'n' : s))} foot={who || 'Declined by counterparty'} footIcon={IC.org} />;
     }
     if (isSigned(r) || (n > 0 && ok === n)) {
       return <CtcStatusBox tone="ok" icon="pen" label="Signed" value={val} segs={segs}
@@ -403,17 +414,17 @@ export default function ClmCaseToCasePage() {
         <CtcClarificationDrawer mode="owner" contractId={clarFor.row.dbId} code={clarFor.row.id} title={clarFor.row.title}
           state={clarFor.row.approval === 'approved' ? 'ok' : clarFor.row.approval === 'rejected' ? 'x' : 'p'}
           type={clarFor.row.type} typeCode={clarFor.row.type ? typeCodes[clarFor.row.type.trim().toLowerCase()] : undefined} version={clarFor.version}
-          counterparty={clarFor.row.cp?.[0]} moreCounterparties={Math.max(0, (clarFor.row.cp?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarFor.row)}
+          counterparty={clarFor.row.cp?.[0]} counterpartyCode={clarFor.row.dbId ? extra[clarFor.row.dbId]?.code : undefined} moreCounterparties={Math.max(0, (clarFor.row.cp?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarFor.row)}
           referred={clarFor.row.dbId ? extra[clarFor.row.dbId]?.referred : undefined}
           from={clarFor.row.effDate} to={clarFor.row.endDate} sent={clarFor.sentAt ?? clarFor.row.date}
           approvers={clarFor.approvers} createdBy={clarFor.createdBy} me={user?.name}
           clarifications={clarFor.list} notes={clarFor.notes} canSend={clarFor.list.some(c => !c.response)}
           onSend={respond} onNote={clarFor.row.approval === 'approved' || clarFor.row.approval === 'rejected' ? undefined : note} onView={() => setViewFor(clarFor.row)} onClose={() => setClarFor(null)} />
       )}
-      {verFor && <CtcVersionsPopup code={verFor.code} dbId={verFor.dbId} versions={verFor.versions} onClose={() => setVerFor(null)} />}
+      {verFor && <CtcVersionsPopup code={verFor.code} dbId={verFor.dbId} versions={verFor.versions} loading={lifeLoading} onClose={closeLife} />}
       {logFor && (
         <CtcActivityLogs code={logFor.code} title={logFor.title} versions={logFor.versions}
-          approvers={logFor.approvers} signers={logFor.signers} dbId={logFor.dbId} onClose={() => setLogFor(null)} />
+          approvers={logFor.approvers} signers={logFor.signers} dbId={logFor.dbId} loading={lifeLoading} onClose={closeLife} />
       )}
     </MasterPage>
   );

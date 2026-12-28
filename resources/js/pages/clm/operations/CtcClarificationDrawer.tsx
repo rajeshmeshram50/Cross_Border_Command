@@ -23,6 +23,8 @@ export type CtcClarificationDrawerProps = {
   version?: number;
   state?: CtcState;
   counterparty?: string;
+  /** Master code of the first counterparty (e.g. C-003), shown under its name. */
+  counterpartyCode?: string;
   moreCounterparties?: number;
   onMoreCounterparties?: () => void;
   referred?: string;
@@ -316,11 +318,13 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
       meta={(p.type || p.version) ? [p.type, p.typeCode, p.version ? `V${p.version}` : ''].filter(Boolean).join(' · ') : undefined}
       state={my ? { cls: `is-${my.tone}`, text: my.label } : p.state ? { cls: `is-${p.state}`, text: STATE_LABEL[p.state] } : null} closeDisabled={sending}
       cards={<>
-        <CtcDrawerTile icon={IC.users} label="Counterparty" value={p.counterparty || '—'} sub={p.moreCounterparties
-          ? (p.onMoreCounterparties
+        <CtcDrawerTile icon={IC.users} label="Counterparty" value={p.counterparty || '—'} sub={(p.counterpartyCode || p.moreCounterparties) ? <>
+          {p.counterpartyCode}
+          {!!p.counterpartyCode && !!p.moreCounterparties && ' · '}
+          {!!p.moreCounterparties && (p.onMoreCounterparties
             ? <button type="button" className="ccd-c__more" onClick={p.onMoreCounterparties}>{more}</button>
-            : more)
-          : undefined} />
+            : more)}
+        </> : undefined} />
         <CtcDrawerTile icon={IC.tag} label="Referred As" value={p.referred || '—'} sub="in this contract" />
         <CtcDrawerTile icon={IC.calendar} label="Contract Period" value={dashDate(p.from)} sub={`to ${dashDate(p.to)}`} />
         <CtcDrawerTile icon={IC.inbox} label="Sent for Approval" value={stamp(p.sent).day || dashDate(p.sent)} sub={stamp(p.sent).time ? `at ${stamp(p.sent).time} hrs` : undefined} />

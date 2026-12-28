@@ -498,7 +498,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
             state={approval === 'approved' ? 'ok' : approval === 'rejected' ? 'x' : approval === 'clarification' ? 'c' : 'p'}
             type={agTypes.find(o => o.value === agType)?.fullLabel ?? (agType || undefined)} typeCode={agTypes.find(o => o.value === agType)?.code}
             version={mainVersionNo || undefined}
-            counterparty={cps[0]?.name} moreCounterparties={Math.max(0, cps.length - 1)} referred={cps[0]?.referred}
+            counterparty={cps[0]?.name} counterpartyCode={cps[0]?.sourceId != null ? String(cps[0].sourceId) : undefined} moreCounterparties={Math.max(0, cps.length - 1)} referred={cps[0]?.referred}
             from={effDate} to={endDate} sent={sentStamp(record?.submitted_at ? String(record.submitted_at) : null)}
             approvers={rjApprovers.map(a => ({ ...a, name: String(a.name ?? '') }))}
             createdBy={String((record?.created_by_name as string) ?? '') || undefined} me={authUser?.name}
