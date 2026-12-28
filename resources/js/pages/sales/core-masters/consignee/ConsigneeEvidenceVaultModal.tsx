@@ -660,6 +660,10 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
     return a && a.leadId === leadId ? { doc: a.doc, party: a.party } : null;
   };
   const mirror = sameAs ? vaultLive?.mirror_customer ?? null : null;
+  const otherLinked = linked.filter(m => !mirror || m.code !== mirror.code).length;
+  const caseEmpty = caseMode === 'buyer-eq-consignee'
+    ? (sameAs ? 'No Customer = Consignee shipments yet.' : 'This consignee is an independent profile (not created Same as a customer), so there are no Customer = Consignee shipments.')
+    : (otherLinked ? 'No shipments delivered to this consignee for its linked customers yet.' : 'No other customer is linked to this consignee — link a customer to see shipments delivered on its behalf.');
   const uploadParty = mirror?.name ? `${mirror.name} · Same as Customer` : consignee.company;
   const sameTag = (r: VaultShipmentRow) => {
     const code = linked.find(m => m.name === r.customer)?.code ?? mirror?.code;
@@ -818,7 +822,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
               rows={dealList}
               partyCols={caseModeOf(caseMode).partyCols}
               ratioCols={VAULT_DEAL_RATIO_COLS}
-              empty={<VaultEmpty title={caseRows.length ? 'No shipments in this view' : 'No documents yet'} />}
+              empty={<VaultEmpty title={caseEmpty} />}
               check={picks.checkFor(id => caseById.get(id)?.docs)}
               renderExpanded={d => {
                 const c = caseById.get(d.id);
