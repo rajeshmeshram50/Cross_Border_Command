@@ -97,7 +97,7 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
             <PartyPick value={form.coType} options={optsWith(masters.customerTypes, form.coType, masters.inactive?.customerTypes)} placeholder="Select category" title={`${W.Noun} categories`} noun="category" clearable onChange={v => set('coType', v)} />
           </MasterField>
 
-          <MasterField label={`${W.Noun} Segment`} badge="Multi-select" required error={errors.coSeg} fieldKey="coSeg"
+          <MasterField label={`${W.Noun} Segment`} badge="Multi-select" required error={errors.coSeg} fieldKey="coSeg" className="acm-seg-f"
             onAdd={onQuickAdd && (() => onQuickAdd('segment'))} addLoading={quickAddLoading === 'segment'}>
             <SegmentPicker
               value={form.coSeg ?? []}
