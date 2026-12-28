@@ -62,8 +62,10 @@ class ClmSignatureController extends Controller
             'footer_config_override' => 'nullable|array',
             'content_override'       => 'nullable|string',
             'lead_id'                => 'nullable|integer|exists:leads,id',
+            'format'                 => 'nullable|in:pdf,docx',
         ]);
         $modelName = $data['model_name'] ?? 'Customer';
+        $asWord    = ($data['format'] ?? 'pdf') === 'docx';
 
         $doc   = !empty($data['agreement_id'])
             ? tap(
@@ -87,6 +89,7 @@ class ClmSignatureController extends Controller
                 $data['footer_config_override'] ?? null,
                 $data['content_override'] ?? null,
                 $lead,
+                $asWord,
             );
         } catch (\Throwable $e) {
             Log::error('Trade-doc preview render failed', [
@@ -97,9 +100,13 @@ class ClmSignatureController extends Controller
                 'exception' => $e,
             ]);
             return response()->json([
-                'message' => 'This document could not be rendered as a PDF. Open it in the editor and check its tables — a row or cell left outside a table is the usual cause.',
+                'message' => $asWord
+                    ? 'This document could not be rendered as a Word file.'
+                    : 'This document could not be rendered as a PDF. Open it in the editor and check its tables — a row or cell left outside a table is the usual cause.',
             ], 422);
         }
+
+        if ($asWord) return $this->wordResponse($bytes, 'preview-' . ($doc->code ?: $doc->id));
 
         return response($bytes, 200, [
             'Content-Type'        => 'application/pdf',
@@ -464,7 +471,9 @@ class ClmSignatureController extends Controller
             'header_config_override'  => 'nullable|array',
             'footer_config_override'  => 'nullable|array',
             'content_override'        => 'nullable|string',
+            'format'                  => 'nullable|in:pdf,docx',
         ]);
+        $asWord = ($data['format'] ?? 'pdf') === 'docx';
 
         $agreement = ClmAgreementLibrary::where('client_id', $user->client_id)
             ->findOrFail($data['agreement_id']);
@@ -498,7 +507,10 @@ class ClmSignatureController extends Controller
             array_key_exists('content_override', $data) ? (string) $data['content_override'] : null,
             $allParties,
             $lead,
+            $asWord,
         );
+
+        if ($asWord) return $this->wordResponse($bytes, 'preview-' . ($agreement->code ?: $agreement->id));
 
         return response($bytes, 200, [
             'Content-Type'        => 'application/pdf',
@@ -1747,6 +1759,7 @@ class ClmSignatureController extends Controller
         ?string $contentOverride = null,
         array $allParties = [],
         ?Lead $lead = null,
+        bool $asWord = false,
     ) {
         $sourceHtml    = $contentOverride !== null ? $contentOverride : (string) $agreement->content;
         $sourceHtml    = $this->hideOtherPartyTokens($sourceHtml, $agreement->party ?? null);
@@ -1765,6 +1778,10 @@ class ClmSignatureController extends Controller
             $this->pathFromStorageUrl($headerConfig['logo_url'] ?? null),
             $client?->logo,
         );
+
+        if ($asWord) {
+            return $this->renderWord($agreement, $processedHtml, $headerConfig, $footerConfig, $headerLogoBase64, $client);
+        }
 
         $cacheKey = 'clm:agrpdf:' . sha1(implode('|', [
             (int) $agreement->client_id,
@@ -2479,6 +2496,96 @@ class ClmSignatureController extends Controller
 
         return $status;
     }
+    /**
+     * The preview as a Word file: the same filled-in content as the PDF, with the
+     * header (logo, title, subtitle) and footer (text, page number) as Word's own.
+     */
+    private function renderWord(Model $doc, string $html, array $headerConfig, array $footerConfig, ?string $logoBase64, ?Client $client): string
+    {
+        $clientName = trim((string) ($client->org_name ?? ''));
+        $alignOf = fn($a, string $default) => match ((string) ($a ?: $default)) {
+            'left' => 'left', 'right', 'space-between' => 'right', default => 'center',
+        };
+
+        $word    = new \PhpOffice\PhpWord\PhpWord();
+        $section = $word->addSection(['marginTop' => 1000, 'marginBottom' => 1000, 'marginLeft' => 1300, 'marginRight' => 1300]);
+
+        // Header
+        $header = $section->addHeader();
+        $hAlign = $alignOf($headerConfig['align'] ?? null, 'right');
+        $showLogo  = array_key_exists('show_logo', $headerConfig) ? (bool) $headerConfig['show_logo'] : true;
+        $showTitle = array_key_exists('show_title', $headerConfig) ? (bool) $headerConfig['show_title'] : true;
+        if ($showLogo && $logoBase64) {
+            try {
+                $h = max(24, min(120, (int) ($headerConfig['logo_height'] ?? 48)));
+                $header->addImage(base64_decode($logoBase64), ['height' => $h * 0.75, 'alignment' => $hAlign]);
+            } catch (\Throwable $e) {
+            }
+        }
+        $hColor = ltrim((string) ($headerConfig['text_color'] ?? '#111827'), '#');
+        if ($showTitle) {
+            $title = trim((string) ($headerConfig['title'] ?? $clientName));
+            if ($title !== '') $header->addText(htmlspecialchars($title), ['bold' => true, 'size' => 12, 'color' => $hColor], ['alignment' => $hAlign]);
+            $sub = trim((string) ($headerConfig['subtitle'] ?? ''));
+            if ($sub !== '') $header->addText(htmlspecialchars($sub), ['size' => 9, 'color' => $hColor], ['alignment' => $hAlign]);
+        }
+
+        // Footer
+        $footer = $section->addFooter();
+        $fColor = ltrim((string) ($footerConfig['text_color'] ?? '#6b7280'), '#');
+        $fText  = trim((string) ($footerConfig['text'] ?? $clientName));
+        if ($fText !== '') $footer->addText(htmlspecialchars($fText), ['size' => 8, 'color' => $fColor], ['alignment' => $alignOf($footerConfig['align'] ?? null, 'center')]);
+        $showPageNo = array_key_exists('show_page_number', $footerConfig) ? (bool) $footerConfig['show_page_number']
+            : (array_key_exists('show_page_no', $footerConfig) ? (bool) $footerConfig['show_page_no'] : true);
+        if ($showPageNo) {
+            $fmt = (string) ($footerConfig['page_number_format'] ?? 'Page N of M');
+            $fmt = str_replace(['N of M', 'N / M'], ['{PAGE} of {NUMPAGES}', '{PAGE} / {NUMPAGES}'], $fmt);
+            if (!str_contains($fmt, '{PAGE}')) $fmt = 'Page {PAGE} of {NUMPAGES}';
+            $footer->addPreserveText($fmt, ['size' => 8, 'color' => $fColor], ['alignment' => $alignOf($footerConfig['page_number_align'] ?? null, 'right')]);
+        }
+
+        // Body: the filled-in content
+        $docTitle = trim((string) ($doc->title ?? $doc->name ?? ''));
+        if ($docTitle !== '') $section->addText(htmlspecialchars($docTitle), ['bold' => true, 'size' => 14], ['alignment' => 'center', 'spaceAfter' => 200]);
+
+        $clean = preg_replace('/<img[^>]*src="data:[^"]*"[^>]*>/i', '', $html) ?? $html;
+        $clean = preg_replace('#<(br|hr|col|input|area|base|embed|link|meta|param|source|track|wbr)\b([^>]*?)/?>#i', '<$1$2/>', $clean) ?? $clean;
+        $before = count($section->getElements());
+        $added  = false;
+        try {
+            \PhpOffice\PhpWord\Shared\Html::addHtml($section, $clean, false, false);
+            $added = count($section->getElements()) > $before;
+        } catch (\Throwable $e) {
+            Log::info('Word preview: HTML import failed, plain text used', ['doc_id' => $doc->id ?? null, 'error' => $e->getMessage()]);
+            // A failed import can leave part of the content; start the body again.
+            foreach (array_slice($section->getElements(), $before) as $el) $section->removeElement($el);
+        }
+        if (!$added) {
+            foreach (preg_split('/<\/p>|<\/h[1-6]>|<\/tr>|<\/li>|<br\s*\/?>/i', $clean) ?: [] as $chunk) {
+                $text = trim(html_entity_decode(strip_tags($chunk), ENT_QUOTES | ENT_HTML5));
+                if ($text !== '') $section->addText(htmlspecialchars($text));
+            }
+        }
+
+        $tmp = tempnam(sys_get_temp_dir(), 'clmdocx');
+        try {
+            \PhpOffice\PhpWord\IOFactory::createWriter($word, 'Word2007')->save($tmp);
+            return (string) file_get_contents($tmp);
+        } finally {
+            @unlink($tmp);
+        }
+    }
+
+    private function wordResponse(string $bytes, string $baseName)
+    {
+        $name = (Str::slug($baseName) ?: 'preview') . '.docx';
+        return response($bytes, 200, [
+            'Content-Type'        => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'Content-Disposition' => 'attachment; filename="' . $name . '"',
+            'Cache-Control'       => 'no-store',
+        ]);
+    }
+
     private function renderPdf(
         ClmTradeDocLibrary|ClmAgreementLibrary $doc,
         Model $party,
@@ -2489,6 +2596,7 @@ class ClmSignatureController extends Controller
         ?array $footerOverride = null,
         ?string $contentOverride = null,
         ?Lead $lead = null,
+        bool $asWord = false,
     ) {
         @ini_set('memory_limit', '1024M');
         @set_time_limit(180);
@@ -2517,6 +2625,10 @@ class ClmSignatureController extends Controller
             $this->pathFromStorageUrl($headerConfig['logo_url'] ?? null),
             $client?->logo,
         );
+
+        if ($asWord) {
+            return $this->renderWord($doc, $processedHtml, $headerConfig, $footerConfig, $headerLogoBase64, $client);
+        }
 
         $cacheKey = 'clm:tdpdf:' . sha1(implode('|', [
             (int) $doc->client_id,
