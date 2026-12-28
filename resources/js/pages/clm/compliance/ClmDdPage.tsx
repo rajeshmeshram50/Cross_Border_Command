@@ -33,6 +33,7 @@ const CFG: ClmDocMasterConfig = {
   cardSub: 'Code is generated automatically — name the document and pick one or more issuing authorities',
   exportFile: 'DD_Documents',
   sample: { name: 'Audited Financials', auth: 'ICAI' },
+  importNameNote: 'Name of the due diligence document, e.g. Audited Financials, Board Resolution — must not already exist in Due Diligence. Max 255 characters.',
 };
 
 export default function ClmDdPage() {

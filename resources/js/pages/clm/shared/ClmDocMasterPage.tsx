@@ -50,6 +50,8 @@ export type ClmDocMasterConfig = {
   cardSub: string;
   exportFile: string;
   sample: { name: string; auth: string };
+  /** Import Instructions: the note on the name column (as in the prototype). */
+  importNameNote?: string;
 };
 
 type Doc = {

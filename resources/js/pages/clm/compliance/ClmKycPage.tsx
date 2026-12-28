@@ -33,6 +33,7 @@ const CFG: ClmDocMasterConfig = {
   cardSub: 'Code is generated automatically — name the document and pick one or more issuing authorities',
   exportFile: 'KYC_Documents',
   sample: { name: 'PAN Card', auth: 'Income Tax Department' },
+  importNameNote: 'Name of the KYC document, e.g. PAN Card, Aadhaar Card, GST Certificate — must not already exist in KYC Master. Max 255 characters.',
 };
 
 export default function ClmKycPage() {

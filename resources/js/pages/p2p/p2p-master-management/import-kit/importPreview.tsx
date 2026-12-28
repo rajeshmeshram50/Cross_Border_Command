@@ -46,12 +46,14 @@ type PreviewProps = {
   width?: (c: ImportCol) => number;
   /** Most list values listed per column in Instructions; the rest are counted. Default: all. */
   listShown?: number;
+  /** Instructions: first column is "#" with the Excel column letter (A, B, C) instead of Sr. No. */
+  letters?: boolean;
 };
 
 const plain = (_c: ImportCol, v: string) => v;
 
 /** Step 1 preview: the data sheet (section bands, header, one example row) and the Instructions sheet. */
-export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal = plain, left: leftOf = isLeft, width = colWidth, listShown = Infinity, dataHint }: PreviewProps) {
+export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal = plain, left: leftOf = isLeft, width = colWidth, listShown = Infinity, dataHint, letters }: PreviewProps) {
   const [tab, setTab] = useState<'data' | 'ins'>('data');
 
   // Consecutive columns of one section share a band.
@@ -116,14 +118,14 @@ export function TemplatePreview({ cols, lists, sample, sections, sheet, showVal 
           <div className="ibp-scroll ibp-scroll--v">
             <table className="ibp-itbl">
               <colgroup><col /><col /><col /><col /><col /><col /></colgroup>
-              <thead><tr><th className="ibp-rn">Sr. No</th><th>Column</th><th>Form Section</th><th className="c">Required</th><th>Allowed Values / Format</th><th>Notes</th></tr></thead>
+              <thead><tr><th className="ibp-rn">{letters ? '#' : 'Sr. No'}</th><th>Column</th><th>Form Section</th><th className="c">Required</th><th>Allowed Values / Format</th><th>Notes</th></tr></thead>
               <tbody>
                 {cols.map((c, i) => {
                   const cond = !c.req && /Required when/.test(c.n);
                   const opts = c.l ? lists[c.l] ?? [] : [];
                   return (
                     <tr key={c.k}>
-                      <td className="ibp-rn">{i + 1}</td>
+                      <td className="ibp-rn">{letters ? colL(i) : i + 1}</td>
                       <td><b>{c.h}</b>{c.req && <i className="ibp-star">*</i>}</td>
                       <td><span className="ibp-secchip">{sections[c.s].name}</span></td>
                       <td className="c"><span className={`ibp-req ibp-req--${c.req ? 'y' : cond ? 'c' : 'n'}`}>{c.req ? 'Required' : cond ? 'Conditional' : 'Optional'}</span></td>

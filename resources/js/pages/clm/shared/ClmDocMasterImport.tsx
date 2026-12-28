@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import api from '../../../api';
 import Tooltip from '../../../components/ui/Tooltip';
 import { MkPill } from '../../../components/master-kit';
@@ -15,7 +15,6 @@ type Auth = { id: number; code: string; name: string; status?: string };
 type SheetRow = Record<string, string>;
 type CheckedRow = { line: number; v: SheetRow; issues: string[]; ok: boolean; authNames: string };
 
-const LISTS: Record<string, string[]> = { status: ['Active', 'Inactive'] };
 const TEXT_COLS = new Set(['name', 'auth']);
 const NAME_MAX = 255;
 const DOC_ICON = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>';
@@ -25,11 +24,21 @@ const normHead = (s: unknown) => String(s ?? '').replace(/\*\s*$/, '').toLowerCa
 
 export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: ClmDocMasterConfig; onClose: () => void; onImported: () => void }) {
   const [rows, setRows] = useState<CheckedRow[] | null>(null);
+  /* Active authorities, listed under Issuing Authorities in the Instructions sheet. */
+  const [authList, setAuthList] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    api.get<{ data?: Auth[] }>('/clm/authorities', { params: { view: 'options' } })
+      .then(r => { if (alive) setAuthList((r.data?.data ?? []).filter(a => a.status !== 'inactive').map(a => a.name)); })
+      .catch(() => { /* the Instructions sheet then says "Pick from the list" */ });
+    return () => { alive = false; };
+  }, []);
+  const lists = useMemo(() => ({ status: ['Active', 'Inactive'], auth: authList }), [authList]);
 
   const cols: ImportCol[] = useMemo(() => [
-    { k: 'name', h: cfg.nameLabel, req: true, t: 'text', w: 40, s: 'doc', n: `Unique in this master (max ${NAME_MAX}).` },
-    { k: 'auth', h: 'Issuing Authorities', req: true, t: 'text', w: 44, s: 'doc', multi: true, n: 'Authority name or code from the Authority Master. Separate several with commas.' },
-    { k: 'status', h: cfg.statusLabel, req: false, l: 'status', w: 16, s: 'doc', n: 'Active or Inactive. Blank = Active.' },
+    { k: 'name', h: cfg.nameLabel, req: true, t: 'text', w: 40, s: 'doc', n: cfg.importNameNote ?? `Name of the ${cfg.noun}, e.g. ${cfg.sample.name} — must not already exist in ${cfg.NounPlural}. Max ${NAME_MAX} characters.` },
+    { k: 'auth', h: 'Issuing Authorities', req: true, t: 'text', l: 'auth', w: 44, s: 'doc', multi: true, n: 'One or more active authorities from Authority Master — separate several with commas, e.g. APEDA, Spices Board.' },
+    { k: 'status', h: cfg.statusLabel, req: false, l: 'status', w: 16, s: 'doc', n: 'Active or Inactive. Defaults to Active.' },
   ], [cfg]);
   const headKey = useMemo(() => {
     const m: Record<string, string> = { name: 'name', issuingauthority: 'auth', issuingauthorities: 'auth', authority: 'auth', authorities: 'auth', status: 'status' };
@@ -177,8 +186,8 @@ export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: 
       cell={(r, k) => reviewCell(k, r.v[k])} />
   ) : undefined), [rows, cols]);
   const preview = useMemo(
-    () => <TemplatePreview cols={cols} lists={LISTS} sample={sample} sections={sections} sheet={cfg.NounPlural} dataHint={`${cols.length} columns · 1 example record — try the dropdowns`} />,
-    [cols],
+    () => <TemplatePreview letters listShown={14} cols={cols} lists={lists} sample={sample} sections={sections} sheet={cfg.NounPlural} dataHint={`${cols.length} columns · 1 example record — try the dropdowns`} />,
+    [cols, lists],
   );
 
   return (
@@ -188,9 +197,9 @@ export default function ClmDocMasterImport({ cfg, onClose, onImported }: { cfg: 
       badWhenInvalid
       {...flow.popup}
       title={`Import Bulk ${cfg.NounPlural}`}
-      sub={`Add many ${cfg.nounPlural} at once — codes are generated automatically and every row is checked before import.`}
+      sub={`Add many ${cfg.nounPlural} to ${cfg.NounPlural} at once — ${cfg.codeLabel.replace(/ Code$/, ' codes')} are generated automatically and every row is checked before import.`}
       noun={cfg.noun}
-      step1Title="Step 1 · Download Excel Template"
+      step1Title={`Step 1 · Download ${cfg.Noun} Template`}
       step1Sub={`Download the template, fill one ${cfg.noun} per row following the columns below, then upload it in Step 2`}
       preview={preview}
       step2Sub={`Upload the filled template · every row is checked with the same rules as the Add ${cfg.Noun} form and rows with errors are skipped`}
