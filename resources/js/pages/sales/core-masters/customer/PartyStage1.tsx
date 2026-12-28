@@ -15,7 +15,7 @@ import { isDomesticCountry } from '../partyOrigin';
 import { ICON_ADD_PARTY } from './AddCustomerModalShimmer';
 import {
   type LinkCust, type Origin, type MasterLists, type MasterOpt, type LocationRow, type ContactRow,
-  DEFAULT_ADDRESS_TYPE, DOMESTIC_COUNTRY, pinError, pinMaxLen, pinSanitize, countryHasStates, optsWith, usePartyWords,
+  DEFAULT_ADDRESS_TYPE, DOMESTIC_COUNTRY, pinError, pinMaxLen, pinSanitize, countryHasStates, optsWith, INACTIVE_REASON, usePartyWords,
   DropBox, type PartyFormState, type SetPartyField,
 } from './partyFormKit';
 import { GSTIN_RE, gstNumberError } from './PartyGstBankPanels';
@@ -38,6 +38,7 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
     onQuickAdd?: (k: PartyQuickAdd) => void;
     quickAddLoading?: PartyQuickAdd | null }) {
   const W = usePartyWords();
+  const inactiveSegIds = useMemo(() => new Set((masters.inactive?.segments ?? []).map(x => x.id)), [masters.inactive?.segments]);
   const set: SetPartyField = (k, v) => {
     setF(k, v);
     validateField(k, { ...form, [k]: v });
@@ -92,7 +93,7 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
           <MasterField label="Company Website" error={errors.coWeb} fieldKey="coWeb"><MasterInput value={form.coWeb} onChange={e => set('coWeb', e.target.value)} placeholder="https://abclogistics.com" /></MasterField>
           <MasterField label={`${W.Noun} Category`} required={!W.isCons} error={errors.coType} fieldKey="coType"
             onAdd={onQuickAdd && (() => onQuickAdd('category'))} addLoading={quickAddLoading === 'category'}>
-            <MasterSelectField value={form.coType} options={optsWith(masters.customerTypes, form.coType)} placeholder="Select category" invalid={!!errors.coType} allowDeselect onChange={v => set('coType', v)} />
+            <MasterSelectField value={form.coType} options={optsWith(masters.customerTypes, form.coType, masters.inactive?.customerTypes)} placeholder="Select category" invalid={!!errors.coType} allowDeselect onChange={v => set('coType', v)} />
           </MasterField>
 
           <MasterField label={`${W.Noun} Segment`} badge="Multi-select" required error={errors.coSeg} fieldKey="coSeg"
@@ -101,13 +102,15 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
               value={form.coSeg ?? []}
               placeholder="Select Segment"
               invalid={!!errors.coSeg}
-              options={[...masters.segments]
+              options={[...masters.segments, ...(masters.inactive?.segments ?? []).filter(x => !masters.segments.some(o => o.id === x.id))]
                 .sort((a, b) => (a.code ?? '').localeCompare(b.code ?? '', undefined, { numeric: true }))
                 .map(o => {
                   const id = String(o.id);
                   const t = segTypesById.get(id);
                   const want: SegDocType = domestic ? 'domestic' : 'international';
-                  const reason = unruledSegments.includes(id)
+                  const reason = inactiveSegIds.has(o.id)
+                    ? 'Inactive segment · cannot be selected'
+                    : unruledSegments.includes(id)
                     ? 'No document rule defined in the Document Control Panel yet'
                     : (t && t.size > 0 && !t.has(want))
                       ? `No ${domestic ? 'Domestic' : 'International'} rule — not available for a ${domestic ? 'domestic' : 'international'} customer`
@@ -119,10 +122,10 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
           </MasterField>
           <MasterField label="Classification & Flags" required={!W.isCons} error={errors.coClass} fieldKey="coClass"
             onAdd={onQuickAdd && (() => onQuickAdd('classification'))} addLoading={quickAddLoading === 'classification'}>
-            <MasterSelectField value={form.coClass} options={optsWith(masters.classifications, form.coClass)} placeholder="Select classification" invalid={!!errors.coClass} allowDeselect onChange={v => set('coClass', v)} />
+            <MasterSelectField value={form.coClass} options={optsWith(masters.classifications, form.coClass, masters.inactive?.classifications)} placeholder="Select classification" invalid={!!errors.coClass} allowDeselect onChange={v => set('coClass', v)} />
           </MasterField>
           <MasterField label="Risk Level" required error={errors.coRisk} fieldKey="coRisk">
-            <MasterSelectField value={form.coRisk} options={optsWith(masters.riskLevels, form.coRisk)} placeholder="Select risk level" invalid={!!errors.coRisk} onChange={v => set('coRisk', v)} />
+            <MasterSelectField value={form.coRisk} options={optsWith(masters.riskLevels, form.coRisk, masters.inactive?.riskLevels)} placeholder="Select risk level" invalid={!!errors.coRisk} onChange={v => set('coRisk', v)} />
           </MasterField>
           {domestic ? (
             <MasterField label="GST Number" required error={errors.coGstNumber} fieldKey="coGstNumber">
@@ -375,7 +378,7 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, disallowedType
   const locHasStates = countryHasStates(masters, d.country);
   const countryOpts = domestic
     ? [{ value: DOMESTIC_COUNTRY, label: DOMESTIC_COUNTRY }]
-    : optsWith(masters.countries.filter(c => c.name !== DOMESTIC_COUNTRY), d.country);
+    : optsWith(masters.countries.filter(c => c.name !== DOMESTIC_COUNTRY), d.country, masters.inactive?.countries.filter(c => c.name !== DOMESTIC_COUNTRY));
   const pickCard = (f: File) => {
     const ext = (f.name.split('.').pop() || '').toLowerCase();
     if (!CARD_EXTS.includes(ext)) { toast.error('Unsupported file', 'Business card must be a PDF, JPG, PNG or WEBP file.'); return; }
@@ -452,7 +455,7 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, disallowedType
           {!noAddress && <MasterPopupCard icon={MasterIcon.mapPin()} title="Address Details" sub="Address type, complete address and location">
             <MasterFormGrid cols={4}>
               <MasterField label="Address Type" required error={errs.type}>
-                <MasterSelectField value={d.type} options={optsWith(availableAddressTypes, d.type)} placeholder="Select address type" invalid={!!errs.type} onChange={v => set('type', v)} />
+                <MasterSelectField value={d.type} options={optsWith(availableAddressTypes, d.type, masters.inactive?.addressTypes)} placeholder="Select address type" invalid={!!errs.type} onChange={v => set('type', v)} />
               </MasterField>
               <MasterField className="mk-span-3" label="Address" required error={errs.line}>
                 <MasterInput value={d.line} onChange={e => set('line', e.target.value)} placeholder="Enter complete address" maxLength={75} />
@@ -481,7 +484,11 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, disallowedType
                 <MasterSelectField
                   value={d.state}
                   options={(() => {
-                    const base = states.map(s => ({ value: s.name, label: s.name }));
+                    const base: Array<{ value: string; label: string; disabled?: boolean; disabledReason?: string }> = states.map(s => ({ value: s.name, label: s.name }));
+                    // The country's inactive states, greyed out and not selectable.
+                    (masters.inactive?.states ?? []).forEach(s => {
+                      if (selectedCountry && s.country_id === selectedCountry.id && !base.some(o => o.value === s.name)) base.push({ value: s.name, label: s.name, disabled: true, disabledReason: `${s.name} · ${INACTIVE_REASON}` });
+                    });
                     if (d.state && !base.some(o => o.value === d.state)) return [{ value: d.state, label: d.state }, ...base];
                     return base;
                   })()}

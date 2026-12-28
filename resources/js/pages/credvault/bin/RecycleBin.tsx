@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
-import { MasterListEmptyAction, MasterPanel, MasterPopupButton, MasterSubTabs, MkAction, MkActions, MkCode, MkSr, MkTag, TableFooter, type MasterColumn } from '../../../components/master-kit';
+import {
+  MasterBanner, MasterBannerButton, type MasterColumn, MasterKpi, MasterListEmptyAction, MasterPanel, MasterPopupButton, MasterSubTabs, MasterValueTiles,
+  MkAction, MkActions, MkCode, MkSr, MkTag, TableFooter,
+} from '../../../components/master-kit';
 import { cvApi, type BinCounts, type BinRetention, type RetentionImpact, type BinRow, type BinVault, type Loose, type PageMeta } from '../cvApi';
 import {
-  ActBtn, CategoryCell, ConfirmModal, CvEmpty, CvKpi, CvPage, CvPopup, CvStrip, CvTable, CvTabsRow, DateCell, NameCell, OwnerCell, PersonCell, RiskFlag, StripBtn,
+  ActBtn, CategoryCell, ConfirmModal, CvEmpty, CvPage, CvPopup, CvStrip, CvTable, CvTabsRow, DateCell, NameCell, OwnerCell, PersonCell, RiskFlag, StripBtn,
   Svg, IC, errMsg, fmtDay, useCvMeta,
 } from '../shared';
 
@@ -160,24 +163,16 @@ export default function RecycleBin() {
         }} />
 
       <div className="rbx">
-        <div className="phx-score rb-hero">
-          <span className="phx-score__dots" />
-          <span className="rb-hero__ico"><Svg d={IC.bin} size={26} /></span>
-          <div className="phx-score__t">
-            <small>Retention period</small>
-            <b>{summary ? `${days} days` : '—'}</b>
-            <span>{summary?.retention_fixed
-              ? `Critical Vault items are permanently deleted ${days} days after they are moved to the bin. This period is fixed.`
-              : `Items are permanently deleted ${days} days after they are moved to the bin.`}</span>
-            {summary && (
-              <button type="button" data-h40="skip" className="rb-hero__btn" onClick={() => setRetention(true)}><Svg d={I_GEAR} size={11} />Change period</button>
-            )}
-          </div>
-        </div>
-        <CvKpi tone="teal" icon={I_ALL} label="Items in bin" value={summary?.items ?? null} sub="Restorable until purged" />
-        <CvKpi tone="sky" icon={IC.user} label="Deleted by me" value={summary?.deleted_by_me ?? null} sub="Moved to bin by you" />
-        <CvKpi tone="amber" icon={I_SOON} label="Expiring soon" value={summary?.expiring_soon ?? null} sub="Auto-deletes within 7 days" />
-        <CvKpi tone="rose" icon={I_SHIELD} label="Critical items" value={summary?.critical ?? null} sub="High-risk credentials in bin" />
+        <MasterBanner icon={<Svg d={IC.bin} size={26} />} label="Retention period" title={summary ? `${days} days` : '—'}
+          action={summary && <MasterBannerButton onClick={() => setRetention(true)}><Svg d={I_GEAR} size={11} />Change period</MasterBannerButton>}>
+          {summary?.retention_fixed
+            ? `Critical Vault items are permanently deleted ${days} days after they are moved to the bin. This period is fixed.`
+            : `Items are permanently deleted ${days} days after they are moved to the bin.`}
+        </MasterBanner>
+        <MasterKpi tone="teal" icon={<Svg d={I_ALL} />} label="Items in bin" value={summary?.items ?? null} sub="Restorable until purged" />
+        <MasterKpi tone="sky" icon={<Svg d={IC.user} />} label="Deleted by me" value={summary?.deleted_by_me ?? null} sub="Moved to bin by you" />
+        <MasterKpi tone="amber" icon={<Svg d={I_SOON} />} label="Expiring soon" value={summary?.expiring_soon ?? null} sub="Auto-deletes within 7 days" />
+        <MasterKpi tone="rose" icon={<Svg d={I_SHIELD} />} label="Critical items" value={summary?.critical ?? null} sub="High-risk credentials in bin" />
       </div>
 
       <MasterPanel>
@@ -335,12 +330,8 @@ function RetentionModal({ vault, current: listDays, options, fixed: listFixed, c
           <i className="rb-ret__shim-note" />
         </div>
       ) : <>
-        <div className="rb-opts">
-          {opts.map(o => (
-            <button key={o} type="button" data-h40="skip" className={`rb-opt${o === d ? ' is-on' : ''}`} disabled={locked && o !== d}
-              onClick={() => { if (!locked) setD(o); }}><b>{o}</b><small>days</small></button>
-          ))}
-      </div>
+        <MasterValueTiles ariaLabel="Retention period" cols={opts.length} value={d} onChange={o => { if (!locked) setD(o); }}
+          options={opts.map(o => ({ value: o, big: o, unit: 'days', disabled: locked && o !== d }))} />
         <div className="rb-ret__note"><Svg d={I_INFO} size={12} /><span>{fixed
           ? `The Critical Vault keeps binned items a fixed ${current} days. This period cannot be changed.`
           : loadErr ? loadErr

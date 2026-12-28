@@ -1,7 +1,10 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
-import { MasterChoice, MasterChoices, MasterPopupButton, MasterPopupCard, MasterPopupNote } from '../../../components/master-kit';
-import { copyText, CvPopup, CvSwitch, errMsg, Svg, useCvMeta } from '../shared';
+import {
+  MasterActionGroup, MasterChoice, MasterChoices, MasterInputAction, MasterMiniLabel, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterSegment,
+  MasterSlider, MasterSwitchRow,
+} from '../../../components/master-kit';
+import { copyText, CvPopup, errMsg, Svg, useCvMeta } from '../shared';
 import {
   GEN_DEFAULTS, LENGTH, LEVEL_LABEL, SEPARATORS, WORDS, charSets, charsLevel, loadWords, makeCharacters, makePassphrase,
   type GenOpts, type Generated,
@@ -97,7 +100,7 @@ export default function GeneratorModal({ onClose, onUse }: GeneratorModalProps) 
     const on = phrase && k === 'addNumber' && digitForced ? true : o[k];
     const why = on ? blockedOff(k) : null;
     return (
-      <CvSwitch key={k} on={on} text={lbl} sub={why ?? sub} title={why ?? undefined} disabled={!!why} onChange={v => setFlag(k, v)} />
+      <MasterSwitchRow key={k} on={on} text={lbl} sub={why ?? sub} title={why ?? undefined} disabled={!!why} onChange={v => setFlag(k, v)} />
     );
   };
 
@@ -121,10 +124,10 @@ export default function GeneratorModal({ onClose, onUse }: GeneratorModalProps) 
         <div className={`gp-out__v${phrase ? ' is-phrase' : ''}`} style={!res ? { opacity: .5 } : undefined}>
           {res ? <Colored value={res.password} phrase={phrase} /> : 'Generating…'}
         </div>
-        <div className="gp-out__btns">
-          <button type="button" data-h40="skip" className="crd-pw__b" title="Copy" onClick={copy} disabled={!res}><Svg icon="copy" size={15} /></button>
-          <button type="button" data-h40="skip" className="crd-pw__b crd-pw__b--gen" title="Regenerate" onClick={() => generate(o)}><Svg icon="gen" size={15} sw={2.4} /></button>
-        </div>
+        <MasterActionGroup large>
+          <MasterInputAction icon={<Svg icon="copy" size={15} />} label="Copy" disabled={!res} onClick={copy} />
+          <MasterInputAction primary icon={<Svg icon="gen" size={15} sw={2.4} />} label="Regenerate" onClick={() => generate(o)} />
+        </MasterActionGroup>
       </div>
       <div className={`gp-meter gp-meter--${lvCls}`}>
         <div className="gp-meter__track"><span className="gp-meter__fill" style={{ width: `${res ? lvPct : 0}%` }} /></div>
@@ -144,12 +147,9 @@ export default function GeneratorModal({ onClose, onUse }: GeneratorModalProps) 
             <MasterChoice icon={<Svg icon="note" />} title="Passphrase" desc="Random words from a 7,776-word list" selected={phrase} onSelect={() => setO(p => ({ ...p, mode: 'phrase' }))} />
           </MasterChoices>
           <div className="gp-len">
-            <div className="gp-len__top"><b>{phrase ? 'Words' : 'Length'}</b><span className="gp-len__v"><span>{v}</span> {phrase ? 'words' : 'characters'}</span></div>
-            <input type="range" className="gp-range" min={min} max={max} value={v}
-              onChange={e => { const n = +e.target.value; setO(p => (phrase ? { ...p, words: n } : { ...p, length: n })); }}
-              style={{ '--gpp': `${pct}%` } as CSSProperties} />
-            <div className="gp-len__sc"><span>{min}</span><span>{max}</span></div>
-            </div>
+            <MasterSlider label={phrase ? 'Words' : 'Length'} value={v} min={min} max={max} unit={phrase ? 'words' : 'characters'}
+              onChange={n => setO(p => (phrase ? { ...p, words: n } : { ...p, length: n }))} />
+          </div>
         </MasterPopupCard>
         <MasterPopupCard icon={<Svg icon="shield" size={14} />} title="Options" sub="What the password is made of">
           <div className="gp-opts">
@@ -158,12 +158,8 @@ export default function GeneratorModal({ onClose, onUse }: GeneratorModalProps) 
                 {tg('capitalize', 'Capitalise words', 'e.g. Amber-Falcon')}
                 {tg('addNumber', 'Add a number', 'one digit on a random word')}
                 <div className="gp-sep">
-                  <b>Separator</b>
-                  <div className="gp-seg">
-                    {SEPARATORS.map(([s, l]) => (
-                      <button key={l} type="button" data-h40="skip" className={o.separator === s ? 'is-on' : ''} onClick={() => setO(p => ({ ...p, separator: s }))}>{l}</button>
-                    ))}
-                  </div>
+                  <MasterMiniLabel>Separator</MasterMiniLabel>
+                  <MasterSegment ariaLabel="Separator" value={o.separator} options={SEPARATORS.map(([s, l]) => ({ value: s, label: l }))} onChange={s => setO(p => ({ ...p, separator: s }))} />
                 </div>
               </>
             ) : (

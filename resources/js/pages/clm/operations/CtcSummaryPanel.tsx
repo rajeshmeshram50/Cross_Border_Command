@@ -87,7 +87,7 @@ function Ring({ value }: { value: number }) {
   return (
     <span className="csp-ring">
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-        <defs><linearGradient id="cspRing" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#22d3ee" /><stop offset="55%" stopColor="#0891b2" /><stop offset="100%" stopColor="#0e7490" /></linearGradient></defs>
+        <defs><linearGradient id="cspRing" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#0e7490" /><stop offset="50%" stopColor="#0891b2" /><stop offset="100%" stopColor="#06b6d4" /></linearGradient></defs>
         <circle cx={size / 2} cy={size / 2} r={r} className="csp-ring__bg" />
         <circle cx={size / 2} cy={size / 2} r={r} className="csp-ring__fg" strokeDasharray={c.toFixed(1)} strokeDashoffset={(c * (1 - value / 100)).toFixed(1)} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
       </svg>
@@ -159,6 +159,7 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
   const review = useMemo(() => {
     if (!draft.trim() || draft.length > REVIEW_MAX_CHARS) return null;
     const r = full?.draft === draft ? full.r : checkSpelling(draft);
+    if (!r.words) return null; // markup with no words (an empty editor) is not a draft to score
     const g = checkGrammar(draft, r.words);
     // Same weighting as the prototype: spelling and grammar count half each.
     return {
@@ -219,8 +220,8 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
             </button>
           )}
         </div>
-        <b><MkClip text={p.title.trim() || 'Untitled contract'} max={80} /></b>
-        {(() => { const ty = p.typeName ? [p.typeName, p.typeCode].filter(Boolean).join(' · ') : 'Agreement type not selected'; return <small className="ctq-hero__ty"><MkClip text={ty} max={80} /></small>; })()}
+        <b><MkClip text={p.title.trim() || 'Untitled contract'} max={40} /></b>
+        {(() => { const ty = p.typeName ? [p.typeName, p.typeCode].filter(Boolean).join(' · ') : 'Agreement type not selected'; return <small className="ctq-hero__ty"><MkClip text={ty} max={40} /></small>; })()}
         <div className="ctq-hero__pg">
           <div className="ctq-hero__pgt">
             <span>{completed >= p.totalStages ? 'All stages completed' : `Stage ${p.stage} of ${p.totalStages} · ${p.stageLabel}${p.stage === 1 ? ` · ${sections}/3 sections` : ''}`}</span>
@@ -353,7 +354,7 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
               <div className="ctq-q">
                 <span className="ctq-q__ic">{I.pen}</span>
                 <b>No draft content yet</b>
-                <small>The quality score appears once the contract content is drafted in the full page editor.</small>
+                <small>The quality score appears once the contract content is drafted in the full page editor and saved with Save Draft.</small>
               </div>
             )}
           </Section>

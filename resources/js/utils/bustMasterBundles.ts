@@ -4,6 +4,7 @@ import { bustVendorMasterBundle } from '../pages/p2p/p2p-master-management/suppl
 import { bustClientFormBundle } from '../pages/client/clientFormBundleCache';
 import { bustBranchFormBundle } from '../pages/branch/branchFormBundleCache';
 import { bustEmployeeFormBundle } from './employeeFormBundle';
+import { bustServiceMasterCaches } from '../pages/p2p/p2p-master-management/service-management/serviceApi';
 
 /**
  * Master rows (risk levels, segments, customer types, designations …) feed the
@@ -29,4 +30,5 @@ export function bustAllMasterBundles(): void {
   bustClientFormBundle();
   bustBranchFormBundle();
   bustEmployeeFormBundle();
+  bustServiceMasterCaches();
 }

@@ -7,7 +7,7 @@ import {
   MkSr, MkCode, MkEntity, MkSwitch, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
-import { CLM_CSS, loadFailed, clmDate } from '../shared/clmShared';
+import { loadFailed, clmDate } from '../shared/clmShared';
 import ClmListPane from '../shared/ClmListPane';
 import { CLM_ICON as ICON, ByLine, creatorOf, useClmRowStatus } from '../shared/clmMasterList';
 import ClmDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, nextSeqCode, nextTypeCode, tdShownCode, tdStoredSearch } from './ClmDocTypeModal';
@@ -64,6 +64,7 @@ export default function ClmTradeDocumentsPage() {
     url: kind => (kind === 'types' ? TD_NAMES_URL : TD_LIBRARY_URL),
     noun: kind => (kind === 'types' ? 'Trade document type' : 'Trade document'),
     code: tdShownCode,
+    onChanged: (kind, id, next) => { if (kind === 'types') setNames(ns => ns.map(n => (n.id === id ? { ...n, status: next } : n))); },
   });
   const toggleStatus = (kind: Tab, r: { id: number; code: string; status?: string }) => { if (!actBusy) void toggle(kind, r); };
   const saveType = async (name: string, id?: number) => {
@@ -189,7 +190,6 @@ export default function ClmTradeDocumentsPage() {
 
   return (
     <MasterPage className="clm-page cdl-page">
-      {draft && <style>{CLM_CSS}</style>}
       <MasterHeader
         icon={ICON.page}
         title="Trade Documents"

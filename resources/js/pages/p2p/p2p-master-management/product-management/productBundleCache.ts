@@ -1,4 +1,4 @@
-const KEY = 'product:master-bundle:v6';   // v6: segments carry regulatory_status
+const KEY = 'product:master-bundle:v7';   // v7: rows carry status, inactive ones included
 const TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 type Envelope<T> = { v: 1; ts: number; data: T };

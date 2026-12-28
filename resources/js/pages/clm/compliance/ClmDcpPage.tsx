@@ -7,7 +7,7 @@ import { Shimmer, ShimmerTable } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
 import { useSelectionLock } from '../../../hooks/useSelectionLock';
 import { bustAllMasterBundles } from '../../../utils/bustMasterBundles';
-import { CLM_CSS, PER_PAGE, plural } from '../shared/clmShared';
+import { PER_PAGE, plural } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import {
@@ -16,13 +16,14 @@ import {
   MkSr, MkEntity, MkTag, MkLine, MkPill, MkStack, MkCount, MkActions, MkAction,
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupInfo, MasterRequiredMark, MasterStages,
   MasterFormGrid, MasterField, MasterSubTabs, MasterPopupSearch, MasterPopupCount,
-  MasterPopupTableBox, MasterPopupEmpty, MasterPicker, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MkCodeChip, MkClip,
+  MasterPopupTableBox, MasterPicker, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MkCodeChip, MkClip,
   type MasterColumn, type MasterFilterValue, type MasterStageItem, type MasterPickOption,
 } from '../../../components/master-kit';
 import ClmFilterPopup, { ico as fxIco, type ClmFilterGroup, type ClmFilterOptions } from '../shared/ClmFilterPopup';
 import AuthorityBadges from './AuthorityBadges';
 import ClmAuthListPopup, { type ClmAuthority } from '../shared/ClmAuthListPopup';
 import './dcp-list.css';
+import '../shared/clm-list-pane.css';
 import '../shared/clm-wizard.css';
 
 
@@ -120,20 +121,17 @@ export function SegmentRuleQuickAdd({ segmentCode, authorities, onClose, onSaved
 }) {
   const toast = useToast();
   return (
-    <>
-      <style>{CLM_CSS}</style>
-      <SegmentRuleModal
-        prefillSegmentCode={segmentCode}
-        existing={null}
-        authorities={authorities}
-        onClose={onClose}
-        onSave={async (form, ruleId) => {
-          const res = await saveSegmentRule(toast, form, ruleId);
-          if (res === true) { onSaved?.(); onClose(); return; }
-          return res;
-        }}
-      />
-    </>
+    <SegmentRuleModal
+      prefillSegmentCode={segmentCode}
+      existing={null}
+      authorities={authorities}
+      onClose={onClose}
+      onSave={async (form, ruleId) => {
+        const res = await saveSegmentRule(toast, form, ruleId);
+        if (res === true) { onSaved?.(); onClose(); return; }
+        return res;
+      }}
+    />
   );
 }
 const docCountOf = (r: SegRule, key: keyof DocSelections) =>
@@ -300,7 +298,6 @@ export default function ClmDcpPage() {
 
   return (
     <MasterPage className="clm-page dcpl">
-      {modalOpen && <style>{CLM_CSS}</style>}
 
       <MasterHeader
         icon={ICO.hDcp}
@@ -427,7 +424,7 @@ const DOC_SHIM: Record<string, [number | string, number, number]> = {
 const DOC_SHIM_ROWS = Array.from({ length: SR_DOC_PAGE }, (_, i) => i);
 const docShimCell = (key: string, left?: boolean) => {
   const [w, h, r] = DOC_SHIM[key] ?? ['60%', 12, 4];
-  return <Shimmer width={w} height={h} radius={r} style={left ? undefined : { margin: '0 auto' }} />;
+  return <Shimmer width={w} height={h} radius={r} className={left ? undefined : 'dcp-shim-c'} />;
 };
 const CAT_NOUN: Record<keyof DocSelections, string> = { kyc: 'KYC Document', dd: 'DD Document', tl: 'Trade License', qc: 'QC Document' };
 const CAT_URL: Record<keyof DocSelections, string> = {
@@ -447,7 +444,10 @@ function SrCheck({ on, indet, title, onClick }: { on: boolean; indet?: boolean; 
 }
 
 const SR_DOC_TYPES: MasterPickOption[] = [{ value: 'domestic', title: 'Domestic' }, { value: 'international', title: 'International' }];
-const SR_REGS: MasterPickOption[] = [{ value: 'highly', title: 'High Regulatory' }, { value: 'less', title: 'Low Regulatory' }];
+const SR_REGS: MasterPickOption[] = [
+  { value: 'highly', title: 'High Regulatory', end: <MkPill tone="red" dot>High</MkPill> },
+  { value: 'less', title: 'Low Regulatory', end: <MkPill tone="green" dot>Low</MkPill> },
+];
 
 function SegmentRuleModal(props: {
   existing: SegRule | null; authorities: ClmAuthority[];
@@ -467,6 +467,7 @@ function SegmentRuleModal(props: {
   const [segTotal, setSegTotal] = useState(0);
   const [segRegTotal, setSegRegTotal] = useState(0);
   const [segLoading, setSegLoading] = useState(false);
+  const [segPage, setSegPage] = useState(1);
   const segReq = useRef(0);
   const [docSel, setDocSel]   = useState<DocSelections>(existing?.doc_selections ?? {});
   const [activeCat, setActiveCat] = useState<keyof DocSelections>(SR_CATS[0].key);
@@ -527,12 +528,13 @@ function SegmentRuleModal(props: {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    setSegPage(1);
     if (!reg) { setSegOpts([]); setSegTotal(0); setSegRegTotal(0); return; }
     const req = ++segReq.current;
     setSegLoading(true);
     const t = window.setTimeout(() => {
       api.get<{ data: Segment[]; total: number }>('/clm/segments', {
-        params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, lite: 1, exclude_ruled_for: docType ?? undefined },
+        params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, page: 1, lite: 1 },
       }).then(({ data }) => {
         if (req !== segReq.current) return;
         setSegOpts(data.data ?? []);
@@ -542,10 +544,28 @@ function SegmentRuleModal(props: {
         .finally(() => { if (req === segReq.current) setSegLoading(false); });
     }, segQ ? 300 : 0);
     return () => window.clearTimeout(t);
-  }, [reg, segQ, docType]);
+  }, [reg, segQ]);
 
-  const ownExcluded = !!existing && docType === existing.document_type && reg === existing.regulatory_status;
-  const segAvailable = segRegTotal + (ownExcluded ? 1 : 0);
+  // Scrolled to the end of the segment list: append the next page (same status and search).
+  const loadMoreSegs = () => {
+    if (!reg || segLoading || segOpts.length >= segTotal) return;
+    const req = ++segReq.current;
+    const next = segPage + 1;
+    setSegLoading(true);
+    api.get<{ data: Segment[]; total: number }>('/clm/segments', {
+      params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, page: next, lite: 1 },
+    }).then(({ data }) => {
+      if (req !== segReq.current) return;
+      setSegOpts(prev => {
+        const seen = new Set(prev.map(x => x.code));
+        return [...prev, ...(data.data ?? []).filter(x => !seen.has(x.code))];
+      });
+      setSegTotal(data.total ?? 0);
+      setSegPage(next);
+    }).catch(() => {})
+      .finally(() => { if (req === segReq.current) setSegLoading(false); });
+  };
+
   const segMore = segOpts.length < segTotal ? segTotal : null;
   const segments = useMemo(() => {
     const list = segOpts.filter(s => s.regulatory_status === reg);
@@ -714,7 +734,7 @@ function SegmentRuleModal(props: {
 
         {stage === 1 ? (
           <>
-            <MasterPopupCard icon={SR_ICON.grid} title="Segment & Regulatory Details" subInline
+            <MasterPopupCard icon={SR_ICON.grid} title="Segment & Regulatory Details"
               sub="Document type, regulatory status & segment — segments are filtered by status">
               <MasterFormGrid cols={3}>
                 <MasterField label="Document Type" required error={errors.type}>
@@ -736,17 +756,17 @@ function SegmentRuleModal(props: {
                     onChange={v => { if (v[0] === 'highly' || v[0] === 'less') { setReg(v[0]); setSegCode(''); clearErr('reg'); } }} />
                 </MasterField>
                 <MasterField label="Segment" required error={errors.seg}
-                  badge={reg ? `${segAvailable} available` : undefined}>
-                  <MasterPicker single showIcon flat softCode rowStatus keys searchCount hideCount menuStart menuClassName="clm-pk is-seg" noun="segment" menuMinWidth={460} rows={5}
-                    disabled={!reg} loading={segLoading} onSearch={setSegQ} total={segMore}
+                  badge={reg ? `${segRegTotal} available` : undefined}>
+                  <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart noun="segment" menuMinWidth={460} rows={5}
+                    disabled={!reg} loading={segLoading} onSearch={setSegQ} total={segMore} onMore={loadMoreSegs}
                     placeholder={reg ? `Select ${regLabel} Segment` : 'Select Regulatory Status First'}
                     searchPlaceholder="Search segment name or SG code"
                     groupTitle={`${regLabel} Segments · Segment Master`}
                     selected={segCode ? [segCode] : []}
                     options={segments.map(sg => ({
                       value: sg.code, title: sg.name, code: sg.code, icon: SR_ICON.grid,
-                      meta: [{ text: 'Customer ≠ Consignee:', value: sg.buyer_consignee === 'allowed' ? { text: 'Allowed', ok: true } : { text: 'Not Allowed' } }],
-                      status: { label: sg.regulatory_status === 'highly' ? 'High Regulatory' : 'Low Regulatory', ok: sg.regulatory_status !== 'highly' },
+                      meta: [{ text: `Customer ≠ Consignee: ${sg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}` }],
+                      end: sg.regulatory_status === 'highly' ? <MkPill tone="red" dot>High Regulatory</MkPill> : <MkPill tone="green" dot>Low Regulatory</MkPill>,
                     }))}
                     onChange={v => {
                       const code = v[0] ?? '';
@@ -775,7 +795,7 @@ function SegmentRuleModal(props: {
                   <MasterPrevCell label="Segment Status" value={selSeg ? ((selSeg.status ?? 'active').toLowerCase() === 'inactive' ? 'Inactive' : 'Active') : ''} />
                   <MasterPrevCell label="Rule Reference" value={ruleCode ?? 'New Segment Rule'} />
                   <MasterPrevCell label="Available Segments"
-                    value={`${segAvailable} ${regLabel.toLowerCase()} segments`} />
+                    value={`${segRegTotal} ${regLabel.toLowerCase()} segments`} />
                   <MasterPrevCell label="Existing Rules for this Segment" full empty="None yet"
                     value={segRules.map(r => `${SR_DOC_TYPES.find(t => t.value === r.document_type)?.title ?? '—'} — ${r.rule_code}`).join(', ')} />
                 </MasterPrevGroup>
@@ -786,7 +806,7 @@ function SegmentRuleModal(props: {
               onChange={k => { setActiveCat(k); setDocPage(1); }}
               tabs={SR_CATS.map(c => ({ key: c.key, label: c.tab, icon: c.icon, count: totalSel(c.key) || undefined }))} />
 
-            <MasterPopupCard className="dcp-docs" icon={cat.icon} title={cat.title} subInline
+            <MasterPopupCard className="dcp-docs" icon={cat.icon} title={cat.title}
               sub="Tick the documents this segment needs and mark each Mandatory or Optional"
               actions={<>
                 <MasterPopupCount>
@@ -803,8 +823,8 @@ function SegmentRuleModal(props: {
                   <MasterTable columns={docColumns} rows={pagedDocs} rowKey={r => r.d.id}
                     rowClassName={r => (docSel[activeCat]?.[r.d.code] ? 'is-sel' : undefined)}
                     empty={docQuery
-                      ? <MasterPopupEmpty title={`No ${CAT_LABELS[activeCat]} documents match`}>Try a different search.</MasterPopupEmpty>
-                      : <MasterPopupEmpty title={`No active ${CAT_LABELS[activeCat]} documents`}>Add them in the {CAT_LABELS[activeCat]} master first.</MasterPopupEmpty>} />
+                      ? <MasterListEmpty className="clp-empty" icon={SR_ICON.doc} title={`No ${CAT_LABELS[activeCat]} documents match`}>Try another document name, code or authority, or clear the search.</MasterListEmpty>
+                      : <MasterListEmpty className="clp-empty" icon={SR_ICON.doc} title={`No active ${CAT_LABELS[activeCat]} documents`}>Add them in the {CAT_LABELS[activeCat]} master first.</MasterListEmpty>} />
                 )}
               </MasterPopupTableBox>
               {docTotal > 0 && (

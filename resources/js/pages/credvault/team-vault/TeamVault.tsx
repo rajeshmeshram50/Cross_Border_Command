@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, setListSync, takeListSynced, type CredentialRow, type PageMeta } from '../cvApi';
 import { copyText, CvPage, CvStrip, CvTabsRow, errMsg, StripBtn, Svg, useFillToFoot } from '../shared';
-import { MasterPanel, MasterToolbar, MasterToolbarTitle, MkAction, TableFooter } from '../../../components/master-kit';
+import { MasterFilterBar, MasterPanel, MasterToolbar, MasterToolbarTitle, MkAction, TableFooter } from '../../../components/master-kit';
 import CredentialTable from '../my-vault/CredentialTable';
 import ViewDrawer from '../my-vault/ViewDrawer';
 import ShareModal from '../my-vault/ShareModal';
@@ -200,16 +200,10 @@ export default function TeamVault() {
             active={tab} onTab={k => { setTab(k as Tab); setPage(1); }}
             search={dq} onSearch={setQ} placeholder="Search by credential ID, name, category, username or owner..." />
           {showChip && member && (
-            <div className={`tvc-fil tvx-lv--${member.lv}`}>
-              <span className="tvc-fil__av">{member.initials}</span>
-              <span className="tvc-fil__t">
-                <small>Showing credentials owned by</small>
-                <b>{member.name}<em>{LV_SHORT[member.lv]}</em><i>{member.desig}</i></b>
-              </span>
-              <span className="tvc-fil__n"><b>{loading ? '·' : total}</b> credential{total === 1 ? '' : 's'}</span>
-              <button type="button" data-h40="skip" className="tvc-fil__x" onClick={() => selectMember(null)}>
-                <Svg d={TV_IC.close} size={11} sw={2.8} />Clear filter
-              </button>
+            <div className={`tvx-lv--${member.lv}`}>
+              <MasterFilterBar avatar={<span className="tvc-fil__av">{member.initials}</span>} label="Showing credentials owned by"
+                title={<>{member.name}<em className="tvc-fil__lv">{LV_SHORT[member.lv]}</em><i className="tvc-fil__dg">{member.desig}</i></>}
+                end={<><b>{loading ? '·' : total}</b> credential{total === 1 ? '' : 's'}</>} onClear={() => selectMember(null)} />
             </div>
           )}
           <CredentialTable

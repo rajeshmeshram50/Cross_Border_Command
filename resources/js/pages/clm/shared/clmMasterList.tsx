@@ -37,10 +37,11 @@ export const ByLine = ({ verb, name }: { verb: string; name?: string }) => (
 
 export type ClmRowStatus = 'active' | 'inactive';
 
-export function useClmRowStatus<K extends string>({ url, noun, code = c => c }: {
+export function useClmRowStatus<K extends string>({ url, noun, code = c => c, onChanged }: {
   url: (kind: K) => string;
   noun: (kind: K) => string;
   code?: (stored: string) => string;
+  onChanged?: (kind: K, id: number, next: ClmRowStatus) => void;
 }) {
   const toast = useToast();
   const [now, setNow] = useState<Record<string, ClmRowStatus>>({});
@@ -58,6 +59,7 @@ export function useClmRowStatus<K extends string>({ url, noun, code = c => c }: 
     try {
       await api.put(`${url(kind)}/${r.id}`, { status: next });
       setNow(m => ({ ...m, [key]: next }));
+      onChanged?.(kind, r.id, next);
       toast.success(`${noun(kind)} ${shown} ${next === 'active' ? 'activated' : 'deactivated'}`);
     } catch (e: any) {
       toast.error(`Could not ${next === 'active' ? 'activate' : 'deactivate'} ${shown}`, e?.response?.data?.message ?? 'Please try again.');

@@ -37,7 +37,9 @@ const DRAG_MIME = 'application/x-ctc-signer';
 type Box = { x: number; y: number; page: number; width: number; height: number };
 type Contact = { name?: string; email?: string; designation?: string; phone?: string; is_primary?: boolean };
 
-export type CtcESignParty = { isOrg?: boolean; name: string; email?: string; badge?: string; referred?: string; sourceType?: string; sourceId?: string | number; kind?: string };
+export type CtcESignParty = { isOrg?: boolean; name: string; email?: string; badge?: string; referred?: string; sourceType?: string; sourceId?: string | number; kind?: string;
+  /** Contact person picked for this counterparty in the Contract Reference step: they receive the e-sign link. */
+  contact?: { name: string; email?: string; phone?: string; designation?: string } };
 
 export type CtcESignRequestProps = {
   contractId: number;
@@ -117,6 +119,16 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
   const [boxes, setBoxes] = useState<Record<string, Box[]>>({});
   const [active, setActive] = useState<{ key: string; idx: number } | null>(null);
   const [viewPage, setViewPage] = useState(0);
+  /* The page box in the pager: typed text, applied on Enter / blur (clamped to 1..pageCount). */
+  const [pgText, setPgText] = useState('');
+  useEffect(() => { setPgText(String(viewPage + 1)); }, [viewPage]);
+  const goPage = () => {
+    const n = parseInt(pgText, 10);
+    if (Number.isNaN(n)) { setPgText(String(viewPage + 1)); return; }
+    const to = Math.min(pageCount, Math.max(1, n)) - 1;
+    setPgText(String(to + 1));
+    if (to !== viewPage) setViewPage(to);
+  };
   const [pageCount, setPageCount] = useState(1);
   const [loading, setLoading] = useState(true);
   const [pdfReady, setPdfReady] = useState(false);
@@ -158,7 +170,8 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
       lists.forEach((list, i) => {
         all[signers[i].key] = list;
         const pick = list.find(c => c.is_primary && c.email) ?? list.find(c => c.email);
-        out[signers[i].key] = String(pick?.email || signers[i].email || '');
+        // The contact chosen when the counterparty was added wins over the master's primary.
+        out[signers[i].key] = String(signers[i].contact?.email || pick?.email || signers[i].email || '');
       });
       setEmails(out);
       setContactLists(all);
@@ -351,6 +364,12 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
       : (s.email ? [{ name: s.name, title: 'Authorised Signatory', email: s.email, primary: true }] : []);
     return { key: s.key, name: s.name, role: s.kind || s.badge || 'Counterparty', code: s.sourceId !== undefined && s.sourceId !== null ? String(s.sourceId) : undefined, contacts };
   });
+  /* Every counterparty already has its signing contact (picked in the Contract Reference step):
+     send straight to them, without the Select Signatories popup. Older contracts fall back to it. */
+  const presetSigners = signers.filter(s => !s.isOrg).every(s => !!s.contact?.email);
+  const presetPicked = (): Record<string, CtcSignContact> => Object.fromEntries(signers.filter(s => !s.isOrg && s.contact).map(s => [s.key, {
+    name: s.contact!.name, title: s.contact!.designation || 'Authorised Signatory', email: s.contact!.email, phone: s.contact!.phone, primary: true,
+  }]));
   const pickInitial = Object.fromEntries(pickParties.map(pp => { const i = pp.contacts.findIndex(c => c.primary && c.email); return [pp.key, i >= 0 ? i : pp.contacts.findIndex(c => c.email)]; }).filter(([, i]) => (i as number) >= 0));
 
   const send = async (picked: Record<string, CtcSignContact>) => {
@@ -471,7 +490,13 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
           <div className="esr-pv__b">
             <div className="esr-pg">
               {pageCount > 1 && <button type="button" onClick={() => setViewPage(v => Math.max(0, v - 1))} disabled={viewPage <= 0} aria-label="Previous page">{I.prev}</button>}
-              <span>Page {viewPage + 1} of {pageCount} · V{shownNo}</span>
+              <span>Page{pageCount > 1
+                ? <input className="esr-pg__in" type="text" inputMode="numeric" aria-label={`Go to page (1 to ${pageCount})`} value={pgText}
+                    style={{ width: `${Math.max(2, String(pageCount).length) + 1}ch` }}
+                    onChange={e => setPgText(e.target.value.replace(/\D/g, '').slice(0, String(pageCount).length))}
+                    onFocus={e => e.target.select()} onBlur={goPage}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); goPage(); (e.target as HTMLInputElement).blur(); } else if (e.key === 'Escape') { e.stopPropagation(); setPgText(String(viewPage + 1)); (e.target as HTMLInputElement).blur(); } }} />
+                : ` ${viewPage + 1} `}of {pageCount} · V{shownNo}</span>
               {pageCount > 1 && <button type="button" onClick={() => setViewPage(v => Math.min(pageCount - 1, v + 1))} disabled={viewPage >= pageCount - 1} aria-label="Next page">{I.next}</button>}
             </div>
             <div ref={wrapRef} className={`esr-sheet${dropOn ? ' is-drop' : ''}`}
@@ -534,7 +559,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
                 <div key={s.key} className={`esr-party${active?.key === s.key ? ' is-on' : ''}`}>
                   <div className="esr-party__hd">
                     <span className="esr-party__ic">{s.isOrg ? I.org : I.user}</span>
-                    <div className="esr-party__t"><small>{label}{s.sourceId !== undefined && s.sourceId !== null && <span className="esr-code">{String(s.sourceId)}</span>}</small><b title={emails[s.key] || undefined}>{s.name}</b>{contactsReady && !emails[s.key] && <em className="is-x">{s.isOrg ? 'No email on the organisation (branch) record' : 'No contact email'}</em>}</div>
+                    <div className="esr-party__t"><small>{label}{s.sourceId !== undefined && s.sourceId !== null && <span className="esr-code">{String(s.sourceId)}</span>}</small><b title={emails[s.key] || undefined}>{s.name}</b>{!s.isOrg && s.contact && <span className="esr-party__em" title={[s.contact.name, s.contact.email].filter(Boolean).join(' · ')}>{I.user}<span>{s.contact.name}{s.contact.email ? ` · ${s.contact.email}` : ''}</span></span>}{s.isOrg && contactsReady && emails[s.key] && <span className="esr-party__em" title={emails[s.key]}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></svg><span>{emails[s.key]}</span></span>}{contactsReady && !emails[s.key] && <em className="is-x">{s.isOrg ? 'No email on the organisation (branch) record' : 'No contact email'}</em>}</div>
                     <span className="esr-pill">Signer {si + 1}/{signers.length}</span>
                   </div>
                   <div className="esr-mf">
@@ -579,14 +604,14 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
       <footer className="esr-ft">
         <span className={`esr-ft__n${missingEmail.length ? ' is-x' : ''}`}><span>{I.info}<span>{hint}</span></span></span>
         <MasterPopupButton onClick={p.onClose} disabled={sending}>{I.x}Cancel</MasterPopupButton>
-        <MasterPopupButton primary busy={sending} onClick={() => { if (ready) setPickOpen(true); }} disabled={!ready}
+        <MasterPopupButton primary busy={sending} onClick={() => { if (!ready) return; if (presetSigners) void send(presetPicked()); else setPickOpen(true); }} disabled={!ready}
           title={readOnly ? `Switch to v${version} to send` : ready ? 'Send the contract to every signer via Zoho Sign' : 'Place a signature field for every signing party first'}>
           {!sending && I.send}{sending ? 'Sending…' : 'Send for Signature'}
         </MasterPopupButton>
       </footer>
 
       {pickOpen && (
-        <CtcSignatoryPicker code={p.code} title={p.title || 'Untitled contract'} parties={pickParties} initial={pickInitial}
+        <CtcSignatoryPicker code={p.code} title={p.title || 'Untitled contract'} typeName={p.typeName} parties={pickParties} initial={pickInitial}
           busy={sending} zIndex={(p.zIndex ?? 9080) + 40} onClose={() => { if (!sending) setPickOpen(false); }} onSend={picked => void send(picked)} />
       )}
     </div>,

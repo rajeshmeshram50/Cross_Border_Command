@@ -1,6 +1,6 @@
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { MENU_ITEMS, SUPER_ADMIN_MASTERS, BRANCH_ONLY_MASTERS } from '../constants';
+import { MENU_ITEMS, SUPER_ADMIN_MASTERS, BRANCH_ONLY_MASTERS, CLIENT_TIER_MASTERS, isClientTierUser } from '../constants';
 import type { MenuGroup, MenuItem } from '../types';
 import Avatar from '../components/ui/Avatar';
 import Logo from '../components/Logo';
@@ -106,10 +106,14 @@ export default function Sidebar({ current, onNavigate, collapsed, onToggle }: Pr
   };
 
   // Filter groups/children by permission; keep only groups with at least one visible child
-  const filterGroups = (groups: MenuGroup[] | undefined): MenuGroup[] => {
+  /* The Master menu of a client admin / client user lists only CLIENT_TIER_MASTERS.
+     Matched on the Master menu only: clm.kyc, hr.holiday etc. are also leaves of the
+     CLM / HRMS menus, which stay as they are. */
+  const filterGroups = (groups: MenuGroup[] | undefined, menuId?: string): MenuGroup[] => {
     if (!groups) return [];
+    const clientMasters = menuId === 'master' && isClientTierUser(user?.user_type);
     return groups
-      .map(g => ({ ...g, children: g.children.filter(c => canView(c.id)) }))
+      .map(g => ({ ...g, children: g.children.filter(c => (!clientMasters || CLIENT_TIER_MASTERS.has(c.id)) && canView(c.id)) }))
       .filter(g => g.children.length > 0);
   };
 
@@ -121,7 +125,7 @@ export default function Sidebar({ current, onNavigate, collapsed, onToggle }: Pr
       if (!m.roles.includes(user.user_type)) return;
       if (m.section) { out.push(m); return; }
       if (m.groups) {
-        const filteredGroups = filterGroups(m.groups);
+        const filteredGroups = filterGroups(m.groups, m.id);
         if (filteredGroups.length === 0) return; // hide parent with no visible children
         out.push({ ...m, _filteredGroups: filteredGroups });
         return;

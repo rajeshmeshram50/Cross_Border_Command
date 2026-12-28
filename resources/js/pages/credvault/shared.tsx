@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
-  MasterFieldSkeleton, MasterFormGrid, MasterHeader, MasterHeaderButton, MasterListEmpty, MasterPage, MasterPopup, MasterPopupButton, MasterPopupCard, MasterScrollArea, MasterSearch,
-  MasterTable, MasterTabs, MasterToolbar, MkAction, MkBadge, MkClip, MkDash, MkEntity, MkId, MkLine, MkPill, MkStack, MkSwitch, MkTag,
-  type MasterColumn, type MasterPopupSize, type MkTone,
+  MasterFieldSkeleton, MasterFormGrid, MasterHeader, MasterHeaderButton, MasterListEmpty, MasterPage, MasterPopup, MasterPopupButton,
+  MasterPopupCard, MasterScrollArea, MasterSearch, MasterTable, MasterTabs, MasterToolbar, MkAction, MkBadge, MkClip, MkDash, MkEntity, MkId,
+  MkLine, MkPill, MkStack, MkTag, type MasterColumn, type MasterPopupSize, type MkTone, MasterCheck,
 } from '../../components/master-kit';
 import { ClmTableSkeleton } from '../clm/shared/clmKitForm';
 import { Shimmer } from '../../components/ui/Shimmer';
-import AnimatedNumber from '../../components/ui/AnimatedNumber';
 import { cvApi, CvApiError, type CredentialRow, type Meta, type Risk, type Twofa, type TypeDef } from './cvApi';
 import { CV_ICONS } from './cvIcons';
 import './credvault.css';
@@ -277,11 +276,7 @@ export function ConfirmModal({ title, sub, icon, cred, points, ackLabel, confirm
       )}
       {children}
       {ackLabel && (
-        <label className="mb-ack">
-          <input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)} />
-          <span className="dl-ack__box"><Svg icon="check" size={11} sw={3.2} /></span>
-          <span>{ackLabel}</span>
-        </label>
+        <MasterCheck checked={ack} onChange={setAck}>{ackLabel}</MasterCheck>
       )}
     </CvPopup>
   );
@@ -313,46 +308,9 @@ export async function copyText(text: string, clearAfter = 0): Promise<void> {
 const STR_LV = ['', 'weak', 'fair', 'good', 'strong'];
 
 const RISK_TONE: Record<string, MkTone> = { low: 'green', medium: 'amber', high: 'red', critical: 'crimson' };
-/** The kit switch with its text beside it; the whole row switches it. */
-export function CvSwitch({ on, text, sub, title, disabled, onChange }: {
-  on: boolean; text: string; sub?: ReactNode;
-  /** Tooltip, e.g. why it is locked. */
-  title?: string; disabled?: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <div className={`cv-sw${on ? ' is-on' : ''}${disabled ? ' is-off' : ''}`} onClick={disabled ? undefined : () => onChange(!on)}>
-      <MkSwitch on={on} label={title ?? text} disabled={disabled} onClick={() => onChange(!on)} />
-      <span className="cv-sw__t"><b>{text}</b>{sub && <small>{sub}</small>}</span>
-    </div>
-  );
-}
 
-/** KPI tile: accent rail on the left, icon tile on the right, count-up value. */
-export function CvKpi({ tone, icon, label, value, tag, sub, title, active, onClick }: {
-  tone: 'teal' | 'sky' | 'amber' | 'rose' | 'green'; icon: string; label: string;
-  /** null while loading. */
-  value: number | null;
-  tag?: ReactNode; sub: string; title?: string; active?: boolean; onClick?: () => void;
-}) {
-  const body = (
-    <>
-      <span className="cv-kpi__t">
-        <small>{label}</small>
-        <span className="cv-kpi__v"><b>{value === null ? '—' : <AnimatedNumber value={value} />}</b>{tag && <em>{tag}</em>}</span>
-        <span className="cv-kpi__s">{sub}</span>
-      </span>
-      <span className="cv-kpi__ico"><Svg d={icon} size={17} /></span>
-    </>
-  );
-  const cls = `cv-kpi cv-kpi--${tone}${active ? ' is-active' : ''}`;
-  return onClick
-    ? <button type="button" className={cls} title={title} aria-pressed={active} onClick={onClick}>{body}</button>
-    : <div className={cls} title={title}>{body}</div>;
-}
-
-export function RiskFlag({ risk }: { risk: string }) {
-  return <span className="cv-risk"><MkPill dot tone={RISK_TONE[risk] ?? 'grey'}>{cap(risk)}</MkPill></span>;
+export function RiskFlag({ risk, label }: { risk: string; label?: string }) {
+  return <span className="cv-risk"><MkPill dot tone={RISK_TONE[risk] ?? 'grey'}>{label ?? cap(risk)}</MkPill></span>;
 }
 
 export function StrengthCell({ row }: { row: Pick<CredentialRow, 'has_password' | 'strength' | 'strength_level'> }) {

@@ -98,9 +98,13 @@ export function TimeField({ value, onChange, invalid, minTime, maxTime = DAY_END
   const hi = toMin(maxTime);
   const options = SLOTS.map(t => {
     const off = toMin(t) < lo || toMin(t) > hi;
-    return { value: t, label: hm12(t), disabled: off && t !== value, disabledReason: off ? 'Not available for this date' : undefined };
+    // The selected slot is blocked too when it is out of range (a saved time that has passed): it still shows in the field.
+    return { value: t, label: hm12(t), disabled: off, disabledReason: off ? 'Not available for this date' : undefined };
   });
-  if (value && !SLOTS.includes(value)) options.unshift({ value, label: hm12(value), disabled: false, disabledReason: undefined });
+  if (value && !SLOTS.includes(value)) {
+    const off = toMin(value) < lo || toMin(value) > hi;
+    options.unshift({ value, label: hm12(value), disabled: off, disabledReason: off ? 'Not available for this date' : undefined });
+  }
   return <MasterSelectField value={value} options={options} onChange={onChange} invalid={invalid} placeholder={placeholder} searchable={false} />;
 }
 
@@ -183,7 +187,8 @@ export function MeetingPopupShimmer({ kind, m, onClose }: { kind: PopupKind; m?:
   if (kind === 'view') {
     return (
       <MasterPopup {...common} size="form" width={860} className="mk-mt-pop" icon={modeIcon} title={`Meeting Details · ${m?.code ?? ''}`} footer={btns(1)}>
-        <SkCard tiles={6} />
+        {/* Same first card as the popup: 6 tiles with an Opportunity ID, 3 (the person) without */}
+        <SkCard tiles={m?.oppId ? 6 : 3} />
         <SkCard tiles={9} />
       </MasterPopup>
     );

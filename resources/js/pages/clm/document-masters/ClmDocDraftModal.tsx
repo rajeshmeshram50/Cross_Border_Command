@@ -4,29 +4,29 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterStages, MasterFormGrid, MasterField, MasterInput,
-  MasterAutoInput, MasterPicker, MasterIcon, MkSpin, MkClip, type MasterPickOption,
+  MasterPicker, MasterFieldNote, MasterIcon, MkSpin, MkClip, MkPill, type MasterPickOption,
 } from '../../../components/master-kit';
 import ClmDocTypeModal, { TD_LIBRARY_URL, TD_NAMES_URL, agShownCode, capitalizeFirst, nextSeqCode, tdShownCode, type ClmTypeForm } from './ClmDocTypeModal';
 import { DRAFT_LABELS, type DraftKey, type DraftLabels } from './clmLibraryList';
 import { SegmentModal, nextSegmentCode, type SaveResult, type SegmentForm } from '../compliance/ClmSegmentPage';
+import { ClmKitFormStyles, ClmAutoCode, ClmCharCount } from '../shared/clmKitForm';
 import '../shared/clm-wizard.css';
 import './trade-doc-wizard.css';
 import ClmInsertPlaceholderModal from './ClmInsertPlaceholderModal';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
 import { PH_FIELDS, allowedPartiesOf, placeholderAccess } from '../shared/placeholder-catalog';
 import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
-import ClmHfEdgeModal from '../shared/doc-editor/ClmHfEdgeModal';
 import HeaderFooterPanel, {
   DEFAULT_HEADER, DEFAULT_FOOTER, FOOTER_TEXT_MAX, HEADER_TEXT_MAX, formatPageNumber, hfCommitEdit,
   type HeaderConfig, type FooterConfig,
 } from '../../hrms/doc-templates/HeaderFooterPanel';
-import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
+import { useCtcEditor, useCtcPageCount, CtcEditorContent, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
 import { PARTY_HINTS, PARTY_SUPPLIER, PARTY_TITLES, expandParty } from './tradeDocParty';
-import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
+import { clmUploadedLogo } from '../shared/doc-editor/clmHeaderLogo';
+import ClmDocEditor, { ClmDocUploadLabel, type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { ClmWordImportDialog, DEFAULT_PAGE_SETUP, WORD_IMPORT_ACCEPT, clmPageSize, wordImportExt, type ClmPageSetup, type ClmWordImportMode } from '../shared/doc-editor/ClmDocChrome';
 
 const PH_GROUP_LABEL = { customer: 'Customer', consignee: 'Consignee', supplier: 'Supplier', standard: 'Standard' } as const;
-const LabelCount = ({ len, max }: { len: number; max: number }) => <span className={len >= max ? 'tdwz-cnt is-max' : 'tdwz-cnt'}>{len}/{max}</span>;
 const PH_SCOPED = [['customer', 'Customer'], ['consignee', 'Consignee'], ['supplier', 'Supplier'], ['product', 'Product'], ['service', 'Service']] as const;
 
 export type TdName = { id: number; code: string; name: string; in_use?: number; status?: string; creator?: { name?: string | null } | null; created_by_name?: string };
@@ -140,8 +140,8 @@ const serverFieldErrors = (errs: unknown) => {
 };
 const scopeLabel = (v?: string | null) => DOC_TYPES.find(t => t.toLowerCase() === (v ?? '').trim().toLowerCase()) ?? '';
 const REG_OPTIONS: MasterPickOption[] = [
-  { value: 'highly', title: 'High Regulatory' },
-  { value: 'less', title: 'Low Regulatory' },
+  { value: 'highly', title: 'High Regulatory', end: <MkPill tone="red" dot>High</MkPill> },
+  { value: 'less', title: 'Low Regulatory', end: <MkPill tone="green" dot>Low</MkPill> },
 ];
 
 type CustSide = 'customer' | 'consignee' | 'both';
@@ -172,7 +172,6 @@ const SUPPLIER_ICON: Record<string, ReactNode> = {
 
 const TITLE_MIN = 3;
 const TITLE_MAX = 150;
-const PURPOSE_MIN = 3;
 const PURPOSE_MAX = 250;
 
 interface Props {
@@ -208,6 +207,14 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   const [saving, setSaving] = useState(false);
   const [savingAs, setSavingAs] = useState<'draft' | 'final' | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errTick, setErrTick] = useState(0);
+  useEffect(() => {
+    if (!errTick) return;
+    const el = document.querySelector<HTMLElement>('.tdwz :is(.mk-f.has-error, .tdwz-parties.is-err, .tdwz-err)');
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.querySelector<HTMLElement>('input:not([readonly]):not([type=hidden]), textarea')?.focus({ preventScroll: true });
+  }, [errTick]);
 
   // Names list — receive from parent and update locally if quick-add fires
   const [names, setNames] = useState<TdName[]>(initialNames);
@@ -295,28 +302,17 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   const pageTotal = useCtcPageCount(ted.editor);
   const [viewOnly, setViewOnly] = useState(false);
   const [hfRequest, setHfRequest] = useState<{ zone: 'header' | 'footer'; n: number; settings?: boolean }>();
-  const [hfEdgeZone, setHfEdgeZone] = useState<'header' | 'footer' | null>(null);
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   /* Stage 2 page-shell — same UX as HR Document Templates. Defaults pre-fill
-   * the header with the user's branch (or client) logo + name so a fresh
+   * the header with the user's branch (or client) name so a fresh
    * draft already looks branded; the user can edit / replace either side
    * via the header popover. Saved values come back as `header_config` /
    * `footer_config` on the row and layer over the defaults so a row that
    * pre-dates these columns keeps rendering identically. */
   const { user } = useAuth();
   const brandedDefaults = useMemo(() => {
-    const headerLogoUrl = user?.branch_logo ?? user?.client_logo ?? null;
-    // The PDF renderer reads `logo_path` (storage-relative) to base64-
-    // encode the image at render time. /me only ships the public URL,
-    // so derive the path by stripping the public-disk prefix. Same
-    // pattern works for both `/storage/...` and `http(s)://.../storage/...`
-    // forms — anything after the first `/storage/` segment is the
-    // storage-relative path on the public disk.
-    const headerLogoPath = headerLogoUrl
-      ? (headerLogoUrl.match(/\/storage\/(.+)$/)?.[1] ?? null)
-      : null;
     const headerTitle     = (user?.branch_name ?? user?.client_name ?? DEFAULT_HEADER.title).slice(0, HEADER_TEXT_MAX);
     const client          = user?.client_name;
     const branch          = user?.branch_name && user.branch_name !== client ? user.branch_name : null;
@@ -325,10 +321,10 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           .find((t): t is string => !!t && t.length <= FOOTER_TEXT_MAX) ?? client.slice(0, FOOTER_TEXT_MAX)
       : DEFAULT_FOOTER.text;
     return {
-      header: { ...DEFAULT_HEADER, logo_path: headerLogoPath, logo_url: headerLogoUrl, title: headerTitle, pages: 'all' as const },
+      header: { ...DEFAULT_HEADER, show_logo: false, title: headerTitle, pages: 'all' as const },
       footer: { ...DEFAULT_FOOTER, text: footerLine, pages: 'all' as const },
     };
-  }, [user?.branch_logo, user?.client_logo, user?.branch_name, user?.client_name]);
+  }, [user?.branch_name, user?.client_name]);
   const [headerConfig, setHeaderConfig] = useState<HeaderConfig>(brandedDefaults.header);
   const [footerConfig, setFooterConfig] = useState<FooterConfig>(brandedDefaults.footer);
 
@@ -372,8 +368,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     `${name} carries ${len.toLocaleString()} characters — the limit is ${TDW_RENDER_MAX_CHARS.toLocaleString()}. Split it into smaller documents, or shorten it before uploading.`;
 
   const convertWord = async (file: File, keepFile: boolean): Promise<string> => {
-    const ext = wordImportExt(file);
-    if (ext === 'txt' || ext === 'htm' || ext === 'html') return readTextImport(file, ext);
     const fd = new FormData();
     fd.append('docx', file);
     const headers = { 'Content-Type': 'multipart/form-data' };
@@ -441,7 +435,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       // Layer the saved zone config over the branded defaults. Rows that
       // pre-date these columns hit the spread with null and keep the
       // logged-in user's branch branding as their starting point.
-      setHeaderConfig({ ...brandedDefaults.header, ...(existing.header_config || {}) } as HeaderConfig);
+      setHeaderConfig(clmUploadedLogo({ ...brandedDefaults.header, ...(existing.header_config || {}) } as HeaderConfig));
       setFooterConfig({ ...brandedDefaults.footer, ...(existing.footer_config || {}) } as FooterConfig);
     } else {
       setName('');
@@ -647,7 +641,9 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     if (segments.length === 0) next.segment = 'Select a segment';
     if (parties.size === 0) next.party = 'Select the customer side or at least one supplier category';
     setErrors(next);
-    return Object.keys(next).length === 0;
+    const ok = Object.keys(next).length === 0;
+    if (!ok) setErrTick(n => n + 1);
+    return ok;
   };
 
   // Persist the current form as a draft. On a NEW doc it POSTs and captures the
@@ -693,7 +689,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       // The same string the length guard above measured — re-reading the
       // editor here would let the check and the payload drift apart.
       content: html || null,
-      header_config: headerConfig,
+      header_config: clmUploadedLogo(headerConfig),
       footer_config: footerConfig,
     };
     // Edit with unchanged content: leave `content` out (the server keeps what
@@ -847,7 +843,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           { group: PH_GROUP_LABEL.standard, items: PH_FIELDS.standard },
         ],
         onInsertToken: token => ted.insertText(token),
-        onHeaderFooter: zone => { if (!viewOnly) setHfEdgeZone(zone); },
+        onHeaderFooter: zone => { if (!viewOnly) setHfRequest(r => ({ zone, n: (r?.n ?? 0) + 1 })); },
         onRemoveHeaderFooter: removeHeaderFooter,
         onPageNumbers: () => {
           setFooterConfig(ft => ({ ...ft, show_page_number: true }));
@@ -870,7 +866,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       paneSub={(
         <span className="tdw-edpills">
           <TdwCharCounter textLength={textLength} />
-          {savedAt && !dirty && <span className="tdw-saved">{MasterIcon.check(11, 3)}Draft saved · {savedAt}</span>}
+          {savedAt && !dirty && <MkPill tone="green" icon={MasterIcon.check(11, 3)}>Draft saved · {savedAt}</MkPill>}
         </span>
       )}
       paneActions={(
@@ -894,7 +890,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           </button>
           <button type="button" className="cde-up" disabled={docxUploading || viewOnly} onClick={() => docxRef.current?.click()}
             title={hasContent ? 'Replace the current content with another Word document' : 'Upload a Word document (.docx, .doc) into the editor'}>
-            {docxUploading ? <MkSpin /> : WZ_ICON.upload}{hasContent ? 'Replace Word Document' : 'Upload Word Document'}
+            {docxUploading ? <MkSpin /> : WZ_ICON.upload}<ClmDocUploadLabel replace={hasContent} />
           </button>
         </>
       )}
@@ -914,14 +910,13 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
         ),
       }}
       ruler={{ margins, onChange: setMargins }}
-      note={<>Your draft for <b><MkClip text={docTitle} max={30} /></b> is kept when you return to the form.</>}
+      note={<>Your draft for <b><MkClip text={docTitle} max={40} /></b> is kept when you return to the form.</>}
       saving={saving || docxUploading}
-      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || segAddOpen || previewOpen || hfEdgeZone !== null || wordFile !== null}
+      blockKeys={pickerOpen || clausePickerOpen || quickAddOpen || segAddOpen || previewOpen || wordFile !== null}
       onCancel={closeFullPage}
       onReturn={() => void saveAndReturn()}
       onSaveShortcut={() => void handleSave(false)}
     >
-      <style>{CTC_EDITOR_CSS}</style>
       <div className="clm-editor-split">
         <div className="tdw-editor-scroll">
           <HeaderFooterPanel
@@ -954,21 +949,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
           </HeaderFooterPanel>
         </div>
       </div>
-      {hfEdgeZone && (
-        <ClmHfEdgeModal
-          header={headerConfig}
-          footer={footerConfig}
-          zIndex={220000}
-          onClose={() => setHfEdgeZone(null)}
-          onApply={next => {
-            setHeaderConfig(next.header);
-            setFooterConfig(next.footer);
-            setDirty(true);
-            setHfRequest(r => ({ zone: hfEdgeZone, n: (r?.n ?? 0) + 1, settings: true }));
-            setHfEdgeZone(null);
-          }}
-        />
-      )}
       {previewOpen && (
         <Suspense fallback={null}>
           <ClmDocPreviewModal
@@ -988,7 +968,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
 
   return (
     <>
-      <style>{TDW_CSS}</style>
       <MasterPopup size="form" width={1240} icon={WZ_ICON.book} className="tdwz"
         title={existing ? `Edit ${kind.noun} · ${headerCode}` : `Draft New ${kind.noun}`}
         sub={step === 1 ? `Step 1 of 2 · ${kind.word} details & applicable parties` : `Step 2 of 2 · Draft the ${word} content with placeholders`}
@@ -1008,16 +987,17 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
             <MasterPopupButton primary busy={saving && savingAs === 'final'} onClick={() => void handleSave(true)}>{MasterIcon.save()}{existing ? `Update ${kind.noun}` : `Submit ${kind.noun}`}</MasterPopupButton>
           </>
         )}>
+        <ClmKitFormStyles />
         {step === 1 ? (
           <>
-            <MasterPopupCard icon={WZ_ICON.doc} title={`${kind.noun} Details`} subInline
+            <MasterPopupCard icon={WZ_ICON.doc} title={`${kind.noun} Details`}
               sub={`Pick the ${kind.typeLabel.toLowerCase()}, document type and segment — then name the draft`}>
               <MasterFormGrid cols={3}>
                 <MasterField label={`${kind.noun} ID`}>
-                  <MasterAutoInput value={headerCode} label={`${kind.noun} ID`} />
+                  <ClmAutoCode value={headerCode} label={`${kind.noun} ID`} />
                 </MasterField>
                 <MasterField label={kind.typeLabel} required error={errors.name} onAdd={() => setQuickAddOpen(true)} addTitle={`Add ${kind.typeLabel}`}>
-                  <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart menuClassName="clm-pk" noun="type" menuMinWidth={420} rows={5}
+                  <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart noun="type" menuMinWidth={420} rows={5}
                     placeholder={`Select ${kind.typeLabel}`}
                     searchPlaceholder={`Search ${kind.typeLabel.toLowerCase()} or ID`}
                     groupTitle={`${kind.typeLabel}s`}
@@ -1025,7 +1005,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                     options={typeOptions}
                     onChange={v => { setName(v[0] ?? ''); clearErr('name'); }} />
                 </MasterField>
-                <MasterField label={`${kind.noun} Title`} required error={errors.title} extra={<LabelCount len={title.length} max={TITLE_MAX} />}>
+                <MasterField label={`${kind.noun} Title`} required error={errors.title} extra={<ClmCharCount len={title.length} max={TITLE_MAX} />}>
                   <MasterInput maxLength={TITLE_MAX} value={title} placeholder={kind.titlePh}
                     onChange={e => { setTitle(capitalizeFirst(e.target.value.slice(0, TITLE_MAX))); clearErr('title'); }} />
                 </MasterField>
@@ -1043,7 +1023,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                 </MasterField>
                 <MasterField label="Segment" required error={errors.segment} onAdd={() => setSegAddOpen(true)} addTitle="Add Segment"
                   badge={regulatory ? `${segmentOptions.length} available` : undefined}>
-                  <MasterPicker single showIcon flat softCode rowStatus keys searchCount hideCount menuStart menuClassName="clm-pk is-seg" noun="segment" menuMinWidth={460} rows={5}
+                  <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart noun="segment" menuMinWidth={460} rows={5}
                     disabled={!regulatory}
                     placeholder={regulatory ? `Select ${regLabel.toLowerCase()} segment` : 'Select regulatory status first'}
                     searchPlaceholder="Search segment name or SG code"
@@ -1052,27 +1032,26 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                     options={segmentOptions.map(sg => ({
                       value: sg.name, title: sg.name, code: sg.code, icon: WZ_ICON.grid,
                       meta: sg.buyer_consignee ? [
-                        { text: 'Customer ≠ Consignee:', value: sg.buyer_consignee === 'allowed' ? { text: 'Allowed', ok: true } : { text: 'Not Allowed' } },
+                        { text: `Customer ≠ Consignee: ${sg.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}` },
                         { text: sg.rule_types && (sg.rule_types.length ? `Rules: ${sg.rule_types.map(ruleLabel).join(' · ')}` : 'No segment rule yet') },
                       ] : undefined,
-                      status: { label: sg.regulatory_status === 'highly' ? 'High Regulatory' : 'Low Regulatory', ok: sg.regulatory_status !== 'highly' },
+                      end: sg.regulatory_status === 'highly' ? <MkPill tone="red" dot>High Regulatory</MkPill> : <MkPill tone="green" dot>Low Regulatory</MkPill>,
                     }))}
                     onChange={v => pickSegment(v[0] ?? '')} />
                 </MasterField>
-                <MasterField label={`${kind.noun} Purpose`} required error={errors.purpose} extra={<LabelCount len={purpose.length} max={PURPOSE_MAX} />} className="tdwz-span3">
+                <MasterField label={`${kind.noun} Purpose`} required error={errors.purpose} extra={<ClmCharCount len={purpose.length} max={PURPOSE_MAX} />} className="tdwz-span3">
                   <MasterInput maxLength={PURPOSE_MAX} value={purpose} placeholder={kind.purposePh}
                     onChange={e => { setPurpose(e.target.value.slice(0, PURPOSE_MAX)); clearErr('purpose'); }} />
                 </MasterField>
               </MasterFormGrid>
               {segInfo && (
-                <div className="tdwz-seginfo">
-                  {MasterIcon.info()}
+                <MasterFieldNote>
                   <span>Customer ≠ Consignee for <b><MkClip text={segInfo.name} max={40} /></b>: <b>{segInfo.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}</b>{ccBlocked && ' — only Customer can be selected.'}</span>
-                </div>
+                </MasterFieldNote>
               )}
             </MasterPopupCard>
 
-            <MasterPopupCard icon={WZ_ICON.users} title="Applicable Parties" subInline invalid={!!errors.party && parties.size > 0} fieldKey="party"
+            <MasterPopupCard icon={WZ_ICON.users} title="Applicable Parties" invalid={!!errors.party && parties.size > 0} fieldKey="party"
               sub="Choose either the customer side or supplier categories — not both"
               actions={<span className="clm-avail">{parties.size} selected</span>}>
               <div className={`tdwz-parties${errors.party && !parties.size ? ' is-err' : ''}`}>
@@ -1208,41 +1187,10 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   );
 }
 
-const TDW_CSS = `
-.tdw-edpills { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tdw-saved {
-  display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 9px;
-  border-radius: 999px; background: #d1fae5; border: 1px solid #a7f3d0; color: #047857;
-  font: 700 10.5px/1 'DM Sans', sans-serif; white-space: nowrap;
-}
-.tdw-editor-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; background: #eef0f6; }
-.cde .clm-editor-split > .tdw-editor-scroll { flex: 1 1 0; }
-.tdw-editor { position: relative; min-height: 240px; outline: none; font-size: 13.5px; line-height: 1.6; color: #0c4a6e; }
-.tdw-editor-wait { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 20px; color: #0e7490; font-size: 12.5px; font-weight: 700; }
-.tdw-editor table { table-layout: fixed; width: 100%; }
-.tdw-editor td, .tdw-editor th { overflow-wrap: break-word; word-break: break-word; }
-.tdw-editor ul { list-style: disc outside; padding-left: 1.6em; margin: .4em 0; }
-.tdw-editor ol { list-style: decimal outside; padding-left: 1.6em; margin: .4em 0; }
-.tdw-editor ul ul { list-style: circle outside; }
-.tdw-editor ul ul ul { list-style: square outside; }
-.tdw-editor ol ol { list-style: lower-alpha outside; }
-.tdw-editor ol ol ol { list-style: lower-roman outside; }
-.tdw-editor li { margin: .15em 0; }
-[data-bs-theme="dark"] .tdw-saved { background: rgba(16,185,129,.14); border-color: rgba(16,185,129,.35); color: #6ee7b7; }
-[data-bs-theme="dark"] .tdw-editor-scroll { background: #100c1c; }
-[data-bs-theme="dark"] .tdw-editor { color: #e2e8f0; }
-`;
-
 /* Live character counter vs the 1,000,000-char (~1 MB) render limit. Amber near
    the cap, red once over — so users know before a download/upload fails. */
 const TDW_RENDER_MAX_CHARS = 1000000;
 
-const escapeHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-async function readTextImport(file: File, ext: string): Promise<string> {
-  const text = await file.text();
-  if (ext === 'txt') return text.split(/\r?\n/).map(line => `<p>${escapeHtml(line) || '<br>'}</p>`).join('');
-  return /<body[^>]*>([\s\S]*)<\/body>/i.exec(text)?.[1] ?? text;
-}
 /* Self-updating character counter. It subscribes to the editor's own `input`
  * events (fired on typing, execCommand formatting, and HTML inserts) and tracks
  * length in its OWN state, so the parent modal doesn't re-render on each edit —
@@ -1261,12 +1209,13 @@ function TdwCharCounter({ textLength }: { textLength: number }) {
   const pct = textLength / TDW_RENDER_MAX_CHARS;
   const over = textLength > TDW_RENDER_MAX_CHARS;
   return (
-    <span
-      className={`cde-pill${over ? ' is-over' : pct > 0.8 ? ' is-warn' : ''}`}
+    <MkPill
+      tone={over ? 'red' : pct > 0.8 ? 'amber' : 'teal'}
+      dot
       title={over
         ? `This document is ${textLength.toLocaleString()} characters — over the ${TDW_RENDER_MAX_CHARS.toLocaleString()} the PDF and Word exports can carry. They stay blocked until it is shortened.`
         : `${TDW_RENDER_MAX_CHARS.toLocaleString()} character limit for the PDF / Word export. Formatting does not count towards it.`}>
       {textLength.toLocaleString()} / {TDW_RENDER_MAX_CHARS.toLocaleString()} characters
-    </span>
+    </MkPill>
   );
 }

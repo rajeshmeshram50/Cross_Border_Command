@@ -110,10 +110,11 @@ class ClmClauseController extends Controller
         if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
             /* A literal % or _ in the box is a character to find, not a wildcard. */
             $like = '%' . addcslashes($search, '%_\\') . '%';
-            $typeQuery->where(function ($w) use ($like) {
+            $typeQuery->where(function ($w) use ($like, $search) {
                 $w->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like)
                     ->orWhere('description', 'ilike', $like)
                     ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
+                \App\Support\ClmDateSearch::orWhereDateMatches($w, $search);
             });
         }
 
@@ -310,12 +311,13 @@ class ClmClauseController extends Controller
         if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
             /* A literal % or _ in the box is a character to find, not a wildcard. */
             $like = '%' . addcslashes($search, '%_\\') . '%';
-            $query->where(function ($w) use ($like) {
+            $query->where(function ($w) use ($like, $search) {
                 $w->where('name', 'ilike', $like)
                     ->orWhere('code', 'ilike', $like)
                     ->orWhere('clause_type', 'ilike', $like)
                     ->orWhere('party', 'ilike', $like)
                     ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
+                \App\Support\ClmDateSearch::orWhereDateMatches($w, $search);
             });
         }
 

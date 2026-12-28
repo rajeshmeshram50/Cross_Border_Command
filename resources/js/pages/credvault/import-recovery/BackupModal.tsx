@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, type Loose } from '../cvApi';
-import { MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterFormGrid, MasterInput, MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupNote } from '../../../components/master-kit';
-import { CvPopup, CvSwitch, Svg, errMsg, useCvMeta } from '../shared';
+import {
+  MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterFormGrid, MasterInput, MasterInputAction, MasterInputActions, MasterPopupAction,
+  MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterSwitchRow,
+} from '../../../components/master-kit';
+import { CvPopup, Svg, errMsg, useCvMeta } from '../shared';
 import { IR_I } from './irShared';
 
 type Fmt = 'xlsx' | 'csv';
@@ -94,15 +97,12 @@ export default function BackupModal({ info, infoError = '', infoLoading = false,
     }
   };
   const pwInput = (k: string, placeholder: string, autoComplete: string, value: string, set: (v: string) => void) => (
-    <div className="crd-pw">
-      <MasterInput className="crd-pw__in" type={show[k] ? 'text' : 'password'} placeholder={placeholder} autoComplete={autoComplete} value={value}
+    <MasterInputActions count={1} actions={(
+      <MasterInputAction icon={<Svg d={show[k] ? IR_I.eyeoff : IR_I.eye} size={14} />} label={show[k] ? 'Hide' : 'Show'} on={show[k]} onClick={() => setShow(s => ({ ...s, [k]: !s[k] }))} />
+    )}>
+      <MasterInput type={show[k] ? 'text' : 'password'} placeholder={placeholder} autoComplete={autoComplete} value={value}
         onChange={e => { set(e.target.value); clearErr(); }} />
-      <span className="crd-pw__btns">
-        <button type="button" data-h40="skip" className="crd-pw__b" aria-label={show[k] ? 'Hide' : 'Show'} onClick={() => setShow(s => ({ ...s, [k]: !s[k] }))}>
-          <Svg d={show[k] ? IR_I.eyeoff : IR_I.eye} size={14} />
-        </button>
-      </span>
-    </div>
+    </MasterInputActions>
   );
 
   return (
@@ -139,11 +139,11 @@ export default function BackupModal({ info, infoError = '', infoLoading = false,
           {emptyMsg
             ? <div className="ix-note is-warn ix-empty-scope" role="alert"><Svg d={IR_I.warn} size={13} /><span>{emptyMsg}</span></div>
             : ferr('scope') && <span className="cv-ferr">{ferr('scope')}</span>}
-          <CvSwitch on={withPw} text="Include passwords" sub={withPw ? 'Passwords are written into the file' : 'Only names, usernames and links — no passwords'}
+          <MasterSwitchRow on={withPw} text="Include passwords" sub={withPw ? 'Passwords are written into the file' : 'Only names, usernames and links — no passwords'}
             onChange={v => { setWithPw(v); clearErr(); }} />
         </MasterPopupCard>
         <MasterPopupCard icon={<Svg d={IR_I.lock} />} title="Lock the file with a password" sub="Anyone opening the backup will be asked for it">
-          <CvSwitch on={locked} disabled={!canLock} text={locked ? 'Password lock is on' : 'Password lock is off'}
+          <MasterSwitchRow on={locked} disabled={!canLock} text={locked ? 'Password lock is on' : 'Password lock is off'}
             sub={!canLock ? 'A CSV file can’t hold a password — choose Excel to lock the backup' : locked ? 'The Excel file itself is locked — Excel asks for this password when it opens' : 'The file can be opened by anyone who has it'}
             onChange={v => { setLock(v); clearErr(); }} />
           {ferr('lock') && <span className="cv-ferr">{ferr('lock')}</span>}

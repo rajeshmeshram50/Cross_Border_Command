@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { MENU_ITEMS, BRANCH_ONLY_MASTERS } from '../constants';
+import { MENU_ITEMS, BRANCH_ONLY_MASTERS, CLIENT_TIER_MASTERS, isClientTierUser } from '../constants';
 import type { MenuGroup, MenuItem } from '../types';
 import Logo from '../components/Logo';
 import BranchSwitcher from '../components/BranchSwitcher';
@@ -70,10 +70,14 @@ export default function TopNav({ current, onNavigate }: Props) {
     return !!perms[id]?.can_view;
   };
 
-  const filterGroups = (groups: MenuGroup[] | undefined): MenuGroup[] => {
+  /* The Master menu of a client admin / client user lists only CLIENT_TIER_MASTERS.
+     Matched on the Master menu only: clm.kyc, hr.holiday etc. are also leaves of the
+     CLM / HRMS menus, which stay as they are. */
+  const filterGroups = (groups: MenuGroup[] | undefined, menuId?: string): MenuGroup[] => {
     if (!groups) return [];
+    const clientMasters = menuId === 'master' && isClientTierUser(user?.user_type);
     return groups
-      .map(g => ({ ...g, children: g.children.filter(c => canView(c.id)) }))
+      .map(g => ({ ...g, children: g.children.filter(c => (!clientMasters || CLIENT_TIER_MASTERS.has(c.id)) && canView(c.id)) }))
       .filter(g => g.children.length > 0);
   };
 
@@ -84,7 +88,7 @@ export default function TopNav({ current, onNavigate }: Props) {
       if (m.section || !m.id) return;
       if (!m.roles.includes(user.user_type)) return;
       if (m.groups) {
-        const filteredGroups = filterGroups(m.groups);
+        const filteredGroups = filterGroups(m.groups, m.id);
         if (filteredGroups.length === 0) return;
         out.push({ ...m, _filteredGroups: filteredGroups });
         return;

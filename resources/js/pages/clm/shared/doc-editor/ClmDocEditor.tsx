@@ -71,7 +71,10 @@ const PDF_LEAD = 18;
 
 const pdfHeaderTop = (hf: ClmDocHf | undefined, margins: CtcMargins | undefined) => {
   if (!hf) return PDF_EDGE;
-  const [title = '', subtitle = ''] = hf.header;
+  // A cleared header title / subtitle is saved as null (Laravel turns '' into null), and a
+  // default value only covers undefined: null.split() crashed the full page editor (TD-014).
+  const title = String(hf.header[0] ?? '');
+  const subtitle = String(hf.header[1] ?? '');
   const cellW = (794 - (margins?.left ?? 25) - (margins?.right ?? 25) - 28) * 0.51;
   const lines = (text: string, charW: number) => {
     const per = Math.max(1, Math.floor(cellW / charW));
@@ -107,6 +110,15 @@ const lockScroll = () => {
   els.forEach(el => { el.style.overflow = 'hidden'; });
   return () => els.forEach((el, i) => { el.style.overflow = prev[i]; });
 };
+
+export function ClmDocUploadLabel({ replace }: { replace: boolean }) {
+  return (
+    <span className={`cde-up__t${replace ? ' is-rep' : ''}`}>
+      <span>Upload Word Document</span>
+      <span>Replace Word Document</span>
+    </span>
+  );
+}
 
 export default function ClmDocEditor({
   eyebrow, title = 'Draft Document Content', sub, icon = PEN, chips, editor = null, actions,

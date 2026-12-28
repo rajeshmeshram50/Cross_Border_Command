@@ -21,9 +21,15 @@ class LeaveRequestNotification extends Notification implements ShouldQueue
         $this->afterCommit();
     }
 
+    /* Channels this instance may use; null means all of them. Notification::send()
+       takes no channel argument - only sendNow() does - so a queued notification
+       ignored the ['mail'] filter and queued its database channel too, writing a
+       second identical row seconds later. (QA #300) */
+    public ?array $onlyVia = null;
+
     public function via(object $notifiable): array
     {
-        return ['database', 'mail'];
+        return $this->onlyVia ?? ['database', 'mail'];
     }
 
     public function toArray(object $notifiable): array

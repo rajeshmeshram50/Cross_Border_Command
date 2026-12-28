@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon } from '../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MkClip } from '../../../components/master-kit';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import { clmBlobProblem } from '../shared/clmShared';
-import { IC, dashDate, saveBlob, sentStamp, useDetail, CtcDownloadMenu, type Party } from './ctcListKit';
+import { IC, dashDate, fromIso, saveBlob, sentStamp, useDetail, CtcDownloadMenu, type Party } from './ctcListKit';
 import './ctc.css';
 
 export type CtcViewPopupProps = {
@@ -39,7 +39,7 @@ body{padding:16px;background:linear-gradient(180deg,#f2fbfd,#e8f6fa);font:400 13
 .paper{position:relative;max-width:760px;min-height:calc(100vh - 32px);margin:0 auto;padding:44px 52px 36px;display:flex;flex-direction:column;background:#fff;box-shadow:0 1px 3px rgba(15,40,60,.08),0 10px 28px -14px rgba(15,40,60,.28)}
 .head{text-align:center;padding-bottom:16px;margin-bottom:18px;border-bottom:1px solid #d7eef4}
 .eye{font:800 9.5px/1 'DM Sans',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#0891b2}
-.head h1{margin:8px 0 12px;font:800 20px/1.25 'DM Sans',sans-serif;color:#0c4a6e}
+.head h1{margin:8px 0 12px;overflow-wrap:anywhere;font:800 20px/1.25 'DM Sans',sans-serif;color:#0c4a6e}
 .meta{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #d7eef4;border-radius:10px;overflow:hidden;text-align:left;background:#f8fdfe}
 .meta>div{padding:8px 10px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .meta>div+div{border-left:1px solid #d7eef4}
@@ -103,17 +103,19 @@ export default function CtcViewPopup(p: CtcViewPopupProps) {
   const wait = clars.filter(c => !c.response).length;
   const fresh = clars.filter(c => c.response && !c.resolved).length;
   const type = (p.type && p.type !== '—' ? p.type : d.agreement_type) || '';
-  const from = d.eff_date ? dashDate(d.eff_date) : dashDate(p.from);
-  const to = d.end_date ? dashDate(d.end_date) : dashDate(p.to);
+  const from = d.eff_date ? dashDate(fromIso(d.eff_date) || d.eff_date) : dashDate(p.from);
+  const to = d.end_date ? dashDate(fromIso(d.end_date) || d.end_date) : dashDate(p.to);
   const org = p.org && p.org !== '—' ? p.org : (d.org_name || '');
   const by = d.created_by_name || p.createdBy || '—';
   const sentOn = (sentStamp(d.submitted_at) ?? '').split(' ').slice(0, 3).join('-');
   const phrase = !approvers.length ? '' : rej ? 'rejected by an internal approver' : ok === approvers.length ? 'fully approved' : 'pending internal approval';
   const deciding = !!(p.onApprove || p.onReject);
-  const sub = !detail ? p.title
-    : p.approver ? `${p.title} — sent by ${by}${sentOn ? ` on ${sentOn}` : ''} for your internal approval.`
-    : sentOn ? `${p.title} — sent for internal approval on ${sentOn}${approvers.length ? ` · ${ok} of ${approvers.length} approved · ${phrase}` : ''}.`
-      : `${p.title} — not sent for internal approval yet.`;
+  // Long titles are cut at 40 characters with the full title in a tooltip, as in the CTC drawers.
+  const rest = !detail ? ''
+    : p.approver ? ` — sent by ${by}${sentOn ? ` on ${sentOn}` : ''} for your internal approval.`
+    : sentOn ? ` — sent for internal approval on ${sentOn}${approvers.length ? ` · ${ok} of ${approvers.length} approved · ${phrase}` : ''}.`
+      : ' — not sent for internal approval yet.';
+  const sub = <><MkClip text={p.title} max={40} />{rest}</>;
 
   const head = `<div class="head"><span class="eye">${esc([type, p.typeCode].filter(Boolean).join(' · ') || 'Contract')}</span><h1>${esc(p.title)}</h1>
 <div class="meta"><div><small>Contract No.</small><b>${esc(p.code)}${version ? ` · V${version}` : ''}</b></div><div><small>Effective From</small><b>${esc(from)}</b></div><div><small>End Date</small><b>${esc(to)}</b></div><div><small>Drafted By</small><b>${esc(by)}</b></div></div>

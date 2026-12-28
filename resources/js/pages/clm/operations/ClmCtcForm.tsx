@@ -9,14 +9,14 @@ import api from '../../../api';
 pdfjsLib.GlobalWorkerOptions.workerSrc = PdfjsWorkerUrl as unknown as string;
 import { MasterFormStyles } from '../../master/masterFormKit';
 import ClmInsertPlaceholderModal from '../document-masters/ClmInsertPlaceholderModal';
+import { clmUploadedLogo } from '../shared/doc-editor/clmHeaderLogo';
 import HeaderFooterPanel, { DEFAULT_HEADER, DEFAULT_FOOTER, formatPageNumber, type HeaderConfig, type FooterConfig } from '../../hrms/doc-templates/HeaderFooterPanel';
 import { useCtcEditor, useCtcPageCount, CtcEditorContent, waitForPagination, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins } from './CtcRichEditor';
-import ClmDocEditor, { type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
+import ClmDocEditor, { ClmDocUploadLabel, type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
 import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
-import ClmHfEdgeModal from '../shared/doc-editor/ClmHfEdgeModal';
-import { PH_FIELDS, type PhAccess } from '../shared/placeholder-catalog';
+import { PH_FIELDS, withContactDesignation, type PhAccess } from '../shared/placeholder-catalog';
 
 const loadDocPreview = () => import('../shared/doc-editor/ClmDocPreviewModal');
 const ClmDocPreviewModal = lazy(loadDocPreview);
@@ -96,7 +96,8 @@ function mapCompany(row: Record<string, unknown>, i: number): Org {
 const svgI = (d: React.ReactNode) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
 const ICON_SUM = svgI(<polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />);
 const ICON_EDIT = svgI(<><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" /></>);
-const ICON_SIGN = svgI(<><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></>);
+/* Send for Counterparty Sign & Negotiation: the prototype's link icon (15px, stroke 2.3). */
+const ICON_SIGN = <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 17l-1.5 1.5a2.1 2.1 0 0 1-3-3L11 11" /><path d="M13 7l1.5-1.5a2.1 2.1 0 0 1 3 3L13 13" /><path d="M8 12h8" /></svg>;
 const ICON_BELL = svgI(<><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></>);
 const ICON_CHECK = svgI(<polyline points="20 6 9 17 4 12" />);
 const ICON_EYE = svgI(<><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="3" /></>);
@@ -111,7 +112,7 @@ const STAGES = [
 
 const AG_TITLE_MAX = 255;
 
-type CP = { name: string; initials: string; country: string; phone: string; email: string; grad: string; badge: string; referred: string; sourceType?: string; sourceId?: string | number; sourceDbId?: number };
+type CP = { name: string; initials: string; country: string; phone: string; email: string; grad: string; badge: string; referred: string; sourceType?: string; sourceId?: string | number; sourceDbId?: number; category?: string; contact?: { name: string; email?: string; phone?: string; designation?: string } };
 
 const cpKindLabel = (c: CP): string => ({ buyer: 'Customer', customer: 'Customer', consignee: 'Consignee', supplier: 'Supplier', vendor: 'Supplier' } as Record<string, string>)[(c.sourceType || c.badge || '').toLowerCase()] ?? 'Party';
 
@@ -123,7 +124,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   const [cps, setCps] = useState<CP[]>([]);
   const [org, setOrg] = useState<Org | null>(null);
   const [orgs, setOrgs] = useState<Org[]>([]);
-  const [agTypes, setAgTypes] = useState<{ value: string; label: string; fullLabel?: string; code?: string; by?: string; desc?: string; used?: number }[]>([]);
+  const [agTypes, setAgTypes] = useState<{ value: string; label: string; fullLabel?: string; code?: string; by?: string; desc?: string; used?: number; off?: boolean }[]>([]);
   const [agTypesLoading, setAgTypesLoading] = useState(true);
   const [picker, setPicker] = useState(false);
   const [resubmitting, setResubmitting] = useState(false);
@@ -163,19 +164,20 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   const [hydrating, setHydrating] = useState(!!editing?.dbId);
   const { user: authUser } = useAuth();
   const brandedDefaults = useMemo(() => {
-    const headerLogoUrl = authUser?.branch_logo ?? authUser?.client_logo ?? null;
-    const headerLogoPath = headerLogoUrl ? (headerLogoUrl.match(/\/storage\/(.+)$/)?.[1] ?? null) : null;
     const headerTitle = authUser?.branch_name ?? authUser?.client_name ?? DEFAULT_HEADER.title;
-    return { ...DEFAULT_HEADER, logo_path: headerLogoPath, logo_url: headerLogoUrl, title: headerTitle } as HeaderConfig;
-  }, [authUser?.branch_logo, authUser?.client_logo, authUser?.branch_name, authUser?.client_name]);
+    return { ...DEFAULT_HEADER, show_logo: false, title: headerTitle } as HeaderConfig;
+  }, [authUser?.branch_name, authUser?.client_name]);
   const [header, setHeader] = useState<HeaderConfig>(brandedDefaults);
   const [footer, setFooter] = useState<FooterConfig>(DEFAULT_FOOTER);
 
   const errMsg = (e: unknown) => (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
+  // Read through a ref so the polling interval, set up once, always sees the latest Zoho request id.
+  const zohoIdRef = useRef<unknown>(null);
+  zohoIdRef.current = record?.zoho_request_id ?? null;
   const refreshRecord = async (id?: number | null) => {
     const rid = id ?? workingId;
     if (!rid) return;
-    const url = record?.zoho_request_id ? `/clm/ctc-contracts/${rid}/sync-signature` : `/clm/ctc-contracts/${rid}`;
+    const url = zohoIdRef.current ? `/clm/ctc-contracts/${rid}/sync-signature` : `/clm/ctc-contracts/${rid}`;
     try {
       const res = await api.get(url);
       const next = (res.data?.data ?? res.data ?? null) as Record<string, unknown> | null;
@@ -202,6 +204,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     return allSigned || String(record?.status ?? '') === 'signed' || (Number(record?.stage) || 0) >= 4;
   })();
   const pollBusy = useRef(false);
+  const zohoPoll = stage >= 3 && !!record?.zoho_request_id;
   useEffect(() => {
     if (!workingId || stage < 2 || signedLock) return;
 
@@ -211,11 +214,12 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
       try { await refreshRecord(); } finally { pollBusy.current = false; }
     };
 
-    const iv = window.setInterval(tick, 20000);
+    // Stage 3 with a Zoho request: check the signing status with Zoho every 10 seconds.
+    const iv = window.setInterval(tick, zohoPoll ? 10000 : 20000);
     const onVisible = () => { if (document.visibilityState === 'visible') tick(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => { window.clearInterval(iv); document.removeEventListener('visibilitychange', onVisible); };
-  }, [workingId, stage, signedLock]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [workingId, stage, signedLock, zohoPoll]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const signedDocUrl = String((record?.signed_document_url as string) ?? '');
   const editLock = !( !approval || approval === 'rejected' || !!signDecline );
@@ -258,7 +262,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     api.get('/clm/agreement-types')
       .then(res => { if (!alive) return; const rows = (res.data?.data ?? res.data ?? []) as Record<string, unknown>[]; setAgTypes(rows.map(r => {
         const name = String(r.name ?? r.code ?? '');
-        return { value: name, label: name.length > 30 ? name.slice(0, 30) + '…' : name, fullLabel: name, code: r.code ? String(r.code) : undefined, by: r.created_by_name ? String(r.created_by_name) : undefined, desc: r.description ? String(r.description) : undefined, used: Number(r.in_use ?? 0) || 0 };
+        return { value: name, label: name.length > 30 ? name.slice(0, 30) + '…' : name, fullLabel: name, code: r.code ? String(r.code) : undefined, by: r.created_by_name ? String(r.created_by_name) : undefined, desc: r.description ? String(r.description) : undefined, used: Number(r.in_use ?? 0) || 0, off: String(r.status ?? 'active').toLowerCase() === 'inactive' };
       }).filter(o => o.value)); })
       .catch(() => { if (alive) setAgTypes([]); })
       .finally(() => { if (alive) setAgTypesLoading(false); });
@@ -301,10 +305,11 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
       setEffDate(d(r.eff_date));
       setEndDate(d(r.end_date));
       setDraft(String(r.content ?? ''));
+      setQualityDraft(String(r.content ?? ''));
       if (r.org_name) setOrg({ id: 0, name: String(r.org_name), shortCode: String(r.org_short_code ?? '—'), state: String(r.org_state ?? '—'), country: String(r.org_country ?? 'India'), city: '', grad: ORG_GRADS[0], initials: orgInitials(String(r.org_name)), sub: [r.org_short_code, r.org_state].filter(Boolean).join(' · ') });
       const cpArr = (Array.isArray(r.counterparties) ? r.counterparties : []) as Record<string, unknown>[];
-      setCps(cpArr.map((c, i) => ({ name: String(c.name ?? ''), initials: orgInitials(String(c.name ?? '')), country: String(c.country ?? ''), phone: String(c.phone ?? ''), email: String(c.email ?? ''), grad: ORG_GRADS[i % ORG_GRADS.length], badge: String(c.badge ?? ''), referred: String(c.referred ?? c.name ?? ''), sourceType: c.source_type ? String(c.source_type) : undefined, sourceId: (c.source_id as string | number | undefined) ?? undefined, sourceDbId: (c.source_db_id as number | undefined) ?? undefined })));
-      if (r.header_config) setHeader({ ...brandedDefaults, ...(r.header_config as object) } as HeaderConfig);
+      setCps(cpArr.map((c, i) => ({ name: String(c.name ?? ''), initials: orgInitials(String(c.name ?? '')), country: String(c.country ?? ''), phone: String(c.phone ?? ''), email: String(c.email ?? ''), grad: ORG_GRADS[i % ORG_GRADS.length], badge: String(c.badge ?? ''), referred: String(c.referred ?? c.name ?? ''), sourceType: c.source_type ? String(c.source_type) : undefined, sourceId: (c.source_id as string | number | undefined) ?? undefined, sourceDbId: (c.source_db_id as number | undefined) ?? undefined, category: c.category ? String(c.category) : undefined, contact: c.contact_name || c.contact_email ? { name: String(c.contact_name || c.contact_email || ''), email: c.contact_email ? String(c.contact_email) : undefined, phone: c.contact_phone ? String(c.contact_phone) : undefined, designation: c.contact_designation ? String(c.contact_designation) : undefined } : undefined })));
+      if (r.header_config) setHeader(clmUploadedLogo({ ...brandedDefaults, ...(r.header_config as object) } as HeaderConfig));
       const pc = (r.page_config ?? null) as { margin_left?: number; margin_right?: number; margin_x?: number } | null;
       if (pc) setMargins({
         left:  Number(pc.margin_left  ?? pc.margin_x ?? DEFAULT_MARGINS.left),
@@ -323,19 +328,27 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   };
 
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
-  const saveDraft = async (): Promise<boolean> => {
+  /* The content as of the last Save Contract Draft click: Submit unlocks only from that button, and locks again if the content changes after it. */
+  const [savedDraft, setSavedDraft] = useState<string | null>(null);
+  const markSaved = () => { setDraftSavedAt(new Date().toISOString()); setSavedDraft(draft); };
+  /* Draft Quality scores the content as of the last Save Draft (or as loaded from the server), not the live editor. */
+  const [qualityDraft, setQualityDraft] = useState('');
+  const formSaved = !!draftSavedAt && savedDraft === draft;
+  const saveDraft = async (mark = false): Promise<boolean> => {
     if (!editing?.dbId) {
-      setDraftSavedAt(new Date().toISOString());
+      if (mark) markSaved();
+      setQualityDraft(draft);
       toast.success('Draft saved', 'It is kept in this form and saved to the contract when you Submit & Send for Approval.');
       return true;
     }
     try {
       await api.put(`/clm/ctc-contracts/${editing.dbId}`, {
         title: agTitle, agreement_type: agType || null,
-        content: draft || null, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: header, footer_config: footer,
+        content: draft || null, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: clmUploadedLogo(header), footer_config: footer,
         eff_date: effDate || null, end_date: endDate || null,
       });
-      setDraftSavedAt(new Date().toISOString());
+      if (mark) markSaved();
+      setQualityDraft(draft);
       toast.success('Draft saved', agTitle || 'Contract draft');
       return true;
     } catch (e) {
@@ -352,9 +365,9 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     const payload = {
       title: agTitle, agreement_type: agType || null,
       org_name: org?.name ?? null, org_short_code: org?.shortCode ?? null, org_state: org?.state ?? null, org_country: org?.country ?? null,
-      counterparties: cps.map(c => ({ name: c.name, country: c.country, phone: c.phone, email: c.email, badge: c.badge, referred: c.referred, source_type: c.sourceType ?? null, source_id: c.sourceId ?? null, source_db_id: c.sourceDbId ?? null })),
+      counterparties: cps.map(c => ({ name: c.name, country: c.country, phone: c.phone, email: c.email, badge: c.badge, referred: c.referred, source_type: c.sourceType ?? null, source_id: c.sourceId ?? null, source_db_id: c.sourceDbId ?? null, category: c.category ?? null, contact_name: c.contact?.name ?? null, contact_email: c.contact?.email ?? null, contact_phone: c.contact?.phone ?? null, contact_designation: c.contact?.designation ?? null })),
       eff_date: effDate || null, end_date: endDate || null,
-      content: draft || null, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: header, footer_config: footer,
+      content: draft || null, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: clmUploadedLogo(header), footer_config: footer,
       approvers: approval.approvers, days_to_approve: approval.days, reminder_days: approval.reminder,
     };
     try {
@@ -409,7 +422,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     setResubmitting(true);
     try {
       await api.post(`/clm/ctc-contracts/${workingId}/resubmit`, {
-        content: draft || null, title: agTitle, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: header, footer_config: footer,
+        content: draft || null, title: agTitle, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: clmUploadedLogo(header), footer_config: footer,
         ...(approval ? { approvers: approval.approvers, days_to_approve: approval.days, reminder_days: approval.reminder } : {}),
       });
       await refreshRecord();
@@ -511,11 +524,11 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
               onAddCp={() => setPicker(true)} onRemoveCp={(idx) => setCps(cps.filter((_, j) => j !== idx))} onEditCp={(idx) => setEditCp(idx)} onAddAgType={() => setAgTypeAdd(true)}
               agTitle={agTitle} setAgTitle={setAgTitle} agType={agType} setAgType={setAgType}
               effDate={effDate} setEffDate={setEffDate} endDate={endDate} setEndDate={setEndDate}
-              draft={draft} setDraft={setDraft}
+              draft={draft} setDraft={setDraft} qualityDraft={qualityDraft}
               contractId={workingId ?? editing?.dbId ?? null}
               header={header} setHeader={setHeader} footer={footer} setFooter={setFooter}
               submitRef={submitRef}
-              isEditing={!!editing?.dbId} onSaveDraft={saveDraft} draftSavedAt={draftSavedAt} code={ctcCode}
+              isEditing={!!editing?.dbId} onSaveDraft={saveDraft} draftSavedAt={formSaved ? draftSavedAt : null} code={ctcCode}
               createdOn={String((record?.created_at as string) ?? new Date().toISOString())} createdBy={String((record?.created_by_name as string) ?? authUser?.name ?? '')}
               versionNo={mainVersionNo || undefined} onVersions={() => setVhMain(true)}
               onSubmitForApproval={submitForApproval}
@@ -531,11 +544,11 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
             ? (resubmitting ? 'Resubmitting…' : revising ? 'Resend for Internal Approval' : editing?.dbId ? 'Update & Send for Approval' : 'Submit & Send for Approval')
             : stage < furthestStage ? 'Next Stage' : undefined}
           actionIcon={stage === 1
-            ? <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
+            ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
             : undefined}
           actionBusy={stage === 1 && resubmitting}
-          actionDisabled={hydrating || (stage === 1 ? editLock || !draftSavedAt : stage >= furthestStage)}
-          actionTitle={stage === 1 && editLock ? 'This contract is locked — it can be edited only if it is rejected or declined' : stage === 1 && !draftSavedAt ? 'Save the contract draft in Draft Contract to enable' : stage === 1 && revising ? 'Resend the revised contract for internal approval' : stage > 1 && stage >= furthestStage ? 'Complete this stage first' : undefined}
+          actionDisabled={hydrating || (stage === 1 ? editLock || !formSaved : stage >= furthestStage)}
+          actionTitle={stage === 1 && editLock ? 'This contract is locked — it can be edited only if it is rejected or declined' : stage === 1 && !formSaved ? 'Click Save Contract Draft in Draft Contract to enable' : stage === 1 && revising ? 'Resend the revised contract for internal approval' : stage > 1 && stage >= furthestStage ? 'Complete this stage first' : undefined}
           onAction={() => { if (stage === 1) submitRef.current?.(); else goStageFromStepper(stage + 1); }} />
       </div>
 
@@ -632,16 +645,16 @@ function CtcFormShimmer() {
 }
 
 function Stage1(p: {
-  cps: CP[]; agTypes: { value: string; label: string; fullLabel?: string; code?: string; by?: string; desc?: string; used?: number }[]; agTypesLoading: boolean;
+  cps: CP[]; agTypes: { value: string; label: string; fullLabel?: string; code?: string; by?: string; desc?: string; used?: number; off?: boolean }[]; agTypesLoading: boolean;
   onAddCp: () => void; onRemoveCp: (idx: number) => void; onEditCp: (idx: number) => void; onAddAgType?: () => void;
   agTitle: string; setAgTitle: (s: string) => void; agType: string; setAgType: (s: string) => void;
   effDate: string; setEffDate: (s: string) => void; endDate: string; setEndDate: (s: string) => void;
-  draft: string; setDraft: (s: string) => void;
+  draft: string; setDraft: (s: string) => void; qualityDraft: string;
   contractId: number | null;
   header: HeaderConfig; setHeader: (h: HeaderConfig) => void; footer: FooterConfig; setFooter: (f: FooterConfig) => void;
   margins: CtcMargins; setMargins: (m: CtcMargins) => void;
   submitRef?: React.MutableRefObject<(() => void) | null>;
-  isEditing: boolean; onSaveDraft: () => Promise<boolean>; draftSavedAt: string | null; code?: string; createdOn?: string; createdBy?: string; versionNo?: number; onVersions?: () => void;
+  isEditing: boolean; onSaveDraft: (mark?: boolean) => Promise<boolean>; draftSavedAt: string | null; code?: string; createdOn?: string; createdBy?: string; versionNo?: number; onVersions?: () => void;
   onSubmitForApproval: (approval: { approvers: { name: string; email: string; role: string; mandatory: boolean }[]; days: number; reminder: number }) => Promise<boolean>;
   resubmitMode: boolean; onResubmit: (approval?: { approvers: { name: string; email: string; role: string; mandatory: boolean }[]; days: number; reminder: number }) => Promise<boolean>; resubmitting?: boolean;
   prevApprovers?: { name?: string; email?: string; role?: string; mandatory?: boolean; status?: string }[];
@@ -664,7 +677,6 @@ function Stage1(p: {
   const [pageSetup, setPageSetup] = useState<ClmPageSetup>(DEFAULT_PAGE_SETUP);
   const [viewOnly, setViewOnly] = useState(false);
   const [hfRequest, setHfRequest] = useState<{ zone: 'header' | 'footer'; n: number; settings?: boolean }>();
-  const [hfEdgeZone, setHfEdgeZone] = useState<'header' | 'footer' | null>(null);
   const previewHtml = useRef<string | null>(null);
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [resubmitApprovalOpen, setResubmitApprovalOpen] = useState(false);
@@ -811,11 +823,11 @@ function Stage1(p: {
   }
   const [navBusy, setNavBusy] = useState(false);
   const [draftSaving, setDraftSaving] = useState(false);
-  const saveDraftClick = async () => {
+  const saveDraftClick = async (mark = false) => {
     if (draftSaving) return;
     if (!htmlTextLength(p.draft ?? '')) { toast.error('Nothing to save', 'Write the contract content in the full page editor first.'); return; }
     setDraftSaving(true);
-    try { await p.onSaveDraft(); } finally { setDraftSaving(false); }
+    try { await p.onSaveDraft(mark); } finally { setDraftSaving(false); }
   };
   const goStep = (n: 1 | 2 | 3) => {
     setNavBusy(true);
@@ -920,7 +932,7 @@ function Stage1(p: {
                     <span>Use <em>Add Counterparty</em> to pick a customer, supplier or consignee and set how it is referred to in this contract.</span>
                   </div>
                 ) : (
-                  <CtcPartyTable parties={p.cps} locked={prevLocked} onRemove={p.onRemoveCp} onEdit={p.onEditCp} zIndex={9100} />
+                  <CtcPartyTable parties={p.cps} locked={prevLocked} onRemove={p.onRemoveCp} onEdit={p.onEditCp} zIndex={9100} code={p.code} />
                 )}
               </div>
             )}
@@ -936,7 +948,8 @@ function Stage1(p: {
                   <MasterField label="Agreement Type" required error={errors.type && !p.agType ? 'Agreement type is required' : undefined} onAdd={prevLocked ? undefined : p.onAddAgType} addTitle="Add Agreement Type">
                     <MasterPicker single showIcon flat snug hideCount pageSize={50} noun="type" menuMinWidth={540}
                       menuClassName="ctc-pick-menu" groupIcon={AG_TYPE_ICO} chipIcon={AG_TYPE_ICO}
-                      options={p.agTypes.map(o => ({
+                      options={[...p.agTypes].sort((x, y) => Number(!!x.off) - Number(!!y.off)).map(o => ({
+                        ...(o.off ? { off: `${o.fullLabel ?? o.value} · Inactive in the master · cannot be selected` } : {}),
                         value: o.value, title: o.fullLabel ?? o.value, code: o.code,
                         icon: AG_TYPE_ICO,
                         meta: [
@@ -947,7 +960,7 @@ function Stage1(p: {
                       }))}
                       selected={p.agType ? [p.agType] : []} onChange={v => p.setAgType(v[0] ?? '')}
                       placeholder={p.agTypesLoading ? 'Loading…' : (p.agTypes.length ? 'Select Agreement Type' : 'No agreement types in master')}
-                      groupTitle="Active agreement types · Agreement Type Master" searchPlaceholder="Search agreement type name or code" loading={p.agTypesLoading} disabled={prevLocked} />
+                      groupTitle="Agreement types · Agreement Type Master" searchPlaceholder="Search agreement type name or code" loading={p.agTypesLoading} disabled={prevLocked} />
                   </MasterField>
                   <MasterField label="Agreement Title" required count={{ len: p.agTitle.length, max: AG_TITLE_MAX }} error={errors.title && !p.agTitle.trim() ? 'Agreement title is required' : (p.agTitle.length >= AG_TITLE_MAX ? `Agreement title cannot exceed ${AG_TITLE_MAX} characters.` : undefined)}>
                     <MasterInput value={p.agTitle} onChange={e => p.setAgTitle(e.target.value.slice(0, AG_TITLE_MAX))} maxLength={AG_TITLE_MAX} readOnly={prevLocked} placeholder="e.g. Annual Supply Agreement — FY 2027" />
@@ -1038,11 +1051,11 @@ function Stage1(p: {
                     onPlaceholder: p.editLock ? undefined : () => setPhOpen(true),
                     onNewDocument: p.editLock ? undefined : () => { setHeader({ ...header, title: '', subtitle: '', show_logo: false }); setFooter({ ...footer, text: '' }); },
                     placeholders: () => [
-                      ...(['customer', 'consignee', 'supplier'] as const).filter(k => access[k]).map(k => ({ group: PH_GROUP_LABEL[k], items: PH_FIELDS[k] })),
+                      ...(['customer', 'consignee', 'supplier'] as const).filter(k => access[k]).map(k => ({ group: PH_GROUP_LABEL[k], items: withContactDesignation(PH_FIELDS[k]) })),
                       { group: PH_GROUP_LABEL.standard, items: PH_FIELDS.standard },
                     ],
                     onInsertToken: token => guard(() => insertText(token))(),
-                    onHeaderFooter: zone => { if (!readOnlyDoc) setHfEdgeZone(zone); },
+                    onHeaderFooter: zone => { if (!readOnlyDoc) setHfRequest(r => ({ zone, n: (r?.n ?? 0) + 1 })); },
                     onRemoveHeaderFooter: zone => guard(() => removeHeaderFooter(zone))(),
                     onPageNumbers: guard(() => {
                       setFooter({ ...footer, show_page_number: true });
@@ -1081,7 +1094,7 @@ function Stage1(p: {
                       {!p.editLock && (
                         <button type="button" className="cde-up" disabled={docxBusy || readOnlyDoc} onClick={() => docxRef.current?.click()}
                           title={(editorLen ?? 0) > 0 ? 'Replace the current content with another Word document' : 'Upload a Word document (.docx, .doc) into the editor'}>
-                          {docxBusy ? <span className="mk-spin" aria-hidden="true" /> : DOC_IC.upload}{(editorLen ?? 0) > 0 ? 'Replace Word Document' : 'Upload Word Document'}
+                          {docxBusy ? <span className="mk-spin" aria-hidden="true" /> : DOC_IC.upload}<ClmDocUploadLabel replace={(editorLen ?? 0) > 0} />
                         </button>
                       )}
                     </>
@@ -1093,6 +1106,8 @@ function Stage1(p: {
                     body: (
                       <ClmPlaceholderPanel
                         access={access}
+                        lockProduct
+                        contactDesignation
                         detailsLabel="Contract Basic Details"
                         content={p.draft ?? ''}
                         onInsertText={x => guard(() => insertText(x))()}
@@ -1102,9 +1117,9 @@ function Stage1(p: {
                     ),
                   }}
                   ruler={p.editLock ? undefined : { margins, onChange: setMargins }}
-                  note={p.editLock ? <>This contract is locked — <b>view only</b>.</> : <>Your draft for <b>{docTitle}</b> is kept when you return to the form.</>}
+                  note={p.editLock ? <>This contract is locked — <b>view only</b>.</> : <>Your draft for <b><MkClip text={docTitle} max={30} /></b> is kept when you return to the form.</>}
                   saving={draftSaving || docxBusy}
-                  blockKeys={phOpen || clauseOpen || previewOpen || hfEdgeZone !== null}
+                  blockKeys={phOpen || clauseOpen || previewOpen}
                   returnLabel={p.editLock ? 'Return' : 'Save & Return'}
                   onCancel={closeEditor}
                   onReturn={async () => {
@@ -1138,20 +1153,6 @@ function Stage1(p: {
                       </HeaderFooterPanel>
                     </div>
                   </div>
-                  {hfEdgeZone && (
-                    <ClmHfEdgeModal
-                      header={header}
-                      footer={footer}
-                      zIndex={220000}
-                      onClose={() => setHfEdgeZone(null)}
-                      onApply={next => {
-                        setHeader(next.header);
-                        setFooter(next.footer);
-                        setHfRequest(r => ({ zone: hfEdgeZone, n: (r?.n ?? 0) + 1, settings: true }));
-                        setHfEdgeZone(null);
-                      }}
-                    />
-                  )}
                   {phOpen && <ClmInsertPlaceholderModal open={phOpen} hideProductTab counterparties={p.cps.map(c => ({ name: c.name, code: String(c.sourceId ?? ''), role: (c.sourceType || c.badge || '').toLowerCase(), type: c.sourceType, id: c.sourceId, dbId: c.sourceDbId }))} onClose={() => setPhOpen(false)} onInsert={tok => { const isHtml = /^\s*</.test(tok); toast.success(isHtml ? 'Inserted' : 'Placeholder added', isHtml ? 'Added to the agreement draft.' : tok); if (isHtml) insertHtml(tok); else insertText(tok); }} />}
                   {clauseOpen && <ClmClausePicker docCode={p.code} docKind="contract" documentHtml={ctcEd.editor?.getHTML() ?? p.draft ?? ''} onClose={() => setClauseOpen(false)} onInsert={html => insertHtml(html)} />}
                 </ClmDocEditor>
@@ -1229,7 +1230,7 @@ function Stage1(p: {
                 );
               })()
             ) : (
-              <MasterHeaderButton busy={draftSaving} disabled={!htmlTextLength(p.draft ?? '')} title={htmlTextLength(p.draft ?? '') ? undefined : 'Write the contract content in the full page editor to enable'} onClick={saveDraftClick}>
+              <MasterHeaderButton busy={draftSaving} disabled={!htmlTextLength(p.draft ?? '')} title={htmlTextLength(p.draft ?? '') ? undefined : 'Write the contract content in the full page editor to enable'} onClick={() => void saveDraftClick(true)}>
                 {draftSaving ? <span className="mk-spin" aria-hidden="true" /> : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>}
                 {draftSaving ? 'Saving…' : 'Save Contract Draft'}
               </MasterHeaderButton>
@@ -1254,7 +1255,7 @@ function Stage1(p: {
             savedNote={p.isEditing ? 'Saved contract — changes are sent with Submit & Send for Approval' : 'Not saved yet — saved when you Submit & Send for Approval'}
             title={p.agTitle} typeName={p.agType || undefined} version={p.versionNo} onVersions={p.onVersions}
             parties={p.cps.map(c => ({ name: c.name, initials: c.initials, code: c.sourceId, type: cpKindLabel(c), referred: c.referred }))} effDate={p.effDate} endDate={p.endDate} createdOn={p.createdOn} createdBy={p.createdBy}
-            draft={p.draft} />
+            draft={p.qualityDraft} />
         </Panel>}
       </div>
     </div>
@@ -1429,7 +1430,6 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
             signing={stage >= 3 && signers.length ? { sentAt: [...versions].reverse().find(v => /sent for signing/i.test(v.status || ''))?.date, version: draftCount || undefined, signers: signers.map(x => (x.declined && !x.signed_at && declinedVer?.date ? { ...x, signed_at: declinedVer.date } : x)) } : null}
             notes={[
             ]}>
-            {executed ? <ContractHistoryPanel draftCount={draftCount} signedUrl={signedUrl} signatureRequestId={Number(record?.signature_request_id) || null} onVersionHistory={() => setVhOpen(true)} onExit={onExit} /> : null}
           </CtcSummaryPanel>
         </Panel>}
       </div>
@@ -1451,8 +1451,8 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
       {signingOpen && workingId && (
         <CtcESignRequest contractId={workingId} code={code} title={agTitle} version={draftCount || undefined} typeName={agType || undefined}
           effDate={effDate} endDate={endDate} org={org ? { name: org.name, code: org.shortCode, email: org.email } : undefined}
-          parties={cps.map(c => ({ name: c.name, email: c.email, badge: c.badge, referred: c.referred, sourceType: c.sourceType, sourceId: c.sourceId, kind: cpKindLabel(c) }))}
-          approvals={{ done: approvedCount, total: approverCount }} header={header} footer={footer} content={draft}
+          parties={cps.map(c => ({ name: c.name, email: c.email, badge: c.badge, referred: c.referred, sourceType: c.sourceType, sourceId: c.sourceId, kind: cpKindLabel(c), contact: c.contact }))}
+          approvals={{ done: approvedCount, total: approverCount }} header={clmUploadedLogo(header)} footer={footer} content={draft}
           versions={versions} onClose={() => setSigningOpen(false)}
           onSent={() => { setSigningOpen(false); onRefresh(); onNext(); }} />
       )}
@@ -1520,7 +1520,7 @@ function SignedPdfViewer({ signatureRequestId, signedUrl, wm }: { signatureReque
     (dompdf: real pages, header, footer, page setup), with the status stamp on every page. */
 function ContractPdfViewer({ id, content, header, footer, wm }: { id: number | null; content: string; header: HeaderConfig; footer: FooterConfig; wm?: Wm | null }) {
   const load = async () => {
-    const res = await api.post('/clm/ctc-contracts/preview-live', { id: id ?? undefined, content, header_config: header, footer_config: footer }, { responseType: 'blob' });
+    const res = await api.post('/clm/ctc-contracts/preview-live', { id: id ?? undefined, content, header_config: clmUploadedLogo(header), footer_config: footer }, { responseType: 'blob' });
     return (res.data as Blob).arrayBuffer();
   };
   return <PdfPages load={load} loadKey={JSON.stringify([id, content, header, footer])} wm={wm} loadingText="Rendering the document…" errorText="Could not render the document." />;
@@ -1532,11 +1532,12 @@ function PdfPages({ load, loadKey, wm, loadingText, errorText }: { load: () => P
   const wmRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [prog, setProg] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        setLoading(true); setError(false);
+        setLoading(true); setError(false); setProg({ done: 0, total: 0 });
         const buf = await load();
         if (cancelled) return;
         const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
@@ -1544,6 +1545,7 @@ function PdfPages({ load, loadKey, wm, loadingText, errorText }: { load: () => P
         const wrap = wrapRef.current; if (!wrap) return;
         wrap.innerHTML = '';
         const width = Math.min(640, wrap.clientWidth || 600);
+        setProg({ done: 0, total: pdf.numPages });
         for (let i = 1; i <= pdf.numPages; i++) {
           const page = await pdf.getPage(i);
           const base = page.getViewport({ scale: 1 });
@@ -1559,6 +1561,7 @@ function PdfPages({ load, loadKey, wm, loadingText, errorText }: { load: () => P
           wrap.appendChild(pg);
           const ctx = canvas.getContext('2d'); if (ctx) await page.render({ canvasContext: ctx, viewport: vp }).promise;
           if (cancelled) return;
+          setProg({ done: i, total: pdf.numPages });
         }
         setLoading(false);
       } catch { if (!cancelled) { setError(true); setLoading(false); } }
@@ -1569,8 +1572,19 @@ function PdfPages({ load, loadKey, wm, loadingText, errorText }: { load: () => P
   return (
     <div className={wm ? 'crp-wms is-pdf' : undefined}>
       {wm && <div ref={wmRef} hidden><CtcWatermark wm={wm} /></div>}
-      <div ref={wrapRef} />
-      {loading && <div className="ctf-pdfmsg"><svg className="ctc-spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg> {loadingText}</div>}
+      {/* Pages stay hidden until every one is drawn; the loader shows meanwhile. */}
+      <div ref={wrapRef} className={loading ? 'ctf-pdfwrap is-loading' : 'ctf-pdfwrap'} />
+      {loading && (
+        <div className="ctf-pdfld" role="status" aria-live="polite">
+          <div className="ccd-empty">
+            <div className="ccd-empty__ring"><span><svg className="ctc-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg></span></div>
+            <span className="ccd-empty__pill"><i />{prog.total ? `Page ${Math.min(prog.done + 1, prog.total)} of ${prog.total}` : 'Preparing'}</span>
+            <b>{loadingText}</b>
+            <small>The contract is laid out as A4 pages, exactly as it prints and is sent. This takes a moment for long documents.</small>
+            <span className="ctf-pdfld__bar"><i style={{ width: `${prog.total ? Math.round((prog.done / prog.total) * 100) : 6}%` }} /></span>
+          </div>
+        </div>
+      )}
       {error && <div className="ctf-pdfmsg is-err">{errorText}</div>}
     </div>
   );
@@ -1627,73 +1641,6 @@ function useSignedFiles(signatureRequestId?: number | null, signedUrl?: string) 
     finally { setBusy(''); }
   };
   return { viewing: busy === 'view', downloading: busy === 'dl', dlCert: busy === 'cert', viewSigned, downloadSigned, downloadCertificate };
-}
-
-function ContractHistoryPanel({ draftCount, signedUrl, signatureRequestId, onVersionHistory, onExit }: { draftCount: number; signedUrl?: string; signatureRequestId?: number | null; onVersionHistory: () => void; onExit: () => void }) {
-  const { downloading, dlCert, downloadSigned, downloadCertificate } = useSignedFiles(signatureRequestId, signedUrl);
-  const steps = [
-    { title: 'Contract Stored', sub: 'Signed contract stored with its certificate' },
-    { title: 'Agreement Signed', sub: 'All parties executed the agreement' },
-    { title: 'Sent for Signing', sub: 'Agreement sent via secure e-sign link' },
-    { title: 'Internal Approval', sub: 'Agreement approved internally' },
-    { title: 'Draft Created', sub: 'Agreement draft authored and reviewed' },
-  ];
-  const doneBadge = <span className="ctf-done">Done</span>;
-  return (
-    <>
-      <div className="ctf-repo">
-        <div className="ctf-repo__k">Repository Status</div>
-        <div className="ctf-repo__t">Signed Contract Records</div>
-        <div className="ctf-repo__s">Stored · Searchable · Auditable</div>
-      </div>
-      <div className="ctf-tl">
-        <div className="ctf-eyebrow is-tl">Agreement Timeline</div>
-        {steps.map((s, i) => (
-          <div key={i} className="ctf-tl__row">
-            <div className="ctf-tl__rail">
-              <div className="ctf-tl__dot"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round"><polyline points="20 6 9 17 4 12" /></svg></div>
-              {i < steps.length - 1 && <div className="ctf-tl__ln" />}
-            </div>
-            <div className="ctf-tl__bd">
-              <div className="ctf-tl__hd">
-                <span className="ctf-tl__t">{s.title}</span>{doneBadge}
-              </div>
-              <div className="ctf-tl__s">{s.sub}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="ctf-qa">
-        <div className="ctf-qa__hd"><span className="ctf-eyebrow">Quick Actions</span></div>
-        <div className="ctf-qa__bd">
-          <button onClick={onVersionHistory} className="ctf-vh">
-            <div className="ctf-vh__ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round"><polyline points="12 8 12 12 14 14" /><path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" /></svg></div>
-            <div className="ctf-vh__tx"><div className="ctf-vh__t">Version History</div><div className="ctf-vh__s">View all drafts &amp; revisions</div></div>
-            <span className="ctf-vh__v">v{draftCount || 1}</span>
-            <svg className="ctf-vh__go" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="9 18 15 12 9 6" /></svg>
-          </button>
-          <Tooltip label={signedUrl ? '' : 'Available once all parties have signed'}>
-          <button onClick={downloadSigned} disabled={!signedUrl || downloading} className={`ctf-qbtn is-dl${downloading ? ' is-busy' : signedUrl ? ' is-ready' : ''}`}>
-            {downloading
-              ? <><svg className="ctc-spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg><span>Downloading…</span></>
-              : <><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg><span>{signedUrl ? 'Download Signed Copy' : 'Awaiting Signed Copy'}</span></>}
-          </button>
-          </Tooltip>
-          <Tooltip label={(signatureRequestId && signedUrl) ? '' : 'Available once all parties have signed'}>
-          <button onClick={downloadCertificate} disabled={!signatureRequestId || !signedUrl || dlCert} className={`ctf-qbtn is-cert${signatureRequestId && signedUrl ? '' : ' is-off'}`}>
-            {dlCert
-              ? <><svg className="ctc-spin" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg><span>Downloading…</span></>
-              : <><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="6" /><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" /></svg><span>Download Certificate</span></>}
-          </button>
-          </Tooltip>
-          <button onClick={onExit} className="ctf-qbtn is-back">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="15 18 9 12 15 6" /></svg>
-            Back to CTC List
-          </button>
-        </div>
-      </div>
-    </>
-  );
 }
 
 function Panel({ title, sub, children, onCollapse, collapseDir, icon }: { title: string; sub?: string; children: React.ReactNode; onCollapse?: () => void; collapseDir?: 'left' | 'right'; icon?: React.ReactNode }) {

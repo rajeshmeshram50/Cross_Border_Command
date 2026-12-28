@@ -82,21 +82,25 @@ trait ClmImportSheet
         return null;
     }
     /** Active authority names of the user's branch, for the sample-sheet dropdown. */
-    protected function clmBranchAuthorityNames($user): array
+    protected function clmBranchAuthorityNames($user, ?int $branchFilter = null): array
     {
-        return \App\Models\ClmAuthority::query()
-            ->where('client_id', $user->client_id)
-            ->where('status', 'active')
-            ->where(function ($q) use ($user) {
-                $q->whereNull('branch_id');
-                if ($user->branch_id) $q->orWhere('branch_id', $user->branch_id);
-            })
+        return $this->clmVisibleAuthorities($user, $branchFilter)
+            ->whereRaw('LOWER(status) = ?', ['active'])
             ->orderBy('name')
             ->limit(1000)
             ->pluck('name')
             ->unique()
             ->values()
             ->all();
+    }
+
+    /** The authorities the user sees in the Authority list and pickers (same scope), so the sample
+        file's dropdown and the import check match what the form offers. */
+    protected function clmVisibleAuthorities($user, ?int $branchFilter = null): \Illuminate\Database\Eloquent\Builder
+    {
+        $q = \App\Models\ClmAuthority::query();
+        \App\Support\MasterVisibility::applyReadScope($q, $user, $branchFilter);
+        return $q;
     }
 
     /** Template with an "Existing Records" tab: the branch's current entries, for reference. */

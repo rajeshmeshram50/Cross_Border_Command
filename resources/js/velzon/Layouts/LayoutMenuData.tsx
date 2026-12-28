@@ -1,6 +1,6 @@
 import React from "react";
 import { useAuth } from "../../contexts/AuthContext";
-import { MENU_ITEMS, HR_GROUPS, SALES_GROUPS, CLM_GROUPS, P2P_GROUPS } from "../../constants";
+import { MENU_ITEMS, HR_GROUPS, SALES_GROUPS, CLM_GROUPS, P2P_GROUPS, CLIENT_TIER_MASTERS, isClientTierUser } from "../../constants";
 import { isMenuOpen, toggleMenu, toggleTopMenu, toggleGroupMenu } from "./menuState";
 import { moduleVisible } from "../../utils/menuAccess";
 
@@ -278,8 +278,11 @@ const Navdata = () => {
   const hasAnyMasterView = () => {
     if (isSuperAdmin) return true;
     if (planExpiredOrMissing) return false;
+    // Client tier: only the CLIENT_TIER_MASTERS count (the rest are hidden from it).
+    const clientTier = isClientTierUser(user?.user_type);
     return Object.keys(perms).some(
       (slug) => slug.startsWith("master.") && !!perms[slug]?.can_view
+        && (!clientTier || CLIENT_TIER_MASTERS.has(slug))
     );
   };
 

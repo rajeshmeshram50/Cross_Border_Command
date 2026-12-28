@@ -1,6 +1,6 @@
 import api from '../../../../api';
 
-const PREFIX = 'customer:master-bundle:v5';
+const PREFIX = 'customer:master-bundle:v6'; // v6: rows carry status, inactive ones included
 const TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 /* Keyed per user + branch: the bundle depends on the client and the branch_id api.ts sends. */

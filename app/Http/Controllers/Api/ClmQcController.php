@@ -51,6 +51,7 @@ class ClmQcController extends Controller
                     ->orWhere('qa_params', 'ilike', $like)
                     ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
                 ClmAuthority::orWhereStoredNameMatches($w, 'issued_by', $clientId, $search);
+                \App\Support\ClmDateSearch::orWhereDateMatches($w, $search);
             });
         }
 
@@ -231,8 +232,7 @@ class ClmQcController extends Controller
         $valid    = [];
 
         // Preload the scoped authorities once: the per-row lookup was one query per row.
-        $authRows = ClmAuthority::where('client_id', $user->client_id)
-            ->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $user->branch_id ?: 0))
+        $authRows = $this->clmVisibleAuthorities($user, $request->integer('branch_id') ?: null)
             ->get(['id', 'name', 'status']);
         $authById = []; $authByName = [];
         foreach ($authRows as $a) { $authById[(string) $a->id] = $a; $authByName[mb_strtolower(trim((string) $a->name))] = $a; }
@@ -364,7 +364,7 @@ class ClmQcController extends Controller
         if ($msg = \App\Support\ClmMasterAccess::accessDenial($user, 'clm.quality_docs', 'import')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
-        $names = $this->clmBranchAuthorityNames($user);
+        $names = $this->clmBranchAuthorityNames($user, $request->integer('branch_id') ?: null);
         $authMap = \App\Models\ClmAuthority::where('client_id', $user->client_id)->pluck('name', 'id')->all();
         return $this->clmTemplateWithExisting(\App\Support\ClmImportTemplate::spec('qc-documents', $names), $user, \App\Models\ClmQcDocument::class, ['QC Code', 'QC Certificate Name', 'Purpose', 'Issued By (Authority)', 'Document Type', 'Status'], function ($r) use ($authMap) {
             return [$r->code, $r->name, $r->purpose, $this->clmAuthorityLabels($r->issued_by, $authMap), $r->doc_type === 'cert' ? 'Certificate' : 'Compliance', ucfirst((string) $r->status)];

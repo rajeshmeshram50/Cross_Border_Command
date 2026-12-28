@@ -1163,13 +1163,27 @@ class BranchController extends Controller
         ]);
     }
 
+    /* The branch these form lookups describe. A client admin carries a home
+       branch_id too, so returning that first ignored the Branch Switcher and
+       showed Head Office's legal entity while they worked in another branch
+       (QA #290). Mirrors EmployeeController::applySwitcherBranchFilter. */
     private static function callerBranchId(Request $request): ?int
     {
         $user = $request->user();
-        if ($user && $user->branch_id) {
-            return (int) $user->branch_id;
+        if (!$user) return null;
+
+        $home = $user->branch_id ? (int) $user->branch_id : null;
+        // A branch user or employee is pinned to their own branch and cannot switch.
+        if (in_array($user->user_type, ['branch_user', 'employee'], true)) {
+            return $home;
         }
-        return $request->integer('branch_id') ?: null;
+
+        $asked = $request->integer('branch_id') ?: null;
+        if ($asked && $user->client_id
+            && Branch::where('id', $asked)->where('client_id', $user->client_id)->exists()) {
+            return $asked;
+        }
+        return $home;
     }
 
     public static function composeBranchLocation(?Branch $branch): string

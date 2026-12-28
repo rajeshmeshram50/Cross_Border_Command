@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, type AuditEvent, type AuditGroup, type PageMeta } from '../cvApi';
-import { MasterDateField, MasterField, MasterListEmptyAction, MasterPanel, MasterPopupButton, MasterScrollArea, TableFooter } from '../../../components/master-kit';
+import {
+  MasterDateField, MasterField, MasterFilterChip, MasterFilterChips, MasterListEmptyAction, MasterPanel, MasterPopupButton, MasterScrollArea,
+  MasterSegment, TableFooter,
+} from '../../../components/master-kit';
 import { CvEmpty, CvPage, CvStrip, StripBtn, CvTabsRow, Svg, IC, cap, errMsg, useCvMeta } from '../shared';
 import './audit.css';
 
@@ -256,14 +259,10 @@ export default function AuditLogs() {
           active={tab} onTab={k => setTab(k as typeof tab)}
           extra={
             <div className="cva-rangewrap">
-              <div className="al-range">
-                {RANGES.map(([k, l]) => (
-                  <button key={k} type="button" data-h40="skip" className={range === k ? 'is-on' : ''} onClick={() => { setRange(k); setPop(false); }}>{l}</button>
-                ))}
-                <button type="button" data-h40="skip" className={`al-cust${range === 'custom' ? ' is-on' : ''}`} onClick={() => setPop(p => !p)}>
-                  <Svg d={CAL} size={12} />{range === 'custom' ? (from && from === to ? fmtD(from) : `${fmtD(from) || 'Start'} – ${fmtD(to) || 'Today'}`) : 'Custom'}
-                </button>
-              </div>
+              <MasterSegment size="md" ariaLabel="Period" value={range} options={[
+                ...RANGES.map(([k, l]) => ({ value: k, label: l })),
+                { value: 'custom' as const, icon: <Svg d={CAL} size={12} />, label: range === 'custom' ? (from && from === to ? fmtD(from) : `${fmtD(from) || 'Start'} – ${fmtD(to) || 'Today'}`) : 'Custom' },
+              ]} onChange={k => { if (k === 'custom') setPop(p => !p); else { setRange(k); setPop(false); } }} />
               {pop && <CustomRange from={from} to={to} onClose={() => setPop(false)}
                 onApply={(f, t) => { setFrom(f); setTo(t); setRange('custom'); setPop(false); }} />}
             </div>
@@ -273,11 +272,9 @@ export default function AuditLogs() {
 
         {/* Picked by clicking a credential name: the one filter the Figma has no control for. */}
         {credId && (
-          <div className="cva-filters">
-            <span className="cva-chip" title={credLabel || undefined}><Svg icon="lock" size={11} /><span className="cva-chip__t">{credLabel || `Credential #${credId}`}</span>
-              <button type="button" data-h40="skip" onClick={clearCred} aria-label="Clear credential filter"><Svg d={IC.close} size={11} sw={2.6} /></button>
-            </span>
-          </div>
+          <MasterFilterChips>
+            <MasterFilterChip icon={<Svg icon="lock" size={11} />} label={credLabel || `Credential #${credId}`} clearLabel="Clear credential filter" onClear={clearCred} />
+          </MasterFilterChips>
         )}
 
         <MasterScrollArea>{list()}</MasterScrollArea>
@@ -299,7 +296,7 @@ function CustomRange({ from, to, onApply, onClose }: { from: string; to: string;
   const [e, setE] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const out = (ev: MouseEvent) => { if (ref.current && !ref.current.contains(ev.target as Node) && !(ev.target as HTMLElement).closest('.al-cust') && !(ev.target as HTMLElement).closest('.master-datepicker-popup')) onClose(); };
+    const out = (ev: MouseEvent) => { if (ref.current && !ref.current.contains(ev.target as Node) && !(ev.target as HTMLElement).closest('.mk-seg') && !(ev.target as HTMLElement).closest('.master-datepicker-popup')) onClose(); };
     const esc = (ev: KeyboardEvent) => { if (ev.key === 'Escape') onClose(); };
     document.addEventListener('mousedown', out);
     document.addEventListener('keydown', esc);

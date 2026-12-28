@@ -3,7 +3,9 @@ import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, rowHints, takeUnlockedHandoff, type AuditEvent, type CredentialDetail, type DetailField, type PageMeta } from '../cvApi';
 import UnlockModal from '../critical/UnlockModal';
 import {
-  MasterPopupButton, MasterPopupEmpty, MasterViewButton, MasterViewDrawer, MasterViewStatus, MkPill, type MkTone,
+  MasterDetail, MasterDetailNote, MasterDetails, MasterDetailText, MasterFileList, MasterFileRow, MasterIcon, MasterIconButton, MasterMiniLabel,
+  MasterPersonLine, MasterPopupButton, MasterPopupEmpty, MasterSecretBox, MasterTimeline, MasterTimelineItem, MasterViewButton, MasterViewDrawer,
+  MasterViewStatus, MkPill, type MkTone,
 } from '../../../components/master-kit';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import { bytes, cap, ConfirmModal, copyText, CvPopup, errMsg, fmtDay, fmtTime, IC, RiskFlag, StrengthCell, Svg, useCvMeta } from '../shared';
@@ -67,10 +69,6 @@ const VIA_LABEL: Record<string, string> = {
 
 const dt = (iso?: string | null) => (iso ? `${fmtDay(iso)}, ${fmtTime(iso)}` : '—');
 const mask = (n = 10, max = 14) => '•'.repeat(Math.min(max, n));
-const fileKind = (n: string) => {
-  const e = (n.split('.').pop() || '').toLowerCase();
-  return /^(png|jpe?g|gif|webp)$/.test(e) ? 'img' : e === 'pdf' ? 'pdf' : /^(xlsx?|csv)$/.test(e) ? 'xls' : 'doc';
-};
 const launchUrl = (u?: string | null) =>
   u && /^(https?:\/\/|[\w-]+(\.[\w-]+)+(\/|$))/i.test(u) && !/\s/.test(u) && !u.includes('*') ? (/^https?:/i.test(u) ? u : `https://${u}`) : '';
 
@@ -237,28 +235,21 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
     try { await api.attachment(d.id, key); loadActivity(1); } catch (e) { toast.error('Could not download the file', errMsg(e)); }
     finally { setDlKey(null); }
   };
-  // Download icon, or a spinner while that file is downloading.
-  const dlIcon = (key: string) => (dlKey === key ? <span className="cp-spin cp-spin--sm vd-dl-spin" /> : <Svg icon={IC.download} size={13} />);
-
-  const copyBtn = (fn: () => void, label?: string) => <button type="button" data-h40="skip" className="vd-ic" title={fieldLabels && label ? `Copy ${label}` : 'Copy'} onClick={fn}><Svg icon="copy" size={13} /></button>;
-  const revealBtn = (key: string, allowed: boolean) => (
-    <button type="button" data-h40="skip" className={`vd-ic${shown[key] !== undefined ? ' is-on' : ''}`} disabled={!allowed}
-      title={allowed ? (shown[key] !== undefined ? 'Hide' : crit ? 'Reveal (logged)' : 'Reveal') : 'Your access is Use Only'} onClick={() => reveal(key)}>
-      <Svg icon={shown[key] !== undefined ? I.eyeOff : 'eye'} size={13} />
-    </button>
+  const copyBtn = (fn: () => void, label = '') => <MasterIconButton icon={<Svg icon="copy" size={13} />} label={`Copy ${label}`.trim()} onClick={fn} />;
+  const dlBtn = (key: string, name: string) => (
+    <MasterIconButton icon={<Svg icon={IC.download} size={13} />} label={dlKey === key ? 'Downloading…' : `Download ${name}`} busy={dlKey === key} disabled={!!dlKey} onClick={() => download(key)} />
   );
-  const kv = (label: string, value: ReactNode, actions?: ReactNode) => (
-    <div className="vd-kv" key={label}>
-      <span className="vd-kv__l">{label}</span>
-      <span className="vd-kv__v">{value === '' || value == null ? <i className="vd-dash">Not added</i> : value}{value !== '' && value != null && actions}</span>
-    </div>
+  const revealBtn = (key: string, allowed: boolean, size?: 'md') => (
+    <MasterIconButton size={size} on={shown[key] !== undefined} disabled={!allowed} icon={<Svg icon={shown[key] !== undefined ? I.eyeOff : 'eye'} size={13} />}
+      label={allowed ? (shown[key] !== undefined ? 'Hide' : crit ? 'Reveal (logged)' : 'Reveal') : 'Your access is Use Only'} onClick={() => reveal(key)} />
   );
+  const kv = (label: string, value: ReactNode, actions?: ReactNode) => <MasterDetail key={label} label={label} actions={actions}>{value}</MasterDetail>;
 
   const fieldValue = (f: DetailField) => {
     if (f.masked) {
       return (
         <>
-          <b className="vd-mask">{shown[f.key] ?? mask(12)}</b>
+          <MasterDetailText masked>{shown[f.key] ?? mask(12)}</MasterDetailText>
           {revealBtn(f.key, !!can?.reveal)}
           {can?.copy && copyBtn(() => copySecret(f.key), f.label)}
         </>
@@ -269,13 +260,9 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
       const on = peek.has(f.key);
       return (
         <>
-          <b className={on ? (f.kind === 'textarea' ? 'vd-multi' : '') : 'vd-mask'} style={on && f.kind === 'textarea' ? { whiteSpace: 'pre-line' } : undefined}>
-            {on ? v : mask(12)}
-          </b>
-          <button type="button" data-h40="skip" className={`vd-ic${on ? ' is-on' : ''}`} title={on ? `Hide ${f.label}` : `Show ${f.label}`}
-            onClick={() => setPeek(s => { const n = new Set(s); if (on) n.delete(f.key); else n.add(f.key); return n; })}>
-            <Svg icon={on ? I.eyeOff : 'eye'} size={13} />
-          </button>
+          <MasterDetailText masked={!on} multiline={on && f.kind === 'textarea'}>{on ? v : mask(12)}</MasterDetailText>
+          <MasterIconButton icon={<Svg icon={on ? I.eyeOff : 'eye'} size={13} />} label={on ? `Hide ${f.label}` : `Show ${f.label}`} on={on}
+            onClick={() => setPeek(s => { const n = new Set(s); if (on) n.delete(f.key); else n.add(f.key); return n; })} />
           {copyBtn(() => copyPlain(v, f.key, f.label), f.label)}
         </>
       );
@@ -284,17 +271,16 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
       return (
         <>
           <b>{v}</b>
-          {f.attachment_key && <button type="button" data-h40="skip" className="vd-ic" title={dlKey === f.attachment_key ? 'Downloading…' : 'Download'} disabled={!!dlKey} aria-busy={dlKey === f.attachment_key || undefined} onClick={() => download(f.attachment_key!)}>{dlIcon(f.attachment_key)}</button>}
+          {f.attachment_key && dlBtn(f.attachment_key, v)}
         </>
       );
     }
     const link = f.kind === 'url' ? launchUrl(v) : '';
     return (
       <>
-        {link ? <a className="vd-a" href={link} target="_blank" rel="noopener noreferrer">{v}</a>
-          : <b className={f.kind === 'textarea' ? 'vd-multi' : ''} style={f.kind === 'textarea' ? { whiteSpace: 'pre-line' } : undefined}>
-            {f.kind === 'date' && /^\d{4}-\d\d-\d\d$/.test(v) ? fmtDay(`${v}T00:00:00`) : v}
-          </b>}
+        <MasterDetailText href={link || undefined} multiline={f.kind === 'textarea'}>
+          {f.kind === 'date' && /^\d{4}-\d\d-\d\d$/.test(v) ? fmtDay(`${v}T00:00:00`) : v}
+        </MasterDetailText>
         {copyBtn(() => copyPlain(v, f.key, f.label), f.label)}
       </>
     );
@@ -315,29 +301,23 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
     body = (
       <>
         {hasSec && secF && (
-          <>
-            <div className={`vd-secret${crit ? ' is-crit' : ''}`}>
-              <span className="vd-secret__ico"><Svg icon="key" size={16} /></span>
-              <div className="vd-secret__t"><small>{secF.label}</small><b className={shown[secF.key] !== undefined ? 'is-shown' : ''}>{shown[secF.key] ?? mask(18, 18)}</b></div>
-              {revealBtn(secF.key, !!can?.reveal)}
-              {can?.copy && copyBtn(() => copySecret(secF.key), secF.label)}
-            </div>
-            {crit && <div className="vd-note"><Svg icon="shield" size={12} />Critical credential — handle with care. Reveals and copies are recorded in Activity.</div>}
-          </>
+          <MasterSecretBox danger={crit} icon={<Svg icon="key" size={16} />} label={secF.label} value={shown[secF.key] ?? mask(18, 18)} shown={shown[secF.key] !== undefined}
+            note={crit && <><Svg icon="shield" size={12} />Critical credential — handle with care. Reveals and copies are recorded in Activity.</>}
+            actions={<>
+              {revealBtn(secF.key, !!can?.reveal, 'md')}
+              {can?.copy && <MasterIconButton size="md" icon={<Svg icon="copy" size={13} />} label={`Copy ${secF.label}`} onClick={() => copySecret(secF.key)} />}
+            </>} />
         )}
-        <div className="vd-kvs">
+        <MasterDetails>
           {kv('Credential ID', <Badge>{d.code}</Badge>)}
           {kv('Type', d.type_label)}
           {kv('Category', d.category_group)}
           {plain.map(f => kv(f.label,
-            f.kind === 'url' && url ? <a className="vd-a" href={url} target="_blank" rel="noopener noreferrer">{f.value}</a> : <b>{f.value}</b>,
+            <MasterDetailText href={f.kind === 'url' && url ? url : undefined}>{f.value}</MasterDetailText>,
             copyBtn(() => copyPlain(f.value!, f.key, f.label), f.label)))}
           {kv('Vault', <Badge>{vault}</Badge>)}
           {kv('Owner', (
-            <span className="vd-own">
-              <span className="mv-ownc__av">{d.owner.initials}</span>
-              <span><b>{d.owner.is_me ? 'You' : d.owner.name}</b><small>{shared ? 'Shared this credential with you' : 'Credential owner'}</small></span>
-            </span>
+            <MasterPersonLine avatar={d.owner.initials} name={d.owner.is_me ? 'You' : d.owner.name} sub={shared ? 'Shared this credential with you' : 'Credential owner'} />
           ))}
           {kv('Your access', <Badge>{d.access?.via === 'share' ? `${VIA_LABEL.share} · ${permLabel}` : VIA_LABEL[d.access?.via ?? 'owner'] ?? 'Access'}</Badge>)}
           {kv('Risk level', <RiskFlag risk={d.risk} />)}
@@ -352,9 +332,9 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
               {left < 0 ? <Badge tone="crimson" dot>Overdue by {-left} days</Badge> : <Badge tone={left <= 15 ? 'amber' : 'green'} dot>in {left} days</Badge>}
             </>
           ))}
-          {kv('Last updated', <><b>{dt(d.updated_at)}</b><small className="vd-sub">by {d.updated_by ?? d.owner.name ?? '—'}</small></>)}
-          {kv('Notes', d.notes ? <span style={{ whiteSpace: 'pre-line' }}>{d.notes}</span> : '')}
-        </div>
+          {kv('Last updated', <><b>{dt(d.updated_at)}</b><MasterDetailNote>by {d.updated_by ?? d.owner.name ?? '—'}</MasterDetailNote></>)}
+          {kv('Notes', d.notes && <MasterDetailText multiline>{d.notes}</MasterDetailText>)}
+        </MasterDetails>
       </>
     );
   } else if (tab === 'details') {
@@ -363,89 +343,64 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
     body = (
       <>
         {detF.length ? (
-          <div className="vd-kvs">
-            {detF.map(f => <div className="vd-kv" key={f.key}><span className="vd-kv__l">{f.label}</span><span className="vd-kv__v">{fieldValue(f)}</span></div>)}
-          </div>
+          <MasterDetails>
+            {detF.map(f => <MasterDetail key={f.key} label={f.label}>{fieldValue(f)}</MasterDetail>)}
+          </MasterDetails>
         ) : (
-          <div className="vd-empty"><Svg icon={T?.icon ?? 'lock'} size={20} /><b>No details added</b><span>Edit this credential to add {d.type_label} details.</span></div>
+          <MasterPopupEmpty icon={<Svg icon={T?.icon ?? 'lock'} size={20} />} title="No details added">Edit this credential to add {d.type_label} details.</MasterPopupEmpty>
         )}
         {hasXt && (
-          <div className="vd-xt">
-            <div className="vd-xt__hd"><Svg icon={I.shieldOk} size={13} /><b>Recovery &amp; Proof</b></div>
-            <div className="vd-kvs">
+          <>
+            <MasterDetails title={<>Recovery &amp; Proof</>} icon={<Svg icon={I.shieldOk} size={13} />}>
               {extras?.reg_email && kv('Registered email', rec?.reg_email ? <b>{rec.reg_email}</b> : '', copyBtn(() => copyPlain(rec!.reg_email!, 'reg_email', 'Registered email'), 'Registered email'))}
               {extras?.reg_phone && kv('Registered phone', rec?.reg_phone ? <b>{rec.reg_phone}</b> : '', copyBtn(() => copyPlain(rec!.reg_phone!, 'reg_phone', 'Registered phone'), 'Registered phone'))}
-              {extras?.recovery_key && kv('Secret / recovery key', rec?.has_recovery_key ? <b className="vd-mask">{shown.recovery_key ?? mask(14)}</b> : '', (
+              {extras?.recovery_key && kv('Secret / recovery key', rec?.has_recovery_key ? <MasterDetailText masked>{shown.recovery_key ?? mask(14)}</MasterDetailText> : '', (
                 <>{revealBtn('recovery_key', !!can?.reveal)}{can?.copy && copyBtn(() => copySecret('recovery_key'), 'Recovery key')}</>
               ))}
-            </div>
+            </MasterDetails>
             {extras?.attachments && (
-              <div className="vd-xt__att">
-                <small>Attachments · {att.length}</small>
-                {att.length ? att.map(f => {
-                  const k = fileKind(f.name);
-                  return (
-                    <div key={f.key} className={`crd-att__f crd-att__f--${k}`}>
-                      <span className="crd-att__fi">{k.toUpperCase()}</span>
-                      <div><b title={f.name}>{f.name}</b><small>{bytes(f.size)}{f.at ? ` · ${fmtDay(f.at)}` : ''}</small></div>
-                      <button type="button" data-h40="skip" className="crd-att__b" title={dlKey === f.key ? 'Downloading…' : 'Download'} aria-label={`Download ${f.name}`} disabled={!!dlKey} aria-busy={dlKey === f.key || undefined} onClick={() => download(f.key)}>{dlIcon(f.key)}</button>
-                    </div>
-                  );
-                }) : <i className="vd-dash">No files attached — edit the credential to add proof</i>}
-              </div>
+              <>
+                <MasterMiniLabel>Attachments · {att.length}</MasterMiniLabel>
+                {att.length ? (
+                  <MasterFileList>
+                    {att.map(f => <MasterFileRow key={f.key} name={f.name} meta={`${bytes(f.size)}${f.at ? ` · ${fmtDay(f.at)}` : ''}`} actions={dlBtn(f.key, f.name)} />)}
+                  </MasterFileList>
+                ) : <MasterDetailNote>No files attached — edit the credential to add proof</MasterDetailNote>}
+              </>
             )}
-          </div>
+          </>
         )}
       </>
     );
   } else if (tab === 'access') {
     body = (
       <>
-        <div className="vd-person is-owner">
-          <span className="mv-ownc__av">{d.owner.initials}</span>
-          <div><b>{d.owner.is_me ? `${d.owner.name ?? 'You'} (You)` : d.owner.name}</b><small>Credential owner</small></div>
-          <Badge>Owner · Full control</Badge>
-        </div>
+        <MasterPersonLine card highlight avatar={d.owner.initials} name={d.owner.is_me ? `${d.owner.name ?? 'You'} (You)` : d.owner.name} sub="Credential owner" end={<Badge>Owner · Full control</Badge>} />
         {shared && !d.shares && (
-          <div className="vd-person">
-            <span className="mv-ownc__av">{meta ? meta.me.name.split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase() : 'Y'}</span>
-            <div><b>You</b><small>Shared with you by {d.owner.name}</small></div>
-            <Badge>{permLabel}</Badge>
-          </div>
+          <MasterPersonLine card avatar={meta ? meta.me.name.split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase() : 'Y'} name="You" sub={`Shared with you by ${d.owner.name}`} end={<Badge>{permLabel}</Badge>} />
         )}
         {shares.length ? shares.map(s => (
-          <div className="vd-person" key={s.id}>
-            <span className="mv-ownc__av">{s.recipient.type === 'team' ? <Svg icon="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75M9 7a4 4 0 1 0 0 .01" size={13} /> : s.recipient.initials}</span>
-            <div>
-              <b>{s.recipient.branch ?? s.recipient.name}</b>
-              <small>
-                {s.recipient.branch ? `${s.recipient.name} · ` : ''}
-                {s.expires_at ? `Until ${fmtDay(s.expires_at)}` : 'No expiry'}{s.reason ? ` · ${s.reason}` : ''}
-              </small>
-            </div>
-            <Badge>{s.permission_label}</Badge>
-          </div>
+          <MasterPersonLine key={s.id} card name={s.recipient.branch ?? s.recipient.name} end={<Badge>{s.permission_label}</Badge>}
+            avatar={s.recipient.type === 'team' ? MasterIcon.users(13) : s.recipient.initials}
+            sub={`${s.recipient.branch ? `${s.recipient.name} · ` : ''}${s.expires_at ? `Until ${fmtDay(s.expires_at)}` : 'No expiry'}${s.reason ? ` · ${s.reason}` : ''}`} />
         )) : !shared && (
-          <div className="vd-empty">
-            <Svg icon="share" size={20} /><b>Not shared yet</b><span>Only the owner has access to this credential.</span>
+          <>
+            <MasterPopupEmpty icon={<Svg icon="share" size={20} />} title="Not shared yet">Only the owner has access to this credential.</MasterPopupEmpty>
             {can?.share && onShare && <MasterViewButton primary onClick={() => onShare(d.id)}><Svg icon="share" size={13} />Share credential</MasterViewButton>}
-          </div>
+          </>
         )}
       </>
     );
   } else {
     body = acts.loading && !acts.rows.length ? (
-      <div className="vd-tl" role="status" aria-label="Loading activity">{Array.from({ length: 5 }, (_, i) => <Shimmer key={i} width={`${45 + i * 9}%`} height={14} />)}</div>
+      <MasterTimeline>{Array.from({ length: 5 }, (_, i) => <Shimmer key={i} width="100%" height={56} radius={12} />)}</MasterTimeline>
     ) : acts.rows.length ? (
       <>
-        <div className="vd-tl">
+        <MasterTimeline>
           {acts.rows.map(a => (
-            <div className="vd-tl__i" key={a.id}>
-              <span className="vd-tl__dot"><Svg icon={ACT_ICO[a.action] ?? I.clock} size={12} /></span>
-              <div><b>{a.detail || a.label}</b><small>{a.actor.is_me ? 'You' : a.actor.name} · {dt(a.at)}</small></div>
-            </div>
+            <MasterTimelineItem key={a.id} icon={<Svg icon={ACT_ICO[a.action] ?? I.clock} size={14} />} title={a.detail || a.label} by={a.actor.is_me ? 'You' : a.actor.name} at={dt(a.at)} />
           ))}
-        </div>
+        </MasterTimeline>
         {acts.meta && acts.meta.current_page < acts.meta.last_page && (
           <MasterViewButton disabled={acts.loading} onClick={() => loadActivity(acts.meta!.current_page + 1)}>
             {acts.loading ? 'Loading…' : 'Load more'}
@@ -453,7 +408,7 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
         )}
       </>
     ) : (
-      <div className="vd-empty"><Svg icon={I.clock} size={20} /><b>No activity yet</b><span>Views, reveals, copies and changes appear here.</span></div>
+      <MasterPopupEmpty icon={<Svg icon={I.clock} size={20} />} title="No activity yet">Views, reveals, copies and changes appear here.</MasterPopupEmpty>
     );
   }
 

@@ -54,7 +54,7 @@
 .cdpv-no::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #06b6d4; box-shadow: 0 0 0 3px rgba(6, 182, 212, .18); }
 
 .cdpv-empty { margin: 60px auto; display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 420px; text-align: center; }
-.cdpv-empty > span { width: 64px; height: 64px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(140deg, #22d3ee, #0891b2 55%, #0e7490); }
+.cdpv-empty > span { width: 64px; height: 64px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); }
 .cdpv-empty.is-err > span { background: linear-gradient(140deg, #f87171, #ef4444 55%, #b91c1c); }
 .cdpv-empty b { font: 800 16px/1.3 'DM Sans', sans-serif; color: #0c2c3a; }
 .cdpv-empty small { font: 500 12.5px/1.4 'DM Sans', sans-serif; color: #64748b; overflow-wrap: anywhere; }

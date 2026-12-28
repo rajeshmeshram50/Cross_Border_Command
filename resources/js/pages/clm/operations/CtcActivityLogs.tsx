@@ -128,7 +128,8 @@ export default function CtcActivityLogs({ code, title, versions, approvers = [],
 
   return createPortal(
     <div className={`cal${open ? ' is-open' : ''}`} style={zIndex ? { zIndex } : undefined}>
-      <div className="cal-bd" onClick={close} />
+      {/* A click outside does not close the drawer: only the × or Esc do. */}
+      <div className="cal-bd" />
       <aside className="cal-dr" role="dialog" aria-modal="true" aria-label="Contract Activity Logs">
         <div className="cal-hd">
           <span className="cal-hd__i">{IC.hist}</span>

@@ -1,3 +1,5 @@
+import { CLIENT_TIER_MASTERS, isClientTierUser } from '../constants';
+
 type PermRow = { can_view?: boolean } | undefined;
 
 interface GuardUser {
@@ -134,6 +136,11 @@ export function canAccessPath(pathname: string, user: GuardUser | null | undefin
   if (path === '/permissions') return isSuper || isClientAdmin || isBranchUser || isEmployee;
 
   if (path === '/master' || path.startsWith('/master/')) {
+    // Client tier: only the CLIENT_TIER_MASTERS pages open by URL (the dashboard itself is fine).
+    if (isClientTierUser(role) && path !== '/master') {
+      const slug = path.slice('/master/'.length);
+      return CLIENT_TIER_MASTERS.has('master.' + slug) && (isClientAdmin || leaf('master.' + slug));
+    }
     return isSuper || isClientAdmin || group('master.');
   }
 

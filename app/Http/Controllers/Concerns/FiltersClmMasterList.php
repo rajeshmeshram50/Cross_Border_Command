@@ -20,7 +20,7 @@ trait FiltersClmMasterList
             'per_page' => 'nullable|integer|min:1|max:200',
             'page' => 'nullable|integer|min:1',
             'status' => 'nullable|in:active,inactive',
-            'created_by' => 'nullable|integer|min:1',
+            'created_by' => ['nullable', 'regex:/^[1-9][0-9]*(,[1-9][0-9]*)*$/'],
             'created_from' => 'nullable|date_format:Y-m-d',
             'created_to' => 'nullable|date_format:Y-m-d',
             'branch_id' => 'nullable|integer|min:1',
@@ -87,9 +87,16 @@ trait FiltersClmMasterList
     /** created_by=<user id>: rows one user created. */
     protected function filterClmCreatedBy(Builder $q, Request $request): void
     {
-        $by = $request->integer('created_by');
-        if ($by > 0) {
-            $q->where('created_by', $by);
+        // One id, or several as "3,7" / created_by[]=3&created_by[]=7.
+        $raw = $request->input('created_by');
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', is_array($raw) ? $raw : explode(',', (string) $raw)),
+            fn ($id) => $id > 0
+        )));
+        if (count($ids) === 1) {
+            $q->where('created_by', $ids[0]);
+        } elseif ($ids) {
+            $q->whereIn('created_by', $ids);
         }
     }
 
@@ -159,11 +166,13 @@ trait FiltersClmMasterList
         $term = trim((string) ($request->input('q') ?? $request->input('search', '')));
         if ($term !== '' && ($searchCols || $extra)) {
             $like = '%' . addcslashes($term, '%_\\') . '%';
-            $q->where(function ($w) use ($like, $searchCols, $extra) {
+            $q->where(function ($w) use ($like, $searchCols, $extra, $term) {
                 foreach ($searchCols as $col) {
                     $w->orWhere($col, 'ilike', $like);
                 }
                 if ($extra) $extra($w, $like);
+                // "20-Nov-2026" finds the rows created that day, as the list shows the date.
+                \App\Support\ClmDateSearch::orWhereDateMatches($w, $term);
             });
         }
         $this->filterClmStatus($q, $request);

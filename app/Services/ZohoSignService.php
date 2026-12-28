@@ -145,6 +145,14 @@ class ZohoSignService
             $url .= '?testing=true';
         }
 
+        /* Zoho rejects a long upload file name (9011 "You have entered too many characters" on
+           error_param "file"), and a contract title can be ~255 characters. Every sender passes
+           through here, so the names Zoho sees are capped once: file names to 80 characters,
+           the request name to 100. What is stored on our side keeps the full title. */
+        if (isset($requestData['requests']['request_name'])) {
+            $requestData['requests']['request_name'] = self::capName((string) $requestData['requests']['request_name'], 100);
+        }
+
         $parts = [[
             'name'     => 'data',
             'contents' => json_encode($requestData),
@@ -156,7 +164,7 @@ class ZohoSignService
             $parts[] = [
                 'name'     => 'file',
                 'contents' => fopen($absPath, 'r'),
-                'filename' => ($filenames[$i] ?? ('document_' . ($i + 1))) . '.pdf',
+                'filename' => self::capFileName((string) ($filenames[$i] ?? ''), $i) . '.pdf',
                 'headers'  => ['Content-Type' => 'application/pdf'],
             ];
         }
@@ -170,6 +178,29 @@ class ZohoSignService
         }
 
         return $resp->json() ?? [];
+    }
+
+    /** A request name of at most $max characters, cut on a word with "…". */
+    public static function capName(string $name, int $max): string
+    {
+        $name = trim(preg_replace('/\s+/u', ' ', $name));
+        if (mb_strlen($name) <= $max) return $name;
+        $cut = mb_substr($name, 0, $max - 1);
+        $space = mb_strrpos($cut, ' ');
+        if ($space !== false && $space > $max * 0.6) $cut = mb_substr($cut, 0, $space);
+        return rtrim($cut, " ,.-:;") . '…';
+    }
+
+    /** An upload file name (without .pdf) of at most 80 characters, cut on a dash. */
+    public static function capFileName(string $name, int $i): string
+    {
+        $name = trim($name, " -_.");
+        if ($name === '') return 'document_' . ($i + 1);
+        if (mb_strlen($name) <= 80) return $name;
+        $cut = mb_substr($name, 0, 80);
+        $dash = mb_strrpos($cut, '-');
+        if ($dash !== false && $dash > 40) $cut = mb_substr($cut, 0, $dash);
+        return trim($cut, " -_.");
     }
 
     public function submitWithFields(string $requestId, array $actions, array $documentIds, array $perDocCoords = []): array

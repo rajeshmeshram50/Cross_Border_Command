@@ -2,10 +2,11 @@ import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, typ
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, type Attachment, type CredentialDetail, type FieldDef, type Loose, type Meta, type Risk, type TypeDef } from '../cvApi';
 import {
-  MasterAutoInput, MasterDateField, MasterField, MasterFieldNote, MasterFile, MasterFormGrid, MasterInput, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterRequiredMark, MasterTextarea,
+  MasterAutoInput, MasterDateField, MasterDropzone, MasterField, MasterFieldNote, MasterFile, MasterFileList, MasterFileRow, MasterFormGrid,
+  MasterIconButton, MasterInput, MasterInputAction, MasterInputActions, MasterMonthField, MasterPopupButton, MasterPopupCard, MasterPopupNote,
+  MasterRequiredMark, MasterSwitchRow, MasterTextarea,
 } from '../../../components/master-kit';
-import ExpiryPicker from './ExpiryPicker';
-import { CvPopup, CvSwitch, RiskFlag, Svg, bytes, copyText, errMsg } from '../shared';
+import { CvPopup, RiskFlag, Svg, bytes, copyText, errMsg } from '../shared';
 import CrdSelect, { type CrdOption } from './CrdSelect';
 import {
   DOMAIN_CHARS, HOLDER_CHARS, HOST_CHARS, PHONE_CHARS, STR_LBL, checkField, emailError, fieldMax, fieldSpan, fillRows, hasTwofaSwitch, phoneError,
@@ -105,11 +106,6 @@ function Section({ ico, title, sub, items, after }: { ico: string; title: string
 const OTP_EMAIL_MSG = 'Enter a valid email address, e.g. name@company.com';
 const otpEmailOk = (v: string) => !!v.trim() && !emailError(v);
 const PROTECT_HINT ='Only the owner or a Vault Admin can change this.';
-
-const fileIco = (n: string) => {
-  const e = (n.split('.').pop() || '').toLowerCase();
-  return /^(png|jpe?g|gif|webp)$/.test(e) ? 'img' : e === 'pdf' ? 'pdf' : /^(xlsx?|csv)$/.test(e) ? 'xls' : 'doc';
-};
 
 export default function CredentialForm({ meta, T, detail, init, preview = false, onClose, onSaved, onChangeType }: {
   meta: Meta; T: TypeDef; detail: CredentialDetail | null; init: FormInit;
@@ -254,6 +250,12 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
     copyText(v).then(() => toast.success(label && !inCritical ? `${label} copied` : 'Copied to clipboard')).catch(() => toast.error('Could not copy — your browser blocked the clipboard'));
   };
 
+  const eyeBtn = (key: string, vis: boolean, label: string) => (
+    <MasterInputAction icon={<Svg icon={vis ? undefined : 'eye'} d={vis ? EYE_OFF : undefined} size={14} />} label={`${vis ? 'Hide' : 'Show'} ${label}`} on={vis}
+      onClick={() => setShown(s => { const n = new Set(s); if (vis) n.delete(key); else n.add(key); return n; })} />
+  );
+  const copyAct = (v: string, label: string) => <MasterInputAction icon={<Svg icon="copy" size={14} />} label={`Copy ${label}`} onClick={() => copyField(v, label)} />;
+
   const fieldItem = (f: FieldDef) => {
     const k = 'fields.' + f.key;
     const span = fieldSpan(f);
@@ -293,7 +295,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
           const on = val === 'yes';
           return (
             <MasterField {...ff(k, cls)} label={f.label} required={f.required}>
-              <CvSwitch on={on} text={on ? 'Enabled' : 'Disabled'} disabled={!canProtect} title={canProtect ? undefined : PROTECT_HINT} onChange={v => setVal(f.key, v ? 'yes' : 'no')} />
+              <MasterSwitchRow on={on} text={on ? 'Enabled' : 'Disabled'} disabled={!canProtect} title={canProtect ? undefined : PROTECT_HINT} onChange={v => setVal(f.key, v ? 'yes' : 'no')} />
             </MasterField>
           );
         }
@@ -310,7 +312,6 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
         }
         let ctl: ReactNode;
         let meter: ReactNode = null;
-        let wrapCls = '';
         if (f.kind === 'select') {
           ctl = (
             <CrdSelect id={`crdF_${f.key}`} value={val} onChange={v => setVal(f.key, v)}
@@ -319,56 +320,37 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
         } else if (f.kind === 'textarea') {
           const eye = !!f.secret;
           const vis = eye && shown.has(f.key);
-          if (eye) wrapCls = 'crd-pw crd-pw--ta';
-          ctl = (
-            <>
-              <MasterTextarea id={`crdF_${f.key}`} className={`${mono}${f.secret && !vis ? ' crd-secret-ta' : ''}${eye ? ' crd-pw__in' : ''}`} rows={3} value={val}
-                placeholder={ph} maxLength={fieldMax(f)} autoComplete="off" onChange={e => onText(e.target.value)} />
-              {eye && (
-                <span className="crd-pw__btns">
-                  <button type="button" data-h40="skip" className={`crd-pw__b${vis ? ' is-on' : ''}`} title={vis ? `Hide ${f.label}` : `Show ${f.label}`}
-                    onClick={() => setShown(s => { const n = new Set(s); if (vis) n.delete(f.key); else n.add(f.key); return n; })}>
-                    <Svg icon={vis ? undefined : 'eye'} d={vis ? EYE_OFF : undefined} size={14} />
-                  </button>
-                  <button type="button" data-h40="skip" className="crd-pw__b" title={`Copy ${f.label}`} onClick={() => copyField(val, f.label)}><Svg icon="copy" size={14} /></button>
-                </span>
-              )}
-            </>
+          const area = (
+            <MasterTextarea id={`crdF_${f.key}`} className={`${mono}${eye && !vis ? ' crd-secret-ta' : ''}`} rows={3} value={val}
+              placeholder={ph} maxLength={fieldMax(f)} autoComplete="off" onChange={e => onText(e.target.value)} />
           );
+          ctl = eye ? <MasterInputActions multiline count={2} actions={<>{eyeBtn(f.key, vis, f.label)}{copyAct(val, f.label)}</>}>{area}</MasterInputActions> : area;
         } else if (f.kind === 'password' || f.kind === 'secret') {
           const vis = shown.has(f.key);
-          wrapCls = 'crd-pw';
           ctl = (
-            <>
+            <MasterInputActions count={f.kind === 'password' ? 3 : 2} actions={<>
+              {eyeBtn(f.key, vis, f.label)}
+              {copyAct(val, f.label)}
+              {f.kind === 'password' && (
+                <MasterInputAction primary label="Generate a strong password"
+                  // keyed so the spin restarts on every click
+                  icon={<span key={genTick} className={`crd-gen-ico${inCritical && genTick ? ' is-spin' : ''}`}><Svg icon="gen" size={14} sw={2.4} /></span>}
+                  onClick={() => {
+                    setVal(f.key, quickPassword());
+                    setShown(s => new Set(s).add(f.key));
+                    setGenerated(g => new Set(g).add(f.key));
+                    if (inCritical) { setGenTick(t => t + 1); toast.success('New strong password generated'); }
+                  }} />
+              )}
+            </>}>
               <MasterInput id={`crdF_${f.key}`} type={vis ? 'text' : 'password'}
-                className={`${mono} crd-pw__in${f.kind === 'password' ? ' crd-pw__in--3' : ''}${f.kind === 'password' && inCritical && genTick ? ` crd-gen-flash${genTick % 2}` : ''}`}
+                className={`${mono}${f.kind === 'password' && inCritical && genTick ? ` crd-gen-flash${genTick % 2}` : ''}`}
                 value={f.key === 'cardno' ? val.replace(/(\d{4})(?=\d)/g, '$1 ') : val} placeholder={ph}
                 maxLength={f.key === 'acno' ? 18 : f.key === 'cardno' ? 23 : idRule ? idRule.max : fieldMax(f)} autoComplete="new-password"
                 inputMode={f.key === 'acno' || f.key === 'cardno' || idRule?.numeric ? 'numeric' : undefined}
                 onBlur={onLeave}
                 onChange={e => { onText(e.target.value); if (generated.has(f.key)) setGenerated(g => { const n = new Set(g); n.delete(f.key); return n; }); }} />
-              <span className="crd-pw__btns">
-                <button type="button" data-h40="skip" className={`crd-pw__b${vis ? ' is-on' : ''}`} title={vis ? 'Hide' : 'Show / hide'}
-                  onClick={() => setShown(s => { const n = new Set(s); if (vis) n.delete(f.key); else n.add(f.key); return n; })}>
-                  <Svg icon={vis ? undefined : 'eye'} d={vis ? EYE_OFF : undefined} size={14} />
-                </button>
-                <button type="button" data-h40="skip" className="crd-pw__b" title={inCritical ? 'Copy' : `Copy ${f.label}`} onClick={() => copyField(val, f.label)}><Svg icon="copy" size={14} /></button>
-                {f.kind === 'password' && (
-                  <button type="button" data-h40="skip" className="crd-pw__b crd-pw__b--gen" title="Generate a strong password"
-                    onClick={() => {
-                      setVal(f.key, quickPassword());
-                      setShown(s => new Set(s).add(f.key));
-                      setGenerated(g => new Set(g).add(f.key));
-                      if (inCritical) { setGenTick(t => t + 1); toast.success('New strong password generated'); }
-                    }}>
-                    {inCritical
-                      // keyed so the spin restarts on every click
-                      ? <span key={genTick} className={`crd-gen-ico${genTick ? ' is-spin' : ''}`}><Svg icon="gen" size={14} sw={2.4} /></span>
-                      : <Svg icon="gen" size={14} sw={2.4} />}
-                  </button>
-                )}
-              </span>
-            </>
+            </MasterInputActions>
           );
           if (f.kind === 'password') {
             const sc = strengthOf(val);
@@ -397,7 +379,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
               if (m) setErrors(e => ({ ...e, 'fields.expiry': m })); else clr('fields.expiry');
             }} />;
         } else if (f.key === 'exp' && !inCritical) {
-          ctl = <ExpiryPicker id={`crdF_${f.key}`} value={val} placeholder={ph} onChange={onText} onBlur={onLeave} />;
+          ctl = <MasterMonthField id={`crdF_${f.key}`} value={val} placeholder={ph} onChange={onText} onBlur={onLeave} />;
         } else {
           ctl = (
             <MasterInput id={`crdF_${f.key}`} type={f.kind} className={mono} value={val} placeholder={ph}
@@ -409,7 +391,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
         return (
           <MasterField {...ff(k, cls, generated.has(f.key) ? ' gp-filled' : '')} label={f.label} required={req}
             badge={generated.has(f.key) && f.key === prefillKey ? 'Generated' : undefined}>
-            {wrapCls ? <div className={wrapCls}>{ctl}</div> : ctl}
+            {ctl}
             {meter}
           </MasterField>
         );
@@ -499,18 +481,11 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
       span: 4,
       render: (cls) => (
         <MasterField {...ff('recovery_key', cls)} label="Secret / Recovery Key" hint="Optional">
-          <div className="crd-pw">
-            <MasterInput type={vis ? 'text' : 'password'} className="crd-pw__in crd-mono" value={rkey} autoComplete="new-password"
+          <MasterInputActions count={2} actions={<>{eyeBtn('_rkey', vis, 'recovery key')}{copyAct(rkey, 'Recovery key')}</>}>
+            <MasterInput type={vis ? 'text' : 'password'} className="crd-mono" value={rkey} autoComplete="new-password"
               placeholder={editing && (detail!.recovery?.has_recovery_key || locked) ? KEEP : 'Recovery key, backup code or security answer'}
               maxLength={500} onChange={e => { setRkey(e.target.value); clr('recovery_key'); }} />
-            <span className="crd-pw__btns">
-              <button type="button" data-h40="skip" className={`crd-pw__b${vis ? ' is-on' : ''}`} title={vis ? 'Hide' : 'Show / hide'}
-                onClick={() => setShown(s => { const n = new Set(s); if (vis) n.delete('_rkey'); else n.add('_rkey'); return n; })}>
-                <Svg icon={vis ? undefined : 'eye'} d={vis ? EYE_OFF : undefined} size={14} />
-              </button>
-              <button type="button" data-h40="skip" className="crd-pw__b" title={inCritical ? 'Copy' : 'Copy recovery key'} onClick={() => copyField(rkey, 'Recovery key')}><Svg icon="copy" size={14} /></button>
-            </span>
-          </div>
+          </MasterInputActions>
           <MasterFieldNote icon={<Svg icon="shield" />}>Use this to get back into the account if the password is forgotten. It is encrypted like the password and every reveal is logged.</MasterFieldNote>
         </MasterField>
       ),
@@ -521,51 +496,22 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
       span: 4,
       render: () => (
         <MasterField {...ff('attachments', 'cv-full')} label="Attachments" hint={attCount ? `${attCount} of ${maxAtt} files` : `Optional · up to ${maxAtt} files`}>
-          <label className="crd-att"
-            onDragOver={e => { e.preventDefault(); e.currentTarget.classList.add('is-over'); }}
-            onDragLeave={e => e.currentTarget.classList.remove('is-over')}
-            onDrop={e => { e.preventDefault(); e.currentTarget.classList.remove('is-over'); addFiles(e.dataTransfer.files); }}>
-            <input type="file" multiple accept={meta.file_types.attachments.map(x => '.' + x).join(',')}
-              onChange={e => { addFiles(e.target.files); e.target.value = ''; }} />
-            <span className="crd-att__ico"><Svg icon="up" size={16} /></span>
-            <span className="crd-att__t">
-              <b>Drop files or click to attach proof</b>
-              <small>Screenshots, account letters, invoices or agreements · PDF, image, Word or Excel · up to {meta.file_types.max_mb} MB each</small>
-            </span>
-          </label>
-          <div className="crd-att__list">
-            {attKeep.map(a => {
-              const k = fileIco(a.name);
-              return (
-                <div key={a.key} className={`crd-att__f crd-att__f--${k}`}>
-                  <span className="crd-att__fi">{k.toUpperCase()}</span>
-                  <div><b title={a.name}>{a.name}</b><small>{bytes(a.size)} · saved</small></div>
-                  <button type="button" className="crd-att__b" title="Download"
-                    onClick={() => cvApi.attachment(detail!.id, a.key).catch(e => toast.error('Download failed', errMsg(e)))}>
-                    <Svg icon="eye" size={13} />
-                  </button>
-                  <button type="button" data-h40="skip" className="crd-att__b crd-att__b--x" title="Remove"
-                    onClick={() => { setAttKeep(l => l.filter(x => x.key !== a.key)); setAttRemoved(r => [...r, a.key]); }}>
-                    <Svg icon="x" size={12} sw={2.6} />
-                  </button>
-                </div>
-              );
-            })}
-            {attNew.map((a, i) => {
-              const k = fileIco(a.file.name);
-              return (
-                <div key={a.url} className={`crd-att__f crd-att__f--${k}`}>
-                  <span className="crd-att__fi">{k.toUpperCase()}</span>
-                  <div><b title={a.file.name}>{a.file.name}</b><small>{bytes(a.file.size)}</small></div>
-                  <a className="crd-att__b" href={a.url} target="_blank" rel="noopener noreferrer" title="Open"><Svg icon="eye" size={13} /></a>
-                  <button type="button" data-h40="skip" className="crd-att__b crd-att__b--x" title="Remove"
-                    onClick={() => { URL.revokeObjectURL(a.url); setAttNew(l => l.filter((_, j) => j !== i)); }}>
-                    <Svg icon="x" size={12} sw={2.6} />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+          <MasterDropzone title="Drop files or click to attach proof" accept={meta.file_types.attachments} onFiles={addFiles}
+            sub={`Screenshots, account letters, invoices or agreements · PDF, image, Word or Excel · up to ${meta.file_types.max_mb} MB each`} />
+          <MasterFileList>
+            {attKeep.map(a => (
+              <MasterFileRow key={a.key} name={a.name} meta={`${bytes(a.size)} · saved`} actions={<>
+                <MasterIconButton icon={<Svg icon="eye" size={13} />} label="Download" onClick={() => cvApi.attachment(detail!.id, a.key).catch(e => toast.error('Download failed', errMsg(e)))} />
+                <MasterIconButton danger icon={<Svg icon="x" size={12} sw={2.6} />} label="Remove" onClick={() => { setAttKeep(l => l.filter(x => x.key !== a.key)); setAttRemoved(r => [...r, a.key]); }} />
+              </>} />
+            ))}
+            {attNew.map((a, i) => (
+              <MasterFileRow key={a.url} name={a.file.name} meta={bytes(a.file.size)} actions={<>
+                <MasterIconButton icon={<Svg icon="eye" size={13} />} label="Open" href={a.url} />
+                <MasterIconButton danger icon={<Svg icon="x" size={12} sw={2.6} />} label="Remove" onClick={() => { URL.revokeObjectURL(a.url); setAttNew(l => l.filter((_, j) => j !== i)); }} />
+              </>} />
+            ))}
+          </MasterFileList>
         </MasterField>
       ),
     });
@@ -593,7 +539,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
       span: 1,
       render: (cls) => (
         <MasterField {...ff('twofa', cls)} label="2FA">
-          <CvSwitch on={twofa} text={twofa ? 'Enabled' : 'Disabled'} disabled={!canProtect} title={canProtect ? undefined : PROTECT_HINT} onChange={v => { setTwofa(v); clr('twofa'); }} />
+          <MasterSwitchRow on={twofa} text={twofa ? 'Enabled' : 'Disabled'} disabled={!canProtect} title={canProtect ? undefined : PROTECT_HINT} onChange={v => { setTwofa(v); clr('twofa'); }} />
         </MasterField>
       ),
     });
@@ -788,7 +734,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
         setTimeout(() => {
           const box = bodyRef.current?.querySelector('.k2-code');
           box?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          box?.querySelector<HTMLInputElement>('input.cp-d')?.focus({ preventScroll: true });
+          box?.querySelector<HTMLInputElement>('input.mk-otp__d')?.focus({ preventScroll: true });
         }, 30);
         return;
       }

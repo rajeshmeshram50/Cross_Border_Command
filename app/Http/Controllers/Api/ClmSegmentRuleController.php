@@ -80,12 +80,13 @@ class ClmSegmentRuleController extends Controller
             $like = '%' . addcslashes($search, '%_\\') . '%';
             /* doc_selections is searched as text so a document code still finds its rule
                even though the list no longer carries the selections. */
-            $query->where(function ($w) use ($like) {
+            $query->where(function ($w) use ($like, $search) {
                 $w->where('segment_code', 'ilike', $like)->orWhere('rule_code', 'ilike', $like)
                     ->orWhere('document_type', 'ilike', $like)
                     ->orWhereRaw('CAST(doc_selections AS TEXT) ilike ?', [$like])
                     ->orWhereRaw('CAST(auths_json AS TEXT) ilike ?', [$like])
                     ->orWhereRaw('segment_id IN (SELECT id FROM clm_segments WHERE name ilike ?)', [$like]);
+                \App\Support\ClmDateSearch::orWhereDateMatches($w, $search);
             });
         }
 

@@ -1431,10 +1431,40 @@ function Step2Audience({
   errors = {},
 }: any) {
 
-  const totalEmps = employees.length;
+  /* Only the employees this announcement would actually reach. Exclude listed
+     the whole roster whatever the target audience was, so a Designation-Based
+     announcement offered people it was never going to send to, and the count
+     below described the roster rather than the audience. Same rule as
+     audienceCount in the parent - keep the two in step. */
+  const pool = useMemo(() => {
+    if (audienceType === 'roles') {
+      if (roleIds.length === 0) return [];
+      const set = new Set(roleIds);
+      return employees.filter((e: any) =>
+        (e.primary_role_id != null && set.has(e.primary_role_id)) ||
+        (e.ancillary_role_id != null && set.has(e.ancillary_role_id)));
+    }
+    if (audienceType === 'designations') {
+      if (designationIds.length === 0) return [];
+      const set = new Set(designationIds);
+      return employees.filter((e: any) => e.designation_id != null && set.has(e.designation_id));
+    }
+    return employees;
+  }, [employees, audienceType, roleIds, designationIds]);
+
+  /* An exclusion kept after the audience narrowed past it would sit in the
+     payload invisibly, and reappear if the user switched back. */
+  useEffect(() => {
+    const ids = new Set(pool.map((e: any) => e.id));
+    const kept = excludeIds.filter((id: number) => ids.has(id));
+    if (kept.length !== excludeIds.length) setExcludeIds(kept);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pool]);
+
+  const totalEmps = pool.length;
 
   const excludeSet = new Set(excludeIds);
-  const recipientCount = employees.filter((e: any) => !excludeSet.has(e.id)).length;
+  const recipientCount = pool.filter((e: any) => !excludeSet.has(e.id)).length;
 
   return (
 
@@ -1498,7 +1528,7 @@ function Step2Audience({
       <div>
         <label className="rec-form-label">EXCLUDE (OPTIONAL)</label>
         <MultiPicker
-          options={employees.map((e: any) => {
+          options={pool.map((e: any) => {
 
             const meta = [e.department_name, e.designation_name].filter(Boolean).join(' - ');
             return {

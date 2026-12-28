@@ -75,9 +75,11 @@ export const IC = {
 };
 
 export const dashDate = (s?: string | null): string => (s && s !== '—' ? s.trim().replace(/\s+/g, '-') : '—');
+
+export { dateSearchText } from '../shared/clmDateSearch';
 const partyType = (label?: string): string => /\(([^)]+)\)\s*$/.exec(label ?? '')?.[1] ?? '';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const fromIso = (s?: string | null): string => {
+export const fromIso = (s?: string | null): string => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s ?? ''));
   return m ? `${m[3]} ${MONTHS[Number(m[2]) - 1] ?? ''} ${m[1]}` : '';
 };
@@ -248,6 +250,9 @@ export function CtcTermCell({ from, to }: { from?: string; to?: string }) {
 
 const STATE_LABEL: Record<CtcState, string> = { ok: 'Approved', p: 'Pending', x: 'Rejected', c: 'Clarification' };
 
+/** Bar label: the same master kit pill as the Case to Case status box. */
+const BAR_TONE: Partial<Record<CtcState, 'green' | 'red' | 'sky' | 'cyan'>> = { ok: 'green', x: 'red', c: 'sky', p: 'cyan' };
+
 export function CtcApprovalBar({ state, ok, n, rej = 0, onOpen }: { state: CtcState; ok: number; n: number; rej?: number; onOpen: () => void }) {
   /* A rejected contract counts and fills by its rejections (at least the one that rejected it), in red. */
   const rejected = state === 'x' ? Math.min(n, Math.max(rej, n ? 1 : 0)) : 0;
@@ -257,7 +262,7 @@ export function CtcApprovalBar({ state, ok, n, rej = 0, onOpen }: { state: CtcSt
   return (
     <Tooltip label={tip}>
       <button type="button" className={`ctc-sg is-${state}`} onClick={onOpen} aria-label={tip}>
-        <span className="ctc-sg__top"><span className="ctc-sg__lbl"><i />{STATE_LABEL[state]}</span><span className="ctc-sg__sc">{score}<small>/{n}</small></span></span>
+        <span className="ctc-sg__top"><MkPill tone={BAR_TONE[state] ?? 'cyan'} dot>{STATE_LABEL[state]}</MkPill><span className="ctc-sg__sc">{score}<small>/{n}</small></span></span>
         <span className="ctc-sg__track"><span className="ctc-sg__fill" style={{ width: `${pct}%` }} /><span className="ctc-sg__knob" style={{ left: `${pct}%` }} /></span>
       </button>
     </Tooltip>
@@ -277,6 +282,9 @@ const BOX_IC: Record<string, ReactNode> = {
 const SEG_RANK: Record<SegState, number> = { x: 0, ok: 1, c: 2, p: 3, n: 4 };
 export const sortSegs = <T extends string>(segs: T[]) => [...segs].sort((a, b) => (SEG_RANK[a as SegState] ?? 9) - (SEG_RANK[b as SegState] ?? 9));
 
+/** Status box labels are master kit pills, in the Segment Low / High Regulatory style. */
+const BOX_TONE = { ok: 'green', x: 'red', p: 'cyan', none: 'grey', rdy: 'sky' } as const;
+
 export function CtcStatusBox({ tone, icon, label, value, segs = [], foot, footIcon, tip, onClick }: {
   tone: 'ok' | 'p' | 'x' | 'none' | 'rdy'; icon: keyof typeof BOX_IC; label: string; value?: ReactNode;
   segs?: SegState[]; foot: string; footIcon?: ReactNode; tip?: string; onClick?: () => void;
@@ -285,7 +293,7 @@ export function CtcStatusBox({ tone, icon, label, value, segs = [], foot, footIc
     <>
       <span className="ctc-st__hd">
         <span className="ctc-st__ic">{BOX_IC[icon]}</span>
-        <span className="ctc-st__h"><span className="ctc-st__lb"><i />{label}</span>{value != null && value !== '' && <b className="ctc-st__v">{value}</b>}</span>
+        <span className="ctc-st__h"><MkPill tone={BOX_TONE[tone]} dot>{label}</MkPill>{value != null && value !== '' && <b className="ctc-st__v">{value}</b>}</span>
       </span>
       <span className="ctc-st__seg">{segs.length ? sortSegs(segs).map((s, i) => <i key={i} className={`is-${s}`} />) : <i className="is-n" />}</span>
       <span className="ctc-st__ft">{footIcon ?? IC.clock}<span>{foot}</span></span>

@@ -113,6 +113,18 @@ class MasterVisibility
             }
         }
 
+        /* Trade Document and Agreement types and libraries are shared working masters: anyone
+           who can see the row (the caller looked it up with applyReadScope, so own client and
+           visible branches only) may change it, whoever created it. Edit and delete still need
+           the module's Edit / Delete permission (ClmMasterAccess::accessDenial, checked first),
+           and the in-use / signed locks stay in each controller. */
+        if ($row instanceof \App\Models\ClmTradeDocName
+            || $row instanceof \App\Models\ClmTradeDocLibrary
+            || $row instanceof \App\Models\ClmAgreementType
+            || $row instanceof \App\Models\ClmAgreementLibrary) {
+            return null;
+        }
+
         $isOwnRow = isset($row->created_by) && $row->created_by
             && (int) $row->created_by === (int) $user->id;
         if ($isOwnRow) return null;

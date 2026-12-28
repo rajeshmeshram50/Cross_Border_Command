@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, type ExportSelection } from '../cvApi';
-import { MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterInput, MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupNote } from '../../../components/master-kit';
+import {
+  MasterCheck, MasterCheckTile, MasterCheckTiles, MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterInput, MasterPopupAction,
+  MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterSwitchRow,
+} from '../../../components/master-kit';
 import { Shimmer } from '../../../components/ui/Shimmer';
-import { CvPopup, CvSwitch, errMsg, Svg } from '../shared';
+import { CvPopup, errMsg, Svg } from '../shared';
 import { TV_IC } from './tvShared';
 
 /**
@@ -136,14 +139,9 @@ export default function ExportModal({ selection, teamName, onClose, preview = fa
             <div className="ex-sum"><Svg d={SUM} size={14} sw={2.1} /><span>{q ? `No credentials match “${q}”.` : tab === 'mine' ? 'You have no credentials to export yet.' : 'There are no team credentials to export yet.'}</span></div>
           ) : (
             <>
-              <div className="ex-cats">
-                {groups.map(g => (
-                  <button key={g.group} type="button" data-h40="skip" className={`ex-cat${cats[g.group] ? ' is-on' : ''}`}
-                    onClick={() => setCats(c => ({ ...c, [g.group]: !c[g.group] }))}>
-                    <span className="ex-cat__box"><Svg icon="check" size={10} sw={3.2} /></span><b>{g.group}</b><i>{g.count}</i>
-                  </button>
-                ))}
-              </div>
+              <MasterCheckTiles>
+                {groups.map(g => <MasterCheckTile key={g.group} on={!!cats[g.group]} label={g.group} count={g.count} onToggle={() => setCats(c => ({ ...c, [g.group]: !c[g.group] }))} />)}
+              </MasterCheckTiles>
               <div className="ex-sum"><Svg d={SUM} size={14} sw={2.1} /><span><b>{sel}</b> of {all} credentials selected</span></div>
               {otherErr && <span className="cv-ferr">{otherErr}</span>}
             </>
@@ -159,18 +157,14 @@ export default function ExportModal({ selection, teamName, onClose, preview = fa
           </div>
           {/* "Include notes" removed on request: notes stay in the file (include_notes: true, as the
               old default), and Include passwords spans the row on its own. */}
-          <CvSwitch on={pw} text="Include passwords" sub="Exported as plain, readable text" onChange={v => { setPw(v); setAck(false); setPassword(''); setErr(null); }} />
+          <MasterSwitchRow on={pw} text="Include passwords" sub="Exported as plain, readable text" onChange={v => { setPw(v); setAck(false); setPassword(''); setErr(null); }} />
           {pw && (
             <>
               <div className="ex-warn">
                 <span className="ex-warn__ico"><Svg d={WARN} size={15} sw={2.1} /></span>
                 <div><b>Passwords will be readable by anyone with the file</b><span>Store it safely and delete it once you are done.{!preview && ' Protected credentials are written as a placeholder.'}</span></div>
               </div>
-              <label className="dl-ack ex-ack">
-                <input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)} />
-                <span className="dl-ack__box"><Svg icon="check" size={11} sw={3.2} /></span>
-                <span>I understand the risk and want to export passwords.</span>
-              </label>
+              <MasterCheck danger checked={ack} onChange={setAck}>I understand the risk and want to export passwords.</MasterCheck>
               {fieldErr('acknowledge') && <span className="cv-ferr">{fieldErr('acknowledge')}</span>}
               {!preview && (
                 <MasterField label="Account password" required error={fieldErr('account_password')} className="ex-pw">

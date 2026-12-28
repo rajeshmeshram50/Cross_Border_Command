@@ -16,7 +16,7 @@ import { PER_PAGE, paginate, clmApiProblem } from '../shared/clmShared';
 import { ClmTableSkeleton } from '../shared/clmKitForm';
 import { type AwsContract, type Clarification } from './clmOpsData';
 import {
-  IC, dashDate, saveBlob, useCtcLookups, useCtcExtras,
+  IC, dashDate, dateSearchText, saveBlob, useCtcLookups, useCtcExtras,
   CtcTypeCell, CtcPartyCell, CtcOrgCell, CtcTermCell, CtcApprovalBar, CtcCounterpartiesPopup, CtcApproversPopup, CtcDownloadMenu,
   type Approver, type Detail,
 } from './ctcListKit';
@@ -140,7 +140,7 @@ export default function ClmAgreementsSentPage() {
     if (!q) return true;
     const type = r.type ?? basics[r.dbId]?.type;
     const hay = [r.id, r.title, type, typeCodeOf(r) || (type ? typeCodes[type.trim().toLowerCase()] : ''), r.org, ...(r.cpLabeled ?? r.cp ?? []),
-      ...(r.counterparties ?? []).flatMap(c => [c.code, c.referredAs]), ...(r.approvers ?? []).map(a => a.name), r.approver]
+      ...(r.counterparties ?? []).flatMap(c => [c.code, c.referredAs]), ...(r.approvers ?? []).map(a => a.name), r.approver, dateSearchText(r.date)]
       .filter(Boolean).join(' ').toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
   }), [sorted, tab, q, basics, typeCodes]);

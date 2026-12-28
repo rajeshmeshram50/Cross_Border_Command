@@ -2170,6 +2170,11 @@ class LeaveRequestController extends Controller
         } finally {
             foreach ($attached as $rel) $req->unsetRelation($rel);
         }
-        $attempt('mail', fn () => Notification::send($notifiable, $notif, ['mail']));
+        /* A mail-only clone: the third argument below is not a channel filter on
+           send(), so the unrestricted notification queued its database channel as
+           well and duplicated the in-app row written above. (QA #300) */
+        $mailOnly = clone $notif;
+        $mailOnly->onlyVia = ['mail'];
+        $attempt('mail', fn () => Notification::send($notifiable, $mailOnly));
     }
 }

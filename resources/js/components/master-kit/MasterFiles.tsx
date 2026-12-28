@@ -1,0 +1,45 @@
+/** MasterFiles: a drop area for several files and the list of files under it. One file per field is MasterFile. */
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { MasterIcon } from './MasterIcon';
+import './MasterFiles.css';
+
+/** Drop files or click to pick them. The page checks type, size and count in `onFiles`. */
+export function MasterDropzone({ title, sub, accept, multiple = true, disabled, onFiles }: {
+  title: string; sub?: ReactNode;
+  /** Allowed extensions, e.g. ['pdf', 'png']. */
+  accept?: string[]; multiple?: boolean; disabled?: boolean;
+  onFiles: (files: FileList) => void;
+}) {
+  const [over, setOver] = useState(false);
+  return (
+    <label className={`mk-drop${over ? ' is-over' : ''}${disabled ? ' is-off' : ''}`}
+      onDragOver={e => { e.preventDefault(); if (!disabled) setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={e => { e.preventDefault(); setOver(false); if (!disabled && e.dataTransfer.files.length) onFiles(e.dataTransfer.files); }}>
+      <input type="file" multiple={multiple} disabled={disabled} accept={accept?.map(x => `.${x}`).join(',')}
+        onChange={e => { if (e.target.files?.length) onFiles(e.target.files); e.target.value = ''; }} />
+      <span className="mk-drop__ico">{MasterIcon.upload(16)}</span>
+      <span className="mk-drop__t"><b>{title}</b>{sub && <small>{sub}</small>}</span>
+    </label>
+  );
+}
+
+/** Grid of MasterFileRow. */
+export function MasterFileList({ children }: { children: ReactNode }) {
+  return <div className="mk-files">{children}</div>;
+}
+
+const KINDS: [RegExp, string, string][] = [
+  [/\.(png|jpe?g|gif|webp)$/i, 'IMG', '#7c3aed'], [/\.pdf$/i, 'PDF', '#e11d48'], [/\.(xlsx?|csv)$/i, 'XLS', '#059669'], [/\.docx?$/i, 'DOC', '#2563eb'],
+];
+
+/** One file: a type tile (from the name), the name, a small line and its buttons (MasterIconButton). */
+export function MasterFileRow({ name, meta, actions }: { name: string; meta?: ReactNode; actions?: ReactNode }) {
+  const [, tag, color] = KINDS.find(([re]) => re.test(name)) ?? [null, 'FILE', '#0e7490'];
+  return (
+    <div className="mk-filerow" style={{ '--mk-fc': color } as CSSProperties}>
+      <span className="mk-filerow__k">{tag}</span>
+      <span className="mk-filerow__t"><b title={name}>{name}</b>{meta && <small>{meta}</small>}</span>
+      {actions}
+    </div>
+  );
+}

@@ -4,7 +4,7 @@ export const FEATURE_FLAGS = {
   hrAttendance: true,
   // CLM Case to Case, Agreements We Sent and Agreements To Approve: off for now. Their links show the CLM stub
   // page instead (the /clm/:slug route). Set back to true to turn the three screens on again.
-  clmCaseToCase: false,
+  clmCaseToCase: true,
 };
 
 export const PF_WAGE_CEILING = 25000;
@@ -36,6 +36,22 @@ export const BRANCH_ONLY_MASTERS = new Set<string>([
   'master.departments',
   'master.roles',
 ]);
+
+/* The only masters a client admin / client user is shown (Master Control Center,
+   the sidebar / top nav Master menu and /master/* URLs): the admin geography
+   masters, which the Branch form also reads (country, state, GST state code).
+   Every other master is a branch-level master and is hidden from the client tier.
+   Display only: grants, the Permissions pages and the APIs are unchanged, and a
+   listed master still needs can_view. */
+export const CLIENT_TIER_MASTERS: ReadonlySet<string> = new Set([
+  'master.countries',
+  'master.states',
+  'master.state_codes',
+  'master.address_types',
+]);
+
+export const isClientTierUser = (userType?: string | null): boolean =>
+  userType === 'client_admin' || userType === 'client_user';
 
 /* Masters that have no card on the Master Control Center, so the permission pages
    do not list them either. The module rows stay, and a grant a user already holds

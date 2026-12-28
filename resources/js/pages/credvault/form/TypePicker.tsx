@@ -1,74 +1,28 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Meta, TypeDef } from '../cvApi';
-import { MasterPopupButton, MasterPopupCard, MasterPopupCount, MasterPopupNote, MasterPopupSearch } from '../../../components/master-kit';
-import { CvPopup, Svg, cap } from '../shared';
-import { typeColor } from './formHelpers';
+import {
+  MasterIcon, MasterPopupButton, MasterPopupCard, MasterPopupCount, MasterPopupEmpty, MasterPopupNote, MasterPopupSearch, MasterSideNav, MasterTypeTile,
+  MasterTypeTiles,
+} from '../../../components/master-kit';
+import { CvPopup, RiskFlag, Svg, cap } from '../shared';
 import { Shimmer } from '../../../components/ui/Shimmer';
 
 const gid = (g: string) => 'crdG_' + g.replace(/[^a-z]/gi, '');
 
-function Tile({ t, group, onPick }: { t: TypeDef; group: string; onPick: (k: string) => void }) {
-  const n = t.fields.length;
-  return (
-    <button type="button" data-h40="skip" className="crd-tile crd-tile--c" title={t.fields.map(f => f.label).join(' · ')}
-      onClick={() => onPick(t.key)} style={{ '--tc': typeColor(t.key) } as CSSProperties} aria-label={`${t.label} — ${group}`}>
-      <span className="crd-tile__ico"><Svg icon={t.icon} size={18} /></span>
-      <span className="crd-tile__b">
-        <span className="crd-tile__row">
-          <span className="crd-tile__l">{t.label}</span>
-          {t.is_new && <span className="crd-tile__new">New</span>}
-        </span>
-        <span className="crd-tile__d">{t.description}</span>
-        <span className="crd-tile__meta">
-          <span className={`crd-tile__risk crd-tile__risk--${t.risk}`}><i />{cap(t.risk)} risk</span>
-          <span className="crd-tile__n">{n} field{n === 1 ? '' : 's'}</span>
-        </span>
-      </span>
-      <span className="crd-tile__go"><Svg d='<path d="M5 12h14M13 6l6 6-6 6"/>' size={13} sw={2.6} /></span>
-    </button>
-  );
-}
-
-/* Stand-ins while the credential types load: the same sidebar rows and
-   section cards the picker draws, so the popup opens at once in its final
-   shape and only the content fills in. Counts follow the real catalogue
-   roughly (5 / 4 / 7 / 5 / 4) so the swap doesn't jump. */
-const SHIM_GROUPS = [5, 4, 7, 5, 4];
-
-function ShimNav() {
-  return (
-    <>
-      {[0, ...SHIM_GROUPS].map((_, i) => (
-        <div key={i} className="crd-nav__b crd-shim" aria-hidden>
-          <Shimmer width={28} height={28} radius={9} />
-          <Shimmer width={i ? 96 + (i * 23) % 40 : 70} height={11} />
-          <span style={{ marginLeft: 'auto' }}><Shimmer width={24} height={18} radius={9} /></span>
-        </div>
-      ))}
-    </>
-  );
-}
+/* Stand-ins while the credential types load: the same section cards the picker draws. */
+const SHIM_GROUPS = [5, 4, 7];
 
 function ShimSections() {
   return (
     <>
-      {SHIM_GROUPS.slice(0, 3).map((n, s) => (
-        <div key={s} aria-hidden>
-          <MasterPopupCard icon={<Svg icon="folder" />} title={<Shimmer width={130 + (s % 2) * 30} height={12} />} sub={<Shimmer width={220 + (s % 3) * 40} height={9} />}>
-            <div className="crd-tiles">
-              {Array.from({ length: n }, (_, i) => (
-                <div key={i} className="crd-tile crd-tile--c crd-shim">
-                  <Shimmer width={38} height={38} radius={12} />
-                  <span style={{ display: 'flex', flexDirection: 'column', gap: 7, flex: 1, minWidth: 0 }}>
-                    <Shimmer width={`${55 + ((s * 5 + i) * 13) % 30}%`} height={12} />
-                    <Shimmer width="85%" height={9} />
-                    <span style={{ display: 'flex', gap: 6 }}><Shimmer width={74} height={16} radius={8} /><Shimmer width={40} height={9} /></span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          </MasterPopupCard>
-        </div>
+      {SHIM_GROUPS.map((n, s) => (
+        <MasterPopupCard key={s} icon={<Svg icon="folder" />} title={<Shimmer width={130 + (s % 2) * 30} height={12} />} sub={<Shimmer width={220 + s * 40} height={9} />}>
+          <MasterTypeTiles>
+            {Array.from({ length: n }, (_, i) => (
+              <MasterTypeTile key={i} icon={null} title={<Shimmer width={90 + ((s * 5 + i) * 13) % 40} height={12} />} desc={<Shimmer width="85%" height={9} />} meta={<Shimmer width={74} height={14} radius={8} />} />
+            ))}
+          </MasterTypeTiles>
+        </MasterPopupCard>
       ))}
     </>
   );
@@ -160,48 +114,30 @@ export default function TypePicker({ meta, onPick, onClose }: { meta: Meta | nul
       footerStart={<MasterPopupNote>Pick a type to open its form — only the fields that type needs are shown</MasterPopupNote>}
       footer={<MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>}>
       <div className="crd-pick" ref={pick}>
-        <aside className="crd-nav">
-          <div className="crd-nav__h">Categories</div>
-          <MasterPopupSearch block value={q} onChange={setQ} placeholder="Search type — e.g. card, server…" />
-          <div className="crd-nav__list">
-            {loading ? <ShimNav /> : <>
-              <button type="button" data-h40="skip" className={`crd-nav__b${nav === 'all' ? ' is-on' : ''}`} onClick={() => go('all')}>
-                <span className="crd-nav__i"><Svg d='<path d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z"/>' size={14} /></span>
-                <span className="crd-nav__t">All types</span>
-                <span className="crd-nav__c">{term ? shown.reduce((s, g) => s + g.hits.length, 0) : total}</span>
-              </button>
-            {shown.map(g => (
-                <button key={g.name} type="button" data-h40="skip"
-                  className={`crd-nav__b${nav === gid(g.name) ? ' is-on' : ''}${g.hits.length ? '' : ' is-dim'}`} onClick={() => go(gid(g.name))}>
-                  <span className="crd-nav__i"><Svg icon={g.icon || 'folder'} size={14} /></span>
-                  <span className="crd-nav__t">{g.name}</span>
-                  <span className="crd-nav__c">{g.hits.length}</span>
-                </button>
-            ))}
-            </>}
-          </div>
-          <div className="crd-nav__tip">
-            <Svg icon="lock" size={14} />
-            <div><b>Zero-knowledge vault</b><span>Secrets are encrypted before they are saved and every view is audit-logged.</span></div>
-          </div>
-        </aside>
+        <MasterSideNav title="Categories" active={nav} onSelect={go}
+          top={<MasterPopupSearch block value={q} onChange={setQ} placeholder="Search type — e.g. card, server…" />}
+          items={loading ? null : [
+            { key: 'all', label: 'All types', icon: MasterIcon.grid(14), count: term ? shown.reduce((s, g) => s + g.hits.length, 0) : total },
+            ...shown.map(g => ({ key: gid(g.name), label: g.name, icon: <Svg icon={g.icon || 'folder'} size={14} />, count: g.hits.length, dim: !g.hits.length })),
+          ]}
+          tip={<><Svg icon="lock" size={14} /><div><b>Zero-knowledge vault</b>Secrets are encrypted before they are saved and every view is audit-logged.</div></>} />
         <div className="crd-pickbody" ref={body} onScroll={spy} aria-busy={loading || undefined}>
           {loading && <ShimSections />}
           {shown.map(g => (
             <section key={g.name} id={gid(g.name)} hidden={!g.hits.length}>
               <MasterPopupCard icon={<Svg icon={g.icon || 'folder'} />} title={g.name} sub={g.description}
                 actions={<MasterPopupCount>{term ? `${g.hits.length} of ${g.items.length}` : g.items.length} type{g.items.length === 1 ? '' : 's'}</MasterPopupCount>}>
-                <div className="crd-tiles">
-                  {g.hits.map(t => <Tile key={t.key} t={t} group={g.name} onPick={onPick} />)}
-                </div>
+                <MasterTypeTiles>
+                  {g.hits.map(t => (
+                    <MasterTypeTile key={t.key} icon={<Svg icon={t.icon} size={18} />} title={t.label} desc={t.description} badge={t.is_new ? 'New' : undefined}
+                      tooltip={t.fields.map(f => f.label).join(' · ')} ariaLabel={`${t.label} — ${g.name}`} onClick={() => onPick(t.key)}
+                      meta={<><RiskFlag risk={t.risk} label={`${cap(t.risk)} risk`} />{t.fields.length} field{t.fields.length === 1 ? '' : 's'}</>} />
+                  ))}
+                </MasterTypeTiles>
               </MasterPopupCard>
             </section>
           ))}
-          <div className="crd-none" hidden={any || loading}>
-            <Svg icon="search" size={22} />
-            <b>No credential type matches</b>
-            <span>Try a different word — e.g. “key”, “bank” or “id”.</span>
-          </div>
+          {!any && !loading && <MasterPopupEmpty icon={<Svg icon="search" size={22} />} title="No credential type matches">Try a different word — e.g. “key”, “bank” or “id”.</MasterPopupEmpty>}
         </div>
       </div>
     </CvPopup>

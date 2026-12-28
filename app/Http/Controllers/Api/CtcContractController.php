@@ -663,7 +663,10 @@ class CtcContractController extends Controller
             if ($type === '') continue;
             if (($id === null || $id === '') && ($dbId === null || $dbId === '')) continue;
             [$model, $modelName] = $this->livePartyModel($type, $id, (int) $row->client_id, $dbId, $row->branch_id);
-            if ($model) $html = ClmSignatureController::replacePartyNamespaceTokens($html, $model, $modelName);
+            if (!$model) continue;
+            // The signing contact saved on the counterparty first, then the master (shared replacer).
+            $html = \App\Support\CtcPartyContact::apply($html, (array) $cp, $model, $modelName);
+            $html = ClmSignatureController::replacePartyNamespaceTokens($html, $model, $modelName);
         }
         return $html;
     }
@@ -808,10 +811,19 @@ class CtcContractController extends Controller
     }
 
     /** Title, code, organisation or drafter containing ?search (case-insensitive). */
-    private function applySearch($q, Request $request)
+    private function applySearch($q, Request $request, bool $dateInSql = true)
     {
         $term = trim((string) $request->query('search', ''));
         if ($term === '') return $q;
+        /* A typed date ("20-Nov-2026", "20/11/2026", "Nov-2026") finds the contracts sent that day,
+           the date the lists show. The to-approve list matches its own round date in PHP instead. */
+        if (\App\Support\ClmDateSearch::parse($term)) {
+            if ($dateInSql) {
+                $q->where(fn ($w) => \App\Support\ClmDateSearch::orWhereDateMatches(
+                    $w, $term, DB::raw('coalesce(ctc_contracts.submitted_at, ctc_contracts.created_at)')));
+            }
+            return $q;
+        }
         // Every word must match some field (as the list pages search): CTC ID, title, agreement type name / code,
         // our organisation, drafter, counterparty names / codes / roles, approver names / emails, rejection reason.
         $jsonText = fn (string $col, string $keys) => "exists (select 1 from json_array_elements(case when json_typeof(ctc_contracts.$col) = 'array' "
@@ -922,9 +934,15 @@ class CtcContractController extends Controller
                     ->orWhere('primary_approver_email', $email);
             });
         // My status first (cheap), so counts, the tab and the page are cut before any row is built.
-        $mine = $this->applySearch($q, $request)->orderByDesc('id')->get()
+        $mine = $this->applySearch($q, $request, false)->orderByDesc('id')->get()
             ->map(fn ($c) => [$c, $this->myRound($c, $name, $email)])
             ->values();
+        // A date search matches the date this list shows: when this approver's round was sent.
+        $term = trim((string) $request->query('search', ''));
+        if (\App\Support\ClmDateSearch::parse($term)) {
+            $mine = $mine->filter(fn ($x) => \App\Support\ClmDateSearch::matchesValue(
+                $x[1]['date'] ?: ($x[0]->submitted_at ?: $x[0]->created_at), $term))->values();
+        }
 
         $out = ['status' => true];
         if ($request->filled('per_page') || $request->boolean('with_counts')) {
@@ -1100,6 +1118,7 @@ class CtcContractController extends Controller
             'code'           => (string) ($model->{$codeAttr} ?? ''),
             'company'        => (string) (($model->legal_name ?: $model->company_name) ?? ''),
             'contact_person' => (string) ($vendor ? ($addr?->contact_name ?? '') : ($addr?->cp_name ?? '')),
+            'contact_designation' => (string) ($vendor ? ($addr?->designation ?? '') : ($addr?->cp_designation ?? '')),
             'phone'          => (string) ($vendor ? ($addr?->contact_no ?? '') : ($addr?->cp_contact ?? '')),
             'email'          => (string) ($model->primary_email ?? ''),
             'gst'            => '',
@@ -2111,7 +2130,14 @@ class CtcContractController extends Controller
             }
             $processedHtml = $this->resolvePartyTokens($processedHtml, $row);
         }
-        $processedHtml = preg_replace('/\{\{[^{}]*\}\}/', '', $processedHtml);
+        /* Preview only: a placeholder that has no value yet (a draft with no saved record, or a party not
+           added) shows as a chip, as in the Trade Document and Agreement previews, instead of vanishing.
+           The version download still drops empty ones. */
+        $processedHtml = preg_replace_callback(
+            '/(<[^>]*>)|\{\{\s*([^{}]+?)\s*\}\}/',
+            fn ($m) => $m[1] !== '' ? $m[1] : '<span style="color:#0e7490;background:#ecfeff;border:1px solid #a5e6f1;border-radius:5px;padding:0 4px;font-size:9pt">{{' . e($m[2]) . '}}</span>',
+            $processedHtml
+        );
 
         $headerConfig = $data['header_config'] ?? (is_array($row->header_config ?? null) ? $row->header_config : []);
         $footerConfig = $data['footer_config'] ?? (is_array($row->footer_config ?? null) ? $row->footer_config : []);

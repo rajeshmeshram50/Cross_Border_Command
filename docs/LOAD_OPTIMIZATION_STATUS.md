@@ -34,3 +34,42 @@ Four of the twelve points are done or partly done. The other eight are pending a
 - **Queue worker on live:** needed for points 10 and 11.
 - **Index migration:** review and test on a copy of live data before running (point 7).
 - **Supplier compliance:** a stored compliance status column, so the supplier list stays fast past 10,000 suppliers.
+
+## HR Core › Employee › Disabled Employees tab (QA sheet row 48, Anushka)
+
+Reported 2.6 s, then 2.5 s after an earlier fix. Measured 25 Dec 2026 on the local machine,
+501 employees / 3 disabled rows, client 1, user 2.
+
+| Metric | Measured | Target | Status |
+|---|---|---|---|
+| Controller time (Telescope off, p50 / max) | 8.6 / 11.2 ms | < 50 ms | Pass |
+| Controller queries | 4 | ≤ 5 | Pass |
+| Response payload | 5.2 KB (5.3 KB with `with_stats=1`) | ≤ 100 KB | Pass |
+| Full HTTP p50 (Telescope off, warm) | 77 ms | ≤ 250 ms | Pass |
+| Full HTTP p50 (Telescope on) | 114 ms (max 311) | ≤ 250 ms | Pass |
+| API calls per tab switch | 1 (`GET /employees?enabled=0`) | ≤ 2 | Pass |
+
+**The endpoint is not the bottleneck.** `/api/me`, the cheapest authenticated route on the API,
+costs 71 ms warm; the Disabled tab costs 77 ms. The tab adds about 6 ms over the floor, so roughly
+70 ms of every request is fixed framework + Sanctum overhead shared by all endpoints. The reported
+2.5 s could not be reproduced against this code on this dataset.
+
+Environment findings, in order of size:
+
+1. **`telescope_entries` is 220,460 rows / 753 MB, plus 123 MB of tags — 876 MB, nine days, never
+   pruned.** Every authenticated request with `TELESCOPE_ENABLED=true` writes into it. Telescope on
+   versus off measured 114 ms versus 77 ms p50 here, and that gap grows with table size.
+   `telescope:prune` is not scheduled.
+2. **`APP_DEBUG=true` and `LOG_LEVEL=debug`** in `.env`. An unauthenticated API request renders the
+   HTML debug page and took 8.6 s; with `Accept: application/json` the same path is immediate.
+3. **No route or config cache.** 1,115 routes are registered per request. Building both cut
+   `/api/me` from 71 to 62 ms and the Disabled tab from 77 to 73 ms — real but small (5–13%).
+   Caches were cleared again after measuring; `config:cache` in local hides later `.env` edits.
+4. `php artisan serve` is single-threaded, so concurrent requests queue. The six timings on the QA
+   row (679, 624, 981, 506, 996, 981 ms) are consistent with queued requests rather than with one
+   slow endpoint.
+
+Not changed, needs lead approval (SOP 3.3): the `enabled` filter compares
+`COALESCE(LOWER(status), 'active')`, which no index can serve, so `employees_tenant_status_idx`
+on `(client_id, branch_id, status)` is unused here. Irrelevant at 501 rows; worth a functional
+index once the roster is large.
