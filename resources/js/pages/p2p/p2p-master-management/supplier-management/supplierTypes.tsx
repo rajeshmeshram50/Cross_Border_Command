@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import Tooltip from '../../../../components/ui/Tooltip';
-import { MkSr, MkCodeChip, MkTag, MkBadge, MkDash } from '../../../../components/master-kit';
+import { MkSr, MkCodeChip, MkTag, MkPill, MkDash } from '../../../../components/master-kit';
 
 /* Supplier Type helpers for the list and View: kind, badge colour, group and Supplier Types popup rows. */
 
@@ -56,7 +56,7 @@ export function supplierSegmentRows(items: SupplierSegmentItem[]): ReactNode[][]
       <MkSr n={i + 1} />,
       code ? <MkCodeChip>{code}</MkCodeChip> : <MkDash />,
       <MkTag title={g.name}>{g.name}</MkTag>,
-      g.reg ? <MkBadge tone={high ? 'crimson' : 'green'} dot>{high ? 'High' : 'Low'} Regulatory</MkBadge> : <MkDash />,
+      g.reg ? <MkPill tone={high ? 'red' : 'green'} dot>{high ? 'High' : 'Low'} Regulatory</MkPill> : <MkDash />,
     ];
   });
 }

@@ -3,7 +3,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import { ic, I, mapErrorOf, PartyLocCell } from '../customer/CustomerConsigneesModal';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, contactsOf, WA_GLYPH, type PartyContact, PartyFlagPill } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, contactsOf, WA_GLYPH, type PartyContact, PartyFlagPill, PartyRegPill } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import AddCustomerModalShimmer from '../customer/AddCustomerModalShimmer';
 import {
@@ -180,7 +180,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
           <MkStack>
             <MkTag title={seg.name}>{seg.name}</MkTag>
             {seg.code && <MkId>{seg.code}</MkId>}
-            {info.reg && <MkBadge tone={info.reg === 'hi' ? 'crimson' : 'green'} dot>{info.reg === 'hi' ? 'High' : 'Low'} Regulatory</MkBadge>}
+            {info.reg && <PartyRegPill reg={info.reg} />}
             {segs.length > 1 && (
               <MkBadge title={`View all ${segs.length} segments`} onClick={() => setListPop({ kind: 'seg', code: r.id, name: r.company, segs: segs.map(segInfo), contacts: [] })}>+{segs.length - 1} more</MkBadge>
             )}

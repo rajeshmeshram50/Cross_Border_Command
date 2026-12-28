@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard,
   MasterPopupNote, type MasterColumn, MkSr, MkDash, MkPill, MkTag, MkId, MkActions, MkAction,
-  MkStack, MkBadge, MkEntity, MkLine, MkLineSep, MkCodeChip, MkClip, MasterIcon,
+  MkStack, MkEntity, MkLine, MkLineSep, MkCodeChip, MkClip, MasterIcon,
 } from '../../../../components/master-kit';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
@@ -379,7 +379,7 @@ export const mapSegCell = (name: string, code?: string | null, reg?: string | nu
     <MkStack>
       <MkTag title={name}>{name}</MkTag>
       {code && <MkId>{code}</MkId>}
-      {reg && <MkBadge tone={high ? 'crimson' : 'green'} dot>{high ? 'High' : 'Low'} Regulatory</MkBadge>}
+      {reg && <MkPill tone={high ? 'red' : 'green'} dot>{high ? 'High' : 'Low'} Regulatory</MkPill>}
     </MkStack>
   );
 };

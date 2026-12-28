@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import AddCustomerModalShimmer from './AddCustomerModalShimmer';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, WA_GLYPH, PartyFlagPill } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, WA_GLYPH, PartyFlagPill, PartyRegPill } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import {
@@ -231,7 +231,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
       },
     },
     {
-      key: 'seg', label: 'Consignee Segment', width: 118,
+      key: 'seg', label: 'Consignee Segment', width: 128,
       render: r => {
         const segs = segsOf(r);
         const seg = segs[0];
@@ -241,7 +241,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
           <MkStack>
             <MkTag title={seg.name}>{seg.name}</MkTag>
             {seg.code && <MkId>{seg.code}</MkId>}
-            {reg && <MkBadge tone={reg === 'hi' ? 'crimson' : 'green'} dot>{reg === 'hi' ? 'High' : 'Low'} Regulatory</MkBadge>}
+            {reg && <PartyRegPill reg={reg} />}
             {segs.length > 1 && (
               <MkBadge title={`View all ${segs.length} segments`} onClick={() => setSegPop({ code: r.id, name: r.company, segs: segs.map(sg => ({ name: sg.name, code: sg.code ?? '', reg: sg.regulatory_status ? (isHighReg(sg.regulatory_status) ? 'hi' as const : 'lo' as const) : null })) })}>
                 +{segs.length - 1} more

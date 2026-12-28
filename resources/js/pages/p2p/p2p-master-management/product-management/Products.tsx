@@ -3,7 +3,7 @@ import './product-list.css';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterScrollArea, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
   MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter, MasterFilterDrawer,
-  MkSr, MkStack, MkTag, MkId, MkBadge, MkPill, MkLine, MkLineSep, MkEntity, MkCodeChip, MkClip, MkDash, MkCount, MkSpin, MkActions, MkAction, MasterIcon,
+  MkSr, MkStack, MkTag, MkId, MkPill, MkLine, MkLineSep, MkEntity, MkCodeChip, MkClip, MkDash, MkCount, MkSpin, MkActions, MkAction, MasterIcon,
   type MasterStep, type MasterTab, type MasterColumn, type MasterFilterValue, type MasterFilterGroup, type MasterQuickFilter,
 } from '../../../../components/master-kit';
 import { Shimmer } from '../../../../components/ui/Shimmer';
@@ -967,8 +967,8 @@ function productColumns({ start, me, canViewSuppliers, booting, onAction }: List
           <MkTag title={p.segment}>{p.segment}</MkTag>
           {p.segCode && <MkId>{p.segCode}</MkId>}
           {p.segmentReg && (isHighReg(p.segmentReg)
-            ? <MkBadge tone="crimson" dot>High Regulatory</MkBadge>
-            : <MkBadge tone="green" dot>Low Regulatory</MkBadge>)}
+            ? <MkPill tone="red" dot>High Regulatory</MkPill>
+            : <MkPill tone="green" dot>Low Regulatory</MkPill>)}
         </MkStack>
       ) : <MkDash />),
     },
