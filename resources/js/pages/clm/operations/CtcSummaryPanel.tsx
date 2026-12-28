@@ -178,7 +178,9 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
 
   const completed = Math.max(0, Math.min(p.stage - 1, p.totalStages));
   const sections = p.stage === 1 ? Math.max(0, Math.min(p.sectionsDone ?? 0, 3)) : 0;
-  const pct = Math.round(((completed + (p.stage === 1 ? sections / 3 : 0)) / p.totalStages) * 100);
+  /* The last stage counts as done once every party has signed. */
+  const allSigned = p.stage >= p.totalStages && (p.status === 'Signed' || (!!p.signing?.signers?.length && p.signing.signers.every(x => x.signed)));
+  const pct = allSigned ? 100 : Math.round(((completed + (p.stage === 1 ? sections / 3 : 0)) / p.totalStages) * 100);
   const term = termOf(p.effDate, p.endDate);
   const tile = (icon: ReactNode, label: string, value?: string) => (
     <div className="ctq-hc"><span className="ctq-hc__ic">{icon}</span><span className="ctq-hc__t"><small>{label}</small><b title={value || undefined}>{value || '—'}</b></span></div>

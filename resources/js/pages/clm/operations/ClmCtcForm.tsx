@@ -10,7 +10,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = PdfjsWorkerUrl as unknown as string;
 import { MasterFormStyles } from '../../master/masterFormKit';
 import ClmInsertPlaceholderModal from '../document-masters/ClmInsertPlaceholderModal';
 import { clmUploadedLogo } from '../shared/doc-editor/clmHeaderLogo';
-import HeaderFooterPanel, { DEFAULT_HEADER, DEFAULT_FOOTER, formatPageNumber, type HeaderConfig, type FooterConfig } from '../../hrms/doc-templates/HeaderFooterPanel';
+import HeaderFooterPanel, { DEFAULT_HEADER, DEFAULT_FOOTER, HEADER_TEXT_MAX, formatPageNumber, hfCommitEdit, type HeaderConfig, type FooterConfig } from '../../hrms/doc-templates/HeaderFooterPanel';
 import { useCtcEditor, useCtcPageCount, CtcEditorContent, waitForPagination, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins } from './CtcRichEditor';
 import ClmDocEditor, { ClmDocUploadLabel, type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
@@ -48,7 +48,7 @@ import CtcResendPopup from './CtcResendPopup';
 import CtcESignRequest from './CtcESignRequest';
 import { sentStamp } from './ctcListKit';
 import { type Clarification } from './clmOpsData';
-import { MasterHeaderButton, MasterFormGrid, MasterField, MasterInput, MasterDateField, MasterPicker, MasterIcon, MkClip } from '../../../components/master-kit';
+import { MasterHeaderButton, MasterFormGrid, MasterField, MasterInput, MasterDateField, MasterPicker, MasterIcon, MkClip, MkPill } from '../../../components/master-kit';
 import CtcFormHeader from './CtcFormHeader';
 import CtcFormFooter from './CtcFormFooter';
 import ClmDocTypeModal, { nextSeqCode } from '../document-masters/ClmDocTypeModal';
@@ -66,16 +66,16 @@ const AG_TYPE_ICO = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const CTC_DOCX_MAX_BYTES = 1024 * 1024;
 const CTC_RENDER_MAX_CHARS = 1000000;
 
+/** Character count pill, as in the Trade Documents / Agreements editor. */
 function CtcCharCounter({ length }: { length: number }) {
   const over = length > CTC_RENDER_MAX_CHARS;
   return (
-    <span
+    <MkPill tone={over ? 'red' : length / CTC_RENDER_MAX_CHARS > 0.8 ? 'amber' : 'teal'} dot
       title={over
-        ? 'Over the 1,000,000-character limit — the PDF/Word download will be blocked until you shorten it.'
-        : `${CTC_RENDER_MAX_CHARS.toLocaleString()} character limit for the PDF / Word export. Formatting does not count towards it.`}
-      className={`ctf-count${over ? ' is-over' : length / CTC_RENDER_MAX_CHARS > 0.8 ? ' is-warn' : ''}`}>
-      {length.toLocaleString()} / {CTC_RENDER_MAX_CHARS.toLocaleString()}{over ? ' ⚠' : ''}
-    </span>
+        ? `This contract is ${length.toLocaleString()} characters — over the ${CTC_RENDER_MAX_CHARS.toLocaleString()} the PDF and Word exports can carry. They stay blocked until it is shortened.`
+        : `${CTC_RENDER_MAX_CHARS.toLocaleString()} character limit for the PDF / Word export. Formatting does not count towards it.`}>
+      {length.toLocaleString()} / {CTC_RENDER_MAX_CHARS.toLocaleString()} characters
+    </MkPill>
   );
 }
 
@@ -164,7 +164,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   const [hydrating, setHydrating] = useState(!!editing?.dbId);
   const { user: authUser } = useAuth();
   const brandedDefaults = useMemo(() => {
-    const headerTitle = authUser?.branch_name ?? authUser?.client_name ?? DEFAULT_HEADER.title;
+    const headerTitle = String(authUser?.branch_name ?? authUser?.client_name ?? DEFAULT_HEADER.title).slice(0, HEADER_TEXT_MAX);
     return { ...DEFAULT_HEADER, show_logo: false, title: headerTitle } as HeaderConfig;
   }, [authUser?.branch_name, authUser?.client_name]);
   const [header, setHeader] = useState<HeaderConfig>(brandedDefaults);
@@ -242,7 +242,8 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
       ?? orgs.find(o => o.name.trim().toLowerCase() === String(authUser?.branch_name ?? '').trim().toLowerCase());
     const pick = mine ?? orgs[0];
     setOrg(pick);
-    setHeader(h => ({ ...h, logo_url: pick.logoUrl ?? null, logo_path: pick.logoPath ?? null, title: pick.name?.trim() || brandedDefaults.title }));
+    /* Only a logo uploaded in Header Settings shows in the header (as in Trade Documents), never the organisation's own. */
+    setHeader(h => ({ ...h, title: (pick.name?.trim() || brandedDefaults.title).slice(0, HEADER_TEXT_MAX) }));
   }, [orgs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -823,11 +824,11 @@ function Stage1(p: {
   }
   const [navBusy, setNavBusy] = useState(false);
   const [draftSaving, setDraftSaving] = useState(false);
-  const saveDraftClick = async (mark = false) => {
-    if (draftSaving) return;
-    if (!htmlTextLength(p.draft ?? '')) { toast.error('Nothing to save', 'Write the contract content in the full page editor first.'); return; }
+  const saveDraftClick = async (mark = false): Promise<boolean> => {
+    if (draftSaving) return false;
+    if (!htmlTextLength(p.draft ?? '')) { toast.error('Nothing to save', 'Write the contract content in the full page editor first.'); return false; }
     setDraftSaving(true);
-    try { await p.onSaveDraft(mark); } finally { setDraftSaving(false); }
+    try { return await p.onSaveDraft(mark); } finally { setDraftSaving(false); }
   };
   const goStep = (n: 1 | 2 | 3) => {
     setNavBusy(true);
@@ -999,7 +1000,7 @@ function Stage1(p: {
                     </p>
                     <div className="ctc-dx__btns">
                       <MasterHeaderButton onClick={() => setEditorFs(true)}>{ic(expand)}{has ? 'Continue in Full Page View' : 'Click here to open Full Page View'}</MasterHeaderButton>
-                      {has && <MasterHeaderButton ghost onMouseEnter={() => void loadDocPreview()} onClick={() => { previewHtml.current = ctcEd.editor?.getHTML() ?? p.draft ?? ''; setPreviewOpen(true); }}>{ic(<><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="3" /></>)}Document Preview</MasterHeaderButton>}
+                      {has && <MasterHeaderButton ghost onMouseEnter={() => void loadDocPreview()} onClick={() => { hfCommitEdit(); previewHtml.current = ctcEd.editor?.getHTML() ?? p.draft ?? ''; setPreviewOpen(true); }}>{ic(<><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="3" /></>)}Document Preview</MasterHeaderButton>}
                     </div>
                     {!has && (
                       <div className="tdx__fs">
@@ -1049,7 +1050,7 @@ function Stage1(p: {
                   actions={{
                     onUploadWord: p.editLock ? undefined : () => docxRef.current?.click(),
                     onPlaceholder: p.editLock ? undefined : () => setPhOpen(true),
-                    onNewDocument: p.editLock ? undefined : () => { setHeader({ ...header, title: '', subtitle: '', show_logo: false }); setFooter({ ...footer, text: '' }); },
+                    onNewDocument: p.editLock ? undefined : () => { setHeader({ ...header, title: '', subtitle: '', title_html: undefined, subtitle_html: undefined, show_logo: false }); setFooter({ ...footer, text: '' }); },
                     placeholders: () => [
                       ...(['customer', 'consignee', 'supplier'] as const).filter(k => access[k]).map(k => ({ group: PH_GROUP_LABEL[k], items: withContactDesignation(PH_FIELDS[k]) })),
                       { group: PH_GROUP_LABEL.standard, items: PH_FIELDS.standard },
@@ -1074,7 +1075,12 @@ function Stage1(p: {
                     pageLabel: (n, total) => formatPageNumber(footer.page_number_format, n, total),
                   }}
                   paneIcon={DOC_IC.penPane}
-                  paneSub={<CtcCharCounter length={editorLen ?? htmlTextLength(p.draft ?? '')} />}
+                  paneSub={(
+                    <span className="ctc-edpills">
+                      <CtcCharCounter length={editorLen ?? htmlTextLength(p.draft ?? '')} />
+                      {p.draftSavedAt && <MkPill tone="green" icon={MasterIcon.check(11, 3)}>Draft saved · {new Date(p.draftSavedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</MkPill>}
+                    </span>
+                  )}
                   paneActions={(
                     <>
                       <input ref={docxRef} type="file" accept=".doc,.docx" hidden
@@ -1083,7 +1089,7 @@ function Stage1(p: {
                         {DOC_IC.book}Clause Library
                       </button>
                       <button type="button" className="cde-act" title="Preview the contract as pages" onMouseEnter={() => void loadDocPreview()} onMouseDown={e => e.preventDefault()}
-                        onClick={() => { previewHtml.current = ctcEd.editor?.getHTML() ?? p.draft ?? ''; setPreviewOpen(true); }}>
+                        onClick={() => { hfCommitEdit(); previewHtml.current = ctcEd.editor?.getHTML() ?? p.draft ?? ''; setPreviewOpen(true); }}>
                         {DOC_IC.eye}Preview
                       </button>
                       {!p.editLock && (
@@ -1135,6 +1141,7 @@ function Stage1(p: {
                       <HeaderFooterPanel
                         header={header} setHeader={setHeader}
                         footer={footer} setFooter={setFooter}
+                        onSave={p.editLock ? undefined : () => saveDraftClick()}
                         uploadLogoEndpoint="/clm/trade-doc-library/upload-header-logo"
                         pageWidth={clmPageSize(pageSetup).w}
                         pageMargins={{ left: margins.left, right: margins.right }}
@@ -1144,6 +1151,7 @@ function Stage1(p: {
                         pageTotal={pageTotal}
                         pageChrome
                         pageScope
+                        minimizable
                         skin="clm"
                       >
                         <div className="ctc-de-ed">

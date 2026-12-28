@@ -259,7 +259,9 @@ export default function ClmCaseToCasePage() {
       const who = signers.find(s => s.state === 'x')?.name;
       /* The party that declined shows red, the rest grey. */
       const dSegs = segs.includes('x') ? segs : segs.map((sg, i) => (i === segs.indexOf('p') ? 'x' : sg));
-      return <CtcStatusBox tone="x" icon="x" label="Declined" value={val} segs={dSegs.map(s => (s === 'p' ? 'n' : s))} foot={who || 'Declined by counterparty'} footIcon={IC.org} />;
+      /* The count is the parties that declined (at least the one), as Rejected counts the rejections. */
+      const nDec = Math.min(n, Math.max(dSegs.filter(sg => sg === 'x').length, n ? 1 : 0));
+      return <CtcStatusBox tone="x" icon="x" label="Declined" value={n ? <>{nDec}<small>/{n}</small></> : undefined} segs={dSegs.map(s => (s === 'p' ? 'n' : s))} foot={who || 'Declined by counterparty'} footIcon={IC.org} />;
     }
     if (isSigned(r) || (n > 0 && ok === n)) {
       return <CtcStatusBox tone="ok" icon="pen" label="Signed" value={val} segs={segs}
