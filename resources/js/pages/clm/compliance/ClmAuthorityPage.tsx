@@ -18,7 +18,7 @@ import { saveBlobResponse } from '../../../utils/downloadFile';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { PER_PAGE, clmBlobProblem, clmListLoad } from '../shared/clmShared';
-import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
+import { ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
 
 const AUTH_NAME_MAX = 255;
 const AUTH_DESC_MAX = 500;
@@ -306,7 +306,6 @@ export function AuthorityForm(props: { existing: Authority | null; nextCode: str
   return (
     <MasterFormOverlay>
       <MasterFormBox className="auth-form" aria-label={title}>
-        <ClmKitFormStyles />
         <MasterPopupHeader form
           icon={AUTH_ICO}
           title={title}

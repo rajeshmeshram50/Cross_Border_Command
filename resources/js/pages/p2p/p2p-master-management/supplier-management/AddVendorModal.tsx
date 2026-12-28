@@ -152,7 +152,7 @@ export default function AddVendorModal(props: {
   const pendingGstTab = useRef(initialKycTab === 'gst');
   const [prevOpen, setPrevOpen] = useState(false);
 
-  type Opt = { value: string; label: string; reg?: string; code?: string };
+  type Opt = { value: string; label: string; reg?: string; code?: string; reason?: string; disabled?: boolean; disabledReason?: string };
   const [vendorTypeOpts, setVendorTypeOpts] = useState<Opt[]>([]);
   const [riskLevelOpts, setRiskLevelOpts] = useState<Opt[]>([]);
   const [behaviourOpts, setBehaviourOpts] = useState<Opt[]>([]);
@@ -162,7 +162,18 @@ export default function AddVendorModal(props: {
     id: string;
     name: string;
     country_id: string;
+    /** Inactive in the master: listed greyed out, not selectable. */
+    off?: boolean;
   }>>([]);
+  /* The supplier's saved master values with their names (from the edit load). The dropdowns hold active
+     rows only, so a value made inactive after saving is added back to its own list (as the Customer form does). */
+  const [savedMasters, setSavedMasters] = useState<{ risk?: Opt; segs: Opt[]; country?: Opt; state?: { id: string; name: string; country_id: string } }>({ segs: [] });
+  useEffect(() => {
+    const { risk, segs, country } = savedMasters;
+    if (risk) setRiskLevelOpts(l => (l.some(o => o.value === risk.value) ? l : [...l, risk]));
+    if (country) setCountryOpts(l => (l.some(o => o.value === country.value) ? l : [...l, country]));
+    if (segs.length) setSegmentOpts(l => { const miss = segs.filter(x => !l.some(o => o.value === x.value)); return miss.length ? [...l, ...miss] : l; });
+  }, [savedMasters, riskLevelOpts, countryOpts, segmentOpts]);
   const [stateCodeRows, setStateCodeRows] = useState<Array<{
     id: string;
     state_id: string;
@@ -272,6 +283,20 @@ export default function AddVendorModal(props: {
       supplierContacts.fillFromVendor(s.vendor.primary_address, s.vendor.extra_contacts);
       fillFromVendor(s.vendor);
       setProductMappings(s.productMappings);
+      {
+        const v = s.vendor as unknown as {
+          risk_level_id?: number | null; risk_level_name?: string | null;
+          segments?: Array<{ id: number | string; name?: string | null; code?: string | null; regulatory_status?: string | null }> | null;
+          primary_address?: { country_id?: number | null; country_name?: string | null; state_id?: number | null; state_name?: string | null } | null;
+        };
+        const pa = v.primary_address;
+        setSavedMasters({
+          risk: v.risk_level_id != null && v.risk_level_name ? { value: String(v.risk_level_id), label: v.risk_level_name, disabled: true, disabledReason: `${v.risk_level_name} · Inactive in the master · cannot be selected` } : undefined,
+          segs: (v.segments ?? []).filter(x => x.name).map(x => ({ value: String(x.id), label: String(x.name), code: x.code ?? undefined, reg: x.regulatory_status ?? undefined, reason: 'Inactive segment · cannot be selected' })),
+          country: pa?.country_id != null && pa.country_name ? { value: String(pa.country_id), label: pa.country_name, disabled: true, disabledReason: `${pa.country_name} · Inactive in the master · cannot be selected` } : undefined,
+          state: pa?.state_id != null && pa.state_name ? { id: String(pa.state_id), name: pa.state_name, country_id: String(pa.country_id ?? '') } : undefined,
+        });
+      }
     },
     onFailed: () => {
       toast.error('Load failed', 'Could not load the supplier — closing the form.');
@@ -362,18 +387,18 @@ export default function AddVendorModal(props: {
   const mapsLinkOk = /^https?:\/\/[^\s]+$/i.test(googleLocation.trim());
 
   /* The master bundle holds only India's states; other countries' states load when the country is picked. */
-  const [extraStateRows, setExtraStateRows] = useState<Record<string, Array<{ id: string; name: string; country_id: string }>>>({});
+  const [extraStateRows, setExtraStateRows] = useState<Record<string, Array<{ id: string; name: string; country_id: string; off?: boolean }>>>({});
   const statesAsked = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!country || countryOpts.length === 0) return;   // wait for the bundle: it may already hold this country
     if (stateRows.some(r => r.country_id === country) || statesAsked.current.has(country)) return;
     statesAsked.current.add(country);
-    api.get<{ states?: Array<{ id: number | string; name?: string | null; country_id?: number | string | null }> }>(
+    api.get<{ states?: Array<{ id: number | string; name?: string | null; country_id?: number | string | null; status?: string | null }> }>(
       '/vendors/master-bundle/states', { params: { country_id: country } },
     )
       .then(r => {
         const rows = (r.data?.states ?? [])
-          .map(s => ({ id: String(s.id), name: String(s.name ?? ''), country_id: String(s.country_id ?? '') }))
+          .map(s => ({ id: String(s.id), name: String(s.name ?? ''), country_id: String(s.country_id ?? ''), off: String(s.status ?? '').trim().toLowerCase() === 'inactive' }))
           .filter(s => s.name !== '');
         setExtraStateRows(prev => ({ ...prev, [country]: rows }));
       })
@@ -382,13 +407,17 @@ export default function AddVendorModal(props: {
 
   const stateOpts = useMemo<Opt[]>(() => {
     const all = [...stateRows, ...Object.values(extraStateRows).flat()];
+    // The saved State stays listed even when it is now inactive (state lists hold active rows only).
+    const st = savedMasters.state;
+    const offId = st && !all.some(r => r.id === st.id) ? st.id : null;
+    if (st && offId) all.push(st);
     const filtered = country
       ? all.filter(r => r.country_id === country)
       : all;
     return filtered
-      .map(r => ({ value: r.id, label: r.name }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [stateRows, extraStateRows, country]);
+      .map((r): Opt => (r.id === offId || ('off' in r && r.off) ? { value: r.id, label: r.name, disabled: true, disabledReason: `${r.name} · Inactive in the master · cannot be selected` } : { value: r.id, label: r.name }))
+      .sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled) || a.label.localeCompare(b.label));
+  }, [stateRows, extraStateRows, country, savedMasters.state]);
   const effectiveScope: 'domestic' | 'international' | null = useMemo(() => {
     const name = (countryOpts.find(o => o.value === country)?.label ?? '').trim().toLowerCase();
     if (name) return name === 'india' ? 'domestic' : 'international';
@@ -550,7 +579,7 @@ export default function AddVendorModal(props: {
   }, []);
 
   useEffect(() => {
-    type IdRow = { id: number | string };
+    type IdRow = { id: number | string; status?: string | null };
     type NamedRow = IdRow & { name?: string | null };
     type Bundle = {
       vendor_types: NamedRow[];
@@ -571,10 +600,16 @@ export default function AddVendorModal(props: {
       gst_percentage: Array<IdRow & { percentage?: number | string | null }>;
     };
 
+    /* Bundle rows with status 'inactive' are listed after the active ones, greyed out and not selectable. */
+    const isOff = (r: IdRow) => String(r.status ?? '').trim().toLowerCase() === 'inactive';
     const toOpt = (rows: NamedRow[]): Opt[] =>
       (rows || [])
-        .map(r => ({ value: String(r.id), label: String(r.name ?? '') }))
-        .filter(o => o.value !== '' && o.label !== '');
+        .map((r): Opt => {
+          const label = String(r.name ?? '');
+          return isOff(r) ? { value: String(r.id), label, disabled: true, disabledReason: `${label} · Inactive in the master · cannot be selected` } : { value: String(r.id), label };
+        })
+        .filter(o => o.value !== '' && o.label !== '')
+        .sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled));
 
     const hydrate = (b: Bundle) => {
       setVendorTypeOpts(toOpt(b.vendor_types));
@@ -588,7 +623,8 @@ export default function AddVendorModal(props: {
       }
       setSegmentOpts(
         (b.segments || [])
-          .map(r => ({ value: String(r.id), label: String(r.title ?? r.name ?? ''), reg: (r as { regulatory_status?: string }).regulatory_status, code: (r as { code?: string }).code }))
+          .map(r => ({ value: String(r.id), label: String(r.title ?? r.name ?? ''), reg: (r as { regulatory_status?: string }).regulatory_status, code: (r as { code?: string }).code,
+            ...(isOff(r) ? { reason: 'Inactive segment · cannot be selected' } : {}) }))
           .filter(o => o.value !== '' && o.label !== '')
       );
       setCountryOpts(toOpt(b.countries));
@@ -609,6 +645,7 @@ export default function AddVendorModal(props: {
             id: String(r.id),
             name: String(r.name ?? ''),
             country_id: String(r.country_id ?? ''),
+            off: isOff(r),
           }))
           .filter(r => r.name !== '')
       );

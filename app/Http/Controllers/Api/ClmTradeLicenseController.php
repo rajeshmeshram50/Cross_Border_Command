@@ -174,10 +174,10 @@ class ClmTradeLicenseController extends Controller
         if ($msg = \App\Support\ClmMasterAccess::accessDenial($request->user(), 'clm.trade_licenses', 'import')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
-        $names = $this->clmBranchAuthorityNames($request->user());
+        $names = $this->clmBranchAuthorityNames($request->user(), $request->integer('branch_id') ?: null);
         $authMap = \App\Models\ClmAuthority::where('client_id', $request->user()->client_id)->pluck('name', 'id')->all();
-        return $this->clmTemplateWithExisting(\App\Support\ClmImportTemplate::spec('trade-licenses', $names), $request->user(), \App\Models\ClmTradeLicense::class, ['Licence Code', 'Licence Name', 'Issuing Authority', 'Validity', 'Status'], function ($r) use ($authMap) {
-            return [$r->code, $r->name, $this->clmAuthorityLabels($r->authority, $authMap), $r->validity, ucfirst((string) $r->status)];
+        return $this->clmTemplateWithExisting(\App\Support\ClmImportTemplate::spec('trade-licenses', $names), $request->user(), \App\Models\ClmTradeLicense::class, ['Licence Code', 'Licence Name', 'Issuing Authority', 'Status'], function ($r) use ($authMap) {
+            return [$r->code, $r->name, $this->clmAuthorityLabels($r->authority, $authMap), ucfirst((string) $r->status)];
         });
     }
 
@@ -190,12 +190,12 @@ class ClmTradeLicenseController extends Controller
         }
         $request->query->remove('per_page');
         $request->query->remove('page');
-        $rows = $this->clmExportFromQuery($this->listQuery($request, $user), ['code', 'name', 'authority', 'validity', 'status']);
+        $rows = $this->clmExportFromQuery($this->listQuery($request, $user), ['code', 'name', 'authority', 'status']);
         $authMap = \App\Models\ClmAuthority::where('client_id', $user->client_id)->pluck('name', 'id')->all();
         $out = array_map(fn ($r) => [
-            $r['code'], $r['name'], $this->clmAuthorityLabels($r['authority'] ?? '', $authMap), $r['validity'], ucfirst((string) $r['status']),
+            $r['code'], $r['name'], $this->clmAuthorityLabels($r['authority'] ?? '', $authMap), ucfirst((string) $r['status']),
         ], $rows);
-        return $this->clmExportFile((string) $request->input('format', 'xlsx'), 'CLM_Trade_Licenses', ['Licence Code', 'Licence Name', 'Issuing Authority', 'Validity', 'Status'], $out);
+        return $this->clmExportFile((string) $request->input('format', 'xlsx'), 'CLM_Trade_Licenses', ['Licence Code', 'Licence Name', 'Issuing Authority', 'Status'], $out);
     }
 
     public function update(Request $request, $id)

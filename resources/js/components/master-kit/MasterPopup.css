@@ -210,7 +210,7 @@
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 20px; height: 20px; margin-left: 6px; padding: 0 6px; border-radius: 999px;
   font-size: 10.5px; font-weight: 900; letter-spacing: 0; color: #fff;
-  background: linear-gradient(135deg, #22d3ee, #0891b2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
 }
 
 /* The table: its wrapper's top band carries the header gradient. */
@@ -283,7 +283,7 @@
 .mk-pop-cnt {
   display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 10px; border-radius: 999px; white-space: nowrap;
   font-size: 10px; font-weight: 800; line-height: 1; color: #fff;
-  background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6);
 }
 .mk-pop-search__x {
   flex-shrink: 0; width: 22px; height: 22px; padding: 0;
@@ -347,7 +347,7 @@
 .mk-choice__ico svg { width: 20px; height: 20px; }
 .mk-choice.is-on .mk-choice__ico {
   color: #fff; border-color: transparent;
-  background: linear-gradient(140deg, #22d3ee, #0891b2 55%, #0e7490) border-box;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn) border-box;
   box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .8);
 }
 .mk-choice__tag {
@@ -365,7 +365,7 @@
 .mk-choice__ico + .mk-choice__radio { margin-left: auto; }
 .mk-choice__radio i { width: 0; height: 0; border-radius: 50%; transition: width .15s, height .15s; }
 .mk-choice.is-on .mk-choice__radio { border-color: #0891b2; }
-.mk-choice.is-on .mk-choice__radio i { width: 10px; height: 10px; background: linear-gradient(135deg, #22d3ee, #0891b2); }
+.mk-choice.is-on .mk-choice__radio i { width: 10px; height: 10px; background: var(--mk-grad-btn); }
 .mk-choice__t { font-size: 14.5px; font-weight: 800; line-height: 1.25; color: #0f2b3d; }
 .mk-choice__d { font-size: 12px; font-weight: 500; line-height: 1.45; color: #5b7688; }
 .mk-choice__pts { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; padding-top: 10px; border-top: 1px dashed #d7eef4; }

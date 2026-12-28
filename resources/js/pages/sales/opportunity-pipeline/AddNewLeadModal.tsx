@@ -117,6 +117,7 @@ export default function AddNewLeadModal(props: {
       .then(b => {
         if (!alive) return;
         const cs = (b?.countries ?? [])
+          .filter((c: any) => String(c?.status ?? '').trim().toLowerCase() !== 'inactive')
           .map((c: any) => ({ id: Number(c.id), name: String(c.name ?? '').trim() }))
           .filter((c: { name: string }) => c.name);
         const st = (b?.states ?? [])

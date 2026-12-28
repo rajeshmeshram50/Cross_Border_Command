@@ -701,10 +701,12 @@ export function SegmentPicker(props: {
               {list.map(o => {
                 const on = picked.has(o.value);
                 const off = !on && blocked.has(o.value);
+                /* A picked segment that is blocked (inactive / no rule) stays greyed while ticked; it can still be unticked. */
+                const dim = on && blocked.has(o.value);
                 return (
                   <button key={o.value} type="button" role="option" aria-selected={on} aria-disabled={off || undefined}
-                    className={`sup-seg-opt${on ? ' is-on' : ''}${off ? ' is-off' : ''}`}
-                    title={off ? (o.reason ?? (props.disabledHint ? `${o.label} — ${props.disabledHint}` : undefined)) : undefined}
+                    className={`sup-seg-opt${on ? ' is-on' : ''}${off ? ' is-off' : ''}${dim ? ' is-dim' : ''}`}
+                    title={off || dim ? (o.reason ?? (props.disabledHint ? `${o.label} — ${props.disabledHint}` : undefined)) : undefined}
                     onClick={() => toggleOpt(o.value)}>
                     <span className="sup-seg-box">{MAP_ICO.check}</span>
                     {o.code && <span className="sup-seg-code">{o.code}</span>}

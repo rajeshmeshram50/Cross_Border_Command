@@ -1,7 +1,7 @@
 import { useDeferredValue, useMemo, useState, type MouseEvent } from 'react';
 import { CdeSvg } from './ClmDocChrome';
 import {
-  PH_FIELDS, TABLE_COLUMNS, TABLE_MARKER, buildTableHtml, columnsInTable, replaceTableHtml, tokensIn,
+  PH_FIELDS, withContactDesignation, TABLE_COLUMNS, TABLE_MARKER, buildTableHtml, columnsInTable, replaceTableHtml, tokensIn,
   type PhAccess, type PhField, type PhGroup, type TableKind,
 } from '../placeholder-catalog';
 
@@ -70,9 +70,14 @@ type Props = {
   onReplaceHtml: (html: string) => void;
   /** Locks the Product placeholders (Case to Case contracts have no product data). Other callers leave it off. */
   lockProduct?: boolean;
+  /** Adds Contact Designation to the party groups (Case to Case contracts only). */
+  contactDesignation?: boolean;
 };
 
-export default function ClmPlaceholderPanel({ access, detailsLabel, content, onInsertText, onInsertHtml, onReplaceHtml, lockProduct }: Props) {
+export default function ClmPlaceholderPanel({ access, detailsLabel, content, onInsertText, onInsertHtml, onReplaceHtml, lockProduct, contactDesignation }: Props) {
+  const groups = useMemo(() => (contactDesignation
+    ? GROUPS.map(g => (g.k === 'customer' || g.k === 'consignee' || g.k === 'supplier') ? { ...g, f: withContactDesignation(g.f) } : g)
+    : GROUPS), [contactDesignation]);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<Partial<Record<GroupKey, boolean>>>({});
   const [cols, setCols] = useState<Record<TableKind, Set<string>>>(() => ({
@@ -89,14 +94,14 @@ export default function ClmPlaceholderPanel({ access, detailsLabel, content, onI
   const kind = access.supplier ? 'Purchase' : anyParty ? 'Sales' : 'No party selected';
   const needle = q.trim().toLowerCase();
 
-  const rows = [...GROUPS]
+  const rows = [...groups]
     .sort((a, b) => Number(can(b.k)) - Number(can(a.k)))
     .map(g => ({ g, items: needle ? g.f.filter(f => `${f.label} ${f.token} ${g.t}`.toLowerCase().includes(needle)) : g.f }))
     .filter(r => !needle || r.items.length);
 
   let usedCount = 0;
   let available = 0;
-  GROUPS.forEach(g => {
+  groups.forEach(g => {
     if (g.table || !can(g.k)) return;
     available += g.f.length;
     usedCount += g.f.filter(f => used.has(f.token)).length;

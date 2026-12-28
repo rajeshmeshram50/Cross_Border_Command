@@ -423,7 +423,7 @@ span.mk-count:hover { transform: none; filter: none; }
 .mk-switch { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 4px; border: 0; background: transparent; cursor: pointer; }
 .mk-switch__tr { position: relative; flex: 0 0 40px; width: 40px; height: 22px; border-radius: 999px; background: #cbd5e1; transition: background .2s, box-shadow .2s; }
 .mk-switch__tr > span { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, .3); transition: transform .2s; }
-.mk-switch.is-on .mk-switch__tr { background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: 0 3px 8px -4px rgba(8, 145, 178, .8); }
+.mk-switch.is-on .mk-switch__tr { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 3px 8px -4px rgba(8, 145, 178, .8); }
 .mk-switch.is-on .mk-switch__tr > span { transform: translateX(18px); }
 .mk-switch:not(:disabled):hover .mk-switch__tr { filter: brightness(1.05); box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }
 .mk-switch:disabled { cursor: not-allowed; opacity: .5; }

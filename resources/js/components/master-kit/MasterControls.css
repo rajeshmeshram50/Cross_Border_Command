@@ -79,7 +79,7 @@
 
 /* ── Checkbox row and tick tiles ── */
 .mk-check {
-  --mk-ck: linear-gradient(135deg, #22d3ee, #0891b2); --mk-ck-line: #a5e6f1;
+  --mk-ck: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); --mk-ck-line: #a5e6f1;
   position: relative; display: flex; align-items: center; gap: 10px; margin: 0; padding: 11px 12px;
   border: 1.5px solid #dfeaf0; border-radius: 12px; background: #fff; color: #334155;
   font: 600 12.5px/1.4 var(--mk-font); cursor: pointer; transition: border-color .15s, background .15s;
@@ -89,7 +89,7 @@
   flex: 0 0 20px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 20px; height: 20px;
   border: 1.5px solid var(--mk-ck-line, #a5e6f1); border-radius: 6px; background: #fff; color: transparent;
 }
-.is-on > .mk-check__box { border-color: transparent; background: var(--mk-ck, linear-gradient(135deg, #22d3ee, #0891b2)) border-box; color: #fff; }
+.is-on > .mk-check__box { border-color: transparent; background: var(--mk-ck, linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn)) border-box; color: #fff; }
 .mk-check:focus-within { box-shadow: 0 0 0 3px rgba(34, 211, 238, .16); }
 .mk-check.is-on { border-color: #67d8eb; background: #ecfeff; color: #0c3a4a; }
 .mk-check.is-danger { --mk-ck: linear-gradient(135deg, #f43f5e, #e11d48); --mk-ck-line: #fda4af; }
@@ -146,7 +146,7 @@
   border: 1px solid #c9eef5; border-radius: 8px; background: #fff; color: #0e7490; cursor: pointer; transition: background .15s, color .15s, border-color .15s;
 }
 .mk-ib--md { width: 34px; height: 34px; border-radius: 10px; }
-.mk-ib:is(:hover, .is-on):not(:disabled) { border-color: transparent; background: linear-gradient(135deg, #22d3ee, #0891b2) border-box; color: #fff; }
+.mk-ib:is(:hover, .is-on):not(:disabled) { border-color: transparent; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn) border-box; color: #fff; }
 .mk-ib.is-danger:hover:not(:disabled) { border-color: #fecdd3; background: #fff1f2; color: #e11d48; }
 .mk-ib:disabled { opacity: .55; cursor: not-allowed; }
 .mk-ib[aria-busy] { opacity: 1; cursor: progress; }
@@ -171,7 +171,7 @@
 .mk-ina__b:is(:hover, .is-on):not(:disabled) { background: #fff; color: #0891b2; box-shadow: 0 2px 6px -2px rgba(8, 145, 178, .4); }
 .mk-ina__b:active:not(:disabled) { transform: scale(.92); }
 .mk-ina__b:disabled { opacity: .5; cursor: not-allowed; }
-.mk-ina__b.is-primary, .mk-ina__b.is-primary:hover:not(:disabled) { margin-left: 3px; background: linear-gradient(135deg, #22d3ee, #0891b2 55%, #0e7490); color: #fff; box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .7); }
+.mk-ina__b.is-primary, .mk-ina__b.is-primary:hover:not(:disabled) { margin-left: 3px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff; box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .7); }
 .mk-ina__b.is-primary:hover:not(:disabled) { filter: brightness(1.08); }
 [data-bs-theme="dark"] .mk-ina__btns { border-color: rgba(34, 211, 238, .2); background: rgba(34, 211, 238, .06); }
 [data-bs-theme="dark"] .mk-ina__b:not(.is-primary) { color: #67e8f9; }

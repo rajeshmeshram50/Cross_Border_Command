@@ -1232,7 +1232,10 @@ class ClmSignatureController extends Controller
             if ($type === '') continue;
             if (($id === null || $id === '') && ($dbId === null || $dbId === '')) continue;
             [$model, $modelName] = $this->ctcLivePartyModel($type, $id, (int) $c->client_id, $dbId, $c->branch_id);
-            if ($model) $html = self::replacePartyNamespaceTokens($html, $model, $modelName);
+            if (!$model) continue;
+            // The signing contact saved on the counterparty first, then the master (shared replacer).
+            $html = \App\Support\CtcPartyContact::apply($html, (array) $cp, $model, $modelName);
+            $html = self::replacePartyNamespaceTokens($html, $model, $modelName);
         }
 
         $pattern = $keepSignature ? '/\{\{\s*(?!signature\s*\}\})[^{}]*\}\}/i' : '/\{\{[^{}]*\}\}/';

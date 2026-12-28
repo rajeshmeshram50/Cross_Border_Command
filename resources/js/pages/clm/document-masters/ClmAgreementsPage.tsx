@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
-import { CLM_CSS, clmDate, loadFailed, plural } from '../shared/clmShared';
+import { clmDate, loadFailed, plural } from '../shared/clmShared';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterTabs, MasterSubTabs, MasterIcon,
@@ -216,7 +216,6 @@ export default function ClmAgreementsPage() {
 
   return (
     <MasterPage className="clm-page cdl-page">
-      {wizard && <style>{CLM_CSS}</style>}
       <MasterHeader
         icon={ICON.users}
         title="Agreements Master"

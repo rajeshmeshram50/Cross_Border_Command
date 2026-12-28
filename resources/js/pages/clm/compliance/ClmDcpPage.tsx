@@ -7,7 +7,7 @@ import { Shimmer, ShimmerTable } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
 import { useSelectionLock } from '../../../hooks/useSelectionLock';
 import { bustAllMasterBundles } from '../../../utils/bustMasterBundles';
-import { CLM_CSS, PER_PAGE, plural } from '../shared/clmShared';
+import { PER_PAGE, plural } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
 import MasterBackButton from '../../../components/ui/MasterBackButton';
 import {
@@ -121,20 +121,17 @@ export function SegmentRuleQuickAdd({ segmentCode, authorities, onClose, onSaved
 }) {
   const toast = useToast();
   return (
-    <>
-      <style>{CLM_CSS}</style>
-      <SegmentRuleModal
-        prefillSegmentCode={segmentCode}
-        existing={null}
-        authorities={authorities}
-        onClose={onClose}
-        onSave={async (form, ruleId) => {
-          const res = await saveSegmentRule(toast, form, ruleId);
-          if (res === true) { onSaved?.(); onClose(); return; }
-          return res;
-        }}
-      />
-    </>
+    <SegmentRuleModal
+      prefillSegmentCode={segmentCode}
+      existing={null}
+      authorities={authorities}
+      onClose={onClose}
+      onSave={async (form, ruleId) => {
+        const res = await saveSegmentRule(toast, form, ruleId);
+        if (res === true) { onSaved?.(); onClose(); return; }
+        return res;
+      }}
+    />
   );
 }
 const docCountOf = (r: SegRule, key: keyof DocSelections) =>
@@ -301,7 +298,6 @@ export default function ClmDcpPage() {
 
   return (
     <MasterPage className="clm-page dcpl">
-      {modalOpen && <style>{CLM_CSS}</style>}
 
       <MasterHeader
         icon={ICO.hDcp}
@@ -428,7 +424,7 @@ const DOC_SHIM: Record<string, [number | string, number, number]> = {
 const DOC_SHIM_ROWS = Array.from({ length: SR_DOC_PAGE }, (_, i) => i);
 const docShimCell = (key: string, left?: boolean) => {
   const [w, h, r] = DOC_SHIM[key] ?? ['60%', 12, 4];
-  return <Shimmer width={w} height={h} radius={r} style={left ? undefined : { margin: '0 auto' }} />;
+  return <Shimmer width={w} height={h} radius={r} className={left ? undefined : 'dcp-shim-c'} />;
 };
 const CAT_NOUN: Record<keyof DocSelections, string> = { kyc: 'KYC Document', dd: 'DD Document', tl: 'Trade License', qc: 'QC Document' };
 const CAT_URL: Record<keyof DocSelections, string> = {
@@ -471,6 +467,7 @@ function SegmentRuleModal(props: {
   const [segTotal, setSegTotal] = useState(0);
   const [segRegTotal, setSegRegTotal] = useState(0);
   const [segLoading, setSegLoading] = useState(false);
+  const [segPage, setSegPage] = useState(1);
   const segReq = useRef(0);
   const [docSel, setDocSel]   = useState<DocSelections>(existing?.doc_selections ?? {});
   const [activeCat, setActiveCat] = useState<keyof DocSelections>(SR_CATS[0].key);
@@ -531,12 +528,13 @@ function SegmentRuleModal(props: {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    setSegPage(1);
     if (!reg) { setSegOpts([]); setSegTotal(0); setSegRegTotal(0); return; }
     const req = ++segReq.current;
     setSegLoading(true);
     const t = window.setTimeout(() => {
       api.get<{ data: Segment[]; total: number }>('/clm/segments', {
-        params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, lite: 1 },
+        params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, page: 1, lite: 1 },
       }).then(({ data }) => {
         if (req !== segReq.current) return;
         setSegOpts(data.data ?? []);
@@ -547,6 +545,26 @@ function SegmentRuleModal(props: {
     }, segQ ? 300 : 0);
     return () => window.clearTimeout(t);
   }, [reg, segQ]);
+
+  // Scrolled to the end of the segment list: append the next page (same status and search).
+  const loadMoreSegs = () => {
+    if (!reg || segLoading || segOpts.length >= segTotal) return;
+    const req = ++segReq.current;
+    const next = segPage + 1;
+    setSegLoading(true);
+    api.get<{ data: Segment[]; total: number }>('/clm/segments', {
+      params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, page: next, lite: 1 },
+    }).then(({ data }) => {
+      if (req !== segReq.current) return;
+      setSegOpts(prev => {
+        const seen = new Set(prev.map(x => x.code));
+        return [...prev, ...(data.data ?? []).filter(x => !seen.has(x.code))];
+      });
+      setSegTotal(data.total ?? 0);
+      setSegPage(next);
+    }).catch(() => {})
+      .finally(() => { if (req === segReq.current) setSegLoading(false); });
+  };
 
   const segMore = segOpts.length < segTotal ? segTotal : null;
   const segments = useMemo(() => {
@@ -740,7 +758,7 @@ function SegmentRuleModal(props: {
                 <MasterField label="Segment" required error={errors.seg}
                   badge={reg ? `${segRegTotal} available` : undefined}>
                   <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart noun="segment" menuMinWidth={460} rows={5}
-                    disabled={!reg} loading={segLoading} onSearch={setSegQ} total={segMore}
+                    disabled={!reg} loading={segLoading} onSearch={setSegQ} total={segMore} onMore={loadMoreSegs}
                     placeholder={reg ? `Select ${regLabel} Segment` : 'Select Regulatory Status First'}
                     searchPlaceholder="Search segment name or SG code"
                     groupTitle={`${regLabel} Segments · Segment Master`}
