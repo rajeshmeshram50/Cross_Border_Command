@@ -97,6 +97,8 @@ export default function ClmDocTypeModal({ kind: kindKey = 'trade', existing, cod
     const text = desc.trim().replace(/\s+/g, ' ');
     const next: { name?: string; desc?: string } = {};
     if (!value) next.name = `Enter ${article} ${nounLc}`;
+    // Starts with a letter (numbers may follow): "123" or "2024 Supply" is not a name.
+    else if (!/^[A-Za-z]/.test(value)) next.name = `${kind.noun} must start with a letter`;
     else if (value.length < kind.nameMin) next.name = `${kind.noun} must be at least ${kind.nameMin} characters`;
     else if (names.some(n => n.id !== existing?.id && n.name.trim().toLowerCase() === value.toLowerCase())) next.name = `This ${nounLc} already exists`;
     if (kind.desc && !text) next.desc = 'Enter a description';

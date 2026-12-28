@@ -244,6 +244,9 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     [knownSegments, segments],
   );
   const ccBlocked = segInfo?.buyer_consignee === 'not_allowed';
+  /* Editing a saved record: Stage 1 (type, title, document type, regulatory status, segment, purpose, parties) is frozen;
+     only the content (Stage 2) changes. A new draft saved mid-way stays editable. */
+  const frozen1 = !!existing?.id;
 
   // Step 2 fields
   const [content, setContent] = useState('');
@@ -996,8 +999,8 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                 <MasterField label={`${kind.noun} ID`}>
                   <ClmAutoCode value={headerCode} label={`${kind.noun} ID`} />
                 </MasterField>
-                <MasterField label={kind.typeLabel} required error={errors.name} onAdd={() => setQuickAddOpen(true)} addTitle={`Add ${kind.typeLabel}`}>
-                  <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart noun="type" menuMinWidth={420} rows={5}
+                <MasterField label={kind.typeLabel} required error={errors.name} onAdd={frozen1 ? undefined : () => setQuickAddOpen(true)} addTitle={`Add ${kind.typeLabel}`}>
+                  <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart noun="type" menuMinWidth={420} rows={5} disabled={frozen1}
                     placeholder={`Select ${kind.typeLabel}`}
                     searchPlaceholder={`Search ${kind.typeLabel.toLowerCase()} or ID`}
                     groupTitle={`${kind.typeLabel}s`}
@@ -1006,25 +1009,25 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                     onChange={v => { setName(v[0] ?? ''); clearErr('name'); }} />
                 </MasterField>
                 <MasterField label={`${kind.noun} Title`} required error={errors.title} extra={<ClmCharCount len={title.length} max={TITLE_MAX} />}>
-                  <MasterInput maxLength={TITLE_MAX} value={title} placeholder={kind.titlePh}
+                  <MasterInput maxLength={TITLE_MAX} value={title} placeholder={kind.titlePh} disabled={frozen1}
                     onChange={e => { setTitle(capitalizeFirst(e.target.value.slice(0, TITLE_MAX))); clearErr('title'); }} />
                 </MasterField>
                 <MasterField label="Document Type" required error={errors.docType}>
-                  <MasterPicker single flat hideCount searchable={false} rowIcon={false}
+                  <MasterPicker single flat hideCount searchable={false} rowIcon={false} disabled={frozen1}
                     placeholder="Select document type" groupTitle="Document types" noun="document type"
                     selected={docType ? [docType] : []} options={docTypeOptions}
                     onChange={v => { if (v[0]) { setDocType(v[0]); clearErr('docType'); } }} />
                 </MasterField>
                 <MasterField label="Regulatory Status" required error={errors.reg}>
-                  <MasterPicker single flat hideCount searchable={false} rowIcon={false}
+                  <MasterPicker single flat hideCount searchable={false} rowIcon={false} disabled={frozen1}
                     placeholder="Select regulatory status" groupTitle="Regulatory status" noun="regulatory status"
                     selected={regulatory ? [regulatory] : []} options={REG_OPTIONS}
                     onChange={v => { if (v[0] === 'highly' || v[0] === 'less') pickRegulatory(v[0]); }} />
                 </MasterField>
-                <MasterField label="Segment" required error={errors.segment} onAdd={() => setSegAddOpen(true)} addTitle="Add Segment"
+                <MasterField label="Segment" required error={errors.segment} onAdd={frozen1 ? undefined : () => setSegAddOpen(true)} addTitle="Add Segment"
                   badge={regulatory ? `${segmentOptions.length} available` : undefined}>
                   <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart noun="segment" menuMinWidth={460} rows={5}
-                    disabled={!regulatory}
+                    disabled={frozen1 || !regulatory}
                     placeholder={regulatory ? `Select ${regLabel.toLowerCase()} segment` : 'Select regulatory status first'}
                     searchPlaceholder="Search segment name or SG code"
                     groupTitle={`${regLabel} Segments · Segment Master`}
@@ -1040,10 +1043,13 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                     onChange={v => pickSegment(v[0] ?? '')} />
                 </MasterField>
                 <MasterField label={`${kind.noun} Purpose`} required error={errors.purpose} extra={<ClmCharCount len={purpose.length} max={PURPOSE_MAX} />} className="tdwz-span3">
-                  <MasterInput maxLength={PURPOSE_MAX} value={purpose} placeholder={kind.purposePh}
+                  <MasterInput maxLength={PURPOSE_MAX} value={purpose} placeholder={kind.purposePh} disabled={frozen1}
                     onChange={e => { setPurpose(e.target.value.slice(0, PURPOSE_MAX)); clearErr('purpose'); }} />
                 </MasterField>
               </MasterFormGrid>
+              {frozen1 && (
+                <MasterFieldNote>{WZ_ICON.lock} Details and parties are locked while editing — only the {word} content can be changed.</MasterFieldNote>
+              )}
               {segInfo && (
                 <MasterFieldNote>
                   <span>Customer ≠ Consignee for <b><MkClip text={segInfo.name} max={40} /></b>: <b>{segInfo.buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed'}</b>{ccBlocked && ' — only Customer can be selected.'}</span>
@@ -1068,7 +1074,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                       const inBoth = custPick === 'both' && c.key !== 'both';
                       const frozen = !!custPick && !on && !inBoth;
                       const ccOff = ccBlocked && c.key !== 'customer';
-                      const off = supCount > 0 || inBoth || frozen || ccOff;
+                      const off = frozen1 || supCount > 0 || inBoth || frozen || ccOff;
                       const pickedTitle = CUST_SIDES.find(x => x.key === custPick)?.title;
                       const why = inBoth ? 'Already included in Both'
                         : frozen && !supCount ? `Only one party can be selected — clear ${pickedTitle} first`
@@ -1093,14 +1099,14 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                     <span className="tdwz-sec__ic">{WZ_ICON.box}</span>
                     <span className="tdwz-sec__tx"><b>Supplier</b><small>Every supplier category this {word} applies to — pick any</small></span>
                     <span className={`tdwz-pill${supCount ? ' is-on' : ''}`}>{supCount} of {supplierPickable.length} selected</span>
-                    <button type="button" className="tdwz-all" disabled={!!custPick} onClick={toggleAllSuppliers}>{supAllOn ? 'Clear all' : 'Select all'}</button>
+                    <button type="button" className="tdwz-all" disabled={frozen1 || !!custPick} onClick={toggleAllSuppliers}>{supAllOn ? 'Clear all' : 'Select all'}</button>
                   </header>
                   {custPick && <div className="tdwz-lock">{WZ_ICON.lock}Customer side is selected — clear the customer selection to choose suppliers.</div>}
                   <div className="tdwz-sup">
                     {PARTY_SUPPLIER.map(p => {
                       const on = parties.has(p.value);
                       const blocked = !kind.supplierOk(p.value) && !on;
-                      const off = !!custPick || blocked;
+                      const off = frozen1 || !!custPick || blocked;
                       return (
                         <button key={p.value} type="button" role="checkbox" aria-checked={on} disabled={off}
                           title={blocked && !custPick ? `Not available for ${nounLc}s` : undefined}
