@@ -787,6 +787,10 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::get   ('/clm/leads/{leadId}/agreement-applicable',    [ClmAgreementController::class, 'applicableForLead'])->whereNumber('leadId');
     Route::post  ('/clm/leads/{leadId}/doc-needs',               [ClmAgreementController::class, 'setLeadDocNeed'])->whereNumber('leadId');
+    Route::get   ('/clm/leads/{leadId}/doc-versions',            [\App\Http\Controllers\Api\ClmDocumentVersionController::class, 'index'])->whereNumber('leadId');
+    Route::post  ('/clm/leads/{leadId}/doc-versions',            [\App\Http\Controllers\Api\ClmDocumentVersionController::class, 'store'])->whereNumber('leadId');
+    Route::get   ('/clm/doc-versions/{id}',                      [\App\Http\Controllers\Api\ClmDocumentVersionController::class, 'show'])->whereNumber('id');
+    Route::post  ('/clm/doc-versions/{id}/review',               [\App\Http\Controllers\Api\ClmDocumentVersionController::class, 'review'])->whereNumber('id');
     Route::get   ('/clm/buyer-profile',                          [ClmBuyerProfileController::class, 'index']);
     Route::get   ('/clm/supplier-profile',                       [ClmSupplierProfileController::class, 'index']);
 
