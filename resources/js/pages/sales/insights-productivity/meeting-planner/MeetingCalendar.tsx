@@ -103,12 +103,12 @@ export default function MeetingCalendar({ query, cache, version, mode, sub, onSu
   }, [qKey, from, to, today, version, retry, cache]);
 
   /* The page scrolls inside the planner's scroll area, not the window: size the sticky side panel to that area
-     (less the 12px top offset and 12px air below), so it never outgrows it and slides under the toolbar. */
+     (less the 8px top offset and 8px air below, the page padding), so it never outgrows it and slides under the toolbar. */
   const [side, setSide] = useState<HTMLElement | null>(null);
   useEffect(() => {
     const box = side?.closest<HTMLElement>('.mk-scroll');
     if (!side || !box) return;
-    const fit = () => side.style.setProperty('--mk-cal-side-h', `${Math.max(box.clientHeight - 24, 320)}px`);
+    const fit = () => side.style.setProperty('--mk-cal-side-h', `${Math.max(box.clientHeight - 16, 320)}px`);
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(box);

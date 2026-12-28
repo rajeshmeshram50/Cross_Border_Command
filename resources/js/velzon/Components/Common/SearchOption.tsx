@@ -57,7 +57,7 @@ function pathForId(id: string): string {
         case 'sales.lead_worksheet':  return '/sales/lead-worksheet';
         // "My Workplace" alias — same backing page as Lead Worksheet.
         case 'sales.workplace':       return '/sales/lead-worksheet';
-        case 'sales.todo':            return '/sales/todo';
+        case 'sales.todo':            return '/sales/meeting-planner';
         case 'sales.matrix_detail':   return '/sales/matrix';
         case 'sales.qpi':             return '/sales/qpi';
         // "Quotation Vs PI History" alias — same backing page as QPI.

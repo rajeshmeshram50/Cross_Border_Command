@@ -266,7 +266,7 @@ const getPagePath = (page: string, data?: any): string => {
         return qs ? `/sales/leads-details?${qs}` : '/sales/leads-details';
       }
       if (page === 'sales.workplace')       return '/sales/lead-worksheet';
-      if (page === 'sales.todo')            return '/sales/todo';
+      if (page === 'sales.todo')            return '/sales/meeting-planner';
       if (page === 'sales.matrix_detail')   return data?.oppId ? `/sales/matrix/${encodeOppId(data.oppId)}/stage/${encodeStage(data?.stage || 1)}` : '/sales/matrix';
       if (page === 'sales.qpi')             return '/sales/qpi';
       if (page === 'sales.quotation_vs_pi') return '/sales/qpi';
@@ -738,7 +738,8 @@ function DashboardRoutesInner({ user }: { user: any }) {
               <Route path="/sales/lead-worksheet" element={<SalesLeadWorksheet />} />
               <Route path="/sales/lead-distribution" element={<LeadDistributionPage />} />
               <Route path="/sales/leads-details" element={<SalesLeadsDetails />} />
-              <Route path="/sales/todo" element={<SalesTodo />} />
+              <Route path="/sales/meeting-planner" element={<SalesTodo />} />
+              <Route path="/sales/todo" element={<Navigate to="/sales/meeting-planner" replace />} />
               <Route path="/sales/matrix/:oppId/stage/:stage" element={<SalesMatrixDetail />} />
               <Route path="/sales/qpi" element={<SalesQPI />} />
               <Route path="/sales/sign-tracker" element={<SalesSignTracker />} />
