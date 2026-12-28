@@ -29,7 +29,7 @@ import CtcClarificationDrawer from './CtcClarificationDrawer';
 import CtcViewPopup from './CtcViewPopup';
 import './ctc.css';
 
-type Row = CtcContract & { dbId?: number; cpDeclined?: boolean };
+type Row = CtcContract & { dbId?: number; declined?: boolean; cpDeclined?: boolean };
 type TabKey = 'all' | 'pend' | 'rej' | 'dec' | 'sgn';
 type Lifecycle = { code: string; title: string; dbId: number; stage: number; versions: CtcVersion[]; signers: CtcSigner[]; approvers: CtcLogApprover[]; signatureRequestId: number | null };
 type ClarFor = { row: Row; approver?: string; createdBy?: string; list: Clarification[]; notes: NonNullable<Detail['notes']>; approvers: Approver[]; version?: number; sentAt?: string };
@@ -109,7 +109,7 @@ export default function ClmCaseToCasePage() {
   })), [rows, q]);
 
   const [known, setKnown] = useState<Record<number, RowExtra>>({});
-  const declined = (r: Row): boolean => !!(r.cpDeclined ?? (r.dbId ? known[r.dbId]?.declined : false));
+  const declined = (r: Row): boolean => !!(r.declined ?? r.cpDeclined ?? (r.dbId ? known[r.dbId]?.declined : false));
   const inTab = (r: Row, k: TabKey): boolean => (k === 'all'
     || (k === 'sgn' ? isSigned(r)
       : k === 'dec' ? declined(r)

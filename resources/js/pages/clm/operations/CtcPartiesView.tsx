@@ -16,6 +16,9 @@ export type CtcPartyRow = {
 
 /** The contract's signing contact, else the master's primary contact. */
 const contactOf = (p: CtcPartyRow, fetched: Record<string, string>): string => p.contact?.name || fetched[contactKey(p)] || '';
+/* The contact picked in Contract Reference is who the signature request goes to, so its email / phone win over the master's. */
+const emailOf = (p: CtcPartyRow): string => p.contact?.email || p.email;
+const phoneOf = (p: CtcPartyRow): string => p.contact?.phone || p.phone;
 
 type CommonProps = {
   parties: CtcPartyRow[];
@@ -114,8 +117,8 @@ function PartyCard({ p, index, contact, onRemove }: { p: CtcPartyRow; index: num
       <div className="cpc-ref"><span>{I.tag}Referred as</span><b title={p.referred}>{p.referred || '—'}</b></div>
       <div className="cpc-grid">
         {tile(I.user, 'Contact Person', contact)}
-        {tile(I.phone, 'Phone', p.phone)}
-        {tile(I.mail, 'Email', p.email)}
+        {tile(I.phone, 'Phone', phoneOf(p))}
+        {tile(I.mail, 'Email', emailOf(p))}
         {tile(I.pin, 'Location', p.country)}
       </div>
     </div>
@@ -168,8 +171,8 @@ function PartyView({ p, contact }: { p: CtcPartyRow; contact?: string }) {
       <div className="cpv-rows">
         {row(I.tag, 'Referred As', p.referred)}
         {row(I.user, 'Contact Person', contact)}
-        {row(I.mail, 'Email', p.email)}
-        {row(I.phone, 'Phone', p.phone)}
+        {row(I.mail, 'Email', emailOf(p))}
+        {row(I.phone, 'Phone', phoneOf(p))}
         {row(I.pin, 'Location', p.country)}
       </div>
     </div>
@@ -217,7 +220,7 @@ export function CtcPartyTable({ parties, locked, zIndex, code, onEdit, onRemove 
                 <td className="c">
                   <div className="cpt-ct">
                     <b title={contactOf(p, contacts) || undefined}>{contactOf(p, contacts) || '—'}</b>
-                    <small title={has(p.email) ? p.email : has(p.phone) ? p.phone : undefined}>{has(p.email) ? p.email : has(p.phone) ? p.phone : ''}</small>
+                    <small title={has(emailOf(p)) ? emailOf(p) : has(phoneOf(p)) ? phoneOf(p) : undefined}>{has(emailOf(p)) ? emailOf(p) : has(phoneOf(p)) ? phoneOf(p) : ''}</small>
                   </div>
                 </td>
                 <td className="c">
