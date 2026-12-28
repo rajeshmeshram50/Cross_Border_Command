@@ -311,10 +311,15 @@ class ClmClauseController extends Controller
         if ($search = trim((string) ($request->input('q') ?? $request->input('search', '')))) {
             /* A literal % or _ in the box is a character to find, not a wildcard. */
             $like = '%' . addcslashes($search, '%_\\') . '%';
-            $query->where(function ($w) use ($like, $search) {
+            /* The Clause Type ID (e.g. CLT-019) is on the type, not the clause: find the types it matches and search by their names. */
+            $typeQ = ClmClauseType::query()->where('code', 'ilike', $like);
+            MasterVisibility::applyReadScope($typeQ, $user, $request->integer('branch_id') ?: null);
+            $typeNames = $typeQ->limit(200)->pluck('name')->all();
+            $query->where(function ($w) use ($like, $search, $typeNames) {
                 $w->where('name', 'ilike', $like)
                     ->orWhere('code', 'ilike', $like)
                     ->orWhere('clause_type', 'ilike', $like)
+                    ->when($typeNames, fn ($q) => $q->orWhereIn('clause_type', $typeNames))
                     ->orWhere('party', 'ilike', $like)
                     ->orWhereHas('creator', fn ($c) => $c->where('name', 'ilike', $like));
                 \App\Support\ClmDateSearch::orWhereDateMatches($w, $search);

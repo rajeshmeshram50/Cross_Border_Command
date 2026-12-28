@@ -199,6 +199,7 @@ export default function ImportBulkSegments({ onClose, onImported }: { onClose: (
 
   return (
     <ImportBulkPopup
+      className="clm-ibp"
       dropNote="Excel (.xlsx) or CSV · up to 5 MB"
       badWhenInvalid
       {...flow.popup}

@@ -197,7 +197,7 @@
   transition: background .15s, color .15s, border-color .15s;
 }
 .mk-afp-del:hover { color: #fff; border-color: #dc2626; background: #dc2626; }
-.mk-afp-ft { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px; background: linear-gradient(180deg, #fbfeff, #f1f9fb); }
+.mk-afp-ft { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 20px; background: linear-gradient(180deg, #fbfeff, #f1f9fb); }
 .mk-afp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 22px; border-radius: 13px; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
 .mk-afp-btn--clear { border: 1px solid #fecaca; background: #fff; color: #dc2626; box-shadow: 0 1px 2px rgba(15, 23, 42, .06); }
 .mk-afp-btn--clear:hover { background: #fef2f2; }

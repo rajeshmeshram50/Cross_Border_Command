@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../../../api';
+import { useAuth } from '../../../contexts/AuthContext';
 import { MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterIcon, MasterField, MasterPicker, MkClip } from '../../../components/master-kit';
 import type { MasterPickOption } from '../../../components/master-kit/MasterPicker';
 
@@ -43,6 +44,10 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
   onClose: () => void; onSubmit: (data: CtcApprovalData) => Promise<boolean>;
 }) {
   const resubmit = mode === 'resubmit';
+  /* Only the drafter submits, and the backend refuses the drafter as an approver of their own agreement: keep them out of the list. */
+  const { user } = useAuth();
+  const meId = user?.id != null ? String(user.id) : '';
+  const meEmail = String(user?.email ?? '').trim().toLowerCase();
   const seed = useMemo(() => (initial ?? []).filter(a => a.name || a.email).map(a => ({
     key: keyOf(a.name, a.email), name: String(a.name || a.email), email: String(a.email || ''),
     role: String(a.role || ''), dept: '', desig: '', branch: '', status: a.status,
@@ -61,7 +66,9 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
       .then(res => {
         if (!alive) return;
         const rows = (res.data?.data ?? (Array.isArray(res.data) ? res.data : [])) as Record<string, unknown>[];
-        const fetched = rows.map(fromRow);
+        const fetched = rows
+          .filter(r => !((meId && String(r.id ?? '') === meId) || (meEmail && String(r.email ?? '').trim().toLowerCase() === meEmail)))
+          .map(fromRow);
         const have = new Map(fetched.map(p => [p.key, p]));
         setPeople([
           ...fetched.map(p => { const s = seed.find(x => x.key === p.key); return s ? { ...p, status: s.status } : p; }),
@@ -71,7 +78,7 @@ export default function CtcApprovalPopup({ code, title, typeName, cpCount, effDa
       .catch(() => { /* keep the seeded approvers */ })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [seed]);
+  }, [seed, meId, meEmail]);
 
   const byKey = new Map(people.map(p => [p.key, p]));
   const picked = sel.map(k => byKey.get(k)).filter((p): p is Person => !!p);
