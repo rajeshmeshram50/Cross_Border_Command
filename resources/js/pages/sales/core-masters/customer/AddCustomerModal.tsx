@@ -1637,14 +1637,13 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
         const others = addressRows.filter(r => r.id !== editingId);
         const existingEmails = others.map(l => (l.cpEmail || '').trim().toLowerCase()).filter(Boolean);
         const existingPhones = others.map(l => (l.cpContact || '').trim()).filter(Boolean);
-        const usedAddressTypes = others.map(l => (l.type || '').trim()).filter(Boolean);
         const editingRow = editingId ? addressRows.find(r => r.id === editingId) ?? null : null;
         const isPrimary = editingId === PRIMARY_ID || (!editingId && !hasPrimary);
         return (
           <LocationSubModal
             editing={editingRow}
             masters={masters}
-            disallowedTypes={usedAddressTypes}
+            blankType={others.length > 0}
             existingEmails={existingEmails}
             existingPhones={existingPhones}
             origin={domesticOrigin ? 'domestic' : 'international'}

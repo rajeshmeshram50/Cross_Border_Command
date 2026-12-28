@@ -272,8 +272,8 @@ const NO_MASTERS: MasterLists = { customerTypes: [], segments: [], classificatio
 const ADDRESS_CONTACT_TEXT = { name: 'Full name', designation: 'e.g. Sales Manager', phone: undefined as string | undefined, email: 'name@company.com', emailLabel: 'Email Id', save: 'Save', update: 'Update' };
 const CONTACT_ONLY_TEXT = { name: 'Enter name', designation: 'Enter designation', phone: 'Enter contact number', email: 'Enter email', emailLabel: 'Email', save: 'Save Contact', update: 'Update Contact' };
 
-export function LocationSubModal({ editing, masters = NO_MASTERS, disallowedTypes, existingEmails = [], existingPhones = [], origin, countryLocked = false, onCountryLocked, customerName, cardReadOnly = false, checkUnique, noAddress = false, noun = 'customer', confirmCardRemove, onClose, onSave }:
-  { editing: ContactRow | null; masters?: MasterLists; disallowedTypes?: string[];
+export function LocationSubModal({ editing, masters = NO_MASTERS, blankType = false, existingEmails = [], existingPhones = [], origin, countryLocked = false, onCountryLocked, customerName, cardReadOnly = false, checkUnique, noAddress = false, noun = 'customer', confirmCardRemove, onClose, onSave }:
+  { editing: ContactRow | null; masters?: MasterLists; blankType?: boolean;
     /** On Save: the main contact's email / phone must be unique in the branch. Resolves to field errors
         ({ cpEmail?, cpContact? }) or null when both are free. */
     checkUnique?: (c: { email: string; phone: string }) => Promise<Partial<Record<'cpEmail' | 'cpContact', string>> | null>;
@@ -298,16 +298,12 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, disallowedType
   const domestic = origin === 'domestic';
   const initialType = editing
     ? editing.type
-    : (disallowedTypes?.includes(DEFAULT_ADDRESS_TYPE) ? '' : DEFAULT_ADDRESS_TYPE);
+    : (blankType ? '' : DEFAULT_ADDRESS_TYPE);
   const [d, setD] = useState<Omit<ContactRow, 'id'>>(() => editing ? { ...editing } : {
     type: initialType, line: '', country: domestic ? DOMESTIC_COUNTRY : '', state: '', city: '', pin: '',
     cpName: '', cpDesignation: '', cpContact: '', cpEmail: '', cpWhatsapp: 'yes' as 'yes' | 'no' | '',
     cardName: '', cardUrl: '',
   });
-  const availableAddressTypes = useMemo(() => {
-    if (!disallowedTypes || disallowedTypes.length === 0) return masters.addressTypes;
-    return masters.addressTypes.filter(t => !disallowedTypes.includes(t.name) || t.name === d.type);
-  }, [masters.addressTypes, disallowedTypes, d.type]);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const locFieldRule = (k: string, dd: typeof d): string | null => {
     switch (k) {
@@ -455,7 +451,7 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, disallowedType
           {!noAddress && <MasterPopupCard icon={MasterIcon.mapPin()} title="Address Details" sub="Address type, complete address and location">
             <MasterFormGrid cols={4}>
               <MasterField label="Address Type" required error={errs.type}>
-                <MasterSelectField value={d.type} options={optsWith(availableAddressTypes, d.type, masters.inactive?.addressTypes)} placeholder="Select address type" invalid={!!errs.type} onChange={v => set('type', v)} />
+                <MasterSelectField value={d.type} options={optsWith(masters.addressTypes, d.type, masters.inactive?.addressTypes)} placeholder="Select address type" invalid={!!errs.type} onChange={v => set('type', v)} />
               </MasterField>
               <MasterField className="mk-span-3" label="Address" required error={errs.line}>
                 <MasterInput value={d.line} onChange={e => set('line', e.target.value)} placeholder="Enter complete address" maxLength={75} />
