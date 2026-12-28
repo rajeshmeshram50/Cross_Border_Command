@@ -1199,7 +1199,8 @@ export function ClmWordImportDialog({ file, replacing, noun, busy, error, onImpo
         <MasterPopupButton primary onClick={onClose}>Close</MasterPopupButton>
       </> : <>
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary busy={busy} onClick={() => onImport(mode)}>{!busy && <Ic n="dl" s={15} />}{action}</MasterPopupButton>
+        {/* While converting, the file row shows the loader; the button just waits, frozen. */}
+        <MasterPopupButton primary disabled={busy} onClick={() => { if (!busy) onImport(mode); }}><Ic n="dl" s={15} />{action}</MasterPopupButton>
       </>}>
       <div className="cde-dlg-f">
         <MasterPopupCard icon={<Ic n="file" s={14} />} title="Selected file" sub="The document that will be converted into the editor">

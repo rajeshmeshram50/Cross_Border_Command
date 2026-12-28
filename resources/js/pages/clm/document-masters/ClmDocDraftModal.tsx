@@ -46,6 +46,8 @@ export type TdLib = {
   content?: string | null;
   header_config?: HeaderConfig | null;
   footer_config?: FooterConfig | null;
+  /** Agreement only: used in a lead (signature request drafted / sent / signed) - Stage 1 is frozen on edit. */
+  in_lead?: boolean;
 };
 
 export type TdSegment = { name: string; code?: string; regulatory_status: 'highly' | 'less'; buyer_consignee?: 'allowed' | 'not_allowed'; rule_types?: string[] };
@@ -244,9 +246,9 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     [knownSegments, segments],
   );
   const ccBlocked = segInfo?.buyer_consignee === 'not_allowed';
-  /* Editing a saved record: Stage 1 (type, title, document type, regulatory status, segment, purpose, parties) is frozen;
-     only the content (Stage 2) changes. A new draft saved mid-way stays editable. */
-  const frozen1 = !!existing?.id;
+  /* An agreement already used in a lead: Stage 1 (type, title, document type, regulatory status, segment, purpose,
+     parties) is frozen and only the content (Stage 2) changes. Not used anywhere yet: everything stays editable. */
+  const frozen1 = !!existing?.id && !!existing.in_lead;
 
   // Step 2 fields
   const [content, setContent] = useState('');
@@ -1048,7 +1050,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
                 </MasterField>
               </MasterFormGrid>
               {frozen1 && (
-                <MasterFieldNote>{WZ_ICON.lock} Details and parties are locked while editing — only the {word} content can be changed.</MasterFieldNote>
+                <MasterFieldNote>{WZ_ICON.lock} This {word} is used in a lead — its details and parties are locked; only the content can be changed.</MasterFieldNote>
               )}
               {segInfo && (
                 <MasterFieldNote>
