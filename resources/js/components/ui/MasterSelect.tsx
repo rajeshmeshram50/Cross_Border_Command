@@ -281,6 +281,22 @@ export function MasterSelect({
     });
     return () => cancelAnimationFrame(raf);
   }, [open, search, visible.length, menuUid]);
+  useEffect(() => {
+    if (!open || !currentValue) return;
+    const at = filtered.findIndex(o => o.value === currentValue);
+    if (at < 0) return;
+    if (clientPaged && at >= shown) setShown(Math.ceil((at + 1) / OPTION_PAGE) * OPTION_PAGE);
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => {
+        const list = document.querySelector<HTMLElement>(`[data-ms-menu="${menuUid}"] .master-select-list`);
+        const item = list?.querySelector<HTMLElement>(`.master-select-item[data-value="${CSS.escape(currentValue)}"]`);
+        if (!list || !item) return;
+        const gap = item.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        list.scrollTo({ top: list.scrollTop + gap - (list.clientHeight - item.offsetHeight) / 2, behavior: 'instant' });
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const badgesOf = (o: { badge?: OptBadgeSpec; badges?: OptBadgeSpec[] }): OptBadgeSpec[] =>
     [...(o.badges ?? []), ...(o.badge ? [o.badge] : [])];
   const handlePick = (val: string) => {
