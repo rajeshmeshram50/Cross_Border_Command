@@ -21,6 +21,7 @@ use App\Support\ClmPartyLabels;
 use App\Support\MasterVisibility;
 use App\Support\SupplierPartyToken;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -561,6 +562,9 @@ class ClmAgreementController extends Controller
             'header_config'  => 'nullable|array',
             'footer_config'  => 'nullable|array',
         ]);
+        if ($inLead) {
+            $data = Arr::except($data, ['agreement_type', 'document_scope', 'title', 'purpose', 'party', 'regulatory', 'segment']);
+        }
 
         if ($bad = $this->rejectLibraryPayload($user, $data, null)) return $bad;
         if ($over = $this->contentOverLimit($data)) return $over;
@@ -612,12 +616,8 @@ class ClmAgreementController extends Controller
             return response()->json(['status' => true, 'data' => $row->fresh()]);
         }
 
-        if (ClmSignatureRequest::hasUsedDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_AGREEMENT)) {
-            return response()->json([
-                'status'  => false,
-                'message' => 'This agreement is In-use, you cannot edit it.',
-            ], 422);
-        }
+        // Used in a lead: Stage 1 (details and parties) is frozen; only the content, header and footer change.
+        $inLead = ClmSignatureRequest::hasReferencingDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_AGREEMENT);
 
         $data = $request->validate([
             'agreement_type' => 'sometimes|required|string|max:255',
