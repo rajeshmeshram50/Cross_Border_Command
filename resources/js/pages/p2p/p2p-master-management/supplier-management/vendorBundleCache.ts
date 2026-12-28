@@ -3,7 +3,7 @@
 import api from '../../../../api';
 
 // Bump the version whenever the bundle's shape or scoping changes, so stale (possibly leaky) entries are dropped.
-const KEY = 'vendor:master-bundle:v4';   // v4: states only for state-code countries (others fetched per country)
+const KEY = 'vendor:master-bundle:v5';   // v5: risk levels, segments, countries and states carry status (inactive ones included). v4: states only for state-code countries (others fetched per country)
 const TTL_MS = 5 * 60 * 1000;
 
 type Envelope<T> = { v: 1; ts: number; data: T };

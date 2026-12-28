@@ -16,7 +16,7 @@ import ClmDocEditor, { ClmDocUploadLabel, type ClmDocChip } from '../shared/doc-
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
 import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
-import { PH_FIELDS, type PhAccess } from '../shared/placeholder-catalog';
+import { PH_FIELDS, withContactDesignation, type PhAccess } from '../shared/placeholder-catalog';
 
 const loadDocPreview = () => import('../shared/doc-editor/ClmDocPreviewModal');
 const ClmDocPreviewModal = lazy(loadDocPreview);
@@ -112,7 +112,7 @@ const STAGES = [
 
 const AG_TITLE_MAX = 255;
 
-type CP = { name: string; initials: string; country: string; phone: string; email: string; grad: string; badge: string; referred: string; sourceType?: string; sourceId?: string | number; sourceDbId?: number };
+type CP = { name: string; initials: string; country: string; phone: string; email: string; grad: string; badge: string; referred: string; sourceType?: string; sourceId?: string | number; sourceDbId?: number; category?: string; contact?: { name: string; email?: string; phone?: string; designation?: string } };
 
 const cpKindLabel = (c: CP): string => ({ buyer: 'Customer', customer: 'Customer', consignee: 'Consignee', supplier: 'Supplier', vendor: 'Supplier' } as Record<string, string>)[(c.sourceType || c.badge || '').toLowerCase()] ?? 'Party';
 
@@ -305,9 +305,10 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
       setEffDate(d(r.eff_date));
       setEndDate(d(r.end_date));
       setDraft(String(r.content ?? ''));
+      setQualityDraft(String(r.content ?? ''));
       if (r.org_name) setOrg({ id: 0, name: String(r.org_name), shortCode: String(r.org_short_code ?? '—'), state: String(r.org_state ?? '—'), country: String(r.org_country ?? 'India'), city: '', grad: ORG_GRADS[0], initials: orgInitials(String(r.org_name)), sub: [r.org_short_code, r.org_state].filter(Boolean).join(' · ') });
       const cpArr = (Array.isArray(r.counterparties) ? r.counterparties : []) as Record<string, unknown>[];
-      setCps(cpArr.map((c, i) => ({ name: String(c.name ?? ''), initials: orgInitials(String(c.name ?? '')), country: String(c.country ?? ''), phone: String(c.phone ?? ''), email: String(c.email ?? ''), grad: ORG_GRADS[i % ORG_GRADS.length], badge: String(c.badge ?? ''), referred: String(c.referred ?? c.name ?? ''), sourceType: c.source_type ? String(c.source_type) : undefined, sourceId: (c.source_id as string | number | undefined) ?? undefined, sourceDbId: (c.source_db_id as number | undefined) ?? undefined })));
+      setCps(cpArr.map((c, i) => ({ name: String(c.name ?? ''), initials: orgInitials(String(c.name ?? '')), country: String(c.country ?? ''), phone: String(c.phone ?? ''), email: String(c.email ?? ''), grad: ORG_GRADS[i % ORG_GRADS.length], badge: String(c.badge ?? ''), referred: String(c.referred ?? c.name ?? ''), sourceType: c.source_type ? String(c.source_type) : undefined, sourceId: (c.source_id as string | number | undefined) ?? undefined, sourceDbId: (c.source_db_id as number | undefined) ?? undefined, category: c.category ? String(c.category) : undefined, contact: c.contact_name || c.contact_email ? { name: String(c.contact_name || c.contact_email || ''), email: c.contact_email ? String(c.contact_email) : undefined, phone: c.contact_phone ? String(c.contact_phone) : undefined, designation: c.contact_designation ? String(c.contact_designation) : undefined } : undefined })));
       if (r.header_config) setHeader(clmUploadedLogo({ ...brandedDefaults, ...(r.header_config as object) } as HeaderConfig));
       const pc = (r.page_config ?? null) as { margin_left?: number; margin_right?: number; margin_x?: number } | null;
       if (pc) setMargins({
@@ -330,10 +331,13 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   /* The content as of the last Save Contract Draft click: Submit unlocks only from that button, and locks again if the content changes after it. */
   const [savedDraft, setSavedDraft] = useState<string | null>(null);
   const markSaved = () => { setDraftSavedAt(new Date().toISOString()); setSavedDraft(draft); };
+  /* Draft Quality scores the content as of the last Save Draft (or as loaded from the server), not the live editor. */
+  const [qualityDraft, setQualityDraft] = useState('');
   const formSaved = !!draftSavedAt && savedDraft === draft;
   const saveDraft = async (mark = false): Promise<boolean> => {
     if (!editing?.dbId) {
       if (mark) markSaved();
+      setQualityDraft(draft);
       toast.success('Draft saved', 'It is kept in this form and saved to the contract when you Submit & Send for Approval.');
       return true;
     }
@@ -344,6 +348,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
         eff_date: effDate || null, end_date: endDate || null,
       });
       if (mark) markSaved();
+      setQualityDraft(draft);
       toast.success('Draft saved', agTitle || 'Contract draft');
       return true;
     } catch (e) {
@@ -360,7 +365,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     const payload = {
       title: agTitle, agreement_type: agType || null,
       org_name: org?.name ?? null, org_short_code: org?.shortCode ?? null, org_state: org?.state ?? null, org_country: org?.country ?? null,
-      counterparties: cps.map(c => ({ name: c.name, country: c.country, phone: c.phone, email: c.email, badge: c.badge, referred: c.referred, source_type: c.sourceType ?? null, source_id: c.sourceId ?? null, source_db_id: c.sourceDbId ?? null })),
+      counterparties: cps.map(c => ({ name: c.name, country: c.country, phone: c.phone, email: c.email, badge: c.badge, referred: c.referred, source_type: c.sourceType ?? null, source_id: c.sourceId ?? null, source_db_id: c.sourceDbId ?? null, category: c.category ?? null, contact_name: c.contact?.name ?? null, contact_email: c.contact?.email ?? null, contact_phone: c.contact?.phone ?? null, contact_designation: c.contact?.designation ?? null })),
       eff_date: effDate || null, end_date: endDate || null,
       content: draft || null, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: clmUploadedLogo(header), footer_config: footer,
       approvers: approval.approvers, days_to_approve: approval.days, reminder_days: approval.reminder,
@@ -519,7 +524,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
               onAddCp={() => setPicker(true)} onRemoveCp={(idx) => setCps(cps.filter((_, j) => j !== idx))} onEditCp={(idx) => setEditCp(idx)} onAddAgType={() => setAgTypeAdd(true)}
               agTitle={agTitle} setAgTitle={setAgTitle} agType={agType} setAgType={setAgType}
               effDate={effDate} setEffDate={setEffDate} endDate={endDate} setEndDate={setEndDate}
-              draft={draft} setDraft={setDraft}
+              draft={draft} setDraft={setDraft} qualityDraft={qualityDraft}
               contractId={workingId ?? editing?.dbId ?? null}
               header={header} setHeader={setHeader} footer={footer} setFooter={setFooter}
               submitRef={submitRef}
@@ -644,7 +649,7 @@ function Stage1(p: {
   onAddCp: () => void; onRemoveCp: (idx: number) => void; onEditCp: (idx: number) => void; onAddAgType?: () => void;
   agTitle: string; setAgTitle: (s: string) => void; agType: string; setAgType: (s: string) => void;
   effDate: string; setEffDate: (s: string) => void; endDate: string; setEndDate: (s: string) => void;
-  draft: string; setDraft: (s: string) => void;
+  draft: string; setDraft: (s: string) => void; qualityDraft: string;
   contractId: number | null;
   header: HeaderConfig; setHeader: (h: HeaderConfig) => void; footer: FooterConfig; setFooter: (f: FooterConfig) => void;
   margins: CtcMargins; setMargins: (m: CtcMargins) => void;
@@ -927,7 +932,7 @@ function Stage1(p: {
                     <span>Use <em>Add Counterparty</em> to pick a customer, supplier or consignee and set how it is referred to in this contract.</span>
                   </div>
                 ) : (
-                  <CtcPartyTable parties={p.cps} locked={prevLocked} onRemove={p.onRemoveCp} onEdit={p.onEditCp} zIndex={9100} />
+                  <CtcPartyTable parties={p.cps} locked={prevLocked} onRemove={p.onRemoveCp} onEdit={p.onEditCp} zIndex={9100} code={p.code} />
                 )}
               </div>
             )}
@@ -943,7 +948,8 @@ function Stage1(p: {
                   <MasterField label="Agreement Type" required error={errors.type && !p.agType ? 'Agreement type is required' : undefined} onAdd={prevLocked ? undefined : p.onAddAgType} addTitle="Add Agreement Type">
                     <MasterPicker single showIcon flat snug hideCount pageSize={50} noun="type" menuMinWidth={540}
                       menuClassName="ctc-pick-menu" groupIcon={AG_TYPE_ICO} chipIcon={AG_TYPE_ICO}
-                      options={p.agTypes.filter(o => !o.off || o.value === p.agType).map(o => ({
+                      options={[...p.agTypes].sort((x, y) => Number(!!x.off) - Number(!!y.off)).map(o => ({
+                        ...(o.off ? { off: `${o.fullLabel ?? o.value} · Inactive in the master · cannot be selected` } : {}),
                         value: o.value, title: o.fullLabel ?? o.value, code: o.code,
                         icon: AG_TYPE_ICO,
                         meta: [
@@ -954,7 +960,7 @@ function Stage1(p: {
                       }))}
                       selected={p.agType ? [p.agType] : []} onChange={v => p.setAgType(v[0] ?? '')}
                       placeholder={p.agTypesLoading ? 'Loading…' : (p.agTypes.length ? 'Select Agreement Type' : 'No agreement types in master')}
-                      groupTitle="Active agreement types · Agreement Type Master" searchPlaceholder="Search agreement type name or code" loading={p.agTypesLoading} disabled={prevLocked} />
+                      groupTitle="Agreement types · Agreement Type Master" searchPlaceholder="Search agreement type name or code" loading={p.agTypesLoading} disabled={prevLocked} />
                   </MasterField>
                   <MasterField label="Agreement Title" required count={{ len: p.agTitle.length, max: AG_TITLE_MAX }} error={errors.title && !p.agTitle.trim() ? 'Agreement title is required' : (p.agTitle.length >= AG_TITLE_MAX ? `Agreement title cannot exceed ${AG_TITLE_MAX} characters.` : undefined)}>
                     <MasterInput value={p.agTitle} onChange={e => p.setAgTitle(e.target.value.slice(0, AG_TITLE_MAX))} maxLength={AG_TITLE_MAX} readOnly={prevLocked} placeholder="e.g. Annual Supply Agreement — FY 2027" />
@@ -1045,7 +1051,7 @@ function Stage1(p: {
                     onPlaceholder: p.editLock ? undefined : () => setPhOpen(true),
                     onNewDocument: p.editLock ? undefined : () => { setHeader({ ...header, title: '', subtitle: '', show_logo: false }); setFooter({ ...footer, text: '' }); },
                     placeholders: () => [
-                      ...(['customer', 'consignee', 'supplier'] as const).filter(k => access[k]).map(k => ({ group: PH_GROUP_LABEL[k], items: PH_FIELDS[k] })),
+                      ...(['customer', 'consignee', 'supplier'] as const).filter(k => access[k]).map(k => ({ group: PH_GROUP_LABEL[k], items: withContactDesignation(PH_FIELDS[k]) })),
                       { group: PH_GROUP_LABEL.standard, items: PH_FIELDS.standard },
                     ],
                     onInsertToken: token => guard(() => insertText(token))(),
@@ -1101,6 +1107,7 @@ function Stage1(p: {
                       <ClmPlaceholderPanel
                         access={access}
                         lockProduct
+                        contactDesignation
                         detailsLabel="Contract Basic Details"
                         content={p.draft ?? ''}
                         onInsertText={x => guard(() => insertText(x))()}
@@ -1248,7 +1255,7 @@ function Stage1(p: {
             savedNote={p.isEditing ? 'Saved contract — changes are sent with Submit & Send for Approval' : 'Not saved yet — saved when you Submit & Send for Approval'}
             title={p.agTitle} typeName={p.agType || undefined} version={p.versionNo} onVersions={p.onVersions}
             parties={p.cps.map(c => ({ name: c.name, initials: c.initials, code: c.sourceId, type: cpKindLabel(c), referred: c.referred }))} effDate={p.effDate} endDate={p.endDate} createdOn={p.createdOn} createdBy={p.createdBy}
-            draft={p.draft} />
+            draft={p.qualityDraft} />
         </Panel>}
       </div>
     </div>
@@ -1444,7 +1451,7 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
       {signingOpen && workingId && (
         <CtcESignRequest contractId={workingId} code={code} title={agTitle} version={draftCount || undefined} typeName={agType || undefined}
           effDate={effDate} endDate={endDate} org={org ? { name: org.name, code: org.shortCode, email: org.email } : undefined}
-          parties={cps.map(c => ({ name: c.name, email: c.email, badge: c.badge, referred: c.referred, sourceType: c.sourceType, sourceId: c.sourceId, kind: cpKindLabel(c) }))}
+          parties={cps.map(c => ({ name: c.name, email: c.email, badge: c.badge, referred: c.referred, sourceType: c.sourceType, sourceId: c.sourceId, kind: cpKindLabel(c), contact: c.contact }))}
           approvals={{ done: approvedCount, total: approverCount }} header={clmUploadedLogo(header)} footer={footer} content={draft}
           versions={versions} onClose={() => setSigningOpen(false)}
           onSent={() => { setSigningOpen(false); onRefresh(); onNext(); }} />

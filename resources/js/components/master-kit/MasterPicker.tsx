@@ -34,6 +34,9 @@ export type MasterPickOption = {
   keywords?: string;
   /** Shown at the right end of the row in the dropdown (e.g. a status pill). */
   end?: ReactNode;
+  /** Greyed out and not pickable (e.g. an inactive master value), with this reason as the row tooltip.
+      A picked one stays listed and can still be removed. */
+  off?: string;
 };
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
@@ -86,7 +89,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, tick, groupHint, chipCode, locked }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, onMore, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, tick, groupHint, chipCode, locked }: {
   /** Multi-select: show each option's code after its name in the selected chips (e.g. the employee code). */
   chipCode?: boolean;
   /** Small grey note at the right of the list heading, e.g. what the row details are ("Department · Designation · Role"). */
@@ -109,6 +112,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   onSearch?: (q: string) => void;
   /** With onSearch: how many records match in all (options may hold only the first page). */
   total?: number | null;
+  /** With onSearch and total: load the next server page when the list is scrolled to its end. */
+  onMore?: () => void;
   /** Lets the menu be wider than the box; it then lines up with the box's right edge. */
   menuMinWidth?: number;
   /** Chips show this icon and a lighter pill instead of the initials avatar. */
@@ -173,14 +178,16 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   useEffect(() => { if (pageSize && act >= shown) setShown(act + pageSize); }, [act, shown, pageSize]);
   const visible = pageSize ? list.slice(0, shown) : list;
   const more = !!pageSize && shown < list.length;
+  const serverMore = !!onMore && !!onSearch && total != null && total > list.length;
   const allOn = list.length > 0 && list.every(o => selected.includes(o.value));
   const toggle = (v: string) => {
+    if (!selected.includes(v) && options.find(o => o.value === v)?.off) return;
     if (single) { onChange(selected.length === 1 && selected[0] === v ? [] : [v]); setOpen(false); return; }
     onChange(selected.includes(v) ? selected.filter(x => x !== v) : [...selected, v]);
   };
   const toggleAll = () => onChange(allOn
     ? selected.filter(v => !list.some(o => o.value === v))
-    : [...selected, ...list.map(o => o.value).filter(v => !selected.includes(v))]);
+    : [...selected, ...list.filter(o => !o.off).map(o => o.value).filter(v => !selected.includes(v))]);
 
   // Open below the box, or above when there is more room; size the list to fit.
   const place = () => {
@@ -353,9 +360,11 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
             </div>
           ) : searchBox)}
           <div className="mk-pick__list" style={{ maxHeight: listH }}
-            onScroll={more ? (e) => {
+            onScroll={more || serverMore ? (e) => {
               const el = e.currentTarget;
-              if (el.scrollHeight - el.scrollTop - el.clientHeight < 48) setShown(n => n + (pageSize ?? 0));
+              if (el.scrollHeight - el.scrollTop - el.clientHeight >= 48) return;
+              if (more) setShown(n => n + (pageSize ?? 0));
+              else if (serverMore && !loading) onMore?.();
             } : undefined}>
             {list.length ? (
               <>
@@ -375,7 +384,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                   return (
                     <Fragment key={o.value}>
                     {head}
-                    <button type="button" role="option" aria-selected={on} className={cx('mk-pick__opt', on && 'is-on', keys && i === act && 'is-act')}
+                    <button type="button" role="option" aria-selected={on} aria-disabled={(!!o.off && !on) || undefined} title={o.off}
+                      className={cx('mk-pick__opt', on && 'is-on', o.off && 'is-off', keys && i === act && 'is-act')}
                       onClick={() => toggle(o.value)} onMouseMove={keys ? () => setAct(i) : undefined}>
                       {!single && !tick && <span className="mk-pick__box">{CHECK}</span>}
                       {rowIcon && <span className={cx('mk-pick__av mk-pick__av--lg', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>}
@@ -393,7 +403,11 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                   </button>
                 )}
                 {onSearch && total != null && total > list.length && (
-                  <div className="mk-pick__none">Showing {list.length} of {total} · type to narrow the list</div>
+                  serverMore
+                    ? <button type="button" className="mk-pick__loadmore" disabled={loading} onClick={() => onMore?.()} aria-live="polite">
+                        {loading ? `Loading more ${noun}s…` : `Showing ${list.length} of ${total} · scroll for more`}
+                      </button>
+                    : <div className="mk-pick__none">Showing {list.length} of {total} · type to narrow the list</div>
                 )}
               </>
             ) : (

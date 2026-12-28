@@ -2,12 +2,20 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MasterHeaderButton, MkRow, MkPill, MkClip, MkDash, MkCode, TableFooter } from '../../../components/master-kit';
 import Tooltip from '../../../components/ui/Tooltip';
 import api from '../../../api';
+import { useConfirm } from '../../../contexts/ConfirmContext';
 import './ctc.css';
 
 export type CtcPartyRow = {
   name: string; initials: string; country: string; phone: string; email: string;
   badge: string; referred: string; sourceType?: string; sourceId?: string | number;
+  /** Customer / supplier type from the master, e.g. Wholesaler. */
+  category?: string;
+  /** Signing contact person picked for this contract (else the master's primary contact is shown). */
+  contact?: { name: string; email?: string; phone?: string; designation?: string };
 };
+
+/** The contract's signing contact, else the master's primary contact. */
+const contactOf = (p: CtcPartyRow, fetched: Record<string, string>): string => p.contact?.name || fetched[contactKey(p)] || '';
 
 type CommonProps = {
   parties: CtcPartyRow[];
@@ -29,6 +37,7 @@ const I = {
   mail: svg(<><rect x="2" y="4" width="20" height="16" rx="2" /><polyline points="22 6 12 13 2 6" /></>),
   pin: svg(<><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></>),
   user: svg(<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>),
+  card: svg(<><rect x="3" y="5" width="18" height="14" rx="2" /><line x1="3" y1="10" x2="21" y2="10" /></>),
   users: svg(<><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>),
 };
 
@@ -38,6 +47,21 @@ const kindOf = (p: CtcPartyRow): string => {
   const k = (p.sourceType || p.badge || '').toLowerCase();
   return k === 'buyer' || k === 'customer' ? 'Customer' : k === 'supplier' || k === 'vendor' ? 'Supplier' : k === 'consignee' ? 'Consignee' : (p.badge || 'Party');
 };
+
+/** Remove a counterparty only after the user confirms it in the app's confirm dialog. */
+function useAskRemove(parties: CtcPartyRow[], onRemove?: (index: number) => void) {
+  const confirm = useConfirm();
+  return async (i: number) => {
+    const p = parties[i];
+    if (!onRemove || !p) return;
+    const ok = await confirm({
+      title: 'Remove Counterparty?',
+      message: <>Remove <b>{p.name}</b>{p.sourceId != null ? <> ({p.sourceId})</> : null} from this contract? You can add it again later.</>,
+      confirmLabel: 'Remove', cancelLabel: 'Cancel', tone: 'danger', icon: 'delete-bin-line',
+    });
+    if (ok) onRemove(i);
+  };
+}
 
 const contactKey = (p: CtcPartyRow): string => `${(p.sourceType || p.badge || '').toLowerCase()}:${p.sourceId ?? ''}`;
 
@@ -100,6 +124,7 @@ function PartyCard({ p, index, contact, onRemove }: { p: CtcPartyRow; index: num
 
 export function CtcPartyCards({ parties, locked, canAdd = true, onAdd, onRemove }: CommonProps & { canAdd?: boolean; onAdd?: () => void }) {
   const contacts = useContacts(parties);
+  const askRemove = useAskRemove(parties, onRemove);
   return (
     <div className="cpc">
       <div className="cpc-hd">
@@ -109,13 +134,49 @@ export function CtcPartyCards({ parties, locked, canAdd = true, onAdd, onRemove 
           : canAdd && onAdd && <MasterHeaderButton onClick={onAdd}>{I.plus}Add Counterparty</MasterHeaderButton>}
       </div>
       {parties.map((p, i) => (
-        <PartyCard key={`${p.sourceType}-${p.sourceId}-${i}`} p={p} index={i} contact={contacts[contactKey(p)]} onRemove={!locked && onRemove ? () => onRemove(i) : undefined} />
+        <PartyCard key={`${p.sourceType}-${p.sourceId}-${i}`} p={p} index={i} contact={contactOf(p, contacts)} onRemove={!locked && onRemove ? () => void askRemove(i) : undefined} />
       ))}
     </div>
   );
 }
 
-export function CtcPartyTable({ parties, locked, zIndex, onEdit, onRemove }: CommonProps & { zIndex?: number; onEdit?: (index: number) => void }) {
+/** View popup body: who the party is, then one line per detail (label left, value right). */
+function PartyView({ p, contact }: { p: CtcPartyRow; contact?: string }) {
+  const category = p.category;
+  const row = (icon: ReactNode, label: string, value: string | undefined) => (
+    <div className="cpv-row">
+      <span className="cpv-row__ic">{icon}</span>
+      <span className="cpv-row__l">{label}</span>
+      <b className={has(value) ? 'cpv-row__v' : 'cpv-row__v is-nil'} title={has(value) ? value : undefined}>{has(value) ? value : 'Not available'}</b>
+    </div>
+  );
+  return (
+    <div className="cpv">
+      <div className="cpv-hero">
+        <span className="cpv-hero__av">{p.initials}</span>
+        <div className="cpv-hero__b">
+          <div className="cpv-hero__t">
+            {p.sourceId != null && <span className="cpv-code">{p.sourceId}</span>}
+            <b title={p.name}>{p.name}</b>
+          </div>
+          <MkRow>
+            <MkPill tone="teal">{kindOf(p)}</MkPill>
+            {has(category) && <span className="cpv-cat" title={category}><i aria-hidden="true" />{I.card}{category}</span>}
+          </MkRow>
+        </div>
+      </div>
+      <div className="cpv-rows">
+        {row(I.tag, 'Referred As', p.referred)}
+        {row(I.user, 'Contact Person', contact)}
+        {row(I.mail, 'Email', p.email)}
+        {row(I.phone, 'Phone', p.phone)}
+        {row(I.pin, 'Location', p.country)}
+      </div>
+    </div>
+  );
+}
+
+export function CtcPartyTable({ parties, locked, zIndex, code, onEdit, onRemove }: CommonProps & { zIndex?: number; code?: string; onEdit?: (index: number) => void }) {
   const [page, setPage] = useState(1);
   const [viewIdx, setViewIdx] = useState<number | null>(null);
   const pages = Math.max(1, Math.ceil(parties.length / PAGE));
@@ -124,6 +185,7 @@ export function CtcPartyTable({ parties, locked, zIndex, onEdit, onRemove }: Com
   const rows = parties.slice(start, start + PAGE);
   const viewing = viewIdx != null ? parties[viewIdx] : null;
   const contacts = useContacts(parties);
+  const askRemove = useAskRemove(parties, onRemove);
   return (
     <div className="cpt-wrap">
       {/* As in the kit lists: the rows scroll sideways when zoomed in, the footer stays fixed below. */}
@@ -154,7 +216,7 @@ export function CtcPartyTable({ parties, locked, zIndex, onEdit, onRemove }: Com
                 <td>{p.referred ? <MkPill tone="teal" icon={I.tag} title={p.referred}><MkClip text={p.referred} max={22} /></MkPill> : <MkDash />}</td>
                 <td className="c">
                   <div className="cpt-ct">
-                    <b title={contacts[contactKey(p)] || undefined}>{contacts[contactKey(p)] || '—'}</b>
+                    <b title={contactOf(p, contacts) || undefined}>{contactOf(p, contacts) || '—'}</b>
                     <small title={has(p.email) ? p.email : has(p.phone) ? p.phone : undefined}>{has(p.email) ? p.email : has(p.phone) ? p.phone : ''}</small>
                   </div>
                 </td>
@@ -170,7 +232,7 @@ export function CtcPartyTable({ parties, locked, zIndex, onEdit, onRemove }: Com
                     </Tooltip>
                     {!locked && onRemove && (
                       <Tooltip label="Remove counterparty">
-                        <button type="button" className="cpt-act" aria-label={`Remove ${p.name}`} onClick={() => onRemove(i)}>{I.trash}</button>
+                        <button type="button" className="cpt-act" aria-label={`Remove ${p.name}`} onClick={() => void askRemove(i)}>{I.trash}</button>
                       </Tooltip>
                     )}
                   </div>
@@ -189,12 +251,19 @@ export function CtcPartyTable({ parties, locked, zIndex, onEdit, onRemove }: Com
         onPage={setPage}
       />
       {viewing && viewIdx != null && (
-        <MasterPopup className="ctc-pop" size="medium" width={520} zIndex={zIndex} icon={I.users}
-          title={`Counterparty · ${viewing.sourceId ?? ''}`} sub={`${kindOf(viewing)} on this contract`}
+        <MasterPopup className="ctc-pop" size="medium" width={640} zIndex={zIndex} icon={I.user}
+          title={`Counterparty · ${viewing.sourceId ?? kindOf(viewing)}`}
+          sub={[`#${viewIdx + 1}${code ? ` on ${code}` : ''}`, viewing.referred ? `referred to as ${viewing.referred}` : `${kindOf(viewing)} on this contract`].join(' · ')}
           onClose={() => setViewIdx(null)}
-          footerStart={<MasterPopupNote icon={MasterIcon.info()}>Read-only · details come from the {kindOf(viewing).toLowerCase()} master</MasterPopupNote>}
-          footer={<MasterPopupButton primary onClick={() => setViewIdx(null)}>Close</MasterPopupButton>}>
-          <PartyCard p={viewing} index={viewIdx} contact={contacts[contactKey(viewing)]} />
+          footerStart={<MasterPopupNote icon={<></>}>Counterparty {viewIdx + 1} of {parties.length}</MasterPopupNote>}
+          footer={<>
+            <MasterPopupButton onClick={() => setViewIdx(null)}>Close</MasterPopupButton>
+            {/* As in the HTML: Edit always sits next to Close; on a locked contract it is shown but cannot be used. */}
+            <MasterPopupButton primary disabled={locked || !onEdit}
+              title={locked ? 'Counterparties are locked once the contract is sent for internal approval' : undefined}
+              onClick={() => { if (locked || !onEdit) return; const i = viewIdx; setViewIdx(null); onEdit(i); }}>{I.edit}Edit</MasterPopupButton>
+          </>}>
+          <PartyView p={viewing} contact={contactOf(viewing, contacts)} />
         </MasterPopup>
       )}
     </div>

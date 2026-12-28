@@ -2265,7 +2265,7 @@ class VendorController extends Controller
     public function masterBundle(Request $request): JsonResponse
     {
         $user = $request->user();
-        $cacheKey = MasterBundleCache::key('vendor:master-bundle', $user?->id);
+        $cacheKey = MasterBundleCache::key('vendor:master-bundle:all', $user?->id);
 
         // Cached as plain arrays (same JSON): unserializing ~5,000 state models on every hit was most of this call's time.
         $bundle = MasterBundleCache::remember($cacheKey, now()->addMinutes(5), fn () => json_decode(json_encode($this->buildMasterBundle($user)), true));
@@ -2286,13 +2286,13 @@ class VendorController extends Controller
         return $this->activeStatesQuery($user)->whereIn('country_id', array_map('strval', $countryIds))->get();
     }
 
+    /** States for the Supplier form: active and inactive, with status (inactive ones are listed greyed out). */
     private function activeStatesQuery($user)
     {
         return States::query()
-            ->whereRaw('LOWER(status) = ?', ['active'])
             ->tap(fn ($q) => MasterVisibility::applyReadScope($q, $user))
             ->orderBy('id')
-            ->select(['id', 'name', 'country_id']);
+            ->select(['id', 'name', 'country_id', 'status']);
     }
 
     private function buildMasterBundle($user): array
@@ -2323,11 +2323,15 @@ class VendorController extends Controller
 
         // Every master in one round trip; each part the query it was on its own, rows made
         // into the same models (so the same JSON) from it.
+        // These lists also carry their inactive rows, with status: the Supplier form lists them greyed out (not selectable).
+        $withInactive = ['risk_levels', 'segments', 'countries'];
         $queries = [];
         foreach ($models as $key => [$class, $cols]) {
-            $queries[$key] = $key === 'state_codes'
-                ? StateCodes::query()->whereRaw('LOWER(status) = ?', ['active'])->tap($scope)->statutoryFirst()->select($cols)
-                : $active($class, $cols);
+            $queries[$key] = match (true) {
+                $key === 'state_codes' => StateCodes::query()->whereRaw('LOWER(status) = ?', ['active'])->tap($scope)->statutoryFirst()->select($cols),
+                in_array($key, $withInactive, true) => $class::query()->tap($scope)->orderBy('id')->select([...$cols, 'status']),
+                default => $active($class, $cols),
+            };
         }
         $rows = JsonBatch::get($queries);
         $list = [];

@@ -176,7 +176,7 @@ class ClmKycController extends Controller
         if ($msg = \App\Support\ClmMasterAccess::accessDenial($request->user(), 'clm.kyc', 'import')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
-        $names = $this->clmBranchAuthorityNames($request->user());
+        $names = $this->clmBranchAuthorityNames($request->user(), $request->integer('branch_id') ?: null);
         $authMap = \App\Models\ClmAuthority::where('client_id', $request->user()->client_id)->pluck('name', 'id')->all();
         return $this->clmTemplateWithExisting(\App\Support\ClmImportTemplate::spec('kyc-documents', $names), $request->user(), \App\Models\ClmKycDocument::class, ['KYC Code', 'KYC Document Name', 'Authority', 'Expiry', 'Status'], function ($r) use ($authMap) {
             return [$r->code, $r->name, $this->clmAuthorityLabels($r->authority, $authMap), $r->expiry, ucfirst((string) $r->status)];

@@ -92,8 +92,8 @@ class ClmImportTemplate
             ],
             'trade-licenses' => [
                 'file' => 'CLM_Trade_Licence_Import_Template.xlsx', 'sheet' => 'Trade Licences',
-                'headers' => ['Licence Name', 'Issuing Authority', 'Validity', 'Status'],
-                'example' => ['Sample Trade Licence', 'FSSAI', '31-03-2030', 'Active'],
+                'headers' => ['Licence Name', 'Issuing Authority', 'Status'],
+                'example' => ['Sample Trade Licence', 'FSSAI', 'Active'],
                 'dropdowns' => ['Issuing Authority' => $listRef, 'Status' => self::STATUS],
                 'extra' => [$authoritySheet],
             ],

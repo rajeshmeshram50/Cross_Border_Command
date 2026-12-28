@@ -939,15 +939,8 @@ const C: Record<string, MasterConfig> = {
     cat: 'HRMS Masters',
     fields: [
       { n: 'asset_name', l: 'Asset Name', t: 'text', r: true, p: 'e.g. HP Laptop 15s' },
-      { n: 'code', l: 'Asset ID', t: 'text', auto: true, hint: '(auto-generated)', p: 'AST-XXXX',
-        autogen: (records: any[]) => {
-          const max = records.reduce((m: number, r: any) => {
-            const match = /^AST-(\d+)$/i.exec(String(r.code || '').trim());
-            const n = match ? parseInt(match[1], 10) : 0;
-            return n > m ? n : m;
-          }, 0);
-          return `AST-${String(max + 1).padStart(4, '0')}`;
-        } },
+      // The next ID comes from the server (/master/assets/next-code): the loaded page cannot see every asset of the owner.
+      { n: 'code', l: 'Asset ID', t: 'text', auto: true, hint: '(auto-generated)', p: 'AST-XXXX', autogenApi: true },
       { n: 'asset_type_id', l: 'Asset Category', t: 'select', r: true, ref: 'asset_categories', refL: 'name', refRow: 'asset_category', p: '— Select —' },
       { n: 'description', l: 'Asset Description', t: 'textarea', full: true, p: 'Describe the asset — model, specs, condition…' },
       { n: 'vendor_id', l: 'Supplier', t: 'select', ref: 'vendor_directory', refL: 'vendor_company_name', refRow: 'vendor', p: '— Select —' },

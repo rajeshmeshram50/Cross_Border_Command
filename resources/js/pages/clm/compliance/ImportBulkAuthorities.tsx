@@ -8,6 +8,7 @@ import { TemplatePreview } from '../../p2p/p2p-master-management/import-kit/impo
 import ImportBulkPopup, { ImportReviewTable, ImportTag } from '../../p2p/p2p-master-management/import-kit/ImportBulkPopup';
 import { csvBlob, useImportFlow } from '../../p2p/p2p-master-management/import-kit/useImportFlow';
 import { clmCheckGuard, clmImportInChunks, clmImportWarning, clmTemplateGuard } from '../shared/clmShared';
+import '../shared/clm-masters.css';
 
 const COLS: ImportCol[] = [
   { k: 'name', h: 'Authority Name', req: true, t: 'text', w: 34, s: 'auth', n: 'Short name of the certifying or issuing authority, e.g. FSSAI — must not already exist in Authority Master. Max 255 characters.' },
@@ -86,9 +87,9 @@ function reviewCell(k: string, val: string | null | undefined) {
   if (!s) return '—';
   if (k === 'name') {
     return (
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+      <span className="clm-imp-name">
         <Tooltip label={s} maxWidth={420}><b className="ibp-cell">{s}</b></Tooltip>
-        <small style={{ font: "500 10.5px/1.2 'DM Sans', sans-serif", color: '#7b97a2' }}>Authority ID generated on import</small>
+        <small className="clm-imp-sub">Authority ID generated on import</small>
       </span>
     );
   }

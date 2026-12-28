@@ -20,7 +20,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { PER_PAGE, clmApiProblem, clmBlobProblem, clmFetchAll, clmListLoad } from '../shared/clmShared';
 import { ICO } from '../shared/ClmPageShell';
-import { ClmKitFormStyles, ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
+import { ClmAutoCode, ClmCharCount, ClmTableSkeleton } from '../shared/clmKitForm';
 import { clip } from '../shared/clmCommon';
 import { AuthorityForm } from './ClmAuthorityPage';
 
@@ -67,7 +67,7 @@ function QcAuthCell({ r }: { r: Qc }) {
   const list = authList(r);
   if (!list.length) return <span className="qc-nil">—</span>;
   const first = list[0];
-  const firstShort = first.length > 16 ? `${first.slice(0, 16).trimEnd()}…` : first;
+  const firstShort = first.length > 13 ? `${first.slice(0, 13).trimEnd()}…` : first;
   return (
     <span className="qc-auths">
       <Tooltip label={first}><span className="qc-auth">{AUTH_ICO}{firstShort}</span></Tooltip>
@@ -216,13 +216,13 @@ export default function ClmQcPage() {
     { key: 'sr', label: 'Sr. No', width: 58, render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'QC ID', width: 92,
       render: r => <MkCode code={r.code} date={fmtIdDate(r.created_at) || undefined} dateTitle="QC document created on" /> },
-    { key: 'name', label: 'QC Certificate Name', width: 270, align: 'left',
+    { key: 'name', label: 'QC Certificate Name', width: 236, align: 'left',
       render: r => (
-        <MkEntity size="lg" icon={QC_ICO} title={r.name} maxChars={39}>
+        <MkEntity size="lg" icon={QC_ICO} title={r.name} maxChars={33}>
           <MkLine teal icon={MasterIcon.user()}>Created by {creatorOf(r) ? <MkClip text={creatorOf(r)} max={22} /> : '—'}</MkLine>
         </MkEntity>
       ) },
-    { key: 'auth', label: 'Issuing Authority', width: 170, render: r => <QcAuthCell r={r} /> },
+    { key: 'auth', label: 'Issuing Authority', width: 150, render: r => <QcAuthCell r={r} /> },
     { key: 'purpose', label: 'Purpose', width: 230, align: 'left', render: r => <QcText text={r.purpose} /> },
     { key: 'params', label: 'QA Testing Parameter', width: 230, align: 'left', render: r => <QcText text={r.qa_params} /> },
     { key: 'crit', label: 'Minimum Acceptance Criteria', width: 230, align: 'left', render: r => <QcText text={r.min_criteria} /> },
@@ -365,7 +365,7 @@ function QcKitForm(props: {
   }, []);
   const picked = issuedBy.split(',').map(x => x.trim()).filter(Boolean);
   const authOptions: MasterPickOption[] = authorities
-    .filter(a => a.status !== 'inactive' || picked.includes(String(a.id)))
+    // Every authority; inactive ones are greyed out and cannot be picked (a picked one can still be removed).
     .map(a => {
       const n = linked[String(a.id)] ?? 0;
       const by = a.creator?.name || a.created_by_name || (a.created_by != null && authUser && a.created_by === authUser.id ? authUser.name : '');
@@ -382,6 +382,7 @@ function QcKitForm(props: {
           { icon: MasterIcon.user(), text: by },
         ],
         status: { label: a.status === 'inactive' ? 'Inactive' : 'Active', ok: a.status !== 'inactive' },
+        ...(a.status === 'inactive' ? { off: `${a.name} · Inactive in the master · cannot be selected` } : {}),
       };
     });
 
@@ -441,7 +442,6 @@ function QcKitForm(props: {
   return (
     <MasterFormOverlay>
       <MasterFormBox className="qc-form" aria-label={title}>
-        <ClmKitFormStyles />
         <MasterPopupHeader form
           icon={QC_ICO}
           title={title}

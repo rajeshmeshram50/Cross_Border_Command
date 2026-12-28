@@ -1585,15 +1585,15 @@ class ProductController extends Controller
     {
         $user = $request->user();
 
-        $cacheKey = MasterBundleCache::key('product:master-bundle', $user?->id);
+        $cacheKey = MasterBundleCache::key('product:master-bundle:all', $user?->id);
 
         $bundle = MasterBundleCache::remember($cacheKey, now()->addMinutes(5), function () use ($user) {
+            // Every row, active and inactive, with its status: the form lists inactive ones greyed out (not selectable).
             $active = function (string $modelClass, array $cols) use ($user) {
                 return $modelClass::query()
-                    ->whereRaw('LOWER(status) = ?', ['active'])
                     ->tap(fn($q) => MasterVisibility::applyReadScope($q, $user))
                     ->orderBy('id')
-                    ->select($cols);
+                    ->select([...$cols, 'status']);
             };
 
             // The seven masters in one round trip. Suppliers are not here: the Map Supplier list

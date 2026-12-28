@@ -20,7 +20,7 @@ import HeaderFooterPanel, {
   DEFAULT_HEADER, DEFAULT_FOOTER, FOOTER_TEXT_MAX, HEADER_TEXT_MAX, formatPageNumber, hfCommitEdit,
   type HeaderConfig, type FooterConfig,
 } from '../../hrms/doc-templates/HeaderFooterPanel';
-import { useCtcEditor, useCtcPageCount, CtcEditorContent, CTC_EDITOR_CSS, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
+import { useCtcEditor, useCtcPageCount, CtcEditorContent, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins, type CtcEditor } from '../operations/CtcRichEditor';
 import { PARTY_HINTS, PARTY_SUPPLIER, PARTY_TITLES, expandParty } from './tradeDocParty';
 import { clmUploadedLogo } from '../shared/doc-editor/clmHeaderLogo';
 import ClmDocEditor, { ClmDocUploadLabel, type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
@@ -172,7 +172,6 @@ const SUPPLIER_ICON: Record<string, ReactNode> = {
 
 const TITLE_MIN = 3;
 const TITLE_MAX = 150;
-const PURPOSE_MIN = 3;
 const PURPOSE_MAX = 250;
 
 interface Props {
@@ -369,8 +368,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     `${name} carries ${len.toLocaleString()} characters — the limit is ${TDW_RENDER_MAX_CHARS.toLocaleString()}. Split it into smaller documents, or shorten it before uploading.`;
 
   const convertWord = async (file: File, keepFile: boolean): Promise<string> => {
-    const ext = wordImportExt(file);
-    if (ext === 'txt' || ext === 'htm' || ext === 'html') return readTextImport(file, ext);
     const fd = new FormData();
     fd.append('docx', file);
     const headers = { 'Content-Type': 'multipart/form-data' };
@@ -869,7 +866,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       paneSub={(
         <span className="tdw-edpills">
           <TdwCharCounter textLength={textLength} />
-          {savedAt && !dirty && <span className="tdw-saved">{MasterIcon.check(11, 3)}Draft saved · {savedAt}</span>}
+          {savedAt && !dirty && <MkPill tone="green" icon={MasterIcon.check(11, 3)}>Draft saved · {savedAt}</MkPill>}
         </span>
       )}
       paneActions={(
@@ -920,7 +917,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
       onReturn={() => void saveAndReturn()}
       onSaveShortcut={() => void handleSave(false)}
     >
-      <style>{CTC_EDITOR_CSS}</style>
       <div className="clm-editor-split">
         <div className="tdw-editor-scroll">
           <HeaderFooterPanel
@@ -972,7 +968,6 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
 
   return (
     <>
-      <style>{TDW_CSS}</style>
       <MasterPopup size="form" width={1240} icon={WZ_ICON.book} className="tdwz"
         title={existing ? `Edit ${kind.noun} · ${headerCode}` : `Draft New ${kind.noun}`}
         sub={step === 1 ? `Step 1 of 2 · ${kind.word} details & applicable parties` : `Step 2 of 2 · Draft the ${word} content with placeholders`}
@@ -1192,41 +1187,10 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
   );
 }
 
-const TDW_CSS = `
-.tdw-edpills { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tdw-saved {
-  display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 9px;
-  border-radius: 999px; background: #d1fae5; border: 1px solid #a7f3d0; color: #047857;
-  font: 700 10.5px/1 'DM Sans', sans-serif; white-space: nowrap;
-}
-.tdw-editor-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; background: #eef0f6; }
-.cde .clm-editor-split > .tdw-editor-scroll { flex: 1 1 0; }
-.tdw-editor { position: relative; min-height: 240px; outline: none; font-size: 13.5px; line-height: 1.6; color: #0c4a6e; }
-.tdw-editor-wait { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 20px; color: #0e7490; font-size: 12.5px; font-weight: 700; }
-.tdw-editor table { table-layout: fixed; width: 100%; }
-.tdw-editor td, .tdw-editor th { overflow-wrap: break-word; word-break: break-word; }
-.tdw-editor ul { list-style: disc outside; padding-left: 1.6em; margin: .4em 0; }
-.tdw-editor ol { list-style: decimal outside; padding-left: 1.6em; margin: .4em 0; }
-.tdw-editor ul ul { list-style: circle outside; }
-.tdw-editor ul ul ul { list-style: square outside; }
-.tdw-editor ol ol { list-style: lower-alpha outside; }
-.tdw-editor ol ol ol { list-style: lower-roman outside; }
-.tdw-editor li { margin: .15em 0; }
-[data-bs-theme="dark"] .tdw-saved { background: rgba(16,185,129,.14); border-color: rgba(16,185,129,.35); color: #6ee7b7; }
-[data-bs-theme="dark"] .tdw-editor-scroll { background: #100c1c; }
-[data-bs-theme="dark"] .tdw-editor { color: #e2e8f0; }
-`;
-
 /* Live character counter vs the 1,000,000-char (~1 MB) render limit. Amber near
    the cap, red once over — so users know before a download/upload fails. */
 const TDW_RENDER_MAX_CHARS = 1000000;
 
-const escapeHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-async function readTextImport(file: File, ext: string): Promise<string> {
-  const text = await file.text();
-  if (ext === 'txt') return text.split(/\r?\n/).map(line => `<p>${escapeHtml(line) || '<br>'}</p>`).join('');
-  return /<body[^>]*>([\s\S]*)<\/body>/i.exec(text)?.[1] ?? text;
-}
 /* Self-updating character counter. It subscribes to the editor's own `input`
  * events (fired on typing, execCommand formatting, and HTML inserts) and tracks
  * length in its OWN state, so the parent modal doesn't re-render on each edit —
@@ -1245,12 +1209,13 @@ function TdwCharCounter({ textLength }: { textLength: number }) {
   const pct = textLength / TDW_RENDER_MAX_CHARS;
   const over = textLength > TDW_RENDER_MAX_CHARS;
   return (
-    <span
-      className={`cde-pill${over ? ' is-over' : pct > 0.8 ? ' is-warn' : ''}`}
+    <MkPill
+      tone={over ? 'red' : pct > 0.8 ? 'amber' : 'teal'}
+      dot
       title={over
         ? `This document is ${textLength.toLocaleString()} characters — over the ${TDW_RENDER_MAX_CHARS.toLocaleString()} the PDF and Word exports can carry. They stay blocked until it is shortened.`
         : `${TDW_RENDER_MAX_CHARS.toLocaleString()} character limit for the PDF / Word export. Formatting does not count towards it.`}>
       {textLength.toLocaleString()} / {TDW_RENDER_MAX_CHARS.toLocaleString()} characters
-    </span>
+    </MkPill>
   );
 }

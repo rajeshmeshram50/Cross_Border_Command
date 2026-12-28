@@ -206,11 +206,15 @@ export type PartyBundle = {
   countries?: { id: number; name: string }[]; states?: { id: number; name: string; country_id: number | string }[]; segments?: { name: string }[];
   customer_types?: Named[]; customer_classifications?: Named[]; risk_levels?: Named[]; address_types?: Named[];
 };
+/* The bundle also sends inactive rows (status 'inactive', for the Add / Edit form); the list filters and the
+   import checks use the active ones only. */
+const activeOnly = (b: PartyBundle): PartyBundle => Object.fromEntries(Object.entries(b).map(([k, v]) => [k,
+  Array.isArray(v) ? v.filter(r => String((r as { status?: string | null })?.status ?? '').trim().toLowerCase() !== 'inactive') : v])) as PartyBundle;
 export const loadPartyBundle = (): Promise<PartyBundle> => {
   const cached = readCustomerMasterBundle<PartyBundle>();
-  if (cached) return Promise.resolve(cached);
+  if (cached) return Promise.resolve(activeOnly(cached));
   return fetchCustomerMasterBundle<PartyBundle>()
-    .then(b => { writeCustomerMasterBundle(b); return b; })
+    .then(b => { writeCustomerMasterBundle(b); return activeOnly(b); })
     .catch(() => ({}));
 };
 /** State / Region options: the states of the countries in a country facet (no API state filter). */
