@@ -335,7 +335,7 @@
 .mk-fx-dd { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mk-fx-dd.is-wide { grid-column: 1 / -1; }
 .mk-fx-dd.is-open { z-index: 5; }
-.mk-fx-l { display: flex; align-items: center; gap: 6px; font-size: 9px; font-weight: 800; line-height: 1.2; letter-spacing: .54px; text-transform: uppercase; color: #5b7a83; }
+.mk-fx-l { display: flex; align-items: center; gap: 6px; min-height: 16px; font-size: 9px; font-weight: 800; line-height: 1.2; letter-spacing: .54px; text-transform: uppercase; color: #5b7a83; }
 .mk-fx-l__ico { display: none; }
 .mk-fx-l__n { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 999px; background: #0891b2; color: #fff; font-size: 9px; letter-spacing: 0; }
 .mk-fx-soon { display: inline-flex; align-items: center; gap: 3px; height: 16px; margin-left: 6px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 999px; background: #e2e8f0; color: #475569; font-size: 8.5px; letter-spacing: .34px; }
