@@ -467,6 +467,7 @@ function SegmentRuleModal(props: {
   const [segTotal, setSegTotal] = useState(0);
   const [segRegTotal, setSegRegTotal] = useState(0);
   const [segLoading, setSegLoading] = useState(false);
+  const [segPage, setSegPage] = useState(1);
   const segReq = useRef(0);
   const [docSel, setDocSel]   = useState<DocSelections>(existing?.doc_selections ?? {});
   const [activeCat, setActiveCat] = useState<keyof DocSelections>(SR_CATS[0].key);
@@ -527,12 +528,13 @@ function SegmentRuleModal(props: {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    setSegPage(1);
     if (!reg) { setSegOpts([]); setSegTotal(0); setSegRegTotal(0); return; }
     const req = ++segReq.current;
     setSegLoading(true);
     const t = window.setTimeout(() => {
       api.get<{ data: Segment[]; total: number }>('/clm/segments', {
-        params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, lite: 1 },
+        params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, page: 1, lite: 1 },
       }).then(({ data }) => {
         if (req !== segReq.current) return;
         setSegOpts(data.data ?? []);
@@ -543,6 +545,26 @@ function SegmentRuleModal(props: {
     }, segQ ? 300 : 0);
     return () => window.clearTimeout(t);
   }, [reg, segQ]);
+
+  // Scrolled to the end of the segment list: append the next page (same status and search).
+  const loadMoreSegs = () => {
+    if (!reg || segLoading || segOpts.length >= segTotal) return;
+    const req = ++segReq.current;
+    const next = segPage + 1;
+    setSegLoading(true);
+    api.get<{ data: Segment[]; total: number }>('/clm/segments', {
+      params: { regulatory_status: reg, q: segQ.trim() || undefined, per_page: SEG_PICK_PAGE, page: next, lite: 1 },
+    }).then(({ data }) => {
+      if (req !== segReq.current) return;
+      setSegOpts(prev => {
+        const seen = new Set(prev.map(x => x.code));
+        return [...prev, ...(data.data ?? []).filter(x => !seen.has(x.code))];
+      });
+      setSegTotal(data.total ?? 0);
+      setSegPage(next);
+    }).catch(() => {})
+      .finally(() => { if (req === segReq.current) setSegLoading(false); });
+  };
 
   const segMore = segOpts.length < segTotal ? segTotal : null;
   const segments = useMemo(() => {
@@ -736,7 +758,7 @@ function SegmentRuleModal(props: {
                 <MasterField label="Segment" required error={errors.seg}
                   badge={reg ? `${segRegTotal} available` : undefined}>
                   <MasterPicker single showIcon flat softCode keys searchCount hideCount menuStart noun="segment" menuMinWidth={460} rows={5}
-                    disabled={!reg} loading={segLoading} onSearch={setSegQ} total={segMore}
+                    disabled={!reg} loading={segLoading} onSearch={setSegQ} total={segMore} onMore={loadMoreSegs}
                     placeholder={reg ? `Select ${regLabel} Segment` : 'Select Regulatory Status First'}
                     searchPlaceholder="Search segment name or SG code"
                     groupTitle={`${regLabel} Segments · Segment Master`}

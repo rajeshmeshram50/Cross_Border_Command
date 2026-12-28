@@ -183,20 +183,18 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                box-sizing matters here: Cancel carries a 1px border and
                Confirm does not, so on content-box they would end at two
                different heights from the same rule. */
-            /* 10px, not a 999px pill. Every other button in the app sits
-               between 9 and 11 — the wizard footers, the add buttons, the
-               toolbars — so a fully round pair here read as borrowed from
-               somewhere else, and the roundness got louder as the dialog
-               widened and the buttons with it. */
+            /* Sized like the master-kit popup footer buttons (.mk-pop-btn):
+               kit button height, 13px corners, 800 / 12px DM Sans. */
             .cfm-btn {
-              flex: 1; border: none; border-radius: 10px;
-              box-sizing: border-box; height: 40px; min-height: 40px;
-              padding: 0 18px; font-size: 13px; font-weight: 600;
+              flex: 1; border: none; border-radius: 13px;
+              box-sizing: border-box; height: var(--mk-btn-h, 40px); min-height: var(--mk-btn-h, 40px);
+              padding: 0 22px; font: 800 12px/1.5 var(--mk-font, 'DM Sans', sans-serif); white-space: nowrap;
               cursor: pointer; transition: all .18s ease;
               display: inline-flex; align-items: center; justify-content: center; gap: 6px;
             }
-            .cfm-btn-cancel { background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; }
-            .cfm-btn-cancel:hover { background: #e5e7eb; }
+            /* Same as the kit popup footer: Cancel is the ghost button, the action the filled one (size, 800 / 12px). */
+            .cfm-btn-cancel { background: #fff; color: #475569; border: 1px solid #e2e8f0; box-shadow: 0 1px 2px rgba(15, 23, 42, .06); }
+            .cfm-btn-cancel:hover { background: #f8fafc; color: #334155; border-color: #cbd5e1; }
             .cfm-btn-confirm {
               background: ${palette.confirmGrad};
               color: #fff;

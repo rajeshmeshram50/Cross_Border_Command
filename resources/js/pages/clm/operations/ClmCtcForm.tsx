@@ -112,7 +112,7 @@ const STAGES = [
 
 const AG_TITLE_MAX = 255;
 
-type CP = { name: string; initials: string; country: string; phone: string; email: string; grad: string; badge: string; referred: string; sourceType?: string; sourceId?: string | number; sourceDbId?: number };
+type CP = { name: string; initials: string; country: string; phone: string; email: string; grad: string; badge: string; referred: string; sourceType?: string; sourceId?: string | number; sourceDbId?: number; category?: string; contact?: { name: string; email?: string; phone?: string; designation?: string } };
 
 const cpKindLabel = (c: CP): string => ({ buyer: 'Customer', customer: 'Customer', consignee: 'Consignee', supplier: 'Supplier', vendor: 'Supplier' } as Record<string, string>)[(c.sourceType || c.badge || '').toLowerCase()] ?? 'Party';
 
@@ -308,7 +308,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
       setQualityDraft(String(r.content ?? ''));
       if (r.org_name) setOrg({ id: 0, name: String(r.org_name), shortCode: String(r.org_short_code ?? '—'), state: String(r.org_state ?? '—'), country: String(r.org_country ?? 'India'), city: '', grad: ORG_GRADS[0], initials: orgInitials(String(r.org_name)), sub: [r.org_short_code, r.org_state].filter(Boolean).join(' · ') });
       const cpArr = (Array.isArray(r.counterparties) ? r.counterparties : []) as Record<string, unknown>[];
-      setCps(cpArr.map((c, i) => ({ name: String(c.name ?? ''), initials: orgInitials(String(c.name ?? '')), country: String(c.country ?? ''), phone: String(c.phone ?? ''), email: String(c.email ?? ''), grad: ORG_GRADS[i % ORG_GRADS.length], badge: String(c.badge ?? ''), referred: String(c.referred ?? c.name ?? ''), sourceType: c.source_type ? String(c.source_type) : undefined, sourceId: (c.source_id as string | number | undefined) ?? undefined, sourceDbId: (c.source_db_id as number | undefined) ?? undefined })));
+      setCps(cpArr.map((c, i) => ({ name: String(c.name ?? ''), initials: orgInitials(String(c.name ?? '')), country: String(c.country ?? ''), phone: String(c.phone ?? ''), email: String(c.email ?? ''), grad: ORG_GRADS[i % ORG_GRADS.length], badge: String(c.badge ?? ''), referred: String(c.referred ?? c.name ?? ''), sourceType: c.source_type ? String(c.source_type) : undefined, sourceId: (c.source_id as string | number | undefined) ?? undefined, sourceDbId: (c.source_db_id as number | undefined) ?? undefined, category: c.category ? String(c.category) : undefined, contact: c.contact_name || c.contact_email ? { name: String(c.contact_name || c.contact_email || ''), email: c.contact_email ? String(c.contact_email) : undefined, phone: c.contact_phone ? String(c.contact_phone) : undefined, designation: c.contact_designation ? String(c.contact_designation) : undefined } : undefined })));
       if (r.header_config) setHeader(clmUploadedLogo({ ...brandedDefaults, ...(r.header_config as object) } as HeaderConfig));
       const pc = (r.page_config ?? null) as { margin_left?: number; margin_right?: number; margin_x?: number } | null;
       if (pc) setMargins({
@@ -365,7 +365,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     const payload = {
       title: agTitle, agreement_type: agType || null,
       org_name: org?.name ?? null, org_short_code: org?.shortCode ?? null, org_state: org?.state ?? null, org_country: org?.country ?? null,
-      counterparties: cps.map(c => ({ name: c.name, country: c.country, phone: c.phone, email: c.email, badge: c.badge, referred: c.referred, source_type: c.sourceType ?? null, source_id: c.sourceId ?? null, source_db_id: c.sourceDbId ?? null })),
+      counterparties: cps.map(c => ({ name: c.name, country: c.country, phone: c.phone, email: c.email, badge: c.badge, referred: c.referred, source_type: c.sourceType ?? null, source_id: c.sourceId ?? null, source_db_id: c.sourceDbId ?? null, category: c.category ?? null, contact_name: c.contact?.name ?? null, contact_email: c.contact?.email ?? null, contact_phone: c.contact?.phone ?? null, contact_designation: c.contact?.designation ?? null })),
       eff_date: effDate || null, end_date: endDate || null,
       content: draft || null, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: clmUploadedLogo(header), footer_config: footer,
       approvers: approval.approvers, days_to_approve: approval.days, reminder_days: approval.reminder,
@@ -932,7 +932,7 @@ function Stage1(p: {
                     <span>Use <em>Add Counterparty</em> to pick a customer, supplier or consignee and set how it is referred to in this contract.</span>
                   </div>
                 ) : (
-                  <CtcPartyTable parties={p.cps} locked={prevLocked} onRemove={p.onRemoveCp} onEdit={p.onEditCp} zIndex={9100} />
+                  <CtcPartyTable parties={p.cps} locked={prevLocked} onRemove={p.onRemoveCp} onEdit={p.onEditCp} zIndex={9100} code={p.code} />
                 )}
               </div>
             )}
@@ -1450,7 +1450,7 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
       {signingOpen && workingId && (
         <CtcESignRequest contractId={workingId} code={code} title={agTitle} version={draftCount || undefined} typeName={agType || undefined}
           effDate={effDate} endDate={endDate} org={org ? { name: org.name, code: org.shortCode, email: org.email } : undefined}
-          parties={cps.map(c => ({ name: c.name, email: c.email, badge: c.badge, referred: c.referred, sourceType: c.sourceType, sourceId: c.sourceId, kind: cpKindLabel(c) }))}
+          parties={cps.map(c => ({ name: c.name, email: c.email, badge: c.badge, referred: c.referred, sourceType: c.sourceType, sourceId: c.sourceId, kind: cpKindLabel(c), contact: c.contact }))}
           approvals={{ done: approvedCount, total: approverCount }} header={clmUploadedLogo(header)} footer={footer} content={draft}
           versions={versions} onClose={() => setSigningOpen(false)}
           onSent={() => { setSigningOpen(false); onRefresh(); onNext(); }} />

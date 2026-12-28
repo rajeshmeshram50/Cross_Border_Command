@@ -37,7 +37,9 @@ const DRAG_MIME = 'application/x-ctc-signer';
 type Box = { x: number; y: number; page: number; width: number; height: number };
 type Contact = { name?: string; email?: string; designation?: string; phone?: string; is_primary?: boolean };
 
-export type CtcESignParty = { isOrg?: boolean; name: string; email?: string; badge?: string; referred?: string; sourceType?: string; sourceId?: string | number; kind?: string };
+export type CtcESignParty = { isOrg?: boolean; name: string; email?: string; badge?: string; referred?: string; sourceType?: string; sourceId?: string | number; kind?: string;
+  /** Contact person picked for this counterparty in the Contract Reference step: they receive the e-sign link. */
+  contact?: { name: string; email?: string; phone?: string; designation?: string } };
 
 export type CtcESignRequestProps = {
   contractId: number;
@@ -168,7 +170,8 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
       lists.forEach((list, i) => {
         all[signers[i].key] = list;
         const pick = list.find(c => c.is_primary && c.email) ?? list.find(c => c.email);
-        out[signers[i].key] = String(pick?.email || signers[i].email || '');
+        // The contact chosen when the counterparty was added wins over the master's primary.
+        out[signers[i].key] = String(signers[i].contact?.email || pick?.email || signers[i].email || '');
       });
       setEmails(out);
       setContactLists(all);
@@ -361,6 +364,12 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
       : (s.email ? [{ name: s.name, title: 'Authorised Signatory', email: s.email, primary: true }] : []);
     return { key: s.key, name: s.name, role: s.kind || s.badge || 'Counterparty', code: s.sourceId !== undefined && s.sourceId !== null ? String(s.sourceId) : undefined, contacts };
   });
+  /* Every counterparty already has its signing contact (picked in the Contract Reference step):
+     send straight to them, without the Select Signatories popup. Older contracts fall back to it. */
+  const presetSigners = signers.filter(s => !s.isOrg).every(s => !!s.contact?.email);
+  const presetPicked = (): Record<string, CtcSignContact> => Object.fromEntries(signers.filter(s => !s.isOrg && s.contact).map(s => [s.key, {
+    name: s.contact!.name, title: s.contact!.designation || 'Authorised Signatory', email: s.contact!.email, phone: s.contact!.phone, primary: true,
+  }]));
   const pickInitial = Object.fromEntries(pickParties.map(pp => { const i = pp.contacts.findIndex(c => c.primary && c.email); return [pp.key, i >= 0 ? i : pp.contacts.findIndex(c => c.email)]; }).filter(([, i]) => (i as number) >= 0));
 
   const send = async (picked: Record<string, CtcSignContact>) => {
@@ -550,7 +559,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
                 <div key={s.key} className={`esr-party${active?.key === s.key ? ' is-on' : ''}`}>
                   <div className="esr-party__hd">
                     <span className="esr-party__ic">{s.isOrg ? I.org : I.user}</span>
-                    <div className="esr-party__t"><small>{label}{s.sourceId !== undefined && s.sourceId !== null && <span className="esr-code">{String(s.sourceId)}</span>}</small><b title={emails[s.key] || undefined}>{s.name}</b>{s.isOrg && contactsReady && emails[s.key] && <span className="esr-party__em" title={emails[s.key]}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></svg><span>{emails[s.key]}</span></span>}{contactsReady && !emails[s.key] && <em className="is-x">{s.isOrg ? 'No email on the organisation (branch) record' : 'No contact email'}</em>}</div>
+                    <div className="esr-party__t"><small>{label}{s.sourceId !== undefined && s.sourceId !== null && <span className="esr-code">{String(s.sourceId)}</span>}</small><b title={emails[s.key] || undefined}>{s.name}</b>{!s.isOrg && s.contact && <span className="esr-party__em" title={[s.contact.name, s.contact.email].filter(Boolean).join(' · ')}>{I.user}<span>{s.contact.name}{s.contact.email ? ` · ${s.contact.email}` : ''}</span></span>}{s.isOrg && contactsReady && emails[s.key] && <span className="esr-party__em" title={emails[s.key]}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></svg><span>{emails[s.key]}</span></span>}{contactsReady && !emails[s.key] && <em className="is-x">{s.isOrg ? 'No email on the organisation (branch) record' : 'No contact email'}</em>}</div>
                     <span className="esr-pill">Signer {si + 1}/{signers.length}</span>
                   </div>
                   <div className="esr-mf">
@@ -595,7 +604,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
       <footer className="esr-ft">
         <span className={`esr-ft__n${missingEmail.length ? ' is-x' : ''}`}><span>{I.info}<span>{hint}</span></span></span>
         <MasterPopupButton onClick={p.onClose} disabled={sending}>{I.x}Cancel</MasterPopupButton>
-        <MasterPopupButton primary busy={sending} onClick={() => { if (ready) setPickOpen(true); }} disabled={!ready}
+        <MasterPopupButton primary busy={sending} onClick={() => { if (!ready) return; if (presetSigners) void send(presetPicked()); else setPickOpen(true); }} disabled={!ready}
           title={readOnly ? `Switch to v${version} to send` : ready ? 'Send the contract to every signer via Zoho Sign' : 'Place a signature field for every signing party first'}>
           {!sending && I.send}{sending ? 'Sending…' : 'Send for Signature'}
         </MasterPopupButton>

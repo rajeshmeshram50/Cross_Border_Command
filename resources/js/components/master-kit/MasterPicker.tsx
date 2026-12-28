@@ -89,7 +89,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, tick, groupHint, chipCode, locked }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, onMore, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, tick, groupHint, chipCode, locked }: {
   /** Multi-select: show each option's code after its name in the selected chips (e.g. the employee code). */
   chipCode?: boolean;
   /** Small grey note at the right of the list heading, e.g. what the row details are ("Department · Designation · Role"). */
@@ -112,6 +112,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   onSearch?: (q: string) => void;
   /** With onSearch: how many records match in all (options may hold only the first page). */
   total?: number | null;
+  /** With onSearch and total: load the next server page when the list is scrolled to its end. */
+  onMore?: () => void;
   /** Lets the menu be wider than the box; it then lines up with the box's right edge. */
   menuMinWidth?: number;
   /** Chips show this icon and a lighter pill instead of the initials avatar. */
@@ -176,6 +178,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   useEffect(() => { if (pageSize && act >= shown) setShown(act + pageSize); }, [act, shown, pageSize]);
   const visible = pageSize ? list.slice(0, shown) : list;
   const more = !!pageSize && shown < list.length;
+  const serverMore = !!onMore && !!onSearch && total != null && total > list.length;
   const allOn = list.length > 0 && list.every(o => selected.includes(o.value));
   const toggle = (v: string) => {
     if (!selected.includes(v) && options.find(o => o.value === v)?.off) return;
@@ -357,9 +360,11 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
             </div>
           ) : searchBox)}
           <div className="mk-pick__list" style={{ maxHeight: listH }}
-            onScroll={more ? (e) => {
+            onScroll={more || serverMore ? (e) => {
               const el = e.currentTarget;
-              if (el.scrollHeight - el.scrollTop - el.clientHeight < 48) setShown(n => n + (pageSize ?? 0));
+              if (el.scrollHeight - el.scrollTop - el.clientHeight >= 48) return;
+              if (more) setShown(n => n + (pageSize ?? 0));
+              else if (serverMore && !loading) onMore?.();
             } : undefined}>
             {list.length ? (
               <>
@@ -398,7 +403,11 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                   </button>
                 )}
                 {onSearch && total != null && total > list.length && (
-                  <div className="mk-pick__none">Showing {list.length} of {total} · type to narrow the list</div>
+                  serverMore
+                    ? <button type="button" className="mk-pick__loadmore" disabled={loading} onClick={() => onMore?.()} aria-live="polite">
+                        {loading ? `Loading more ${noun}s…` : `Showing ${list.length} of ${total} · scroll for more`}
+                      </button>
+                    : <div className="mk-pick__none">Showing {list.length} of {total} · type to narrow the list</div>
                 )}
               </>
             ) : (
