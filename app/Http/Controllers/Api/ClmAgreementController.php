@@ -533,6 +533,8 @@ class ClmAgreementController extends Controller
 
         $row = $lookup->firstOrFail();
         $row->setAttribute('created_by_name', $row->creator?->name);
+        // Picked in a lead (a signature request drafted, sent or signed): the edit wizard freezes Stage 1.
+        $row->setAttribute('in_lead', ClmSignatureRequest::hasReferencingDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_AGREEMENT));
         return response()->json(['status' => true, 'data' => $row]);
     }
 
