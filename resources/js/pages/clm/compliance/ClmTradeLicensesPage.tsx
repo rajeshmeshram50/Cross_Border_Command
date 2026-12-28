@@ -33,6 +33,7 @@ const CFG: ClmDocMasterConfig = {
   cardSub: 'Code is generated automatically — name the licence and pick one or more issuing authorities',
   exportFile: 'Trade_Licenses',
   sample: { name: 'IEC Certificate', auth: 'DGFT' },
+  importNameNote: 'Name of the trade licence, e.g. GST Registration, IEC Certificate — must not already exist in Trade Licenses. Max 255 characters.',
 };
 
 export default function ClmTradeLicensesPage() {

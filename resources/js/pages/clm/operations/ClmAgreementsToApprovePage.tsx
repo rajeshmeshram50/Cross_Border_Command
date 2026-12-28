@@ -439,7 +439,7 @@ export default function ClmAgreementsToApprovePage() {
         return (
           <CtcClarificationDrawer mode="approver" contractId={clarRow.dbId} code={clarRow.id} title={clarRow.title} state={barState(clarRow)}
             type={i.type} typeCode={i.typeCode} version={x?.version}
-            counterparty={i.names?.[0]} moreCounterparties={Math.max(0, (i.names?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarRow)} referred={x?.referred}
+            counterparty={i.names?.[0]} counterpartyCode={x?.code} moreCounterparties={Math.max(0, (i.names?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarRow)} referred={x?.referred}
             from={i.from} to={i.to} sent={clarRow.date}
             approvers={(clarRow.approvers ?? []).map(a => ({ ...a, status: String(a.status) }))}
             createdBy={clarRow.createdBy} me={user?.name}

@@ -333,7 +333,7 @@ export default function ClmAgreementsSentPage() {
         <CtcClarificationDrawer mode="owner" contractId={clarRow.dbId} code={clarRow.id} title={clarRow.title} state={stateOf(clarRow)}
           type={clarType} typeCode={typeCodeOf(clarRow) || (clarType ? typeCodes[clarType.trim().toLowerCase()] : undefined)}
           version={clarRow.version ?? extra[clarRow.dbId]?.version}
-          counterparty={clarRow.cp?.[0]} moreCounterparties={Math.max(0, (clarRow.cp?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarRow)} referred={extra[clarRow.dbId]?.referred}
+          counterparty={clarRow.cp?.[0]} counterpartyCode={extra[clarRow.dbId]?.code} moreCounterparties={Math.max(0, (clarRow.cp?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarRow)} referred={extra[clarRow.dbId]?.referred}
           from={clarRow.effDate} to={clarRow.endDate} sent={extra[clarRow.dbId]?.sentAt ?? clarRow.date}
           approvers={clarRow.approvers ?? []} createdBy={clarRow.createdBy} me={user?.name}
           clarifications={clarRow.clarifications ?? []} notes={clarRow.notes} canSend={openClars(clarRow) > 0}

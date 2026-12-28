@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MasterIcon } from './MasterIcon';
+import { usePopupSwap } from './usePopupSwap';
 import './tokens.css';
 import './MasterPopup.css';
 
@@ -53,6 +54,7 @@ export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHea
 }) {
   const isForm = size === 'form' || size === 'wide';
   const ovRef = useRef<HTMLDivElement>(null);
+  const setOv = usePopupSwap(ovRef);
 
   // Lock html + body scroll before first paint, padding for the scrollbar so the page doesn't shift.
   useLayoutEffect(() => {
@@ -75,7 +77,7 @@ export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHea
   }, [busy, onClose]);
 
   return createPortal(
-    <div ref={ovRef} className={cx('mk-pop-ov', isForm && 'is-form')} style={zIndex ? { zIndex } : undefined}>
+    <div ref={setOv} className={cx('mk-pop-ov', isForm && 'is-form')} style={zIndex ? { zIndex } : undefined}>
       <div className={cx('mk-pop', size !== 'list' && `mk-pop--${size}`, !!stages && 'has-stages', className)} style={width ? { maxWidth: `min(${width}px, calc(100vw - 32px))` } : undefined} role="dialog" aria-modal="true" aria-label={title}>
         <MasterPopupHeader form={isForm || formHeader} icon={icon} title={titleTag ? <span className="mk-pop-hd__tline">{title}{titleTag}</span> : title} sub={sub} onClose={onClose} busy={busy} />
         {stages && <div className="mk-pop-stages" inert={busy || undefined}>{stages}</div>}

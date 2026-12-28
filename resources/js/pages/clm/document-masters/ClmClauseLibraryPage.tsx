@@ -425,11 +425,11 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
   const code = clauseCode(existing?.code ?? nextCode);
 
   const typeOptions = useMemo(() => {
-    /* Every clause type is listed; an inactive one is greyed out and can't be picked (it stays shown if the clause already uses it). */
+    /* Every clause type is listed; an inactive one is greyed out and can't be picked. If the clause already uses it, it stays selected and can be cleared. */
     const isOff = (t: ClType) => (t.status ?? 'active').toLowerCase() === 'inactive';
     const opts: MasterPickOption[] = types.map(t => ({
       value: t.name, title: t.name, code: clauseCode(t.code),
-      ...(isOff(t) ? { off: 'Inactive clause type — activate it in Clause Types to use it', status: { label: 'Inactive', ok: false } } : {}),
+      ...(isOff(t) ? { off: 'Inactive clause type — activate it in Clause Types to use it' } : {}),
     }));
     if (type && !types.some(t => t.name === type)) opts.push({ value: type, title: type });
     return opts;
@@ -523,14 +523,14 @@ function ClauseLibModal({ existing, types, nextCode, onCreateType, onClose, onSa
               <MasterField label="Clause ID">
                 <MasterAutoInput value={code} label="Clause ID" />
               </MasterField>
-              <MasterField label="Clause Type" error={errors.type} onAdd={() => setTypeAdd(true)} addTitle="Add new clause type">
-                <MasterPicker single flat hideCount softCode rowStatus rowIcon={false} rows={5} searchable={typeOptions.length > 7}
+              <MasterField label="Clause Type" required error={errors.type} onAdd={() => setTypeAdd(true)} addTitle="Add new clause type">
+                <MasterPicker single flat hideCount softCode rowIcon={false} rows={5} searchable={typeOptions.length > 7}
                   placeholder="Select clause type" groupTitle="Clause types" noun="clause type"
                   searchPlaceholder="Search clause type or CT code"
                   selected={type ? [type] : []} options={typeOptions}
-                  onChange={v => { if (v[0]) { setType(v[0]); clear('type'); } }} />
+                  onChange={v => { setType(v[0] ?? ''); if (v[0]) clear('type'); }} />
               </MasterField>
-              <MasterField label="Clause Name" error={errors.name}>
+              <MasterField label="Clause Name" required error={errors.name}>
                 <MasterInput autoFocus={!existing} maxLength={255} value={name} placeholder="e.g. Mutual Confidentiality — 3 Years"
                   onChange={e => { setName(capitalizeFirst(e.target.value)); clear('name'); }}
                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void goNext(); } }} />

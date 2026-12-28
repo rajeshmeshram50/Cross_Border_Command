@@ -69,13 +69,13 @@
 .mk-input {
   width: 100%; height: 42px; min-height: 42px; padding: 0 13px;
   border: 1.5px solid #dfeaf0; border-radius: 12px; outline: none;
-  background: #fbfdfe; color: var(--vz-heading-color, var(--vz-body-color));
+  background: #fbfdfe; color: #1e293b;
   font: 500 11.5px var(--font-sans);
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
   transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
 }
 textarea.mk-input { height: auto; min-height: 74px; padding: 10px 13px; font-size: 11.5px; line-height: 1.45; resize: vertical; }
-textarea.mk-input::placeholder { font-size: 11.5px; }
+textarea.mk-input::placeholder { font-size: 11.5px; color: #94a3b8; }
 .mk-input::placeholder { color: #9fb0bf; font-size: 11.5px; font-weight: 500; opacity: 1; }
 .mk-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: var(--mk-field-hover); background: #fff; box-shadow: 0 2px 6px rgba(8, 145, 178, .08); }
 .mk-input:focus { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-focus-ring); }
@@ -86,7 +86,7 @@ textarea.mk-input::placeholder { font-size: 11.5px; }
 .mk-input.mk-input--ro:focus { border-color: #cfe3ea; box-shadow: none; outline: 0; }
 .mk-input:disabled { background: #eef2f6; color: #94a3b8; opacity: 1; box-shadow: none; cursor: not-allowed; }
 /* Paint over Chrome's autofill fill and text colour. */
-.mk-input:-webkit-autofill { -webkit-text-fill-color: var(--vz-heading-color, var(--vz-body-color)); caret-color: #0f172a; box-shadow: inset 0 0 0 100px #fbfdfe; transition: background-color 99999s; }
+.mk-input:-webkit-autofill { -webkit-text-fill-color: #1e293b; caret-color: #0f172a; box-shadow: inset 0 0 0 100px #fbfdfe; transition: background-color 99999s; }
 .mk-input:-webkit-autofill:hover:not(:focus) { box-shadow: inset 0 0 0 100px #fff, 0 2px 6px rgba(8, 145, 178, .08); }
 .mk-input:-webkit-autofill:focus { box-shadow: inset 0 0 0 100px #fff, var(--mk-field-focus-ring); }
 
@@ -255,6 +255,7 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
 .mk-f__box { position: relative; }
 .mk-f__count { position: absolute; right: 12px; bottom: 5px; pointer-events: none; font: 600 11px/1 var(--font-sans); color: #94a3b8; }
 .mk-f__count.is-full { color: #ef4444; }
+.mk-f__count b { font-weight: 800; }
 .mk-f__box > .mk-input { padding-right: 64px; }
 /* Textarea: clear of the resize handle; block avoids a baseline gap under it. */
 .mk-f__box > textarea.mk-input { display: block; padding-right: 13px; padding-bottom: 22px; }

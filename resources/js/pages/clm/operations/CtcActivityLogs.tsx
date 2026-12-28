@@ -95,20 +95,25 @@ const talkOf = (events: TimelineEvent[]): Entry[] => {
   });
 };
 
-export default function CtcActivityLogs({ code, title, versions, approvers = [], signers = [], dbId, zIndex, onClose }: {
+export default function CtcActivityLogs({ code, title, versions, approvers = [], signers = [], dbId, loading, zIndex, onClose }: {
   code: string; title: string; versions: CtcLogVersion[]; approvers?: CtcLogApprover[]; signers?: CtcLogSigner[];
   /** When given, clarifications, responses and notes are loaded from the contract's timeline. */
   dbId?: number | null;
+  /** The contract is still loading: shimmer entries show in its place. */
+  loading?: boolean;
   zIndex?: number; onClose: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [talk, setTalk] = useState<Entry[]>([]);
+  const [talkLoading, setTalkLoading] = useState(!!dbId);
   useEffect(() => {
     if (!dbId) return;
     let alive = true;
+    setTalkLoading(true);
     api.get<{ data?: { events?: TimelineEvent[] } }>(`/clm/ctc-contracts/${dbId}/timeline`)
       .then(r => { if (alive) setTalk(talkOf(r.data?.data?.events ?? [])); })
-      .catch(() => { /* the version and approver history still shows */ });
+      .catch(() => { /* the version and approver history still shows */ })
+      .finally(() => { if (alive) setTalkLoading(false); });
     return () => { alive = false; };
   }, [dbId]);
   const entries = useMemo(() => [...build(versions, approvers, signers), ...talk].sort((a, b) => b.at.getTime() - a.at.getTime()), [versions, approvers, signers, talk]);
@@ -138,7 +143,12 @@ export default function CtcActivityLogs({ code, title, versions, approvers = [],
           <button type="button" className="cal-x" onClick={close} aria-label="Close">{IC.x}</button>
         </div>
         <div className="cal-list">
-          {entries.length ? entries.map((e, i) => {
+          {loading || talkLoading ? [0, 1, 2, 3].map(i => (
+            <div className="cal-it is-shim" key={`sh-${i}`} aria-hidden="true">
+              <i className="shimmer ctc-sh is-dot" />
+              <div className="cal-tx"><i className="shimmer ctc-sh is-l" /><i className="shimmer ctc-sh is-m" /><i className="shimmer ctc-sh is-s" /></div>
+            </div>
+          )) : entries.length ? entries.map((e, i) => {
             const k = dayKey(e.at);
             const head = k !== last ? (last = k, <div className="cal-day" key={`d-${k}`}><span>{k === today ? 'Today' : k === yest ? 'Yesterday' : k}</span></div>) : null;
             return [head, (

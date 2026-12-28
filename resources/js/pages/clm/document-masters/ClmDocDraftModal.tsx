@@ -46,7 +46,7 @@ export type TdLib = {
   content?: string | null;
   header_config?: HeaderConfig | null;
   footer_config?: FooterConfig | null;
-  /** Agreement only: used in a lead (signature request drafted / sent / signed) - Stage 1 is frozen on edit. */
+  /** Used in a lead (signature request drafted / sent / signed) - Stage 1 is frozen on edit. */
   in_lead?: boolean;
 };
 
@@ -246,7 +246,7 @@ export default function ClmDocDraftModal({ kind: kindKey = 'trade', open, existi
     [knownSegments, segments],
   );
   const ccBlocked = segInfo?.buyer_consignee === 'not_allowed';
-  /* An agreement already used in a lead: Stage 1 (type, title, document type, regulatory status, segment, purpose,
+  /* A trade document / agreement already used in a lead: Stage 1 (type, title, document type, regulatory status, segment, purpose,
      parties) is frozen and only the content (Stage 2) changes. Not used anywhere yet: everything stays editable. */
   const frozen1 = !!existing?.id && !!existing.in_lead;
 

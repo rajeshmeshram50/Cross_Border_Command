@@ -16,6 +16,8 @@ export type CtcVersionsPopupProps = {
   zIndex?: number;
   /** Backend draft_rounds: shows the approval round each version was sent in (To Approve). */
   rounds?: DraftRound[];
+  /** The versions are still loading: shimmer rows show in their place. */
+  loading?: boolean;
   onClose: () => void;
 };
 
@@ -43,7 +45,7 @@ export const whenOf = (s: string): string => {
   return `${p.slice(0, 3).join('-')} · ${String(h % 12 || 12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
-export default function CtcVersionsPopup({ code, dbId, versions, sub, zIndex, rounds, onClose }: CtcVersionsPopupProps) {
+export default function CtcVersionsPopup({ code, dbId, versions, sub, zIndex, rounds, loading, onClose }: CtcVersionsPopupProps) {
   const toast = useToast();
   const [busy, setBusy] = useState<{ v: number; kind: 'view' | 'pdf' | 'docx' } | null>(null);
   const [menu, setMenu] = useState<{ row: Row; left: number; top: number } | null>(null);
@@ -96,20 +98,26 @@ export default function CtcVersionsPopup({ code, dbId, versions, sub, zIndex, ro
       busy={!!busy}
       footerStart={(
         <MasterPopupNote icon={MasterIcon.info()}>
-          {rows.length ? `${rows.length} version${rows.length === 1 ? '' : 's'} · current Contract V${current.no}${lastRound ? ` · Round ${lastRound}` : ''}` : 'No saved version yet'}
+          {loading ? 'Loading versions…' : rows.length ? `${rows.length} version${rows.length === 1 ? '' : 's'} · current Contract V${current.no}${lastRound ? ` · Round ${lastRound}` : ''}` : 'No saved version yet'}
         </MasterPopupNote>
       )}
       footer={<MasterPopupButton primary onClick={onClose}>Close</MasterPopupButton>}
     >
       <div className="ctv-list">
-        {!rows.length && (
+        {loading && [0, 1, 2].map(i => (
+          <div className="ctv-row is-shim" key={`sh-${i}`} aria-hidden="true">
+            <i className="shimmer ctc-sh is-no" />
+            <div className="ctv-mid"><i className="shimmer ctc-sh is-l" /><i className="shimmer ctc-sh is-m" /></div>
+          </div>
+        ))}
+        {!loading && !rows.length && (
           <div className="ctv-empty">
             <span>{IC.history}</span>
             <b>No versions yet</b>
             <small>A version is saved each time the draft is submitted for approval.</small>
           </div>
         )}
-        {rows.map(r => {
+        {!loading && rows.map(r => {
           const isCur = r.no === current.no;
           return (
             <div className={`ctv-row${isCur ? ' is-cur' : ''}`} key={r.v}>

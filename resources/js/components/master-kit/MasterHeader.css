@@ -71,6 +71,8 @@
 .mk-strip__btn svg { flex-shrink: 0; width: 14px; height: 14px; }
 .mk-strip__btn--icon { width: var(--mk-btn-h); padding: 0; }
 .mk-strip__btn--icon svg { width: 15px; height: 15px; }
+/* "Back to Master List" (components/ui/MasterBackButton) in the strip: 12px, one step above the other strip buttons. */
+.mk-strip__right .mc-back-btn { font-size: 12px; }
 
 /* ── "What We Are Doing Here" box ── */
 .mk-wdh {

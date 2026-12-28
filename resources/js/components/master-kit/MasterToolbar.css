@@ -59,7 +59,7 @@
   height: 54px; padding: 0 18px 0 7px;
   border: 1px solid #d4f3f9; border-radius: 12px; background: var(--mk-surface);
   box-shadow: 0 1px 2px rgba(var(--mk-teal-rgb), .06);
-  font: 700 12px/1 var(--mk-font); color: var(--mk-teal-700); cursor: pointer;
+  font: 700 11.5px/1 var(--mk-font); color: var(--mk-teal-700); cursor: pointer;
   transition: background .15s, border-color .15s, box-shadow .15s;
 }
 .mk-fbtn:hover { background: #f0fcfe; border-color: #a5e6f1; box-shadow: 0 4px 12px -6px rgba(var(--mk-teal-rgb), .35); }

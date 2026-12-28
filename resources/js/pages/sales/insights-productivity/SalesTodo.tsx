@@ -7,7 +7,7 @@
  * (meetingsApi.counts). Pages already seen are kept, so going back to a tab
  * shows it at once while it refreshes; the calendar loads its own month (MeetingCalendar).
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSubTabs, MasterSearch,
@@ -18,6 +18,7 @@ import {
 import { ShimmerTable } from '../../../components/ui/Shimmer';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
+import { preloadable, useIdlePreload } from '../../../utils/preloadable';
 import { meetingAccess, meetingsApi, type MeetingCounts, type MeetingQuery } from './salesTodoApi';
 import { MeetingActions, MeetingPopupShimmer, StatusPill, WasTag, platformIcon, typeIcon, type MeetingHandlers } from './meeting-planner/MeetingBits';
 import { loadMeetingOptions } from './meeting-planner/meetingOptions';
@@ -28,14 +29,20 @@ import {
 } from './meeting-planner/meetingModel';
 import './meeting-planner/MeetingPlanner.css';
 
-/* Popups and the calendar load on first use, so the list paints with the smallest bundle. */
-const MeetingFormPopup = lazy(() => import('./meeting-planner/MeetingFormPopup'));
-const MeetingViewPopup = lazy(() => import('./meeting-planner/MeetingViewPopup'));
-const MeetingCalendar = lazy(() => import('./meeting-planner/MeetingCalendar'));
+/* Popups and the calendar load once the page is idle (after the list paints), so opening one needs no skeleton. */
+const MeetingFormPopup = preloadable(() => import('./meeting-planner/MeetingFormPopup'));
+const MeetingViewPopup = preloadable(() => import('./meeting-planner/MeetingViewPopup'));
+const MeetingCalendar = preloadable(() => import('./meeting-planner/MeetingCalendar'));
 const ActionPopups = () => import('./meeting-planner/MeetingActionPopups');
-const CompletePopup = lazy(() => ActionPopups().then(x => ({ default: x.CompletePopup })));
-const PostponePopup = lazy(() => ActionPopups().then(x => ({ default: x.PostponePopup })));
-const CancelPopup = lazy(() => ActionPopups().then(x => ({ default: x.CancelPopup })));
+const CompletePopup = preloadable(() => ActionPopups().then(x => ({ default: x.CompletePopup })));
+const PostponePopup = preloadable(() => ActionPopups().then(x => ({ default: x.PostponePopup })));
+const CancelPopup = preloadable(() => ActionPopups().then(x => ({ default: x.CancelPopup })));
+const POPUPS = [MeetingViewPopup, MeetingFormPopup, CompletePopup, PostponePopup, CancelPopup, MeetingCalendar];
+const POPUP_OF = { add: MeetingFormPopup, edit: MeetingFormPopup, view: MeetingViewPopup, done: CompletePopup, post: PostponePopup, cancel: CancelPopup };
+/* A popup opened before its code is in would show its skeleton and then swap to the real content a moment later,
+   which reads as a blink. So wait for the code (normally already loaded by the idle preload) up to this long first;
+   only a slower load shows the skeleton. */
+const POPUP_WAIT_MS = 400;
 
 type Dialog =
   | { kind: 'add'; preset?: MeetingMode; date?: string }
@@ -77,6 +84,8 @@ export default function SalesTodo() {
   /* Every meeting the user may see: the whole client for admins, the whole branch for branch users. */
   const scope = 'all' as const;
 
+  useIdlePreload(POPUPS);
+
   const [mode, setMode] = useState<MeetingMode>('virtual');
   const [sub, setSub] = useState<StatusFilter>('all');
   const [view, setView] = useState<'list' | 'cal'>('list');
@@ -84,6 +93,14 @@ export default function SalesTodo() {
   const [page, setPage] = useState(1);
   const [rpp, setRpp] = useState(10);
   const [dlg, setDlg] = useState<Dialog | null>(null);
+  const opening = useRef(0);
+  const openDlg = useCallback((d: Dialog) => {
+    const P = POPUP_OF[d.kind], seq = ++opening.current;
+    if (P.isLoaded()) { setDlg(d); return; }
+    void Promise.race([P.preload(), new Promise(r => setTimeout(r, POPUP_WAIT_MS))])
+      .then(() => { if (seq === opening.current) setDlg(d); });
+  }, []);
+  const closeDlg = useCallback(() => { opening.current++; setDlg(null); }, []);
 
   const [data, setData] = useState<PageData | null>(null);
   const [counts, setCounts] = useState<MeetingCounts | null>(null);
@@ -170,10 +187,10 @@ export default function SalesTodo() {
   const [params, setParams] = useSearchParams();
   useEffect(() => {
     if (params.get('add') !== '1') return;
-    if (canAdd) setDlg({ kind: 'add' });
+    if (canAdd) openDlg({ kind: 'add' });
     const next = new URLSearchParams(params); next.delete('add'); next.delete('tab');
     setParams(next, { replace: true });
-  }, [params, setParams, canAdd]);
+  }, [params, setParams, canAdd, openDlg]);
 
   /* ── After a save: patch the row on screen at once, then refresh the page and the counts quietly ── */
   const refreshAfterSave = (m: Meeting) => {
@@ -192,13 +209,13 @@ export default function SalesTodo() {
   const onActed = (m: Meeting) => { setDlg(null); refreshAfterSave(m); void fetchPage(query, key, true); };
 
   const h: MeetingHandlers & { onAdd: (date: string) => void } = useMemo(() => ({
-    onView: m => setDlg({ kind: 'view', m }),
-    onEdit: m => { if (!isFinal(m)) setDlg({ kind: 'edit', m }); },
-    onDone: m => { if (!isFinal(m)) setDlg({ kind: 'done', m }); },
-    onPost: (m, toDate) => { if (!isFinal(m)) setDlg({ kind: 'post', m, toDate }); },
-    onCancel: m => { if (!isFinal(m)) setDlg({ kind: 'cancel', m }); },
-    onAdd: date => setDlg({ kind: 'add', preset: mode, date }),
-  }), [mode]);
+    onView: m => openDlg({ kind: 'view', m }),
+    onEdit: m => { if (!isFinal(m)) openDlg({ kind: 'edit', m }); },
+    onDone: m => { if (!isFinal(m)) openDlg({ kind: 'done', m }); },
+    onPost: (m, toDate) => { if (!isFinal(m)) openDlg({ kind: 'post', m, toDate }); },
+    onCancel: m => { if (!isFinal(m)) openDlg({ kind: 'cancel', m }); },
+    onAdd: date => openDlg({ kind: 'add', preset: mode, date }),
+  }), [mode, openDlg]);
 
   const changeMode = (k: MeetingMode) => { setMode(k); setSub('all'); setPage(1); };
   const changeSub = (k: StatusFilter) => { setSub(k); setPage(1); };
@@ -313,7 +330,7 @@ export default function SalesTodo() {
         icon={MasterIcon.calendarCheck(17, 2.2)}
         title="Sales Meeting Planner"
         subtitle="Schedule and track virtual and in-person meetings."
-        actions={canAdd ? <MasterHeaderButton onClick={() => setDlg({ kind: 'add' })}>{MasterIcon.calendarPlus(14, 2.4)}Add Meeting</MasterHeaderButton> : undefined}
+        actions={canAdd ? <MasterHeaderButton onClick={() => openDlg({ kind: 'add' })}>{MasterIcon.calendarPlus(14, 2.4)}Add Meeting</MasterHeaderButton> : undefined}
       />
 
       <MasterPanel>
@@ -354,7 +371,7 @@ export default function SalesTodo() {
           ) : rows.length === 0 ? (
             <MasterListEmpty icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={search ? `No ${subLabel}${unit} meetings match “${search}”` : `No ${subLabel}${unit} meetings yet`}>
               {search
-                ? 'Try a different code, opportunity ID, person, email or ' + (virt ? 'platform.' : 'meeting type or venue.')
+                ? 'Try a different code, opportunity ID, person, email, contact, date or status.'
                 : `${virt ? 'Schedule an online meeting (Google Meet, Teams, Zoom) with a customer' : 'Schedule an in-person meeting or site visit with a customer'} — it will appear here in the list.`}
             </MasterListEmpty>
           ) : (
@@ -369,20 +386,20 @@ export default function SalesTodo() {
         )}
       </MasterPanel>
 
-      {/* Until a popup's code has loaded (first open), its skeleton shows in the same frame, like the Customers form. */}
-      <Suspense fallback={dlg ? <MeetingPopupShimmer kind={dlg.kind} m={'m' in dlg ? dlg.m : undefined} onClose={() => setDlg(null)} /> : null}>
+      {/* Until a popup's code has loaded (opened before the idle preload), its skeleton shows in the same frame, like the Customers form. */}
+      <Suspense fallback={dlg ? <MeetingPopupShimmer kind={dlg.kind} m={'m' in dlg ? dlg.m : undefined} onClose={closeDlg} /> : null}>
         {dlg?.kind === 'add' && (
-          <MeetingFormPopup preset={dlg.preset} preDate={dlg.date} onClose={() => setDlg(null)} onSaved={onSaved} />
+          <MeetingFormPopup preset={dlg.preset} preDate={dlg.date} onClose={closeDlg} onSaved={onSaved} />
         )}
         {dlg?.kind === 'edit' && (
-          <MeetingFormPopup editing={dlg.m} onClose={() => setDlg(null)} onSaved={onSaved} />
+          <MeetingFormPopup editing={dlg.m} onClose={closeDlg} onSaved={onSaved} />
         )}
         {dlg?.kind === 'view' && (
-          <MeetingViewPopup m={dlg.m} canEdit={!denyEdit(dlg.m)} onClose={() => setDlg(null)} onEdit={() => setDlg({ kind: 'edit', m: dlg.m })} />
+          <MeetingViewPopup m={dlg.m} canEdit={!denyEdit(dlg.m)} onClose={closeDlg} onEdit={() => openDlg({ kind: 'edit', m: dlg.m })} />
         )}
-        {dlg?.kind === 'done' && <CompletePopup m={dlg.m} onClose={() => setDlg(null)} onDone={onActed} />}
-        {dlg?.kind === 'post' && <PostponePopup m={dlg.m} toDate={dlg.toDate} onClose={() => setDlg(null)} onDone={onActed} />}
-        {dlg?.kind === 'cancel' && <CancelPopup m={dlg.m} onClose={() => setDlg(null)} onDone={onActed} />}
+        {dlg?.kind === 'done' && <CompletePopup m={dlg.m} onClose={closeDlg} onDone={onActed} />}
+        {dlg?.kind === 'post' && <PostponePopup m={dlg.m} toDate={dlg.toDate} onClose={closeDlg} onDone={onActed} />}
+        {dlg?.kind === 'cancel' && <CancelPopup m={dlg.m} onClose={closeDlg} onDone={onActed} />}
       </Suspense>
     </MasterPage>
   );

@@ -1,6 +1,6 @@
 /* P2P Supplier Management list page: toolbar, filters, table and the popups it opens
    (Add / Edit form, View drawer, Map popups, Import, Evidence Vault), each loaded on demand. */
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardBody, Col, Row } from 'reactstrap';
@@ -32,26 +32,12 @@ import '../../../sales/core-masters/customer/SalesCustomers.css';
 import '../product-management/product-list.css';
 import './supplier-list.css';
 import { lazyPage } from '../../../../utils/lazyPage';
+import { preloadable } from '../../../../utils/preloadable';
 import { saveBlobResponse } from '../../../../utils/downloadFile';
 import { useBodyClass } from '../../../../utils/useBodyClass';
 import { serviceBucketOf, mapBooksOf, supplierTypesOf } from './serviceMapping';
 import { supplierCategory, CategoryChip } from './supplierCategory';
 import { typeTone, supplierTypeRows, supplierSegmentRows } from './supplierTypes';
-
-/* Preloadable lazy popup: once loaded it renders directly, skipping React.lazy's ~300 ms suspend hold. */
-// ComponentType<any> mirrors React.lazy's own declaration (see utils/lazyPage).
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function preloadable<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
-  let loaded: T | null = null;
-  const Lazy = lazyPage(load);
-  const preload = () => { if (!loaded) void load().then(m => { loaded = m.default; }).catch(() => {}); };
-  function Popup(props: ComponentProps<T>) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const [Comp] = useState<ComponentType<any>>(() => loaded ?? Lazy);
-    return <Comp {...props} />;
-  }
-  return Object.assign(Popup, { preload });
-}
 
 const AddVendorModal = preloadable(() => import('./AddVendorModal'));
 const SupplierViewModal = preloadable(() => import('./SupplierViewModal'));

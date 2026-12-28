@@ -1762,7 +1762,7 @@ class ClmSignatureController extends Controller
         bool $asWord = false,
     ) {
         $sourceHtml    = $contentOverride !== null ? $contentOverride : (string) $agreement->content;
-        $sourceHtml    = $this->hideOtherPartyTokens($sourceHtml, $agreement->party ?? null);
+        $sourceHtml    = $this->hideOtherPartyTokens($sourceHtml, $agreement->party ?? null, $modelName);
         $processedHtml = $this->replacePlaceholders($sourceHtml, $party, $modelName, $allParties);
         $processedHtml = $this->expandProductTable($processedHtml, $lead);
         $processedHtml = PdfHtml::repairTableMarkup($processedHtml);
@@ -2602,7 +2602,7 @@ class ClmSignatureController extends Controller
         @set_time_limit(180);
 
         $sourceHtml    = $contentOverride !== null ? $contentOverride : (string) $doc->content;
-        $sourceHtml    = $this->hideOtherPartyTokens($sourceHtml, $doc->party ?? null);
+        $sourceHtml    = $this->hideOtherPartyTokens($sourceHtml, $doc->party ?? null, $modelName);
         $allParties = [];
         if ($lead) {
             $cust = $lead->customer_id  ? Customer::where('client_id', $doc->client_id)->find($lead->customer_id)   : null;
@@ -2750,16 +2750,21 @@ class ClmSignatureController extends Controller
         return null;
     }
 
-    private function hideOtherPartyTokens(string $html, ?string $applicableParty): string
+    private function hideOtherPartyTokens(string $html, ?string $applicableParty, ?string $modelName = null): string
     {
         $p = strtolower(trim((string) $applicableParty));
         if ($p === '' || $html === '') return $html;
+        $tokens     = array_filter(array_map('trim', explode(',', $p)));
+        $forSupplier = (bool) array_filter($tokens, fn($t) => str_contains($t, 'supplier') || str_contains($t, 'vendor'));
+        $forBuyer    = (bool) array_filter($tokens, fn($t) => str_contains($t, 'buyer') || str_contains($t, 'customer') || str_contains($t, 'consignee'));
+        // A document for both sides keeps the tokens of the side it is made for.
+        $supplierSide = $forSupplier && $forBuyer ? $modelName === 'Vendor' : $forSupplier;
         $html = str_replace(
             ['&#123;', '&#x7B;', '&#125;', '&#x7D;', '&lcub;', '&rcub;'],
             ['{',      '{',      '}',      '}',      '{',      '}'],
             $html,
         );
-        $drop = str_contains($p, 'supplier') ? ['customer', 'consignee', 'buyer'] : ['supplier'];
+        $drop = $supplierSide ? ['customer', 'consignee', 'buyer'] : ['supplier'];
         foreach ($drop as $ns) {
             $html = preg_replace('/\{\{\s*' . $ns . '\s*\.[^{}]*\}\}/iu', '', $html);
         }

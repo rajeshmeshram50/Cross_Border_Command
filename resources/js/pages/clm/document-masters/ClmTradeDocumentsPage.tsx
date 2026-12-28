@@ -169,14 +169,12 @@ export default function ClmTradeDocumentsPage() {
     {
       key: 'act', label: 'Action', width: 162,
       render: r => {
-        const signed = !!r.is_signed;
         return (
           <MkActions>
-            <MkAction icon={MasterIcon.edit(null, 2.3, { className: 'cdl-act-ico' })} locked={signed} busy={openingId === r.id} disabled={actBusy && openingId !== r.id}
-              label={signed ? `${tdShownCode(r.code)} is signed — it can no longer be edited` : openingId === r.id ? 'Opening the draft…' : 'Edit Trade Document'}
-              onClick={() => signed
-                ? toast.warning('Signed document', `${r.title} (${tdShownCode(r.code)}) has already been signed, so it can no longer be edited.`)
-                : void openEdit(r)} />
+            {/* Always editable: a trade document used in a lead opens with Stage 1 frozen (only the content changes). */}
+            <MkAction icon={MasterIcon.edit(null, 2.3, { className: 'cdl-act-ico' })} busy={openingId === r.id} disabled={actBusy && openingId !== r.id}
+              label={openingId === r.id ? 'Opening the draft…' : 'Edit Trade Document'}
+              onClick={() => void openEdit(r)} />
             <MkSwitch on={statusOf('lib', r) === 'active'} label={statusOf('lib', r) === 'active' ? 'Active' : 'Inactive'}
               busy={statusBusy === `lib:${r.id}`} disabled={actBusy} onClick={() => toggleStatus('lib', r)} />
             <MkAction soft icon={MasterIcon.download(null, 2.3, { className: 'cdl-act-ico' })} label="Download document draft (PDF / Word)"
