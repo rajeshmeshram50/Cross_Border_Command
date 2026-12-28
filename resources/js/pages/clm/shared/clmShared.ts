@@ -1121,7 +1121,9 @@ export function usePagedList<T, M = Record<string, unknown>>(endpoint: string, r
      where the old tab's rows count as the new tab's answer. */
   const paramsPending = applied.params !== paramsKey;
 
-  return { rows, total, loading, booted, replacing, paramsPending, search, setSearch, page, setPage, rpp, setRpp, meta };
+  /* The search the rows on screen answer (the box can be ahead of it while the next page is on its way). */
+  const appliedSearch = applied.search;
+  return { rows, total, loading, booted, replacing, paramsPending, search, setSearch, appliedSearch, page, setPage, rpp, setRpp, meta };
 }
 
 /* Height a CLM list's table box may take.
