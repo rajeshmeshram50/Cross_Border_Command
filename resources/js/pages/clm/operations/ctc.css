@@ -258,6 +258,8 @@ button.ctc-st:hover { transform: translateY(-1px); border-color: #a5e6f1; box-sh
 .ccd-row.is-me .ccd-quote__t > span { color: rgba(255, 255, 255, .85); }
 .ccd-line { display: flex; align-items: center; gap: 8px; max-width: 100%; }
 .ccd-line > .ccd-bb { min-width: 0; }
+/* Your own messages sit on the right, so their action buttons (Follow-up, Mark resolved) go on the bubble's left, toward the middle. */
+.ccd-row.is-me .ccd-line { flex-direction: row-reverse; }
 .ccd-wt__go { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border: 0; border-radius: 999px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 6px 14px -8px rgba(8, 145, 178, .8); cursor: pointer; font: 700 11.5px/1 var(--ccd-f); color: #fff; }
 .ccd-wt__go > svg { width: 12px; height: 12px; }
 .ccd-comp { position: relative; z-index: 2; flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: linear-gradient(#fff, #f6fcfd); box-shadow: 0 -8px 18px -16px rgba(8, 80, 110, .45); }
@@ -270,6 +272,9 @@ button.ccd-to__c:disabled { cursor: not-allowed; }
 /* The picked chip matches the Stage 1 counterparty type badge (white pill, ringed dot). */
 .ccd-to__c.is-on { border-color: #a5e6f1; background: #fff; color: #0e7490; }
 .ccd-to__c.is-on > i { background: #0891b2; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #a5e6f1; }
+/* Clears a picked follow-up back to a new clarification. */
+.ccd-to__x { margin-left: 2px; font-size: 13px; line-height: 1; opacity: .7; }
+button.ccd-to__c:hover .ccd-to__x { opacity: 1; }
 .ccd-comp__row { display: flex; align-items: flex-end; gap: 8px; }
 .ccd-inp { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; gap: 8px; padding: 0 6px 0 14px; border: 1px solid #cdeef5; border-radius: 21px; background: #fff; }
 .ccd-inp:focus-within { border-color: #22d3ee; box-shadow: 0 0 0 4px rgba(34, 211, 238, .14); }
