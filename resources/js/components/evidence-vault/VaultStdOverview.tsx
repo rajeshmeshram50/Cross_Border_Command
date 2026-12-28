@@ -84,6 +84,7 @@ export function VaultStdOverview({ code, name, rows, renderActions, onClose }: {
 
   return (
     <MasterPopup
+      className="evv-std-ov"
       formHeader
       width={1180}
       zIndex={VAULT_POPUP_Z}
