@@ -238,6 +238,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
         <MasterMapPopup
           /* Wider than the kit's 1100: the customer table has segment, flags and location columns. */
           width={1400}
+          className="pty-grad"
           icon={ic(USERS, 22)}
           title="Linked Customers"
           busy={mappingNew}
@@ -259,7 +260,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
       )}
 
       {step === 'choose' && (
-        <MasterPopup
+        <MasterPopup className="pty-grad"
           size="form"
           width={900}
           icon={ic(I.link, 22)}
@@ -410,7 +411,7 @@ function LinkCustomers({ consignee, linkedIds, origin, onBack, onMapped }: {
   };
 
   return (
-    <MasterPopup
+    <MasterPopup className="pty-grad"
       size="form"
       width={900}
       icon={ic(I.link, 22)}

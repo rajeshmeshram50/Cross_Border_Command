@@ -252,7 +252,7 @@ export default function SalesConsignee() {
   ];
 
   return (
-    <MasterPage>
+    <MasterPage className="pty-grad">
       <MasterHeader
         icon={sv(P.truck, 17)}
         title="Consignee Management"

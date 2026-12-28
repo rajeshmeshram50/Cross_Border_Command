@@ -110,7 +110,7 @@ function S2Authority({ value, doc }: { value?: string | null; doc?: string }) {
         <button type="button" className="acm-s2auth-more" onClick={() => setOpen(true)} aria-label={`View all ${list.length} issuing authorities`}>+{list.length - 1}</button>
       </Tooltip>
       {open && (
-        <MasterPopup size="narrow" zIndex={10020} icon={MasterIcon.file(20, 2.2)} title="Issuing Authorities"
+        <MasterPopup className="pty-grad" size="narrow" zIndex={10020} icon={MasterIcon.file(20, 2.2)} title="Issuing Authorities"
           sub={`${doc ? `${doc} — ` : ''}${list.length} issuing authorities`} onClose={() => setOpen(false)}
           footer={<MasterPopupButton primary onClick={() => setOpen(false)}>Close</MasterPopupButton>}>
           <MasterPopupCard icon={MasterIcon.file(14, 2.2)} title="Issuing Authorities" count={list.length}>

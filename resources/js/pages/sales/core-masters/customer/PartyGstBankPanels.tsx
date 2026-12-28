@@ -216,7 +216,7 @@ export function GstScrutinyPanel({
     </MasterPopupCard>
 
       {adding && (
-        <MasterPopup size="form" zIndex={10001} busy={busy} icon={IC_DOC} title="Add GST Scrutiny" sub={`Record the GST check for ${customerName}`}
+        <MasterPopup className="pty-grad" size="form" zIndex={10001} busy={busy} icon={IC_DOC} title="Add GST Scrutiny" sub={`Record the GST check for ${customerName}`}
           onClose={gst.close}
           footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
           footer={<>
@@ -495,7 +495,7 @@ export function BankDetailsPanel({
     </MasterPopupCard>
 
       {edit && (
-        <MasterPopup size="wide" width={980} zIndex={10001} busy={busy} icon={IC_BANK(20)} title={edit.id ? 'Edit Bank Details' : 'Add Bank Details'}
+        <MasterPopup className="pty-grad" size="wide" width={980} zIndex={10001} busy={busy} icon={IC_BANK(20)} title={edit.id ? 'Edit Bank Details' : 'Add Bank Details'}
           sub={`Bank account ${accountUse} ${customerName} · ${intl ? 'international (SWIFT)' : 'domestic (IFSC)'}`}
           onClose={bank.close}
           footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}

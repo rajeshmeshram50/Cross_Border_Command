@@ -16,7 +16,7 @@
 .master-datepicker-popup.acm-gst-cal .master-datepicker-day.is-today,
 .master-datepicker-popup.acm-gst-cal .master-datepicker-cell.is-today { background: rgba(8,145,178,.12); color: #0891b2; }
 .master-datepicker-popup.acm-gst-cal .master-datepicker-day.is-selected,
-.master-datepicker-popup.acm-gst-cal .master-datepicker-cell.is-selected { background: linear-gradient(135deg, #06b6d4, #0891b2); color: #fff; box-shadow: 0 3px 8px rgba(8,145,178,.30); }
+.master-datepicker-popup.acm-gst-cal .master-datepicker-cell.is-selected { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff; box-shadow: 0 3px 8px rgba(8,145,178,.30); }
 .master-datepicker-popup.acm-gst-cal .master-datepicker-footer .today-btn { color: #0891b2; }
 [data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-title-btn.is-clickable { background: rgba(34,211,238,.18); border-color: rgba(34,211,238,.35); color: #67e8f9; }
 [data-bs-theme="dark"] .master-datepicker-popup.acm-gst-cal .master-datepicker-day.is-today,
