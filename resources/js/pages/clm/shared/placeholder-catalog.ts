@@ -27,6 +27,13 @@ const partyFields = (group: PhParty, nameLabel: string): PhField[] =>
     token: `{{${group}.${f.key}}}`,
   }));
 
+/** Case to Case only: {{ns.contact_designation}}, after Contact Person. Its contract saves a signing
+    contact per counterparty, and only the CTC renders fill this token (other documents leave it empty). */
+export const withContactDesignation = (fields: PhField[]): PhField[] => fields.flatMap(f => {
+  const m = /^\{\{(customer|consignee|supplier)\.contact_person\}\}$/.exec(f.token);
+  return m ? [f, { label: 'Contact Designation', token: `{{${m[1]}.contact_designation}}` }] : [f];
+});
+
 export const PH_FIELDS: Record<PhGroup, PhField[]> = {
   customer:  partyFields('customer', 'Customer'),
   consignee: partyFields('consignee', 'Consignee'),

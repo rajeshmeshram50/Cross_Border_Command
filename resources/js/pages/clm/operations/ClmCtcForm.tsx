@@ -16,7 +16,7 @@ import ClmDocEditor, { ClmDocUploadLabel, type ClmDocChip } from '../shared/doc-
 import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
 import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
-import { PH_FIELDS, type PhAccess } from '../shared/placeholder-catalog';
+import { PH_FIELDS, withContactDesignation, type PhAccess } from '../shared/placeholder-catalog';
 
 const loadDocPreview = () => import('../shared/doc-editor/ClmDocPreviewModal');
 const ClmDocPreviewModal = lazy(loadDocPreview);
@@ -1051,7 +1051,7 @@ function Stage1(p: {
                     onPlaceholder: p.editLock ? undefined : () => setPhOpen(true),
                     onNewDocument: p.editLock ? undefined : () => { setHeader({ ...header, title: '', subtitle: '', show_logo: false }); setFooter({ ...footer, text: '' }); },
                     placeholders: () => [
-                      ...(['customer', 'consignee', 'supplier'] as const).filter(k => access[k]).map(k => ({ group: PH_GROUP_LABEL[k], items: PH_FIELDS[k] })),
+                      ...(['customer', 'consignee', 'supplier'] as const).filter(k => access[k]).map(k => ({ group: PH_GROUP_LABEL[k], items: withContactDesignation(PH_FIELDS[k]) })),
                       { group: PH_GROUP_LABEL.standard, items: PH_FIELDS.standard },
                     ],
                     onInsertToken: token => guard(() => insertText(token))(),
@@ -1107,6 +1107,7 @@ function Stage1(p: {
                       <ClmPlaceholderPanel
                         access={access}
                         lockProduct
+                        contactDesignation
                         detailsLabel="Contract Basic Details"
                         content={p.draft ?? ''}
                         onInsertText={x => guard(() => insertText(x))()}

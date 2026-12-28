@@ -663,7 +663,10 @@ class CtcContractController extends Controller
             if ($type === '') continue;
             if (($id === null || $id === '') && ($dbId === null || $dbId === '')) continue;
             [$model, $modelName] = $this->livePartyModel($type, $id, (int) $row->client_id, $dbId, $row->branch_id);
-            if ($model) $html = ClmSignatureController::replacePartyNamespaceTokens($html, $model, $modelName);
+            if (!$model) continue;
+            // The signing contact saved on the counterparty first, then the master (shared replacer).
+            $html = \App\Support\CtcPartyContact::apply($html, (array) $cp, $model, $modelName);
+            $html = ClmSignatureController::replacePartyNamespaceTokens($html, $model, $modelName);
         }
         return $html;
     }
@@ -1115,6 +1118,7 @@ class CtcContractController extends Controller
             'code'           => (string) ($model->{$codeAttr} ?? ''),
             'company'        => (string) (($model->legal_name ?: $model->company_name) ?? ''),
             'contact_person' => (string) ($vendor ? ($addr?->contact_name ?? '') : ($addr?->cp_name ?? '')),
+            'contact_designation' => (string) ($vendor ? ($addr?->designation ?? '') : ($addr?->cp_designation ?? '')),
             'phone'          => (string) ($vendor ? ($addr?->contact_no ?? '') : ($addr?->cp_contact ?? '')),
             'email'          => (string) ($model->primary_email ?? ''),
             'gst'            => '',
