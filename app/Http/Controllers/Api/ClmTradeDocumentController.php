@@ -918,14 +918,8 @@ class ClmTradeDocumentController extends Controller
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
-        /* The same guard libraryUpdate applies. Without it an upload replaced the body of
-           a document the customer had already signed. */
-        if (ClmSignatureRequest::hasSignedDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_TRADE)) {
-            return response()->json([
-                'status'  => false,
-                'message' => 'This trade document has already been signed by the customer/consignee, so its content can no longer be replaced.',
-            ], 422);
-        }
+        /* As in libraryUpdate: the content can change even when the document is used in a lead
+           (only its Stage 1 details are frozen), so a Word upload / replace is allowed. */
 
         $this->validateDocxUpload($request);
 

@@ -1224,14 +1224,8 @@ class ClmAgreementController extends Controller
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
 
-        /* The same guard libraryUpdate applies. Without it an upload replaced the body of
-           an agreement that had already gone out for signature. */
-        if (ClmSignatureRequest::hasUsedDraft($user->client_id, (int) $row->id, ClmSignatureRequest::DOC_AGREEMENT)) {
-            return response()->json([
-                'status'  => false,
-                'message' => 'This agreement is In-use, so its content can no longer be replaced.',
-            ], 422);
-        }
+        /* As in libraryUpdate: the content can change even when the agreement is used in a lead
+           (only its Stage 1 details are frozen), so a Word upload / replace is allowed. */
 
         $request->validate(['docx' => ['required', 'file', 'max:' . self::DOCX_MAX_KB]]);
         $uploadExt = strtolower((string) $request->file('docx')->getClientOriginalExtension());
