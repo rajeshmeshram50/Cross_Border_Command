@@ -47,6 +47,7 @@ const CHEV = MasterIcon.chevronDown(null, 2.2);
 const SEARCH = svg(<><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>);
 const CHECK = MasterIcon.check(null);
 const X = MasterIcon.x(null);
+const CLEAR_X = MasterIcon.x(null, 2.6);
 const CHIPS_SHOWN = 3;
 const KEYS_HINT = (
   <>
@@ -285,6 +286,11 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     <label className={cx('mk-pick__search', snug && 'is-snug')}>
       {SEARCH}
       <input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} onKeyDown={onSearchKey} placeholder={searchPlaceholder ?? 'Search…'} autoComplete="off" />
+      {/* Clear, as in the list view search: kept in the layout (just hidden) so the box never changes width. */}
+      <button type="button" className="mk-pick__clear" aria-label="Clear search" title="Clear search" hidden={!q} tabIndex={q ? 0 : -1}
+        onMouseDown={e => e.preventDefault()} onClick={e => { e.preventDefault(); setQ(''); e.currentTarget.parentElement?.querySelector('input')?.focus(); }}>
+        {CLEAR_X}
+      </button>
     </label>
   );
 

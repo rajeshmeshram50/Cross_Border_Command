@@ -166,10 +166,11 @@ export default function ClmSegmentPage() {
     ...(regFilter ? { regulatory_status: regFilter } : tab !== 'all' ? { regulatory_status: tab } : {}),
     ...segFilterParams(filters),
   };
-  const { rows, total, loading, paramsPending, search, setSearch, page, setPage, rpp, setRpp, meta } =
+  const { rows, total, loading, paramsPending, search, setSearch, appliedSearch, page, setPage, rpp, setRpp, meta } =
     usePagedList<Segment, { counts: Counts }>('/clm/segments', reloadKey, params);
   const counts: Counts = meta.counts ?? { all: 0, highly: 0, less: 0 };
-  const narrowed = !!search.trim() || hasFilters;
+  /* From the search the shown rows answer, not the box: clearing a search that found nothing must not read "No segments yet" before the full list is back. */
+  const narrowed = !!appliedSearch || hasFilters;
 
   const countFor = async (multi: MasterFilterValue) => {
     const { regulatory_status: picked, ...rest } = joinFilters(multi);
@@ -252,7 +253,9 @@ export default function ClmSegmentPage() {
     const t = window.setTimeout(() => setSwitching(false), 450);
     return () => window.clearTimeout(t);
   }, [tab, bcFilter]);
-  const firstLoad  = (loading && !booted) || paramsPending || switching;
+  // A new search with nothing on screen yet: shimmer until its answer lands, instead of the old empty message.
+  const searchPending = rows.length === 0 && (loading || search.trim() !== appliedSearch);
+  const firstLoad  = (loading && !booted) || paramsPending || switching || searchPending;
   const isEmpty    = !firstLoad && rows.length === 0;
   const start      = (page - 1) * rpp;
 
@@ -680,6 +683,8 @@ export function SegmentModal(props: {
       >
         <MasterFormGrid cols={2}>
           <MasterField label="Regulatory Status" required fieldKey="reg" error={errors.reg}>
+            {/* Locked like the Customer ≠ Consignee switch beside it (same box, same dim) when the segment is in use. */}
+            <div className={inUse ? 'clm-kf-lockpick' : undefined}>
             <MasterPicker
               options={SEG_REG_OPTIONS}
               selected={reg ? [reg] : []}
@@ -694,6 +699,7 @@ export function SegmentModal(props: {
               groupTitle="Regulatory status"
               noun="regulatory status"
             />
+            </div>
           </MasterField>
           <MasterField label="Customer ≠ Consignee" fieldKey="bc" error={errors.bc}>
             <ClmSwitchBox on={ccOn} disabled={inUse} onLabel="Allowed" offLabel="Not Allowed" ariaLabel="Customer ≠ Consignee" onChange={() => flipCc()} />

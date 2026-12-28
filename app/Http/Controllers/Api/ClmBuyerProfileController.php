@@ -11,6 +11,7 @@ use App\Models\ClmTradeDocLibrary;
 use App\Models\Consignee;
 use App\Models\Customer;
 use App\Models\Lead;
+use App\Models\Masters\Countries;
 use App\Models\Product;
 use App\Models\ProformaInvoice;
 use App\Models\ProformaInvoiceItem;
@@ -30,7 +31,7 @@ class ClmBuyerProfileController extends Controller
         if (!$user) abort(401);
         $cid  = (int) ($user->client_id ?? 0);
 
-        $empty = ['buyers' => [], 'consignees' => [], 'ws_eq' => [], 'ws_neq' => [], 'wos_eq' => [], 'wos_neq' => []];
+        $empty = ['buyers' => [], 'consignees' => [], 'ws_eq' => [], 'ws_neq' => [], 'wos_eq' => [], 'wos_neq' => [], 'summary' => ['declined_count' => 0]];
         if (!$cid) return response()->json(['status' => true, 'data' => $empty]);
 
         $segments = ClmSegment::where('client_id', $cid)->get(['id', 'name', 'code', 'regulatory_status']);
@@ -193,7 +194,7 @@ class ClmBuyerProfileController extends Controller
 
         $leads = Lead::where('client_id', $cid)
             ->whereNotNull('customer_id')
-            ->get(['id', 'opp_code', 'customer_id', 'consignee_id', 'lead_stage_id']);
+            ->get(['id', 'opp_code', 'customer_id', 'consignee_id', 'lead_stage_id', 'created_at']);
         $leadIds = $leads->pluck('id')->all();
 
         $piByLead = [];
@@ -260,19 +261,59 @@ class ClmBuyerProfileController extends Controller
         $shipByCustomer = [];
         $leadCustomerById = [];
         foreach ($leads as $l) $leadCustomerById[(int) $l->id] = (int) $l->customer_id;
-        foreach (ShipmentOrder::where('client_id', $cid)->orderBy('id')->get(['id', 'lead_id', 'shipment_code']) as $so) {
+        $shipDateByLead = [];
+        foreach (ShipmentOrder::where('client_id', $cid)->orderBy('id')->get(['id', 'lead_id', 'shipment_code', 'created_at']) as $so) {
             $lid = (int) $so->lead_id;
             $shipLeadIds[$lid] = true;
             if ($so->shipment_code) $shipCodeByLead[$lid] = $so->shipment_code;
+            // Same shipment as shp: the latest one for the lead.
+            $shipDateByLead[$lid] = $so->created_at;
             $cust = $leadCustomerById[$lid] ?? null;
             if ($cust) $shipByCustomer[$cust] = ($shipByCustomer[$cust] ?? 0) + 1;
         }
+
+        $addrCols = 'id,type,address_line,country,state,state_code,city,pin,cp_name,cp_designation,cp_contact,cp_email,cp_whatsapp,is_primary';
+        $iso = fn(?string $country): ?string => Countries::isoFor($country);
+        $contactsOf = fn($addresses): array => collect($addresses)->map(fn($a) => [
+            'id'          => (int) $a->id,
+            'name'        => $a->cp_name,
+            'designation' => $a->cp_designation,
+            'phone'       => $a->cp_contact,
+            'email'       => $a->cp_email,
+            'whatsapp'    => $a->cp_whatsapp,
+            'type'        => $a->type,
+            'address'     => $a->address_line,
+            'city'        => $a->city,
+            'state'       => $a->state,
+            'state_code'  => $a->state_code,
+            'pin'         => $a->pin,
+            'country'     => $a->country,
+            'iso'         => $iso($a->country),
+            'is_primary'  => (bool) $a->is_primary,
+        ])->values()->all();
+        // Same rule as the page's Compliant count: KYC, DD and TL all complete.
+        $complianceOf = fn(array $p): string => ($p['kyc']['d'] >= $p['kyc']['t'] && $p['dd']['d'] >= $p['dd']['t'] && $p['tl']['d'] >= $p['tl']['t'])
+            ? 'Compliant' : 'Non Compliant';
+        $profileFields = function ($row) use ($iso, $contactsOf): array {
+            $pa = $row->primaryAddress;
+            return [
+                'created_at' => optional($row->created_at)->toISOString(),
+                'state'      => optional($pa)->state,
+                'pin'        => optional($pa)->pin,
+                'state_code' => optional($pa)->state_code,
+                'iso'        => $iso(optional($pa)->country),
+                'phone'      => optional($pa)->cp_contact,
+                'email'      => optional($pa)->cp_email ?: $row->primary_email,
+                'whatsapp'   => optional($pa)->cp_whatsapp,
+                'contacts'   => $contactsOf($row->addresses),
+            ];
+        };
 
         $customers = Customer::query()->forUser($user)
             ->withCount(['consignees as consignees_count' => function ($q) {
                 $q->where(fn($w) => $w->where('same_as_customer', false)->orWhereNull('same_as_customer'));
             }])
-            ->with('primaryAddress:id,customer_id,country,city,cp_name')
+            ->with(['primaryAddress:customer_id,' . $addrCols, 'addresses:customer_id,' . $addrCols])
             ->orderBy('id')
             ->get();
 
@@ -314,12 +355,13 @@ class ClmBuyerProfileController extends Controller
                 'td'      => ['d' => 0, 't' => 0],
                 'agr'     => $agr,
                 'ship'    => (int) ($shipByCustomer[(int) $c->id] ?? 0),
-            ];
+            ] + $profileFields($c) + ['compliance_status' => $complianceOf($prog)];
         }
 
         $consignees = Consignee::query()->forUser($user)
             ->with([
-                'primaryAddress:id,consignee_id,country,city,cp_name',
+                'primaryAddress:consignee_id,' . $addrCols,
+                'addresses:consignee_id,' . $addrCols,
                 'customer:id,customer_code',
                 'customers:id,customer_code,segment,segment_ids,client_id,branch_id',
             ])
@@ -371,6 +413,7 @@ class ClmBuyerProfileController extends Controller
                 'country' => optional($c->primaryAddress)->country ?: '—',
                 'contact' => optional($c->primaryAddress)->cp_name,
                 'city'    => optional($c->primaryAddress)->city,
+                'type'    => $c->type,
                 'risk'    => $c->risk_level,
                 'same_as_customer' => (bool) $c->same_as_customer,
                 'kyc'     => $prog['kyc'],
@@ -379,7 +422,7 @@ class ClmBuyerProfileController extends Controller
                 'td'      => ['d' => 0, 't' => 0],
                 'agr'     => $agr,
                 'ship'    => (int) ($shipByConsignee[(int) $c->id] ?? 0),
-            ];
+            ] + $profileFields($c) + ['compliance_status' => $complianceOf($prog)];
         }
 
         $custById = $customers->keyBy('id');
@@ -455,7 +498,11 @@ class ClmBuyerProfileController extends Controller
                 'td'       => $tdBuyer,
                 'agr'      => $agrBuyer,
             ];
-            if ($hasShip) $base['shp'] = $shipCodeByLead[$lid] ?? ('SHP-' . str_pad((string) $lid, 3, '0', STR_PAD_LEFT));
+            if ($hasShip) {
+                $base['shp'] = $shipCodeByLead[$lid] ?? ('SHP-' . str_pad((string) $lid, 3, '0', STR_PAD_LEFT));
+                $base['shipment_date']    = optional($shipDateByLead[$lid] ?? null)->toISOString();
+                $base['opportunity_date'] = optional($l->created_at)->toISOString();
+            }
             if ($separateConsignee) {
                 $base['consignee'] = $cons->company_name;
                 $base['consId'] = (int) $cons->id;
@@ -528,6 +575,14 @@ class ClmBuyerProfileController extends Controller
         }
         unset($co);
 
+        // Declined trade documents + agreements on the deals listed under With Shipment.
+        $shipListLeadIds = array_merge(array_column($wsEq, 'leadId'), array_column($wsNeq, 'leadId'));
+        $declinedCount = empty($shipListLeadIds) ? 0 : ClmSignatureRequest::where('client_id', $cid)
+            ->whereIn('document_type', [ClmSignatureRequest::DOC_AGREEMENT, ClmSignatureRequest::DOC_TRADE])
+            ->where('status', 'declined')
+            ->whereIn('lead_id', $shipListLeadIds)
+            ->count();
+
         return response()->json([
             'status' => true,
             'data'   => [
@@ -537,6 +592,7 @@ class ClmBuyerProfileController extends Controller
                 'ws_neq'     => $wsNeq,
                 'wos_eq'     => $wosEq,
                 'wos_neq'    => $wosNeq,
+                'summary'    => ['declined_count' => $declinedCount],
             ],
         ]);
     }

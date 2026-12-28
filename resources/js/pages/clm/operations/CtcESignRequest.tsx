@@ -351,7 +351,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
   const placedCount = signers.filter(s => (boxes[s.key] ?? []).length).length;
   const missingEmail = contactsReady ? signers.filter(s => !emails[s.key]) : [];
   const unplaced = signers.filter(s => !(boxes[s.key] ?? []).length);
-  const ready = !readOnly && pdfReady && contactsReady && !unplaced.length && !missingEmail.length && signers.length > 0;
+  const ready = !readOnly && picked && pdfReady && contactsReady && !unplaced.length && !missingEmail.length && signers.length > 0;
   const version = p.version || 1;
   const shownNo = shownRow ? shownRow.no : version;
   const fieldTotal = signers.reduce((n, s) => n + (boxes[s.key] ?? []).length, 0);
@@ -399,6 +399,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
   const hint = readOnly ? <>Previewing <b>v{shownNo}</b> — read only. Switch to <b>v{version}</b> in Version History to place signature fields.</>
     : !contactsReady ? 'Loading signing contacts…'
     : missingEmail.length ? `No contact email for ${missingEmail.map(s => s.name).join(', ')} — add a contact person in the master first`
+    : !picked ? 'Select the agreement to send it for signature.'
     : unplaced.length ? <>Place signature fields for <b>{unplaced.map(s => s.name).join(', ')}</b> on v{version}.</>
     : <>All {signers.length} signing part{signers.length === 1 ? 'y' : 'ies'} placed · ready to send via Zoho Sign</>;
 
@@ -605,7 +606,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
         <span className={`esr-ft__n${missingEmail.length ? ' is-x' : ''}`}><span>{I.info}<span>{hint}</span></span></span>
         <MasterPopupButton onClick={p.onClose} disabled={sending}>{I.x}Cancel</MasterPopupButton>
         <MasterPopupButton primary busy={sending} onClick={() => { if (!ready) return; if (presetSigners) void send(presetPicked()); else setPickOpen(true); }} disabled={!ready}
-          title={readOnly ? `Switch to v${version} to send` : ready ? 'Send the contract to every signer via Zoho Sign' : 'Place a signature field for every signing party first'}>
+          title={readOnly ? `Switch to v${version} to send` : !picked ? 'Select the agreement first' : ready ? 'Send the contract to every signer via Zoho Sign' : 'Place a signature field for every signing party first'}>
           {!sending && I.send}{sending ? 'Sending…' : 'Send for Signature'}
         </MasterPopupButton>
       </footer>

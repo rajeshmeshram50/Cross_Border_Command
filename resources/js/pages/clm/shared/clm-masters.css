@@ -139,6 +139,10 @@
 .clm-kf-tg:hover { border-color: #a5e6f1; background: #fff; }
 .clm-kf-tg.is-locked { cursor: not-allowed; opacity: .6; }
 .clm-kf-tg.is-locked:hover { border-color: inherit; background: inherit; }
+/* A locked dropdown next to a locked switch (Edit Segment in use): the switch's locked box. */
+.clm-kf-lockpick .mk-pick__trig:disabled { opacity: .6; border-style: solid; border-color: #bfe9f1; background: linear-gradient(135deg, #ecfeff, #f0fdfa); box-shadow: none; color: #0e7490; }
+.clm-kf-lockpick .mk-pick__trig:disabled svg { color: #0891b2; }
+[data-bs-theme="dark"] .clm-kf-lockpick .mk-pick__trig:disabled { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); color: #67e8f9; }
 .clm-kf-tg:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
 .clm-kf-tg.is-on { border-style: solid; border-color: #bfe9f1; background: linear-gradient(135deg,#ecfeff,#f0fdfa); }
 .clm-kf-tg__st { font: 700 12.5px/1 var(--font-sans); color: #64748b; }
@@ -248,3 +252,9 @@
 .clm-by__ico { display: inline-flex; color: var(--mk-teal-700); }
 [data-bs-theme="dark"] .clm-by__ico { color: #67e8f9; }
 .clm-nowrap { white-space: nowrap; }
+
+/* CLM Import Bulk popups (Segment, Authority, QC, KYC, DD, TL): the template preview's column header
+   letter, name and List badge sit together in the middle of the column, like its centred value.
+   Text columns (Segment Name etc.) keep their left-aligned header, matching their left-aligned value. */
+.clm-ibp .ibp-hdr .ibp-h:not(:has(.ibp-ty--t)) { justify-content: center; }
+.clm-ibp .ibp-hdr .ibp-h:not(:has(.ibp-ty--t)) > span { flex: 0 1 auto; }

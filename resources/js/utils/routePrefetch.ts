@@ -115,7 +115,7 @@ const ROUTES: Record<string, () => Promise<unknown>> = {
   '/sales/qpi':                             () => import('../pages/sales/opportunity-pipeline/SalesQPI'),
   '/sales/resolution-center':               () => import('../pages/sales/insights-productivity/SalesResolutionCenter'),
   '/sales/sign-tracker':                    () => import('../pages/sales/opportunity-pipeline/SalesSignTracker'),
-  '/sales/todo':                            () => import('../pages/sales/insights-productivity/SalesTodo'),
+  '/sales/meeting-planner':                 () => import('../pages/sales/insights-productivity/SalesTodo'),
   '/settings':                              () => import('../pages/Settings'),
   '/suppliers':                             () => import('../pages/p2p/p2p-master-management/supplier-management/Vendors'),
 };

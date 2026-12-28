@@ -240,7 +240,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
             <div className="cdcl-sh">
               <span className="cdcl-sh__ic"><CdeSvg d={I.list} s={14} /></span>
               <div className="cdcl-sh__t">
-                <b>Available Clauses <i>{allTotal ?? '…'}</i></b>
+                <b>Available Clauses {allTotal === null && !failed ? <i className="shimmer is-shim" aria-label="Loading count" /> : <i>{allTotal ?? 0}</i>}</b>
                 <small>Active clauses you can drop into the draft — each one is inserted at your cursor position</small>
               </div>
               <label className="cdcl-search">

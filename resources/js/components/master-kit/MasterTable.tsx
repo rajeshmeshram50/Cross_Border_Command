@@ -34,6 +34,9 @@ function spaceBelow(el: HTMLElement, stop: HTMLElement): number {
   return sum;
 }
 
+/** Shortest the list box may get (column header + about two rows). */
+const MIN_LIST_H = 130;
+
 /**
  * The list's table + pager area. The page never scrolls: this box is capped at the screen height left,
  * the rows and the pager scroll inside it, and with few rows it is only as tall as they are.
@@ -44,6 +47,8 @@ export function MasterScrollArea({ scrollRef, children }: { scrollRef?: RefObjec
   const ref = scrollRef ?? ownRef;
 
   // Cap the height at what is left on screen; re-fit when the window or the page's blocks resize.
+  /* The floor is only the column header and about two rows: a higher one (it was 240) outgrew a short
+     screen and scrolled the whole page; the table scrolls inside itself instead. */
   useEffect(() => {
     const wrap = ref.current;
     const main = wrap?.closest<HTMLElement>('.main-content');
@@ -51,7 +56,7 @@ export function MasterScrollArea({ scrollRef, children }: { scrollRef?: RefObjec
     if (!wrap || !main || !page) return;
     const fit = () => {
       const top = wrap.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
-      wrap.style.maxHeight = `${Math.max(240, Math.floor(main.clientHeight - top - spaceBelow(wrap, main)))}px`;
+      wrap.style.maxHeight = `${Math.max(MIN_LIST_H, Math.floor(main.clientHeight - top - spaceBelow(wrap, main)))}px`;
     };
     fit();
     const ro = new ResizeObserver(fit);

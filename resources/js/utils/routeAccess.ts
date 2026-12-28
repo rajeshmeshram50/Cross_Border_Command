@@ -50,6 +50,7 @@ const SALES_LEAF: Record<string, string[]> = {
   '/sales/consignee': ['sales.consignee'],
   '/sales/lead-ack-master': ['sales.lead_ack_master'],
   '/sales/lead-worksheet': ['sales.workplace'],
+  '/sales/meeting-planner': ['sales.productivity_tracker'],
   '/sales/todo': ['sales.productivity_tracker'],
   '/sales/qpi': ['sales.quotation_vs_pi'],
   '/sales/sign-tracker': ['sales.quotation_vs_pi', 'sales.sign_tracker'],

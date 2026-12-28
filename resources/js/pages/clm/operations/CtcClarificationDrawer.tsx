@@ -296,6 +296,7 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
   const fuOn = fuList.find(f => f.n === fuPick);
   const clip = (t: string) => (t.length > 28 ? `${t.slice(0, 27)}…` : t);
   const answer = (n: number) => { setToPick(n); inputRef.current?.focus(); };
+  const followUp = (n: number) => { setFuPick(n); inputRef.current?.focus(); };
   const hint = noteMode
     ? 'Note · visible to all internal approvers · Enter to send · Shift+Enter for new line'
     : !p.canSend
@@ -426,6 +427,9 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
                         </button>
                       )}
                       {it.resolved && <span className="ccd-res">{SEEN}Resolved</span>}
+                      {mode === 'approver' && p.canSend && !it.note && /· (Question|Follow-up)$/.test(it.tag) && fuList.some(f => f.n === (Number(ref.slice(1)) || 0)) && (
+                        <button type="button" className="ccd-wt__go" disabled={sending} onClick={() => followUp(Number(ref.slice(1)) || 0)}>{REPLY}Follow-up</button>
+                      )}
                       {it.pending && mode === 'owner' && p.canSend && (
                         <button type="button" className="ccd-wt__go" onClick={() => answer(Number(ref.slice(1)) || 0)}>{REPLY}Respond</button>
                       )}
@@ -433,7 +437,7 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
                     {it.pending && mode === 'approver' && (
                       <div className="ccd-wt">
                         <span className="ccd-wt__dots"><i /><i /><i /></span>
-                        <span className="ccd-wt__t"><b>Awaiting {drafter}’s response</b><small>on clarification {ref} · all members will see the reply</small></span>
+                        <span className="ccd-wt__t"><b>Awaiting {drafter}’s response</b>{' '}<small>on clarification {ref}</small></span>
                       </div>
                     )}
                   </div>
@@ -454,25 +458,28 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
             <small>Send as</small>
             {mode === 'approver' && (
               <>
-                <button type="button" className={`ccd-to__c${fuOn ? '' : ' is-on'}`} disabled={!p.canSend || sending} onClick={() => { setFuPick(0); inputRef.current?.focus(); }}><i />New clarification</button>
-                {fuList.map(f => (
-                  <button type="button" key={f.n} className={`ccd-to__c${fuOn?.n === f.n ? ' is-on' : ''}`} disabled={!p.canSend || sending} title={`Follow-up on #${f.n} · ${f.by}`}
-                    onClick={() => { setFuPick(f.n); inputRef.current?.focus(); }}><i />Follow-up #{f.n} · {same(f.by, me) ? 'yours' : clip(f.by)}</button>
-                ))}
+                {fuOn ? (
+                  <button type="button" className="ccd-to__c is-on" disabled={!p.canSend || sending} title="Send as a new clarification instead"
+                    onClick={() => { setFuPick(0); inputRef.current?.focus(); }}><i />Follow-up #{fuOn.n}<span className="ccd-to__x" aria-hidden="true">×</span></button>
+                ) : (
+                  <span className="ccd-to__c is-on"><i />New clarification</span>
+                )}
               </>
             )}
             {mode === 'owner' && open.length > 1 && (
               <>
-                <button type="button" className={`ccd-to__c${to ? '' : ' is-on'}`} disabled={!p.canSend || sending} onClick={() => { setToPick(0); inputRef.current?.focus(); }}><i />All open · {open.length}</button>
-                {open.map(o => (
-                  <button type="button" key={o.n} className={`ccd-to__c${to?.n === o.n ? ' is-on' : ''}`} disabled={!p.canSend || sending} title={`Respond #${o.n} · ${o.by}`}
-                    onClick={() => { setToPick(o.n); inputRef.current?.focus(); }}><i />Respond #{o.n} · {clip(o.by)}</button>
-                ))}
+                {/* One chip for what this reply answers: pick a clarification with its Respond button; × goes back to all open. */}
+                {to ? (
+                  <button type="button" className="ccd-to__c is-on" disabled={!p.canSend || sending} title={`Respond #${to.n} · ${to.by} · click to answer all open instead`}
+                    onClick={() => { setToPick(0); inputRef.current?.focus(); }}><i />Respond #{to.n}<span className="ccd-to__x" aria-hidden="true">×</span></button>
+                ) : (
+                  <span className="ccd-to__c is-on"><i />All open · {open.length}</span>
+                )}
               </>
             )}
             {mode === 'owner' && open.length <= 1 && (
               <span className="ccd-to__c is-on" title={open[0] ? `Respond #${open[0].n} · ${open[0].by}` : undefined}>
-                <i />{!open.length ? (noteMode ? 'Note to all approvers' : 'No open clarification') : `Respond #${open[0].n} · ${clip(open[0].by)}`}
+                <i />{!open.length ? (noteMode ? 'Note to all approvers' : 'No open clarification') : `Respond #${open[0].n}`}
               </span>
             )}
           </div>
