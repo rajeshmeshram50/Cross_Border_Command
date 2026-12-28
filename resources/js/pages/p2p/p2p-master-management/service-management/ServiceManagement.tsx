@@ -569,7 +569,7 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, 
         <MkStack>
           <MkTag title={v.segment}>{v.segment}</MkTag>
           {info?.code && <MkId>{info.code}</MkId>}
-          {info && <MkBadge tone={info.reg === 'High' ? 'crimson' : 'green'} dot>{info.reg} Regulatory</MkBadge>}
+          {info && <MkPill tone={info.reg === 'High' ? 'red' : 'green'} dot>{info.reg} Regulatory</MkPill>}
         </MkStack>
       );
     }

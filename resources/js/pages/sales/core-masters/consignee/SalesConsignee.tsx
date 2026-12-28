@@ -207,7 +207,7 @@ export default function SalesConsignee() {
   }
 
   /* The columns both lists share come from PartyListKit; this page adds Consignee Origin, Linked Customers and Action. */
-  const col = partyColumns<Row>({ noun: 'Consignee', icon: sv(P.truck, 15), start: st, widths: { seg: 112, flag: 108, loc: 204 }, onMore: (row, kind) => setListPop({ row, kind }) });
+  const col = partyColumns<Row>({ noun: 'Consignee', icon: sv(P.truck, 15), start: st, widths: { seg: 128, flag: 108, loc: 204 }, onMore: (row, kind) => setListPop({ row, kind }) });
   const columns: MasterColumn<Row>[] = [
     col.sr, col.code, col.name,
     {

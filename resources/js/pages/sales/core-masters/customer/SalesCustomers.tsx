@@ -198,7 +198,7 @@ export default function SalesCustomers() {
   }
 
   /* The columns both lists share come from PartyListKit; this page adds Risk Level, Mapped Consignees and Action. */
-  const col = partyColumns<Row>({ noun: 'Customer', icon: MasterIcon.building(15, 2.2), start: st, widths: { seg: 112, flag: 108, loc: 204 }, onMore: (row, kind) => setListPop({ row, kind }) });
+  const col = partyColumns<Row>({ noun: 'Customer', icon: MasterIcon.building(15, 2.2), start: st, widths: { seg: 128, flag: 108, loc: 204 }, onMore: (row, kind) => setListPop({ row, kind }) });
   const columns: MasterColumn<Row>[] = [
     col.sr, col.code, col.name, col.seg, col.flag,
     { key: 'risk', label: 'Risk Level', width: 110, render: r => (r.risk ? <MkPill tone={RISK_TONE[r.risk] ?? 'green'} dot>{r.risk} Risk</MkPill> : <MkDash />) },

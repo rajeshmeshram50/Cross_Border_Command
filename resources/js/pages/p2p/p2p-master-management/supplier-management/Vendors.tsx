@@ -883,7 +883,7 @@ export default function Vendors() {
           <MkStack>
             <MkTag title={seg.name}>{seg.name}</MkTag>
             {seg.code && <MkId>{seg.code}</MkId>}
-            {seg.reg && <MkBadge tone={isHighReg(seg.reg) ? 'crimson' : 'green'} dot>{isHighReg(seg.reg) ? 'High' : 'Low'} Regulatory</MkBadge>}
+            {seg.reg && <MkPill tone={isHighReg(seg.reg) ? 'red' : 'green'} dot>{isHighReg(seg.reg) ? 'High' : 'Low'} Regulatory</MkPill>}
             {more > 0 && <MkBadge title={`View all ${more + 1} supplier segments`} onClick={() => setInfoPop({ kind: 'seg', v })}>+{more} more</MkBadge>}
           </MkStack>
         );

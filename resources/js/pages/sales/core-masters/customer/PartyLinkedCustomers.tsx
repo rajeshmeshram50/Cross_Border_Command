@@ -7,7 +7,7 @@ import {
   MasterPopupSearch, MasterPopupTableBox, MasterRadioList, type MasterRadioOption, MasterTable, MkAction, MkActions, MkBadge, MkClip,
   MkCode, MkDash, MkEntity, MkId, MkLine, MkPerson, MkPill, MkSr, MkStack, MkTag, MasterIcon,
 } from '../../../../components/master-kit';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, contactsOf, type PartyContact, PartyFlagPill } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, contactsOf, type PartyContact, PartyFlagPill, PartyRegPill } from '../PartyListKit';
 import { isDomesticCountry, mailComposeLink } from '../partyOrigin';
 import { ic as cic, I as CI, PartyLocCell } from './CustomerConsigneesModal';
 import { type LinkCust, type Origin } from './partyFormKit';
@@ -205,7 +205,7 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
           <MkStack>
             <MkTag title={seg.name}>{seg.name}</MkTag>
             {seg.code && <MkId>{seg.code}</MkId>}
-            {info.reg && <MkBadge tone={info.reg === 'hi' ? 'crimson' : 'green'} dot>{info.reg === 'hi' ? 'High' : 'Low'} Regulatory</MkBadge>}
+            {info.reg && <PartyRegPill reg={info.reg} />}
             {c.segments.length > 1 && (
               <MkBadge title={`View all ${c.segments.length} segments`} onClick={() => setListPop({ kind: 'seg', code: c.id, name: c.name, segs: c.segments.map(lcSeg), contacts: [] })}>+{c.segments.length - 1} more</MkBadge>
             )}

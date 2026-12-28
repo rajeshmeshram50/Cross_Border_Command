@@ -119,6 +119,10 @@ export function PartyFlagPill({ flag }: { flag?: string | null }) {
   const fk = flagKind(flag);
   return <MkPill tone={FLAG_TONE[fk]} icon={sv(FLAG_ICON[fk], 11)}><MkClip text={flag} max={10} /></MkPill>;
 }
+export function PartyRegPill({ reg }: { reg: 'hi' | 'lo' }) {
+  const text = reg === 'hi' ? 'High Regulatory' : 'Low Regulatory';
+  return <MkPill tone={reg === 'hi' ? 'red' : 'green'} dot title={text}><span>{text}</span></MkPill>;
+}
 export const KEY_ACCOUNTS = ['VIP', 'Premium', 'Strategic / Key Account'];
 
 /* A watch / hold / blacklist / probation flag, or high risk, means Non Compliant. */
@@ -270,7 +274,7 @@ export function PartyInfoPopup(props: {
       <MkSr n={i + 1} />,
       s.code ? <MkCodeChip>{s.code}</MkCodeChip> : <MkDash />,
       <MkTag title={s.name}>{s.name}</MkTag>,
-      s.reg ? <MkBadge tone={s.reg === 'hi' ? 'crimson' : 'green'} dot>{s.reg === 'hi' ? 'High' : 'Low'} Regulatory</MkBadge> : <MkDash />,
+      s.reg ? <PartyRegPill reg={s.reg} /> : <MkDash />,
     ])
     : props.contacts.map((p, i) => {
       const loc = [p.city, p.state, p.country].filter((x, k, a) => x && a.indexOf(x) === k).join(', ');
@@ -357,7 +361,7 @@ export function partyColumns<R extends PartyListRow>(o: {
           <MkStack>
             <MkTag title={seg.name}>{seg.name}</MkTag>
             {seg.code && <MkId>{seg.code}</MkId>}
-            {seg.reg && <MkBadge tone={seg.reg === 'hi' ? 'crimson' : 'green'} dot>{seg.reg === 'hi' ? 'High' : 'Low'} Regulatory</MkBadge>}
+            {seg.reg && <PartyRegPill reg={seg.reg} />}
             {r.segs.length > 1 && <MkBadge title={`View all ${r.segs.length} segments`} onClick={() => o.onMore(r, 'seg')}>+{r.segs.length - 1} more</MkBadge>}
           </MkStack>
         );
