@@ -1,0 +1,155 @@
+<?php
+
+namespace App\Http\Controllers\Api\P2p;
+
+use App\Http\Controllers\Api\P2p\Concerns\RfqConcerns;
+use App\Http\Controllers\Controller;
+use App\Models\Lead;
+use App\Models\Product;
+use App\Models\ShipmentOrder;
+use App\Support\RfqRules;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+class RfqDealController extends Controller
+{
+    use RfqConcerns;
+
+    /** Shipments (won) or opportunities (not yet won) that an international / domestic RFQ can link to. */
+    public function deals(Request $request)
+    {
+        $request->validate([
+            'category' => ['required', Rule::in([RfqRules::INTERNATIONAL, RfqRules::DOMESTIC])],
+            'sub' => ['required', Rule::in([RfqRules::SUB_SHIPMENT, RfqRules::SUB_OPPORTUNITY])],
+            'q' => 'nullable|string|max:100',
+            'page' => 'nullable|integer|min:1',
+            'per_page' => 'nullable|integer|min:1|max:100',
+        ]);
+
+        $user = $request->user();
+        $clientId = (int) $user->client_id;
+        $branch = $this->branchFilter($request);
+        $category = $request->query('category');
+        $sub = $request->query('sub');
+
+        $inner = $sub === RfqRules::SUB_SHIPMENT
+            ? $this->shipmentDeals($clientId, $branch)
+            : $this->opportunityDeals($clientId, $branch);
+
+        $outer = DB::query()->fromSub($inner, 'd');
+        $india = "LOWER(TRIM(COALESCE(d.country, ''))) = 'india'";
+        $outer->whereRaw($category === RfqRules::DOMESTIC ? $india : "NOT ({$india})");
+
+        if (($q = trim((string) $request->query('q', ''))) !== '') {
+            $like = '%'.addcslashes(mb_strtolower($q), '%_\\').'%';
+            $outer->where(function ($w) use ($like) {
+                foreach (['d.code', 'd.opportunity_code', 'd.customer', 'd.country', 'd.currency', 'd.pi_number'] as $col) {
+                    $w->orWhereRaw("LOWER(COALESCE({$col}, '')) LIKE ?", [$like]);
+                }
+            });
+        }
+
+        $perPage = (int) ($request->integer('per_page') ?: 10);
+        $page = max(1, (int) $request->integer('page') ?: 1);
+        $total = (clone $outer)->count();
+
+        $rows = $outer->orderByDesc('d.deal_date')->orderByDesc('d.id')->forPage($page, $perPage)->get();
+
+        return $this->ok([
+            'rows' => $rows->map(fn ($r) => [
+                'id' => (int) $r->id,
+                'code' => $r->code,
+                'date' => substr((string) $r->deal_date, 0, 10),
+                'opportunityCode' => $r->opportunity_code,
+                'customer' => $r->customer,
+                'country' => $r->country,
+                'currency' => $r->currency ?: RfqRules::defaultCurrency($category),
+                'piNumber' => $r->pi_number,
+            ])->values(),
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'last_page' => max(1, (int) ceil($total / $perPage)),
+            ],
+        ]);
+    }
+
+    /** PI product lines of one deal, for a linked material RFQ. The PI rate is not a target price. */
+    public function dealItems(Request $request, string $sub, int $dealId)
+    {
+        abort_unless(in_array($sub, [RfqRules::SUB_SHIPMENT, RfqRules::SUB_OPPORTUNITY], true), 404);
+
+        $user = $request->user();
+        $clientId = (int) $user->client_id;
+        $branch = $this->branchFilter($request);
+        $this->assertDealInScope($clientId, $branch, $sub, $dealId);
+
+        $pi = $this->dealPi($clientId, $branch, $sub, $dealId);
+        $piItems = $pi ? $this->dealPiItems($pi) : collect();
+        $products = $piItems->isEmpty() ? collect() : Product::with(['segment:id,name,code,regulatory_status', 'hsn:id,hsn_code', 'gstPercentage:id,percentage', 'uom:id,title'])
+            ->whereIn('id', $piItems->pluck('product_id')->unique())->get()->keyBy('id');
+
+        return $this->ok([
+            'currency' => $pi?->currency ?: 'USD',
+            'items' => $piItems->map(function ($line) use ($products) {
+                $p = $products->get($line->product_id);
+
+                return ['itemId' => (int) $line->product_id] + $this->productFields($p)
+                    + ['uom' => $line->unit ?: ($p?->uom?->title), 'quantity' => (float) $line->quantity];
+            })->values(),
+        ]);
+    }
+
+    private function assertDealInScope(int $clientId, ?int $branch, string $sub, int $dealId): void
+    {
+        $found = $sub === RfqRules::SUB_SHIPMENT
+            ? ShipmentOrder::where('client_id', $clientId)->when($branch, fn ($q) => $q->where('branch_id', $branch))->whereKey($dealId)->exists()
+            : Lead::where('client_id', $clientId)->when($branch, fn ($q) => $q->where('branch_id', $branch))->whereKey($dealId)->exists();
+        abort_unless($found, 404, 'Deal not found.');
+    }
+
+    /** Won deals: each shipment with its lead, customer, PI. */
+    private function shipmentDeals(int $clientId, ?int $branch)
+    {
+        $q = DB::table('shipment_orders as so')
+            ->join('leads as ld', 'ld.id', '=', 'so.lead_id')
+            ->leftJoin('customers as cs', 'cs.id', '=', 'ld.customer_id')
+            ->leftJoin('customer_addresses as ca', fn ($j) => $j->on('ca.customer_id', '=', 'cs.id')->where('ca.is_primary', true))
+            ->leftJoin('proforma_invoices as pi', 'pi.id', '=', 'so.proforma_invoice_id')
+            ->where('so.client_id', $clientId);
+        if ($branch) {
+            $q->where('so.branch_id', $branch);
+        }
+
+        return $q->select([
+            'so.id as id', 'so.shipment_code as code', 'so.created_at as deal_date',
+            'ld.opp_code as opportunity_code', 'cs.company_name as customer', 'ca.country as country',
+            'pi.currency as currency', 'pi.code as pi_number',
+        ]);
+    }
+
+    /** Deals not yet won: each opportunity with its customer and newest PI. */
+    private function opportunityDeals(int $clientId, ?int $branch)
+    {
+        $q = DB::table('leads as ld')
+            ->leftJoin('customers as cs', 'cs.id', '=', 'ld.customer_id')
+            ->leftJoin('customer_addresses as ca', fn ($j) => $j->on('ca.customer_id', '=', 'cs.id')->where('ca.is_primary', true))
+            ->where('ld.client_id', $clientId)
+            ->whereNull('ld.deleted_at')
+            ->whereNull('ld.won_at');
+        if ($branch) {
+            $q->where('ld.branch_id', $branch);
+        }
+
+        $latestPi = fn (string $col) => "(SELECT {$col} FROM proforma_invoices pi WHERE pi.opp_id = ld.id ORDER BY pi.id DESC LIMIT 1)";
+
+        return $q->select([
+            'ld.id as id', 'ld.opp_code as code', 'ld.created_at as deal_date',
+            'ld.opp_code as opportunity_code', 'cs.company_name as customer', 'ca.country as country',
+            DB::raw($latestPi('pi.currency').' as currency'),
+            DB::raw($latestPi('pi.code').' as pi_number'),
+        ]);
+    }
+}

@@ -480,6 +480,24 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::patch ('/p2p/sourcing-targets/{target}/products/{product}/suppliers/{supplier}/price', [\App\Http\Controllers\Api\P2p\SourcingController::class, 'updateSupplierPrice'])->whereNumber('product')->whereNumber('supplier');
     Route::delete('/p2p/sourcing-targets/{target}/products/{product}/suppliers/{supplier}', [\App\Http\Controllers\Api\P2p\SourcingController::class, 'unmapSupplier'])->whereNumber('product')->whereNumber('supplier');
 
+    Route::prefix('p2p/rfqs')->group(function () {
+        $rfq  = \App\Http\Controllers\Api\P2p\RfqController::class;
+        $sup  = \App\Http\Controllers\Api\P2p\RfqSupplierController::class;
+        $deal = \App\Http\Controllers\Api\P2p\RfqDealController::class;
+        Route::get   ('/deals',                                      [$deal, 'deals']);
+        Route::get   ('/deals/{sub}/{dealId}/items',                 [$deal, 'dealItems'])->where('sub', 'shipment|opportunity')->whereNumber('dealId');
+        Route::get   ('/next-code',                                  [$rfq, 'nextCode']);
+        Route::get   ('/',                                           [$rfq, 'index']);
+        Route::post  ('/',                                           [$rfq, 'store']);
+        Route::get   ('/{id}',                                       [$rfq, 'show'])->whereNumber('id');
+        Route::put   ('/{id}',                                       [$rfq, 'update'])->whereNumber('id');
+        Route::get   ('/{id}/suppliers',                             [$sup, 'index'])->whereNumber('id');
+        Route::get   ('/{id}/items/{item}/suppliers',                [$sup, 'itemIndex'])->whereNumber('id')->whereNumber('item');
+        Route::post  ('/{id}/items/{item}/suppliers',                [$sup, 'store'])->whereNumber('id')->whereNumber('item');
+        Route::patch ('/{id}/items/{item}/suppliers/{map}/price',    [$sup, 'updatePrice'])->whereNumber('id')->whereNumber('item')->whereNumber('map');
+        Route::delete('/{id}/items/{item}/suppliers/{map}',          [$sup, 'destroy'])->whereNumber('id')->whereNumber('item')->whereNumber('map');
+    });
+
     Route::prefix('p2p/services')->group(function () {
         $svc = \App\Http\Controllers\Api\P2p\ServiceController::class;
         Route::get   ('/master-bundle',               [$svc, 'masterBundle']);
