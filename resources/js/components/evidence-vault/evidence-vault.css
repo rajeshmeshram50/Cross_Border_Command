@@ -376,7 +376,7 @@
 [data-bs-theme="dark"] .evv-ratio.is-warn .evv-ratio__pc { color: #fcd34d; }
 [data-bs-theme="dark"] .evv-ratio.is-bad .evv-ratio__pc { color: #fca5a5; }
 
-.evv-deal.mk-tblwrap > .mk-tbl > tbody > tr.evv-deal__sub > td { padding: 8px 24px; text-align: left; background: linear-gradient(#f6fdfe, #fbfeff); border-top: 1px solid #e3f2f6; }
+.evv-deal.mk-tblwrap > .mk-tbl > tbody > tr.evv-deal__sub > td { padding: 8px; text-align: left; background: linear-gradient(#f6fdfe, #fbfeff); border-top: 1px solid #e3f2f6; }
 .evv-dd { display: flex; flex-direction: column; gap: 8px; }
 .evv-dd__tbl { border: 1px solid #e3f2f6; border-radius: 12px; overflow: hidden; background: #fff; box-shadow: 0 6px 16px -14px rgba(8, 145, 178, .6); }
 .evv-dd__tbl .mk-tbl tbody tr:not(:hover) td { background: none; }
