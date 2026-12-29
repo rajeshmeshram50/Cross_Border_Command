@@ -152,6 +152,7 @@ export default function VaultDocEditor(p: Props) {
             pageMargins={{ left: margins.left, right: margins.right }}
             pageColor={pageSetup.bg}
             readOnly={viewOnly}
+            onSave={viewOnly ? undefined : async () => { p.onSave(dirty() ? body() : null); return true; }}
             hfRequest={hfRequest}
             pageTotal={pageTotal}
             pageChrome
