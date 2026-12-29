@@ -217,12 +217,6 @@ export default function ClmBuyerProfilePage() {
   const consShipTip = (r: ConsRow) => shipTip(r.ship, (r.db_id && neqShip.cons.get(r.db_id)) || 0);
   const bpBuyerData = bp.buyers;
   const bpConsData  = bp.consignees;
-  const scopedBuyers = useMemo(
-    () => bpBuyerData.filter((r) => buyerScope === 'domestic' ? isDomesticBuyer(r.country) : !isDomesticBuyer(r.country)),
-    [bpBuyerData, buyerScope]);
-  const scopedCons = useMemo(
-    () => bpConsData.filter((r) => consScope === 'domestic' ? isDomesticCountry(r.country) : !isDomesticCountry(r.country)),
-    [bpConsData, consScope]);
   const inTxnScope = (country?: string) => (txnScope === 'domestic') === isDomesticCountry(country || '');
   const wsEqData   = useMemo(() => bp.ws_eq.filter((r) => hasShipmentId(r) && inTxnScope(r.country)), [bp.ws_eq, txnScope]);   // eslint-disable-line react-hooks/exhaustive-deps
   const wsNeqData  = useMemo(() => bp.ws_neq.filter((r) => hasShipmentId(r)
@@ -237,25 +231,31 @@ export default function ClmBuyerProfilePage() {
   const wsEqRows   = wsEqData.filter(txnMatch);
   const wsNeqRows  = wsNeqData.filter(txnMatch);
 
-  const buyerScopeCounts = useMemo(() => {
-    const dom = bpBuyerData.filter((r) => isDomesticBuyer(r.country)).length;
-    return { domestic: dom, international: bpBuyerData.length - dom };
-  }, [bpBuyerData]);
-  const consScopeCounts = useMemo(() => {
-    const dom = bpConsData.filter((r) => isDomesticCountry(r.country)).length;
-    return { domestic: dom, international: bpConsData.length - dom };
-  }, [bpConsData]);
   const buyerQ = buyerSearch.trim().toLowerCase();
-  const buyerFiltered = useMemo(() => scopedBuyers.filter((r) =>
+  const buyerMatched = useMemo(() => bpBuyerData.filter((r) =>
     matchCard(r) && hits(buyerQ, [r.id, r.name, r.type, r.state, r.city, r.country, r.contact, r.phone, r.email, ...r.seg])),
-    [scopedBuyers, buyerQ, cardFilter]);   // eslint-disable-line react-hooks/exhaustive-deps
+    [bpBuyerData, buyerQ, cardFilter]);   // eslint-disable-line react-hooks/exhaustive-deps
   const consQ = consSearch.trim().toLowerCase();
-  const consFiltered = useMemo(() => scopedCons.filter((r) =>
+  const consMatched = useMemo(() => bpConsData.filter((r) =>
     matchCard(r) && hits(consQ, [
       r.id, r.name, r.type, r.state, r.city, r.country, r.contact, r.phone, r.email, r.seg, r.same_as_customer ? 'same as customer' : 'independent',
       ...linkedBuyers(r).flatMap((b) => [b.name, b.id]),
     ])),
-    [scopedCons, consQ, cardFilter, buyerByCode]);   // eslint-disable-line react-hooks/exhaustive-deps
+    [bpConsData, consQ, cardFilter, buyerByCode]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const buyerScopeCounts = useMemo(() => {
+    const dom = buyerMatched.filter((r) => isDomesticBuyer(r.country)).length;
+    return { domestic: dom, international: buyerMatched.length - dom };
+  }, [buyerMatched]);
+  const consScopeCounts = useMemo(() => {
+    const dom = consMatched.filter((r) => isDomesticCountry(r.country)).length;
+    return { domestic: dom, international: consMatched.length - dom };
+  }, [consMatched]);
+  const buyerFiltered = useMemo(
+    () => buyerMatched.filter((r) => (buyerScope === 'domestic') === isDomesticBuyer(r.country)),
+    [buyerMatched, buyerScope]);
+  const consFiltered = useMemo(
+    () => consMatched.filter((r) => (consScope === 'domestic') === isDomesticCountry(r.country)),
+    [consMatched, consScope]);
   const buyerListTotal = buyerFiltered.length;
   const consListTotal = consFiltered.length;
 
@@ -289,9 +289,9 @@ export default function ClmBuyerProfilePage() {
   const clearTxn = () => { setTxnSearch(''); resetTxnPages(); };
   const nav = (
     <ClmBuyerProfileNav
-      view={clmTab} onView={(v) => { if (v === clmTab) return; setClmTab(v); clearParty(); clearTxn(); }} partyCount={bpBuyerData.length + bpConsData.length}
+      view={clmTab} onView={(v) => { if (v === clmTab) return; setClmTab(v); clearParty(); clearTxn(); }} partyCount={buyerMatched.length + consMatched.length}
       party={bpaTab} onParty={(p) => { if (p === bpaTab) return; setBpaTab(p); setCardFilter('all'); clearParty(); }}
-      partyCounts={{ buyer: bpBuyerData.length, consignee: bpConsData.length }}
+      partyCounts={{ buyer: buyerMatched.length, consignee: consMatched.length }}
       scope={bpaTab === 'buyer' ? buyerScope : consScope}
       onScope={(k) => { if (bpaTab === 'buyer') { setBuyerScope(k); setBuyerPage(1); } else { setConsScope(k); setConsPage(1); } }}
       scopeCounts={bpaTab === 'buyer' ? buyerScopeCounts : consScopeCounts}
