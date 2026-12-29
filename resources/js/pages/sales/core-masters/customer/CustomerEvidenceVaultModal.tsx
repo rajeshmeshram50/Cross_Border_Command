@@ -1118,29 +1118,30 @@ export function ShipmentDocSendForSignature({ vault, deal, target, onClose, onSe
           const agr = isAgreement(d) ? applicable.find(a => a.id === d.db_id) : undefined;
           let roles: ShipRole[] = rolesOf(side);
           let blocked = ok ? undefined : lockedWhy(d);
-          let preview = sent;
+          const sysUrl = d.pi_id ? `/sales/proforma-invoices/${d.pi_id}/preview-pdf` : isAgreement(d) ? '/clm/signature-requests/agreement-preview' : '/clm/signature-requests/preview';
+          const base = d.pi_id ? { signature: true } : isAgreement(d) ? { agreement_id: d.db_id, lead_id: leadId } : { party_id: ownerOf(side)?.id, model_name: modelOf(side), lead_id: leadId, trade_doc_id: d.db_id };
+          const system = blob(sysUrl, base);
+          let preview = sent && d.status !== 'Signed' ? () => sent().catch(() => system()) : sent;
           let edit: VaultESignDoc['edit'];
           let word: VaultESignDoc['word'];
           if (d.pi_id) {
             roles = ['buyer'];
             if (ok) {
               if (!piSigner?.email) blocked = 'has no customer contact email — add a contact person in the customer master first';
-              preview = blob(`/sales/proforma-invoices/${d.pi_id}/preview-pdf`, { signature: true });
+              preview = system;
             }
           } else if (isAgreement(d)) {
             if (agr && tokensOf(agr).length) roles = tokensOf(agr);
             if (ok && !agr) blocked = 'is no longer applicable to this shipment';
             if (ok && agr) {
-              const base = { agreement_id: d.db_id, lead_id: leadId };
-              preview = blob('/clm/signature-requests/agreement-preview', base);
-              edit = editOf('/clm/signature-requests/agreement-preview', `/clm/agreement-library/${d.db_id}`, base);
-              word = wordOf('/clm/signature-requests/agreement-preview', base);
+              preview = system;
+              edit = editOf(sysUrl, `/clm/agreement-library/${d.db_id}`, base);
+              word = wordOf(sysUrl, base);
             }
           } else if (ok) {
-            const base = { party_id: ownerOf(side)?.id, model_name: modelOf(side), lead_id: leadId, trade_doc_id: d.db_id };
-            preview = blob('/clm/signature-requests/preview', base);
-            edit = editOf('/clm/signature-requests/preview', `/clm/trade-doc-library/${d.db_id}`, base);
-            word = wordOf('/clm/signature-requests/preview', base);
+            preview = system;
+            edit = editOf(sysUrl, `/clm/trade-doc-library/${d.db_id}`, base);
+            word = wordOf(sysUrl, base);
           }
           const doc: VaultESignDoc = {
             key: keyOf(d),
