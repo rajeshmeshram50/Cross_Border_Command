@@ -4,7 +4,7 @@ import {
   MasterTable, MasterListEmpty, MkSr, MkCode, MkEntity, MkRow, MkTag, MkSubLine, MkDash, MasterIcon,
   type MasterColumn,
 } from '../../../components/master-kit';
-import { P, sv, dmy, parseDate, partyColumns, PartyInfoPopup, type PartyListRow } from '../../sales/core-masters/PartyListKit';
+import { P, sv, dmon, parseDate, partyColumns, PartyInfoPopup, type PartyListRow } from '../../sales/core-masters/PartyListKit';
 import { ClmTableSkeleton } from '../shared/clmKitForm';
 import { CovCell, VaultAction, toPartyRow, COV_WIDTH, type CpParty, type CpProg, type CpCovKey } from './ClmProfileCells';
 
@@ -71,8 +71,8 @@ export default function ClmTxnTable<T extends CpTxn>({ rows, start, loading, pag
 
   const columns: MasterColumn<Row<T>>[] = [
     { key: 'sr', label: 'Sr. No', width: 40, render: (_, i) => <MkSr n={start + i + 1} /> },
-    { key: 'shp', label: 'Shipment ID', width: 96, render: (r) => <MkCode code={r.t.shp} date={dmy(parseDate(r.t.shipment_date))} dateTitle="Shipment date" /> },
-    { key: 'opp', label: 'Opportunity ID', width: 92, render: (r) => <MkCode code={r.t.opp} date={dmy(parseDate(r.t.opportunity_date))} dateTitle="Opportunity date" /> },
+    { key: 'shp', label: 'Shipment ID', width: 96, render: (r) => <MkCode code={r.t.shp} date={dmon(parseDate(r.t.shipment_date))} dateTitle="Shipment date" /> },
+    { key: 'opp', label: 'Opportunity ID', width: 92, render: (r) => <MkCode code={r.t.opp} date={dmon(parseDate(r.t.opportunity_date))} dateTitle="Opportunity date" /> },
     {
       key: 'cust', label: partyHead('Customer', neq && !csg), width: 180, align: 'left',
       render: (r) => <PartyCell icon={MasterIcon.user(15, 2.2)} name={r.t.customer} party={r.cu} />,
