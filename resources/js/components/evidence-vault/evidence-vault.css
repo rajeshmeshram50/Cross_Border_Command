@@ -212,7 +212,8 @@
 [data-bs-theme="dark"] .evv-stat__split > span.is-pd b, [data-bs-theme="dark"] .evv-stat__status.is-bad > b { color: #fda4af; }
 [data-bs-theme="dark"] .evv-stat__status > i { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c2) 20%, transparent); }
 
-.evv-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 16px; background: #f7f8fc; }
+.evv-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; padding: 8px 16px; background: #f7f8fc; }
+.evv-body > .evv-dsec { flex: 1 0 auto; }
 
 .evv-tbl { border: 1px solid #e3f2f6; border-radius: 14px; }
 .evv-cat { display: inline-flex; max-width: 100%; vertical-align: middle; }
