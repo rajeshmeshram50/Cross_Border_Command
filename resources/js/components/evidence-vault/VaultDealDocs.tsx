@@ -58,6 +58,35 @@ export const sendableDoc = (d: VaultShipmentDoc) => {
   const piSend = !!d.pi_id && !d.sig_req_id;
   return d.status === 'Draft' ? (!!d.db_id || piSend) : piSend && d.status !== 'Expired';
 };
+type LeadSegment = { trade_documents?: { db_id?: number | null; reference?: string | null }[]; agreements?: { id?: number | null; code?: string | null }[] };
+const leadCodes = new Map<number, Promise<Map<string, string>>>();
+const NO_CODES = new Map<string, string>();
+const loadLeadCodes = (leadId: number) => {
+  let codes = leadCodes.get(leadId);
+  if (!codes) {
+    codes = api.get(`/clm/leads/${leadId}/agreement-applicable`, { params: { light: 1 } }).then(r => {
+      const out = new Map<string, string>();
+      ((r.data?.data?.segments ?? []) as LeadSegment[]).forEach(s => {
+        (s.trade_documents ?? []).forEach(t => { if (t.db_id && t.reference) out.set(`trade_doc#${t.db_id}`, t.reference); });
+        (s.agreements ?? []).forEach(a => { if (a.id && a.code) out.set(`agreement#${a.id}`, a.code); });
+      });
+      return out;
+    }, () => { leadCodes.delete(leadId); return new Map<string, string>(); });
+    leadCodes.set(leadId, codes);
+  }
+  return codes;
+};
+function useLeadDocCodes(leadId?: number) {
+  const [codes, setCodes] = useState<Map<string, string> | null>(null);
+  useEffect(() => {
+    if (!leadId) return;
+    let alive = true;
+    void loadLeadCodes(leadId).then(m => { if (alive) setCodes(m); });
+    return () => { alive = false; };
+  }, [leadId]);
+  return leadId ? codes : NO_CODES;
+}
+
 export const vaultDocStem = (d: VaultShipmentDoc) => signFileStem(d.pi_code || d.name);
 export const selectableDoc = (d: VaultShipmentDoc) => !!d.db_id && !d.pi_id && (d.status === 'Draft' || isResend(d));
 
@@ -124,10 +153,12 @@ export interface VaultDealDocsProps {
   selection?: VaultDealSelection | null;
   onSelection?: (sel: VaultDealSelection | null) => void;
   pageSize?: number;
+  leadId?: number;
 }
 
 export function VaultDealDocs(props: VaultDealDocsProps) {
-  const { buyer, buyerIsConsignee, onSend, pendingSend, onSigSettled, context, selection = null, onSelection, pageSize } = props;
+  const { buyer, buyerIsConsignee, onSend, pendingSend, onSigSettled, context, selection = null, onSelection, pageSize, leadId } = props;
+  const codes = useLeadDocCodes(leadId);
   const toast = useToast();
   const [party, setParty] = useState<PartyTab>(() => startTab(props, selection));
   const [busy, setBusy] = useState<string | null>(null);
@@ -263,11 +294,16 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
     { key: 'sr', label: 'Sr. No', width: 56, render: (_d, i) => <MkSr n={start + i + 1} /> },
     {
       key: 'doc', label: 'Document', width: 200, grow: true, align: 'left',
-      render: d => (
-        <span className="evv-dd__doc">
-          <MkEntity title={d.name || '—'} fit>{d.pi_code && <MkTag title={d.pi_code}>{d.pi_code}</MkTag>}</MkEntity>
-        </span>
-      ),
+      render: d => {
+        const code = d.pi_code || (d.db_id ? codes?.get(docKey(d)) : undefined);
+        return (
+          <span className="evv-dd__doc">
+            <MkEntity title={(d.pi_id ? 'Proforma Invoice' : d.name) || '—'} fit>
+              {code ? <MkTag title={code}>{code}</MkTag> : !codes && d.db_id ? <span className="evv-sk evv-dd__codesk" aria-hidden="true" /> : null}
+            </MkEntity>
+          </span>
+        );
+      },
     },
     { key: 'type', label: 'Document Type', width: 128, render: d => <MkPill type tone={isAgreement(d) ? 'sky' : 'cyan'}>{isAgreement(d) ? 'Agreement' : 'Trade Document'}</MkPill> },
     { key: 'req', label: 'Required Status', width: 236, render: d => <ReqToggle optional={isOptional(d)} locked={d.status === 'Signed'} /> },

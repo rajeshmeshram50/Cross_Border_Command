@@ -195,7 +195,7 @@ export function VaultCaseOverview<K extends string>({ code, name, modes, initial
               count={openDocs.length}
               actions={<CaseContext docs={open.docs} />}
             >
-              <VaultDealDocs key={open.deal.id} {...open.docs} selection={selection} onSelection={setSelection} pageSize={PAGE_SIZE} />
+              <VaultDealDocs key={open.deal.id} {...open.docs} leadId={open.deal.id} selection={selection} onSelection={setSelection} pageSize={PAGE_SIZE} />
             </MasterPopupCard>
           ) : (
             <MasterPopupCard icon={VAULT_ICON.truck} title="Shipments" sub={`${mode.sub} · select a shipment to view its trade documents & agreements`} count={list.length}>

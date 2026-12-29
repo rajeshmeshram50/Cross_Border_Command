@@ -825,7 +825,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
               empty={<VaultEmpty title={caseEmpty} />}
               renderExpanded={d => {
                 const c = caseById.get(d.id);
-                return c ? <VaultDealDocs {...c.docs} selection={picks.get(d.id)} onSelection={s => picks.pick(d.id, s)} /> : null;
+                return c ? <VaultDealDocs {...c.docs} leadId={d.id} selection={picks.get(d.id)} onSelection={s => picks.pick(d.id, s)} /> : null;
               }}
             />
           </VaultDocSection>

@@ -738,7 +738,7 @@ export default function CustomerEvidenceVaultModal({ open, customer, onClose, da
               empty={<VaultEmpty title={caseRows.length ? 'No shipments in this view' : 'No shipments for this customer yet.'} />}
               renderExpanded={d => {
                 const c = caseById.get(d.id);
-                return c ? <VaultDealDocs {...c.docs} selection={picks.get(d.id)} onSelection={s => picks.pick(d.id, s)} /> : null;
+                return c ? <VaultDealDocs {...c.docs} leadId={d.id} selection={picks.get(d.id)} onSelection={s => picks.pick(d.id, s)} /> : null;
               }}
             />
           </VaultDocSection>
