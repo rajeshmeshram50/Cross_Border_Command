@@ -43,6 +43,24 @@ const STATUS_STATE: Record<VaultShipmentDoc['status'], string> = { Signed: 'ok',
 
 const ms = (v?: string | null) => { const t = v ? Date.parse(v) : NaN; return Number.isNaN(t) ? null : t; };
 const two = (n: number) => String(n).padStart(2, '0');
+const sk = (kind: string) => <span className={`evv-sk evv-trk-sk is-${kind}`} aria-hidden="true" />;
+
+function TrackSkeleton({ count }: { count: number }) {
+  return (
+    <div className="evv-trk-tk" aria-busy="true">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="evv-trk-it">
+          <div className="evv-trk-rail">{sk('node')}{i < count - 1 && <span className="evv-trk-line" />}</div>
+          <div className="evv-trk-card">
+            <div className="evv-trk-hd"><span className="evv-trk-ttl">{sk('step')}{sk('t')}</span>{sk('chip')}</div>
+            {sk('d')}
+            <div className="evv-trk-meta">{sk('m')}{sk('m')}</div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 const dOnly = (t: number | null) => { if (t === null) return ''; const d = new Date(t); return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()}`; };
 const tOnly = (t: number | null) => { if (t === null) return ''; const d = new Date(t); const h = d.getHours(); return `${two(h % 12 || 12)}:${two(d.getMinutes())} ${h >= 12 ? 'PM' : 'AM'}`; };
 const gap = (a: number | null, b: number | null) => {
@@ -150,7 +168,8 @@ export default function VaultTrackTimeline(p: Props) {
   const badge: [VaultPopTone, string] = signed ? ['ok', 'Completed'] : declined ? ['dec', 'Declined'] : recalled ? ['dec', 'Recalled'] : sent ? ['warn', 'In Progress'] : ['bad', 'Not Started'];
   const lastSent = prior.length ? curAt : firstSent;
   const code = d.pi_code || null;
-  const tile = (icon: ReactNode, label: string, value: ReactNode, sub: string) => <VaultPopTile icon={icon} label={label} value={value} sub={sub} />;
+  const tile = (icon: ReactNode, label: string, value: ReactNode, sub: ReactNode) => <VaultPopTile icon={icon} label={label} value={value} sub={sub} />;
+  const live = (v: ReactNode, kind: 'v' | 's') => loading ? sk(kind) : v;
 
   let n = 0;
   return (
@@ -173,11 +192,11 @@ export default function VaultTrackTimeline(p: Props) {
       <MasterPopupCard icon={VAULT_ICON.file} title="Document Summary" sub={`${p.agreement ? 'Agreement' : 'Trade Document'} · ${p.optional ? 'Not Necessary' : 'Necessary'} · signing workflow status`}>
         <div className="evv-trk-sum">
           {tile(VAULT_ICON.file, 'Status', <span className={`evv-trk-st is-${STATUS_STATE[d.status] ?? 'bad'}`}><i />{d.status}</span>, p.optional ? 'Not Necessary' : 'Necessary')}
-          {tile(prior.length ? VAULT_ICON.resend : VAULT_ICON.send, prior.length ? 'Resent on' : 'Sent on', sent && lastSent !== null ? dOnly(lastSent) : '—', sent && lastSent !== null ? tOnly(lastSent) : sent && loading ? 'Loading…' : 'Not sent yet')}
-          {tile(VAULT_ICON.bell, 'Reminders', String(rem), rem && lastRem !== null ? `Last ${dOnly(lastRem)}` : 'None sent')}
+          {tile(prior.length ? VAULT_ICON.resend : VAULT_ICON.send, prior.length ? 'Resent on' : 'Sent on', live(sent && lastSent !== null ? dOnly(lastSent) : '—', 'v'), live(sent && lastSent !== null ? tOnly(lastSent) : 'Not sent yet', 's'))}
+          {tile(VAULT_ICON.bell, 'Reminders', live(String(rem), 'v'), live(rem && lastRem !== null ? `Last ${dOnly(lastRem)}` : 'None sent', 's'))}
           {declined && declinedAt !== null
             ? tile(VAULT_ICON.ban, 'Declined on', dOnly(declinedAt), tOnly(declinedAt))
-            : tile(VAULT_ICON.signed, 'Signed on', signed && signedAt !== null ? dOnly(signedAt) : '—', signed && signedAt !== null ? tOnly(signedAt) : 'Awaiting')}
+            : tile(VAULT_ICON.signed, 'Signed on', live(signed && signedAt !== null ? dOnly(signedAt) : '—', 'v'), live(signed && signedAt !== null ? tOnly(signedAt) : 'Awaiting', 's'))}
         </div>
         <div className="evv-trk-pg">
           <div className="evv-trk-pg__h"><span>Overall progress</span><b>{milestones} / 4 milestones · {pct}%</b></div>
@@ -186,9 +205,9 @@ export default function VaultTrackTimeline(p: Props) {
       </MasterPopupCard>
 
       <MasterPopupCard icon={VAULT_ICON.clock} title="Tracking Timeline" sub="Sequential signing workflow — each step in the order it happens"
-        actions={<span className="evv-trk-count">{doneCount} / {steps.length} steps completed</span>}>
+        actions={loading ? sk('count') : <span className="evv-trk-count">{doneCount} / {steps.length} steps completed</span>}>
         {loading ? (
-          <div className="evv-trk-ld"><span className="mk-spin" aria-hidden="true" />Loading signing activity…</div>
+          <TrackSkeleton count={steps.length} />
         ) : (
           <div className="evv-trk-tk">
             {steps.map((s, i) => {
