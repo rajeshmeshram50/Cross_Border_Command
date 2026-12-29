@@ -221,7 +221,7 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
     const id = sigIdOf(d);
     if (d.signed_url) { window.open(resolveFileUrl(d.signed_url), '_blank', 'noopener'); return; }
     if (!id) return;
-    void run(`v${id}`, async () => {
+    void run(`v${docKey(d)}`, async () => {
       const r = await api.get(`/clm/signature-requests/${id}/view-file/0`, { responseType: 'blob' });
       const url = URL.createObjectURL(new Blob([r.data], { type: 'application/pdf' }));
       window.open(url, '_blank', 'noopener');
@@ -232,7 +232,7 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
   const save = (d: VaultShipmentDoc, kind: 'signed' | 'certificate') => {
     const id = sigIdOf(d);
     if (!id) return;
-    void run(`${kind[0]}${id}`, async () => {
+    void run(`${kind[0]}${docKey(d)}`, async () => {
       await saveSignatureFile(id, kind, vaultDocStem(d));
     }, kind === 'signed' ? 'Could not download the signed copy' : 'Could not download the certificate');
   };
@@ -241,7 +241,7 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
     const id = sigIdOf(d);
     const sending = !!pendingSend && pendingSend.doc === d;
     if (d.status === 'Signed') {
-      return <MkAction icon={VAULT_ICON.signed} label="View Signed Copy" disabled={!d.signed_url && !id} busy={busy === `v${id}`} onClick={() => viewSigned(d)} />;
+      return <MkAction icon={VAULT_ICON.signed} label="View Signed Copy" disabled={!d.signed_url && !id} busy={busy === `v${docKey(d)}`} onClick={() => viewSigned(d)} />;
     }
     if (d.status === 'Pending' && d.sig_req_id > 0) {
       const sentN = reminded[d.sig_req_id] ?? d.reminder_count ?? 0;
@@ -261,8 +261,8 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
         {primary(d)}
         {d.status === 'Signed' && (
           <>
-            <MkAction soft icon={VAULT_ICON.download} label="Download Signed Copy" disabled={!id} busy={busy === `s${id}`} onClick={() => save(d, 'signed')} />
-            <MkAction soft icon={VAULT_ICON.award} label="Download Certificate" disabled={!id} busy={busy === `c${id}`} onClick={() => save(d, 'certificate')} />
+            <MkAction soft icon={VAULT_ICON.download} label="Download Signed Copy" disabled={!id} busy={busy === `s${docKey(d)}`} onClick={() => save(d, 'signed')} />
+            <MkAction soft icon={VAULT_ICON.award} label="Download Certificate" disabled={!id} busy={busy === `c${docKey(d)}`} onClick={() => save(d, 'certificate')} />
           </>
         )}
         {onSend && d.status !== 'Signed' && <MkAction soft icon={MasterIcon.eye()} label="View Draft" onClick={() => onSend(d, sendParty(d))} />}
