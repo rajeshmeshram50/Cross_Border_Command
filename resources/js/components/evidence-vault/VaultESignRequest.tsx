@@ -8,6 +8,7 @@ import { MasterHeaderButton, MasterIcon, MasterPopupButton } from '../master-kit
 import { MkPill, type MkTone } from '../master-kit/MasterCells';
 import { useToast } from '../../contexts/ToastContext';
 import { saveApiBlob } from '../../utils/downloadFile';
+import { formatDmy } from '../../utils/formatDmy';
 import CtcSignatoryPicker, { type CtcSignContact, type CtcSignatoryParty } from '../../pages/clm/operations/CtcSignatoryPicker';
 import '../../pages/clm/operations/ctcEsign.css';
 import '../../pages/clm/document-masters/clm-library.css';
@@ -83,9 +84,9 @@ const KINDS: VaultESignDoc['kind'][] = ['Trade Documents', 'Agreements'];
 const TONE_STATE: Partial<Record<MkTone, string>> = { green: 'ok', amber: 'warn', crimson: 'dec', grey: 'dec' };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const stamp = (t: number) => new Date(t).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
+const stamp = (t: number) => `${formatDmy(t)} ${new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
 const errText = (e: unknown) => (e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? (e instanceof Error ? e.message : '');
-const dmy = (v?: string | null) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : (v && v !== '—' ? v : undefined); };
+const dmy = (v?: string | null) => (/^\d{4}-\d{2}-\d{2}/.test(v || '') ? formatDmy(v) : (v && v !== '—' ? v : undefined));
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const hits = (a: VaultESignBox, b: VaultESignBox) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 const freeSpot = (box: VaultESignBox, others: VaultESignBox[]): { x: number; y: number } => {

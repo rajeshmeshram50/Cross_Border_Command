@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import AddCustomerModalShimmer from './AddCustomerModalShimmer';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, WA_GLYPH, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmon, parseDate, WA_GLYPH, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import {
@@ -188,7 +188,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
 
   const mapCols = (start: number): MasterColumn<CRow>[] => [
     { key: 'sr', label: 'Sr. No', width: 42, render: (_, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Consignee Code', width: 86, render: r => <MkCode code={r.id} date={dmy(parseDate(r.raw?.created_at ?? r.raw?.createdAt))} dateTitle="Consignee created on" /> },
+    { key: 'code', label: 'Consignee Code', width: 86, render: r => <MkCode code={r.id} date={dmon(parseDate(r.raw?.created_at ?? r.raw?.createdAt))} dateTitle="Consignee created on" /> },
     {
       key: 'name', label: 'Consignee', width: 175, align: 'left', indent: true,
       render: r => (

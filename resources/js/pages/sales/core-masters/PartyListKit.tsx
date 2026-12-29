@@ -3,6 +3,7 @@ import api from '../../../api';
 import Tooltip from '../../../components/ui/Tooltip';
 import { useToast } from '../../../contexts/ToastContext';
 import { saveBlobResponse } from '../../../utils/downloadFile';
+import { formatDmy } from '../../../utils/formatDmy';
 import { fetchCustomerMasterBundle, readCustomerMasterBundle, writeCustomerMasterBundle } from './customer/customerBundleCache';
 import {
   MasterHeaderButton, MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable,
@@ -194,6 +195,7 @@ export const riskOf = (r?: string | null) => {
 };
 export const isHighReg = (s?: string | null) => String(s ?? '').toLowerCase().startsWith('high');
 export const dmy = (d: Date | null) => d ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` : '';
+export const dmon = (d: Date | null) => d ? formatDmy(d) : '';
 export const parseDate = (s?: string | null): Date | null => {
   if (!s) return null;
   const d = new Date(s);
@@ -410,7 +412,7 @@ export function partyColumns<R extends PartyListRow>(o: {
   const clip = o.profile ? PARTY_CLIP.profile : PARTY_CLIP.list;
   return {
     sr: { key: 'sr', label: 'Sr. No', width: 46, render: (_, i) => <MkSr n={o.start + i + 1} /> },
-    code: { key: 'code', label: `${o.noun} Code`, width: 88, render: r => <MkCode code={r.code} date={dmy(r.created)} dateTitle={`${o.noun} created on`} /> },
+    code: { key: 'code', label: `${o.noun} Code`, width: 88, render: r => <MkCode code={r.code} date={(o.profile ? dmy : dmon)(r.created)} dateTitle={`${o.noun} created on`} /> },
     name: {
       key: 'name', label: o.noun, width: 179, align: 'left', indent: true,
       render: r => (

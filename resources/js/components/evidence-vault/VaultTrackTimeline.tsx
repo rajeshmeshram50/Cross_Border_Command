@@ -3,6 +3,7 @@ import api from '../../api';
 import { useToast } from '../../contexts/ToastContext';
 import { MasterPopupButton, MasterPopupCard, MasterPopupNote } from '../master-kit/MasterPopup';
 import { MasterIcon } from '../master-kit/MasterIcon';
+import { formatDmy } from '../../utils/formatDmy';
 import { VAULT_ICON } from './vaultIcons';
 import { VaultPopFrame, VaultPopTile, type VaultPopTone } from './VaultPopFrame';
 import type { VaultShipmentDoc } from './vaultTypes';
@@ -61,7 +62,7 @@ function TrackSkeleton({ count }: { count: number }) {
     </div>
   );
 }
-const dOnly = (t: number | null) => { if (t === null) return ''; const d = new Date(t); return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()}`; };
+const dOnly = (t: number | null) => (t === null ? '' : formatDmy(t));
 const tOnly = (t: number | null) => { if (t === null) return ''; const d = new Date(t); const h = d.getHours(); return `${two(h % 12 || 12)}:${two(d.getMinutes())} ${h >= 12 ? 'PM' : 'AM'}`; };
 const gap = (a: number | null, b: number | null) => {
   if (a === null || b === null) return '';
