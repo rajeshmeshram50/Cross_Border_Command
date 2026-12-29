@@ -5,7 +5,7 @@
 .ccp-grid .mk-row > .mk-subline { margin-top: 0; }
 .ccp-party .mk-tbl td:nth-child(6) > * { max-width: 165px; }
 .ccp-party--cust .mk-tbl td:nth-child(4) > *,
-.ccp-party--csg .mk-tbl td:nth-child(5) > * { max-width: 120px; }
+.ccp-party--csg .mk-tbl td:nth-child(5) > * { max-width: 120px; margin: 0 auto; }
 .ccp-party .mk-place .mk-title > b { white-space: normal; }
 .ccp-party--csg .mk-tbl td:nth-child(3) .mk-body { max-width: 175px; }
 .ccp-party--csg .mk-tbl td:nth-child(3) :is(.mk-title > b, .mk-clip, .mk-subline) { white-space: normal; }
