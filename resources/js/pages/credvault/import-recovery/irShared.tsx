@@ -53,8 +53,8 @@ const cols = (kind: 'import' | 'backup', from: number): MasterColumn<TransferRow
       fmt,
     { key: 'n', label: 'Imported', width: 90, render: t => <MkId>{t.items}</MkId> },
     { key: 'skip', label: 'Skipped', width: 90, render: t => <MkId>{t.skipped || 0}</MkId> },
-    { key: 'weak', label: 'Weak', width: 90, render: t => <MkPill tone={t.weak ? 'crimson' : 'grey'}>{t.weak}</MkPill> },
-    { key: 'dup', label: 'Duplicates', width: 100, render: t => <MkPill tone={t.duplicates ? 'amber' : 'grey'}>{t.duplicates}</MkPill> },
+    { key: 'weak', label: 'Weak', width: 90, render: t => <MkPill dot tone={t.weak ? 'crimson' : 'grey'}>{t.weak}</MkPill> },
+    { key: 'dup', label: 'Duplicates', width: 100, render: t => <MkPill dot tone={t.duplicates ? 'amber' : 'grey'}>{t.duplicates}</MkPill> },
     ];
   }
   const ok = (t: TransferRow) => t.status !== 'failed';

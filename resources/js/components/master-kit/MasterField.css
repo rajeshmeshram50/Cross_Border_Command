@@ -320,9 +320,10 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
 .mk-pop.mk-mt-pop :is(input.mk-input, textarea.mk-input)::placeholder { font-size: 11.5px; font-weight: 500; }
 
 /* ── Sourcing Target Management (mk-stm) ── */
-.mk-pop.mk-stm .mk-mt-form :is(.mk-grid-2, .mk-grid-3, .mk-grid-4) { gap: 8px 14px; }
-.mk-pop.mk-stm .mk-mt-form .mk-stm-gap12 { gap: 8px 12px; }
-.mk-stm .mk-f__plus { width: 28px; margin-left: 6px; border-radius: 8px; }
+.mk-pop.mk-stm .mk-mt-form :is(.mk-grid-2, .mk-grid-3, .mk-grid-4) { gap: var(--mk-gap); }
+/* "+" next to a label (UI sheet): 8px after it (4px label gap + 4px). Dark mode keeps the kit's tinted one. */
+.mk-stm .mk-f__plus { margin-left: 4px; }
+html:not([data-bs-theme="dark"]) .mk-stm .mk-f__plus { background: linear-gradient(135deg, #22d3ee, #0891b2); }
 /* ── Fields ── */
 .mk-stm-lock { display: flex; align-items: center; gap: 9px; box-sizing: border-box; height: 42px; padding: 0 12px; border: 1px dashed #cdeef5; border-radius: 12px; background: linear-gradient(135deg, #f4f9fb, #f8fbfc); font: 700 11.5px/1 var(--mk-font); color: var(--mk-stm-ink); }
 .mk-stm-lock svg { flex-shrink: 0; color: #0891b2; }

@@ -5,7 +5,7 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import {
   MasterAutoInput, MasterDateField, MasterField, MasterFormGrid, MasterIcon, MasterInput, MasterPicker, MasterPopup, MasterPopupButton, MasterPopupCard,
-  MasterPopupNote, MasterSelectField, type MasterPickOption,
+  MasterPopupNote, MasterSelectField, MkPill, type MasterPickOption,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import { lazyPage } from '../../../../utils/lazyPage';
@@ -13,7 +13,7 @@ import { useBodyClass } from '../../../../utils/useBodyClass';
 import type { SupplierScope } from '../../p2p-master-management/supplier-management/SupplierScopeGate';
 import { COUNTRY_CURRENCY, money } from './currency';
 import { todayIso, type ReportProduct } from './data';
-import { RATE_DEC, RATE_INT, initials, limitNum } from './format';
+import { RATE_DEC, RATE_INT, limitNum } from './format';
 import { DEFAULT_GST, currencyOptionsOf, defaultGst, gstRatesOf, rateOf, useFormMasters } from './formMasters';
 import type { MapRequest, MasterQuote } from './MapSupplierModal';
 import { LoadFailed } from './StmBits';
@@ -90,8 +90,9 @@ export default function SupplierMasterForm({ scope, product, loadMapped, noun = 
   useEffect(() => { onClearServerErrors(); }, [id, price, gst, cur, fx, validTill, onClearServerErrors]);
 
   const options = useMemo<MasterPickOption[]>(() => (pool ?? []).filter(s => (s.origin === 'international') === intl).map(s => ({
-    value: String(s.id), title: s.name || '—', code: s.code ?? undefined, initials: initials(s.name ?? ''),
-    meta: [{ text: s.supplierType }, { text: [s.city, s.state, intl && s.country].filter(Boolean).join(', ') }],
+    value: String(s.id), title: [s.name || '—', intl && s.country].filter(Boolean).join(' · '), code: s.code ?? undefined,
+    end: s.supplierType ? <MkPill tone="teal">{s.supplierType}</MkPill> : undefined,
+    keywords: [s.supplierType, s.city, s.state, s.country].filter(Boolean).join(' '),
     off: taken.has(String(s.id)) ? `Already mapped to this ${noun}` : undefined,
   })), [pool, intl, taken, noun]);
   const sup = pool?.find(s => String(s.id) === id) ?? edit?.supplier;
@@ -168,9 +169,9 @@ export default function SupplierMasterForm({ scope, product, loadMapped, noun = 
           <MasterPopupCard icon={intl ? MasterIcon.globe(null) : MasterIcon.flag(null)} title="Supplier Details" sub="Pick a supplier — code, type, location and contact fill in automatically">
             <MasterFormGrid cols={3}>
               {edit ? auto('Supplier Name', sup?.name, undefined, err.sup) : (
-                <MasterField label="Supplier Name" required error={err.sup} onAdd={() => setAdding(true)} addTitle="Add a supplier to the Supplier Master">
-                  <MasterPicker single keys options={options} selected={id ? [id] : []} onChange={v => pick(v[0] ?? '')} loading={!pool} noun="supplier" pageSize={30} menuMinWidth={420}
-                    placeholder="Select Supplier Name" groupTitle={`${intl ? 'International' : 'Domestic'} Suppliers`} searchPlaceholder="Search supplier name or code…" />
+                <MasterField label="Supplier Name" className="mk-stm-sup" required error={err.sup} onAdd={() => setAdding(true)} addTitle="Add a supplier to the Supplier Master">
+                  <MasterPicker single keys flat softCode showEnd rowIcon={false} options={options} selected={id ? [id] : []} onChange={v => pick(v[0] ?? '')} loading={!pool} noun="supplier" pageSize={30} rows={5.2} menuMinWidth={460} menuStart menuClassName="mk-stm-sups"
+                    placeholder="Select Supplier Name" groupTitle={`${intl ? 'International' : 'Domestic'} Suppliers`} searchPlaceholder={`Search supplier code, name${intl ? ' or country' : ''}`} />
                 </MasterField>
               )}
               {auto('Supplier Code', sup?.code, 'Auto-fills from supplier')}

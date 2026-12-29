@@ -19,6 +19,8 @@
 /* ── List cells: platform tile, link, venue, date, tags ── */
 /* Prototype row rhythm: every row the same height (td padding 10px + 40px actions + two-line cells). */
 .mk-mt-tbl tbody td { height: 67px; padding-top: 10px; padding-bottom: 10px; }
+/* A postponed meeting's date cell (date, time and the "Was …" tag) fits the same 67px row, so every row is one height and switching tabs does not change the table's height. */
+.mk-mt-tbl tbody td:has(.mk-mt-when .mk-mt-tag) { padding-top: 6px; padding-bottom: 6px; }
 /* Prototype header and cells: DM Sans, one-line headings, 6px side padding (10px on left-aligned columns). */
 .mk-mt-tbl :is(th, td) { font-family: var(--mk-font); padding-left: 6px; padding-right: 6px; }
 .mk-mt-tbl th { white-space: nowrap; text-wrap: nowrap; }

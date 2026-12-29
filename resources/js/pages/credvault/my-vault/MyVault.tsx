@@ -196,7 +196,7 @@ export default function MyVault() {
     { key: 'code', label: 'Credential ID', width: 110, render: s => <MkCode code={s.credential?.code ?? '—'} date={fmtDate(s.credential?.updated_at)} /> },
     { key: 'name', label: 'Credential Name', width: 236, align: 'left', render: s => (s.credential ? <NameCell row={s.credential} typeIcon={typeOf(s.credential.type)?.icon} /> : <MkId>Deleted credential</MkId>) },
     { key: 'to', label: 'Shared With', width: 190, align: 'left',
-      render: s => <PersonCell name={s.recipient.name} initials={s.recipient.type === 'team' ? 'T' : s.recipient.initials}><MkBadge tone="teal">{s.recipient.sub}</MkBadge></PersonCell> },
+      render: s => <PersonCell name={s.recipient.name} initials={s.recipient.type === 'team' ? 'T' : s.recipient.initials}><MkBadge dot tone="teal">{s.recipient.sub}</MkBadge></PersonCell> },
     { key: 'perm', label: 'Permission', width: 110, render: s => <MkTag>{s.permission_label}</MkTag> },
     { key: 'on', label: 'Shared On', width: 110, render: s => <DateCell iso={s.shared_at} /> },
     { key: 'exp', label: 'Expires', width: 130,

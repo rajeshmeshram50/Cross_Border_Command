@@ -360,6 +360,32 @@
 /* Product Master rows: code, HSN, GST and segment on one line. */
 .mk-stm-prods .mk-pick__d { color: #0e7490; font-weight: 600; }
 .mk-stm-prods .mk-codechip { height: 17px; padding: 0 6px; border-radius: 5px; font-size: 9.5px; font-weight: 800; }
+/* Supplier Name: one line per supplier (code, name, type pill, tick), and the same in the box. No list heading. */
+.mk-stm-sups { border-color: #c9ebf2; box-shadow: 0 22px 50px -14px rgba(8, 47, 73, .45), 0 4px 12px rgba(8, 145, 178, .12); }
+.mk-stm-sups .mk-pick__gh { display: none; }
+.mk-stm-sups .mk-pick__list { padding: 4px 6px 6px; scrollbar-width: thin; scrollbar-color: #bfe3ec transparent; }
+.mk-pick__menu.mk-stm-sups .mk-pick__search { height: 36px; padding: 0 11px; border: 1px solid #d7eef4; border-radius: 10px; background: #f3fbfd; box-shadow: none; }
+.mk-pick__menu.mk-stm-sups .mk-pick__search input::placeholder { font-weight: 600; color: #757575; }
+.mk-pick__menu.mk-stm-sups .mk-pick__opt { gap: 8px; min-height: 40px; margin: 0; padding: 0 10px; border: 0; border-radius: 9px; }
+.mk-pick__menu.mk-stm-sups .mk-pick__opt:is(:hover, .is-act):not(.is-on) { background: #ecfeff; }
+.mk-pick__menu.mk-stm-sups .mk-pick__opt.is-on { background: linear-gradient(135deg, #e0f7fb, #ecfeff); }
+.mk-stm-sups .mk-pick__t > b { font-size: 12.5px; font-weight: 600; }
+.mk-stm-sups .mk-pick__opt:hover:not(.is-on) .mk-pick__t > b { color: #0e7490; }
+.mk-stm-sups .mk-pick__opt.is-on .mk-pick__t > b { font-weight: 800; color: #0c4a5e; }
+:is(.mk-stm-sups .mk-pick__t, .mk-stm-sup .mk-pick__one) > .mk-pick__code { order: -1; height: 19px; padding: 0 6px; border-radius: 6px; font-size: 10.5px; font-weight: 800; letter-spacing: 0; }
+:is(.mk-stm-sups, .mk-stm-sup) .mk-pick__end .mk-pill { height: 20px; font-size: 10px; letter-spacing: 0; }
+.mk-stm-sups .mk-pick__end { margin-right: 6px; }
+.mk-stm-sup .mk-pick__one { flex: 1 1 auto; }
+/* The tick's place is kept on every row, so the pills line up. */
+.mk-stm-sups .mk-pick__opt:not(.is-on)::after { content: ''; flex: 0 0 18px; }
+.mk-stm-sups .mk-pick__tick { width: 18px; height: 18px; background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: none; }
+[data-bs-theme="dark"] .mk-stm-sups { border-color: rgba(34, 211, 238, .25); }
+[data-bs-theme="dark"] .mk-stm-sups .mk-pick__list { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
+[data-bs-theme="dark"] .mk-pick__menu.mk-stm-sups .mk-pick__search { border-color: var(--mk-d-field-line); background: var(--mk-d-field); }
+[data-bs-theme="dark"] .mk-pick__menu.mk-stm-sups .mk-pick__search input::placeholder { color: #94a3b8; }
+[data-bs-theme="dark"] .mk-pick__menu.mk-stm-sups .mk-pick__opt:is(:hover, .is-act):not(.is-on) { background: rgba(34, 211, 238, .07); }
+[data-bs-theme="dark"] .mk-pick__menu.mk-stm-sups .mk-pick__opt.is-on { background: rgba(34, 211, 238, .14); }
+[data-bs-theme="dark"] .mk-stm-sups .mk-pick__opt:is(.is-on, :hover) .mk-pick__t > b { color: #a5f3fc; }
 [data-bs-theme="dark"] .mk-stm-people .mk-pick__av::after { border-color: var(--mk-d-card); }
 [data-bs-theme="dark"] .mk-stm-people .mk-pick__opt:not(.is-on)::after { border-color: rgba(148, 163, 184, .4); }
 [data-bs-theme="dark"] .mk-stm-prods .mk-pick__d { color: #67e8f9; }

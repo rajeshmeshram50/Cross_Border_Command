@@ -155,7 +155,7 @@ export default function AddProductPopup({ mode, code, lookups: { products: catal
 
         {kind === 'manual' && (
           <MasterPopupCard icon={MasterIcon.edit(null)} title="Product Details" sub="Enter a product that is not in the Product Master">
-            <MasterFormGrid cols={2} className="mk-stm-gap12">
+            <MasterFormGrid cols={2}>
               <MasterField label="Product Name" className="mk-span-full">
                 <MasterInput autoFocus maxLength={NAME_MAX} placeholder="e.g. Organic Moringa Leaf Powder 25kg" value={entry.name} onChange={e => setEntry(p => ({ ...p, name: e.target.value }))} />
               </MasterField>

@@ -6,6 +6,7 @@ import {
 } from '../../components/master-kit';
 import { ClmTableSkeleton } from '../clm/shared/clmKitForm';
 import { Shimmer } from '../../components/ui/Shimmer';
+import { formatDmy } from '../../utils/formatDmy';
 import { cvApi, CvApiError, type CredentialRow, type Meta, type Risk, type Twofa, type TypeDef } from './cvApi';
 import { CV_ICONS } from './cvIcons';
 import './credvault.css';
@@ -61,11 +62,8 @@ export const IC = {
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
 
-export function fmtDate(iso?: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return isNaN(d.getTime()) ? '—' : `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
-}
+/** "26-Dec-2026", the app's format for the date under an ID. */
+export const fmtDate = (iso?: string | null): string => formatDmy(iso);
 export function fmtDay(iso?: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -314,7 +312,7 @@ export function RiskFlag({ risk, label }: { risk: string; label?: string }) {
 }
 
 export function StrengthCell({ row }: { row: Pick<CredentialRow, 'has_password' | 'strength' | 'strength_level'> }) {
-  if (!row.has_password) return <MkPill tone="grey">N/A</MkPill>;
+  if (!row.has_password) return <MkPill dot tone="grey">N/A</MkPill>;
   const pct = row.strength_level * 25;
   const lv = STR_LV[row.strength_level] || 'weak';
   return (
@@ -332,8 +330,8 @@ export const typeHasTwofa = (T?: TypeDef) => !!T && (T.twofa || T.fields.some(f 
 
 export function TwofaCell({ twofa, type }: { twofa: Twofa; type?: TypeDef }) {
   const supported = type ? typeHasTwofa(type) || twofa === 'yes' : twofa !== 'na';
-  if (!supported) return <MkPill tone="grey">N/A</MkPill>;
-  return twofa === 'yes' ? <MkPill tone="cyan" icon={<Svg icon="shield" />}>Enabled</MkPill> : <MkPill tone="grey">Disabled</MkPill>;
+  if (!supported) return <MkPill dot tone="grey">N/A</MkPill>;
+  return twofa === 'yes' ? <MkPill tone="cyan" icon={<Svg icon="shield" />}>Enabled</MkPill> : <MkPill dot tone="grey">Disabled</MkPill>;
 }
 
 export function NameCell({ row, typeIcon, sub }: {
@@ -358,12 +356,12 @@ export function CategoryCell({ label, group }: { label: string; group: string })
 export function PersonCell({ name, initials: ini, children }: { name?: string | null; initials?: string | null; children?: ReactNode }) {
   return <MkEntity icon={ini || initials(name)} title={name || '—'}>{children}</MkEntity>;
 }
-export const ScopeBadge = ({ scope }: { scope?: string | null }) => (scope ? <MkBadge tone="teal">{scope === 'team' ? 'Team' : 'Personal'}</MkBadge> : null);
+export const ScopeBadge = ({ scope }: { scope?: string | null }) => (scope ? <MkBadge dot tone="teal">{scope === 'team' ? 'Team' : 'Personal'}</MkBadge> : null);
 
 export function OwnerCell({ row }: { row: Pick<CredentialRow, 'owner' | 'scope'> & { access?: CredentialRow['access'] } }) {
   return (
     <PersonCell name={row.owner.is_me ? 'You' : row.owner.name} initials={row.owner.initials ?? initials(row.owner.name)}>
-      {row.access?.via === 'share' ? <MkBadge tone="green">Shared with you</MkBadge> : <ScopeBadge scope={row.scope} />}
+      {row.access?.via === 'share' ? <MkBadge dot tone="green">Shared with you</MkBadge> : <ScopeBadge scope={row.scope} />}
     </PersonCell>
   );
 }

@@ -23,11 +23,11 @@ const ACCEPTED: MasterColumn<Accepted>[] = [
   ...LEAD, nameCol(260),
   { key: 'str', label: 'Strength', width: 170, render: r => (r.strength
       ? <StrengthCell row={{ has_password: true, strength: r.strength, strength_level: STR_LEVEL[r.strength] ?? 1 }} />
-      : <MkPill tone="grey" title="This category's main secret is not a password, so it has no strength">No password</MkPill>) },
+      : <MkPill dot tone="grey" title="This category's main secret is not a password, so it has no strength">No password</MkPill>) },
   { key: 'check', label: 'Check', width: 320, render: r => (
       <div className="ir-flags">
-        {r.weak && <MkPill tone="crimson">Weak password</MkPill>}
-        {r.notes.map(n => <MkPill key={n} tone="amber" title={n}>{n}</MkPill>)}
+        {r.weak && <MkPill dot tone="crimson">Weak password</MkPill>}
+        {r.notes.map(n => <MkPill dot key={n} tone="amber" title={n}>{n}</MkPill>)}
         {!r.weak && !r.notes.length && <MkPill tone="green" icon={<Svg d={IR_I.tick} />}>Ready</MkPill>}
       </div>
     ) },

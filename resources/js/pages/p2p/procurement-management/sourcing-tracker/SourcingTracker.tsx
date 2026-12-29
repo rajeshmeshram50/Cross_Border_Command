@@ -232,8 +232,8 @@ export default function SourcingTracker() {
         return <span className="mk-stm-cell"><MkPill tone="cyan" icon={s.icon}>{s.label}</MkPill><span className="mk-stm-val">{s.subIcon}{s.sub}</span></span>;
       } },
       { key: 'tat', label: 'Sourcing TAT', ...size('tat'), render: r => <TatCell due={r.dueDate} state={tatState(r)} /> },
-      { key: 'by', label: 'Created By', ...size('by'), align: 'left', render: r => <PersonCell name={r.createdBy} role="Target Creator" /> },
-      { key: 'to', label: 'Assigned To', ...size('to'), align: 'left', render: r => <PersonCell name={r.assignedTo} role="Sourcing Executive" none="Unassigned" /> },
+      { key: 'by', label: 'Created By', ...size('by'), align: 'left', render: r => <PersonCell name={r.createdBy} role={r.createdByRole} /> },
+      { key: 'to', label: 'Assigned To', ...size('to'), align: 'left', render: r => <PersonCell name={r.assignedTo} role={r.assigneeRole} none="Unassigned" /> },
       { key: 'products', label: 'Total Products', ...size('products'), align: 'left', render: r => (r.totalProducts
         ? <MkEntity title={r.firstProduct || '—'} fit
             extra={r.totalProducts > 1 && <MkBadge tone="teal" title="View all products" onClick={() => report(r)}>+{r.totalProducts - 1}</MkBadge>} />

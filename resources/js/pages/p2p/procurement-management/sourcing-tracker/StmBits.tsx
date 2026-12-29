@@ -205,7 +205,7 @@ export const TatCell = ({ due, state }: { due: string; state: TatState }) => (
 );
 
 export const PersonCell = ({ name, role, none = '—' }: { name: string; role: string; none?: string }) => (name
-  ? <MkEntity icon={initials(name)} title={name} fit><MkLine>{role}</MkLine></MkEntity>
+  ? <MkEntity icon={initials(name)} title={name} fit>{role && <MkLine><MkClip text={role} max={18} /></MkLine>}</MkEntity>
   : <MkPill tone="grey" dot>{none}</MkPill>);
 
 /** Sourcing progress: % ring, status, bar and "2 sourced · 1 pending". */

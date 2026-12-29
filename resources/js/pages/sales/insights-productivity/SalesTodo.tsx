@@ -66,8 +66,9 @@ const CACHE_MAX = 30;
 /* List column widths (px). The Link / Venue column also takes any spare width. Action: five 40px buttons + 6px gaps + padding.
    full: sums to LIST_FULL_W, both tabs. compact: sums to 1200, both tabs. */
 const LIST_W = {
-  full: { sr: 50, code: 100, opp: 104, person: 184, contact: 160, platform: 134, type: 150, link: 140, venue: 124, when: 124, status: 108, act: 236 },
-  compact: { sr: 48, code: 96, opp: 100, person: 140, contact: 140, platform: 114, type: 134, link: 106, venue: 86, when: 116, status: 104, act: 236 },
+  // Platform / Meeting Type and Link / Venue get the same widths on both tabs, so switching tabs does not move the columns.
+  full: { sr: 50, code: 100, opp: 104, person: 184, contact: 160, kind: 150, where: 124, when: 124, status: 108, act: 236 },
+  compact: { sr: 48, code: 96, opp: 100, person: 140, contact: 140, kind: 134, where: 86, when: 116, status: 104, act: 236 },
 };
 const LIST_FULL_W = 1340;
 
@@ -222,8 +223,9 @@ export default function SalesTodo() {
   const virt = mode === 'virtual';
   const unit = virt ? 'virtual' : 'physical';
 
-  /* Rows of this tab only: while the other tab loads, its rows (other columns) are not shown. */
-  const shown = data && data.mode === mode ? data : null;
+  /* Rows of this tab only: while the other tab loads, its rows (other columns) are not shown. A page already in the
+     cache is used in the same render as the tab change, so a seen tab never flashes empty for a frame. */
+  const shown = data && data.mode === mode ? data : (cache.current.get(key) ?? null);
   const rows = shown?.rows ?? [];
   const total = shown?.total ?? 0;
   const start = (page - 1) * rpp;
@@ -272,14 +274,14 @@ export default function SalesTodo() {
       ),
     },
     {
-      key: 'platform', label: virt ? 'Platform' : 'Meeting Type / Format', width: virt ? W.platform : W.type, align: 'left',
+      key: 'platform', label: virt ? 'Platform' : 'Meeting Type / Format', width: W.kind, align: 'left',
       render: r => {
         const [ico, tone] = virt ? platformIcon(r.platform) : [typeIcon(r.platform), 'ty'];
         return <span className={`mk-mt-plt mk-mt-plt--${tone}`}><span className="mk-mt-plt__ico">{ico}</span><b title={r.platform}>{r.platform || '-'}</b></span>;
       },
     },
     {
-      key: 'where', label: virt ? 'Meeting Link' : 'Place / Venue', width: virt ? W.link : W.venue, grow: true, align: 'left',
+      key: 'where', label: virt ? 'Meeting Link' : 'Place / Venue', width: W.where, grow: true, align: 'left',
       render: r => (virt
         ? (r.link
           ? <a className={`mk-mt-lnk${isFinal(r) ? ' is-off' : ''}`} href={r.link} target="_blank" rel="noopener noreferrer" title={r.link} onClick={e => e.stopPropagation()}>

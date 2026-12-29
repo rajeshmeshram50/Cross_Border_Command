@@ -68,6 +68,21 @@
    background-image: linear-gradient(90deg, rgba(255, 255, 255, .04) 0%, rgba(34, 211, 238, .12) 50%, rgba(255, 255, 255, .04) 100%);
 }
 
+/* Header strip and the "What We Are Doing Here" strip: 8px on all four sides, both 58px high on every page. */
+.cvx :is(.mk-strip, .mk-wdh__header) {
+   padding: 8px;
+}
+
+.cvx .mk-wdh__header {
+   height: auto;
+   min-height: 56px;
+}
+
+/* Design sheet: field labels are 10px (the kit has 9.5px). */
+.cvx .mk-f__label {
+   font-size: 10px;
+}
+
 .cvx .cv-ferr {
    display: block;
    margin-top: 4px;

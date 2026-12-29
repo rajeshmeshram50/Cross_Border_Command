@@ -219,7 +219,7 @@ export default function AssignTargetModal({ initial, lookups, onClose, onSaved }
         {step === 1 && failed.members && <LoadFailed what="The team members" onRetry={reload} />}
         {step === 1 ? (
           <MasterPopupCard icon={MasterIcon.target(null)} title="Sourcing Target Details" sub="Sourcing Target ID is generated automatically — set the TAT and choose who will source it">
-            <MasterFormGrid cols={4} className="mk-stm-gap12">
+            <MasterFormGrid cols={4}>
               {loading ? [40, 45, 50, 45].map((w, i) => <MasterFieldSkeleton key={i} label={w} />) : <>
                 <MasterField label="Sourcing Target ID"><MasterAutoInput value={code} label="Sourcing Target ID" /></MasterField>
                 <MasterField label="Start Date" extra={start === todayIso() && <span className="mk-stm-lbl">{MasterIcon.lock(9, 2.4)}Today</span>}>

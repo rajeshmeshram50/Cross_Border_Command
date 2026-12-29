@@ -9,6 +9,9 @@ export type SourcingTarget = {
   sources: SourceType[];
   createdBy: string;
   assignedTo: string;  // '' when unassigned
+  /** Their designation, or the account type when they have none. */
+  createdByRole: string;
+  assigneeRole: string;
   firstProduct: string;
   totalProducts: number;
   completedProducts: number;
@@ -22,7 +25,7 @@ export type SourcingTarget = {
 export type ApiTargetRow = {
   id: string; source?: string; sources?: string[]; start?: string; due?: string; createdBy?: string; assignee?: string;
   products?: number; completed?: number; overdue?: boolean; mappedSuppliers?: number; firstProduct?: string | null;
-  createdById?: string | null; assigneeId?: string | null;
+  createdById?: string | null; assigneeId?: string | null; createdByRole?: string | null; assigneeRole?: string | null;
 };
 
 const asSource = (s?: string): SourceType => (s === 'Manual Entry' ? 'manual' : 'master');
@@ -35,6 +38,8 @@ export const fromApi = (r: ApiTargetRow): SourcingTarget => ({
   sources: r.sources?.length ? r.sources.map(asSource) : [asSource(r.source)],
   createdBy: named(r.createdBy),
   assignedTo: named(r.assignee),
+  createdByRole: r.createdByRole ?? '',
+  assigneeRole: r.assigneeRole ?? '',
   firstProduct: r.firstProduct || '',
   totalProducts: r.products ?? 0,
   completedProducts: r.completed ?? 0,

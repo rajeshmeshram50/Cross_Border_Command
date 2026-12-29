@@ -227,12 +227,28 @@ class SourcingController extends Controller
         $last = max(1, (int) ceil($total / $perPage));
         $page = min((int) $request->query('page', 1), $last);
 
+        $targets = $this->withListProducts($query)->orderByDesc('id')->forPage($page, $perPage)->get();
+        $roles = $this->peopleRoles($clientId, $targets->pluck('created_by')->merge($targets->pluck('assignee_id')));
+
         return [
-            'rows' => $this->withListProducts($query)->orderByDesc('id')->forPage($page, $perPage)->get()
-                ->map(fn ($t) => $this->row($t))->values(),
+            'rows' => $targets->map(fn ($t) => $this->row($t) + [
+                'createdByRole' => $roles[(int) $t->created_by] ?? null,
+                'assigneeRole' => $roles[(int) $t->assignee_id] ?? null,
+            ])->values(),
             'counts' => $counts,
             'pagination' => ['page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => $last],
         ];
+    }
+
+    /** User id => designation (the employee's, else the user's), or the account type when there is none. */
+    private function peopleRoles(int $clientId, $userIds)
+    {
+        return User::where('client_id', $clientId)
+            ->whereIn('id', $userIds->filter()->unique()->values())
+            ->with(['employee:id,user_id,designation_id', 'employee.designation:id,name'])
+            ->get(['id', 'user_type', 'designation'])
+            ->mapWithKeys(fn ($u) => [(int) $u->id => $u->employee?->designation?->name
+                ?: ($u->designation ?: ucwords(str_replace('_', ' ', (string) $u->user_type)))]);
     }
 
     /** Matches what the list shows: ID, people, product names, dates (29-Dec-2026 as shown, dd/mm/yyyy, ISO), source, TAT and progress words. */

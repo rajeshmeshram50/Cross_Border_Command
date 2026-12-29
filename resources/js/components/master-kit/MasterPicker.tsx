@@ -84,7 +84,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, onMore, menuMinWidth, chipIcon, chipOwnIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, tick, groupHint, chipCode, locked }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, onMore, menuMinWidth, chipIcon, chipOwnIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, showEnd, tick, groupHint, chipCode, locked }: {
   /** Multi-select: show each option's code after its name in the selected chips (e.g. the employee code). */
   chipCode?: boolean;
   /** Small grey note at the right of the list heading, e.g. what the row details are ("Department · Designation · Role"). */
@@ -153,6 +153,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   searchable?: boolean;
   /** Show the icon (or initials) tile at the start of each list row (default true). */
   rowIcon?: boolean;
+  /** Single pick: the picked option's `end` (e.g. a type pill) is shown in the box too. */
+  showEnd?: boolean;
   /** Fixes the selection: no dropdown, no Clear all, no remove; this text shows (with a lock) in the list header. Needs emptyHint for the list. */
   locked?: ReactNode;
 }) {
@@ -305,6 +307,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                   ? <span className="mk-pick__one-t"><b>{picked[0].title}</b><small>{picked[0].sub}</small></span>
                   : <b>{picked[0].title}</b>}
                 {picked[0].code && <span className="mk-pick__code is-soft">{picked[0].code}</span>}
+                {showEnd && picked[0].end != null && <span className="mk-pick__end">{picked[0].end}</span>}
               </span>
             )
             : <>
