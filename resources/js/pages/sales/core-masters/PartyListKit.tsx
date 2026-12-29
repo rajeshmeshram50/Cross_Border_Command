@@ -417,7 +417,7 @@ export function partyColumns<R extends PartyListRow>(o: {
       key: 'name', label: o.noun, width: 179, align: 'left', indent: true,
       render: r => (
         <MkEntity icon={o.icon} title={r.name} maxChars={17}>
-          {r.category && <MkPill tone="teal" dot type title={r.category}>{r.category}</MkPill>}
+          {r.category && <MkPill tone="teal" dot type><MkClip text={r.category} max={9} /></MkPill>}
           {(r.state || r.country) && <MkLine teal icon={MasterIcon.mapPin(11)}><span className="mk-clip"><MkClip text={[r.state, r.country].filter(Boolean).join(', ')} max={11} /></span></MkLine>}
         </MkEntity>
       ),
