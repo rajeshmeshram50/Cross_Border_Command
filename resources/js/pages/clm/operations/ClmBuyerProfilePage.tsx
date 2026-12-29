@@ -350,6 +350,7 @@ export default function ClmBuyerProfilePage() {
         title="Customer Profile Summary"
         sub="Live legal status of every customer & consignee — compliance, standard documents, shipments and signing progress."
         cards={summaryCards}
+        loading={bpLoading && bp === EMPTY_BP}
         collapsed={sumCollapsed}
         onToggle={() => setSumCollapsed((c) => !c)}
       />
