@@ -167,11 +167,7 @@ export default function ClmBuyerProfilePage() {
   const buyerLink = {
     label: 'Mapped Consignees',
     count: (r: BuyerRow) => r.cn,
-    tip: (r: BuyerRow, n: number) => {
-      if (!n) return 'No consignees mapped';
-      const names = consOfBuyer.get(r.id);
-      return `${plural(n, 'consignee')} mapped — ${names?.length ? names.join(', ') : 'click to view'}`;
-    },
+    tip: (_: BuyerRow, n: number) => (n ? `${plural(n, 'consignee')} mapped — click to view` : 'No consignees mapped'),
     onClick: (r: BuyerRow) => { if (r.db_id) setMapCust({ id: r.id, db_id: r.db_id, company: r.name, country: r.country }); },
   };
   const linkedBuyers = (r: ConsRow) => linkedCodes(r)
@@ -180,10 +176,7 @@ export default function ClmBuyerProfilePage() {
   const consLink = {
     label: 'Linked Customers',
     count: (r: ConsRow) => linkedBuyers(r).length,
-    tip: (r: ConsRow, n: number) => {
-      if (!n) return 'No customers linked';
-      return `${plural(n, 'customer')} linked — click to view: ${linkedBuyers(r).map((b) => b.name).join(', ')}`;
-    },
+    tip: (_: ConsRow, n: number) => (n ? `${plural(n, 'customer')} linked — click to view` : 'No customers linked'),
     onClick: (r: ConsRow) => {
       if (!r.db_id) return;
       const customers = linkedBuyers(r).flatMap((b) => (b.db_id ? [{ id: b.db_id }] : []));
@@ -210,11 +203,6 @@ export default function ClmBuyerProfilePage() {
   const buyerByDb = useMemo(() => new Map(bp.buyers.map((b) => [b.db_id, b])), [bp.buyers]);
   const buyerByCode = useMemo(() => new Map(bp.buyers.map((b) => [b.id, b])), [bp.buyers]);
   const consByDb = useMemo(() => new Map(bp.consignees.map((c) => [c.db_id, c])), [bp.consignees]);
-  const consOfBuyer = useMemo(() => {
-    const m = new Map<string, string[]>();
-    bp.consignees.filter((c) => !c.same_as_customer).forEach((c) => linkedCodes(c).forEach((code) => m.set(code, [...(m.get(code) ?? []), c.name])));
-    return m;
-  }, [bp.consignees]);
   const neqShip = useMemo(() => {
     const cust = new Map<number, number>();
     const cons = new Map<number, number>();
@@ -350,7 +338,7 @@ export default function ClmBuyerProfilePage() {
   }, [bp]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <MasterPage className="ccp-page">
+    <MasterPage className="ccp-page pty-grad">
       <MasterHeader
         icon={HEAD_ICO}
         title="Customer Profile"
