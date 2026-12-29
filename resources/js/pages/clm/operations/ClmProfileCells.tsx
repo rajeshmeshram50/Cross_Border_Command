@@ -68,10 +68,8 @@ export function CovCell({ p }: { p: CpProg }) {
   const state: CovState = p.t === 0 ? 'na' : pct === 100 ? 'ok' : pct > 0 ? 'warn' : 'bad';
   return (
     <Tooltip label={`${p.d} of ${p.t} completed`}>
-      <span className={`ccp-cov is-${state}`}>
+      <span className="ccp-cov">
         <MkPill tone={COV_TONE[state]}><span>{p.d}<small>/{p.t}</small></span></MkPill>
-        <span className="ccp-cov__bar"><b style={{ width: `${pct}%` }} /></span>
-        <span className="ccp-cov__pc">{pct}%</span>
       </span>
     </Tooltip>
   );
