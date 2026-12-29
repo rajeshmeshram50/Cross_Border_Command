@@ -2,7 +2,8 @@
  * TableFooter: the app's one table footer (Figma list pager). Every table uses it,
  * directly or through DataTable's footer.
  * "Showing 1–10 of 12 consignees" on the left; Rows per page, Prev, two page
- * numbers (the current page and the next one) and Next on the right.
+ * numbers (the current page and the next one) and Next on the right. With more pages,
+ * the first and last page stay reachable: 1 … 5 6 … 198.
  * Colours come from the --tcwl-* variables a module sets (teal when none is set),
  * so a table keeps its module accent with the same footer everywhere.
  */
@@ -40,10 +41,18 @@ export interface TableFooterProps {
   accent?: 'violet' | 'green';
 }
 
-/** Two page numbers: the current page and the next one (the last page pairs with the one before it). */
+/** Two page numbers: the current page and the next one (the last page pairs with the one before it),
+    plus the first and last page when they fall outside it; 0 marks a gap ("…"). */
 function pageWindow(page: number, pages: number): number[] {
   if (pages <= 1) return [1];
-  return page < pages ? [page, page + 1] : [page - 1, page];
+  const win = page < pages ? [page, page + 1] : [page - 1, page];
+  const out: number[] = [];
+  if (win[0] > 1) out.push(1);
+  if (win[0] > 2) out.push(0);
+  out.push(...win);
+  if (win[1] < pages - 1) out.push(0);
+  if (win[1] < pages) out.push(pages);
+  return out;
 }
 
 export default function TableFooter({
@@ -75,7 +84,9 @@ export default function TableFooter({
             </span>
           )}
           <button type="button" className="wl-pg__btn" disabled={loading || cur <= 1} onClick={() => go(cur - 1)}>Prev</button>
-          {!loading && pageWindow(cur, pages).map(n => (
+          {!loading && pageWindow(cur, pages).map((n, i) => n === 0 ? (
+            <span key={`gap${i}`} className="wl-pg__gap" aria-hidden="true">…</span>
+          ) : (
             <button key={n} type="button" className={`wl-pg__num${n === cur ? ' is-active' : ''}`}
               aria-current={n === cur ? 'page' : undefined} onClick={() => go(n)}>{n}</button>
           ))}

@@ -678,6 +678,8 @@ class ExpenseClaimController extends Controller
         return response()->json([
             'status'  => true,
             'message' => 'Expense synced to Zoho Books.',
+            // The popup's settlement overview, so it needn't GET /{id}/settlement after the sync.
+            'settlement' => $this->settlement($request, $claim->id)->getData(true),
         ]);
     }
 
@@ -1780,6 +1782,9 @@ class ExpenseClaimController extends Controller
                 ? 'Payment recorded — claim fully paid.'
                 : 'Payment recorded — ₹' . number_format((float) $row->total_paid, 2) . ' of ₹' . number_format((float) $row->sanctioned_amount, 2) . ' paid.',
             'data'    => $this->serialize($row),
+            // The settlement overview the popup re-reads right after (GET /{id}/settlement), built by
+            // the same method, so the browser skips that second round trip (as advance settle does).
+            'settlement' => $this->settlement($request, $row->id)->getData(true),
         ]);
     }
 

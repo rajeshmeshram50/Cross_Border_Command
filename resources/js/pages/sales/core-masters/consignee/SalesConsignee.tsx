@@ -8,7 +8,7 @@ import { usePartyList, useAddLink, partyFilterGroups, partyFilterOptions, partyQ
 import {
   P, sv, compliantOf, riskOf, isHighReg, parseDate,
   sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, PartyInfoPopup, contactsOf, type PartyContact, type Sec,
-  sinceDates, waParam, loadPartyBundle, PartyExportButton, type Facet, partyColumns, usePartyDocsPending } from '../PartyListKit';
+  waParam, loadPartyBundle, PartyExportButton, type Facet, partyColumns, usePartyDocsPending } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
   MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, TableFooter, MasterFilterDrawer,
@@ -115,11 +115,10 @@ const EMPTY_FILT = (): Filt => ({ origin: [], category: [], segment: [], flag: [
 /* GET /consignees/filter-options: the shared facets plus the mapped customers (value is the customer id). */
 type FilterOptions = PartyFilterOptions & { customer?: Facet[] };
 
-/* Linked-customer count, State / Region and Compliant Status have no API filter: when set (or a split
-   "Consignee Since" pick), the list is read unpaged with the server filters and these are applied here. */
-const CLIENT_KEYS: SecKey[] = ['links', 'state', 'compliant', 'since'];
-const CLIENT_SECS = SECS.filter(s => CLIENT_KEYS.includes(s.key));
-const needsClient = (f: Filt) => ['links', 'state', 'compliant'].some(k => f[k as SecKey].length > 0) || sinceDates(f.since) === null;
+/* Every drawer filter is applied by the API (linked-customer count, State, Compliant Status and any
+   "Consignee Since" mix included), so the list stays paged instead of downloading every consignee. */
+const CLIENT_SECS: Sec<SecKey, Row>[] = [];
+const needsClient = (_f: Filt) => false;
 const serverParams = (f: Filt): Record<string, string | string[]> => {
   const same = f.origin.length === 1 ? (f.origin[0] === 'Same as Customer' ? 'yes' : 'no') : '';
   const wa = waParam(f.wa);
@@ -131,7 +130,10 @@ const serverParams = (f: Filt): Record<string, string | string[]> => {
     ...(f.customer.length ? { customer_ids: f.customer } : {}),
     ...(f.country.length ? { country: f.country } : {}),
     ...(wa ? { whatsapp: wa } : {}),
-    ...(sinceDates(f.since) ?? {}),
+    ...(f.links.length ? { links: f.links } : {}),
+    ...(f.state.length ? { state: f.state } : {}),
+    ...(f.compliant.length ? { compliant: f.compliant } : {}),
+    ...(f.since.length ? { since: f.since } : {}),
   };
 };
 

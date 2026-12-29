@@ -941,11 +941,13 @@ class CandidateController extends Controller
             throw $e;
         }
 
-        return response()->json([
+        // with_overview: the header and the screen's page of candidates come back with the result,
+        // so the reload after an import needs no second request (as for an add).
+        return $this->withOverviewAfterCreate($request, response()->json([
             'created' => $created,
             'skipped' => $skipped,
             'errors'  => $errors,
-        ]);
+        ]), (int) $parent->id, 200);
     }
 
     public function export(Request $request)

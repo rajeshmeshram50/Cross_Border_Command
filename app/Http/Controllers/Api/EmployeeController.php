@@ -1151,8 +1151,13 @@ class EmployeeController extends Controller
             return response()->json(['group' => null, 'year' => $year, 'holidays' => []]);
         }
 
+        /* Only the requested year (and recurring rows, which move to that year) leave the
+           database: other years were loaded and dropped in PHP, which on a large calendar
+           was nearly all of the request. Same rows and order as before. */
         $holidays = Holiday::where('holiday_group_id', $groupId)
-            ->orderBy('date')
+            ->where(fn ($w) => $w->where('is_recurring', true)
+                ->orWhereBetween('date', [sprintf('%04d-01-01', $year), sprintf('%04d-12-31', $year)]))
+            ->orderBy('date')->orderBy('id')
             ->get()
             ->map(function (Holiday $h) use ($year) {
                 $arr = $h->toArray();

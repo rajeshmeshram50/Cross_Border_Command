@@ -39,6 +39,7 @@ class SegmentGuard
     {
         $blocked = [];
         $ownerIds = self::ownerIds($uploadableType, $uploadableId);
+        self::warmDocKeys($clientId, $segmentNames, $ownerIds);
 
         foreach ($segmentNames as $name) {
             $name = trim($name);
@@ -70,6 +71,59 @@ class SegmentGuard
         $name = trim($segmentName);
         if ($name === '') return [];
 
+        // Asked again for the same segment by each check of one save (product mapping, completed
+        // docs, orphan docs): two queries each time. Same answer within the request.
+        return \App\Support\RequestMemo::once(
+            self::docKeysMemo($clientId, $name, $ownerIds),
+            fn () => self::loadDocKeys($clientId, $name, $ownerIds),
+        );
+    }
+
+    private static function docKeysMemo(int $clientId, string $name, array $ownerIds): string
+    {
+        return 'segguard:dockeys:' . $clientId . ':' . mb_strtolower(trim($name)) . ':' . implode(',', self::ids($ownerIds));
+    }
+
+    /**
+     * docKeys() for several segments in two queries (their ids, then every rule of them), left
+     * in the request memo for docKeys() to read: the orphan / blocked checks asked one segment at
+     * a time, two queries each.
+     */
+    public static function warmDocKeys(int $clientId, array $names, array $ownerIds = []): void
+    {
+        $todo = [];
+        foreach ($names as $n) {
+            $n = trim((string) $n);
+            if ($n !== '' && !\App\Support\RequestMemo::has(self::docKeysMemo($clientId, $n, $ownerIds))) $todo[mb_strtolower($n)] = $n;
+        }
+        if (!$todo) return;
+
+        $idsByName = [];
+        foreach ($todo as $k => $n) $idsByName[$k] = self::resolveIds($clientId, null, [$n], $ownerIds);
+        $allIds = array_values(array_unique(array_merge(...array_values($idsByName))));
+
+        $selBySeg = [];
+        if ($allIds) {
+            foreach (ClmSegmentRule::query()->where('client_id', $clientId)->whereIn('segment_id', $allIds)->get(['segment_id', 'doc_selections']) as $r) {
+                $selBySeg[(int) $r->segment_id][] = $r->doc_selections;
+            }
+        }
+        foreach ($todo as $k => $n) {
+            $keys = [];
+            foreach ($idsByName[$k] as $sid) {
+                foreach ($selBySeg[$sid] ?? [] as $sel) {
+                    $sel = is_array($sel) ? $sel : (json_decode((string) $sel, true) ?: []);
+                    foreach ($sel as $cat => $codes) {
+                        foreach (array_keys((array) $codes) as $code) $keys[] = $cat . '|' . (string) $code;
+                    }
+                }
+            }
+            \App\Support\RequestMemo::put(self::docKeysMemo($clientId, $n, $ownerIds), $idsByName[$k] ? array_values(array_unique($keys)) : []);
+        }
+    }
+
+    private static function loadDocKeys(int $clientId, string $name, array $ownerIds): array
+    {
         $segIds = self::resolveIds($clientId, null, [$name], $ownerIds);
         if (!$segIds) return [];
 
@@ -400,6 +454,7 @@ class SegmentGuard
         $ownerIds = self::ownerIds($uploadableType, $uploadableId);
         $removed = array_values(array_filter(array_map('trim', $removedNames), fn ($s) => $s !== ''));
         if (empty($removed)) return [];
+        self::warmDocKeys($clientId, array_merge($remainingNames, $removed), $ownerIds);
 
         $keepKeys = [];
         foreach ($remainingNames as $name) {
@@ -432,6 +487,7 @@ class SegmentGuard
         $ownerIds = self::ownerIds($uploadableType, $uploadableId);
         $removed = array_values(array_filter(array_map('trim', $removedNames), fn ($s) => $s !== ''));
         if (empty($removed)) return collect();
+        self::warmDocKeys($clientId, array_merge($remainingNames, $removed), $ownerIds);
 
         $keepKeys = [];
         foreach ($remainingNames as $name) {
@@ -480,8 +536,11 @@ class SegmentGuard
         $tier = mb_strtolower(trim((string) $tier));
         $preferByName = [];
         if ($prefer) {
-            foreach (ClmSegment::withoutGlobalScopes()->whereIn('id', $prefer)->get(['id', 'name']) as $s) {
-                $preferByName[mb_strtolower(trim($s->name))][] = (int) $s->id;
+            // The same owner's ids are asked about once per segment name: read their names once.
+            $rows = \App\Support\RequestMemo::once('segguard:prefer:' . implode(',', $prefer),
+                fn () => ClmSegment::withoutGlobalScopes()->whereIn('id', $prefer)->get(['id', 'name'])->map(fn ($s) => [(int) $s->id, (string) $s->name])->all());
+            foreach ($rows as [$id, $name]) {
+                $preferByName[mb_strtolower(trim($name))][] = $id;
             }
         }
         $scope = ($clientId ?? 'n') . '|' . ($branchId ?? 'n') . '|' . $tier;

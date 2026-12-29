@@ -10,9 +10,15 @@ trait PasswordHistory
 {
     private const HISTORY_LIMIT = 2;
 
-    protected function isPasswordReused(User $user, string $newPlain): bool
+    /**
+     * $verifiedCurrent: the caller has just checked this plain text against the current hash. Then
+     * a different new password cannot match that hash, so the bcrypt check (about 250 ms) is skipped.
+     */
+    protected function isPasswordReused(User $user, string $newPlain, ?string $verifiedCurrent = null): bool
     {
-        if (Hash::check($newPlain, $user->password)) {
+        if ($verifiedCurrent !== null) {
+            if (hash_equals($verifiedCurrent, $newPlain)) return true;
+        } elseif (Hash::check($newPlain, $user->password)) {
             return true;
         }
 

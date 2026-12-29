@@ -1,13 +1,14 @@
-/**
- * MasterFilterDrawer: shared filter drawer. Picks are a draft applied only on Show Results (onApply);
- * close drops the draft. `icon` props are svg children (paths), not full <svg> elements.
- */
+
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Tooltip from '../ui/Tooltip';
 import TableFooter from '../ui/TableFooter';
 import { MasterIcon } from './MasterIcon';
+import { MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupTable } from './MasterPopup';
+import { MkActions, MkSr } from './MasterCells';
 import './MasterFilterDrawer.css';
+
+const TRASH = <><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></>;
 
 export type MasterFilterValue = Record<string, string[]>;
 export type MasterFilterOption = {
@@ -130,55 +131,39 @@ function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: st
         </>
       )}
 
-      {popOpen && chips.length > 0 && createPortal((
-        <div className={`mk-afp-ov${props.popupClassName ? ` ${props.popupClassName}` : ''}`}>
-          <div className="mk-afp" role="dialog" aria-modal="true" aria-label="Applied Filters">
-            <div className="mk-afp-hd">
-              <span className="mk-afp-hd-ico">{fxSvg(FUNNEL, 20)}</span>
-              <div className="mk-afp-hd-mid">
-                <div className="mk-afp-title">Applied Filters</div>
-                <div className="mk-afp-sub">{props.popupSub} — {chips.length} filter{chips.length === 1 ? '' : 's'} applied</div>
-              </div>
-              <button type="button" className="mk-afp-x" onClick={() => setPopOpen(false)} aria-label="Close">{MasterIcon.x(15, 2.1)}</button>
-            </div>
-            <div className="mk-afp-bd">
-              <div className="mk-afp-card">
-                <div className="mk-afp-sec">
-                  <span className="mk-afp-sec-ico">{fxSvg(FUNNEL, 14)}</span>
-                  <b>Applied Filters</b>
-                  <span className="mk-afp-cnt">{chips.length}</span>
-                </div>
-                <div className="mk-afp-tw">
-                  <table className="mk-afp-tbl">
-                    <thead><tr><th>Sr. No</th><th>Filter Fields</th><th>Value</th><th>Action</th></tr></thead>
-                    <tbody>
-                      {chips.slice(start, start + APPLIED_PAGE_SIZE).map((t, i) => (
-                        <tr key={t.id}>
-                          <td><span className="mk-afp-sr">{start + i + 1}</span></td>
-                          <td className="mk-afp-f">{t.group}</td>
-                          <td><Tooltip label={t.label} zIndex={2000030}><span className="mk-afp-v">{t.label}</span></Tooltip></td>
-                          <td>
-                            <Tooltip label={`Remove ${t.group}: ${t.label}`} zIndex={2000030}>
-                              <button type="button" className="mk-afp-del" onClick={t.onRemove} aria-label={`Remove ${t.group} ${t.label}`}>
-                                {fxSvg(<><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></>, 15)}
-                              </button>
-                            </Tooltip>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <TableFooter plain total={chips.length} page={pageSafe} pageSize={APPLIED_PAGE_SIZE} onPage={setPage} unit={chips.length === 1 ? 'filter' : 'filters'} />
-              </div>
-            </div>
-            <div className="mk-afp-ft">
-              <button type="button" className="mk-afp-btn mk-afp-btn--clear" onClick={() => { props.onClearAll(); setPopOpen(false); }}>Clear all</button>
-              <button type="button" className="mk-afp-btn mk-afp-btn--close" onClick={() => setPopOpen(false)}>Close</button>
-            </div>
-          </div>
-        </div>
-      ), document.body)}
+      {popOpen && chips.length > 0 && (
+        <MasterPopup size="medium" width={720} zIndex={2000020}
+          className={`mk-afp${props.popupClassName ? ` ${props.popupClassName}` : ''}`}
+          icon={fxSvg(FUNNEL, 20)}
+          title="Applied Filters"
+          sub={`${props.popupSub} — ${chips.length} filter${chips.length === 1 ? '' : 's'} applied`}
+          onClose={() => setPopOpen(false)}
+          footerStart={<MasterPopupNote icon={MasterIcon.info()}>Removing a filter updates the list right away</MasterPopupNote>}
+          footer={<>
+            <MasterPopupButton className="mk-afp-clear" onClick={() => { props.onClearAll(); setPopOpen(false); }}>Clear all</MasterPopupButton>
+            <MasterPopupButton primary onClick={() => setPopOpen(false)}>Close</MasterPopupButton>
+          </>}
+        >
+          <MasterPopupCard icon={fxSvg(FUNNEL, 14)} title="Applied Filters" count={chips.length}>
+            <MasterPopupTable alignLeft
+              head={['Sr. No', 'Filter Fields', 'Value', 'Action']}
+              rows={chips.slice(start, start + APPLIED_PAGE_SIZE).map((t, i) => [
+                <MkSr n={start + i + 1} />,
+                <b className="mk-afp-f">{t.group}</b>,
+                /* Tooltips are raised above this popup (it sits over the filter drawer), so the kit pill and button
+                   classes are used here with their own Tooltip rather than MkClip / MkAction. */
+                <Tooltip label={t.label} zIndex={2000030}><span className="mk-pill is-teal mk-afp-v"><span>{t.label}</span></span></Tooltip>,
+                <MkActions>
+                  <Tooltip label={`Remove ${t.group}: ${t.label}`} zIndex={2000030}>
+                    <button type="button" className="mk-act mk-act--soft" onClick={t.onRemove} aria-label={`Remove ${t.group} ${t.label}`}>{fxSvg(TRASH, 15)}</button>
+                  </Tooltip>
+                </MkActions>,
+              ])}
+            />
+            <TableFooter plain total={chips.length} page={pageSafe} pageSize={APPLIED_PAGE_SIZE} onPage={setPage} unit={chips.length === 1 ? 'filter' : 'filters'} />
+          </MasterPopupCard>
+        </MasterPopup>
+      )}
     </div>
   );
 }

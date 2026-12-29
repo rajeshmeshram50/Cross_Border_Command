@@ -473,8 +473,24 @@ TIN: " . $tin);
 
     public function orgStateCode(): ?string
     {
-        return Cache::remember('zoho_books_org_state:' . $this->orgId, now()->addHours(6), function () {
+        /* '' stands for "the org has no state": Cache::remember() never stores null, so an org
+           without GST / state asked Zoho for its organisation on every sync. */
+        $key = 'zoho_books_org_state:' . $this->orgId;
+        $cached = Cache::get($key);
+        if (is_string($cached)) return $cached === '' ? null : $cached;
+
+        $code = $this->lookupOrgStateCode();
+        if ($code === false) return null; // no organisation in the answer: not cached, asked again next time
+        Cache::put($key, $code ?? '', now()->addHours(6));
+        return $code;
+    }
+
+    /** The org's GST state code; null when it has none; false when Zoho returned no organisation. */
+    private function lookupOrgStateCode(): string|null|false
+    {
+        return (function () {
             $org = $this->get('organizations')['organizations'][0] ?? [];
+            if (!$org) return false;
 
             $gst = (string) ($org['gst_no'] ?? '');
             if (strlen($gst) >= 2 && ctype_digit(substr($gst, 0, 2))) return substr($gst, 0, 2);
@@ -487,7 +503,7 @@ TIN: " . $tin);
             if ($name !== '' && isset(self::GST_STATE_CODES[$name])) return self::GST_STATE_CODES[$name];
 
             return null;
-        });
+        })();
     }
 
     public function findOrCreateItemId(string $name, float $rate, ?string $taxId = null, ?int $productId = null, ?float $gstPct = null): string
@@ -805,11 +821,19 @@ TIN: " . $tin);
         $this->delete('vendorpayments/' . rawurlencode($paymentId));
     }
 
+    /** One chart-of-accounts call per request, shared by the bank / cash and expense lists (each keeps its own cache). */
+    private ?array $chartOfAccounts = null;
+
+    protected function chartOfAccounts(): array
+    {
+        return $this->chartOfAccounts ??= ($this->get('chartofaccounts')['chartofaccounts'] ?? []);
+    }
+
     protected function bankCashAccounts(): array
     {
         return Cache::remember('zoho_books_bank_accounts:' . $this->orgId, now()->addHours(6), function () {
             $out = [];
-            foreach (($this->get('chartofaccounts')['chartofaccounts'] ?? []) as $a) {
+            foreach ($this->chartOfAccounts() as $a) {
                 $type = (string) ($a['account_type'] ?? '');
                 if (($type === 'bank' || $type === 'cash') && ($a['is_active'] ?? true)) {
                     $out[] = ['id' => (string) ($a['account_id'] ?? ''), 'name' => (string) ($a['account_name'] ?? ''), 'type' => $type];
@@ -855,6 +879,7 @@ TIN: " . $tin);
         $id = $created['chart_of_account']['account_id'] ?? $created['chartofaccount']['account_id'] ?? null;
         if (!$id) throw new RuntimeException('Zoho Books did not return an expense account id.');
         Cache::forget('zoho_books_expense_accounts:' . $this->orgId);
+        $this->chartOfAccounts = null;
         return (string) $id;
     }
 
@@ -862,7 +887,7 @@ TIN: " . $tin);
     {
         return Cache::remember('zoho_books_expense_accounts:' . $this->orgId, now()->addHours(6), function () {
             $out = [];
-            foreach (($this->get('chartofaccounts')['chartofaccounts'] ?? []) as $a) {
+            foreach ($this->chartOfAccounts() as $a) {
                 if ((string) ($a['account_type'] ?? '') === 'expense' && ($a['is_active'] ?? true)) {
                     $out[] = ['id' => (string) ($a['account_id'] ?? ''), 'name' => (string) ($a['account_name'] ?? '')];
                 }
@@ -884,6 +909,7 @@ TIN: " . $tin);
         $id = $created['chart_of_account']['account_id'] ?? $created['chartofaccount']['account_id'] ?? null;
         if (!$id) throw new RuntimeException('Zoho Books did not return a paid-through account id.');
         Cache::forget('zoho_books_bank_accounts:' . $this->orgId);
+        $this->chartOfAccounts = null;
         return (string) $id;
     }
 

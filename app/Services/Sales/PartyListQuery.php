@@ -68,6 +68,56 @@ final class PartyListQuery
         }
         if ($from = self::date($r, 'created_from')) $q->whereDate('created_at', '>=', $from);
         if ($to = self::date($r, 'created_to'))     $q->whereDate('created_at', '<=', $to);
+
+        // These three were filtered in the browser, which made the list download every record
+        // unpaged (2–6 MB) as soon as one was set. Same rules as the page (PartyListKit).
+        if ($states = self::arr($r, 'state')) {
+            $q->whereHas('primaryAddress', fn ($a) => $a->whereIn('state', $states));
+        }
+        $compliant = array_values(array_intersect(self::arr($r, 'compliant'), ['Compliant', 'Non Compliant']));
+        if (count($compliant) === 1) {
+            $non = self::nonCompliantSql($q->getModel()->getTable());
+            $compliant[0] === 'Non Compliant' ? $q->whereRaw($non) : $q->whereRaw("NOT ({$non})");
+        }
+        if ($since = self::sinceRanges(self::arr($r, 'since'))) {
+            $q->where(function ($w) use ($since) {
+                foreach ($since as [$from, $to]) {
+                    $w->orWhere(function ($x) use ($from, $to) {
+                        if ($from) $x->whereDate('created_at', '>=', $from);
+                        if ($to)   $x->whereDate('created_at', '<=', $to);
+                    });
+                }
+            });
+        }
+    }
+
+    /** Flags that make a record Non Compliant (PartyListKit NON_COMPLIANT_FLAGS); High risk does too. */
+    private const NON_COMPLIANT_FLAGS = ['watchlist', 'credit hold', 'blacklisted', 'new / probation'];
+
+    /** PartyListKit compliantOf(): a non-compliant flag, or a risk level that reads "High" (with or without "Risk"). */
+    private static function nonCompliantSql(string $table): string
+    {
+        $flags = implode(', ', array_map(fn ($f) => "'" . str_replace("'", "''", $f) . "'", self::NON_COMPLIANT_FLAGS));
+        return "(LOWER(TRIM(COALESCE({$table}.classification, ''))) IN ({$flags})"
+             . " OR LOWER(TRIM(regexp_replace(COALESCE({$table}.risk_level, ''), '\\s*risk\\s*$', '', 'i'))) = 'high')";
+    }
+
+    /** "Customer Since" buckets (PartyListKit SINCE_OPTS) as date ranges; any mix of buckets, not only adjacent ones. */
+    private const SINCE_BUCKETS = ['Last 3 months' => [null, 3], '3 – 6 months' => [3, 6], '6 – 12 months' => [6, 12], 'Over 12 months' => [12, null]];
+
+    private static function sinceRanges(array $picked): array
+    {
+        $now = now()->startOfMonth();
+        $out = [];
+        foreach (self::SINCE_BUCKETS as $label => [$lo, $hi]) {
+            if (!in_array($label, $picked, true)) continue;
+            // As sinceDates(): from the 1st of (this month - hi), to the last day of (this month - lo - 1).
+            $out[] = [
+                $hi !== null ? $now->copy()->subMonthsNoOverflow($hi)->toDateString() : null,
+                $lo !== null ? $now->copy()->subMonthsNoOverflow($lo)->subDay()->toDateString() : null,
+            ];
+        }
+        return $out;
     }
 
     /** A query-string value as a trimmed string; arrays and other junk count as empty. */
@@ -262,6 +312,17 @@ final class PartyListQuery
 
         $cust = array_filter(array_map('intval', array_merge(self::arr($r, 'customer_ids'), self::arr($r, 'customer_id'))));
         if ($cust) $q->whereHas('customers', fn ($w) => $w->whereIn('customers.id', $cust));
+
+        // Linked Customers Count (was filtered in the browser on an unpaged download).
+        $links = array_values(array_intersect(self::arr($r, 'links'), ['Not linked', 'Single customer', 'Multiple customers']));
+        if ($links && count($links) < 3) {
+            $n = '(select count(*) from consignee_customer cc where cc.consignee_id = consignees.id)';
+            $q->where(function ($w) use ($links, $n) {
+                if (in_array('Not linked', $links, true))         $w->orWhereRaw("{$n} = 0");
+                if (in_array('Single customer', $links, true))    $w->orWhereRaw("{$n} = 1");
+                if (in_array('Multiple customers', $links, true)) $w->orWhereRaw("{$n} >= 2");
+            });
+        }
         return $cte;
     }
 

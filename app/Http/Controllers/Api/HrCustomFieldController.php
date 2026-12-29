@@ -181,7 +181,8 @@ class HrCustomFieldController extends Controller
                     'created_by' => $auth?->id,
                 ]));
 
-                $row->load(self::WITH);
+                // Client, branch and creator in one read (load() ran three).
+                \App\Support\FetchTogether::eager([$row], self::WITH);
                 return response()->json(array_merge($row->toArray(), [
                     'used_in' => [], 'used_count' => 0,
                 ]), 201);
@@ -205,7 +206,7 @@ class HrCustomFieldController extends Controller
 
         try {
             $row->update($data);
-            $row->load(self::WITH);
+            \App\Support\FetchTogether::eager([$row], self::WITH);
         } catch (QueryException $e) {
             return $this->humaniseDbException($e, "update {{{$row->name}}}");
         }

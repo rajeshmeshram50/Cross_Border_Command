@@ -289,13 +289,15 @@ class ClmSegmentRuleController extends Controller
     /** Authority ids the four document masters point at, so the name map loads only those rows. */
     private function referencedAuthorityIds(int $cid): array
     {
-        $values = [];
+        // The four catalogues' authority values in one UNION (was one round trip each); each part
+        // keeps its model's own scopes, as the separate queries did.
+        $union = null;
         foreach ([[ClmKycDocument::class, 'authority'], [ClmDdDocument::class, 'authority'],
                   [ClmTradeLicense::class, 'authority'], [ClmQcDocument::class, 'issued_by']] as [$cls, $col]) {
-            foreach ($cls::query()->where('client_id', $cid)->whereNotNull($col)->distinct()->pluck($col) as $v) {
-                $values[] = $v;
-            }
+            $part = $cls::query()->where('client_id', $cid)->whereNotNull($col)->select("{$col} as v")->toBase();
+            $union = $union ? $union->union($part) : $part;
         }
+        $values = $union->pluck('v')->all();
         return array_values(array_filter(ClmAuthority::idsReferencedIn($values), fn ($t) => ctype_digit((string) $t)));
     }
 
@@ -491,7 +493,10 @@ class ClmSegmentRuleController extends Controller
             return response()->json(['status' => false, 'message' => 'No tenant context'], 403);
         }
 
-        $ids = collect(explode(',', (string) $request->query('segment_ids', '')))
+        // segment_ids=1,2 (the app) or segment_ids[]=1&segment_ids[]=2: an array was a PHP warning (500).
+        $raw = $request->query('segment_ids', '');
+        $ids = collect(is_array($raw) ? $raw : explode(',', (string) $raw))
+            ->filter(fn ($x) => is_scalar($x))
             ->map(fn ($x) => trim($x))->filter(fn ($x) => ctype_digit($x))
             ->map(fn ($x) => (int) $x)->unique()->values();
         if ($ids->count() > 50) {

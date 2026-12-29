@@ -50,6 +50,7 @@ export default function AddConsigneeModal({ open, consignee, onClose, onSaved, p
       consignee={consignee?.db_id ? {
         id: consignee.id, db_id: consignee.db_id, company: consignee.company,
         customerId: consignee.customerId, customer_db_id: consignee.customer_db_id,
+        customer_ids: (consignee.customers ?? []).map(c => Number(c.id)).filter(Boolean),
         same_as_customer: consignee.same_as_customer, country: consignee.country,
       } : null}
       preselectedCustomerId={preselectedCustomerId}

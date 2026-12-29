@@ -75,6 +75,16 @@ class CustomerController extends Controller
                 ->whereNull('leads.deleted_at')
                 ->limit(1)]);
 
+        // Consignee form pickers (same_as_src=1): the Same-as consignees of each row ([code, name], oldest first),
+        // so the "Used for Consignee – CN-…" tag needs no second /consignees call.
+        if ($request->boolean('same_as_src') && \DB::connection()->getDriverName() === 'pgsql') {
+            $q->addSelect(['same_as_sources' => \DB::table('consignees')
+                ->selectRaw("json_agg(json_build_array(coalesce(nullif(consignees.consignee_code, ''), 'CN-' || lpad(consignees.id::text, 3, '0')), coalesce(consignees.company_name, '')) order by consignees.id)")
+                ->whereColumn('consignees.customer_id', 'customers.id')
+                ->where('consignees.same_as_customer', true)
+                ->whereNull('consignees.deleted_at')]);
+        }
+
         // Search + filters (see PartyListQuery), then the Domestic / International tab.
         $searchCte = PartyListQuery::customers($q, $request, true);
         $origin = $request->query('origin');
@@ -381,7 +391,8 @@ class CustomerController extends Controller
                 'status' => $data['status'] ?? $customer->status,
             ]);
 
-            $this->syncMappedConsigneeSegments($customer->fresh());
+            // $customer already holds the saved columns (update() above): no need to read it again.
+            $this->syncMappedConsigneeSegments($customer);
 
             $newGst = $data['gst_number'] ?? null;
             if ($newGst) {
@@ -408,7 +419,8 @@ class CustomerController extends Controller
             ->where('same_as_customer', true)
             ->update(['gst_applicable' => $row->gst_applicable, 'gst_number' => $row->gst_number, 'tin' => $row->tin]);
 
-        return response()->json(['data' => $this->shape($row->load(['primaryAddress', 'addresses'])->loadCount(['consignees', 'bankAccounts', 'gstScrutiny']))]);
+        // primaryAddress / addresses were loaded at the end of the save (inside the transaction).
+        return response()->json(['data' => $this->shape($row->loadCount(['consignees', 'bankAccounts', 'gstScrutiny']))]);
     }
 
     public function destroy(Request $request, $id): JsonResponse
@@ -441,12 +453,14 @@ class CustomerController extends Controller
     {
         if (array_key_exists('segment_ids', $data) && $data['segment_ids'] !== null) {
             $ids = \App\Support\SegmentGuard::ids($data['segment_ids']);
-            $ids = $ids ? array_values(array_intersect($ids, \App\Models\ClmSegment::withoutGlobalScopes()
+            // The client's segments among the ids, with their names, in one query (was two).
+            $found = $ids ? \App\Models\ClmSegment::withoutGlobalScopes()
                 ->whereIn('id', $ids)
                 ->where(fn ($q) => $q->where('client_id', $clientId)->orWhereNull('client_id'))
-                ->pluck('id')->map(fn ($i) => (int) $i)->all())) : [];
+                ->pluck('name', 'id')->all() : [];
+            $ids = array_values(array_filter($ids, fn ($id) => array_key_exists($id, $found)));
             $data['segment_ids'] = $ids ?: null;
-            $names = \App\Support\SegmentGuard::namesFor($ids);
+            $names = implode(', ', array_values(array_filter(array_map(fn ($id) => trim((string) $found[$id]), $ids))));
             $data['segment'] = $names !== '' ? $names : null;
             return $data;
         }
@@ -749,6 +763,10 @@ class CustomerController extends Controller
             'recurring'       => (bool) ($c->is_recurring ?? false),
             'hasSameAsCustomerConsignees' => ((int) ($c->same_as_customer_consignees_count ?? 0)) > 0,
             'sameAsCustomerConsigneeCount' => (int) ($c->same_as_customer_consignees_count ?? 0),
+            ...(array_key_exists('same_as_sources', $c->getAttributes())
+                ? ['sameAsSources' => array_map(fn ($p) => ['code' => (string) ($p[0] ?? ''), 'name' => (string) ($p[1] ?? '')],
+                    json_decode((string) $c->same_as_sources, true) ?: [])]
+                : []),
             'bank_accounts_count' => (int) ($c->bank_accounts_count ?? 0),
             'gst_scrutiny_count'  => (int) ($c->gst_scrutiny_count ?? 0),
             'created_at'      => optional($c->created_at)->toIso8601String(),
@@ -864,7 +882,13 @@ class CustomerController extends Controller
             return $packed ? self::packStates($bundle) : $bundle;
         });
 
-        return response()->json($bundle);
+        // Revalidated, not re-downloaded: an unchanged bundle answers 304 with no body
+        // (it was 34–85 KB on every Add / Edit open once the 5-minute browser copy expired).
+        $response = response()->json($bundle);
+        $response->setEtag(md5($response->getContent()));
+        $response->headers->set('Cache-Control', 'private, no-cache');
+        $response->isNotModified($request);
+        return $response;
     }
 
     /**

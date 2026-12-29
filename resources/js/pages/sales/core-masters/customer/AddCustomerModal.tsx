@@ -116,7 +116,7 @@ const stageMemory = new Map<string, StageMemoryEntry>();
 
 /** The consignee being edited (consignee mode). */
 export interface EditConsigneeLite {
-  id: string; db_id?: number; company?: string; customerId?: string; customer_db_id?: number; same_as_customer?: boolean; country?: string;
+  id: string; db_id?: number; company?: string; customerId?: string; customer_db_id?: number; customer_ids?: number[]; same_as_customer?: boolean; country?: string;
 }
 
 export interface EditCustomer {
@@ -157,17 +157,18 @@ function toLinkCusts(data: unknown): LinkCust[] {
     segments: Array.isArray(c.segments) ? c.segments : [],
     sameAsCount: typeof c.sameAsCustomerConsigneeCount === 'number' ? c.sameAsCustomerConsigneeCount : 0,
     gstNumber: c.gstNumber ?? '',
+    ...(Array.isArray((c as { sameAsSources?: unknown }).sameAsSources) ? { sameAsSources: (c as unknown as { sameAsSources: { code: string; name: string }[] }).sameAsSources } : {}),
     raw: c,
   }));
 }
 /** These customers of the active branch (the consignee's linked ones), by db id. */
 async function fetchCustomersByIds(ids: number[]): Promise<LinkCust[]> {
-  const r = await api.get('/customers', { params: { tab: 'all', ids: ids.join(','), page: 1, per_page: 200 } });
+  const r = await api.get('/customers', { params: { tab: 'all', ids: ids.join(','), page: 1, per_page: 200, same_as_src: 1 } });
   return toLinkCusts(r.data?.data);
 }
 /** Consignee customer pickers: the first 50 same-origin customers matching q (A–Z), and how many match. */
 const searchLinkCustomers: CustomerSearch = async (q, origin) => {
-  const r = await api.get('/customers', { params: { tab: 'all', origin, q: q || undefined, sort: 'name_asc', page: 1, per_page: 50 } });
+  const r = await api.get('/customers', { params: { tab: 'all', origin, q: q || undefined, sort: 'name_asc', page: 1, per_page: 50, same_as_src: 1 } });
   return { rows: toLinkCusts(r.data?.data), total: Number(r.data?.count ?? 0) };
 };
 /** The active branch's customers the server search matches (name, code, email, phone, place…), first 50.
@@ -580,6 +581,8 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const inFlightRef = useRef(false);
 
   const dirtySavedRef = useRef(false);
+  const savedSnapRef = useRef<string | null>(null);
+  const snapPendingRef = useRef(false);
 
   const gstGateRef = useRef<{ status: string; takenBy: string | null }>({ status: 'idle', takenBy: null });
   const reportGstGate = useCallback((g: { status: string; takenBy: string | null }) => {
@@ -609,8 +612,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     'owner-kyc':     'kyc',
     'trade-licence': 'tl',
   };
-  const persistSegmentRefUpload = async (refKey: string, file: File, docName: string, opts?: { issueDate?: string; expiryDate?: string }) => {
-    const fileErr = validateUpload(file, 'doc');
+  /* file = null: only the dates change; the server keeps the stored file (attachment is optional on an update). */
+  const persistSegmentRefUpload = async (refKey: string, file: File | null, docName: string, opts?: { issueDate?: string; expiryDate?: string }) => {
+    const fileErr = file ? validateUpload(file, 'doc') : null;
     if (fileErr) {
       toast.error('Unsupported file', fileErr);
       return;
@@ -629,7 +633,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     fd.append('doc_name', docName || doc_code);
     if (opts?.issueDate)  fd.append('issue_date', opts.issueDate);
     if (opts?.expiryDate) fd.append('expiry_date', opts.expiryDate);
-    fd.append('attachment', file);
+    if (file) fd.append('attachment', file);
     try {
       const { data } = await api.post(`/segment-uploads/${party}/${ownerId}`, fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
@@ -644,7 +648,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           return {
             ...prev,
             [refKey]: {
-              file: null, url: row.attachment_url, name: row.attachment_name || file.name,
+              file: null, url: row.attachment_url, name: row.attachment_name || file?.name || prev[refKey]?.name || doc_code,
               issueDate: row.issue_date ?? null, expiryDate: row.expiry_date ?? null,
             },
           };
@@ -715,8 +719,11 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     });
     setLocations([]); setPrimaryMeta({}); setBanks([]); setS2Errs({}); setOriginPick(rec ? null : (initialOrigin ?? null));
     /* Map Consignee passes the customer's db id: it is the primary straight away (no wait for the list). */
-    setPrimaryCustId(C && !rec && preselectedCustomerDbId ? preselectedCustomerDbId : null);
-    setExtraCustIds([]); setSameAs(false); setSameAsOwn(null); setConsPop(null);
+    /* Edit: seed the linked customers from the list row, so they load alongside the show call (the show response confirms them). */
+    const seedIds = C && rec ? (consignee?.customer_ids ?? []).map(Number).filter(Boolean) : [];
+    const seedPid = C && rec ? (consignee?.customer_db_id ?? seedIds[0] ?? null) : null;
+    setPrimaryCustId(C && !rec && preselectedCustomerDbId ? preselectedCustomerDbId : seedPid);
+    setExtraCustIds(seedIds.filter(x => x !== seedPid)); setSameAs(false); setSameAsOwn(null); setConsPop(null);
     setKycDocs([]);
     setKycOwners([]);
     setGstRows([]);
@@ -732,6 +739,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     setSegmentRefUploads({});
     setLocModal({ open:false, editing:null });
     setHydrating(!!rec?.db_id);
+    savedSnapRef.current = null; snapPendingRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, rec?.db_id ?? null, rec?.id ?? null]);
 
@@ -810,7 +818,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       .catch(err => {
         if (!cancelled) toast.error(`Could not load the ${W.noun}`, apiErrorOf(err).data?.message ?? 'Some details are missing. Close and reopen the form before saving.');
       })
-      .finally(() => { if (!cancelled) setHydrating(false); });
+      .finally(() => { if (!cancelled) { setHydrating(false); snapPendingRef.current = true; } });
 
     return () => { cancelled = true; };
   }, [open, rec?.db_id]);
@@ -937,6 +945,15 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     return () => document.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, locModal.open, onClose, onSaved]);
+
+  /* Takes the Stage 1 snapshot (see stage1Snap) once a load / save has rendered; set only by a full form render. */
+  const takeSnapRef = useRef<(() => string) | null>(null);
+  useEffect(() => {
+    if (!open || !snapPendingRef.current || hydrating || saving || !takeSnapRef.current) return;
+    snapPendingRef.current = false;
+    savedSnapRef.current = takeSnapRef.current();
+  });
+  takeSnapRef.current = null;
 
   if (!open) return null;
 
@@ -1168,6 +1185,11 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     contacts:       addressRows.map(contactOut),
   });
 
+  /* Stage 1 as last loaded / saved, so Update & Next with no change doesn't save it again. Taken after the
+     render that applies the load or save (contact ids, Same-as source), hence the pending flag. */
+  const stage1Snap = () => JSON.stringify([buildPayload(), C && sameAs ? sameAsOwn : null]);
+  const cardsPending = () => addressRows.some(r => !!r.cardFile || (!!r.cardSaved && !r.cardUrl));
+
   /* Match rows to server contact ids (id, email, phone), then sync business cards; Same-as cards skipped. */
   const syncContacts = async (dbId: number, saved: unknown) => {
     if (!Array.isArray(saved)) return;
@@ -1320,6 +1342,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     const ccBlock = currencyCountryBlock();
     if (ccBlock) { flagCountryBlock(ccBlock); return null; }
     if (inFlightRef.current || saving) return savedDbId;
+    /* Nothing changed since the record was loaded or last saved: step on without saving it again. */
+    const unchangedId = (isEdit && rec?.db_id) || savedDbId;
+    if (unchangedId && savedSnapRef.current != null && !cardsPending() && savedSnapRef.current === stage1Snap()) return unchangedId;
     inFlightRef.current = true;
     setSaving(true);
     const _saveStart = Date.now();
@@ -1333,11 +1358,12 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
             await syncContacts(persistedDbId, r.data?.data?.contacts);
             markSameAsSaved();
             dirtySavedRef.current = true;
+            snapPendingRef.current = true;
             return persistedDbId;
           }
           const r = await api.post(BASE, payload);
           const newId = r.data?.data?.db_id ?? null;
-          if (newId) { setSavedDbId(newId); await flushLocalGst(newId); await syncContacts(newId, r.data?.data?.contacts); markSameAsSaved(); }
+          if (newId) { setSavedDbId(newId); await flushLocalGst(newId); await syncContacts(newId, r.data?.data?.contacts); markSameAsSaved(); snapPendingRef.current = true; }
           dirtySavedRef.current = true;
           return newId;
         } catch (e) {
@@ -1487,6 +1513,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     cardName: form.cpCardName, cardUrl: form.cpCardUrl, ...primaryMeta,
   };
   const addressRows: ContactRow[] = hasPrimary ? [primaryRow, ...locations] : [...locations];
+  takeSnapRef.current = stage1Snap;
   const writePrimary = (rec: Omit<ContactRow, 'id'>) => {
     setPrimaryMeta({ dbId: rec.dbId, cardFile: rec.cardFile, cardSaved: rec.cardSaved });
     setForm(prev => ({

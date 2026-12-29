@@ -28,6 +28,10 @@ class AppServiceProvider extends ServiceProvider
 
         \Laravel\Sanctum\Sanctum::usePersonalAccessTokenModel(\App\Models\PersonalAccessToken::class);
 
+        /* RequestMemo is cleared per HTTP request (SetTenantContext); a queue worker is one long
+           process, so clear it before each job too, or a job could read the previous job's memo. */
+        \Illuminate\Support\Facades\Queue::before(fn () => \App\Support\RequestMemo::clear());
+
         $byUser = fn (string $bucket) => fn (\Illuminate\Http\Request $r) => $bucket . ':' . ($r->user()?->id ?: $r->ip());
         \Illuminate\Support\Facades\RateLimiter::for('credvault', fn ($r) => \Illuminate\Cache\RateLimiting\Limit::perMinute(240)->by($byUser('cv')($r)));
         \Illuminate\Support\Facades\RateLimiter::for('credvault-otp', fn ($r) => \Illuminate\Cache\RateLimiting\Limit::perMinute(10)->by($byUser('cv-otp')($r)));

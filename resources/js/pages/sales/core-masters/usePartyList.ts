@@ -14,6 +14,9 @@ import { filtCount, loadPartyBundle, passAll, plainOpt, segOptions, statesOf, wi
 
 export type PartyScope = 'international' | 'domestic';
 type Params = Record<string, string | string[]>;
+/* Last good filter-options per endpoint (this tab's session): reopening the drawer shows them at once. */
+const LAST_OPTS = new Map<string, unknown>();
+
 /** GET <endpoint>/filter-options: each facet's values with a count. */
 export type PartyFilterOptions = Partial<Record<'type' | 'classification' | 'country' | 'origin', Facet[]>> & { segment?: SegFacet[] };
 
@@ -134,15 +137,30 @@ export function usePartyList<R extends { c: { db_id?: number } }, K extends stri
   useEffect(() => {
     if (!drawerOpen) return;
     let live = true;
-    setOpts(null);
+    /* Reopening shows the last options at once while they refresh; a failed call is retried twice
+       before the drawer falls back to them (or to empty facets) instead of spinning forever. */
+    const endpoint = cfg.current.endpoint;
+    const last = LAST_OPTS.get(endpoint) as O | undefined;
+    setOpts(last ?? null);
+    const fetchOpts = async (): Promise<O | null> => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const r = await api.get(`${endpoint}/filter-options`);
+          const d = r.data?.data;
+          if (d && typeof d === 'object') return d as O;
+        } catch { /* retried below */ }
+        if (!live) return null;
+        await new Promise(res => setTimeout(res, 400 * (attempt + 1)));
+      }
+      return null;
+    };
     (async () => {
-      const [o, bundle] = await Promise.all([
-        api.get(`${cfg.current.endpoint}/filter-options`).then(r => (r.data?.data ?? {}) as O).catch(() => ({} as O)),
-        loadPartyBundle(),
-      ]);
+      const [fresh, bundle] = await Promise.all([fetchOpts(), loadPartyBundle().catch(() => null)]);
       if (!live) return;
+      const o = (fresh ?? last ?? {}) as O;
+      if (fresh) LAST_OPTS.set(endpoint, fresh);
       cfg.current.onOptions?.(o);
-      setStateOpts(statesOf(bundle, o.country));
+      if (bundle) setStateOpts(statesOf(bundle, o.country));
       setOpts(o);
     })();
     return () => { live = false; };

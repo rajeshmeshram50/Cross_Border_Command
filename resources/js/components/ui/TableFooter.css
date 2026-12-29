@@ -24,6 +24,7 @@
 /* Hover = the master kit Filters button's (.mk-fbtn:hover): light fill, soft ring, soft shadow. */
 .wl-pg__btn:hover:not(:disabled), .wl-pg__num:not(.is-active):hover { background: var(--tcwl-hover-bg, #f0fcfe); border-color: var(--tcwl-hover-border, #a5e6f1); color: var(--tcwl-text, #0e7490); box-shadow: 0 4px 12px -6px var(--tcwl-hover-glow, rgba(8, 145, 178, .35)); }
 .wl-pg__btn:disabled { opacity: .4; cursor: not-allowed; }
+.wl-pg__gap { display: inline-flex; align-items: flex-end; height: 40px; padding: 0 2px 10px; box-sizing: border-box; font-size: 12px; font-weight: 700; color: #94a3b8; user-select: none; }
 .wl-pg__num.is-active { color: #fff; background: var(--tcwl-range-bg, linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn, linear-gradient(135deg, #0e7490 0%, #0891b2 50%, #06b6d4 100%))); border: 0; box-shadow: 0 3px 9px -3px var(--tcwl-glow, rgba(8, 145, 178, .55)); }
 
 /* Dims the footer while the next page loads. */

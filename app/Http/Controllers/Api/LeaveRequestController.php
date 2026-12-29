@@ -257,7 +257,8 @@ class LeaveRequestController extends Controller
             'attachment_path' => ['nullable', 'string', 'max:1024'],
             'notify' => ['nullable', 'array'],
             'notify.employee_ids' => ['nullable', 'array'],
-            'notify.employee_ids.*' => ['integer', 'exists:employees,id'],
+            // Existence is checked below in one query for the whole list (the rule ran one per id).
+            'notify.employee_ids.*' => ['integer'],
             'handover_required' => ['nullable', 'boolean'],
             'cover_person_id' => ['nullable', 'integer', 'exists:employees,id'],
             'handover_notes' => ['nullable', 'string', 'max:5000'],
@@ -355,9 +356,17 @@ class LeaveRequestController extends Controller
             ? array_values(array_filter(array_map('intval', $data['notify']['employee_ids']), fn($v) => $v > 0))
             : [];
         if (!empty($notifyIds)) {
-            $crossTenant = Employee::whereIn('id', $notifyIds)
-                ->where('client_id', '!=', $employee->client_id)
-                ->exists();
+            /* One read for both checks. withTrashed() matches what the exists rule accepted; the
+               tenant check, as before, looks at employees that are not deleted. */
+            $notifyRows = Employee::withTrashed()->whereIn('id', $notifyIds)->get(['id', 'client_id', 'deleted_at'])->keyBy('id');
+            foreach (array_values($data['notify']['employee_ids']) as $i => $rawId) {
+                if ((int) $rawId > 0 && !$notifyRows->has((int) $rawId)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        "notify.employee_ids.$i" => __('validation.exists', ['attribute' => "notify.employee_ids.$i"]),
+                    ]);
+                }
+            }
+            $crossTenant = $notifyRows->contains(fn ($e) => $e->deleted_at === null && (int) $e->client_id !== (int) $employee->client_id);
             if ($crossTenant) {
                 abort(422, 'Notify list contains employees outside your tenant.');
             }
@@ -1123,11 +1132,13 @@ class LeaveRequestController extends Controller
         $row->status = 'Cancelled';
         $row->save();
 
-        NoticePeriodGuard::revertExtension($row, $this->employeeOnce($row->employee_id));
+        $revertedDays = NoticePeriodGuard::revertExtension($row, $this->employeeOnce($row->employee_id));
 
         $this->notifyForCancellation($row);
 
-        $this->propagateToPayroll($row->employee_id);
+        /* Payroll reads Approved leaves only, and only a Pending one can be cancelled, so the
+           recompute changes nothing, unless the cancel moved the last working day back. */
+        if ($revertedDays > 0) $this->propagateToPayroll($row->employee_id);
 
         return response()->json(['data' => $row]);
     }
@@ -1198,7 +1209,9 @@ class LeaveRequestController extends Controller
 
         $this->notifyForDecision($row, $data['comment'] ?? null);
 
-        if (in_array($row->status, ['Approved', 'Rejected'], true)) {
+        /* Payroll reads Approved leaves only. A reject moves a Pending request (never counted) to
+           Rejected (never counted), so the recompute changed nothing; it runs for approvals only. */
+        if ($row->status === 'Approved') {
             $this->propagateToPayroll($row->employee_id);
         }
 
@@ -1915,8 +1928,10 @@ class LeaveRequestController extends Controller
         }
 
         $ccIds = $this->extractNotifyEmployeeIds($row);
+        // The CC employees in one query (was one find per id); same order, same skips.
+        $ccRows = $ccIds ? Employee::whereIn('id', $ccIds)->get()->keyBy('id') : collect();
         foreach ($ccIds as $ccEmpId) {
-            $cc = Employee::find($ccEmpId);
+            $cc = $ccRows->get((int) $ccEmpId);
             if (!$cc) continue;
             $n = LeaveRequestNotification::notifiableFromEmployee($cc);
             $this->safeSend($n instanceof AnonymousNotifiable ? $n->route('mail', $cc->email) : $n,

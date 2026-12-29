@@ -266,8 +266,6 @@ function validateBranchForm(form: FormState, isEdit: boolean, stateGstCode?: str
   if (form.user_email?.trim()) {
     if (!EMAIL_RE.test(form.user_email.trim())) {
       e.user_email = 'Enter a valid email like: admin@company.com (a domain ending such as .com is required)';
-    } else if (form.email && form.user_email.trim().toLowerCase() === form.email.trim().toLowerCase()) {
-      e.user_email = 'Admin email should differ from the branch email';
     }
   } else {
     e.user_email = 'Admin email is required';
@@ -595,9 +593,11 @@ export default function BranchForm({ onBack, editId }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEdit]);
 
+  // Branch Email and the branch user's email are one address: typing in either fills the other.
   const set = useCallback((key: keyof FormState, val: string) => {
-    setForm(f => (f[key] === val ? f : { ...f, [key]: val }));
-    setValidationErrors(e => { if (!e[key]) return e; const n = { ...e }; delete n[key]; return n; });
+    const keys: (keyof FormState)[] = key === 'email' || key === 'user_email' ? ['email', 'user_email'] : [key];
+    setForm(f => (keys.every(k => f[k] === val) ? f : { ...f, ...Object.fromEntries(keys.map(k => [k, val])) }));
+    setValidationErrors(e => { if (!keys.some(k => e[k])) return e; const n = { ...e }; keys.forEach(k => delete n[k]); return n; });
   }, []);
 
   const countryOptions = useMemo(

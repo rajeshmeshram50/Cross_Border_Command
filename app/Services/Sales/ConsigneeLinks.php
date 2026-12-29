@@ -6,7 +6,6 @@ use App\Models\Consignee;
 use App\Models\Customer;
 use App\Support\SegmentGuard;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -29,7 +28,11 @@ final class ConsigneeLinks
             ]);
         }
 
-        ConsigneeForm::assertCountryCompatible(optional($consignee->primaryAddress)->country, [(int) $customer->id]);
+        // Both callers load the customer with its main contact: its country is read from it, not queried again.
+        $known = $customer->relationLoaded('primaryAddress')
+            ? [(int) $customer->id => ['name' => (string) $customer->company_name, 'country' => $customer->primaryAddress?->country, 'emails' => []]]
+            : null;
+        ConsigneeForm::assertCountryCompatible(optional($consignee->primaryAddress)->country, [(int) $customer->id], $known);
 
         if ($consignee->customers()->whereKey($customer->id)->exists()) {
             throw ValidationException::withMessages([
@@ -38,7 +41,8 @@ final class ConsigneeLinks
         }
 
         DB::transaction(function () use ($consignee, $customer) {
-            $consignee->customers()->syncWithoutDetaching([$customer->id]);
+            // Not mapped yet (checked just above), so a plain insert: syncWithoutDetaching read the pivot again first.
+            $consignee->customers()->attach($customer->id);
             self::resyncSegments($consignee);
         });
     }
@@ -82,18 +86,30 @@ final class ConsigneeLinks
     /** e.g. ["2 leads", "1 quotation"] — empty when the pair is free. */
     public static function pairUsage(int $customerId, int $consigneeId): array
     {
+        // The three counts in one round trip. It asked the schema first (hasTable / hasColumn:
+        // 9 catalogue queries per unmap); the tables are fixed, and only leads is soft-deleted
+        // (its model's SoftDeletes), so that is read from the models instead.
+        $q = DB::query();
+        foreach (self::PAIR_TABLES as $table => $label) {
+            $sub = DB::table($table)->selectRaw('count(*)')
+                ->where('customer_id', $customerId)
+                ->where('consignee_id', $consigneeId);
+            if (in_array(\Illuminate\Database\Eloquent\SoftDeletes::class, class_uses_recursive(self::PAIR_MODELS[$table]), true)) {
+                $sub->whereNull('deleted_at');
+            }
+            $q->selectSub($sub, $table);
+        }
+        $row = (array) $q->first();
+
         $out = [];
         foreach (self::PAIR_TABLES as $table => $label) {
-            if (!Schema::hasTable($table) || !Schema::hasColumn($table, 'consignee_id')) continue;
-            $n = DB::table($table)
-                ->where('customer_id', $customerId)
-                ->where('consignee_id', $consigneeId)
-                ->when(Schema::hasColumn($table, 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))
-                ->count();
+            $n = (int) ($row[$table] ?? 0);
             if ($n) $out[] = $n . ' ' . $label . ($n === 1 ? '' : 's');
         }
         return $out;
     }
+
+    private const PAIR_MODELS = ['leads' => \App\Models\Lead::class, 'quotations' => \App\Models\Quotation::class, 'proforma_invoices' => \App\Models\ProformaInvoice::class];
 
     /**
      * A consignee's segments are the union of its customers' segments; segments that

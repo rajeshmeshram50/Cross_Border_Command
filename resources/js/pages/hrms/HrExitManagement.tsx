@@ -888,7 +888,8 @@ export default function HrExitManagement() {
       <ExitProcessModal
         employee={processing}
         onClose={() => { setProcessing(null); reload(); }}
-        onCompleted={() => reload()}
+        /* completeExit() calls onClose() straight after this, and onClose reloads: one list GET, not two. */
+        onCompleted={() => { /* reloaded by onClose */ }}
       />
       <RehireModal
         employee={rehiring}

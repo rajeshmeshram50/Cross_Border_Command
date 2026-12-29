@@ -83,7 +83,8 @@ final class CustomerForm
             'legal_name'     => [
                 'required', 'string', 'max:255',
                 function ($attribute, $value, $fail) use ($sameScope, $customerId) {
-                    $exists = Customer::query()->where($sameScope)
+                    $exists = ($customerId ? null : PartyBulkIndex::has('legal', (string) $value))
+                        ?? Customer::query()->where($sameScope)
                         ->whereRaw('LOWER(legal_name) = ?', [mb_strtolower(trim((string) $value))])
                         ->when($customerId, fn ($q) => $q->where('id', '!=', $customerId))
                         ->exists();
@@ -103,7 +104,8 @@ final class CustomerForm
                 'nullable', 'required_if:gst_applicable,Yes', 'string', 'regex:' . self::GSTIN_RE,
                 function ($attribute, $value, $fail) use ($input, $sameScope, $customerId) {
                     if (($input['gst_applicable'] ?? null) !== 'Yes') return;
-                    $exists = Customer::query()->where($sameScope)
+                    $exists = ($customerId ? null : PartyBulkIndex::has('gst', (string) $value))
+                        ?? Customer::query()->where($sameScope)
                         ->where('gst_number', strtoupper(trim((string) $value)))
                         ->when($customerId, fn ($q) => $q->where('id', '!=', $customerId))
                         ->exists();
@@ -117,11 +119,18 @@ final class CustomerForm
 
         // The main contact's email / phone identify the customer in the branch
         // (an explicit key replaces the contacts.* rules, so the format rules are repeated here).
-        $rules["contacts.{$main}.cp_email"] = ['required', 'email', 'max:255', 'regex:' . PartyContacts::EMAIL_RE, Rule::unique('customers', 'primary_email')->where($sameScope)->ignore($customerId)];
+        $rules["contacts.{$main}.cp_email"] = ['required', 'email', 'max:255', 'regex:' . PartyContacts::EMAIL_RE,
+            // Bulk import: the email is looked up in the file's index (PartyBulkIndex), not per row.
+            !$customerId && PartyBulkIndex::active()
+                ? function ($attribute, $value, $fail) {
+                    if (PartyBulkIndex::has('email', (string) $value)) $fail('This email is already used by another customer in this branch.');
+                }
+                : Rule::unique('customers', 'primary_email')->where($sameScope)->ignore($customerId)];
         $rules["contacts.{$main}.cp_contact"] = [
             'required', 'string', 'regex:' . PartyContacts::PHONE_RE,
             function ($attribute, $value, $fail) use ($clientId, $branchId, $customerId) {
-                $exists = CustomerAddress::query()
+                $exists = ($customerId ? null : PartyBulkIndex::has('phone', (string) $value))
+                    ?? CustomerAddress::query()
                     ->where('cp_contact', $value)
                     ->where('is_primary', true)
                     ->whereHas('customer', function ($q) use ($clientId, $branchId, $customerId) {
@@ -206,12 +215,100 @@ final class CustomerForm
         });
     }
 
+    /**
+     * Bulk import save: the same rows create() writes, in a handful of statements instead of
+     * ~11 per record (lock, every code of the branch, email check, insert, contact sync,
+     * primary refresh, reload). Codes run on from nextCode(); the main contact is inserted
+     * first and flagged primary, as sync() + refreshPrimary() leave it.
+     *
+     * @param  array<int, array> $datas validated data (validate()) in file order
+     * @return array<int, array{id: int, customer_code: string, company_name: string}> in the same order
+     */
+    public static function createMany(array $datas, $user, $clientId, $branchId): array
+    {
+        if (!$datas) return [];
+
+        return DB::transaction(function () use ($datas, $user, $clientId, $branchId) {
+            if ($clientId !== null) {
+                DB::table('clients')->where('id', $clientId)->lockForUpdate()->first();
+            }
+
+            // The model's saving hook (EnforcesUniqueEmail) is not run by a bulk insert: ask
+            // the same question for every email in one pass, then per row from memory.
+            $emails = array_map(fn ($d) => $d['primary_address']['cp_email'] ?? null, $datas);
+            \App\Support\EmailGuard::warm('customer', $emails, $clientId, [], $branchId);
+            foreach ($datas as $i => $d) {
+                if ($c = \App\Support\EmailGuard::conflict('customer', $emails[$i], $clientId, [], $branchId)) {
+                    throw ValidationException::withMessages(['primary_email' => [\App\Support\EmailGuard::message($c)]]);
+                }
+            }
+
+            $n   = (int) substr(self::nextCode($clientId, $branchId), 2);
+            $now = now();
+            $out = [];
+            foreach (array_chunk($datas, 200, true) as $chunk) {
+                $rows = [];
+                foreach ($chunk as $i => $d) {
+                    $code = 'C-' . str_pad((string) $n++, 3, '0', STR_PAD_LEFT);
+                    $cols = self::columns($d);
+                    $cols['segment_ids'] = $cols['segment_ids'] !== null ? json_encode(array_values($cols['segment_ids'])) : null;
+                    $rows[$i] = $cols + [
+                        'client_id'     => $clientId,
+                        'branch_id'     => $branchId,
+                        'created_by'    => optional($user)->id,
+                        'customer_code' => $code,
+                        'status'        => $d['status'] ?? 'Active',
+                        'is_map_lead'   => 'No',
+                        'created_at'    => $now,
+                        'updated_at'    => $now,
+                    ];
+                }
+                // Same columns on every row, so one multi-row insert.
+                $keys = array_unique(array_merge(...array_map('array_keys', $rows)));
+                DB::table('customers')->insert(array_values(array_map(fn ($r) => array_merge(array_fill_keys($keys, null), $r), $rows)));
+
+                $ids = Customer::withTrashed()
+                    ->when($clientId === null, fn ($q) => $q->whereNull('client_id'), fn ($q) => $q->where('client_id', $clientId))
+                    ->when($branchId === null, fn ($q) => $q->whereNull('branch_id'), fn ($q) => $q->where('branch_id', $branchId))
+                    ->whereIn('customer_code', array_column($rows, 'customer_code'))
+                    ->pluck('id', 'customer_code');
+
+                $contacts = [];
+                foreach ($chunk as $i => $d) {
+                    $id = (int) $ids[$rows[$i]['customer_code']];
+                    $list = $d['contacts'];
+                    $main = array_splice($list, $d['main'], 1);
+                    foreach (array_merge($main, $list) as $k => $c) {
+                        $contacts[] = array_intersect_key($c, array_flip(PartyContacts::FIELDS)) + [
+                            'customer_id' => $id, 'is_primary' => $k === 0, 'created_at' => $now, 'updated_at' => $now,
+                        ];
+                    }
+                    $out[$i] = ['id' => $id, 'customer_code' => $rows[$i]['customer_code'], 'company_name' => $d['company_name']];
+                }
+                $ck = array_unique(array_merge(...array_map('array_keys', $contacts)));
+                foreach (array_chunk($contacts, 500) as $part) {
+                    DB::table('customer_addresses')->insert(array_map(fn ($r) => array_merge(array_fill_keys($ck, null), $r), $part));
+                }
+            }
+
+            ksort($out);
+            return array_values($out);
+        });
+    }
+
     public static function nextCode($clientId, $branchId = null): string
     {
-        $codes = Customer::withTrashed()
+        $q = Customer::withTrashed()
             ->when($clientId === null, fn ($q) => $q->whereNull('client_id'), fn ($q) => $q->where('client_id', $clientId))
-            ->when($branchId === null, fn ($q) => $q->whereNull('branch_id'), fn ($q) => $q->where('branch_id', $branchId))
-            ->pluck('customer_code');
+            ->when($branchId === null, fn ($q) => $q->whereNull('branch_id'), fn ($q) => $q->where('branch_id', $branchId));
+
+        // Postgres finds the highest number itself: every code of the branch (thousands) was
+        // downloaded on each create. Same pattern as below; other drivers keep the PHP scan.
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            $max = (int) $q->selectRaw("max((substring(customer_code from '^C-0*([0-9]+)$'))::numeric) as m")->value('m');
+            return 'C-' . str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
+        }
+        $codes = $q->pluck('customer_code');
 
         $max = 0;
         foreach ($codes as $c) {

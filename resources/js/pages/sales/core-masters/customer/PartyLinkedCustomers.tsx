@@ -103,7 +103,9 @@ function CustomerMultiPick({ results, total, onSearch, value, onChange, origin, 
   /* The picks stay listed (and shown as chips) even when the current search no longer returns them. */
   const options = [...value, ...results.filter(c => !value.some(v => v.db_id === c.db_id))];
   const byId = new Map(options.map(c => [String(c.db_id), c]));
-  const sourcesOf = useSameAsSources(options.filter(c => c.sameAsCount > 0).map(c => c.db_id));
+  /* The list rows carry their Same-as consignees (same_as_src); only rows without them fall back to /consignees. */
+  const fetchedSources = useSameAsSources(options.filter(c => c.sameAsCount > 0 && !c.sameAsSources).map(c => c.db_id));
+  const sourcesOf = (id: number) => byId.get(String(id))?.sameAsSources ?? fetchedSources(id);
   const docsStatus = usePickDocsStatus('customer', value.map(c => c.db_id));
   const usedTag = (c: LinkCust): MasterPickOption['tag'] => {
     const src = sourcesOf(c.db_id);

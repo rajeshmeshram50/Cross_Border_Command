@@ -235,6 +235,8 @@ export interface LinkCust {
   country: string; state: string; city: string; pin: string; contact: string; phone: string; email: string;
   segment_ids: number[]; segments: { id?: number; code?: string | null; name: string; regulatory_status?: string | null }[];
   sameAsCount: number; gstNumber: string;
+  /** The Same-as consignees copied from this customer, when the list was asked for them (same_as_src=1). */
+  sameAsSources?: { code: string; name: string }[];
   raw?: ApiCustomerListRow;
 }
 
