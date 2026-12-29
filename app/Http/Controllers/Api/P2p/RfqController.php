@@ -68,11 +68,17 @@ class RfqController extends Controller
         if ($type) {
             $filtered->where('r.type', $type);
         }
-        if (($q = trim((string) $request->query('q', ''))) !== '') {
+        $q = trim((string) $request->query('q', ''));
+        if ($q !== '') {
             $this->applySearch($filtered, $q);
         }
 
         $total = (clone $filtered)->count();
+        // Tab counts follow the search box and the filters in force (q applies to every count).
+        $searched = clone $base;
+        if ($q !== '') {
+            $this->applySearch($searched, $q);
+        }
         $perPage = (int) ($request->integer('per_page') ?: 10);
         $page = max(1, (int) $request->integer('page') ?: 1);
 
@@ -82,7 +88,7 @@ class RfqController extends Controller
 
         return $this->ok([
             'rows' => $rows->map(fn ($r) => $this->rowShape($r))->values(),
-            'counts' => $this->counts($base, $category, $sub),
+            'counts' => $this->counts($searched, $category, $sub),
             'pagination' => [
                 'page' => $page,
                 'per_page' => $perPage,
@@ -229,21 +235,45 @@ class RfqController extends Controller
         return $query;
     }
 
+    /**
+     * One search box for every visible column: RFQ ID, shipment and opportunity codes and dates,
+     * creator, assignee, product and service names and their categories, supplier names,
+     * total products, mapped suppliers, TAT and created dates, and the progress label.
+     * SR NO and the action buttons are positional or controls, so they are not searchable.
+     */
     private function applySearch($query, string $q): void
     {
         $like = '%'.addcslashes(mb_strtolower($q), '%_\\').'%';
-        $query->where(function ($w) use ($like) {
+        $dates = fn (string $col) => "CONCAT_WS(' ', TO_CHAR({$col}, 'YYYY-MM-DD'), TO_CHAR({$col}, 'DD/MM/YYYY'), TO_CHAR({$col}, 'DD Mon YYYY'))";
+        $completed = '((SELECT COUNT(*) FROM p2p_rfq_items i WHERE i.rfq_id = r.id AND i.deleted_at IS NULL) > 0'
+            .' AND NOT EXISTS (SELECT 1 FROM p2p_rfq_items i WHERE i.rfq_id = r.id AND i.deleted_at IS NULL'
+            .' AND NOT EXISTS (SELECT 1 FROM p2p_rfq_item_suppliers s WHERE s.rfq_item_id = i.id AND s.deleted_at IS NULL)))';
+        $progress = "CONCAT(CASE WHEN {$completed} THEN 'completed' ELSE 'in progress' END,"
+            ." CASE WHEN NOT {$completed} AND r.due_date < CURRENT_DATE THEN ' overdue' ELSE '' END)";
+
+        $query->where(function ($w) use ($like, $dates, $progress) {
             $w->whereRaw('LOWER(r.code) LIKE ?', [$like])
                 ->orWhereRaw('LOWER(so.shipment_code) LIKE ?', [$like])
                 ->orWhereRaw('LOWER(ld.opp_code) LIKE ?', [$like])
                 ->orWhereRaw('LOWER(cu.name) LIKE ?', [$like])
                 ->orWhereRaw('LOWER(au.name) LIKE ?', [$like])
+                ->orWhereRaw('LOWER('.$dates('r.created_at').') LIKE ?', [$like])
+                ->orWhereRaw('LOWER('.$dates('r.due_date').') LIKE ?', [$like])
+                ->orWhereRaw('LOWER('.$dates('so.created_at').') LIKE ?', [$like])
+                ->orWhereRaw('LOWER('.$dates('ld.created_at').') LIKE ?', [$like])
+                ->orWhereRaw('LOWER('.$progress.') LIKE ?', [$like])
+                ->orWhereRaw('LOWER(CAST(('.self::ITEM_COUNTS['total_items'].') AS TEXT)) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(CAST(('.self::ITEM_COUNTS['mapped_suppliers'].') AS TEXT)) LIKE ?', [$like])
                 ->orWhereExists(function ($e) use ($like) {
                     $e->select(DB::raw(1))->from('p2p_rfq_items as i')
                         ->leftJoin('products as p', 'p.id', '=', 'i.product_id')
                         ->leftJoin('p2p_services as sv', 'sv.id', '=', 'i.service_id')
+                        ->leftJoin('master_service_categories as mc', 'mc.id', '=', 'sv.category_id')
                         ->whereColumn('i.rfq_id', 'r.id')->whereNull('i.deleted_at')
-                        ->whereRaw('LOWER(COALESCE(p.name, sv.name)) LIKE ?', [$like]);
+                        ->where(function ($x) use ($like) {
+                            $x->whereRaw('LOWER(COALESCE(p.name, sv.name)) LIKE ?', [$like])
+                                ->orWhereRaw('LOWER(COALESCE(mc.name, \'\')) LIKE ?', [$like]);
+                        });
                 })
                 ->orWhereExists(function ($e) use ($like) {
                     $e->select(DB::raw(1))->from('p2p_rfq_items as i')

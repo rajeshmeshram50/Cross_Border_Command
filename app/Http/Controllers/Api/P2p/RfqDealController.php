@@ -47,6 +47,9 @@ class RfqDealController extends Controller
                 foreach (['d.code', 'd.opportunity_code', 'd.customer', 'd.country', 'd.currency', 'd.pi_number'] as $col) {
                     $w->orWhereRaw("LOWER(COALESCE({$col}, '')) LIKE ?", [$like]);
                 }
+                // Search by ID and by date in the formats the dropdown shows (2026-03-15, 15/03/2026, 15 Mar 2026).
+                $w->orWhereRaw('CAST(d.id AS TEXT) LIKE ?', [$like])
+                    ->orWhereRaw("LOWER(CONCAT_WS(' ', TO_CHAR(d.deal_date, 'YYYY-MM-DD'), TO_CHAR(d.deal_date, 'DD/MM/YYYY'), TO_CHAR(d.deal_date, 'DD Mon YYYY'))) LIKE ?", [$like]);
             });
         }
 
