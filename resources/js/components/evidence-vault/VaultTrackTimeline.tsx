@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import api from '../../api';
 import { useToast } from '../../contexts/ToastContext';
 import { MasterPopupButton, MasterPopupCard, MasterPopupNote } from '../master-kit/MasterPopup';
@@ -45,7 +45,6 @@ const STATUS_STATE: Record<VaultShipmentDoc['status'], string> = { Signed: 'ok',
 
 const ms = (v?: string | null) => { const t = v ? Date.parse(v) : NaN; return Number.isNaN(t) ? null : t; };
 const two = (n: number) => String(n).padStart(2, '0');
-const DESC_TIP_AT = 140;
 const declineStep = (reason: string | null | undefined, fallback: string): Pick<Step, 'desc' | 'full'> => {
   const text = (reason ?? '').trim();
   if (!text) return { desc: fallback };
@@ -53,6 +52,12 @@ const declineStep = (reason: string | null | undefined, fallback: string): Pick<
   const [label, note] = cut > 0 && cut <= 40 ? [text.slice(0, cut).trim(), text.slice(cut + 1).trim()] : ['Reason', text];
   return { desc: <><b>{label}</b> — “{note}”</>, full: text };
 };
+function ClampDesc({ full, children }: { full: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => { const el = ref.current; if (el) setCut(el.scrollHeight > el.clientHeight + 1); }, [full]);
+  return <Tooltip label={full} disabled={!cut}><div ref={ref} className="evv-trk-d is-clamp">{children}</div></Tooltip>;
+}
 const sk = (kind: string) => <span className={`evv-sk evv-trk-sk is-${kind}`} aria-hidden="true" />;
 
 function TrackSkeleton({ count }: { count: number }) {
@@ -244,7 +249,7 @@ export default function VaultTrackTimeline(p: Props) {
                         : <span className="evv-trk-chip">Pending</span>}
                     </div>
                     {s.full
-                      ? <Tooltip label={s.full} disabled={s.full.length < DESC_TIP_AT}><div className="evv-trk-d is-clamp">{s.desc}</div></Tooltip>
+                      ? <ClampDesc full={s.full}>{s.desc}</ClampDesc>
                       : <div className="evv-trk-d">{s.desc}</div>}
                     <div className="evv-trk-meta">
                       {s.state === 'done' && s.at !== null

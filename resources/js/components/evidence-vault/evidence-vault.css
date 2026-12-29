@@ -580,7 +580,7 @@
 .evv-trk-it.is-pend .evv-trk-t { color: #94a3b8; }
 .evv-trk-d { margin-top: 5px; font-size: 12px; font-weight: 500; line-height: 1.45; color: #5b7489; overflow-wrap: anywhere; }
 .evv-trk-d b { font-weight: 700; color: #9f1239; }
-.evv-trk-d.is-clamp { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.evv-trk-d.is-clamp { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .evv-trk-it.is-pend .evv-trk-d { color: #94a3b8; }
 .evv-trk-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .evv-trk-meta > span { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 22px; padding: 0 8px; overflow: hidden; border: 1px solid #e1f1f5; border-radius: 6px; background: #f4fbfd; font-size: 11px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; color: #0e7490; }
