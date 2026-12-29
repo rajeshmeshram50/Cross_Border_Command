@@ -31,11 +31,13 @@ class QuotationController extends Controller
         $q = Quotation::query()
             ->with([
                 'customer:id,customer_code,company_name',
-                'consignee:id,consignee_code,company_name',
+                'customer.primaryAddress:id,customer_id,city,state,country',
+                'consignee:id,consignee_code,company_name,customer_id,same_as_customer',
+                'consignee.primaryAddress:id,consignee_id,city,state,country',
                 'lead:id,opp_code',
                 'salesManager:id,name',
                 'branch:id,name,code',
-                'creator:id,name,user_type,branch_id',
+                'creator:id,name,user_type,branch_id,designation',
                 'creator.branch:id,name',
             ])
             ->orderByDesc('id');
