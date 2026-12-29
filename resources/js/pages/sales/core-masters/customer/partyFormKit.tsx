@@ -197,6 +197,7 @@ export function PartyPick({ value, options, placeholder, title, noun, disabled, 
       placeholder={placeholder}
       groupTitle={title}
       noun={noun}
+      menuClassName="pty-pick-menu"
     />
   );
 }
