@@ -1848,7 +1848,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       {segAdd && (
         <Suspense fallback={<MasterFormWait />}>
           <SegmentModal existing={null} nextCode={segAdd.nextCode} existingSegments={segAdd.segments}
-            onClose={() => setSegAdd(null)} onSave={saveSegment} />
+            onClose={() => setSegAdd(null)} onSave={saveSegment} menuClassName="pty-pick-menu" />
         </Suspense>
       )}
       {quickAdd && quickAdd !== 'segment' && (
