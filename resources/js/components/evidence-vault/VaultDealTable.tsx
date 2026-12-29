@@ -62,6 +62,22 @@ export const VAULT_DEAL_MODES: { key: VaultDealMode; label: string; icon: ReactN
 
 export const vaultDealInMode = (mode: VaultDealMode, buyerIsConsignee?: boolean) => !buyerIsConsignee === (mode === 'buyer-neq-consignee');
 
+const CODE_CHAR_PX = 7;
+const CODE_CELL_PAD = 48;
+const CODE_COL_MAX = 180;
+export const codeColWidth = (codes: (string | null | undefined)[], min: number) =>
+  Math.min(CODE_COL_MAX, Math.max(min, Math.ceil(Math.max(0, ...codes.map(c => (c ?? '').length)) * CODE_CHAR_PX + CODE_CELL_PAD)));
+
+export function VaultCodeCell({ code, date, width }: { code?: string | null; date?: string | null; width: number }) {
+  if (!code) return <MkDash />;
+  const fits = Math.floor((width - CODE_CELL_PAD) / CODE_CHAR_PX);
+  return (
+    <Tooltip label={code} disabled={code.length <= fits}>
+      <span className="evv-codecell"><MkCode code={code} date={date ?? undefined} /></span>
+    </Tooltip>
+  );
+}
+
 export const VAULT_DEAL_RATIO_COLS: VaultDealRatioCol[] = [
   { key: 'kyc', label: 'KYC', width: 62 },
   { key: 'dd', label: 'Due Diligence', width: 74 },
@@ -148,6 +164,8 @@ export function VaultDealTable({ rows, partyCols, ratioCols, empty, check, rende
     );
   };
 
+  const shpW = codeColWidth(rows.map(r => r.shipment), 88);
+  const oppW = codeColWidth(rows.map(r => r.opportunity), 96);
   const columns: MasterColumn<VaultDealRow>[] = [
     {
       key: 'arr', label: '', width: check ? 76 : 46,
@@ -162,8 +180,8 @@ export function VaultDealTable({ rows, partyCols, ratioCols, empty, check, rende
       ),
     },
     { key: 'sr', label: 'Sr. No', width: 46, render: (_r, i) => <MkSr n={i + 1} /> },
-    { key: 'shp', label: 'Shipment ID', width: 88, render: r => (r.shipment ? <MkCode code={r.shipment} date={r.shipmentDate ?? undefined} /> : <MkDash />) },
-    { key: 'opp', label: 'Opportunity ID', width: 96, render: r => <MkCode code={r.opportunity} date={r.opportunityDate ?? undefined} /> },
+    { key: 'shp', label: 'Shipment ID', width: shpW, render: r => <VaultCodeCell code={r.shipment} date={r.shipmentDate} width={shpW} /> },
+    { key: 'opp', label: 'Opportunity ID', width: oppW, render: r => <VaultCodeCell code={r.opportunity} date={r.opportunityDate} width={oppW} /> },
     ...partyCols.map((c, ci): MasterColumn<VaultDealRow> => ({
       key: c.key, label: c.label, width: 180, grow: true, align: 'left',
       render: r => (r.parties[ci]?.name ? <VaultDealPartyCell p={r.parties[ci]} col={c} /> : <MkDash />),

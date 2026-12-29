@@ -4,12 +4,12 @@ import {
   MasterPopupButton, MasterPopupCard, MasterPopupFooter, MasterPopupHeadButton, MasterPopupHeader, MasterPopupNote, MasterPopupTableBox,
 } from '../master-kit/MasterPopup';
 import { MasterTable, type MasterColumn } from '../master-kit/MasterTable';
-import { MkAction, MkActions, MkCode, MkDash, MkPill, MkSr, type MkTone } from '../master-kit/MasterCells';
+import { MkAction, MkActions, MkDash, MkPill, MkSr, type MkTone } from '../master-kit/MasterCells';
 import { MasterIcon } from '../master-kit/MasterIcon';
 import TableFooter from '../ui/TableFooter';
 import Tooltip from '../ui/Tooltip';
 import { VaultDealDocs, type VaultDealDocsProps, type VaultDealSelection } from './VaultDealDocs';
-import { VaultDealPartyCell, type VaultDealPartyCol, type VaultDealRow } from './VaultDealTable';
+import { VaultCodeCell, VaultDealPartyCell, codeColWidth, type VaultDealPartyCol, type VaultDealRow } from './VaultDealTable';
 import { VaultPartyToggle, type VaultPartyToggleItem } from './VaultPartyToggle';
 import { VAULT_ICON } from './vaultIcons';
 import { VaultEmpty } from './VaultEmpty';
@@ -144,10 +144,12 @@ export function VaultCaseOverview<K extends string>({ code, name, modes, initial
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const shpW = codeColWidth(list.map(r => r.deal.shipment), 120);
+  const oppW = codeColWidth(list.map(r => r.deal.opportunity), 130);
   const columns: MasterColumn<VaultCaseRow>[] = [
     { key: 'sr', label: 'Sr. No', width: 64, render: (_r, i) => <MkSr n={start + i + 1} /> },
-    { key: 'shp', label: 'Shipment ID', width: 120, render: ({ deal }) => (deal.shipment ? <MkCode code={deal.shipment} date={deal.shipmentDate ?? undefined} /> : <MkDash />) },
-    { key: 'opp', label: 'Opportunity ID', width: 130, render: ({ deal }) => <MkCode code={deal.opportunity} date={deal.opportunityDate ?? undefined} /> },
+    { key: 'shp', label: 'Shipment ID', width: shpW, render: ({ deal }) => <VaultCodeCell code={deal.shipment} date={deal.shipmentDate} width={shpW} /> },
+    { key: 'opp', label: 'Opportunity ID', width: oppW, render: ({ deal }) => <VaultCodeCell code={deal.opportunity} date={deal.opportunityDate} width={oppW} /> },
     ...mode.partyCols.map((c, ci): MasterColumn<VaultCaseRow> => ({
       key: c.key, label: c.label, width: 240, grow: true, align: 'left',
       render: ({ deal }) => (deal.parties[ci]?.name ? <VaultDealPartyCell p={deal.parties[ci]} col={c} /> : <MkDash />),

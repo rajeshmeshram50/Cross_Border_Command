@@ -265,9 +265,10 @@
 .evv-auth { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; vertical-align: middle; }
 .evv-auth__first { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .evv-auth__more { display: inline-flex; flex: 0 0 auto; }
-.evv-num { display: block; max-width: 100%; }
-.evv-num .mk-code { max-width: 100%; align-items: flex-start; }
-.evv-num .mk-codepill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+:is(.evv-num, .evv-codecell) { display: block; max-width: 100%; }
+:is(.evv-num, .evv-codecell) .mk-code { max-width: 100%; }
+.evv-num .mk-code { align-items: flex-start; }
+:is(.evv-num, .evv-codecell) .mk-codepill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .evv-date { white-space: nowrap; }
 .evv-date.is-soon { color: #b45309; }
 .evv-date.is-over { color: #dc2626; }
