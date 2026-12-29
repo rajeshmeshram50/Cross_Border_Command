@@ -47,8 +47,8 @@ export function MkCodeChip({ children }: { children: ReactNode }) {
 }
 
 /** Two lines in a cell: bold value and a small grey line. */
-export function MkTwoLine({ title, sub, children }: { title?: ReactNode; sub?: ReactNode; children?: ReactNode }) {
-  return <div className="mk-2l">{title != null && <b>{title}</b>}{children}{sub != null && <small>{sub}</small>}</div>;
+export function MkTwoLine({ title, sub, center, children }: { title?: ReactNode; sub?: ReactNode; /** For a centred column. */ center?: boolean; children?: ReactNode }) {
+  return <div className={cx('mk-2l', center && 'is-center')}>{title != null && <b>{title}</b>}{children}{sub != null && <small>{sub}</small>}</div>;
 }
 
 /** Small pieces side by side. */
@@ -237,6 +237,24 @@ export function MkLine({ icon, teal, strong, kv, whatsapp, title, children }: {
 /** Small dot between two parts of one line. */
 export function MkLineSep() {
   return <i className="mk-line__sep" />;
+}
+
+/** A product or service: generic name and kind, then code, HSN / SAC and GST. */
+export function MkItem({ icon, name, generic, kind, code, taxLabel = 'HSN', tax, gst }: {
+  icon: ReactNode; name: string; generic?: string;
+  /** Kind of service, e.g. "Facility Services". */
+  kind?: string;
+  code?: string; taxLabel?: 'HSN' | 'SAC'; tax?: string; gst?: number | null;
+}) {
+  return (
+    <MkEntity icon={icon} title={name} fit>
+      {(generic || kind) && <MkLine>{generic && <MkLine teal><MkClip text={generic} max={30} /></MkLine>}{generic && kind && <MkLineSep />}{kind}</MkLine>}
+      <MkLine kv>
+        {code && <MkCodeChip>{code}</MkCodeChip>}<em>{taxLabel}</em>{tax || '—'}
+        {gst != null && <><MkLineSep /><em>GST</em>{gst}%</>}
+      </MkLine>
+    </MkEntity>
+  );
 }
 
 /** Small spinner in the text colour, for a busy cell button. */

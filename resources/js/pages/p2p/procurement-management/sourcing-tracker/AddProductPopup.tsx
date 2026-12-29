@@ -5,11 +5,12 @@
 import { useMemo, useState } from 'react';
 import {
   MasterChoice, MasterChoices, MasterField, MasterFormGrid, MasterIcon, MasterInput, MasterPicker, MasterPopup, MasterPopupButton,
-  MasterPopupCard, MasterPopupNote, MasterSelectField, type MasterPickOption,
+  MasterPopupCard, MasterPopupNote, MasterSelectField, MkCodeChip, MkPill, type MasterPickOption,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
-import { toInfo, type DraftProduct, type MasterProduct, type SourceType } from './data';
-import { AttachmentField, ProductCell, SegmentCell, TargetPriceInput, productIcon } from './StmBits';
+import { toInfo, type DraftProduct, type SourceType } from './data';
+import { AttachmentField, LoadFailed, ProductCell, SegmentCell, TargetPriceInput, productIcon } from './StmBits';
+import type { Lookups } from './useLookups';
 
 export type AddMode = { kind: SourceType | null; edit?: DraftProduct };
 
@@ -26,7 +27,7 @@ type Props = {
   mode: AddMode;
   /** The sourcing target's ID. */
   code: string;
-  catalogue: MasterProduct[] | null;
+  lookups: Lookups;
   /** Products already on the target. */
   list: DraftProduct[];
   onMode: (m: AddMode) => void;
@@ -34,18 +35,22 @@ type Props = {
   onDone: (rows: DraftProduct[]) => void;
 };
 
-export default function AddProductPopup({ mode, code, catalogue, list, onMode, onClose, onDone }: Props) {
+export default function AddProductPopup({ mode, code, lookups: { products: catalogue, failed, reload }, list, onMode, onClose, onDone }: Props) {
   const toast = useToast();
   const { kind, edit } = mode;
   const [items, setItems] = useState<DraftProduct[]>(edit?.source === 'master' ? [edit] : []);
   const [entry, setEntry] = useState<DraftProduct>(() => (edit?.source === 'manual' ? edit : newManual()));
   const patch = (key: string, p: Partial<DraftProduct>) => setItems(l => l.map(x => (x.key === key ? { ...x, ...p } : x)));
 
-  const onTarget = useMemo(() => new Set(list.map(p => p.code).filter(Boolean)), [list]);
-  const available = useMemo(() => (catalogue ?? []).filter(p => !onTarget.has(p.code)), [catalogue, onTarget]);
+  // By id, as a code can be empty in the Product Master; by code for older rows saved without the id.
+  const available = useMemo(() => {
+    const ids = new Set(list.map(p => p.productId)), codes = new Set(list.map(p => p.code).filter(Boolean));
+    return (catalogue ?? []).filter(p => !ids.has(p.id) && !codes.has(p.code));
+  }, [catalogue, list]);
   const options = useMemo<MasterPickOption[]>(() => available.map(p => ({
-    value: String(p.id), title: p.name, code: p.code, icon: productIcon(p), status: { label: 'Active', ok: true }, keywords: `${p.segment} ${p.hsn}`,
-    meta: [{ text: p.generic }, { text: p.segment }, { text: p.hsn && `HSN ${p.hsn}` }, { text: p.gst != null ? `GST ${p.gst}%` : null }, { text: p.uom && `UOM ${p.uom}` }],
+    value: String(p.id), title: p.name, desc: p.generic, icon: productIcon(p), keywords: p.code,
+    end: p.status && <MkPill tone={p.status === 'active' ? 'green' : 'grey'} dot>{p.status[0].toUpperCase() + p.status.slice(1)}</MkPill>,
+    meta: [{ icon: p.code && <MkCodeChip>{p.code}</MkCodeChip>, text: 'HSN', value: { text: p.hsn || '—' } }, { text: 'GST', value: { text: p.gst != null ? `${p.gst}%` : '—' } }, { text: p.segment }],
   })), [available]);
   const byId = useMemo(() => new Map(available.map(p => [String(p.id), p])), [available]);
   const pick = (ids: string[]) => setItems(prev => {
@@ -81,7 +86,7 @@ export default function AddProductPopup({ mode, code, catalogue, list, onMode, o
   const count = (s: SourceType) => list.filter(p => p.source === s).length;
 
   return (
-    <MasterPopup formHeader width={!kind ? 1000 : kind === 'master' ? 1320 : 900} className="mk-mt-pop stm" onClose={onClose}
+    <MasterPopup formHeader width={!kind ? 1000 : kind === 'master' ? 1320 : 900} className="mk-mt-pop mk-stm" onClose={onClose}
       icon={kind === 'master' ? MasterIcon.database(null) : kind === 'manual' ? MasterIcon.edit(null) : MasterIcon.box(null)}
       title={edit ? 'Edit Product' : kind ? TITLE[kind] : 'Add Product'}
       sub={`${edit ? 'Update the product for sourcing target' : kind ? 'Products to source for' : 'Choose the product source for'} ${code || 'this target'}`}
@@ -98,6 +103,7 @@ export default function AddProductPopup({ mode, code, catalogue, list, onMode, o
         )}
       </>}>
       <div className="mk-mt-form">
+        {kind === 'master' && !edit && failed.products && <LoadFailed what="The Product Master" onRetry={reload} />}
         {!kind && (
           <MasterPopupCard icon={MasterIcon.box(null)} title="Choose Product Source" sub="Where should the product come from? Pick one to continue">
             <MasterChoices>
@@ -118,7 +124,7 @@ export default function AddProductPopup({ mode, code, catalogue, list, onMode, o
             <div className="mk-mt-form">
               {!edit && (
                 <MasterField label="Products">
-                  <MasterPicker rowStatus keys chipOwnIcon options={options} selected={items.map(p => String(p.productId))} onChange={pick} loading={!catalogue} noun="product" pageSize={30}
+                  <MasterPicker keys chipOwnIcon menuClassName="mk-stm-prods" options={options} selected={items.map(p => String(p.productId))} onChange={pick} loading={!catalogue} noun="product" pageSize={30}
                     placeholder="Select products from the Product Master" groupTitle="Product Master" searchPlaceholder="Search by product name, code, HSN or segment…" />
                 </MasterField>
               )}
@@ -128,15 +134,15 @@ export default function AddProductPopup({ mode, code, catalogue, list, onMode, o
                     <div className="mk-pick__sel-hd"><b>{items.length} product{items.length === 1 ? '' : 's'} selected</b>
                       <button type="button" className="mk-pick__clr" onClick={() => setItems([])}>Clear all</button></div>
                   )}
-                  <div className="stm-sel">
+                  <div className="mk-stm-sel">
                     {items.map(p => (
-                      <div key={p.key} className={`stm-sel__row${edit ? ' is-fixed' : ''}`}>
+                      <div key={p.key} className={`mk-stm-sel__row${edit ? ' is-fixed' : ''}`}>
                         <ProductCell p={p} />
                         <SegmentCell p={p} />
                         {priceInput(p, 'Target price', price => patch(p.key, { price }))}
                         <AttachmentField c={p.clarity} name={p.name} onChange={clarity => patch(p.key, { clarity })} />
                         {!edit && (
-                          <button type="button" className="stm-file-rm is-sm" aria-label={`Remove ${p.name}`} title="Remove" onClick={() => setItems(l => l.filter(x => x.key !== p.key))}>{MasterIcon.x(12)}</button>
+                          <button type="button" className="mk-stm-file-rm is-sm" aria-label={`Remove ${p.name}`} title="Remove" onClick={() => setItems(l => l.filter(x => x.key !== p.key))}>{MasterIcon.x(12)}</button>
                         )}
                       </div>
                     ))}
@@ -149,7 +155,7 @@ export default function AddProductPopup({ mode, code, catalogue, list, onMode, o
 
         {kind === 'manual' && (
           <MasterPopupCard icon={MasterIcon.edit(null)} title="Product Details" sub="Enter a product that is not in the Product Master">
-            <MasterFormGrid cols={2} className="stm-gap12">
+            <MasterFormGrid cols={2} className="mk-stm-gap12">
               <MasterField label="Product Name" className="mk-span-full">
                 <MasterInput autoFocus maxLength={NAME_MAX} placeholder="e.g. Organic Moringa Leaf Powder 25kg" value={entry.name} onChange={e => setEntry(p => ({ ...p, name: e.target.value }))} />
               </MasterField>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import AttachPicker from '../../procurement-management/sourcing-tracker/AttachPicker';
+import AttachPicker from '../../../../components/attach-picker/AttachPicker';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { MasterPopup, MasterIcon } from '../../../../components/master-kit';
 import './media-drop.css';

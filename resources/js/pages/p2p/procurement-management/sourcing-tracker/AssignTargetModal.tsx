@@ -3,7 +3,7 @@
  * popup's place and comes back to it. Attachments picked here are uploaded on save.
  * Edit is the creator's: the assignee can change (the new one is notified) and a product with mapped suppliers stays.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   MasterAutoInput, MasterDateField, MasterField, MasterFieldSkeleton, MasterFormGrid, MasterIcon, MasterPicker, MasterPopup,
   MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupEmpty, MasterPopupNote, MasterPopupTableBox, MasterStages,
@@ -16,8 +16,9 @@ import AddProductPopup, { type AddMode } from './AddProductPopup';
 import { apiErrorMessage, apiFieldErrors } from './apiError';
 import { daysBetween, toDraft, todayIso, type ApiClarity, type ApiProduct, type DraftProduct, type SourceType, type SourcingTarget } from './data';
 import { dmy, initials } from './format';
-import { AttachmentCell, PriceCell, ProductCell, SegmentCell } from './StmBits';
+import { AttachmentCell, LoadFailed, PriceCell, ProductCell, SegmentCell } from './StmBits';
 import { uploadP2pFile } from './upload';
+import { useAbort } from './useAbort';
 import type { Lookups } from './useLookups';
 
 const PER_PAGE = 5;
@@ -43,10 +44,11 @@ type Props = {
 export default function AssignTargetModal({ initial, lookups, onClose, onSaved }: Props) {
   const toast = useToast();
   const isEdit = !!initial;
-  const { products: catalogue, members, reload } = lookups;
+  const { members, failed, reload } = lookups;
 
   const [step, setStep] = useState(1);
   const [code, setCode] = useState(initial?.code ?? '');
+  const [codeFailed, setCodeFailed] = useState(false);
   const [start, setStart] = useState(initial?.startDate || todayIso());
   const [due, setDue] = useState(initial?.dueDate ?? '');
   const [assignee, setAssignee] = useState(initial?.assigneeId ?? '');
@@ -60,14 +62,19 @@ export default function AssignTargetModal({ initial, lookups, onClose, onSaved }
   /** Set when the target's assignee has left: it must be given to someone else before it can be saved. */
   const [gone, setGone] = useState('');
 
+  const next = useAbort();
+  const loadCode = useCallback(() => {
+    const signal = next();
+    setCodeFailed(false);
+    api.get<{ data: { code: string } }>('/p2p/sourcing-targets/next-code', { signal })
+      .then(r => setCode(r.data.data.code), () => { if (!signal.aborted) setCodeFailed(true); });
+  }, [next]);
   useEffect(() => {
     reload();   // picks up products and people added since the page opened
-    let live = true;
-    if (!initial) {
-      api.get<{ data: { code: string } }>('/p2p/sourcing-targets/next-code').then(r => { if (live) setCode(r.data.data.code); }, () => {});
-    } else {
-      api.get<{ data: EditLoad }>(`/p2p/sourcing-targets/${encodeURIComponent(initial.code)}`).then(r => {
-        if (!live) return;
+    if (!initial) loadCode();
+    else {
+      const signal = next();
+      api.get<{ data: EditLoad }>(`/p2p/sourcing-targets/${encodeURIComponent(initial.code)}`, { signal }).then(r => {
         const d = r.data.data;
         const rows = [...(d.masterRows ?? []).map(p => toDraft(p, 'master')), ...(d.manualRows ?? []).map(p => toDraft(p, 'manual'))];
         setList(rows);
@@ -81,25 +88,28 @@ export default function AssignTargetModal({ initial, lookups, onClose, onSaved }
         } else setAssignee(d.assigneeId ?? '');
         setLoading(false);
       }, e => {
-        if (!live) return;
+        if (signal.aborted) return;
         toast.error('Couldn’t open the sourcing target', apiErrorMessage(e, 'Please try again.'));
         onClose();
       });
     }
-    return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const people = useMemo<MasterPickOption[]>(() => {
     const opts = (members ?? []).map(m => ({
-      value: String(m.id), title: m.name, initials: initials(m.name), code: m.code ?? undefined, meta: [{ text: m.department }, { text: m.role }],
+      value: String(m.id), title: m.name, initials: initials(m.name), code: m.code ?? undefined,
+      sub: [m.designation, m.department].filter(Boolean).join(' · '),
+      meta: [{ icon: MasterIcon.briefcase(null), text: m.department }, { icon: MasterIcon.user(null), text: m.designation }, { icon: MasterIcon.shield(null), text: m.primaryRole }],
     }));
     // The current assignee may be outside this branch's list; keep them pickable.
     if (initial?.assigneeId && !gone && !opts.some(o => o.value === initial.assigneeId)) {
-      opts.unshift({ value: initial.assigneeId, title: initial.assignedTo, initials: initials(initial.assignedTo), code: undefined, meta: [] });
+      opts.unshift({ value: initial.assigneeId, title: initial.assignedTo, initials: initials(initial.assignedTo), code: undefined, sub: '', meta: [] });
     }
     return opts;
   }, [members, initial, gone]);
+
+  const who = people.find(p => p.value === assignee);
 
   const days = due ? daysBetween(start, due) : null;
   const problems = () => {
@@ -168,7 +178,7 @@ export default function AssignTargetModal({ initial, lookups, onClose, onSaved }
         source: groups.master.length ? 'master' : 'manual', due_date: due, assignee_id: assignee,
         products: list.map((p, i) => ({
           ...(p.id ? { id: p.id } : {}), from: p.source, uom: p.uom || null, target_price: p.price || null, clarity: clarity[i],
-          ...(p.source === 'manual' ? { name: p.name } : { code: p.code, product_id: p.productId }),
+          ...(p.source === 'manual' ? { name: p.name } : { code: p.code || null, product_id: p.productId ?? null }),
         })),
       };
       const res = initial
@@ -184,12 +194,12 @@ export default function AssignTargetModal({ initial, lookups, onClose, onSaved }
   };
 
   if (adding) {
-    return <AddProductPopup mode={adding} code={code} catalogue={catalogue} list={list} onMode={setAdding} onClose={() => setAdding(null)} onDone={applyProducts} />;
+    return <AddProductPopup mode={adding} code={code} lookups={lookups} list={list} onMode={setAdding} onClose={() => setAdding(null)} onDone={applyProducts} />;
   }
 
   const saveLabel = isEdit ? 'Update Sourcing Target' : 'Assign Sourcing Target';
   return (
-    <MasterPopup formHeader width={1300} className="mk-mt-pop stm stm-wide" icon={MasterIcon.target(null)} busy={saving} onClose={onClose}
+    <MasterPopup formHeader width={1300} className="mk-mt-pop mk-stm" icon={MasterIcon.target(null)} busy={saving} onClose={onClose}
       title={isEdit ? `Edit Sourcing Target · ${initial.code}` : 'Assign Sourcing Target'} sub={SUBS[step - 1]}
       stages={<MasterStages steps={STEPS} current={step} reached={2} onGoto={goTo} />}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>
@@ -205,22 +215,25 @@ export default function AssignTargetModal({ initial, lookups, onClose, onSaved }
         </MasterPopupButton>
       </>}>
       <div className="mk-mt-form">
+        {step === 1 && codeFailed && <LoadFailed what="The next Sourcing Target ID (it is still given on save)" onRetry={loadCode} />}
+        {step === 1 && failed.members && <LoadFailed what="The team members" onRetry={reload} />}
         {step === 1 ? (
           <MasterPopupCard icon={MasterIcon.target(null)} title="Sourcing Target Details" sub="Sourcing Target ID is generated automatically — set the TAT and choose who will source it">
-            <MasterFormGrid cols={4} className="stm-gap12">
+            <MasterFormGrid cols={4} className="mk-stm-gap12">
               {loading ? [40, 45, 50, 45].map((w, i) => <MasterFieldSkeleton key={i} label={w} />) : <>
                 <MasterField label="Sourcing Target ID"><MasterAutoInput value={code} label="Sourcing Target ID" /></MasterField>
-                <MasterField label="Start Date" extra={start === todayIso() && <span className="stm-lbl">{MasterIcon.lock(9, 2.4)}Today</span>}>
-                  <div className="stm-lock">{MasterIcon.calendar(14)}{dmy(start)}{MasterIcon.lock(13)}</div>
+                <MasterField label="Start Date" extra={start === todayIso() && <span className="mk-stm-lbl">{MasterIcon.lock(9, 2.4)}Today</span>}>
+                  <div className="mk-stm-lock">{MasterIcon.calendar(14)}{dmy(start)}{MasterIcon.lock(13)}</div>
                 </MasterField>
-                <MasterField label="Sourcing TAT" required error={err.due} extra={days != null && days >= 0 && <span className="stm-lbl is-days">{days} day{days === 1 ? '' : 's'}</span>}>
-                  <span className="stm-ctl">{MasterIcon.calendar(14)}<MasterDateField value={due} minDate={start} invalid={!!err.due} placeholder="Select target date"
+                <MasterField label="Sourcing TAT" required error={err.due} extra={days != null && days >= 0 && <span className="mk-stm-lbl is-days">{days} day{days === 1 ? '' : 's'}</span>}>
+                  <span className="mk-stm-ctl">{MasterIcon.calendar(14)}<MasterDateField value={due} minDate={start} invalid={!!err.due} placeholder="Select target date"
                     onChange={v => { setDue(v); setErr(p => ({ ...p, due: undefined })); }} /></span>
                 </MasterField>
                 <MasterField label="Assigned To" required error={err.assignee}>
-                  <span className="stm-ctl">{MasterIcon.user(14)}<MasterPicker single keys options={people} selected={assignee ? [assignee] : []} loading={!members} noun="team member"
-                    onChange={v => { setAssignee(v[0] ?? ''); setErr(p => ({ ...p, assignee: undefined })); }} pageSize={30} menuMinWidth={440}
-                    placeholder="Select sourcing executive" groupTitle="Sourcing Team" groupHint="Department · Role" searchPlaceholder="Search name, code, department or role…" /></span>
+                  <span className="mk-stm-ctl">{!who && MasterIcon.user(14)}<MasterPicker single keys options={people} selected={assignee ? [assignee] : []} loading={!members} noun="team member"
+                    onChange={v => { setAssignee(v[0] ?? ''); setErr(p => ({ ...p, assignee: undefined })); }} pageSize={30} menuMinWidth={640}
+                    flat snug softCode hideCount showIcon chipIcon={who?.initials} menuClassName="mk-stm-people"
+                    placeholder="Select sourcing executive" groupTitle={`Sourcing Team · ${people.length} member${people.length === 1 ? '' : 's'}`} groupHint="Department · Designation · Role" searchPlaceholder="Search by name, code, department, designation or role" /></span>
                 </MasterField>
               </>}
             </MasterFormGrid>

@@ -304,3 +304,90 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
 .mk-f__file-link > i:last-child { font-size: 11px; }
 .mk-f__file-link:hover { border-color: #67d4e6; color: #0891b2; }
 [data-bs-theme="dark"] .mk-f__file-link { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); color: #67e8f9; }
+
+/* ── Planner look (mk-mt-page, mk-mt-pop, mk-mt-form): Sales Meeting Planner, Sourcing Target Management, RFQ ── */
+/* Meeting form fields (prototype .cpo-fg 8/14 gap, .cpo-f label→box 8px, agenda 84px) */
+.mk-pop.mk-mt-pop .mk-mt-form :is(.mk-grid-2, .mk-grid-3) { gap: 8px 14px; }
+.mk-pop.mk-mt-pop .mk-mt-form .mk-f { gap: 8px; }
+.mk-pop.mk-mt-pop .mk-mt-form textarea.mk-input { min-height: 84px; }
+/* Character counter sits below the field at the right (prototype .mtf-cnt), not inside the box */
+.mk-pop.mk-mt-pop .mk-f__count { position: static; display: block; margin-top: 8px; text-align: right; }
+.mk-pop.mk-mt-pop .mk-f__box > .mk-input { padding-right: 13px; }
+.mk-pop.mk-mt-pop .mk-f__box > textarea.mk-input { padding-bottom: 10px; }
+/* Text fields and textareas (name, email, contact, venue, agenda, remarks) and the date field: typed / chosen text
+   11.5px / 700, placeholder 11.5px / 500 */
+.mk-pop.mk-mt-pop :is(input.mk-input, textarea.mk-input, .mk-mt-dt) { font-size: 11.5px; font-weight: 700; }
+.mk-pop.mk-mt-pop :is(input.mk-input, textarea.mk-input)::placeholder { font-size: 11.5px; font-weight: 500; }
+
+/* ── Sourcing Target Management (mk-stm) ── */
+.mk-pop.mk-stm .mk-mt-form :is(.mk-grid-2, .mk-grid-3, .mk-grid-4) { gap: 8px 14px; }
+.mk-pop.mk-stm .mk-mt-form .mk-stm-gap12 { gap: 8px 12px; }
+.mk-stm .mk-f__plus { width: 28px; margin-left: 6px; border-radius: 8px; }
+/* ── Fields ── */
+.mk-stm-lock { display: flex; align-items: center; gap: 9px; box-sizing: border-box; height: 42px; padding: 0 12px; border: 1px dashed #cdeef5; border-radius: 12px; background: linear-gradient(135deg, #f4f9fb, #f8fbfc); font: 700 11.5px/1 var(--mk-font); color: var(--mk-stm-ink); }
+.mk-stm-lock svg { flex-shrink: 0; color: #0891b2; }
+.mk-stm-lock svg:last-child { margin-left: auto; color: #94a3b8; }
+.mk-stm-lbl { display: inline-flex; align-items: center; gap: 3px; margin-left: 2px; padding: 0 7px; border: 1px solid #e2e8f0; border-radius: 999px; background: #f1f5f9; font: 700 9.5px/15px var(--mk-font); letter-spacing: .02em; text-transform: none; color: #64748b; }
+.mk-stm-lbl.is-days { margin-left: auto; border-color: #a5e9f3; background: #ecfeff; color: #0e7490; }
+/* A dropdown or date field with an icon in front */
+.mk-stm-ctl { position: relative; display: block; }
+.mk-stm-ctl > svg:first-child { position: absolute; left: 14px; top: 14px; z-index: 1; color: #0891b2; pointer-events: none; }
+.mk-stm-ctl :is(.mk-pick__trig, .master-datepicker-toggle) { padding-left: 38px; }
+.mk-stm-ctl > .mk-pick__trig:first-child { padding-left: 8px; }
+.mk-stm .mk-stm-ctl .master-datepicker-toggle { padding-right: 8px; border: 1.5px solid #dfeaf0; border-radius: 12px; background: #fbfdfe; }
+.mk-stm .mk-stm-ctl .master-datepicker-toggle.open { border-color: var(--mk-field-focus); box-shadow: var(--mk-field-open-ring); }
+.mk-stm .has-error .mk-stm-ctl .master-datepicker-toggle { border-color: #ef4444; }
+.mk-stm .mk-stm-ctl .master-datepicker-placeholder { font-weight: 500; color: #94a3b8; opacity: 1; }
+.mk-stm .mk-stm-ctl .master-datepicker-value { font-weight: 700; }
+.mk-stm .mk-stm-ctl .master-datepicker-icon { flex: 0 0 26px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: #ecfeff; color: #0891b2; font-size: 0; }
+.mk-stm .mk-stm-ctl .master-datepicker-icon::before {
+  content: ''; width: 14px; height: 14px; background: currentColor;
+  -webkit-mask: var(--mk-stm-chev) center / 14px no-repeat; mask: var(--mk-stm-chev) center / 14px no-repeat;
+}
+.mk-stm-ctl { --mk-stm-chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E"); }
+.mk-stm-ctl.is-tile > svg:first-child { left: 10px; top: 9px; box-sizing: border-box; width: 24px; height: 24px; padding: 6px; border-radius: 7px; color: #fff; background: var(--mk-stm-solid); }
+.mk-stm-ctl.is-tile .master-datepicker-toggle { padding-left: 42px; }
+.mk-stm .mk-stm-ctl.is-tile .master-datepicker-icon { background: none; color: #64748b; }
+/* Target price: "₹ INR" chip, the amount, "/ Bag" */
+.mk-stm-tp { display: flex; align-items: center; box-sizing: border-box; width: 100%; height: 42px; margin: 0; padding: 0 12px 0 6px; border: 1px solid #dfeaf0; border-radius: 12px; background: #fbfdfe; box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04); font-family: var(--mk-font); transition: border-color .15s, box-shadow .15s; }
+.mk-stm-tp:focus-within { border-color: var(--mk-field-focus); box-shadow: var(--mk-field-open-ring); }
+.mk-stm-tp span { flex-shrink: 0; display: grid; place-items: center; height: 28px; padding: 0 9px; border: 1px solid #bfe9f1; border-radius: 8px; background: #ecfeff; font-size: 11.5px; font-weight: 800; color: #0e7490; }
+.mk-stm-tp input { flex: 1; min-width: 0; height: 100%; padding: 0 10px; border: 0; outline: 0; background: none; font: 700 11.5px var(--mk-font); color: var(--mk-stm-ink); }
+.mk-stm-tp input::placeholder { font-weight: 500; color: #94a3b8; }
+.mk-stm-tp em { flex-shrink: 0; font: 600 11.5px/1 var(--mk-font); color: var(--mk-stm-sub); }
+.mk-stm-cols5 { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px 14px; }
+@media (max-width: 880px) { .mk-stm .mk-stm-cols5 { grid-template-columns: 1fr 1fr; } }
+
+/* ── New Supplier: calculated prices ── */
+.mk-stm-calc { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.mk-stm-calc > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 9px 12px; border: 1px solid #e0f2f6; border-radius: 10px; background: #f6fcfd; }
+.mk-stm-calc span { font: 800 9.5px/1.4 var(--mk-font); letter-spacing: .07em; text-transform: uppercase; color: #64748b; }
+.mk-stm-calc b { overflow: hidden; text-overflow: ellipsis; font: 800 13.5px/1.35 var(--mk-font); color: #0f172a; }
+.mk-stm-calc small { font: 600 10px/1.4 var(--mk-font); color: #94a3b8; }
+.mk-stm-calc > .is-total { border-color: #b2ebf2; background: linear-gradient(135deg, #ecfeff, #e0f7fa); }
+.mk-stm-calc > .is-total b, .mk-stm-calc b.is-at { color: #0e7490; }
+.mk-stm-calc b.is-none { color: #cbd5e1; }
+.mk-stm-calc b.is-below { color: #047857; }
+.mk-stm-calc b.is-above { color: #b45309; }
+@media (max-width: 720px) { .mk-stm-calc { grid-template-columns: 1fr 1fr; } }
+
+/* Dark mode */
+[data-bs-theme="dark"] :is(.mk-stm-lock, .mk-stm-tp, .mk-stm .mk-stm-ctl .master-datepicker-toggle) { background: var(--mk-d-field); border-color: var(--mk-d-field-line); box-shadow: none; }
+[data-bs-theme="dark"] .mk-stm .mk-stm-ctl:not(.is-tile) .master-datepicker-icon { color: #67e8f9; background: rgba(34, 211, 238, .12); }
+[data-bs-theme="dark"] .mk-stm-calc > div { background: var(--mk-d-card); border-color: var(--mk-d-line); }
+[data-bs-theme="dark"] .mk-stm-calc b { color: #e2e8f0; }
+[data-bs-theme="dark"] .mk-stm-calc > .is-total { background: rgba(34, 211, 238, .08); border-color: rgba(34, 211, 238, .3); }
+
+/* ── MasterPriceInput: the currency picker inside the price frame ── */
+.mk-price { display: flex; align-items: center; box-sizing: border-box; width: 100%; height: 42px; padding: 0 4px 0 6px; border: 1px solid #dfeaf0; border-radius: 12px; background: #fbfdfe; transition: border-color .15s, box-shadow .15s; }
+.mk-price:focus-within { border-color: var(--mk-field-focus); box-shadow: var(--mk-field-open-ring); }
+.mk-price > input { flex: 1; min-width: 0; height: 100%; padding: 0 8px; border: 0; outline: 0; background: none; font: 700 11.5px var(--mk-font); color: #0c2c3a; }
+.mk-price > input::placeholder { font-weight: 500; color: #94a3b8; }
+.mk-price .mk-select { flex: 0 0 72px; min-width: 0; }
+.mk-price .mk-select .master-select-wrap .master-select-toggle { height: 28px; min-height: 28px; padding: 0 4px 0 8px; gap: 4px; border: 1px solid #bfe9f1; border-radius: 8px; background: #ecfeff; box-shadow: none; }
+.mk-price .mk-select .master-select-value-text { font-weight: 800; color: #0e7490; }
+.mk-price .mk-select .master-select-chev { width: 18px; height: 18px; flex-basis: 18px; background: none; }
+[data-bs-theme="dark"] .mk-price .mk-select .master-select-wrap .master-select-toggle { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-price { background: var(--mk-d-field); border-color: var(--mk-d-field-line); }
+[data-bs-theme="dark"] .mk-price > input { color: #e2e8f0; }
+[data-bs-theme="dark"] .mk-price .mk-select .master-select-value-text { color: #67e8f9; }

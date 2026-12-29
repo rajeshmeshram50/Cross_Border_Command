@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../../../api';
 import { toInfo, type ApiProduct, type MasterProduct, type Member } from './data';
+import { useAbort } from './useAbort';
 
 export type Lookups = {
   /** null while loading. */
   products: MasterProduct[] | null;
   members: Member[] | null;
+  /** The last read failed; the list is then empty, or what was loaded before. `reload` tries again. */
+  failed: { products: boolean; members: boolean };
   /** Reads both again unless they are under a minute old; what is loaded stays on screen meanwhile. */
   reload: () => void;
 };
@@ -16,18 +19,29 @@ const FRESH_MS = 60_000;
 export function useLookups(warm: boolean): Lookups {
   const [products, setProducts] = useState<MasterProduct[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
-  const seq = useRef(0);
+  const [failed, setFailed] = useState({ products: false, members: false });
+  const next = useAbort();
   const readAt = useRef(0);
   const reload = useCallback(() => {
     if (Date.now() - readAt.current < FRESH_MS) return;
     readAt.current = Date.now();
-    const mine = ++seq.current;
-    const live = () => mine === seq.current;
-    api.get<{ data: ApiProduct[] }>('/p2p/products')
-      .then(r => { if (live()) setProducts(r.data.data.map(p => ({ ...toInfo(p), id: p.id, suppliers: p.supplierCount ?? 0 }))); }, () => { readAt.current = 0; if (live()) setProducts(p => p ?? []); });
-    api.get<{ data: Member[] }>('/p2p/team-members')
-      .then(r => { if (live()) setMembers(r.data.data); }, () => { readAt.current = 0; if (live()) setMembers(m => m ?? []); });
-  }, []);
+    const signal = next();
+    const fail = (which: keyof Lookups['failed']) => {
+      if (signal.aborted) return;
+      readAt.current = 0;
+      setFailed(f => ({ ...f, [which]: true }));
+    };
+    setFailed({ products: false, members: false });
+    // Empty after a failed read: loading again.
+    setProducts(p => (p?.length ? p : null));
+    setMembers(m => (m?.length ? m : null));
+    api.get<{ data: ApiProduct[] }>('/p2p/products', { signal })
+      .then(r => setProducts(r.data.data.map(p => ({ ...toInfo(p), id: p.id, suppliers: p.supplierCount ?? 0, status: p.status ?? '' }))))
+      .catch(() => { fail('products'); if (!signal.aborted) setProducts(p => p ?? []); });
+    api.get<{ data: Member[] }>('/p2p/team-members', { signal })
+      .then(r => setMembers(r.data.data))
+      .catch(() => { fail('members'); if (!signal.aborted) setMembers(m => m ?? []); });
+  }, [next]);
   useEffect(() => { if (warm) reload(); }, [warm, reload]);
-  return useMemo(() => ({ products, members, reload }), [products, members, reload]);
+  return useMemo(() => ({ products, members, failed, reload }), [products, members, failed, reload]);
 }

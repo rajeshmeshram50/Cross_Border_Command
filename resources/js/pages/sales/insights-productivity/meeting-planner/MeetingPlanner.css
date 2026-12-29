@@ -1,77 +1,7 @@
 /* Sales Meeting Planner: page toolbar, list cells, popups (info tiles, history, red Cancel theme, mode cards).
-   Planner-only styles live here and in MeetingCalendar.css, not in the master-kit files. Classes "mk-mt-". */
+   Planner-only styles; the page and popup look shared with the P2P screens is in the Master Kit's css (mk-mt). */
 
-/* ── Palette: colours used more than once, here and in MeetingCalendar.css ── */
-:root {
-  --mt-ink: #0c2c3a;          /* titles and values */
-  --mt-text: #0f172a;
-  --mt-body: #334155;
-  --mt-slate: #64748b;
-  --mt-muted: #6a869c;        /* labels, hints */
-  --mt-subtle: #45707f;
-  --mt-nil: #94a3b8;          /* empty value, struck-through name */
-  --mt-edge: #d7eef4;         /* card / switch borders */
-  --mt-line: #e3f2f6;         /* dividers, calendar cells and bars */
-  --mt-line-soft: #e1f1f6;    /* calendar cards and list items */
-  --mt-tile-line: #e2f3f6;    /* info / history tile borders */
-  --mt-hover: #a5e6f1;        /* hover border, soft teal border */
-  --mt-tag-edge: #a5e8f2;     /* small tags, mode card hover */
-  --mt-soft: #ecfeff;         /* soft teal fill */
-  --mt-tile: #f7fcfd;         /* info / history tile fill */
-  /* Icon tiles, avatars and active states: the app's header build, dark teal on the left fading to light cyan on the
-     right, with the top-half gloss (kit --mk-grad-btn, same as the header button, Edit action and list avatars). */
-  --mt-grad: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
-  --mt-grad-2: var(--mt-grad);
-  --mt-band: linear-gradient(120deg, #0b4f63 0%, var(--mk-teal-700) 40%, var(--mk-teal-600) 75%, var(--mk-teal-400) 100%);
-  --mt-glow: rgba(8, 145, 178, .9);
-
-  /* Status dots + rings: list pills, popup pills and the calendar chips / pills / timeline. */
-  --mt-pend: #f59e0b;          --mt-pend-ring: rgba(245, 158, 11, .18);  --mt-pend-bg: #fef3c7;
-  --mt-post: var(--mk-teal-500); --mt-post-ring: rgba(6, 182, 212, .18);
-  --mt-done: #10b981;          --mt-done-ring: rgba(16, 185, 129, .18);
-  --mt-can: #ef4444;           --mt-can-ring: rgba(239, 68, 68, .18);
-  --mt-od: #e11d48;            --mt-od-ring: rgba(225, 29, 72, .18);
-
-  /* Red Cancel theme */
-  --mt-red: #e11d48;
-  --mt-red-ink: #be123c;
-  --mt-red-deep: #9f1239;
-  --mt-red-edge: #fecdd3;
-  --mt-red-line: #ffe4e6;
-  --mt-red-soft: #fff1f2;
-  --mt-red-fill: #fffafa;
-  --mt-red-focus: #fb7185;
-}
-[data-bs-theme="dark"] {
-  --mt-d-text: #e2e8f0;
-  --mt-d-body: #cbd5e1;
-  --mt-d-accent: #67e8f9;
-  --mt-d-label: #7fb3c3;
-  --mt-d-soft: rgba(34, 211, 238, .1);
-  --mt-d-edge: rgba(34, 211, 238, .3);
-  --mt-d-band: linear-gradient(120deg, #0a2a35 0%, #0c3a48 55%, #0e4a5c 100%);
-  --mt-d-red: #fda4af;
-  --mt-d-red-soft: rgba(244, 63, 94, .12);
-  --mt-d-red-edge: rgba(244, 63, 94, .32);
-  --mt-pend-bg: rgba(245, 158, 11, .14);
-}
-
-/* ── Toolbar: search takes the free room; list / calendar view switch ── */
-/* Planner: 8px between the main tabs, like the sub-tabs and the other gaps on the page (kit default is 5px) */
-.mk-mt-page .mk-tabs { gap: 8px; }
-/* Header icon: dark on the left, light on the right, like the planner's other icons and buttons (kit --mk-grad-icon runs the other way) */
-.mk-mt-page .mk-strip__avatar { background: var(--mt-grad); }
-[data-bs-theme="dark"] .mk-mt-page .mk-strip__avatar { background: rgba(34, 211, 238, .14); }
-/* Active sub-tab icon and the header's status dot: the same dark-left, light-right direction (kit runs them light to dark) */
-.mk-mt-page .mk-stab.is-on .mk-stab__ico { background: var(--mt-grad); }
-.mk-mt-page .mk-strip__dot { background: linear-gradient(135deg, #22c55e, #4ade80); }
-/* 8px left/right padding like the CLM pages (kit .mk-stabs--list is 20px) */
-.mk-mt-page .mk-stabs--list { padding-inline: 8px; }
-/* List empty state icon: soft teal shadow and gradient, the CLM list pages' treatment (clm-list-pane.css .clp-empty) */
-.mk-mt-page .mk-lempty__ico { margin-bottom: 6px; border-radius: 19px; background: linear-gradient(150deg, #ecfeff, #cffafe); box-shadow: 0 12px 28px -10px rgba(8, 145, 178, .35), inset 0 1px 0 rgba(255, 255, 255, .85); }
-[data-bs-theme="dark"] .mk-mt-page .mk-lempty__ico { color: #22d3ee; background: linear-gradient(150deg, #134452, #0f2f3a); box-shadow: 0 12px 28px -10px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .05); }
-.mk-mt-page .mk-toolbar__tools { flex: 1; min-width: 0; justify-content: flex-end; }
-.mk-mt-page .mk-toolbar__tools .mk-search { flex: 1; max-width: none; }
+/* ── Toolbar: list / calendar view switch ── */
 .mk-viewsw { display: inline-flex; align-items: center; gap: 4px; height: 48px; padding: 3px; flex-shrink: 0; border-radius: 12px; background: #f4fbfd; border: 1px solid var(--mt-edge); }
 .mk-viewsw__b { width: 42px; height: 40px; border: 0; border-radius: 9px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: #5b8796; background: transparent; cursor: pointer; transition: color .15s, background .15s; }
 .mk-viewsw__b:hover { color: var(--mk-teal-600); background: #e0f7fb; }
@@ -149,17 +79,11 @@
 [data-bs-theme="dark"] .mk-mt-tbl .mk-stack .mk-line svg { color: var(--mt-d-accent); }
 
 /* ── Popups: form stack, info tiles, status history ── */
-.mk-mt-form { display: flex; flex-direction: column; gap: var(--mk-gap); }
 .mk-mt-info { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--mk-gap); }
-.mk-mt-info__it { display: flex; flex-direction: column; gap: 8px; padding: 8px 11px; border-radius: 12px; background: #f6fbfd; border: 1px solid var(--mt-line-soft); min-width: 0; }
 .mk-mt-info__it.is-s2 { grid-column: span 2; }
 .mk-mt-info__it.is-full { grid-column: 1 / -1; }
-/* Font sheet, read-only summary (kit .mk-prev-cell): label 9.5px / 800 capitals, value 12px / 650 */
-.mk-mt-info__it > span { font: 800 9.5px/1.2 var(--mk-font); letter-spacing: .05em; text-transform: uppercase; color: var(--mt-subtle); }
-.mk-mt-info__it > b { font: 650 12px/1.35 var(--mk-font); color: var(--mt-text); word-break: break-word; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .mk-mt-nil { color: var(--mt-nil); }
 .mk-mt-clip { display: block; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.mk-mt-pre { white-space: pre-wrap; line-height: 1.5; }
 .mk-mt-a { color: inherit; text-decoration: none; word-break: break-all; }
 .mk-mt-a:hover { color: var(--mk-teal-700); text-decoration: underline; }
 @media (max-width: 640px) { .mk-mt-info { grid-template-columns: 1fr 1fr; } .mk-mt-info__it.is-s2 { grid-column: 1 / -1; } }
@@ -175,44 +99,10 @@
 .mk-mt-hist__b p { margin: 2px 0 0; font: 500 12px/1.45 var(--mk-font); color: var(--mt-body); }
 .mk-mt-hist__at { text-align: right; white-space: nowrap; }
 /* Dark mode */
-[data-bs-theme="dark"] :is(.mk-mt-hist__b b, .mk-mt-info__it > b) { color: var(--mt-d-text); }
+[data-bs-theme="dark"] .mk-mt-hist__b b { color: var(--mt-d-text); }
 [data-bs-theme="dark"] .mk-mt-hist__b p { color: var(--mt-d-body); }
-[data-bs-theme="dark"] :is(.mk-mt-info__it, .mk-mt-hist__it) { background: var(--mk-d-field); border-color: var(--mk-d-line); }
-[data-bs-theme="dark"] .mk-mt-info__it > span { color: var(--mt-d-label); }
+[data-bs-theme="dark"] .mk-mt-hist__it { background: var(--mk-d-field); border-color: var(--mk-d-line); }
 [data-bs-theme="dark"] .mk-mt-a:hover { color: var(--mt-d-accent); }
-
-/* ── Every planner popup: prototype .mtf-ov shell spacing (radius 26, header 16/22, body 8/16, footer 8/20 gap 12) ── */
-.mk-pop.mk-mt-pop { border-radius: 26px; }
-.mk-pop.mk-mt-pop .mk-pop-hd { padding: 16px 22px; }
-.mk-pop.mk-mt-pop .mk-pop-bd { padding: 8px 16px; }
-.mk-pop.mk-mt-pop .mk-pop-ft { gap: 12px; padding: 8px 20px; }
-.mk-pop.mk-mt-pop .mk-pop-ft__btns { gap: 12px; }
-/* Prototype .cpo-hd__x 32px, .cpo-btn 42px, .whm-card 8/16/8/20 with a 30px .whm-sec__ico (gap 10) */
-/* Font sheet: popup close button 40×40 (icon 14px) */
-.mk-pop.mk-mt-pop .mk-pop-hd__x { width: 40px; height: 40px; }
-/* Font sheet: all buttons 11.5px */
-.mk-pop.mk-mt-pop .mk-pop-ft .mk-pop-btn { font-size: 11.5px; font-weight: 700; }
-.mk-pop.mk-mt-pop .mk-pop-card { padding: 8px 16px 8px 20px; }
-.mk-pop.mk-mt-pop .mk-pop-card__bar { gap: 10px; }
-/* Font sheet: card icon 14px in a 34×34 tile */
-.mk-pop.mk-mt-pop .mk-pop-card__ico { width: 34px; height: 34px; border-radius: 10px; }
-/* The 34px icon overhangs the 33px title block by 1px each side instead of stretching the bar, and the bar is 0.25px
-   shorter below, so the form body stays at the prototype height (508.4px). */
-.mk-pop.mk-mt-pop .mk-pop-card__ico { margin-block: -1px; }
-.mk-pop.mk-mt-pop .mk-pop-card__bar { padding-bottom: 7.75px; }
-.mk-pop.mk-mt-pop .mk-pop-card__sub { margin-top: 1px; }
-/* Meeting form fields (prototype .cpo-fg 8/14 gap, .cpo-f label→box 8px, agenda 84px) */
-.mk-pop.mk-mt-pop .mk-mt-form :is(.mk-grid-2, .mk-grid-3) { gap: 8px 14px; }
-.mk-pop.mk-mt-pop .mk-mt-form .mk-f { gap: 8px; }
-.mk-pop.mk-mt-pop .mk-mt-form textarea.mk-input { min-height: 84px; }
-/* Character counter sits below the field at the right (prototype .mtf-cnt), not inside the box */
-.mk-pop.mk-mt-pop .mk-f__count { position: static; display: block; margin-top: 8px; text-align: right; }
-.mk-pop.mk-mt-pop .mk-f__box > .mk-input { padding-right: 13px; }
-.mk-pop.mk-mt-pop .mk-f__box > textarea.mk-input { padding-bottom: 10px; }
-/* Text fields and textareas (name, email, contact, venue, agenda, remarks) and the date field: typed / chosen text
-   11.5px / 700, placeholder 11.5px / 500 */
-.mk-pop.mk-mt-pop :is(input.mk-input, textarea.mk-input, .mk-mt-dt) { font-size: 11.5px; font-weight: 700; }
-.mk-pop.mk-mt-pop :is(input.mk-input, textarea.mk-input)::placeholder { font-size: 11.5px; font-weight: 500; }
 
 /* ── Action popups (Complete / Postpone / Cancel): cards stacked with the kit's 8px gap ── */
 .mk-pop.mk-mt-act .mk-pop-bd { display: flex; flex-direction: column; gap: var(--mk-gap); }

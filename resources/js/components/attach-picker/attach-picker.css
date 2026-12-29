@@ -1,7 +1,6 @@
-/* "Add attachment" menu (AttachPicker: Upload file / Take photo) for the Clarity document and the
-   New Supplier business card. Same look as the app's shared attachment menu in p2p-common.css,
-   kept under this module's own sta-att name so it never restyles that shared menu on other P2P
-   screens. Portalled to <body>, z-index 3200: above the clarity popup and Map Supplier (3000). */
+/* "Add attachment" menu (AttachPicker: Upload file / Take photo). Same look as the app's shared attachment menu in
+   p2p-common.css, kept under its own sta-att name so it never restyles that one. Portalled to <body>, z-index 3200:
+   above the popups and forms that open it. */
 .sta-att {
   position: fixed;
   z-index: 3200;
@@ -134,13 +133,10 @@
   border-top-color: rgba(34, 211, 238, .14);
 }
 
-/* Take photo — the shared CameraCaptureModal's backdrop (.spi-mdl-backdrop) gets its base layout
-   (fixed, full screen, centred, dimmed) from p2p-common.css, which this module does not load. Without
-   it the camera rendered as a plain block at the bottom of the page, BEHIND the clarity popup.
-   The same base rule, copied here and scoped to the camera (.cam-layer) on this page and the
-   Add/Edit Product popup (which also uses AttachPicker);
-   camera-capture.css keeps its own z-index 12000, above every popup of this module. */
-body:has(.sct-page, .apm-modal) .spi-mdl-backdrop.cam-layer {
+/* Take photo: the shared CameraCaptureModal's backdrop gets its base layout (fixed, full screen, centred, dimmed) from
+   p2p-common.css, which not every page with this menu loads. The same rule, scoped to the camera (.cam-layer);
+   camera-capture.css keeps its own z-index 12000. */
+.spi-mdl-backdrop.cam-layer {
     position: fixed;
     inset: 0;
     display: flex;
@@ -152,13 +148,13 @@ body:has(.sct-page, .apm-modal) .spi-mdl-backdrop.cam-layer {
     overflow-y: auto;
 }
 
-[data-bs-theme="dark"] body:has(.sct-page, .apm-modal) .spi-mdl-backdrop.cam-layer {
+[data-bs-theme="dark"] .spi-mdl-backdrop.cam-layer {
     background: rgba(0, 6, 16, .7);
 }
 
 /* Phones: the whole screen is the camera (as camera-capture.css intends). */
 @media (max-width: 640px) {
-    body:has(.sct-page, .apm-modal) .spi-mdl-backdrop.cam-layer {
+    .spi-mdl-backdrop.cam-layer {
         padding: 0;
     }
 }

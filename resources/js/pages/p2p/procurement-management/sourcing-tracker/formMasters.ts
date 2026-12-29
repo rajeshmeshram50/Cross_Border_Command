@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import api from '../../../../api';
 
 /* Masters for the Map Supplier forms: GET /p2p/form-masters (segments, countries, states, GST state
@@ -30,12 +30,15 @@ const load = () => {
 export function useFormMasters() {
   const [masters, setMasters] = useState<FormMasters | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
+    setFailed(false);
     load().then(m => { if (alive) setMasters(m); }).catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
-  }, []);
-  return { masters, failed };
+  }, [attempt]);
+  const retry = useCallback(() => setAttempt(n => n + 1), []);
+  return { masters, failed, retry };
 }
 
 const norm = (s?: string | null) => (s ?? '').trim().toLowerCase();
@@ -72,10 +75,14 @@ export const gstTypeFor = (m: FormMasters | null, stateName: string): 'intra' | 
 
 /** 18% is the default GST rate when the GST master has it. */
 export const DEFAULT_GST = 18;
-export const gstRatesOf = (m: FormMasters | null) => (m?.gstRates.length ? m.gstRates : [0, 5, 12, 18, 28]);
-/** `current` when the GST master has it, else the default rate. */
-export const defaultGst = (m: FormMasters, current: string) => {
-  const rates = gstRatesOf(m);
+/** `saved`: the rate of the price being edited, offered even when the GST master no longer has it. */
+export const gstRatesOf = (m: FormMasters | null, saved?: number) => {
+  const rates = m?.gstRates.length ? m.gstRates : [0, 5, 12, 18, 28];
+  return saved == null || rates.includes(saved) ? rates : [...rates, saved].sort((a, b) => a - b);
+};
+/** `current` when it is one of the rates on offer, else the default rate. */
+export const defaultGst = (m: FormMasters, current: string, saved?: number) => {
+  const rates = gstRatesOf(m, saved);
   return rates.includes(Number(current)) ? current : String(rates.includes(DEFAULT_GST) ? DEFAULT_GST : rates[0]);
 };
 export const currencyOptionsOf = (m: FormMasters | null) => (m?.currencies ?? []).map(c => {

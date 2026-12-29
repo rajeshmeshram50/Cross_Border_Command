@@ -496,3 +496,123 @@
 [data-bs-theme="dark"] .mk-tl__dot { background: color-mix(in srgb, var(--tl) 18%, #0f1d24); box-shadow: 0 0 0 3px #10222b; }
 [data-bs-theme="dark"] .mk-tl__meta { color: #94a3b8; }
 [data-bs-theme="dark"] .mk-tl__by { color: #e2e8f0; }
+
+/* ── Planner look (mk-mt-page, mk-mt-pop, mk-mt-form): Sales Meeting Planner, Sourcing Target Management, RFQ ── */
+/* ── Popup body, and one read-only value tile ── */
+.mk-mt-form { display: flex; flex-direction: column; gap: var(--mk-gap); }
+.mk-mt-info__it { display: flex; flex-direction: column; gap: 8px; padding: 8px 11px; border-radius: 12px; background: #f6fbfd; border: 1px solid var(--mt-line-soft); min-width: 0; }
+/* Font sheet, read-only summary (kit .mk-prev-cell): label 9.5px / 800 capitals, value 12px / 650 */
+.mk-mt-info__it > span { font: 800 9.5px/1.2 var(--mk-font); letter-spacing: .05em; text-transform: uppercase; color: var(--mt-subtle); }
+.mk-mt-info__it > b { font: 650 12px/1.35 var(--mk-font); color: var(--mt-text); word-break: break-word; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.mk-mt-pre { white-space: pre-wrap; line-height: 1.5; }
+[data-bs-theme="dark"] .mk-mt-info__it { background: var(--mk-d-field); border-color: var(--mk-d-line); }
+[data-bs-theme="dark"] .mk-mt-info__it > b { color: var(--mt-d-text); }
+[data-bs-theme="dark"] .mk-mt-info__it > span { color: var(--mt-d-label); }
+
+/* ── Every planner popup: prototype .mtf-ov shell spacing (radius 26, header 16/22, body 8/16, footer 8/20 gap 12) ── */
+.mk-pop.mk-mt-pop { border-radius: 26px; }
+.mk-pop.mk-mt-pop .mk-pop-hd { padding: 16px 22px; }
+.mk-pop.mk-mt-pop .mk-pop-bd { padding: 8px 16px; }
+.mk-pop.mk-mt-pop .mk-pop-ft { gap: 12px; padding: 8px 20px; }
+.mk-pop.mk-mt-pop .mk-pop-ft__btns { gap: 12px; }
+/* Prototype .cpo-hd__x 32px, .cpo-btn 42px, .whm-card 8/16/8/20 with a 30px .whm-sec__ico (gap 10) */
+/* Font sheet: popup close button 40×40 (icon 14px) */
+.mk-pop.mk-mt-pop .mk-pop-hd__x { width: 40px; height: 40px; }
+/* Font sheet: all buttons 11.5px */
+.mk-pop.mk-mt-pop .mk-pop-ft .mk-pop-btn { font-size: 11.5px; font-weight: 700; }
+.mk-pop.mk-mt-pop .mk-pop-card { padding: 8px 16px 8px 20px; }
+.mk-pop.mk-mt-pop .mk-pop-card__bar { gap: 10px; }
+/* Font sheet: card icon 14px in a 34×34 tile */
+.mk-pop.mk-mt-pop .mk-pop-card__ico { width: 34px; height: 34px; border-radius: 10px; }
+/* The 34px icon overhangs the 33px title block by 1px each side instead of stretching the bar, and the bar is 0.25px
+   shorter below, so the form body stays at the prototype height (508.4px). */
+.mk-pop.mk-mt-pop .mk-pop-card__ico { margin-block: -1px; }
+.mk-pop.mk-mt-pop .mk-pop-card__bar { padding-bottom: 7.75px; }
+.mk-pop.mk-mt-pop .mk-pop-card__sub { margin-top: 1px; }
+
+/* ── Sourcing Target Management (mk-stm) ── */
+/* ── Popups ── */
+/* 8px like every other popup (the planner's are 16-20px at the sides) */
+.mk-pop.mk-mt-pop.mk-stm :is(.mk-pop-bd, .mk-pop-ft) { padding: 8px; }
+.mk-pop.mk-mt-pop.mk-stm .mk-pop-card { padding: 8px 8px 8px 12px; }
+.mk-stm .mk-pop-tblbox .mk-tbl :is(th, td) { padding-left: 6px; padding-right: 6px; }
+.mk-stm .mk-pop-tblbox .mk-tbl td { padding-top: 7px; padding-bottom: 7px; }
+.mk-stm :is(.mk-pop-tblbox, .mk-stm-sel) .mk-entity { align-items: center; }
+.mk-stm :is(.mk-pop-tblbox, .mk-stm-sel) .mk-stm-cell { gap: 3px; }
+.mk-stm .mk-pop-tblbox .mk-tbl :is(th, td).is-left { padding-left: 10px; }
+.mk-stm :is(.mk-mt-form, .mk-pop-card) > .mk-tabs { width: fit-content; max-width: 100%; }
+.mk-stm .mk-pop-card > .mk-tabs { margin-bottom: 8px; }
+.mk-stm-tabrow { display: flex; align-items: center; gap: 12px; }
+.mk-stm-tabrow > .mk-tabs { flex: 0 0 auto; }
+.mk-stm-tabrow > .mk-search { flex: 1 1 auto; max-width: none; border-radius: 14px; }
+@media (max-width: 1000px) { .mk-stm-tabrow { flex-wrap: wrap; } .mk-stm-tabrow > * { flex: 1 1 100% !important; } }
+/* Report header: ID, creator and assignee */
+.mk-stm-refs { display: flex; gap: 8px; margin-right: 12px; }
+.mk-stm-ref { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 48px; box-sizing: border-box; padding: 6px 12px; border: 1px solid rgba(255, 255, 255, .32); border-radius: 11px; background: rgba(255, 255, 255, .14); white-space: nowrap; }
+.mk-stm-ref small { font: 800 8.5px/1.2 var(--mk-font); letter-spacing: .09em; text-transform: uppercase; color: rgba(255, 255, 255, .8); }
+.mk-stm-ref span { display: flex; align-items: center; gap: 6px; font: 800 12.5px/1.2 var(--mk-font); color: #fff; }
+.mk-stm-ref em { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; background: rgba(255, 255, 255, .92); font: 800 10px/1 var(--mk-font); color: #0e7490; }
+@media (max-width: 1100px) { .mk-stm-refs { display: none; } }
+/* Small notes at the right of a card header */
+.mk-stm-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; box-sizing: border-box; padding: 0 10px; border: 1px solid #a5e6f1; border-radius: 999px; background: #ecfeff; font: 700 10.5px/1 var(--mk-font); color: #0e7490; white-space: nowrap; }
+.mk-stm-chip.is-target { color: #b45309; background: #fff7ed; border-color: #fed7aa; }
+.mk-stm-chip.is-target b { font-weight: 800; color: #0e7490; }
+/* The Add Supplier wizard (z-index 1090) opened from one of these popups: they go behind it, its own popups stay in front */
+body.mk-stm-wizard-on .mk-pop-ov:has(> .mk-stm) { z-index: 1080; }
+/* A list a form needs did not load */
+.mk-stm-fail { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid #fde68a; border-radius: 11px; background: #fffbeb; font: 600 11.5px/1.4 var(--mk-font); color: #92400e; }
+.mk-stm-fail > svg { flex-shrink: 0; }
+.mk-stm-fail > button { margin-left: auto; padding: 0; border: 0; background: none; font: 700 11.5px/1.4 var(--mk-font); color: #0e7490; white-space: nowrap; cursor: pointer; text-decoration: underline; }
+[data-bs-theme="dark"] .mk-stm-fail { border-color: rgba(245, 158, 11, .35); background: rgba(245, 158, 11, .12); color: #fcd34d; }
+[data-bs-theme="dark"] .mk-stm-fail > button { color: #67e8f9; }
+
+/* ── Choice cards ── */
+.mk-stm .mk-choice {
+  position: relative; overflow: hidden; gap: 8px; border-color: #d7eef4; border-radius: 18px;
+  background: linear-gradient(160deg, #fff, #f7fdfe 60%, #effbfd); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -20px rgba(8, 145, 178, .55);
+  transition: transform .18s, border-color .18s, box-shadow .18s;
+}
+.mk-stm .mk-choice::before { content: ''; position: absolute; right: -60px; top: -70px; width: 200px; height: 200px; border-radius: 50%; background: radial-gradient(circle, rgba(34, 211, 238, .22), rgba(34, 211, 238, 0) 70%); pointer-events: none; transition: transform .3s; }
+.mk-stm .mk-choice:hover:not(:disabled):not(.is-on) { transform: translateY(-2px); border-color: #67e8f9; box-shadow: 0 18px 34px -18px rgba(8, 145, 178, .6), 0 0 0 4px rgba(34, 211, 238, .1); }
+.mk-stm .mk-choice:hover::before { transform: scale(1.25); }
+.mk-stm .mk-choice > span { position: relative; }
+.mk-stm .mk-choice__top { align-items: flex-start; height: 52px; }
+.mk-stm .mk-choice .mk-choice__ico { width: 52px; height: 52px; border: 0; border-radius: 15px; color: #fff; background: var(--mk-stm-solid); box-shadow: 0 10px 20px -10px rgba(8, 145, 178, .85), inset 0 1px 0 rgba(255, 255, 255, .3); }
+.mk-stm .mk-choice__ico svg { width: 22px; height: 22px; }
+.mk-stm .mk-choice__radio { display: none; }
+.mk-stm .mk-choice__tag { gap: 4px; height: 26px; border-color: #bdf0f7; background: #fff; font: 600 11px/1 var(--mk-font); letter-spacing: 0; text-transform: none; color: #0e7490; box-shadow: 0 2px 6px -3px rgba(8, 145, 178, .35); }
+.mk-stm .mk-choice__tag b { font-weight: 800; color: var(--mk-stm-ink); }
+.mk-stm .mk-choice__t { font-size: 15px; color: var(--mk-stm-ink); }
+.mk-stm .mk-choice__d { color: #334155; }
+.mk-stm .mk-choice__pts { gap: 6px; margin: 2px 0 4px; padding: 10px 12px; border: 1px dashed #bdf0f7; border-radius: 12px; background: rgba(236, 254, 255, .6); }
+.mk-stm .mk-choice__pts > span { gap: 8px; color: var(--mk-stm-ink); }
+.mk-stm .mk-choice__pts svg { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2); }
+
+/* Picked products */
+.mk-stm-sel { display: flex; flex-direction: column; gap: 8px; }
+.mk-stm-sel__row { display: grid; grid-template-columns: minmax(0, 1fr) 150px 250px 276px 28px; align-items: center; column-gap: 8px; padding: 7px 12px; border: 1px solid var(--mk-stm-line); border-radius: 14px; background: linear-gradient(100deg, #f5fdfe, #fff); }
+.mk-stm-sel__row.is-fixed { grid-template-columns: minmax(0, 1fr) 150px 250px 276px; }
+.mk-stm-sel__row .mk-stm-file-rm.is-sm { width: 28px; height: 28px; border-radius: 8px; }
+@media (max-width: 1000px) { .mk-stm-sel__row, .mk-stm-sel__row.is-fixed { grid-template-columns: minmax(0, 1fr) 140px 28px; } .mk-stm-sel__row > :is(.mk-stm-tp, .mk-stm-up) { grid-column: 1 / -1; } .mk-stm-sel__row > .mk-stm-file-rm { grid-row: 1; grid-column: 3; } }
+
+/* ── Mapped Suppliers ── */
+.mk-stm-mapped .mk-pop-search { flex: 0 1 450px; }
+.mk-stm-mapped .mk-pop-tblbox .mk-tbl th { padding: 12px 4px 12px 9px; }
+.mk-stm-mapped .mk-pop-tblbox .mk-tbl td { height: 65px; padding: 8px 9px; }
+
+/* Dark mode */
+[data-bs-theme="dark"] :is(.mk-stm-chip, .mk-stm-lbl.is-days, .mk-stm-tp span) { color: #67e8f9; background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-stm-chip.is-target { color: #fcd34d; background: rgba(245, 158, 11, .12); border-color: rgba(245, 158, 11, .35); }
+[data-bs-theme="dark"] .mk-stm-chip.is-target b { color: #67e8f9; }
+[data-bs-theme="dark"] .mk-stm .mk-choice { background: var(--mk-d-card); border-color: var(--mk-d-line); box-shadow: none; }
+[data-bs-theme="dark"] .mk-stm .mk-choice .mk-choice__ico { color: #fff; background: var(--mk-stm-solid); }
+[data-bs-theme="dark"] .mk-stm .mk-choice__tag { color: #67e8f9; background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .3); box-shadow: none; }
+[data-bs-theme="dark"] .mk-stm .mk-choice__d { color: #94a3b8; }
+[data-bs-theme="dark"] .mk-stm .mk-choice__pts { background: rgba(34, 211, 238, .06); border-color: rgba(34, 211, 238, .25); }
+[data-bs-theme="dark"] .mk-stm-sel__row { background: var(--mk-d-card); }
+
+/* ── mk-tight: every gap of a planner-look popup is the kit's 8px (footer buttons, card bars, form columns, choice cards, row buttons) ── */
+.mk-tight :is(.mk-choices, .mk-types, .mk-acts) { gap: var(--mk-gap); }
+.mk-tight { --mk-grad-btn-hover: linear-gradient(135deg, #155e75 0%, #0e7490 50%, #0891b2 100%); }   /* hover too: dark left, light right */
+.mk-pop.mk-mt-pop.mk-tight :is(.mk-pop-ft, .mk-pop-ft__btns, .mk-pop-card__bar) { gap: var(--mk-gap); }
+.mk-pop.mk-mt-pop.mk-tight .mk-mt-form :is(.mk-grid-2, .mk-grid-3, .mk-grid-4) { gap: var(--mk-gap); }

@@ -4,7 +4,7 @@
  * Edit opens straight on the form the supplier was mapped with: PUT for a New Supplier (details and price),
  * PATCH …/price for a Supplier Master one.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   MasterChoice, MasterChoices, MasterIcon, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote,
 } from '../../../../components/master-kit';
@@ -16,10 +16,15 @@ import type { ReportProduct } from './data';
 import NewSupplierForm, { type NewSupplierValues } from './NewSupplierForm';
 import SupplierMasterForm, { type MasterSupplier } from './SupplierMasterForm';
 import { uploadP2pFile } from './upload';
+import { useAbort } from './useAbort';
 import { useSaveGuard } from './useSaveGuard';
 
 /** A Supplier Master mapping's saved quote; its Edit changes only the price. */
-export type MasterQuote = { supplierId: string; price: number | null; gst: number; currency: string; fx: number | null; validTill: string | null };
+export type MasterQuote = {
+  supplierId: string; price: number | null; gst: number; currency: string; fx: number | null; validTill: string | null;
+  /** The supplier as saved with the mapping, for one the Supplier Master list does not have (deleted, or another branch's). */
+  supplier: MasterSupplier;
+};
 export type MapEdit = {
   mappingId: string; scope: SupplierScope; values: NewSupplierValues;
   /** A New Supplier's stored business card. */
@@ -48,27 +53,24 @@ export default function MapSupplierModal({ targetCode, product, edit, onClose, o
   /* The Supplier Master list, read once: it gives the counts on the cards and the form's dropdown. */
   const [pool, setPool] = useState<MasterSupplier[] | null>(null);
   const needPool = !edit || !!edit.master;
-  const alive = useRef(true);
+  const next = useAbort();
   const loadPool = useCallback(async () => {
+    const signal = next();
     try {
-      const list = (await api.get<{ data: MasterSupplier[] }>('/p2p/suppliers')).data.data ?? [];
-      if (alive.current) setPool(list);
+      const list = (await api.get<{ data: MasterSupplier[] }>('/p2p/suppliers', { signal })).data.data ?? [];
+      setPool(list);
       return list;
     } catch {
-      if (alive.current) {
+      if (!signal.aborted) {
         setPool(p => p ?? []);
         toast.error('Suppliers not loaded', 'The Supplier Master list could not be loaded.');
       }
       return [];
     }
-  }, [toast]);
-  useEffect(() => {
-    alive.current = true;
-    if (needPool) void loadPool();
-    return () => { alive.current = false; };
-  }, [needPool, loadPool]);
+  }, [toast, next]);
+  useEffect(() => { if (needPool) void loadPool(); }, [needPool, loadPool]);
 
-  const loadMapped = useCallback(() => api.get<{ data: { supplier_id?: number | null; source?: string }[] }>(url).then(r => r.data.data), [url]);
+  const loadMapped = useCallback((signal: AbortSignal) => api.get<{ data: { supplier_id?: number | null; source?: string }[] }>(url, { signal }).then(r => r.data.data), [url]);
 
   const { saving, run } = useSaveGuard();
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
@@ -100,7 +102,7 @@ export default function MapSupplierModal({ targetCode, product, edit, onClose, o
   if (step === 'source') {
     const choose = (s: Source) => { setSource(s); setStep('origin'); };
     return (
-      <MasterPopup formHeader width={940} className="mk-mt-pop stm" icon={MasterIcon.mapPin(null)} onClose={onClose} title="Map Supplier Directory"
+      <MasterPopup formHeader width={940} className="mk-mt-pop mk-stm" icon={MasterIcon.mapPin(null)} onClose={onClose} title="Map Supplier Directory"
         sub={`Choose how to map a supplier for ${product.name}`} footer={close}
         footerStart={<MasterPopupNote icon={MasterIcon.info()}>{product.suppliers} supplier{product.suppliers === 1 ? '' : 's'} already mapped to this product</MasterPopupNote>}>
         <MasterPopupCard icon={MasterIcon.userPlus(null)} title="Choose Supplier Source" sub="Where should the supplier come from? Pick one to continue">
@@ -121,7 +123,7 @@ export default function MapSupplierModal({ targetCode, product, edit, onClose, o
   const originTag = (s: SupplierScope) => (isNew ? 'New' : countTag((pool ?? []).filter(v => (v.origin === 'international') === (s === 'international')).length));
   const toForm = (s: SupplierScope) => { setScope(s); setStep('form'); };
   return (
-    <MasterPopup formHeader width={940} className="mk-mt-pop stm" icon={MasterIcon.userPlus(null)} onClose={onClose} title={isNew ? 'New Supplier' : 'Supplier Master'}
+    <MasterPopup formHeader width={940} className="mk-mt-pop mk-stm" icon={MasterIcon.userPlus(null)} onClose={onClose} title={isNew ? 'New Supplier' : 'Supplier Master'}
       sub={`${isNew ? 'Register a new supplier' : 'Choose the supplier type'} for ${product.name}`}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Pick the supplier type to map{isNew ? '' : ' from the Supplier Master'}</MasterPopupNote>}
       footer={<><MasterPopupButton onClick={() => setStep('source')}>{MasterIcon.chevronLeft(14, 2.4)}Back</MasterPopupButton>{close}</>}>

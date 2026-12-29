@@ -24,9 +24,9 @@ import { apiErrorMessage } from './apiError';
 import { fromApi, tatState, type ApiTargetRow, type SourceType, type SourcingTarget } from './data';
 import { dmy } from './format';
 import { PersonCell, ProgressCell, TatCell } from './StmBits';
+import { useAbort } from './useAbort';
 import { useLookups } from './useLookups';
 /* The planner's list and popup styling (mk-mt-*), shared so both screens look the same. */
-import '../../../sales/insights-productivity/meeting-planner/MeetingPlanner.css';
 
 /* Popups load once the page is idle, so opening one needs no wait. Add Supplier (Convert) is large and rare: on demand. */
 const AssignTargetModal = preloadable(() => import('./AssignTargetModal'));
@@ -36,7 +36,9 @@ const POPUPS = [AssignTargetModal, SourcingTargetReport];
 
 type Tab = 'all' | 'created' | 'assigned';
 type Counts = Record<Tab, number>;
-type PageData = { rows: SourcingTarget[]; total: number; page: number };
+type ListQuery = { tab: Tab; page: number; per_page: number; q?: string };
+/** `query`: what the rows answer (its page is the one the server gave). */
+type PageData = { rows: SourcingTarget[]; total: number; query: ListQuery };
 type ListResponse = { data: { rows: ApiTargetRow[]; counts: Counts; pagination: { page: number; total: number } } };
 type Dialog = { kind: 'add' } | { kind: 'edit' | 'report'; row: SourcingTarget };
 type Converting = { supplierId: number; name: string; row: SourcingTarget; scope: 'domestic' | 'international'; prefill: SupplierPrefill };
@@ -80,47 +82,58 @@ export default function SourcingTracker() {
   const lookups = useLookups(!!data);
 
   /* ── List ── */
-  const query = useMemo(() => ({ tab, page, per_page: rpp, ...(search ? { q: search } : {}) }), [tab, page, rpp, search]);
+  const query = useMemo<ListQuery>(() => ({ tab, page, per_page: rpp, ...(search ? { q: search } : {}) }), [tab, page, rpp, search]);
   const key = JSON.stringify(query);
   const cache = useRef(new Map<string, PageData>());
-  const reqRef = useRef(0);
+  const shown = useRef<PageData | null>(null);
+  shown.current = data;
+  /** A page the list was moved to because its rows are already on screen: nothing to read. */
+  const settled = useRef('');
+  const next = useAbort();
 
-  const fetchPage = useCallback((q: typeof query, k: string) => {
-    // A newer request wins: the late answer of an older one is dropped.
-    const token = ++reqRef.current;
+  const fetchPage = useCallback((q: ListQuery) => {
+    // A newer request cancels the one before it.
+    const signal = next();
     setFailed(false);
-    return api.get<ListResponse>(URL, { params: q })
+    /** Moves the pager to the rows on screen. */
+    const settle = (at: ListQuery) => { settled.current = JSON.stringify(at); setPage(at.page); setRpp(at.per_page); };
+    return api.get<ListResponse>(URL, { params: q, signal })
       .then(r => {
         const { rows, counts: c, pagination } = r.data.data;
-        const d: PageData = { rows: rows.map(fromApi), total: pagination.total, page: pagination.page };
-        if (token !== reqRef.current) return;
+        // A page past the end comes back as the last page; it is kept as that one.
+        const d: PageData = { rows: rows.map(fromApi), total: pagination.total, query: { ...q, page: pagination.page } };
+        const k = JSON.stringify(d.query);
         cache.current.delete(k); cache.current.set(k, d);
         if (cache.current.size > CACHE_MAX) cache.current.delete(cache.current.keys().next().value!);
         setData(d);
         setCounts(c);
-        // The server clamps a page past the end; follow it.
-        if (d.page !== q.page) setPage(d.page);
+        if (d.query.page !== q.page) settle(d.query);
       })
       .catch(e => {
-        if (token !== reqRef.current) return;
-        setFailed(true);
+        if (signal.aborted) return;
         toast.error('Could not load sourcing targets', apiErrorMessage(e, 'Please try again.'));
+        const on = shown.current?.query;
+        if (on && on.tab === q.tab && on.q === q.q) { if (on.page !== q.page || on.per_page !== q.per_page) settle(on); }
+        // The rows on screen are another tab's or another search's.
+        else { setData(null); setFailed(true); }
       })
-      .finally(() => { if (token === reqRef.current) setLoading(false); });
-  }, [toast]);
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+  }, [toast, next]);
 
   /* A seen page shows at once and refreshes quietly; otherwise the rows on screen stay until the next ones arrive. */
   useEffect(() => {
+    if (settled.current === key) { settled.current = ''; return; }
+    settled.current = '';
     const hit = cache.current.get(key);
     if (hit) setData(hit);
     setLoading(!hit);
-    void fetchPage(query, key);
+    void fetchPage(query);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, fetchPage]);
 
   /** After a save: the other pages are stale, this one refreshes in place. */
-  const refresh = useCallback(() => { cache.current.clear(); void fetchPage(query, key); }, [fetchPage, query, key]);
-  const retry = () => { setLoading(true); void fetchPage(query, key); };
+  const refresh = useCallback(() => { cache.current.clear(); void fetchPage(query); }, [fetchPage, query]);
+  const retry = () => { setLoading(true); void fetchPage(query); };
   const changeTab = (t: Tab) => { setTab(t); setPage(1); };
 
   const onSaved = (r: { code: string; count: number; assignee: string; isEdit: boolean }) => {
@@ -140,13 +153,15 @@ export default function SourcingTracker() {
      its mappings become Supplier Master rows. The report closes meanwhile and comes back after. */
   const [opening, setOpening] = useState<string | null>(null);
   const [converting, setConverting] = useState<Converting | null>(null);
+  const nextConvert = useAbort();
   const startConvert = useCallback(async (row: SourcingTarget, supplierId: number, name: string) => {
+    const signal = nextConvert();
     setOpening(name);
     setDlg(null);
     const back = () => setDlg({ kind: 'report', row });
     try {
       const [r] = await Promise.all([
-        api.get<{ data: Partial<SupplierPrefill> & { converted?: boolean } }>(`/p2p/new-suppliers/${supplierId}/convert`),
+        api.get<{ data: Partial<SupplierPrefill> & { converted?: boolean } }>(`/p2p/new-suppliers/${supplierId}/convert`, { signal }),
         AddVendorModal.preload(),
       ]);
       const d = r.data?.data ?? {};
@@ -161,12 +176,13 @@ export default function SourcingTracker() {
         prefill: { origin: scope, identity: { ...d.identity, company_name: d.identity?.company_name ?? name }, address: d.address ?? {} },
       });
     } catch (e) {
+      if (signal.aborted) return;
       toast.error('Couldn’t open Convert to Supplier', apiErrorMessage(e, 'Please try again.'));
       back();
     } finally {
       setOpening(null);
     }
-  }, [toast]);
+  }, [toast, nextConvert]);
   const closeConvert = useCallback(() => {
     if (converting) setDlg({ kind: 'report', row: converting.row });
     setConverting(null);
@@ -203,7 +219,7 @@ export default function SourcingTracker() {
     return () => ro.disconnect();
   }, []);
 
-  const start = ((data?.page ?? 1) - 1) * rpp;
+  const start = data ? (data.query.page - 1) * data.query.per_page : 0;
   const columns = useMemo<MasterColumn<SourcingTarget>[]>(() => {
     const W = compact ? LIST_W.compact : LIST_W.full;
     const size = (k: keyof typeof LIST_SHARE) => (compact ? { width: W[k], grow: k === 'products' } : { width: W[k], share: LIST_SHARE[k] });
@@ -213,7 +229,7 @@ export default function SourcingTracker() {
       { key: 'code', label: 'Sourcing Target ID', ...size('code'), render: r => <MkCode code={r.code} date={dmy(r.startDate)} dateTitle="Start date" /> },
       { key: 'source', label: 'I Want to Source To', ...size('source'), render: r => {
         const s = SOURCE[r.sources.length > 1 ? 'mixed' : r.sources[0]];
-        return <span className="stm-cell"><MkPill tone="cyan" icon={s.icon}>{s.label}</MkPill><span className="stm-val">{s.subIcon}{s.sub}</span></span>;
+        return <span className="mk-stm-cell"><MkPill tone="cyan" icon={s.icon}>{s.label}</MkPill><span className="mk-stm-val">{s.subIcon}{s.sub}</span></span>;
       } },
       { key: 'tat', label: 'Sourcing TAT', ...size('tat'), render: r => <TatCell due={r.dueDate} state={tatState(r)} /> },
       { key: 'by', label: 'Created By', ...size('by'), align: 'left', render: r => <PersonCell name={r.createdBy} role="Target Creator" /> },
@@ -244,7 +260,7 @@ export default function SourcingTracker() {
   const addButton = <MasterHeaderButton onClick={() => setDlg({ kind: 'add' })}>{MasterIcon.plus(14, 2.6)}Assign Sourcing Target</MasterHeaderButton>;
 
   return (
-    <MasterPage className="mk-mt-page stm stm-list">
+    <MasterPage className="mk-mt-page mk-stm mk-stm-list">
       <MasterHeader icon={MasterIcon.searchCheck(17)} title="Sourcing Target Management"
         subtitle="Assign sourcing targets to team members and track product-wise sourcing progress." actions={addButton} />
 
@@ -271,7 +287,7 @@ export default function SourcingTracker() {
             <MasterListEmpty icon={MasterIcon.target(null)} title={search ? `No sourcing targets match “${search}”` : 'No sourcing targets yet'}>
               {search ? 'Try a different ID, product, person, date or status.'
                 : tab === 'assigned' ? 'Targets that a colleague assigns to you will appear here.'
-                : <>Use <MasterListEmptyAction onClick={() => setDlg({ kind: 'add' })}>Assign Sourcing Target</MasterListEmptyAction> to give a team member products to source.</>}
+                : <>Use <b>Assign Sourcing Target</b> to give a team member products to source.</>}
             </MasterListEmpty>
           ) : (
             <MasterTable columns={columns} rows={rows} rowKey={r => r.code}

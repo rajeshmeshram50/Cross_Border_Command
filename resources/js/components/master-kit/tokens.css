@@ -135,3 +135,63 @@ textarea.mk-scrollbar::-webkit-scrollbar-track { margin: 10px 0; }
 .mk-pop-card__ico > i { font-size: 14px; }
 .mk-strip__avatar > i { font-size: 17px; }
 .mk-tab__ico > i { font-size: 14px; }
+
+/* ── Planner look (mk-mt-page, mk-mt-pop, mk-mt-form): Sales Meeting Planner, Sourcing Target Management, RFQ ── */
+/* ── Palette: colours used more than once, in the kit and in the planner's own files ── */
+:root {
+  --mt-ink: #0c2c3a;          /* titles and values */
+  --mt-text: #0f172a;
+  --mt-body: #334155;
+  --mt-slate: #64748b;
+  --mt-muted: #6a869c;        /* labels, hints */
+  --mt-subtle: #45707f;
+  --mt-nil: #94a3b8;          /* empty value, struck-through name */
+  --mt-edge: #d7eef4;         /* card / switch borders */
+  --mt-line: #e3f2f6;         /* dividers, calendar cells and bars */
+  --mt-line-soft: #e1f1f6;    /* calendar cards and list items */
+  --mt-tile-line: #e2f3f6;    /* info / history tile borders */
+  --mt-hover: #a5e6f1;        /* hover border, soft teal border */
+  --mt-tag-edge: #a5e8f2;     /* small tags, mode card hover */
+  --mt-soft: #ecfeff;         /* soft teal fill */
+  --mt-tile: #f7fcfd;         /* info / history tile fill */
+  /* Icon tiles, avatars and active states: the app's header build, dark teal on the left fading to light cyan on the
+     right, with the top-half gloss (kit --mk-grad-btn, same as the header button, Edit action and list avatars). */
+  --mt-grad: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
+  --mt-grad-2: var(--mt-grad);
+  --mt-band: linear-gradient(120deg, #0b4f63 0%, var(--mk-teal-700) 40%, var(--mk-teal-600) 75%, var(--mk-teal-400) 100%);
+  --mt-glow: rgba(8, 145, 178, .9);
+
+  /* Status dots + rings: list pills, popup pills and the calendar chips / pills / timeline. */
+  --mt-pend: #f59e0b;          --mt-pend-ring: rgba(245, 158, 11, .18);  --mt-pend-bg: #fef3c7;
+  --mt-post: var(--mk-teal-500); --mt-post-ring: rgba(6, 182, 212, .18);
+  --mt-done: #10b981;          --mt-done-ring: rgba(16, 185, 129, .18);
+  --mt-can: #ef4444;           --mt-can-ring: rgba(239, 68, 68, .18);
+  --mt-od: #e11d48;            --mt-od-ring: rgba(225, 29, 72, .18);
+
+  /* Red Cancel theme */
+  --mt-red: #e11d48;
+  --mt-red-ink: #be123c;
+  --mt-red-deep: #9f1239;
+  --mt-red-edge: #fecdd3;
+  --mt-red-line: #ffe4e6;
+  --mt-red-soft: #fff1f2;
+  --mt-red-fill: #fffafa;
+  --mt-red-focus: #fb7185;
+}
+[data-bs-theme="dark"] {
+  --mt-d-text: #e2e8f0;
+  --mt-d-body: #cbd5e1;
+  --mt-d-accent: #67e8f9;
+  --mt-d-label: #7fb3c3;
+  --mt-d-soft: rgba(34, 211, 238, .1);
+  --mt-d-edge: rgba(34, 211, 238, .3);
+  --mt-d-band: linear-gradient(120deg, #0a2a35 0%, #0c3a48 55%, #0e4a5c 100%);
+  --mt-d-red: #fda4af;
+  --mt-d-red-soft: rgba(244, 63, 94, .12);
+  --mt-d-red-edge: rgba(244, 63, 94, .32);
+  --mt-pend-bg: rgba(245, 158, 11, .14);
+}
+
+/* ── Sourcing Target Management (mk-stm) ── */
+.mk-stm { --mk-stm-ink: #0c2c3a; --mk-stm-sub: #64748b; --mk-stm-off: #94a3b8; --mk-stm-line: #e3f1f5; --mk-stm-tile-sh: 0 6px 12px -6px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .3); --mk-stm-solid: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); }
+[data-bs-theme="dark"] .mk-stm { --mk-stm-ink: #e2e8f0; --mk-stm-sub: #94a3b8; --mk-stm-line: var(--mk-d-line); --mk-stm-solid: linear-gradient(135deg, #0b4f63, var(--mk-teal-700) 55%, var(--mk-teal-600)); }

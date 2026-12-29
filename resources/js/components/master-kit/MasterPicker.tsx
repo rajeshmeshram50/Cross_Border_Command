@@ -49,12 +49,6 @@ const CHECK = MasterIcon.check(null);
 const X = MasterIcon.x(null);
 const CLEAR_X = MasterIcon.x(null, 2.6);
 const CHIPS_SHOWN = 3;
-const KEYS_HINT = (
-  <>
-    {svg(<><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></>)}
-    <b>↑↓</b> to move · <b>Enter</b> to select
-  </>
-);
 
 const initialsOf = (o: MasterPickOption) => o.initials
   ?? (o.title.split(/\s+/).filter(w => /\w/.test(w)).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?');
@@ -143,7 +137,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   groupIcon?: ReactNode;
   /** List rows show the option's status pill at the right. */
   rowStatus?: boolean;
-  /** Arrow keys move through the list, Enter picks, with a hint line under it. */
+  /** Arrow keys move through the list, Enter picks. */
   keys?: boolean;
   /** The list shows this many rows, then scrolls; it opens downwards while 1½ rows fit below. */
   rows?: number;
@@ -151,7 +145,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   menuClassName?: string;
   /** The list shows this many rows first and adds as many again each time it is scrolled to its end. */
   pageSize?: number;
-  /** The match count sits in a pill beside the search box, in place of the list heading and the keys hint line. */
+  /** The match count sits in a pill beside the search box, in place of the list heading. */
   searchCount?: boolean;
   /** A wider menu lines up with the box's left edge instead, unless it would then cross the popup's or the screen's right edge. */
   menuStart?: boolean;
@@ -196,8 +190,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   const place = () => {
     const r = trigRef.current?.getBoundingClientRect();
     if (!r) return;
-    const hint = (keys && !searchCount ? (menuRef.current?.querySelector<HTMLElement>('.mk-pick__keys')?.offsetHeight ?? 36) : 0)
-      + (footer && !single ? 60 : 0);
+    const hint = footer && !single ? 60 : 0;
     const below = window.innerHeight - r.bottom - 16;
     const menu = menuRef.current;
     const gh = searchCount ? 0 : (menu?.querySelector<HTMLElement>('.mk-pick__gh')?.offsetHeight ?? 36) + 6;
@@ -424,7 +417,6 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
               </div>
             )}
           </div>
-          {keys && !searchCount && list.length > 0 && <div className="mk-pick__keys">{KEYS_HINT}</div>}
           {footer && !single && (
             <div className="mk-pick__ft">
               <span className="mk-pick__ft-n"><b>{picked.length}</b> selected</span>

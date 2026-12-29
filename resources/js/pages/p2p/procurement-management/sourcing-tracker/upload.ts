@@ -6,17 +6,32 @@ import type { Clarity } from './data';
 type UploadKind = 'clarity' | 'card';
 
 /** Limits of POST /p2p/upload (SourcingController::UPLOAD_TYPES). */
-export const ATTACHMENT = { types: ['pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx'], maxMb: 10 };
-export const CARD = { types: ['pdf', 'jpg', 'jpeg', 'png'], maxMb: 5 };
+export const ATTACHMENT = { types: ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'doc', 'docx', 'xls', 'xlsx'], maxMb: 10 };
+export const CARD = { types: ['pdf', 'jpg', 'jpeg', 'png', 'webp'], maxMb: 5 };
+
+/* Files already stored, so saving again after a failed save does not upload them twice. */
+const stored = new WeakMap<File, Promise<string>>();
 
 /** Stores one file and returns its path (sent with the target or the mapping). */
-export async function uploadP2pFile(file: File, kind: UploadKind): Promise<string> {
+export function uploadP2pFile(file: File, kind: UploadKind): Promise<string> {
+  let path = stored.get(file);
+  if (!path) {
+    path = send(file, kind);
+    stored.set(file, path);
+    path.catch(() => stored.delete(file));   // a failed upload is tried again
+  }
+  return path;
+}
+
+async function send(file: File, kind: UploadKind): Promise<string> {
   const fd = new FormData();
   fd.append('file', file);
   fd.append('kind', kind);
   // An undefined Content-Type lets the browser set multipart/form-data with its boundary.
   const res = await api.post<{ data: { path: string } }>('/p2p/upload', fd, { headers: { 'Content-Type': undefined as unknown as string } });
-  return res.data?.data?.path ?? '';
+  const path = res.data?.data?.path;
+  if (!path) throw new Error('The upload returned no path');
+  return path;
 }
 
 /** An attachment's stored paths (a target saved in Bulk Sourcing can hold several). */

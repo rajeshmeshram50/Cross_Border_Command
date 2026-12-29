@@ -172,3 +172,9 @@
 [data-bs-theme="dark"] .mk-strip__btn:not(.mk-strip__btn--ghost) { text-shadow: none; background: linear-gradient(135deg, #0b4f63, var(--mk-teal-700) 55%, var(--mk-teal-600)); box-shadow: 0 8px 20px -12px rgba(var(--mk-teal-rgb), .6), inset 0 1px 0 rgba(255, 255, 255, .14); }
 [data-bs-theme="dark"] .mk-strip__btn:not(.mk-strip__btn--ghost):hover { background: linear-gradient(135deg, var(--mk-teal-700), var(--mk-teal-600)); box-shadow: 0 10px 22px -10px rgba(var(--mk-teal-rgb), .7), inset 0 1px 0 rgba(255, 255, 255, .18); }
 [data-bs-theme="dark"] :is(.mk-strip__avatar, .mk-wdh__ico) { color: #a5f3fc; background: rgba(34, 211, 238, .14); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .35); }
+
+/* ── Planner look (mk-mt-page, mk-mt-pop, mk-mt-form): Sales Meeting Planner, Sourcing Target Management, RFQ ── */
+/* Header icon: dark on the left, light on the right, like the planner's other icons and buttons (kit --mk-grad-icon runs the other way) */
+.mk-mt-page .mk-strip__avatar { background: var(--mt-grad); }
+[data-bs-theme="dark"] .mk-mt-page .mk-strip__avatar { background: rgba(34, 211, 238, .14); }
+.mk-mt-page .mk-strip__dot { background: linear-gradient(135deg, #22c55e, #4ade80); }

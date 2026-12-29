@@ -15,7 +15,7 @@ import {
   DEFAULT_GST, currencyOptionsOf, defaultGst, gstRatesOf, gstTypeFor, indianStates, overseasCountries, rateOf, stateCodeOf, useFormMasters,
 } from './formMasters';
 import type { MapRequest } from './MapSupplierModal';
-import { AttachmentCell, UploadBox } from './StmBits';
+import { AttachmentCell, LoadFailed, UploadBox } from './StmBits';
 import { CARD } from './upload';
 
 type NewForm = {
@@ -41,7 +41,8 @@ const SERVER_FIELD: Record<string, keyof NewForm> = {
   'new_supplier.name': 'coName', 'new_supplier.contact': 'contact', 'new_supplier.mobile': 'mobile', 'new_supplier.segment': 'segment',
   'new_supplier.email': 'email', 'new_supplier.gmaps': 'gmaps', 'new_supplier.address': 'addr', 'new_supplier.country': 'country',
   'new_supplier.state': 'state', 'new_supplier.state_code': 'stateCode', 'new_supplier.city': 'city', 'new_supplier.postal_code': 'postal',
-  price: 'price', exchange_rate: 'fx', valid_till: 'validTill', currency: 'cur', email: 'email',
+  price: 'price', exchange_rate: 'fx', valid_till: 'validTill', currency: 'cur', email: 'email', gst_percentage: 'gst', gst_type: 'gstType',
+  origin: 'country',
 };
 
 const check = (f: NewForm, intl: boolean): Errors => {
@@ -89,7 +90,9 @@ type Props = {
 export default function NewSupplierForm({ scope, product, saving, serverErrors, onClearServerErrors, onBack, onClose, onSave, initial, initialCard }: Props) {
   const isEdit = !!initial;
   const intl = scope === 'international';
-  const { masters } = useFormMasters();
+  const { masters, failed, retry } = useFormMasters();
+  const loadingMasters = !masters && !failed;
+  const savedGst = initial?.gst != null ? Number(initial.gst) : undefined;
   const [f, setF] = useState<NewForm>(() => ({ ...emptyForm(intl), ...initial }));
   const patch = (p: Partial<NewForm>) => setF(v => ({ ...v, ...p }));
   // The GST type follows the state until it is picked by hand; Edit keeps the saved one.
@@ -100,8 +103,8 @@ export default function NewSupplierForm({ scope, product, saving, serverErrors, 
 
   // The masters arrive after the form opens: the GST rate and the default exchange rate follow them.
   useEffect(() => {
-    if (masters) setF(p => ({ ...p, gst: defaultGst(masters, p.gst), fx: p.fx || rateOf(masters, p.cur) }));
-  }, [masters]);
+    if (masters) setF(p => ({ ...p, gst: defaultGst(masters, p.gst, savedGst), fx: p.fx || rateOf(masters, p.cur) }));
+  }, [masters, savedGst]);
   // A server message stays until the form changes.
   useEffect(() => { onClearServerErrors(); }, [f, file, cardPath, onClearServerErrors]);
 
@@ -109,9 +112,9 @@ export default function NewSupplierForm({ scope, product, saving, serverErrors, 
     const named = (l: { name: string }[]) => l.map(x => ({ value: x.name, label: x.name }));
     return {
       segments: named(masters?.segments ?? []), states: named(masters ? indianStates(masters) : []), countries: named(masters ? overseasCountries(masters) : []),
-      currencies: currencyOptionsOf(masters), gst: gstRatesOf(masters).map(r => ({ value: String(r), label: `${r}%${r === DEFAULT_GST ? ' (default)' : ''}` })),
+      currencies: currencyOptionsOf(masters), gst: gstRatesOf(masters, savedGst).map(r => ({ value: String(r), label: `${r}%${r === DEFAULT_GST ? ' (default)' : ''}` })),
     };
-  }, [masters]);
+  }, [masters, savedGst]);
 
   const errs = useMemo<Errors>(() => {
     const server: Errors = {};
@@ -167,8 +170,8 @@ export default function NewSupplierForm({ scope, product, saving, serverErrors, 
       onChange={e => patch({ [k]: k === 'fx' ? limitNum(e.target.value, RATE_INT, RATE_DEC) : limitNum(e.target.value) })} />
   );
   const validTill = field('validTill', 'Price Valid Till',
-    <span className="stm-ctl is-tile">{MasterIcon.calendar(14)}<MasterDateField value={f.validTill} minDate={todayIso()} invalid={!!errs.validTill} placeholder="dd-mm-yyyy" onChange={v => patch({ validTill: v })} /></span>,
-    { optional: true });
+    <span className="mk-stm-ctl is-tile">{MasterIcon.calendar(14)}<MasterDateField value={f.validTill} minDate={todayIso()} invalid={!!errs.validTill} placeholder="dd-mm-yyyy" onChange={v => patch({ validTill: v })} /></span>,
+    { optional: true, hint: f.validTill && f.validTill < todayIso() ? '(expired)' : undefined });
   const card = file ? { type: 'pdf' as const, value: '', file } : cardPath ? { type: 'pdf' as const, value: cardPath } : undefined;
   const tiles: [label: string, value: string, note: string, total?: boolean][] = intl ? [
     ['Total Amount', money(f.cur, price), `per unit · ${f.cur}`], ['GST', 'No GST', 'Overseas supplier'], ['INR Equivalent', rupees(round2(price * fx)), `@ ₹${fx} / ${f.cur}`, true],
@@ -179,7 +182,7 @@ export default function NewSupplierForm({ scope, product, saving, serverErrors, 
   ];
 
   return (
-    <MasterPopup formHeader width={1120} className="mk-mt-pop stm" icon={MasterIcon.userPlus(null)} busy={saving} onClose={onClose}
+    <MasterPopup formHeader width={1120} className="mk-mt-pop mk-stm" icon={MasterIcon.userPlus(null)} busy={saving} onClose={onClose}
       title={`${isEdit ? 'Edit Supplier' : 'New Supplier'} · ${intl ? 'International' : 'Domestic'}`}
       sub={`${isEdit ? 'Update the supplier and its price' : intl ? 'Register and map a new overseas supplier with price & currency' : 'Register and map a new Indian supplier with price & GST'} for ${product.name}`}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
@@ -189,10 +192,11 @@ export default function NewSupplierForm({ scope, product, saving, serverErrors, 
         <MasterPopupButton primary busy={saving} onClick={save}>{!saving && MasterIcon.check(14, 2.6)}{saving ? 'Saving…' : isEdit ? 'Update Supplier' : 'Save Supplier'}</MasterPopupButton>
       </>}>
       <div className="mk-mt-form">
+        {failed && <LoadFailed what={`The segments, ${intl ? 'countries and currencies' : 'states and GST rates'}`} onRetry={retry} />}
         <MasterPopupCard icon={MasterIcon.userPlus(null)} title="Supplier Information" sub="Company, contact & segment details of the new supplier">
           <MasterFormGrid cols={3}>
             {field('coName', 'Supplier Company Name', text('coName', 'e.g. TechParts India Pvt Ltd'), { className: 'mk-span-2' })}
-            {field('segment', 'Segment', <MasterSelectField value={f.segment} options={options.segments} searchable loading={!masters} invalid={!!errs.segment} placeholder="Select segment..." onChange={v => patch({ segment: v })} />)}
+            {field('segment', 'Segment', <MasterSelectField value={f.segment} options={options.segments} searchable loading={loadingMasters} invalid={!!errs.segment} placeholder="Select segment..." onChange={v => patch({ segment: v })} />)}
             {field('contact', 'Contact Person', text('contact', 'Full name'))}
             {field('mobile', 'Mobile Number', <MasterInput inputMode="tel" autoComplete="off" maxLength={intl ? 20 : 10} value={f.mobile} placeholder={intl ? 'With country code, e.g. +971 50…' : '10-digit mobile'}
               onChange={e => patch({ mobile: e.target.value.replace(intl ? /[^\d+\s-]/g : /\D/g, '') })} />)}
@@ -205,11 +209,11 @@ export default function NewSupplierForm({ scope, product, saving, serverErrors, 
           <MasterFormGrid cols={4}>
             {field('addr', 'Street Address', text('addr', 'e.g. 101, Business Park, MG Road'), { className: 'mk-span-full' })}
             {intl ? <>
-              {field('country', 'Country', <MasterSelectField value={f.country} options={options.countries} searchable loading={!masters} invalid={!!errs.country} placeholder="Select country" onChange={pickCountry} />)}
+              {field('country', 'Country', <MasterSelectField value={f.country} options={options.countries} searchable loading={loadingMasters} invalid={!!errs.country} placeholder="Select country" onChange={pickCountry} />)}
               {field('state', 'State / Province', text('state', 'e.g. Dubai, Bavaria', 128), { optional: true })}
             </> : <>
-              <MasterField label="Country"><MasterAutoInput value="India" label="Country" /></MasterField>
-              {field('state', 'State', <MasterSelectField value={f.state} options={options.states} searchable loading={!masters} invalid={!!errs.state} placeholder="Select state..." onChange={pickState} />)}
+              <MasterField label="Country" error={errs.country}><MasterAutoInput value="India" label="Country" /></MasterField>
+              {field('state', 'State', <MasterSelectField value={f.state} options={options.states} searchable loading={loadingMasters} invalid={!!errs.state} placeholder="Select state..." onChange={pickState} />)}
               {field('stateCode', 'State Code', <MasterInput maxLength={3} value={f.stateCode} placeholder="e.g. 27" onChange={e => patch({ stateCode: e.target.value.toUpperCase() })} />, { optional: true })}
             </>}
             {field('city', 'City', text('city', 'City name', 128))}
@@ -220,12 +224,12 @@ export default function NewSupplierForm({ scope, product, saving, serverErrors, 
         <MasterPopupCard icon={intl ? MasterIcon.globe(null) : MasterIcon.rupee(null)} title={intl ? 'Price & Currency' : 'Pricing & GST'}
           sub={intl ? 'Enter the price in the supplier currency — INR equivalent is calculated' : 'Enter the unit price — GST amount and total are calculated'}
           actions={<>
-            {intl ? <span className="stm-chip">No GST — overseas supplier</span> : product.hsn && <span className="stm-chip">HSN {product.hsn}</span>}
-            {target > 0 && <span className="stm-chip is-target">Target Price <b>{inr(product.price)}</b></span>}
+            {intl ? <span className="mk-stm-chip">No GST — overseas supplier</span> : product.hsn && <span className="mk-stm-chip">HSN {product.hsn}</span>}
+            {target > 0 && <span className="mk-stm-chip is-target">Target Price <b>{inr(product.price)}</b></span>}
           </>}>
           <MasterFormGrid cols={4}>
             {intl ? <>
-              {field('cur', 'Currency', <MasterSelectField value={f.cur} options={options.currencies} searchable loading={!masters} placeholder="Select currency" onChange={cur => patch({ cur, fx: rateOf(masters, cur) })} />)}
+              {field('cur', 'Currency', <MasterSelectField value={f.cur} options={options.currencies} searchable loading={loadingMasters} placeholder="Select currency" onChange={cur => patch({ cur, fx: rateOf(masters, cur) })} />)}
               {field('price', `Unit Price (${f.cur})`, amount('price', 'Price in supplier currency'))}
               {field('fx', `Exchange Rate (₹ per ${f.cur})`, amount('fx', '0.00'))}
             </> : <>
@@ -236,7 +240,7 @@ export default function NewSupplierForm({ scope, product, saving, serverErrors, 
             </>}
             {validTill}
           </MasterFormGrid>
-          <div className="stm-calc">
+          <div className="mk-stm-calc">
             {tiles.map(([label, value, note, total]) => <div key={label} className={total ? 'is-total' : undefined}><span>{label}</span><b title={value}>{value}</b><small>{note}</small></div>)}
             <div><span>vs Target Price</span><b className={vsTone}>{vs}</b><small>{vsNote}</small></div>
           </div>
@@ -244,8 +248,9 @@ export default function NewSupplierForm({ scope, product, saving, serverErrors, 
 
         <MasterPopupCard icon={MasterIcon.file(null)} title="Documents" sub="Business card or company profile of the supplier">
           {card
-            ? <div className="stm-up is-card"><AttachmentCell c={card} name="Business Card" onRemove={() => { setFile(null); setCardPath(''); }} /></div>
-            : <UploadBox look="card" title="Click to upload Business Card" sub={`PDF, JPG or PNG · up to ${CARD.maxMb} MB`} types={CARD.types} maxMb={CARD.maxMb} onPick={setFile} />}
+            ? <div className="mk-stm-up is-card"><AttachmentCell c={card} name="Business Card" note="Uploaded" onRemove={() => { setFile(null); setCardPath(''); }}
+                replace={{ types: CARD.types, maxMb: CARD.maxMb, subject: 'Business Card', onPick: setFile }} /></div>
+            : <UploadBox look="card" subject="Business Card" title="Click to upload Business Card" sub={`PDF, JPG, PNG or WEBP · up to ${CARD.maxMb} MB`} types={CARD.types} maxMb={CARD.maxMb} onPick={setFile} />}
         </MasterPopupCard>
       </div>
     </MasterPopup>

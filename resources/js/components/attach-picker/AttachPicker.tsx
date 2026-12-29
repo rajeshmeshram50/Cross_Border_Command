@@ -4,13 +4,13 @@ import { IcoUpload, Svg } from './icons';
 import './attach-picker.css';
 
 /* "Add attachment" menu for an upload area: Upload file / Take photo (the app's attachment pattern
-   and its shared live camera). Used by the Clarity dialog and the New Supplier business card.
+   and its shared live camera). Used by the Product, Supplier and Customer forms.
    The host renders its own upload area and opens this under it; the chosen file comes back
    through onFile. */
 
 /* The app's live camera (Take photo). A hidden <input capture> only opens a camera on a phone;
    this works on a desktop too. Lazy: it only loads when someone takes a photo. */
-const CameraCaptureModal = lazy(() => import('../../purchase-management/order/physical-inspection/CameraCaptureModal'));
+const CameraCaptureModal = lazy(() => import('../../pages/p2p/purchase-management/order/physical-inspection/CameraCaptureModal'));
 
 /** Menu height, to decide whether it opens below or above the upload area. */
 const MENU_H = 158;

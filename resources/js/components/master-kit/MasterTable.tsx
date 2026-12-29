@@ -100,10 +100,12 @@ export type MasterColumn<R> = {
   align?: 'left' | 'center';
   /** Indent the header to line up with text after an entity icon. */
   indent?: boolean;
+  /** One cell over the rows that belong together (see MasterTable's mergeRows). */
+  merge?: boolean;
   render: (row: R, index: number) => ReactNode;
 };
 
-export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, refetching, onRowClick, className, maxRows, scrolls }: {
+export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, refetching, onRowClick, className, maxRows, scrolls, mergeRows }: {
   columns: MasterColumn<R>[];
   rows: R[];
   rowKey: (row: R, index: number) => string | number;
@@ -119,6 +121,8 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
   maxRows?: number;
   /** The parent sizes the box and its rows scroll: same sticky header and under-header scrollbar as maxRows, no row cap. */
   scrolls?: boolean;
+  /** How many rows a row's `merge` cells cover: the group's size on its first row, 0 on the rest. */
+  mergeRows?: (row: R) => number;
 }) {
   const minWidth = columns.reduce((sum, c) => sum + c.width, 0);
 
@@ -151,7 +155,7 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
 
   return (
     <div ref={wrapRef} className={cx('mk-tblwrap mk-scrollbar', refetching && 'is-refetching', (capped || scrolls) && 'is-capped', className)}>
-      <table className="mk-tbl" style={{ minWidth }}>
+      <table className={cx('mk-tbl', mergeRows && 'has-spans')} style={{ minWidth }}>
         <colgroup>
           {columns.map(c => <col key={c.key} style={c.grow ? undefined : { width: c.share ? `${c.share}%` : c.width }} />)}
         </colgroup>
@@ -167,9 +171,12 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
             <tr><td className="mk-empty" colSpan={columns.length}>{empty}</td></tr>
           ) : rows.map((r, i) => (
             <tr key={rowKey(r, i)} className={cx(onRowClick && 'is-clickable', rowClassName?.(r)) || undefined} onClick={onRowClick ? () => onRowClick(r) : undefined}>
-              {columns.map(c => (
-                <td key={c.key} className={c.align === 'left' ? 'is-left' : undefined}>{c.render(r, i)}</td>
-              ))}
+              {columns.map(c => {
+                const span = c.merge ? mergeRows?.(r) : undefined;
+                return span === 0 ? null : (
+                  <td key={c.key} rowSpan={span} className={cx(c.align === 'left' && 'is-left', span != null && 'is-span') || undefined}>{c.render(r, i)}</td>
+                );
+              })}
             </tr>
           ))}
         </tbody>

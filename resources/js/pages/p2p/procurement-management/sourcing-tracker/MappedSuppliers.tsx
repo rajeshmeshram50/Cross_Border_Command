@@ -3,7 +3,7 @@
  * another, edit, remove, or convert a New Supplier into a Supplier Master one.
  * The server masks contact / mobile / email ("••••") for people who may not see them.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   MasterIcon, MasterListEmptyAction, MasterMapCard, MasterPopup, MasterPopupAction, MasterPopupButton, MasterPopupEmpty, MasterPopupNote,
   MkAction, MkActions, MkDash, MkPill, MkSr, type MasterColumn,
@@ -15,7 +15,9 @@ import { apiErrorMessage } from './apiError';
 import { money } from './currency';
 import type { ReportProduct } from './data';
 import { dmy } from './format';
+import { DEFAULT_GST } from './formMasters';
 import type { MapEdit } from './MapSupplierModal';
+import { useAbort } from './useAbort';
 
 export type Vs = { percent: number; status: 'below' | 'at' | 'above' };
 /** One row of GET /p2p/sourcing-targets/{id}/products/{product}/suppliers. */
@@ -48,6 +50,7 @@ const editOf = (s: ApiSup): MapEdit => {
       master: {
         supplierId: s.supplier_id != null ? String(s.supplier_id) : '', price: s.price ?? null, gst: s.gstPercentage ?? 0,
         currency: curOf(s), fx: s.exchangeRate ?? null, validTill: s.validTill ?? null,
+        supplier: { id: String(s.supplier_id ?? ''), name: s.name, code: s.code, contact: s.contact, country: s.country, state: s.state, stateCode: s.state_code, city: s.city },
       },
     };
   }
@@ -59,7 +62,7 @@ const editOf = (s: ApiSup): MapEdit => {
       // A domestic mobile is its 10 digits (the form's own rule); an overseas one stays as typed.
       mobile: intl ? mobile : mobile.replace(/\D/g, '').slice(-10),
       addr: real(s.address), country: intl ? s.country ?? '' : 'India', state: s.state ?? '', stateCode: real(s.state_code), city: real(s.city), postal: real(s.postal_code),
-      price: s.price != null ? String(s.price) : '', gst: String(s.gstPercentage || 18), gstType: s.gstType === 'intra' ? 'intra' : 'inter',
+      price: s.price != null ? String(s.price) : '', gst: s.price != null && s.gstPercentage != null ? String(s.gstPercentage) : String(DEFAULT_GST), gstType: s.gstType === 'intra' ? 'intra' : 'inter',
       validTill: s.validTill ?? '',
       ...(intl ? { cur: curOf(s), fx: s.exchangeRate != null ? String(s.exchangeRate) : '' } : {}),
     },
@@ -83,7 +86,7 @@ type Props = {
   noun?: string;
   /** Reads and removes the mappings; default the sourcing target's. */
   io?: SupplierIo;
-  /** An Edit button in each row, beside the clickable name. */
+  /** The RFQ look: an Edit button in each row, the GST state code under the state and the origins counted in the heading. */
   rowEdit?: boolean;
   canMap: boolean;
   /** Changes after a mapping is saved: the list loads again. */
@@ -95,30 +98,27 @@ type Props = {
   onConvert?: (supplierId: number, name: string) => void;
 };
 
-export type SupplierIo = { list: () => Promise<ApiSup[]>; remove: (id: ApiSup['id']) => Promise<unknown> };
+export type SupplierIo = { list: (signal: AbortSignal) => Promise<ApiSup[]>; remove: (id: ApiSup['id']) => Promise<unknown> };
 
 export default function MappedSuppliers({ targetCode, product, noun = 'product', io, rowEdit, canMap, version, onClose, onMap, onChanged, onConvert }: Props) {
   const toast = useToast();
   const confirm = useConfirm();
   const url = `/p2p/sourcing-targets/${encodeURIComponent(targetCode)}/products/${product.id}/suppliers`;
   const source = useMemo<SupplierIo>(() => io ?? {
-    list: () => api.get<{ data: ApiSup[] }>(url).then(r => r.data.data ?? []),
+    list: signal => api.get<{ data: ApiSup[] }>(url, { signal }).then(r => r.data.data ?? []),
     remove: id => api.delete(`${url}/${id}`),
   }, [io, url]);
   const [rows, setRows] = useState<ApiSup[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const seq = useRef(0);
+  const next = useAbort();
   const load = useCallback(() => {
-    const mine = ++seq.current;
+    const signal = next();
     setFailed(false);
-    source.list()
-      .then(list => { if (mine === seq.current) setRows(list); })
-      .catch(() => { if (mine === seq.current) setFailed(true); });
-  }, [source]);
-  useEffect(() => {
-    load();
-    return () => { seq.current = -1; };
-  }, [load, version]);
+    source.list(signal)
+      .then(list => { if (!signal.aborted) setRows(list); })
+      .catch(() => { if (!signal.aborted) setFailed(true); });
+  }, [source, next]);
+  useEffect(() => { load(); }, [load, version]);
 
   const remove = useCallback((s: ApiSup) => confirm({
     title: 'Remove this supplier?', tone: 'danger', confirmLabel: 'Remove',
@@ -140,22 +140,22 @@ export default function MappedSuppliers({ targetCode, product, noun = 'product',
   const columns = useCallback((start: number): MasterColumn<ApiSup>[] => [
     { key: 'sr', label: 'Sr. No', width: 55, render: (_s, i) => <MkSr n={start + i + 1} /> },
     { key: 'name', label: 'Supplier', width: 155, grow: true, align: 'left', render: s => (
-      <div className="stm-two">
+      <div className="mk-stm-two">
         {canMap ? <button type="button" title={isNew(s) ? 'Edit supplier & price' : 'Edit price'} onClick={() => onMap(editOf(s))}>{s.name || '—'}</button> : <b title={s.name}>{s.name || '—'}</b>}
         <small className="is-teal">{[isNew(s) ? 'S-NEW' : s.code, isNew(s) ? 'New Supplier' : 'Supplier Master'].filter(Boolean).join(' · ')}</small>
       </div>
     ) },
     { key: 'origin', label: 'Supplier Origin', width: isIntlWide ? 126 : 113, align: 'left', render: s => (isIntl(s)
       ? <MkPill tone="cyan" icon={MasterIcon.globe(11)}>International</MkPill> : <MkPill tone="green" icon={MasterIcon.flag(11)}>Domestic</MkPill>) },
-    { key: 'place', label: 'State / Country', width: 111, align: 'left', render: s => <div className="stm-two"><b>{(isIntl(s) ? s.country : s.state) || '—'}</b></div> },
-    { key: 'contact', label: 'Contact Person', width: 113, align: 'left', render: s => (s.contact ? <div className="stm-two"><b title={s.contact}>{s.contact}</b>{s.mobile && <small>{s.mobile}</small>}</div> : <MkDash />) },
+    { key: 'place', label: 'State / Country', width: 111, align: 'left', render: s => <div className="mk-stm-two"><b>{(isIntl(s) ? s.country : s.state) || '—'}</b>{rowEdit && !isIntl(s) && s.state_code && <small>GST code {s.state_code}</small>}</div> },
+    { key: 'contact', label: 'Contact Person', width: 113, align: 'left', render: s => (s.contact ? <div className="mk-stm-two"><b title={s.contact}>{s.contact}</b>{s.mobile && <small>{s.mobile}</small>}</div> : <MkDash />) },
     { key: 'price', label: 'Price', width: 90, align: 'left', render: s => (s.price == null ? <MkDash />
-      : <div className="stm-two"><b title={[money(curOf(s), s.price), s.validTill && `valid till ${dmy(s.validTill)}`].filter(Boolean).join(' · ')}>{money(curOf(s), s.price)}</b></div>) },
+      : <div className="mk-stm-two"><b title={[money(curOf(s), s.price), s.validTill && `valid till ${dmy(s.validTill)}`].filter(Boolean).join(' · ')}>{money(curOf(s), s.price)}</b></div>) },
     { key: 'gst', label: 'GST (%)', width: 68, align: 'left', render: s => (s.price == null || isIntl(s) ? <MkDash />
-      : <span className="stm-gst" title={s.gstType === 'intra' ? 'CGST + SGST' : 'IGST'}>{s.gstPercentage ?? 0}%</span>) },
-    { key: 'gstv', label: 'GST Value', width: 84, align: 'left', render: s => (s.price == null || isIntl(s) ? <MkDash /> : <div className="stm-two"><b>{money('INR', s.gstAmount ?? 0)}</b></div>) },
+      : <span className="mk-stm-gst" title={s.gstType === 'intra' ? 'CGST + SGST' : 'IGST'}>{s.gstPercentage ?? 0}%</span>) },
+    { key: 'gstv', label: 'GST Value', width: 84, align: 'left', render: s => (s.price == null || isIntl(s) ? <MkDash /> : <div className="mk-stm-two"><b>{money('INR', s.gstAmount ?? 0)}</b></div>) },
     { key: 'total', label: 'Total Cost', width: 122, align: 'left', render: s => (s.price == null ? <MkDash /> : (
-      <div className="stm-two is-total" title={isIntl(s) && s.exchangeRate ? `In ₹ at ${s.exchangeRate} per ${curOf(s)}` : undefined}>
+      <div className="mk-stm-two is-total" title={isIntl(s) && s.exchangeRate ? `In ₹ at ${s.exchangeRate} per ${curOf(s)}` : undefined}>
         <b>{money('INR', (isIntl(s) ? s.inrAmount : s.total) ?? 0)}</b><VsTarget vs={s.vsTarget} />
       </div>
     )) },
@@ -170,11 +170,12 @@ export default function MappedSuppliers({ targetCode, product, noun = 'product',
     ) }] : []),
   ], [canMap, rowEdit, isIntlWide, onMap, onConvert, remove]);
 
+  const intlCount = rows?.filter(isIntl).length ?? 0;
   const mapButton = canMap && <MasterPopupAction onClick={() => onMap()}>{MasterIcon.plus(13, 2.6)}Map Supplier</MasterPopupAction>;
 
   return (
-    <MasterPopup formHeader width={rowEdit ? 1160 : 1100} className="mk-mt-pop stm stm-mapped" icon={MasterIcon.userPlus(null)} title={`Mapped Suppliers · ${product.code || targetCode}`}
-      sub={`${product.name} — suppliers mapped with price & GST.`}
+    <MasterPopup formHeader width={rowEdit ? 1160 : 1100} className={`mk-mt-pop mk-stm mk-stm-mapped${rowEdit ? ' mk-tight' : ''}`} icon={MasterIcon.userPlus(null)} title={`Mapped Suppliers · ${product.code || targetCode}`}
+      sub={`${product.name} — ${rowEdit ? 'domestic & international suppliers mapped with price.' : 'suppliers mapped with price & GST.'}`}
       onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Changes apply to <b>{product.code || targetCode}</b></MasterPopupNote>}
       footer={<MasterPopupButton primary onClick={onClose}>{MasterIcon.check(14, 2.6)}Done</MasterPopupButton>}>
@@ -184,8 +185,8 @@ export default function MappedSuppliers({ targetCode, product, noun = 'product',
             Check your connection and <MasterListEmptyAction onClick={load}>try again</MasterListEmptyAction>.
           </MasterPopupEmpty>
         ) : (
-          <MasterMapCard icon={MasterIcon.userPlus(null)} cardTitle="Mapped Suppliers" cardSub={`Suppliers who can supply this ${noun}, with price & GST`} action={mapButton}
-            rows={rows ?? []} rowKey={s => s.id} columns={columns} loading={!rows} unit="suppliers" hideNavWhenSinglePage match={match} searchPlaceholder="Search supplier, code, state or contact…"
+          <MasterMapCard icon={MasterIcon.userPlus(null)} cardTitle="Mapped Suppliers" cardSub={rowEdit && rows?.length ? `${rows.length - intlCount} domestic · ${intlCount} international — suppliers who can supply this ${noun}` : `Suppliers who can supply this ${noun}, with price & GST`} action={mapButton}
+            rows={rows ?? []} rowKey={s => s.id} columns={columns} loading={!rows} unit="suppliers" hideNavWhenSinglePage match={match} searchPlaceholder={`Search supplier, code, state${rowEdit ? ', country' : ''} or contact…`}
             emptyTitle="No suppliers mapped yet" emptyText={canMap ? 'Use Map Supplier to link one from the Supplier Master or add a new one.' : 'The creator or the assignee maps suppliers here.'} />
         )}
       </div>

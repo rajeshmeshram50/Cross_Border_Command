@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react';
 import Tooltip from '../ui/Tooltip';
 import { MasterIcon } from './MasterIcon';
+import { MasterPopupCard } from './MasterPopup';
 import './MasterPrevSummary.css';
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
@@ -97,5 +98,18 @@ export function MasterPrevCell({ label, value, node, href, tip, suffix, span, fu
           </Tooltip>
         )}
     </div>
+  );
+}
+
+/** Read-only card of what a record belongs to ("Business Reference"): up to four values in one row; undefined values are left out. */
+export function MasterReferenceCard({ title = 'Business Reference', items }: { title?: string; items: [label: string, value: string | undefined][] }) {
+  const shown = items.filter(i => i[1]);
+  const spare = 4 - shown.length;   // the last one fills the row
+  return (
+    <MasterPopupCard icon={MasterIcon.link(null)} title={title}>
+      <MasterPrevGroup>
+        {shown.map(([label, value], i) => <MasterPrevCell key={label} label={label} value={value} span={i === shown.length - 1 && spare > 0 ? spare + 1 as 2 | 3 | 4 : undefined} />)}
+      </MasterPrevGroup>
+    </MasterPopupCard>
   );
 }

@@ -198,3 +198,13 @@
 [data-bs-theme="dark"] .mk-tbtitle__txt b { color: #67e8f9; }
 [data-bs-theme="dark"] .mk-tbtitle__txt small { color: #8596a8; }
 @media (max-width: 760px) { .mk-tbtitle { flex: 1 1 100%; } .mk-tbtitle__txt small { white-space: normal; } }
+
+/* ── Planner look (mk-mt-page, mk-mt-pop, mk-mt-form): Sales Meeting Planner, Sourcing Target Management, RFQ ── */
+/* Planner: 8px between the main tabs, like the sub-tabs and the other gaps on the page (kit default is 5px) */
+.mk-mt-page .mk-tabs { gap: 8px; }
+/* Active sub-tab icon and the header's status dot: the same dark-left, light-right direction (kit runs them light to dark) */
+.mk-mt-page .mk-stab.is-on .mk-stab__ico { background: var(--mt-grad); }
+/* 8px left/right padding like the CLM pages (kit .mk-stabs--list is 20px) */
+.mk-mt-page .mk-stabs--list { padding-inline: 8px; }
+.mk-mt-page .mk-toolbar__tools { flex: 1; min-width: 0; justify-content: flex-end; }
+.mk-mt-page .mk-toolbar__tools .mk-search { flex: 1; max-width: none; }

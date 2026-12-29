@@ -53,6 +53,8 @@ export type MasterTab<K extends string = string> = {
   icon: ReactNode;
   /** Shown in the pill after the label; hidden when undefined or null. */
   count?: number | null;
+  /** Shown but not clickable (e.g. a tab that is coming soon). */
+  disabled?: boolean;
 };
 
 export function MasterTabs<K extends string>({ tabs, value, onChange, ariaLabel }: {
@@ -66,7 +68,7 @@ export function MasterTabs<K extends string>({ tabs, value, onChange, ariaLabel 
       {tabs.map(t => {
         const on = t.key === value;
         return (
-          <button key={t.key} type="button" role="tab" aria-selected={on} className={cx('mk-tab', on && 'is-on')} onClick={() => { if (!on) onChange(t.key); }}>
+          <button key={t.key} type="button" role="tab" aria-selected={on} className={cx('mk-tab', on && 'is-on')} disabled={t.disabled} onClick={() => { if (!on) onChange(t.key); }}>
             <span className="mk-tab__ico">{t.icon}</span>
             <span className="mk-tab__lbl">{t.label}{t.sub && <span className="mk-tab__sub">{t.sub}</span>}</span>
             {t.count != null && <span className="mk-tab__cnt">{t.count}</span>}
@@ -172,6 +174,7 @@ export function MasterSearch({ value, onSearch, placeholder, name = 'master-list
         data-lpignore="true"
         data-form-type="other"
         placeholder={placeholder}
+        aria-label={placeholder.replace(/…$/, '')}
         value={typed}
         onChange={e => setTyped(e.target.value)}
       />

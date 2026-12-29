@@ -19,6 +19,7 @@ use App\Models\Product;
 use App\Models\ProductVendorMap;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Support\ClmDateSearch;
 use App\Support\MasterVisibility;
 use App\Support\SupplierPricing;
 use Illuminate\Http\Request;
@@ -41,6 +42,25 @@ class SourcingController extends Controller
         'clarity' => ['ext' => ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'doc', 'docx', 'xls', 'xlsx'], 'kb' => 10240, 'label' => 'PDF, JPG, PNG, WEBP, Word or Excel file'],
         'card' => ['ext' => ['pdf', 'jpg', 'jpeg', 'png', 'webp'], 'kb' => 5120, 'label' => 'PDF, JPG, PNG, or WEBP'],
     ];
+
+    /** Today for the people using the app (India). The server clock is UTC, which is still yesterday until 05:30 IST. */
+    private function today(): string
+    {
+        return now(ClmDateSearch::timezone())->toDateString();
+    }
+
+    /** Price Valid Till: today or later. An edit may also keep the date already saved, even once it has passed. */
+    private function validTillRule(?SourcingProductSupplier $row = null): array
+    {
+        $saved = $row?->price_valid_till?->format('Y-m-d');
+
+        return ['bail', 'nullable', 'date', function ($attribute, $value, $fail) use ($saved) {
+            $day = Carbon::parse($value)->toDateString();
+            if ($day !== $saved && $day < $this->today()) {
+                $fail('Price Valid Till cannot be in the past.');
+            }
+        }];
+    }
 
     private function ok($data)
     {
@@ -113,7 +133,7 @@ class SourcingController extends Controller
         $isComplete = $total > 0 && $done >= $total;
         $overdue = ! $isComplete
             && $t->due_date
-            && Carbon::parse($t->due_date)->endOfDay()->isPast();
+            && $t->due_date->toDateString() < $this->today();
 
         $first = $t->products->sortBy('id')->first();
         $progress = $total > 0 ? (int) round($done * 100 / $total) : 0;
@@ -215,7 +235,7 @@ class SourcingController extends Controller
         ];
     }
 
-    /** Matches what the list shows: ID, people, product names, dates (dd/mm/yyyy or ISO), source and progress words. */
+    /** Matches what the list shows: ID, people, product names, dates (29-Dec-2026 as shown, dd/mm/yyyy, ISO), source, TAT and progress words. */
     private function searchTargets($query, string $search): void
     {
         $like = '%'.addcslashes($search, '%_\\').'%';
@@ -224,11 +244,12 @@ class SourcingController extends Controller
             && collect($words)->contains(fn ($w) => str_contains($w, $search));
 
         $query->where(function ($q) use ($like, $says) {
+            $dates = 'YYYY-MM-DD DD/MM/YYYY DD-MM-YYYY DD-Mon-YYYY DD Mon YYYY DD FMMonth YYYY';
             $q->whereRaw('LOWER(code) LIKE ?', [$like])
                 ->orWhereRaw('LOWER(created_by_name) LIKE ?', [$like])
                 ->orWhereRaw('LOWER(assignee_name) LIKE ?', [$like])
-                ->orWhereRaw("TO_CHAR(due_date, 'YYYY-MM-DD DD/MM/YYYY') LIKE ?", [$like])
-                ->orWhereRaw("TO_CHAR(start_date, 'YYYY-MM-DD DD/MM/YYYY') LIKE ?", [$like])
+                ->orWhereRaw("LOWER(TO_CHAR(due_date, '{$dates}')) LIKE ?", [$like])
+                ->orWhereRaw("LOWER(TO_CHAR(start_date, '{$dates}')) LIKE ?", [$like])
                 ->orWhereHas('products', fn ($p) => $p->whereRaw('LOWER(name) LIKE ?', [$like]));
             if ($says('product master')) {
                 $q->orWhereHas('products', fn ($p) => $p->where('source', 'master'));
@@ -236,7 +257,11 @@ class SourcingController extends Controller
             if ($says('manual entry')) {
                 $q->orWhereHas('products', fn ($p) => $p->where('source', 'manual'));
             }
-            foreach (['Completed', 'In Progress', 'Overdue'] as $state) {
+            if ($says('mixed', 'master + manual')) {
+                $q->orWhere(fn ($w) => $w->whereHas('products', fn ($p) => $p->where('source', 'master'))
+                    ->whereHas('products', fn ($p) => $p->where('source', 'manual')));
+            }
+            foreach (['Completed', 'In Progress', 'Not Started', 'Overdue', 'Due Soon', 'On Track'] as $state) {
                 if ($says(mb_strtolower($state))) {
                     $q->orWhere(fn ($w) => $this->whereProgress($w, $state));
                 }
@@ -244,7 +269,7 @@ class SourcingController extends Controller
         });
     }
 
-    /** The same rules as row(): complete = has products and all of them Completed. */
+    /** The same rules as row() and the list's badges: complete = has products and all of them Completed; Due Soon = within 7 days. */
     private function whereProgress($query, string $state): void
     {
         $open = fn ($p) => $p->whereRaw("COALESCE(status, '') <> 'Completed'");
@@ -254,9 +279,15 @@ class SourcingController extends Controller
             return;
         }
         $query->where(fn ($q) => $q->whereDoesntHave('products')->orWhereHas('products', $open));
-        if ($state === 'Overdue') {
-            $query->whereDate('due_date', '<', now()->toDateString());
-        }
+        $today = $this->today();
+        $soon = Carbon::parse($today)->addDays(7)->toDateString();
+        match ($state) {
+            'Not Started' => $query->whereDoesntHave('products', fn ($p) => $p->where('status', 'Completed')),
+            'Overdue' => $query->where('due_date', '<', $today),
+            'Due Soon' => $query->whereBetween('due_date', [$today, $soon]),
+            'On Track' => $query->where(fn ($q) => $q->whereNull('due_date')->orWhere('due_date', '>', $soon)),
+            default => null,
+        };
     }
 
     public function products(Request $request)
@@ -266,7 +297,7 @@ class SourcingController extends Controller
         $branch = ($user->branch_id ?: null) ?: ($request->integer('branch_id') ?: null);
         $products = Product::where('client_id', $user->client_id)
             ->when($branch, fn ($q) => $q->where('branch_id', $branch))
-            ->select(self::PRODUCT_COLUMNS)->with(self::PRODUCT_RELATIONS)
+            ->select([...self::PRODUCT_COLUMNS, 'status'])->with(self::PRODUCT_RELATIONS)
             ->orderByRaw("NULLIF(regexp_replace(product_code, '[^0-9]', '', 'g'), '')::int ASC NULLS LAST")
             ->orderBy('product_code')
             ->get();
@@ -281,7 +312,7 @@ class SourcingController extends Controller
             ->selectRaw('product_vendor_maps.product_id, COUNT(DISTINCT product_vendor_maps.vendor_id) AS c')
             ->pluck('c', 'product_id');
 
-        $rows = $products->map(fn ($p) => ['id' => $p->id, 'code' => $this->padCode($p->product_code), 'name' => $p->name, 'supplierCount' => (int) ($supplierCounts[$p->id] ?? 0)] + $this->productInfo($p));
+        $rows = $products->map(fn ($p) => ['id' => $p->id, 'code' => $this->padCode($p->product_code), 'name' => $p->name, 'status' => strtolower((string) $p->status), 'supplierCount' => (int) ($supplierCounts[$p->id] ?? 0)] + $this->productInfo($p));
         return $this->ok($rows);
     }
 
@@ -296,8 +327,8 @@ class SourcingController extends Controller
             ->whereRaw('LOWER(status) = ?', ['active'])
             ->where('onboarding_stage_completed', '>=', 6)
             ->whereNotNull('user_id')
-            ->with(['designation:id,name', 'department:id,name'])
-            ->get(['id', 'user_id', 'designation_id', 'department_id', 'emp_code']);
+            ->with(['designation:id,name', 'department:id,name', 'primaryRole:id,name'])
+            ->get(['id', 'user_id', 'designation_id', 'department_id', 'primary_role_id', 'emp_code']);
 
         $eligibleUserIds = $eligibleEmployees->pluck('user_id');
         $designationByUser = $eligibleEmployees
@@ -306,6 +337,8 @@ class SourcingController extends Controller
             ->mapWithKeys(fn ($e) => [(int) $e->user_id => ($e->emp_code ?: null)]);
         $deptByUser = $eligibleEmployees
             ->mapWithKeys(fn ($e) => [(int) $e->user_id => ($e->department->name ?? null)]);
+        $roleByUser = $eligibleEmployees
+            ->mapWithKeys(fn ($e) => [(int) $e->user_id => ($e->primaryRole->name ?? null)]);
 
         $rows = User::where('client_id', $user->client_id)
             // Onboarded employees of any department, plus branch users and the
@@ -326,6 +359,9 @@ class SourcingController extends Controller
                 'code' => $codeByUser[(int) $u->id] ?? null,
                 'department' => ($deptByUser[(int) $u->id] ?? null)
                     ?: ($u->user_type === 'branch_user' ? 'Branch Admin' : null),
+                'designation' => ($designationByUser[(int) $u->id] ?? null) ?: ($u->designation ?: null),
+                'primaryRole' => $roleByUser[(int) $u->id] ?? null,
+                // Bulk Sourcing shows this one: the designation, or the account type.
                 'role' => ($designationByUser[(int) $u->id] ?? null)
                     ?: ($u->designation ?: ucwords(str_replace('_', ' ', (string) $u->user_type))),
             ]);
@@ -476,7 +512,7 @@ class SourcingController extends Controller
                 'branch_id' => $user->branch_id ?? null,
                 'code' => $code,
                 'source' => $data['source'],
-                'start_date' => now()->toDateString(),
+                'start_date' => $this->today(),
                 'due_date' => $data['due_date'] ?? null,
                 'assignee_id' => $assignee['id'],
                 'assignee_name' => $assignee['name'],
@@ -610,6 +646,7 @@ class SourcingController extends Controller
 
             return [
                 'id' => $p->id,
+                'productId' => $p->product_id,
                 'mapped' => $p->suppliers_count > 0,
                 'code' => $this->padCode($p->code),
                 'price' => $p->target_price ?? '',
@@ -892,7 +929,7 @@ class SourcingController extends Controller
             'gst_type' => ['nullable', Rule::in([SupplierPricing::GST_INTRA, SupplierPricing::GST_INTER])],
             'currency' => 'nullable|string|size:3|alpha',
             'exchange_rate' => 'nullable|numeric|gt:0|max:'.SupplierPricing::MAX_RATE,
-            'valid_till' => 'nullable|date|after_or_equal:today',
+            'valid_till' => $this->validTillRule(),
         ], [
             'new_supplier.name.required_with' => 'Enter the supplier company name.',
             'new_supplier.email.email' => 'Enter a valid supplier email address.',
@@ -901,7 +938,6 @@ class SourcingController extends Controller
             'price.max' => 'The unit price cannot be more than '.number_format(SupplierPricing::MAX_PRICE, 2).'.',
             'exchange_rate.max' => 'The exchange rate cannot be more than '.SupplierPricing::MAX_RATE.'.',
             'exchange_rate.gt' => 'The exchange rate must be more than 0.',
-            'valid_till.after_or_equal' => 'Price Valid Till cannot be in the past.',
         ], [
             'new_supplier.name' => 'Supplier Company Name',
             'new_supplier.segment' => 'Segment',
@@ -1085,7 +1121,7 @@ class SourcingController extends Controller
             'gst_type' => ['nullable', Rule::in([SupplierPricing::GST_INTRA, SupplierPricing::GST_INTER])],
             'currency' => 'nullable|string|size:3|alpha',
             'exchange_rate' => 'nullable|numeric|gt:0|max:'.SupplierPricing::MAX_RATE,
-            'valid_till' => 'nullable|date|after_or_equal:today',
+            'valid_till' => $this->validTillRule($row),
         ], [
             'new_supplier.name.required' => 'Enter the supplier company name.',
             'new_supplier.email.email' => 'Enter a valid supplier email address.',
@@ -1235,14 +1271,13 @@ class SourcingController extends Controller
             'gst_type' => ['nullable', Rule::in([SupplierPricing::GST_INTRA, SupplierPricing::GST_INTER])],
             'currency' => 'nullable|string|size:3|alpha',
             'exchange_rate' => 'nullable|numeric|gt:0|max:'.SupplierPricing::MAX_RATE,
-            'valid_till' => 'nullable|date|after_or_equal:today',
+            'valid_till' => $this->validTillRule($row),
         ], [
             'price.required' => "Please enter the supplier's unit price.",
             'price.gt' => 'The unit price must be more than 0.',
             'price.max' => 'The unit price cannot be more than '.number_format(SupplierPricing::MAX_PRICE, 2).'.',
             'exchange_rate.gt' => 'The exchange rate must be more than 0.',
             'exchange_rate.max' => 'The exchange rate cannot be more than '.SupplierPricing::MAX_RATE.'.',
-            'valid_till.after_or_equal' => 'Price Valid Till cannot be in the past.',
         ]);
 
         $origin = $row->origin ?: SupplierPricing::originOf($row->country);
@@ -1410,8 +1445,8 @@ class SourcingController extends Controller
 
     private function validatePayload(Request $request, bool $creating = false): array
     {
-        return $request->validate([
-            'due_date' => ['required', 'date', ...($creating ? ['after_or_equal:today'] : [])],
+        $data = $request->validate([
+            'due_date' => ['required', 'date', ...($creating ? ['after_or_equal:'.$this->today()] : [])],
             'source' => 'required|in:master,manual',
             'assignee_id' => 'required',
             'products' => 'required|array|min:1',
@@ -1420,7 +1455,7 @@ class SourcingController extends Controller
 
             'products.*.product_id' => 'nullable|integer',
             'products.*.uom' => 'nullable|string|max:32',
-            'products.*.code' => 'nullable|required_if:products.*.from,master|string|max:64',
+            'products.*.code' => 'nullable|string|max:64',
 
             'products.*.name' => 'nullable|required_if:products.*.from,manual|string|max:255',
             'products.*.target_price' => ['nullable', 'regex:/^\d[\d,]*(\.\d{1,2})?$/', 'max:64'],
@@ -1432,10 +1467,18 @@ class SourcingController extends Controller
             'due_date.required' => 'Pick the Sourcing TAT (target completion date).',
             'due_date.after_or_equal' => 'The Sourcing TAT cannot be in the past.',
             'products.required' => 'Add at least one product to the Product List.',
-            'products.*.code.required_if' => 'Pick a product from the Product Master.',
             'products.*.name.required_if' => 'Enter the product name.',
             'products.*.target_price.regex' => 'The target price must be a number (up to 2 decimals).',
         ]);
+
+        // A Product Master item is known by its id; its code may be empty there. A saved row has its own id.
+        foreach ($data['products'] as $i => $p) {
+            if ($p['from'] === 'master' && empty($p['code']) && empty($p['product_id']) && empty($p['id'])) {
+                throw ValidationException::withMessages(["products.{$i}.code" => ['Pick a product from the Product Master.']]);
+            }
+        }
+
+        return $data;
     }
 
     private function resolveAssignee($clientId, $assigneeId): array
@@ -1514,6 +1557,9 @@ class SourcingController extends Controller
             $from = $p['from'] ?? 'manual';
             $clarity = $p['clarity'] ?? null;
             $prod = $from === 'master' ? $masters($p) : null;
+            if ($from === 'master' && ! $prod && empty($p['code'])) {
+                throw ValidationException::withMessages(['products' => ['A picked product is no longer in the Product Master. Remove it and pick it again.']]);
+            }
             $info = $this->productInfo($prod);
 
             $target->products()->create([

@@ -3,7 +3,7 @@
  * The creator and the assignee map suppliers here and mark each product Completed (needs one mapped supplier).
  * GET /p2p/sourcing-targets/{id}/report · PATCH …/products/{product}/status
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   MasterIcon, MasterListEmptyAction, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupEmpty, MasterPopupNote,
   MasterPopupTableBox, MasterSearch, MasterTable, MasterTabs, MkAction, MkActions, MkCount, MkPill, MkSr, TableFooter,
@@ -18,6 +18,7 @@ import { dmy } from './format';
 import MapSupplierModal, { type MapEdit } from './MapSupplierModal';
 import MappedSuppliers from './MappedSuppliers';
 import { AttachmentCell, PriceCell, ProductCell, SegmentCell } from './StmBits';
+import { useAbort } from './useAbort';
 
 const PER_PAGE = 5;
 const NO_MAP = 'Only the creator or the assignee maps suppliers to this target';
@@ -51,21 +52,19 @@ export default function SourcingTargetReport({ row, canMap, onClose, onChanged, 
   /** Goes up after a mapping is saved, so the open Mapped Suppliers popup reads its list again. */
   const [version, setVersion] = useState(0);
 
-  const seq = useRef(0);
+  const next = useAbort();
   const load = useCallback(() => {
-    const mine = ++seq.current;
+    const signal = next();
     setFailed(false);
-    api.get<{ data: { products?: ApiProduct[] } }>(`${url}/report`)
-      .then(r => { if (mine === seq.current) setProducts((r.data.data.products ?? []).map(toReport)); })
-      .catch(() => { if (mine === seq.current) setFailed(true); });
-  }, [url]);
-  useEffect(() => {
-    load();
-    return () => { seq.current = -1; };
-  }, [load]);
+    api.get<{ data: { products?: ApiProduct[] } }>(`${url}/report`, { signal })
+      .then(r => setProducts((r.data.data.products ?? []).map(toReport)))
+      .catch(() => { if (!signal.aborted) setFailed(true); });
+  }, [url, next]);
+  useEffect(() => { load(); }, [load]);
   const changed = useCallback(() => { load(); onChanged(); }, [load, onChanged]);
 
-  const [saving, setSaving] = useState<number | null>(null);
+  /** Products whose status is being saved; several can be at once. */
+  const [saving, setSaving] = useState<ReadonlySet<number>>(new Set());
   const toggle = useCallback(async (p: ReportProduct) => {
     if (!p.done && !p.suppliers) {
       toast.warning('Map a supplier first', `Map at least one supplier to “${p.name}” before marking it Completed.`);
@@ -73,8 +72,9 @@ export default function SourcingTargetReport({ row, canMap, onClose, onChanged, 
     }
     const done = !p.done;
     const put = (v: boolean) => setProducts(l => l && l.map(x => (x.id === p.id ? { ...x, done: v } : x)));
+    const busy = (on: boolean) => setSaving(s => { const ids = new Set(s); if (on) ids.add(p.id); else ids.delete(p.id); return ids; });
     put(done);
-    setSaving(p.id);
+    busy(true);
     try {
       await api.patch(`${url}/products/${p.id}/status`, { status: done ? 'Completed' : 'In Progress' });
       toast.success(done ? 'Marked as Completed' : 'Moved back to In Progress', p.name);
@@ -83,7 +83,7 @@ export default function SourcingTargetReport({ row, canMap, onClose, onChanged, 
       put(!done);
       toast.error('Status not updated', apiErrorMessage(e, 'Please try again.'));
     } finally {
-      setSaving(null);
+      busy(false);
     }
   }, [url, toast, onChanged]);
 
@@ -109,7 +109,7 @@ export default function SourcingTargetReport({ row, canMap, onClose, onChanged, 
     { key: 'status', label: 'Sourcing Status', width: 126, render: p => {
       const pill = <MkPill tone={p.done ? 'green' : 'cyan'} dot>{statusOf(p)}</MkPill>;
       return canMap
-        ? <button type="button" className="stm-pillbtn" title="Click to update sourcing status" disabled={saving === p.id} onClick={() => void toggle(p)}>{pill}</button>
+        ? <button type="button" className="mk-stm-pillbtn" title="Click to update sourcing status" aria-label={`${p.name}: ${statusOf(p)}. Mark as ${p.done ? 'In Progress' : 'Completed'}`} disabled={saving.has(p.id)} onClick={() => void toggle(p)}>{pill}</button>
         : pill;
     } },
     { key: 'count', label: 'Supplier Count', width: 113, render: p => <MkCount value={p.suppliers} label="View mapped suppliers" onClick={() => setViewing(p.id)} /> },
@@ -128,17 +128,17 @@ export default function SourcingTargetReport({ row, canMap, onClose, onChanged, 
 
   return (
     <>
-      <MasterPopup formHeader width={1320} className="mk-mt-pop stm stm-wide" icon={MasterIcon.barChart(null)} onClose={onClose} title={`Sourcing Target Report · ${row.code}`}
+      <MasterPopup formHeader width={1320} className="mk-mt-pop mk-stm" icon={MasterIcon.barChart(null)} onClose={onClose} title={`Sourcing Target Report · ${row.code}`}
         sub={`Product-wise sourcing progress of ${row.code} · generated ${dmy(todayIso())}`}
-        headerActions={<div className="stm-refs">{refs.map(([label, value, chip]) => (
-          <div key={label} className="stm-ref"><small>{label}</small><span>{value}{chip && <em>{chip}</em>}</span></div>
+        headerActions={<div className="mk-stm-refs">{refs.map(([label, value, chip]) => (
+          <div key={label} className="mk-stm-ref"><small>{label}</small><span>{value}{chip && <em>{chip}</em>}</span></div>
         ))}</div>}
         footerStart={<MasterPopupNote icon={MasterIcon.info()}>
           Report of <b>{row.code}</b>{canMap && ' · click a status badge to update sourcing progress'}
         </MasterPopupNote>}
         footer={<MasterPopupButton primary onClick={onClose}>{MasterIcon.check(14, 2.6)}Done</MasterPopupButton>}>
         <div className="mk-mt-form">
-          <div className="stm-tabrow">
+          <div className="mk-stm-tabrow">
             <MasterTabs<SourceType> ariaLabel="Product source" value={tab} onChange={t => { setPicked(t); setPage(1); }} tabs={[
               { key: 'master', label: CARD.master.title, icon: MasterIcon.database(14), count: products ? groups.master.length : null },
               { key: 'manual', label: CARD.manual.title, icon: MasterIcon.edit(14), count: products ? groups.manual.length : null },

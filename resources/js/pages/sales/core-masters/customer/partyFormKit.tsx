@@ -4,7 +4,7 @@ import { createContext, useContext, useRef, useState } from 'react';
 import axios from 'axios';
 import './partyFormKit.css';
 import Tooltip from '../../../../components/ui/Tooltip';
-import AttachPicker from '../../../p2p/procurement-management/sourcing-tracker/AttachPicker';
+import AttachPicker from '../../../../components/attach-picker/AttachPicker';
 import { isDomesticCountry } from '../partyOrigin';
 import { formatDmy } from '../../../../utils/formatDmy';
 import { MasterIcon, MasterPicker } from '../../../../components/master-kit';

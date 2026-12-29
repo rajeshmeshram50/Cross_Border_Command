@@ -6,7 +6,7 @@ import {
 import { useIsClipped } from '../../../../hooks/useIsClipped';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
-import AttachPicker from '../../procurement-management/sourcing-tracker/AttachPicker';
+import AttachPicker from '../../../../components/attach-picker/AttachPicker';
 import { FORM_NOTE, MapFormFrame } from './supplier-map-kit';
 
 /** A form's field errors, by the form's own field keys. */
