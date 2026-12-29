@@ -165,6 +165,8 @@ export interface MasterLists {
 
 const toSelectOpts = (rows: MasterOpt[]) => rows.map(o => ({ value: o.name, label: o.name }));
 
+export const TIN_RE = /^[A-Za-z0-9][A-Za-z0-9 \/-]{2,31}$/;
+
 export const INACTIVE_REASON = 'Inactive in the master · cannot be selected';
 type PartyOpt = { value: string; label: string; disabled?: boolean; disabledReason?: string };
 const PICK_SEARCH_MIN = 9;
