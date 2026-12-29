@@ -115,20 +115,20 @@ class SalesPartyBulkController extends Controller
             ], 422);
         }
 
+        // One batch save (createMany): a few statements per 200 records instead of ~11 per record.
+        $datas = array_column($result['valid'], 'data');
+        $saved = $party === 'customer'
+            ? CustomerForm::createMany($datas, $user, $clientId, $branchId)
+            : ConsigneeForm::createMany($datas, $user, $clientId, $branchId);
         $created = [];
-        DB::transaction(function () use ($result, $party, $user, $clientId, $branchId, &$created) {
-            foreach ($result['valid'] as $v) {
-                $row = $party === 'customer'
-                    ? CustomerForm::create($v['data'], $user, $clientId, $branchId)
-                    : ConsigneeForm::create($v['data'], $user, $clientId, $branchId);
-                $created[] = [
-                    'rows' => $v['rows'],
-                    'id'   => $row->id,
-                    'code' => $party === 'customer' ? $row->customer_code : $row->consignee_code,
-                    'name' => $row->company_name,
-                ];
-            }
-        });
+        foreach ($saved as $i => $row) {
+            $created[] = [
+                'rows' => $result['valid'][$i]['rows'],
+                'id'   => $row['id'],
+                'code' => $party === 'customer' ? $row['customer_code'] : $row['consignee_code'],
+                'name' => $row['company_name'],
+            ];
+        }
 
         return response()->json([
             'message'  => count($created) . " {$label}(s) imported" . ($result['errors'] ? ", {$badRows} row(s) skipped." : '.'),
@@ -158,7 +158,8 @@ class SalesPartyBulkController extends Controller
         PartyListQuery::origin($q, $request->query('origin'));
         PartyListQuery::sort($q, $request->query('sort'), $party === 'customer' ? 'customer_code' : 'consignee_code');
 
-        $body = (new PartyBulkSheet($party, $user))->exportBody($q->lazy(500), $format);
+        // 2,000 rows a round trip (was 500): a 2,000-customer export is one or two queries, not four.
+        $body = (new PartyBulkSheet($party, $user))->exportBody($q->lazy(2000), $format);
         $name = ($party === 'customer' ? 'Customers_' : 'Consignees_') . now()->format('Y-m-d_His') . '.' . $format;
 
         return $this->download($body, $name, $format);

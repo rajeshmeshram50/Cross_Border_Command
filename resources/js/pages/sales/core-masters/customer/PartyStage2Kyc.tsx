@@ -158,7 +158,7 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
   category: 'kyc' | 'dd' | 'tl';
   uploads: Record<string, SegRefUploadEntry>;
   setUploads: React.Dispatch<React.SetStateAction<Record<string, SegRefUploadEntry>>>;
-  persistUpload: (refKey: string, file: File, docName: string, opts?: { issueDate?: string; expiryDate?: string }) => Promise<void> | void;
+  persistUpload: (refKey: string, file: File | null, docName: string, opts?: { issueDate?: string; expiryDate?: string }) => Promise<void> | void;
 }) {
   const toast = useToast();
   const uploaded = uploads[refKey];
@@ -203,6 +203,11 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
       } : undefined}
       onClose={() => setUploadOpen(false)}
       onSubmit={async (f, expiryDate, issueDate) => { if (await onPick(f, { issueDate, expiryDate })) setUploadOpen(false); }}
+      /* Only the dates changed: saved without the file (QA #119 - re-sending the stored file failed silently). */
+      onKeepFile={async (expiryDate, issueDate) => {
+        try { await persistUpload(refKey, null, docName, { issueDate, expiryDate }); } catch { return; }
+        setUploadOpen(false);
+      }}
     />
     </Suspense>
   ) : null;
@@ -260,7 +265,7 @@ type SegRefTableProps = {
   nameCol: string;
   uploads: Record<string, SegRefUploadEntry>;
   setUploads: React.Dispatch<React.SetStateAction<Record<string, SegRefUploadEntry>>>;
-  persistUpload: (refKey: string, file: File, docName: string, opts?: { issueDate?: string; expiryDate?: string }) => Promise<void> | void;
+  persistUpload: (refKey: string, file: File | null, docName: string, opts?: { issueDate?: string; expiryDate?: string }) => Promise<void> | void;
 };
 
 const SR_COL_W = 56;
@@ -321,7 +326,7 @@ export function Stage2KYC({ sub, page, setPage, search, setSearch,  docs, owners
     segmentDocs: SegmentDocs;
     segmentRefUploads: Record<string, SegRefUploadEntry>;
     setSegmentRefUploads: React.Dispatch<React.SetStateAction<Record<string, SegRefUploadEntry>>>;
-    persistSegmentRefUpload: (refKey: string, file: File, docName: string, opts?: { issueDate?: string; expiryDate?: string }) => Promise<void> | void;
+    persistSegmentRefUpload: (refKey: string, file: File | null, docName: string, opts?: { issueDate?: string; expiryDate?: string }) => Promise<void> | void;
     onEditDoc:     (id:number) => void;
     onDeleteDoc:   (id:number) => void;
     onEditOwner:   (id:number) => void;

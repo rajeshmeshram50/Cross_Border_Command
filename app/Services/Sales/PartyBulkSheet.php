@@ -95,6 +95,15 @@ final class PartyBulkSheet
         $drop = match ($this->scope) { 'domestic' => 'tin', 'international' => 'gst_number', default => null };
         $cols = [];
         foreach (self::COMPANY[$this->party] as $k => $c) if ($k !== $drop) $cols["co.{$k}"] = $c;
+        // A side's own template: its tax number is required there (the import already refused
+        // rows without it), so the header carries the * like every other required column.
+        if ($this->scope === 'domestic' && isset($cols['co.gst_number'])) {
+            $cols['co.gst_number'][1] = true;
+            $cols['co.gst_number'][4] = 'Required: 15-character GSTIN, e.g. 27AADCI6120M1ZH.';
+        } elseif ($this->scope === 'international' && isset($cols['co.tin'])) {
+            $cols['co.tin'][1] = true;
+            $cols['co.tin'][4] = 'Required: 3 to 32 letters / digits, spaces, "/" and "-".';
+        }
         foreach (self::CONTACT as $k => $c) $cols["cp.{$k}"] = $c;
         if ($this->scope === 'domestic') {
             $cols['cp.country'][4] = 'India (this is the Domestic template).';
@@ -352,11 +361,60 @@ final class PartyBulkSheet
     public function validate(array $rows, $clientId, $branchId): array
     {
         $this->loadMasters();
+        $groups = $this->group($rows);
+
+        // The branch's legal names / GST / emails / phones that the file uses, in four queries
+        // (PartyBulkIndex), and a consignee file's customers in one: the per-row checks read memory.
+        $vals = ['legal' => [], 'gst' => [], 'email' => [], 'phone' => []];
+        $codes = [];
+        foreach ($groups as $g) {
+            $vals['legal'][] = $g['co']['legal_name'] ?? '';
+            $vals['gst'][]   = $g['co']['gst_number'] ?? '';
+            foreach ($g['contacts'] as $cp) {
+                $vals['email'][] = $cp['cp_email'] ?? '';
+                $vals['phone'][] = $cp['cp_contact'] ?? '';
+            }
+            if ($this->party === 'consignee') {
+                foreach (explode(',', $g['co']['customer_codes'] ?? '') as $c) if (trim($c) !== '') $codes[] = strtoupper(trim($c));
+            }
+        }
+        $this->customersByCode = $this->party === 'consignee' ? $this->loadCustomers(array_values(array_unique($codes)), $clientId, $branchId) : [];
+
+        return PartyBulkIndex::with($this->party, $clientId, $branchId, $vals, fn () => $this->validateGroups($groups, $clientId, $branchId));
+    }
+
+    /** code => [id, name, country (main contact), emails (lower-cased, all contacts)] of the branch's customers. */
+    private array $customersByCode = [];
+    private ?array $customersById = null;
+    private ?array $segmentNames = null;
+
+    private function loadCustomers(array $codes, $clientId, $branchId): array
+    {
+        if (!$codes) return [];
+        $out = [];
+        // Codes repeat across branches (C-001 in every branch): look only in the importing branch.
+        Customer::query()->forUser($this->user)
+            ->where(fn ($w) => $clientId === null ? $w->whereNull('client_id') : $w->where('client_id', $clientId))
+            ->where(fn ($w) => $branchId === null ? $w->whereNull('branch_id') : $w->where('branch_id', $branchId))
+            ->whereIn('customer_code', $codes)
+            ->with('addresses:id,customer_id,country,cp_email,is_primary')
+            ->get(['id', 'customer_code', 'company_name'])
+            ->each(function ($c) use (&$out) {
+                $main = $c->addresses->firstWhere('is_primary', true);
+                $emails = [];
+                foreach ($c->addresses as $a) if (trim((string) $a->cp_email) !== '') $emails[mb_strtolower(trim($a->cp_email))] = true;
+                $out[strtoupper((string) $c->customer_code)] = ['id' => (int) $c->id, 'name' => (string) $c->company_name, 'country' => $main?->country, 'emails' => $emails];
+            });
+        return $out;
+    }
+
+    private function validateGroups(array $groups, $clientId, $branchId): array
+    {
         $valid = [];
         $errors = [];
         $seen = ['gst' => [], 'email' => [], 'phone' => []];
 
-        foreach ($this->group($rows) as $g) {
+        foreach ($groups as $g) {
             [$data, $msgs, $byRow] = $this->validateGroup($g, $clientId, $branchId, $seen);
             if ($msgs || $byRow) {
                 foreach ($byRow + [$g['rows'][0] => []] as $rowNo => $m) {
@@ -414,11 +472,8 @@ final class PartyBulkSheet
             $input['segment_ids'] = array_values(array_unique($segIds)) ?: null;
         } else {
             $codes = array_values(array_unique(array_filter(array_map(fn ($c) => strtoupper(trim($c)), explode(',', $co['customer_codes'] ?? '')))));
-            // Codes repeat across branches (C-001 in every branch): look only in the importing branch.
-            $found = $codes ? Customer::query()->forUser($this->user)
-                ->where(fn ($w) => $clientId === null ? $w->whereNull('client_id') : $w->where('client_id', $clientId))
-                ->where(fn ($w) => $branchId === null ? $w->whereNull('branch_id') : $w->where('branch_id', $branchId))
-                ->whereIn('customer_code', $codes)->pluck('id', 'customer_code')->all() : [];
+            // Read once for the whole file (loadCustomers), in the importing branch only.
+            $found = array_map(fn ($c) => $c['id'], array_intersect_key($this->customersByCode, array_flip($codes)));
             foreach (array_diff($codes, array_keys($found)) as $miss) $m[] = "Customer \"{$miss}\" was not found in this branch.";
             // Keep the order typed in the sheet — the first code is the consignee's own customer.
             $input['customer_ids'] = array_values(array_map(fn ($c) => (int) $found[$c], array_filter($codes, fn ($c) => isset($found[$c]))));
@@ -459,7 +514,10 @@ final class PartyBulkSheet
             $data = $this->party === 'customer'
                 ? CustomerForm::validate($input, null, $clientId, $branchId)
                 : ConsigneeForm::validate($input, null, $clientId, $branchId);
-            if ($this->party === 'consignee') ConsigneeForm::assertLinkage($this->user, $data);
+            if ($this->party === 'consignee') {
+                $this->customersById ??= array_column($this->customersByCode, null, 'id');
+                ConsigneeForm::assertLinkage($this->user, $data, null, $this->customersById);
+            }
         } catch (ValidationException $e) {
             foreach ($e->errors() as $key => $msgs) {
                 if (preg_match('/^contacts\.(\d+)\./', $key, $x) && isset($g['rows'][(int) $x[1]])) {
@@ -486,7 +544,12 @@ final class PartyBulkSheet
         if ($m) return [null, $m, $byRow];
 
         if ($this->party === 'customer') {
-            $names = SegmentGuard::namesFor($data['segment_ids'] ?? []);
+            // The ids came from the segment master list loaded above: names from it, not a query per row.
+            $this->segmentNames ??= array_column($this->maps['segment'] ?? [], 'label', 'id');
+            $ids = $data['segment_ids'] ?? [];
+            $names = array_diff_key(array_flip(array_map('intval', $ids)), $this->segmentNames)
+                ? SegmentGuard::namesFor($ids)
+                : implode(', ', array_map(fn ($id) => trim((string) $this->segmentNames[(int) $id]), $ids));
             $data['segment'] = $names !== '' ? $names : null;
         }
 

@@ -199,14 +199,11 @@ class ConsigneeController extends Controller
             return response()->json(['data' => ['available' => false, 'message' => 'This email is already used by another consignee in this branch.']]);
         }
 
-        $ignore = $self ? [['table' => $self->getTable(), 'id' => $self->getKey()]] : [];
-        if ($self && method_exists($self, 'sameEmailOwnerRows')) $ignore = array_merge($ignore, $self->sameEmailOwnerRows());
-        $conflict = \App\Support\EmailGuard::conflict('consignee', $email, $clientId, $ignore);
-
-        return response()->json(['data' => [
-            'available' => $conflict === null,
-            'message'   => $conflict ? \App\Support\EmailGuard::message($conflict) : null,
-        ]]);
+        // The save (EnforcesUniqueEmail) asks EmailGuard for the consignee's own branch, and its only
+        // source is this same consignees column: the query above already gave that answer. This
+        // second check ran without the branch, so it searched the whole organisation and could call
+        // an email taken that the save then accepts (and cost a round trip on every keystroke check).
+        return response()->json(['data' => ['available' => true, 'message' => null]]);
     }
 
     public function show(Request $request, $id): JsonResponse
@@ -493,7 +490,7 @@ class ConsigneeController extends Controller
         ]);
         ConsigneeForm::assertCustomersInScope($user, $data['customer_ids']);
 
-        $customers = Customer::query()->forUser($user)->whereIn('id', $data['customer_ids'])->get();
+        $customers = Customer::query()->forUser($user)->with('primaryAddress')->whereIn('id', $data['customer_ids'])->get();
         DB::transaction(function () use ($consignee, $customers) {
             foreach ($customers as $customer) ConsigneeLinks::map($consignee, $customer);
         });

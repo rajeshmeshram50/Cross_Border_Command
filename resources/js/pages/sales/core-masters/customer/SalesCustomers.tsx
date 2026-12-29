@@ -14,7 +14,7 @@ import { isDomesticParty } from '../partyOrigin';
 import {
   P, sv, KEY_ACCOUNTS, compliantOf, riskOf, isHighReg, parseDate,
   sinceBucket, SINCE_OPTS, CATEGORY_OPTS, FLAG_OPTS, PartyInfoPopup, contactsOf, type PartyContact, type Sec,
-  sinceDates, waParam, loadPartyBundle, PartyExportButton, type Facet, partyColumns, usePartyDocsPending } from '../PartyListKit';
+  waParam, loadPartyBundle, PartyExportButton, type Facet, partyColumns, usePartyDocsPending } from '../PartyListKit';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterFilterButton, MasterSearch,
   MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, TableFooter, MasterFilterDrawer,
@@ -105,10 +105,10 @@ const EMPTY_FILT = (): Filt => ({ category: [], segment: [], flag: [], risk: [],
 /* GET /customers/filter-options: the shared facets plus the stored risk levels. */
 type FilterOptions = PartyFilterOptions & { risk_level?: Facet[] };
 
-/* State / Region and Compliant Status have no API filter: when set (or a split "Customer Since" pick),
-   the list is read unpaged with the server filters and these are applied here. */
-const CLIENT_SECS = SECS.filter(s => s.key === 'state' || s.key === 'compliant' || s.key === 'since');
-const needsClient = (f: Filt) => f.state.length > 0 || f.compliant.length > 0 || sinceDates(f.since) === null;
+/* Every drawer filter is applied by the API (State, Compliant Status and any "Customer Since" mix
+   included), so the list stays paged: these used to download every customer (2–6 MB). */
+const CLIENT_SECS: Sec<SecKey, Row>[] = [];
+const needsClient = (_f: Filt) => false;
 /** The /customers params for the drawer filters. Risk labels ("High Risk") go out as the stored values. */
 const serverParams = (f: Filt, riskValues: string[]): Record<string, string | string[]> => {
   const risks = f.risk.flatMap(label => {
@@ -123,7 +123,9 @@ const serverParams = (f: Filt, riskValues: string[]): Record<string, string | st
     ...(risks.length ? { risk_level: risks } : {}),
     ...(f.country.length ? { country: f.country } : {}),
     ...(wa ? { whatsapp: wa } : {}),
-    ...(sinceDates(f.since) ?? {}),
+    ...(f.state.length ? { state: f.state } : {}),
+    ...(f.compliant.length ? { compliant: f.compliant } : {}),
+    ...(f.since.length ? { since: f.since } : {}),
   };
 };
 

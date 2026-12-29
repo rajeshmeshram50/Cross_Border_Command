@@ -32,6 +32,15 @@ final class Gst
         $clientId = $user?->client_id ?? optional($user?->branch)->client_id;
         $branchId = $user?->branch_id;
 
+        // Asked once per contact: a 1,000-row import asked the same ~36 states 1,000 times.
+        return \App\Support\RequestMemo::once(
+            'gst:statecode:' . mb_strtolower($name) . ':' . ($clientId ?? 'n') . ':' . ($branchId ?? 'n'),
+            fn () => self::lookupStateCode($name, $clientId, $branchId),
+        );
+    }
+
+    private static function lookupStateCode(string $name, $clientId, $branchId): ?string
+    {
         $code = StateCodes::query()
             ->from('master_state_codes as sc')
             ->join('master_states as s', DB::raw('s.id::text'), '=', DB::raw('sc.state_id::text'))

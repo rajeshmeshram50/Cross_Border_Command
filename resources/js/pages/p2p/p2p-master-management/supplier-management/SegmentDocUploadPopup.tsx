@@ -39,8 +39,11 @@ export function SegmentRefUploadPopup(props: {
   zIndex?: number;
   onClose: () => void;
   onSubmit: (file: File, expiryDate?: string, issueDate?: string) => void | Promise<void>;
+  /** Saves only the dates when no new file is picked: the stored file stays on the server. Without
+   *  it the stored file is downloaded and sent back, which fails when the browser cannot read it. */
+  onKeepFile?: (expiryDate?: string, issueDate?: string) => void | Promise<void>;
 }) {
-  const { title, subtitle, row, existing, onClose, onSubmit } = props;
+  const { title, subtitle, row, existing, onClose, onSubmit, onKeepFile } = props;
   const calZ = props.zIndex == null ? undefined : props.zIndex + 1;
   const calCls = props.zIndex == null ? undefined : 'cev-reup-cal';
   const toast = useToast();
@@ -62,6 +65,10 @@ export function SegmentRefUploadPopup(props: {
       return;
     }
     let toSubmit = file;
+    if (!toSubmit && existing?.url && onKeepFile) {
+      await onKeepFile(hasExpiry ? expiryDate : undefined, issueDate || undefined);
+      return;
+    }
     if (!toSubmit) {
       if (!existing?.url) { toast.error('File required', 'Choose a document to upload.'); return; }
       try {

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import AddCustomerModalShimmer from './AddCustomerModalShimmer';
@@ -134,7 +134,12 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
   }, [customer?.db_id]);
 
   /* Link candidates (this customer's origin only), loaded when the choose step opens, not with the popup. */
+  /* The candidate list is downloaded once per open (and origin): Back -> Choose reuses it. "available" already drops
+     whatever gets mapped meanwhile, because it filters against the refreshed rows. */
+  const allFor = useRef<string | null>(null);
   const fetchAll = useCallback(async () => {
+    if (allFor.current === origin) return;
+    allFor.current = origin;
     setAllLoading(true);
     try {
       const r = await api.get('/consignees', { params: { origin } });
@@ -143,6 +148,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
       const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
       toast.error('Could not load consignees to link', msg ?? 'Please close and reopen this popup.');
       setAll([]);
+      allFor.current = null;
     }
     finally { setAllLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -150,7 +156,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
 
   useEffect(() => {
     if (open) { fetchRows(); setStep('list'); }
-    else { setRows([]); setStep('list'); }
+    else { setRows([]); setStep('list'); setAll([]); allFor.current = null; }
   }, [open, fetchRows]);
 
   /* Choose step: fresh link candidates, and the Add Consignee form starts downloading. */
