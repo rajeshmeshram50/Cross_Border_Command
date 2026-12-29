@@ -846,7 +846,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
               authorityLabel="Issuing Authority"
               renderActions={d => (
                 <VaultRowActions doc={d} partyName={uploadParty} ownerType="consignee" ownerId={consignee.db_id ?? null} category={DOC_CATEGORY[tab] ?? 'dd'}
-                                 onReload={reloadVault} onBusyChange={onRowBusyChange} withDelete />
+                                 onReload={reloadVault} onBusyChange={onRowBusyChange} />
               )}
             />
           </VaultDocSection>
@@ -890,7 +890,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
           ]}
           renderActions={({ doc, cat }) => (
             <VaultRowActions doc={doc} partyName={uploadParty} ownerType="consignee" ownerId={consignee.db_id ?? null} category={cat}
-                             onReload={reloadVault} onBusyChange={onRowBusyChange} withDownload withDelete />
+                             onReload={reloadVault} onBusyChange={onRowBusyChange} withDownload />
           )}
           onClose={() => setOverview(null)}
         />

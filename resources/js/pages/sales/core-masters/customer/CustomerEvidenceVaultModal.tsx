@@ -6,7 +6,6 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
-import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { downloadFile } from '../../../../utils/downloadFile';
 import { signatureRequestsToVaultDocs, mergeTradeDocuments, overlayShipmentSigStatus, syncDealSignatures, type SigReqRow } from '../../../../utils/vaultSignatureRows';
@@ -886,7 +885,7 @@ function VaultDocUploadPopup({ doc, category, partyName, onClose, onSubmit }: {
 }
 
 
-export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, onReload, onBusyChange, withDownload, withDelete }: {
+export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, onReload, onBusyChange, withDownload }: {
   doc: VaultDoc;
   partyName: string;
   ownerType: 'customer' | 'consignee' | 'supplier';
@@ -895,10 +894,8 @@ export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, 
   onReload: () => Promise<void> | void;
   onBusyChange?: (busy: boolean) => void;
   withDownload?: boolean;
-  withDelete?: boolean;
 }) {
   const toast = useToast();
-  const confirm = useConfirm();
   const lock = useActionLock();
   const [busy, setBusy] = useState(false);
   const [trackerOpen, setTrackerOpen] = useState(false);
@@ -911,7 +908,6 @@ export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, 
   const otherRunning = lock.blocked(rowKey);
   const canReupload = !!ownerId && !!doc.doc_code;
   const hasFile = !!doc.attachment;
-  const canDelete = !!withDelete && !!ownerId && hasFile && doc.status === 'Verified' && !doc.signature_request_id;
 
   const openFile = (url: string, key: string) => { lock.hold(key); window.open(url, '_blank', 'noopener'); };
 
@@ -953,24 +949,6 @@ export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, 
     }
   };
 
-  const onDelete = () => {
-    if (otherRunning || busy) return;
-    void confirm({
-      title: 'Delete Document?',
-      message: `Delete "${doc.name}"? The document status will revert to Pending.`,
-      confirmLabel: 'Delete', cancelLabel: 'Cancel', tone: 'danger', icon: 'delete-bin-line', busyLabel: 'Deleting…',
-      onConfirm: () => lock.run(rowKey, async () => {
-        try {
-          await api.delete(`/segment-uploads/${ownerType}/${ownerId}/${doc.id}`);
-          await onReload();
-          toast.success('Document deleted', `${doc.name} is back to Pending.`);
-        } catch (e: any) {
-          toast.error('Delete failed', e?.response?.data?.message || 'The document could not be deleted. Please try again.');
-        }
-      }),
-    });
-  };
-
   const uploadLabel = !canReupload ? 'Save the record first'
     : busy ? 'Uploading…'
     : otherRunning ? 'Another action is still running'
@@ -998,15 +976,6 @@ export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, 
         busy={busy}
         onClick={() => { if (canReupload && !otherRunning) setUploadOpen(true); }}
       />
-      {canDelete && (
-        <MkAction
-          icon={MasterIcon.trash(null)}
-          label={otherRunning ? 'Another action is still running' : `Delete ${doc.attachment}`}
-          soft
-          locked={otherRunning}
-          onClick={onDelete}
-        />
-      )}
       {!!doc.signature_request_id && (
         <MkAction
           icon={VAULT_ICON.history}
