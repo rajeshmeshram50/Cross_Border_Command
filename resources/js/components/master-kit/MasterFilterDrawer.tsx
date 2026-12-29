@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Tooltip from '../ui/Tooltip';
+import TableFooter from '../ui/TableFooter';
 import { MasterIcon } from './MasterIcon';
 import { MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupTable } from './MasterPopup';
 import { MkActions, MkSr } from './MasterCells';
@@ -91,12 +92,16 @@ function QuickTile(props: { title: string; sub: string; icon: ReactNode; on?: bo
 
 type Chip = { id: string; group: string; label: string; onRemove: () => void };
 const APPLIED_SHOWN = 2;
+const APPLIED_PAGE_SIZE = 5;
 
 /** Applied Filters strip: first chips, then "+N more" opening the Applied Filters popup. */
 function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: string; popupSub: string; onClearAll: () => void; popupClassName?: string }) {
   const [popOpen, setPopOpen] = useState(false);
+  const [page, setPage] = useState(1);
   const { chips } = props;
   useEffect(() => { if (!props.drawerOpen || chips.length === 0) setPopOpen(false); }, [props.drawerOpen, chips.length]);
+  const pageSafe = Math.min(page, Math.max(1, Math.ceil(chips.length / APPLIED_PAGE_SIZE)));
+  const start = (pageSafe - 1) * APPLIED_PAGE_SIZE;
   return (
     <div className="mk-fx-applied">
       {chips.length === 0 ? (
@@ -118,7 +123,7 @@ function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: st
               </Tooltip>
             ))}
             {chips.length > APPLIED_SHOWN && (
-              <button type="button" className="mk-fx-applied__more" onClick={e => { e.stopPropagation(); setPopOpen(true); }}>
+              <button type="button" className="mk-fx-applied__more" onClick={e => { e.stopPropagation(); setPage(1); setPopOpen(true); }}>
                 +{chips.length - APPLIED_SHOWN} more
               </button>
             )}
@@ -140,10 +145,10 @@ function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: st
           </>}
         >
           <MasterPopupCard icon={fxSvg(FUNNEL, 14)} title="Applied Filters" count={chips.length}>
-            <MasterPopupTable alignLeft maxRows={6}
+            <MasterPopupTable alignLeft
               head={['Sr. No', 'Filter Fields', 'Value', 'Action']}
-              rows={chips.map((t, i) => [
-                <MkSr n={i + 1} />,
+              rows={chips.slice(start, start + APPLIED_PAGE_SIZE).map((t, i) => [
+                <MkSr n={start + i + 1} />,
                 <b className="mk-afp-f">{t.group}</b>,
                 /* Tooltips are raised above this popup (it sits over the filter drawer), so the kit pill and button
                    classes are used here with their own Tooltip rather than MkClip / MkAction. */
@@ -155,6 +160,7 @@ function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: st
                 </MkActions>,
               ])}
             />
+            <TableFooter plain total={chips.length} page={pageSafe} pageSize={APPLIED_PAGE_SIZE} onPage={setPage} unit={chips.length === 1 ? 'filter' : 'filters'} />
           </MasterPopupCard>
         </MasterPopup>
       )}

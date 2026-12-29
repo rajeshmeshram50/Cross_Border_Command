@@ -3,6 +3,7 @@ import api from '../../api';
 import { useToast } from '../../contexts/ToastContext';
 import { MasterPopupButton, MasterPopupCard, MasterPopupNote } from '../master-kit/MasterPopup';
 import { MasterIcon } from '../master-kit/MasterIcon';
+import { formatDmy } from '../../utils/formatDmy';
 import { VAULT_ICON } from './vaultIcons';
 import { VaultPopFrame, VaultPopTile } from './VaultPopFrame';
 
@@ -28,10 +29,9 @@ type Props = {
   onResend?: () => void;
 };
 
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const two = (n: number) => String(n).padStart(2, '0');
 const at = (v?: string | null) => { const t = v ? Date.parse(v) : NaN; return Number.isNaN(t) ? null : new Date(t); };
-const dt = (d: Date | null) => (d ? `${two(d.getDate())} ${MON[d.getMonth()]} ${d.getFullYear()}` : '—');
+const dt = (d: Date | null) => (d ? formatDmy(d) : '—');
 const tm = (d: Date | null) => { if (!d) return ''; const h = d.getHours(); return `${two(h % 12 || 12)}:${two(d.getMinutes())} ${h >= 12 ? 'PM' : 'AM'}`; };
 const errText = (e: unknown) => (e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? (e instanceof Error ? e.message : '');
 const isDeclined = (s?: string | null) => ['declined', 'rejected'].includes(String(s ?? '').toLowerCase());

@@ -213,9 +213,9 @@ export default function MeetingsListModal({
                   {!skeleton && rows.map((m, i) => {
                     // Done and Cancelled are final: no status change, no delete (the API refuses both).
                     const final = m.status === 'Done' || m.status === 'Cancelled';
-                    const showDone = !final && !access.denyEdit(m.created_by_user_id);
+                    const showDone = !final && !access.denyEdit(m.created_by_user_id, m.can_manage);
                     const doneLater = showDone ? doneWait({ date: (m.date ?? '').slice(0, 10), start: fmtTime(m.start_time) }) : '';
-                    const noDelete = final ? 'Done and Cancelled meetings are kept as records and cannot be deleted' : access.denyDelete(m.created_by_user_id);
+                    const noDelete = final ? 'Done and Cancelled meetings are kept as records and cannot be deleted' : access.denyDelete(m.created_by_user_id, m.can_manage);
                     return (
                     <tr key={m.id}>
                       <td><span className="mlm-num">{i + 1}</span></td>

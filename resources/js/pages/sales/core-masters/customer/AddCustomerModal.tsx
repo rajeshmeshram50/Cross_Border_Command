@@ -248,7 +248,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     }
     return m;
   }, [masters.segments, segTypesByCode]);
-  const segNameOf = (v: string) => masters.segments.find(s => String(s.id) === String(v))?.name ?? String(v);
+  const segNameOf = (v: string) => [...masters.segments, ...(masters.inactive?.segments ?? [])].find(s => String(s.id) === String(v))?.name ?? String(v);
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -1875,7 +1875,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
       {segAdd && (
         <Suspense fallback={<MasterFormWait />}>
           <SegmentModal existing={null} nextCode={segAdd.nextCode} existingSegments={segAdd.segments}
-            onClose={() => setSegAdd(null)} onSave={saveSegment} />
+            onClose={() => setSegAdd(null)} onSave={saveSegment} menuClassName="pty-pick-menu" />
         </Suspense>
       )}
       {quickAdd && quickAdd !== 'segment' && (

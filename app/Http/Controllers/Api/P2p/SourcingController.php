@@ -21,7 +21,6 @@ use App\Models\Vendor;
 use App\Support\MasterVisibility;
 use App\Support\SupplierPricing;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -31,6 +30,17 @@ use Illuminate\Validation\ValidationException;
 
 class SourcingController extends Controller
 {
+    /** What a sourcing screen shows of a Product Master product. */
+    private const PRODUCT_COLUMNS = ['id', 'client_id', 'branch_id', 'product_code', 'name', 'generic_name', 'primary_image', 'segment_id', 'hsn_id', 'gst_id', 'uom_id'];
+
+    private const PRODUCT_RELATIONS = ['segment:id,code,name,regulatory_status', 'hsn:id,hsn_code', 'gstPercentage:id,percentage', 'uom:id,title,short_code'];
+
+    /** Clarity attachments may also be Word / Excel files and larger; a business card may not. */
+    private const UPLOAD_TYPES = [
+        'clarity' => ['ext' => ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'doc', 'docx', 'xls', 'xlsx'], 'kb' => 10240, 'label' => 'PDF, JPG, PNG, WEBP, Word or Excel file'],
+        'card' => ['ext' => ['pdf', 'jpg', 'jpeg', 'png', 'webp'], 'kb' => 5120, 'label' => 'PDF, JPG, PNG, or WEBP'],
+    ];
+
     private function ok($data)
     {
         return response()->json(['status' => true, 'data' => $data]);
@@ -142,24 +152,23 @@ class SourcingController extends Controller
                 : ['assigned' => [], 'created' => []]);
         }
 
-        $targets = SourcingTarget::where('client_id', $user->client_id)
-            ->with(['products' => fn ($q) => $q->select('id', 'sourcing_target_id', 'status', 'source', 'name')->withCount('suppliers')])
-            ->latest()
-            ->get();
-
         if ($request->filled('tab')) {
-            return $this->ok($this->trackerList($request, $targets, (int) $user->id));
+            return $this->ok($this->trackerList($request, (int) $user->client_id, (int) $user->id));
         }
 
-        return $this->ok([
-            'assigned' => $targets->filter(fn ($t) => (int) $t->assignee_id === (int) $user->id)
-                ->map(fn ($t) => $this->row($t))->values(),
-            'created' => $targets->filter(fn ($t) => (int) $t->created_by === (int) $user->id)
-                ->map(fn ($t) => $this->row($t))->values(),
-        ]);
+        $rows = fn (string $column) => $this->withListProducts(SourcingTarget::where('client_id', $user->client_id)->where($column, $user->id))
+            ->latest()->get()->map(fn ($t) => $this->row($t))->values();
+
+        return $this->ok(['assigned' => $rows('assignee_id'), 'created' => $rows('created_by')]);
     }
 
-    private function trackerList(Request $request, $targets, int $userId): array
+    private function withListProducts($query)
+    {
+        return $query->with(['products' => fn ($q) => $q->select('id', 'sourcing_target_id', 'status', 'source', 'name')->withCount('suppliers')]);
+    }
+
+    /** One page of a tab. Filtering, counting and paging run in SQL; only the page's own targets are loaded. */
+    private function trackerList(Request $request, int $clientId, int $userId): array
     {
         $request->validate([
             'tab' => 'required|in:all,created,assigned',
@@ -169,40 +178,84 @@ class SourcingController extends Controller
             'per_page' => 'nullable|integer|min:1|max:200',
         ]);
 
-        $created = $targets->filter(fn ($t) => (int) $t->created_by === $userId);
-        $assigned = $targets->filter(fn ($t) => (int) $t->assignee_id === $userId);
-        $all = $created->concat($assigned)->unique('id')->sortByDesc('id')->values();
+        $counts = SourcingTarget::where('client_id', $clientId)
+            ->where(fn ($q) => $q->where('created_by', $userId)->orWhere('assignee_id', $userId))
+            ->toBase()
+            ->selectRaw('COUNT(*) AS total, SUM(CASE WHEN created_by = ? THEN 1 ELSE 0 END) AS created, SUM(CASE WHEN assignee_id = ? THEN 1 ELSE 0 END) AS assigned', [$userId, $userId])
+            ->first();
+        $counts = ['all' => (int) $counts->total, 'created' => (int) $counts->created, 'assigned' => (int) $counts->assigned];
 
-        $rows = match ($request->query('tab')) {
-            'created' => $created->values(),
-            'assigned' => $assigned->values(),
-            default => $all,
-        };
-        $rows = $rows->map(fn ($t) => $this->row($t) + ['_names' => $t->products->pluck('name')->implode(' ')]);
+        $tab = $request->query('tab');
+        $query = SourcingTarget::where('client_id', $clientId)->where(match ($tab) {
+            'created' => fn ($q) => $q->where('created_by', $userId),
+            'assigned' => fn ($q) => $q->where('assignee_id', $userId),
+            default => fn ($q) => $q->where('created_by', $userId)->orWhere('assignee_id', $userId),
+        });
 
-        if ($q = mb_strtolower(trim((string) $request->query('q', '')))) {
-            $dates = fn (string $ymd) => $ymd === '' ? '' : $ymd.' '.Carbon::parse($ymd)->format('d/m/Y');
-            $rows = $rows->filter(fn ($r) => str_contains(mb_strtolower(implode(' ', [
-                $r['id'], $r['source'], implode(' ', $r['sources']), $r['createdBy'], $r['assignee'],
-                $r['progressStatus'], $r['overdue'] ? 'overdue' : '', $r['_names'],
-                $dates($r['due']),
-            ])), $q));
+        $search = mb_strtolower(trim((string) $request->query('q', '')));
+        $status = $request->query('status');
+        if ($search !== '') {
+            $this->searchTargets($query, $search);
         }
-        if ($status = $request->query('status')) {
-            $rows = $rows->filter(fn ($r) => $status === 'Overdue' ? $r['overdue'] : $r['progressStatus'] === $status);
+        if ($status) {
+            $this->whereProgress($query, $status);
         }
 
         $perPage = (int) $request->query('per_page', 10);
-        $total = $rows->count();
+        $total = $search === '' && ! $status ? $counts[$tab] : (clone $query)->count();
         $last = max(1, (int) ceil($total / $perPage));
         $page = min((int) $request->query('page', 1), $last);
 
         return [
-            'rows' => $rows->slice(($page - 1) * $perPage, $perPage)
-                ->map(fn ($r) => Arr::except($r, ['_names']))->values(),
-            'counts' => ['all' => $all->count(), 'created' => $created->count(), 'assigned' => $assigned->count()],
+            'rows' => $this->withListProducts($query)->orderByDesc('id')->forPage($page, $perPage)->get()
+                ->map(fn ($t) => $this->row($t))->values(),
+            'counts' => $counts,
             'pagination' => ['page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => $last],
         ];
+    }
+
+    /** Matches what the list shows: ID, people, product names, dates (dd/mm/yyyy or ISO), source and progress words. */
+    private function searchTargets($query, string $search): void
+    {
+        $like = '%'.addcslashes($search, '%_\\').'%';
+        // A word needs 3 letters, so "in" does not match every "In Progress" target.
+        $says = fn (string ...$words) => mb_strlen($search) >= 3
+            && collect($words)->contains(fn ($w) => str_contains($w, $search));
+
+        $query->where(function ($q) use ($like, $says) {
+            $q->whereRaw('LOWER(code) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(created_by_name) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(assignee_name) LIKE ?', [$like])
+                ->orWhereRaw("TO_CHAR(due_date, 'YYYY-MM-DD DD/MM/YYYY') LIKE ?", [$like])
+                ->orWhereRaw("TO_CHAR(start_date, 'YYYY-MM-DD DD/MM/YYYY') LIKE ?", [$like])
+                ->orWhereHas('products', fn ($p) => $p->whereRaw('LOWER(name) LIKE ?', [$like]));
+            if ($says('product master')) {
+                $q->orWhereHas('products', fn ($p) => $p->where('source', 'master'));
+            }
+            if ($says('manual entry')) {
+                $q->orWhereHas('products', fn ($p) => $p->where('source', 'manual'));
+            }
+            foreach (['Completed', 'In Progress', 'Overdue'] as $state) {
+                if ($says(mb_strtolower($state))) {
+                    $q->orWhere(fn ($w) => $this->whereProgress($w, $state));
+                }
+            }
+        });
+    }
+
+    /** The same rules as row(): complete = has products and all of them Completed. */
+    private function whereProgress($query, string $state): void
+    {
+        $open = fn ($p) => $p->whereRaw("COALESCE(status, '') <> 'Completed'");
+        if ($state === 'Completed') {
+            $query->whereHas('products')->whereDoesntHave('products', $open);
+
+            return;
+        }
+        $query->where(fn ($q) => $q->whereDoesntHave('products')->orWhereHas('products', $open));
+        if ($state === 'Overdue') {
+            $query->whereDate('due_date', '<', now()->toDateString());
+        }
     }
 
     public function products(Request $request)
@@ -212,18 +265,12 @@ class SourcingController extends Controller
         $branch = ($user->branch_id ?: null) ?: ($request->integer('branch_id') ?: null);
         $rows = Product::where('client_id', $user->client_id)
             ->when($branch, fn ($q) => $q->where('branch_id', $branch))
-            ->with(['segment:id,name', 'hsn:id,hsn_code'])
+            ->select(self::PRODUCT_COLUMNS)->with(self::PRODUCT_RELATIONS)
 
             ->orderByRaw("NULLIF(regexp_replace(product_code, '[^0-9]', '', 'g'), '')::int ASC NULLS LAST")
             ->orderBy('product_code')
             ->get()
-            ->map(fn ($p) => [
-                'code' => $this->padCode($p->product_code),
-                'name' => $p->name,
-                'segment' => $p->segment->name ?? '',
-                'hsn' => $p->hsn->hsn_code ?? '',
-            ]);
-
+            ->map(fn ($p) => ['id' => $p->id, 'code' => $this->padCode($p->product_code), 'name' => $p->name] + $this->productInfo($p));
         return $this->ok($rows);
     }
 
@@ -315,16 +362,17 @@ class SourcingController extends Controller
     public function upload(Request $request)
     {
         $request->validate([
-            'file' => 'required|file|max:5120',
             'kind' => 'nullable|in:clarity,card',
         ]);
+        $rule = self::UPLOAD_TYPES[$request->input('kind') === 'card' ? 'card' : 'clarity'];
+        $request->validate(['file' => 'required|file|max:'.$rule['kb']]);
 
-        $allowed = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
+        $allowed = $rule['ext'];
         $ext = strtolower($request->file('file')->getClientOriginalExtension());
         if (! in_array($ext, $allowed, true)) {
             return response()->json([
-                'message' => 'The file must be a PDF, JPG, PNG, or WEBP.',
-                'errors' => ['file' => ['The file must be a PDF, JPG, PNG, or WEBP.']],
+                'message' => "The file must be a {$rule['label']}.",
+                'errors' => ['file' => ["The file must be a {$rule['label']}."]],
             ], 422);
         }
 
@@ -468,21 +516,29 @@ class SourcingController extends Controller
             ], 422);
         }
 
-        if (! $this->assigneeIsActive($t->client_id, $t->assignee_id)) {
+        $reassigned = (int) $data['assignee_id'] !== (int) $t->assignee_id;
+        if ($reassigned && ! $this->assigneeAllowed($t->client_id, $data['assignee_id'])) {
+            throw ValidationException::withMessages(['assignee_id' => ['Pick an active team member of your company to assign this sourcing target.']]);
+        }
+
+        // An inactive assignee makes the target view-only until it is given to an active one.
+        if (! $reassigned && ! $this->assigneeIsActive($t->client_id, $t->assignee_id)) {
             return response()->json([
                 'status' => false,
-                'message' => 'This sourcing target’s assignee is inactive or exited — it is view-only and can’t be edited.',
+                'message' => 'This sourcing target’s assignee is inactive or exited — assign it to an active team member to edit it.',
             ], 403);
         }
 
-        DB::transaction(function () use ($t, $user, $data, $existing) {
+        DB::transaction(function () use ($t, $user, $data, $existing, $reassigned) {
+            $assignee = $reassigned ? $this->resolveAssignee($user->client_id, $data['assignee_id']) : null;
             $t->update([
                 'source' => $data['source'],
                 'due_date' => $data['due_date'] ?? null,
-            ]);
+            ] + ($assignee ? ['assignee_id' => $assignee['id'], 'assignee_name' => $assignee['name']] : []));
 
             $existingById = $existing->keyBy('id');
             $keptIds = [];
+            $added = [];
 
             foreach ($data['products'] as $p) {
                 $pid = isset($p['id']) ? (int) $p['id'] : 0;
@@ -498,12 +554,16 @@ class SourcingController extends Controller
                     if (($p['from'] ?? null) === 'manual' && array_key_exists('name', $p)) {
                         $update['name'] = $p['name'] ?? '—';
                     }
+                    if (array_key_exists('uom', $p)) {
+                        $update['uom'] = $p['uom'];
+                    }
                     $existingById->get($pid)->update($update);
                     $keptIds[] = $pid;
                 } else {
-                    $this->syncProducts($t, $user->client_id, [$p]);
+                    $added[] = $p;
                 }
             }
+            $this->syncProducts($t, $user->client_id, $added);
 
             $existing->reject(fn ($p) => in_array((int) $p->id, $keptIds, true))
                 ->each(function ($p) {
@@ -511,6 +571,11 @@ class SourcingController extends Controller
                     $p->delete();
                 });
         });
+
+        if ($reassigned) {
+            User::where('client_id', $t->client_id)->find($t->assignee_id)
+                ?->notify(new \App\Notifications\SourcingTargetAssignedNotification($t));
+        }
 
         return $this->ok(['id' => $t->code]);
     }
@@ -536,18 +601,16 @@ class SourcingController extends Controller
                 'id' => $p->id,
                 'mapped' => $p->suppliers_count > 0,
                 'code' => $this->padCode($p->code),
-                'name' => $d['name'],
-                'segment' => $d['segment'],
-                'hsn' => $d['hsn'],
                 'price' => $p->target_price ?? '',
                 'clarity' => $clarity($p),
-            ];
+            ] + $d;
         });
 
         $manual = $t->products->where('source', 'manual')->values()->map(fn ($p) => [
             'id' => $p->id,
             'mapped' => $p->suppliers_count > 0,
             'name' => $p->name,
+            'uom' => $p->uom ?? '',
             'price' => $p->target_price ?? '',
             'clarity' => $clarity($p),
         ]);
@@ -587,14 +650,11 @@ class SourcingController extends Controller
                 'id' => $p->id,
                 'type' => $p->source,
                 'code' => $this->padCode($p->code) ?? '',
-                'name' => $d['name'],
-                'segment' => $d['segment'] ?? '',
-                'hsn' => $d['hsn'] ?? '',
                 'price' => $p->target_price ?? '',
                 'status' => $p->status,
                 'supplierCount' => $p->suppliers_count,
                 'clarity' => $clarity($p),
-            ];
+            ] + $d;
         })->values();
 
         return $this->ok([
@@ -617,6 +677,9 @@ class SourcingController extends Controller
         $data = $request->validate(['status' => 'required|in:Completed,In Progress']);
 
         $p = $t->products()->where('id', $product)->first() ?? abort(404, 'Product not found in this sourcing target.');
+        if ($data['status'] === 'Completed' && ! $p->suppliers()->exists()) {
+            return response()->json(['status' => false, 'message' => "Map at least one supplier to “{$p->name}” before marking it Completed."], 422);
+        }
         $p->update(['status' => $data['status']]);
 
         return $this->ok([
@@ -795,6 +858,8 @@ class SourcingController extends Controller
 
         $request->validate([
             'supplier_id' => 'nullable',
+            // Sourcing Target Management marks a product Completed by hand; without this flag mapping completes it (Bulk Sourcing).
+            'keep_status' => 'nullable|boolean',
             'new_supplier' => 'nullable|array',
             'new_supplier.name' => 'required_with:new_supplier|string|max:255',
             'new_supplier.segment' => 'nullable|string|max:512',
@@ -807,6 +872,7 @@ class SourcingController extends Controller
             'new_supplier.state' => 'nullable|string|max:128',
             'new_supplier.state_code' => 'nullable|string|max:16',
             'new_supplier.city' => 'nullable|string|max:128',
+            'new_supplier.postal_code' => 'nullable|string|max:20',
             'new_supplier.card' => 'nullable|string|max:512',
 
             'origin' => ['nullable', Rule::in(SupplierPricing::ORIGINS)],
@@ -837,6 +903,7 @@ class SourcingController extends Controller
             'new_supplier.state' => 'State',
             'new_supplier.state_code' => 'State Code',
             'new_supplier.city' => 'City',
+            'new_supplier.postal_code' => 'Postal Code',
         ]);
 
         if ($request->filled('supplier_id')) {
@@ -902,6 +969,7 @@ class SourcingController extends Controller
                 'state' => $n['state'] ?? null,
                 'state_code' => $n['state_code'] ?? null,
                 'city' => $n['city'] ?? null,
+                'postal_code' => $n['postal_code'] ?? null,
                 'card_path' => $n['card'] ?? null,
             ];
 
@@ -936,11 +1004,34 @@ class SourcingController extends Controller
             return response()->json(['status' => false, 'message' => 'Provide supplier_id or new_supplier'], 422);
         }
 
-        if ($p->status !== 'Completed') {
+        if (! $request->boolean('keep_status') && $p->status !== 'Completed') {
             $p->update(['status' => 'Completed']);
         }
 
         return $this->ok(['supplierCount' => $p->suppliers()->count()]);
+    }
+
+    /** Removes a supplier from a product; with none left the product is In Progress again. */
+    public function unmapSupplier(Request $request, string $target, int $product, int $supplier)
+    {
+        $t = $this->target($request, $target);
+        if (! $this->canMapSuppliers($t, $request->user())) {
+            return response()->json(['status' => false, 'message' => 'Only the creator or the assignee of this sourcing target can remove its suppliers.'], 403);
+        }
+        $p = $t->products()->where('id', $product)->first() ?? abort(404, 'Product not found in this sourcing target.');
+        $row = $p->suppliers()->where('id', $supplier)->first() ?? abort(404, 'Mapped supplier not found for this product.');
+
+        $left = DB::transaction(function () use ($p, $row) {
+            $row->delete();
+            $left = $p->suppliers()->count();
+            if ($left === 0 && $p->status === 'Completed') {
+                $p->update(['status' => 'In Progress']);
+            }
+
+            return $left;
+        });
+
+        return $this->ok(['supplierCount' => $left, 'status' => $p->status]);
     }
 
     public function updateSupplier(Request $request, string $target, int $product, int $supplier)
@@ -975,6 +1066,7 @@ class SourcingController extends Controller
             'new_supplier.state' => 'nullable|string|max:128',
             'new_supplier.state_code' => 'nullable|string|max:16',
             'new_supplier.city' => 'nullable|string|max:128',
+            'new_supplier.postal_code' => 'nullable|string|max:20',
             'new_supplier.card' => 'nullable|string|max:512',
 
             'price' => 'sometimes|required|numeric|gt:0|max:'.SupplierPricing::MAX_PRICE,
@@ -998,6 +1090,7 @@ class SourcingController extends Controller
             'new_supplier.state' => 'State',
             'new_supplier.state_code' => 'State Code',
             'new_supplier.city' => 'City',
+            'new_supplier.postal_code' => 'Postal Code',
         ]);
 
         $n = $request->input('new_supplier');
@@ -1014,6 +1107,7 @@ class SourcingController extends Controller
             'state' => $n['state'] ?? null,
             'state_code' => $n['state_code'] ?? null,
             'city' => $n['city'] ?? null,
+            'postal_code' => $n['postal_code'] ?? null,
             'card_path' => $n['card'] ?? null,
         ];
 
@@ -1060,9 +1154,12 @@ class SourcingController extends Controller
             ->whereIn('converted_vendor_id', $p->suppliers()->where('source', 'master')->pluck('supplier_id'))
             ->pluck('converted_vendor_id')->map(fn ($v) => (int) $v)->unique()->all();
 
-        $rows = $p->suppliers()->latest()->get()->map(fn ($s) => $this->mappedRow($s, $target, $converted, $convertedVendorIds));
+        $mapped = $p->suppliers()->latest()->get();
+        $codes = Vendor::where('client_id', $request->user()->client_id)
+            ->whereIn('id', $mapped->where('source', 'master')->pluck('supplier_id'))->pluck('vendor_code', 'id');
 
-        return $this->ok($rows);
+        return $this->ok($mapped->map(fn ($s) => $this->mappedRow($s, $target, $converted, $convertedVendorIds)
+            + ['code' => $s->source === 'master' ? ($codes[$s->supplier_id] ?? '') : '']));
     }
 
     private function mappedRow(SourcingProductSupplier $s, ?float $target, $converted, array $convertedVendorIds = []): array
@@ -1086,6 +1183,7 @@ class SourcingController extends Controller
             'state' => $s->state ?? '',
             'state_code' => $s->state_code ?? '',
             'city' => $s->city ?? '',
+            'postal_code' => $s->postal_code ?? '',
             'source' => $s->source === 'new' ? 'New Supplier' : 'Master',
 
             'origin' => $s->origin,
@@ -1218,6 +1316,7 @@ class SourcingController extends Controller
                 'state' => $s->state,
                 'state_code' => $s->state_code,
                 'city' => $s->city,
+                'postal_code' => $s->postal_code,
                 'google_location' => $s->gmaps,
                 'contact_name' => $s->contact,
                 'contact_no' => $s->mobile,
@@ -1308,10 +1407,12 @@ class SourcingController extends Controller
             'products.*.id' => 'nullable|integer',
             'products.*.from' => 'required|in:master,manual',
 
+            'products.*.product_id' => 'nullable|integer',
+            'products.*.uom' => 'nullable|string|max:32',
             'products.*.code' => 'nullable|required_if:products.*.from,master|string|max:64',
 
             'products.*.name' => 'nullable|required_if:products.*.from,manual|string|max:255',
-            'products.*.target_price' => ['nullable', 'required_if:products.*.from,manual', 'regex:/^\d[\d,]*(\.\d{1,2})?$/', 'max:64'],
+            'products.*.target_price' => ['nullable', 'regex:/^\d[\d,]*(\.\d{1,2})?$/', 'max:64'],
             'products.*.clarity' => 'nullable|array',
             'products.*.clarity.type' => 'nullable|in:text,link,pdf',
             'products.*.clarity.val' => 'nullable|string',
@@ -1322,7 +1423,6 @@ class SourcingController extends Controller
             'products.required' => 'Add at least one product to the Product List.',
             'products.*.code.required_if' => 'Pick a product from the Product Master.',
             'products.*.name.required_if' => 'Enter the product name.',
-            'products.*.target_price.required_if' => 'Enter the target price.',
             'products.*.target_price.regex' => 'The target price must be a number (up to 2 decimals).',
         ]);
     }
@@ -1343,18 +1443,36 @@ class SourcingController extends Controller
             ->filter(fn ($p) => $p->source === 'master')
             ->pluck('product_id')->filter()->unique()->values();
         $map = $ids->isNotEmpty()
-            ? Product::whereIn('id', $ids)->with(['segment:id,name', 'hsn:id,hsn_code'])->get()->keyBy('id')
+            ? Product::whereIn('id', $ids)->select(self::PRODUCT_COLUMNS)->with(self::PRODUCT_RELATIONS)->get()->keyBy('id')
             : collect();
 
         return function ($p) use ($map) {
             $live = ($p->source === 'master' && $p->product_id) ? $map->get($p->product_id) : null;
+            $info = $this->productInfo($live);
 
             return [
                 'name' => $live->name ?? $p->name,
-                'segment' => $live->segment->name ?? $p->segment,
-                'hsn' => $live->hsn->hsn_code ?? $p->hsn,
-            ];
+                'segment' => $info['segment'] ?: ($p->segment ?? ''),
+                'hsn' => $info['hsn'] ?: ($p->hsn ?? ''),
+                'uom' => $p->uom ?: $info['uom'],
+            ] + $info;
         };
+    }
+
+    private function productInfo(?Product $p): array
+    {
+        $gst = $p?->gstPercentage?->percentage;
+
+        return [
+            'generic' => $p->generic_name ?? '',
+            'segment' => $p->segment->name ?? '',
+            'segmentCode' => $p->segment->code ?? '',
+            'segmentReg' => $p->segment->regulatory_status ?? '',
+            'hsn' => $p->hsn->hsn_code ?? '',
+            'gst' => $gst !== null ? (float) $gst : null,
+            'uom' => $p?->uom ? ($p->uom->short_code ?: $p->uom->title) : '',
+            'image' => $p?->primary_image_url,
+        ];
     }
 
     private function assigneeIsActive($clientId, $assigneeUserId): bool
@@ -1380,60 +1498,55 @@ class SourcingController extends Controller
 
     private function syncProducts(SourcingTarget $target, $clientId, array $products): void
     {
+        $masters = $this->resolveMasters($target, $clientId, $products);
         foreach ($products as $p) {
             $from = $p['from'] ?? 'manual';
             $clarity = $p['clarity'] ?? null;
-            $row = [
+            $prod = $from === 'master' ? $masters($p) : null;
+            $info = $this->productInfo($prod);
+
+            $target->products()->create([
                 'source' => $from,
+                'product_id' => $prod->id ?? null,
+                'code' => $from === 'master' ? ($p['code'] ?? ($prod->product_code ?? null)) : null,
+                'name' => $prod->name ?? ($p['name'] ?? ($p['code'] ?? '—')),
+                'segment' => $info['segment'] ?: null,
+                'hsn' => $info['hsn'] ?: null,
                 'target_price' => $p['target_price'] ?? null,
+                'uom' => ($p['uom'] ?? null) ?: ($info['uom'] ? mb_substr($info['uom'], 0, 32) : null),
                 'clarity_type' => $clarity['type'] ?? null,
                 'clarity_value' => $clarity['val'] ?? ($clarity['value'] ?? null),
                 'status' => 'In Progress',
-            ];
-
-            if ($from === 'master') {
-                $code = $p['code'] ?? '';
-
-                $byBranch = fn () => Product::where('client_id', $clientId)
-                    ->with(['segment:id,name', 'hsn:id,hsn_code'])
-                    ->where('product_code', $code);
-                $prod = $target->branch_id
-                    ? (clone $byBranch())->where('branch_id', $target->branch_id)->first()
-                    : null;
-                if (! $prod) {
-                    $prod = $byBranch()->first();
-                }
-
-                if (! $prod && $code !== '') {
-                    $padded = Product::where('client_id', $clientId)
-                        ->when($target->branch_id, fn ($q) => $q->where('branch_id', $target->branch_id))
-                        ->with(['segment:id,name', 'hsn:id,hsn_code'])
-                        ->get()
-                        ->first(fn ($x) => $this->padCode($x->product_code) === $code);
-                    $prod = $padded ?: Product::where('client_id', $clientId)
-                        ->with(['segment:id,name', 'hsn:id,hsn_code'])
-                        ->get()
-                        ->first(fn ($x) => $this->padCode($x->product_code) === $code);
-                }
-
-                $row += [
-                    'product_id' => $prod->id ?? null,
-                    'code' => $p['code'] ?? ($prod->product_code ?? null),
-                    'name' => $prod->name ?? ($p['name'] ?? ($p['code'] ?? '—')),
-                    'segment' => $prod->segment->name ?? null,
-                    'hsn' => $prod->hsn->hsn_code ?? null,
-                ];
-            } else {
-                $row += [
-                    'product_id' => null,
-                    'code' => null,
-                    'name' => $p['name'] ?? '—',
-                    'segment' => null,
-                    'hsn' => null,
-                ];
-            }
-
-            $target->products()->create($row);
+            ]);
         }
+    }
+
+    /**
+     * Finds the Product Master product of each payload row: by product_id, else by its code (which may be
+     * zero-padded, "P-001" for "P-1"), the target's own branch first. Always within the client.
+     */
+    private function resolveMasters(SourcingTarget $target, $clientId, array $products): \Closure
+    {
+        $rows = collect($products)->where('from', 'master');
+        if ($rows->isEmpty()) {
+            return fn () => null;
+        }
+        $base = fn () => Product::where('client_id', $clientId)->select(self::PRODUCT_COLUMNS)->with(self::PRODUCT_RELATIONS);
+
+        $ids = $rows->pluck('product_id')->filter()->unique();
+        $byId = $ids->isNotEmpty() ? $base()->whereIn('id', $ids)->get()->keyBy('id') : collect();
+
+        $codes = $rows->reject(fn ($p) => $byId->has($p['product_id'] ?? 0))->pluck('code')->filter()->unique()->values();
+        $byCode = collect();
+        if ($codes->isNotEmpty()) {
+            $idOf = Product::where('client_id', $clientId)->orderBy('id')->toBase()->get(['id', 'branch_id', 'product_code'])
+                ->sortBy(fn ($x) => $target->branch_id && (int) $x->branch_id === (int) $target->branch_id ? 0 : 1);
+            $match = $codes->mapWithKeys(fn ($c) => [$c => ($idOf->firstWhere('product_code', $c)
+                ?? $idOf->first(fn ($x) => $this->padCode($x->product_code) === $c))?->id])->filter();
+            $found = $base()->whereIn('id', $match->values())->get()->keyBy('id');
+            $byCode = $match->map(fn ($id) => $found->get($id));
+        }
+
+        return fn (array $p) => $byId->get($p['product_id'] ?? 0) ?? $byCode->get($p['code'] ?? '');
     }
 }

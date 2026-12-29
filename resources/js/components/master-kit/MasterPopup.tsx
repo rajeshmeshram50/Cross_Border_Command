@@ -27,7 +27,9 @@ export function MasterPopupButton({ primary, busy, disabled, className, children
   );
 }
 
-export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHeader, width, zIndex, busy, onClose, stages, footerStart, footer, className, children }: {
+export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHeader, width, zIndex, busy, onClose, stages, headerActions, footerStart, footer, className, children }: {
+  /** Before the close button in the header. */
+  headerActions?: ReactNode;
   /** Use the taller form header on a list-size popup. */
   formHeader?: boolean;
   /** Stacking order of the overlay, for a popup opened over another full-screen layer. */
@@ -79,7 +81,7 @@ export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHea
   return createPortal(
     <div ref={setOv} className={cx('mk-pop-ov', isForm && 'is-form')} style={zIndex ? { zIndex } : undefined}>
       <div className={cx('mk-pop', size !== 'list' && `mk-pop--${size}`, !!stages && 'has-stages', className)} style={width ? { maxWidth: `min(${width}px, calc(100vw - 32px))` } : undefined} role="dialog" aria-modal="true" aria-label={title}>
-        <MasterPopupHeader form={isForm || formHeader} icon={icon} title={titleTag ? <span className="mk-pop-hd__tline">{title}{titleTag}</span> : title} sub={sub} onClose={onClose} busy={busy} />
+        <MasterPopupHeader form={isForm || formHeader} icon={icon} title={titleTag ? <span className="mk-pop-hd__tline">{title}{titleTag}</span> : title} sub={sub} onClose={onClose} busy={busy} actions={headerActions} />
         {stages && <div className="mk-pop-stages" inert={busy || undefined}>{stages}</div>}
         {/* inert: while saving, nothing in the body takes a click, focus or key (not even a scrolled-down row). */}
         <div className="mk-pop-bd" inert={busy || undefined}>
@@ -251,7 +253,7 @@ export function MasterChoices({ children }: { children: ReactNode }) {
 
 /** One option card: icon, tag, radio, title, description and ticked points. */
 export function MasterChoice({ icon, tag, title, desc, points, selected, disabled, onSelect }: {
-  icon: ReactNode; tag?: string; title: string; desc?: ReactNode; points?: ReactNode[];
+  icon: ReactNode; tag?: ReactNode; title: string; desc?: ReactNode; points?: ReactNode[];
   selected: boolean; disabled?: boolean; onSelect: () => void;
 }) {
   return (

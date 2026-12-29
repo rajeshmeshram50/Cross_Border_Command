@@ -82,26 +82,25 @@ export default function ClmPartyTable<T extends CpParty>({ noun, rows, start, lo
     },
   };
   const mid: MasterColumn<Row<T>>[] = origin
-    ? [{ key: 'origin', label: `${noun} Origin`, width: 142, render: (r) => <OriginCell o={origin(r.p)} /> }, col.seg]
-    : [col.seg, col.loc];
+    ? [{ key: 'origin', label: `${noun} Origin`, width: 142, grow: true, render: (r) => <OriginCell o={origin(r.p)} /> }, { ...col.seg, grow: true }]
+    : [{ ...col.seg, grow: true }, { ...col.loc, grow: true }];
   const columns: MasterColumn<Row<T>>[] = [
-    { ...col.sr, width: 40 }, { ...col.code, width: 78 }, name, ...mid, { ...col.contact, width: 140 },
+    { ...col.sr, width: 40 }, { ...col.code, width: 78 }, name, ...mid, { ...col.contact, width: 140, grow: true },
     {
-      key: 'link', label: link.label, width: 82,
+      key: 'link', label: link.label, width: 96,
       render: (r) => {
         const n = link.count(r.p);
         return <MkCount value={n} onClick={() => link.onClick(r.p)} label={link.tip(r.p, n)} />;
       },
     },
     cov('kyc', 'KYC'), cov('dd', 'Due Diligence'), cov('tl', 'Trade License'),
-    { key: 'ship', label: 'Total Shipments', width: 74, render: (r) => <MkCount value={r.p.ship} label={shipTip(r.p)} /> },
+    { key: 'ship', label: 'Total Shipments', width: 84, render: (r) => <MkCount value={r.p.ship} label={shipTip(r.p)} /> },
     cov('td', 'Trade Document'), cov('agr', 'Agreement'),
     {
       key: 'act', label: 'Action', width: 154,
       render: (r) => <VaultAction tip={VAULT_TIP[noun]} disabled={!r.p.db_id} onClick={() => onVault(r.p)} />,
     },
   ];
-  const autoColumns = columns.map((c) => ({ ...c, grow: true }));
 
   const plural = `${noun.toLowerCase()}s`;
   return (
@@ -113,7 +112,7 @@ export default function ClmPartyTable<T extends CpParty>({ noun, rows, start, lo
           {searching ? 'Try another code, name or country, or clear the search.' : `${noun}s based ${scope === 'international' ? 'outside' : 'in'} India will appear here once they are onboarded.`}
         </MasterListEmpty>
       ) : (
-        <MasterTable columns={autoColumns} rows={list} rowKey={(r) => r.code} empty="" className={`ccp-grid ccp-party ccp-party--${origin ? 'csg' : 'cust'}`} />
+        <MasterTable columns={columns} rows={list} rowKey={(r) => r.code} empty="" className={`ccp-grid ccp-party ccp-party--${origin ? 'csg' : 'cust'}`} />
       )}
       {pop && (
         <PartyInfoPopup kind={pop.kind} who={noun} code={pop.row.code} name={pop.row.name} domestic={!pop.row.intl}

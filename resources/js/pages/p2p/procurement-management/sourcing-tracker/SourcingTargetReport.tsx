@@ -1,219 +1,185 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import Tooltip from '../../../../components/ui/Tooltip';
-import { FitTip } from '../../purchase-management/order/create-po/form-fields';
-import { tatState, todayIso, type SourcingTarget } from './data';
-import { productProgress, useTargetReport, type ReportProduct } from './targetProducts';
-import ClarityChip from './ClarityChip';
-import ClipText from './ClipText';
-import type { MapEdit } from './MapSupplierModal';
-import { dmy, inr } from './format';
-import { useFitRows, usePopup } from './popupHooks';
+/**
+ * Sourcing Target Report: a target's products with their price, attachment, status and mapped suppliers.
+ * The creator and the assignee map suppliers here and mark each product Completed (needs one mapped supplier).
+ * GET /p2p/sourcing-targets/{id}/report · PATCH …/products/{product}/status
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  MasterIcon, MasterListEmptyAction, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupEmpty, MasterPopupNote,
+  MasterPopupTableBox, MasterSearch, MasterTable, MasterTabs, MkAction, MkActions, MkCount, MkPill, MkSr, TableFooter,
+  type MasterColumn,
+} from '../../../../components/master-kit';
+import { ShimmerTable } from '../../../../components/ui/Shimmer';
+import { useToast } from '../../../../contexts/ToastContext';
+import api from '../../../../api';
+import { apiErrorMessage } from './apiError';
+import { todayIso, toReport, type ApiProduct, type ReportProduct, type SourceType, type SourcingTarget } from './data';
+import { dmy } from './format';
+import MapSupplierModal, { type MapEdit } from './MapSupplierModal';
 import MappedSuppliers from './MappedSuppliers';
-import './popup-shell.css';               // overlay, modal box + colour vars, ×, buttons
-import './sourcing-target-report.css';
-import { IcoBars, IcoCal, IcoClock, IcoDb, IcoEdit, IcoPin, IcoUser, IcoUsers, IcoX, Svg } from './icons';
+import { AttachmentCell, PriceCell, ProductCell, SegmentCell } from './StmBits';
 
-/* Sourcing Target Report popup (Figma). Opens from the row's "Sourcing Target Report" button and
-   the Mapped Suppliers count. Products: GET /p2p/sourcing-targets/{id}/report (useTargetReport). */
-
-/** Rows shown before the product table scrolls inside the popup. */
-const VISIBLE_ROWS = 5;
-/** Product names longer than this end in "…"; the full name shows in the app tooltip. */
-const NAME_MAX = 25;
-
-function ProductName({ name }: { name: string }) {
-  if (name.length <= NAME_MAX) return <span className="str-name">{name}</span>;
-  return (
-    <Tooltip label={name}>
-      <span className="str-name is-cut">
-        <span aria-hidden>{`${name.slice(0, NAME_MAX).trimEnd()}…`}</span><span className="visually-hidden">{name}</span>
-      </span>
-    </Tooltip>
-  );
-}
+const PER_PAGE = 5;
+const NO_MAP = 'Only the creator or the assignee maps suppliers to this target';
+const CARD: Record<SourceType, { title: string; icon: ReactNode; sub: string }> = {
+  master: { title: 'Product Master', icon: MasterIcon.database(null), sub: 'Products picked from the Product Master' },
+  manual: { title: 'Manual Product Entry', icon: MasterIcon.edit(null), sub: 'Products typed in manually' },
+};
+const statusOf = (p: ReportProduct) => (p.done ? 'Completed' : 'In Progress');
 
 type Props = {
   row: SourcingTarget;
-  onClose: () => void;
-  onMapSupplier: (row: SourcingTarget, product: ReportProduct) => void;
-  /** Edit a mapped New Supplier (from its card in Mapped Suppliers). */
-  onEditSupplier?: (row: SourcingTarget, product: ReportProduct, edit: MapEdit) => void;
-  /** Convert to Supplier from the Mapped Suppliers popup (CS-2222); the page closes this report. */
-  onConvert?: (supplierId: number, name: string) => void;
-  /** Mapped suppliers already converted to Supplier Master (supKey). */
-  converted?: ReadonlySet<string>;
-  /** Only the target's assignee maps suppliers (the API answers 403 to anyone else). */
+  /** The creator or the assignee; anyone else only reads. */
   canMap: boolean;
-  /** Bumped by the page after a supplier is mapped: the report loads again. */
-  refreshKey?: number;
+  onClose: () => void;
+  /** A status or mapping was saved: the list behind refreshes. */
+  onChanged: () => void;
+  /** Convert a New Supplier (its directory id) into a Supplier Master one. */
+  onConvert: (supplierId: number, name: string) => void;
 };
-type Tab = 'master' | 'manual';
 
-const IcoHash = () => <Svg size={10} sw={2.4}><line x1="4" y1="9" x2="20" y2="9" /><line x1="4" y1="15" x2="20" y2="15" /><line x1="10" y1="3" x2="8" y2="21" /><line x1="16" y1="3" x2="14" y2="21" /></Svg>;
-const IcoTag = () => <Svg size={10} sw={2.4}><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></Svg>;
+export default function SourcingTargetReport({ row, canMap, onClose, onChanged, onConvert }: Props) {
+  const toast = useToast();
+  const url = `/p2p/sourcing-targets/${encodeURIComponent(row.code)}`;
+  const [products, setProducts] = useState<ReportProduct[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [picked, setPicked] = useState<SourceType | null>(null);
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const [mapping, setMapping] = useState<{ id: number; edit?: MapEdit } | null>(null);
+  /** Goes up after a mapping is saved, so the open Mapped Suppliers popup reads its list again. */
+  const [version, setVersion] = useState(0);
 
-/** One of 5 pill colours per segment, stable for the same name. */
-const segClass = (name: string) => `str-seg--${[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % 5}`;
+  const seq = useRef(0);
+  const load = useCallback(() => {
+    const mine = ++seq.current;
+    setFailed(false);
+    api.get<{ data: { products?: ApiProduct[] } }>(`${url}/report`)
+      .then(r => { if (mine === seq.current) setProducts((r.data.data.products ?? []).map(toReport)); })
+      .catch(() => { if (mine === seq.current) setFailed(true); });
+  }, [url]);
+  useEffect(() => {
+    load();
+    return () => { seq.current = -1; };
+  }, [load]);
+  const changed = useCallback(() => { load(); onChanged(); }, [load, onChanged]);
 
-export default function SourcingTargetReport({ row, onClose, onMapSupplier, onEditSupplier, onConvert, converted, canMap, refreshKey = 0 }: Props) {
-  const { products: loaded, loading, failed, reload } = useTargetReport(row, refreshKey);
-  const products = useMemo(() => loaded ?? [], [loaded]);
-  const masters = products.filter(p => p.source === 'Product Master');
-  const manuals = products.filter(p => p.source === 'Manual Entry');
-  const [picked, setPicked] = useState<Tab | null>(null);
-  // Opens on Product Master when it has rows, otherwise on Manual Entry (decided once the products load).
-  const tab: Tab = picked ?? (masters.length || !manuals.length ? 'master' : 'manual');
-  const setTab = setPicked;
-  // The product whose Supplier Count was clicked: its Mapped Suppliers popup is open.
-  const [mapped, setMapped] = useState<ReportProduct | null>(null);
+  const [saving, setSaving] = useState<number | null>(null);
+  const toggle = useCallback(async (p: ReportProduct) => {
+    if (!p.done && !p.suppliers) {
+      toast.warning('Map a supplier first', `Map at least one supplier to “${p.name}” before marking it Completed.`);
+      return;
+    }
+    const done = !p.done;
+    const put = (v: boolean) => setProducts(l => l && l.map(x => (x.id === p.id ? { ...x, done: v } : x)));
+    put(done);
+    setSaving(p.id);
+    try {
+      await api.patch(`${url}/products/${p.id}/status`, { status: done ? 'Completed' : 'In Progress' });
+      toast.success(done ? 'Marked as Completed' : 'Moved back to In Progress', p.name);
+      onChanged();
+    } catch (e) {
+      put(!done);
+      toast.error('Status not updated', apiErrorMessage(e, 'Please try again.'));
+    } finally {
+      setSaving(null);
+    }
+  }, [url, toast, onChanged]);
 
-  // Scroll lock, Esc and focus (Mapped Suppliers / Map Supplier opened on top take Esc first).
-  const dialogRef = useRef<HTMLDivElement>(null);
-  usePopup(dialogRef, { onClose });
+  const groups = useMemo(() => ({
+    master: (products ?? []).filter(p => p.source === 'master'), manual: (products ?? []).filter(p => p.source === 'manual'),
+  }), [products]);
+  const tab: SourceType = picked ?? (groups.master.length || !groups.manual.length ? 'master' : 'manual');
+  const all = groups[tab];
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return needle ? all.filter(p => [p.code, p.name, p.generic, p.segment, p.hsn, statusOf(p)].some(v => v.toLowerCase().includes(needle))) : all;
+  }, [all, q]);
+  const pageSafe = Math.min(page, Math.max(1, Math.ceil(shown.length / PER_PAGE)));
+  const from = (pageSafe - 1) * PER_PAGE;
+  const done = all.filter(p => p.done).length;
 
-  // From the loaded products (the list row's numbers until they arrive).
-  const fromRow = { total: row.totalProducts, done: Math.min(row.completedProducts, row.totalProducts) };
-  const prog = loaded ? productProgress(loaded) : { ...fromRow, pending: fromRow.total - fromRow.done, pct: fromRow.total ? Math.round((fromRow.done / fromRow.total) * 100) : 0, full: fromRow.total > 0 && fromRow.done >= fromRow.total };
-  const { total, done, pending, pct, full } = prog;
-  const overdue = tatState(row) === 'overdue';
-  const isM = tab === 'master';
-  const shown = isM ? masters : manuals;
-  const sourceType = row.sources.join(' + ');
+  const columns = useMemo<MasterColumn<ReportProduct>[]>(() => [
+    { key: 'sr', label: 'Sr. No', width: 63, render: (_p, i) => <MkSr n={from + i + 1} /> },
+    { key: 'product', label: 'Product', width: tab === 'master' ? 330 : 360, grow: true, align: 'left', render: p => <ProductCell p={p} /> },
+    ...(tab === 'master' ? [{ key: 'segment', label: 'Segment', width: 138, render: (p: ReportProduct) => <SegmentCell p={p} /> }] : []),
+    { key: 'price', label: 'Target Price', width: 126, render: p => <PriceCell p={p} /> },
+    { key: 'clarity', label: 'Product Clarity', width: 101, render: p => <AttachmentCell c={p.clarity} name={p.name} brief /> },
+    { key: 'status', label: 'Sourcing Status', width: 126, render: p => {
+      const pill = <MkPill tone={p.done ? 'green' : 'cyan'} dot>{statusOf(p)}</MkPill>;
+      return canMap
+        ? <button type="button" className="stm-pillbtn" title="Click to update sourcing status" disabled={saving === p.id} onClick={() => void toggle(p)}>{pill}</button>
+        : pill;
+    } },
+    { key: 'count', label: 'Supplier Count', width: 113, render: p => <MkCount value={p.suppliers} label="View mapped suppliers" onClick={() => setViewing(p.id)} /> },
+    { key: 'act', label: 'Action', width: 239, render: p => (
+      <MkActions>
+        <MkAction icon={MasterIcon.mapPin(14)} label={canMap ? 'Map Supplier Directory' : NO_MAP} showLabel={canMap} disabled={!canMap} onClick={() => setMapping({ id: p.id })} />
+      </MkActions>
+    ) },
+  ], [tab, from, canMap, saving, toggle]);
 
-  // The table is as tall as the tab being viewed: its sticky header + its rows, up to 5, then it
-  // scrolls inside. It used to take the LONGER tab's height for both, so a tab with fewer products
-  // (e.g. 1 manual product beside 5 master ones) showed rows of empty space (CS-2215).
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const boxH = useFitRows(scrollRef, {
-    headSelector: '.str-row--head', rowSelector: '.str-row:not(.str-row--head)', tab,
-    rows: Math.min(VISIBLE_ROWS, shown.length),
-  });
-
-  const tiles: { icon: ReactNode; label: string; value: string; cls?: string }[] = [
-    { icon: <IcoHash />, label: 'Sourcing Target ID', value: row.code, cls: 'is-code' },
-    { icon: <IcoTag />, label: 'Source Type', value: sourceType },
-    { icon: <IcoCal size={10} sw={2.4} />, label: 'Start Date', value: dmy(row.startDate) },
-    { icon: <IcoClock size={10} sw={2.4} />, label: 'Due Date', value: dmy(row.dueDate), cls: overdue ? 'is-overdue' : 'is-due' },
-    { icon: <IcoUser size={10} sw={2.4} />, label: 'Created By', value: row.createdBy },
-    { icon: <IcoUsers size={10} sw={2.4} />, label: 'Assigned To', value: row.assignedTo, cls: 'is-assignee' },
+  const viewed = products?.find(p => p.id === viewing);
+  const mapped = products?.find(p => p.id === mapping?.id);
+  const refs: [label: string, value: string, chip?: string][] = [
+    ['Sourcing Target ID', row.code, dmy(row.startDate)], ['Created By', row.createdBy || '—'], ['Assigned To', row.assignedTo || 'Unassigned', `Due ${dmy(row.dueDate)}`],
   ];
 
-  const rowCls = `str-row ${isM ? 'str-row--m' : 'str-row--n'}`;
-
-  return createPortal(
-    // A click on the backdrop does nothing: × or Esc closes the popup (it holds no form).
-    <div className="sta-overlay">
-      <div ref={dialogRef} className="sta-modal sta-modal--report" role="dialog" aria-modal="true" aria-label="Sourcing Target Report">
-
-        <div className="str-head">
-          <div className="str-head-top">
-            <span className="str-head-ico"><IcoBars size={20} /></span>
-            <div className="sta-head-txt">
-              <div className="str-title">
-                Sourcing Target Report
-                <span className="str-chip">{row.code}</span>
-                <span className={`str-state${full ? '' : ' is-prog'}`}><i />{full ? 'Completed' : 'In Progress'}</span>
-              </div>
-              <div className="str-sub">Business Reference · Generated {dmy(todayIso())}</div>
-            </div>
-            <button type="button" className="sta-close" aria-label="Close" onClick={onClose}><IcoX size={14} sw={2.6} /></button>
+  return (
+    <>
+      <MasterPopup formHeader width={1320} className="mk-mt-pop stm stm-wide" icon={MasterIcon.barChart(null)} onClose={onClose} title={`Sourcing Target Report · ${row.code}`}
+        sub={`Product-wise sourcing progress of ${row.code} · generated ${dmy(todayIso())}`}
+        headerActions={<div className="stm-refs">{refs.map(([label, value, chip]) => (
+          <div key={label} className="stm-ref"><small>{label}</small><span>{value}{chip && <em>{chip}</em>}</span></div>
+        ))}</div>}
+        footerStart={<MasterPopupNote icon={MasterIcon.info()}>
+          Report of <b>{row.code}</b>{canMap && ' · click a status badge to update sourcing progress'}
+        </MasterPopupNote>}
+        footer={<MasterPopupButton primary onClick={onClose}>{MasterIcon.check(14, 2.6)}Done</MasterPopupButton>}>
+        <div className="mk-mt-form">
+          <div className="stm-tabrow">
+            <MasterTabs<SourceType> ariaLabel="Product source" value={tab} onChange={t => { setPicked(t); setPage(1); }} tabs={[
+              { key: 'master', label: CARD.master.title, icon: MasterIcon.database(14), count: products ? groups.master.length : null },
+              { key: 'manual', label: CARD.manual.title, icon: MasterIcon.edit(14), count: products ? groups.manual.length : null },
+            ]} />
+            <MasterSearch name="sourcing-report-search" value={q} onSearch={v => { setQ(v); setPage(1); }} placeholder="Search product code, name, segment, HSN or status…" />
           </div>
-
-          <div className="str-tiles">
-            {tiles.map(t => (
-              <div key={t.label} className="str-tile">
-                <div className="str-tile-l">{t.icon}{t.label}</div>
-                {/* A long name ends in "…"; the full value shows in the tooltip, only when it is cut. */}
-                <FitTip label={t.value}><div className={`str-tile-v ${t.cls ?? ''}`}>{t.value}</div></FitTip>
-              </div>
-            ))}
-          </div>
-
-          <div className="str-stats">
-            <div className="str-stat"><span>Total Products</span><b>{total}</b></div>
-            <div className="str-stat is-done"><span>Completed</span><b>{done}</b></div>
-            <div className="str-stat is-pend"><span>Pending</span><b>{pending}</b></div>
-            <div className="str-prog">
-              <div className="str-prog-top"><span>Overall Progress</span><b>{pct}%</b></div>
-              <div className="str-bar" role="progressbar" aria-label="Overall progress" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${pct}%` }} /></div>
-            </div>
-          </div>
+          <MasterPopupCard icon={CARD[tab].icon} title={CARD[tab].title} count={products ? all.length : undefined}
+            sub={`${CARD[tab].sub} · sourcing status, target price & supplier directory of ${row.code}`}
+            actions={products && <>
+              <MkPill tone="green" dot>Completed {done}</MkPill>{all.length > done && <MkPill tone="cyan" dot>In Progress {all.length - done}</MkPill>}
+            </>}>
+            {!products && !failed ? <MasterPopupTableBox><ShimmerTable rows={Math.min(PER_PAGE, row.totalProducts || 3)} cols={columns.length} /></MasterPopupTableBox>
+              : !products ? (
+                <MasterPopupEmpty icon={MasterIcon.box(null)} title="Products could not be loaded">
+                  Check your connection and <MasterListEmptyAction onClick={load}>try again</MasterListEmptyAction>.
+                </MasterPopupEmpty>
+              ) : !shown.length ? (
+                <MasterPopupEmpty icon={CARD[tab].icon} title={q ? `No products match “${q}”` : tab === 'master' ? 'No Product Master products' : 'No manually entered products'}>
+                  {q ? 'Try a different code, name, segment, HSN or status.' : 'This sourcing target has none of these.'}
+                </MasterPopupEmpty>
+              ) : <>
+                <MasterPopupTableBox><MasterTable columns={columns} rows={shown.slice(from, from + PER_PAGE)} rowKey={p => p.key} empty="" /></MasterPopupTableBox>
+                <TableFooter plain unit={shown.length === 1 ? 'product' : 'products'} total={shown.length} page={pageSafe} pageSize={PER_PAGE} onPage={setPage} />
+              </>}
+          </MasterPopupCard>
         </div>
+      </MasterPopup>
 
-        <div className="str-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={isM} className={`str-tab${isM ? ' is-on' : ''}`} onClick={() => setTab('master')}>
-            <IcoDb size={14} />Product Master<span>{masters.length}</span>
-          </button>
-          <button type="button" role="tab" aria-selected={!isM} className={`str-tab${!isM ? ' is-on' : ''}`} onClick={() => setTab('manual')}>
-            <IcoEdit size={14} />Manual Product Entry<span>{manuals.length}</span>
-          </button>
-        </div>
-
-        <div className="str-scroll sct-scroller" ref={scrollRef} style={boxH ? { height: boxH } : undefined}>
-          {loading ? (
-            <div className="str-empty"><span><span className="sct-spin sct-spin--dark" aria-hidden />Loading the products…</span></div>
-          ) : failed && !loaded ? (
-            <div className="str-empty"><span>Couldn’t load the products.<button type="button" className="str-retry" onClick={reload}>Retry</button></span></div>
-          ) : shown.length === 0 ? (
-            <div className="str-empty">{isM ? 'No Product Master products on this sourcing target.' : 'No manually entered products on this sourcing target.'}</div>
-          ) : (
-            <div>
-              <div className={`${rowCls} str-row--head`}>
-                <span className="c">Sr No</span>{isM && <span className="c">Product Code</span>}<span>Product Name</span>
-                {isM && <><span className="c">Segment</span><span className="c">HSN Code</span></>}
-                <span className="c">Target Price</span><span className="c">Product Clarity</span><span className="c">Sourcing Status</span>
-                <span className="c">Supplier Count</span><span className="c">Action</span>
-              </div>
-              {shown.map((p, i) => (
-                <div key={p.key} className={rowCls}>
-                  <span className="c"><span className="str-no">{i + 1}</span></span>
-                  {isM && <span className="c str-code">{p.code}</span>}
-                  <ProductName name={p.name} />
-                  {isM && <><span className="c"><ClipText text={p.segment} className={`str-seg ${segClass(p.segment)}`} /></span><span className="c str-hsn">{p.hsn}</span></>}
-                  {/* One line: a very long price ends in "…" with the full value in the tooltip. */}
-                  <span className="c str-price-cell"><FitTip label={inr(p.targetPrice)}><span className="str-price">{inr(p.targetPrice)}</span></FitTip></span>
-                  <span className="c"><ClarityChip clarity={p.clarity} productName={p.name} /></span>
-                  <span className="c"><span className={`str-status${p.done ? '' : ' is-pend'}`}><i />{p.done ? 'Completed' : 'Pending'}</span></span>
-                  <span className="c">
-                    {/* 0 suppliers: a plain badge, not clickable (Figma; CS-2220 V-T48). */}
-                    {p.suppliers > 0 ? (
-                      <Tooltip label="View mapped suppliers">
-                        <button type="button" className="str-count"
-                          aria-label={`${p.suppliers} mapped supplier${p.suppliers === 1 ? '' : 's'} — view`} onClick={() => setMapped(p)}>
-                          {p.suppliers}
-                        </button>
-                      </Tooltip>
-                    ) : <span className="str-count is-zero"><span aria-hidden>0</span><span className="visually-hidden">No suppliers mapped</span></span>}
-                  </span>
-                  <span className="c">
-                    {canMap ? (
-                      <button type="button" className="sta-btn sta-btn-primary str-map" onClick={() => onMapSupplier(row, p)}><IcoPin size={13} />Map Supplier Directory</button>
-                    ) : (
-                      // A disabled button gets no hover, so the tooltip sits on a wrapper.
-                      <Tooltip label="Only the creator or the assignee maps suppliers to this target">
-                        <span className="str-map-wrap">
-                          <button type="button" className="sta-btn sta-btn-primary str-map is-off" disabled><IcoPin size={13} />Map Supplier Directory</button>
-                        </span>
-                      </Tooltip>
-                    )}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-      {mapped && (
-        <MappedSuppliers row={row} product={mapped} onClose={() => setMapped(null)} converted={converted} canMap={canMap}
-          refreshKey={refreshKey}
-          onAddSupplier={() => { const p = mapped; setMapped(null); onMapSupplier(row, p); }}
-          /* Stays OPEN behind the edit popup — the price being edited belongs to
-             a row in this list, so closing it loses the context. */
-          onEdit={onEditSupplier ? e => onEditSupplier(row, mapped, e) : undefined}
-          onConvert={onConvert ? (k, n) => { setMapped(null); onConvert(k, n); } : undefined} />
+      {viewed && (
+        <MappedSuppliers targetCode={row.code} product={viewed} canMap={canMap} version={version} onClose={() => setViewing(null)}
+          onMap={edit => setMapping({ id: viewed.id, edit })} onChanged={changed} onConvert={onConvert} />
       )}
-    </div>,
-    document.body,
+      {mapping && mapped && (
+        <MapSupplierModal targetCode={row.code} product={mapped} edit={mapping.edit} onClose={() => setMapping(null)}
+          onMapped={name => {
+            toast.success(mapping.edit ? 'Supplier updated' : 'Supplier mapped', `${name} · ${mapped.name}`);
+            setMapping(null);
+            setVersion(v => v + 1);
+            changed();
+          }} />
+      )}
+    </>
   );
 }

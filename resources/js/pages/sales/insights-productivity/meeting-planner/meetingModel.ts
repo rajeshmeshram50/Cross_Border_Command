@@ -37,8 +37,10 @@ export type Meeting = {
   status: MeetingStatus;
   createdAt: string;
   createdBy: string;
-  /** created_by_user_id: branch users and employees may change only their own meetings. */
+  /** created_by_user_id. */
   ownerId: number;
+  /** From the server: the signed-in user may change it (own, a report's, their branch's, or admin). */
+  canManage?: boolean;
   /** Outcome, cancel details and postpone history, as the server stores them. */
   notes: MeetingNotes;
 };
@@ -74,6 +76,7 @@ export const toMeeting = (m: ApiMeeting): Meeting => ({
   createdAt: m.created_at,
   createdBy: m.creator?.name ?? '',
   ownerId: m.created_by_user_id,
+  canManage: m.can_manage,
   notes: {
     postponed: (m.history ?? []).map(h => ({
       from: h.from_date, fromStart: (h.from_start ?? '').slice(0, 5), fromEnd: (h.from_end ?? '').slice(0, 5),

@@ -585,8 +585,9 @@ function SegmentRulePrompt({ segment, busy, onLater, onAdd }: { segment: Segment
 export function SegmentModal(props: {
   existing: Segment | null; nextCode: string; existingSegments?: { name: string; regulatory_status?: string }[];
   onClose: () => void; onSave: (f: SegmentForm) => SaveResult | Promise<SaveResult> | void | Promise<void>;
+  menuClassName?: string;
 }) {
-  const { existing, nextCode, existingSegments = [], onClose, onSave } = props;
+  const { existing, nextCode, existingSegments = [], onClose, onSave, menuClassName } = props;
   const isEdit = !!existing;
 
   const [name, setName]     = useState(existing?.name ?? '');
@@ -695,6 +696,7 @@ export function SegmentModal(props: {
               searchable={false}
               rowIcon={false}
               disabled={inUse}
+              menuClassName={menuClassName}
               placeholder="Select regulatory status"
               groupTitle="Regulatory status"
               noun="regulatory status"

@@ -1,215 +1,138 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import api from '../../../../api';
+/**
+ * Map Supplier Directory: Supplier Master or New Supplier → Domestic or International → its form.
+ * The forms hand their mapping here to be saved; a New Supplier's business card is uploaded first.
+ * Edit opens straight on the form the supplier was mapped with: PUT for a New Supplier (details and price),
+ * PATCH …/price for a Supplier Master one.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  MasterChoice, MasterChoices, MasterIcon, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote,
+} from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
-import { apiErrorMessage, apiFieldErrors } from './apiError';
-import { uploadP2pFile } from './upload';
-import type { ReportProduct } from './targetProducts';
-import { FitTip } from '../../purchase-management/order/create-po/form-fields';
-import { useSaveGuard } from './useSaveGuard';
-import { inr } from './format';
-import { usePopup } from './popupHooks';
+import api from '../../../../api';
 import type { SupplierScope } from '../../p2p-master-management/supplier-management/SupplierScopeGate';
-import SupplierMasterForm from './SupplierMasterForm';
-import SupplierTypeChooser from './SupplierTypeChooser';
+import { apiErrorMessage, apiFieldErrors } from './apiError';
+import type { ReportProduct } from './data';
 import NewSupplierForm, { type NewSupplierValues } from './NewSupplierForm';
-import './map-supplier-modal.css';
-import { IcoCheck, IcoDb, IcoNext, IcoPin, IcoUserPlus, IcoX } from './icons';
+import SupplierMasterForm, { type MasterSupplier } from './SupplierMasterForm';
+import { uploadP2pFile } from './upload';
+import { useSaveGuard } from './useSaveGuard';
 
-/* Map Supplier Directory popup. Step 1: choose Supplier Master or New Supplier. Each opens the
-   Figma's Domestic / International step (SupplierTypeChooser: "Supplier Master — Choose the
-   supplier type" with the available counts, or "New Supplier"), then SupplierMasterForm in this
-   popup's place, or NewSupplierForm in its body. Both forms hand their mapping here, and this popup saves it:
-     POST /p2p/upload (kind = card)  → a New Supplier's business card, first
-     POST /p2p/sourcing-targets/{id}/products/{product}/suppliers → the mapping (assignee only).
-   Edit (assignee only) opens straight on the form the supplier was mapped with:
-     a New Supplier  → NewSupplierForm with its saved values, saved with PUT …/suppliers/{mapping};
-     a Supplier Master supplier → SupplierMasterForm with the supplier locked and only its price
-       editable, saved with PATCH …/suppliers/{mapping}/price. */
-
-/** A mapped Supplier Master supplier's saved quote (its Edit changes only the price). */
-export type MasterQuote = {
-  supplierId: string; price: number | null; gst: number; currency: string; fx: number | null; validTill: string | null;
+/** A Supplier Master mapping's saved quote; its Edit changes only the price. */
+export type MasterQuote = { supplierId: string; price: number | null; gst: number; currency: string; fx: number | null; validTill: string | null };
+export type MapEdit = {
+  mappingId: string; scope: SupplierScope; values: NewSupplierValues;
+  /** A New Supplier's stored business card. */
+  card: string;
+  master?: MasterQuote;
 };
-/** Edit a mapped supplier: its mapping id and origin; a New Supplier's saved values and stored business
-    card, or (master set) a Supplier Master supplier's quote. */
-export type MapEdit = { mappingId: string; scope: SupplierScope; values: NewSupplierValues; card: string; master?: MasterQuote };
-
-/** A mapping a form asks to save: the request body (supplier_id or new_supplier, plus the price
-    fields), the supplier's name for the toast, and a New Supplier's business card to upload. */
+/** What a form asks to save: the request body, the supplier's name (toast) and a business card to upload. */
 export type MapRequest = { body: Record<string, unknown>; supplierName: string; card?: File | null };
 
+type Source = 'master' | 'new';
 type Props = {
-  /** The sourcing target the product belongs to. */
   targetCode: string;
   product: ReportProduct;
-  /** Set to edit a mapped New Supplier instead of mapping a new one. */
-  edit?: MapEdit | null;
+  edit?: MapEdit;
   onClose: () => void;
   onMapped: (supplier: string) => void;
 };
-type Step = 'choose' | 'masterType' | 'master' | 'newType' | 'new';
-
-const Pill = ({ cls, children }: { cls: string; children: ReactNode }) => (
-  <span className={`stmap-ocpill ${cls}`}><IcoCheck size={8} sw={3} />{children}</span>
-);
-
 
 export default function MapSupplierModal({ targetCode, product, edit, onClose, onMapped }: Props) {
   const toast = useToast();
-  const [step, setStep] = useState<Step>(edit?.master ? 'master' : edit ? 'new' : 'choose');
-  // Supplier Master: the Figma's "Supplier Master — Choose the supplier type" step opens first; the
-  // chosen scope decides the form that follows. Its cards show how many suppliers each origin has.
-  const [scope, setScope] = useState<SupplierScope | null>(edit?.master ? edit.scope : null);
-  const [masterCounts, setMasterCounts] = useState<Record<SupplierScope, number> | null>(null);
+  const url = `/p2p/sourcing-targets/${encodeURIComponent(targetCode)}/products/${product.id}/suppliers`;
+  const [source, setSource] = useState<Source | null>(edit ? (edit.master ? 'master' : 'new') : null);
+  const [scope, setScope] = useState<SupplierScope>(edit?.scope ?? 'domestic');
+  const [step, setStep] = useState<'source' | 'origin' | 'form'>(edit ? 'form' : 'source');
+
+  /* The Supplier Master list, read once: it gives the counts on the cards and the form's dropdown. */
+  const [pool, setPool] = useState<MasterSupplier[] | null>(null);
+  const needPool = !edit || !!edit.master;
+  const alive = useRef(true);
+  const loadPool = useCallback(async () => {
+    try {
+      const list = (await api.get<{ data: MasterSupplier[] }>('/p2p/suppliers')).data.data ?? [];
+      if (alive.current) setPool(list);
+      return list;
+    } catch {
+      if (alive.current) {
+        setPool(p => p ?? []);
+        toast.error('Suppliers not loaded', 'The Supplier Master list could not be loaded.');
+      }
+      return [];
+    }
+  }, [toast]);
   useEffect(() => {
-    if (step !== 'masterType' || masterCounts) return;
-    api.get<{ data: { origin?: string }[] }>('/p2p/suppliers')
-      .then(r => {
-        const rows = r.data?.data ?? [];
-        setMasterCounts({
-          domestic: rows.filter(s => s.origin !== 'international').length,
-          international: rows.filter(s => s.origin === 'international').length,
-        });
-      })
-      .catch(() => setMasterCounts({ domestic: 0, international: 0 }));
-  }, [step, masterCounts]);
-  // New Supplier: Domestic / International, chosen on the teal chooser before the form.
-  const [newScope, setNewScope] = useState<SupplierScope>(edit?.scope ?? 'domestic');
-  const [formDirty, setFormDirty] = useState(false);
-  // One save at a time: spinner on Map / Save Supplier, form locked, × / Back / Esc off while it runs (V-C01).
-  const { saving, busy, run } = useSaveGuard();
-  // The server's 422 field messages, shown under the form's fields until the form changes.
+    alive.current = true;
+    if (needPool) void loadPool();
+    return () => { alive.current = false; };
+  }, [needPool, loadPool]);
+
+  const loadMapped = useCallback(() => api.get<{ data: { supplier_id?: number | null; source?: string }[] }>(url).then(r => r.data.data), [url]);
+
+  const { saving, run } = useSaveGuard();
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const clearServerErrors = useCallback(() => setServerErrors({}), []);
-  const save = (req: MapRequest) => {
-    void run(async () => {
-      try {
-        let body = req.body;
-        if (req.card) body = { ...body, new_supplier: { ...(body.new_supplier as object), card: await uploadP2pFile(req.card, 'card') } };
-        const url = `/p2p/sourcing-targets/${encodeURIComponent(targetCode)}/products/${product.id}/suppliers`;
-        if (edit?.master) await api.patch(`${url}/${encodeURIComponent(edit.mappingId)}/price`, body);
-        else if (edit) await api.put(`${url}/${encodeURIComponent(edit.mappingId)}`, body);
-        else await api.post(url, body);
-        onMapped(req.supplierName);
-      } catch (e) {
-        setServerErrors(apiFieldErrors(e));
-        toast.error(edit ? 'Supplier not updated' : 'Supplier not mapped', apiErrorMessage(e, 'Please try again.'));
-      }
-    });
-  };
+  const save = (req: MapRequest) => void run(async () => {
+    try {
+      let { body } = req;
+      if (req.card) body = { ...body, new_supplier: { ...(body.new_supplier as object), card: await uploadP2pFile(req.card, 'card') } };
+      if (edit?.master) await api.patch(`${url}/${edit.mappingId}/price`, body);
+      else if (edit) await api.put(`${url}/${edit.mappingId}`, body);
+      // keep_status: a product here is marked Completed by hand, not by mapping a supplier.
+      else await api.post(url, { ...body, keep_status: true });
+      onMapped(req.supplierName);
+    } catch (e) {
+      setServerErrors(apiFieldErrors(e));
+      toast.error(edit ? 'Supplier not updated' : 'Supplier not mapped', apiErrorMessage(e, 'Please try again.'));
+    }
+  });
 
-  // Scroll lock, Esc (this is the top popup, so the report behind stays open; not while saving) and focus.
-  const dialogRef = useRef<HTMLDivElement>(null);
-  // Esc closes the popup only before anything is picked or typed; after that only × closes it.
-  const dirty = formDirty;
-  usePopup(dialogRef, { onClose, blocked: () => busy.current || dirty });
-  const chooseScope = (s: SupplierScope) => { setScope(s); setStep('master'); };
-  // Back from the form returns to the Domestic / International step (as the design does).
-  const backToGate = () => { setStep('masterType'); setFormDirty(false); setServerErrors({}); };
-  // A step change removes the element that had focus (the chosen card, or Back): move focus to the
-  // new step's first field, or to the dialog on the choose step.
-  const firstStep = useRef(true);
-  useEffect(() => {
-    if (firstStep.current) { firstStep.current = false; return; }
-    const d = dialogRef.current;
-    (d?.querySelector<HTMLElement>('.stsm-bd button, .stnf-body input, .stmap-ocard') ?? d)?.focus({ preventScroll: true });
-  }, [step]);
+  if (step === 'form') {
+    const common = { scope, saving, serverErrors, onClearServerErrors: clearServerErrors, onClose, onSave: save, onBack: () => { clearServerErrors(); setStep('origin'); } };
+    return source === 'master'
+      ? <SupplierMasterForm {...common} loadMapped={loadMapped} product={product} pool={pool} reloadPool={loadPool} edit={edit?.master} />
+      : <NewSupplierForm {...common} product={product} initial={edit?.values} initialCard={edit?.card} />;
+  }
 
-  return createPortal(
-    // A click on the backdrop does nothing. Esc closes only while nothing is picked or typed; × always closes.
-    <div className="stmap-overlay">
-      {step === 'masterType' ? (
-        <SupplierTypeChooser mode="master" counts={masterCounts} productName={product.name} dialogRef={dialogRef}
-          onChoose={chooseScope} onBack={() => setStep('choose')} onCancel={onClose} />
-      ) : step === 'newType' ? (
-        <SupplierTypeChooser productName={product.name} dialogRef={dialogRef}
-          onChoose={s => { setNewScope(s); setStep('new'); }} onBack={() => setStep('choose')} onCancel={onClose} />
-      ) : step === 'master' && scope ? (
-        <SupplierMasterForm key={scope} scope={scope} targetCode={targetCode} productId={product.id} productName={product.name}
-          saving={saving} dialogRef={dialogRef} serverErrors={serverErrors} onClearServerErrors={clearServerErrors}
-          edit={edit?.master}
-          // Edit has no chooser behind it: Back closes the popup.
-          onDirty={setFormDirty} onBack={edit?.master ? onClose : backToGate} onCancel={onClose} onSave={save} />
-      ) : (
-      <div ref={dialogRef} className={`stmap-box${step === 'new' ? ' stmap-box--wide' : ''}${saving ? ' is-saving' : ''}`} role="dialog" aria-modal="true"
-        aria-busy={saving || undefined} aria-label="Map Supplier Directory">
+  const close = <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>;
+  const countTag = (n: number) => (pool ? <><b>{n}</b>available</> : 'Loading…');
+  if (step === 'source') {
+    const choose = (s: Source) => { setSource(s); setStep('origin'); };
+    return (
+      <MasterPopup formHeader width={940} className="mk-mt-pop stm" icon={MasterIcon.mapPin(null)} onClose={onClose} title="Map Supplier Directory"
+        sub={`Choose how to map a supplier for ${product.name}`} footer={close}
+        footerStart={<MasterPopupNote icon={MasterIcon.info()}>{product.suppliers} supplier{product.suppliers === 1 ? '' : 's'} already mapped to this product</MasterPopupNote>}>
+        <MasterPopupCard icon={MasterIcon.userPlus(null)} title="Choose Supplier Source" sub="Where should the supplier come from? Pick one to continue">
+          <MasterChoices>
+            <MasterChoice icon={MasterIcon.database(null)} tag={countTag(pool?.length ?? 0)} title="Supplier Master" selected={false} onSelect={() => choose('master')}
+              desc="Pick a pre-verified supplier — details fill in from the Supplier Master."
+              points={['Verified suppliers with search', 'Contact & GST details pre-filled', 'Set price & GST for this product']} />
+            <MasterChoice icon={MasterIcon.userPlus(null)} tag={<><b>New</b>entry</>} title="New Supplier" selected={false} onSelect={() => choose('new')}
+              desc="Register a supplier that is not in the Supplier Master yet."
+              points={['Company, contact & address', 'Price & GST with target comparison', 'Attach business card or profile']} />
+          </MasterChoices>
+        </MasterPopupCard>
+      </MasterPopup>
+    );
+  }
 
-        <div className="stmap-header">
-          <div className="stmap-hrow">
-            <div className="stmap-title-wrap">
-              <div className="stmap-hicon"><IcoPin size={20} sw={2.1} /></div>
-              <div className="stmap-title-block">
-                <div className="stmap-title-line">
-                  <h3 className="stmap-title">Map Supplier Directory</h3>
-                  {step === 'new' && <span className="stmap-step">{edit ? 'Edit' : 'New'} · {newScope === 'domestic' ? 'Domestic' : 'International'}</span>}
-                </div>
-                <p className="stmap-sub">Procurement Supplier Mapping&nbsp;·&nbsp;Product Procurement</p>
-              </div>
-            </div>
-            <button type="button" className="stmap-close" aria-label="Close" onClick={onClose} disabled={saving}><IcoX size={13} sw={2.8} /></button>
-          </div>
-
-          <div className="stmap-prod-strip">
-            <div className="stmap-ppill stmap-ppill--name"><div className="stmap-ppill-lbl">Product Name</div><FitTip label={product.name}><div className="stmap-ppill-val">{product.name}</div></FitTip></div>
-            <div className="stmap-ppill-sep" />
-            <div className="stmap-ppill"><div className="stmap-ppill-lbl">Product Code</div><div className="stmap-ppill-val cyan">{product.code || '—'}</div></div>
-            {product.segment && product.segment !== '—' && (<>
-              <div className="stmap-ppill-sep" />
-              <div className="stmap-ppill stmap-ppill--seg"><div className="stmap-ppill-lbl">Segment</div><FitTip label={product.segment}><div className="stmap-ppill-val">{product.segment}</div></FitTip></div>
-            </>)}
-            <div className="stmap-ppill-sep" />
-            <div className="stmap-ppill stmap-ppill--price"><div className="stmap-ppill-lbl">Target Price</div><FitTip label={inr(product.targetPrice)}><div className="stmap-ppill-val amber">{inr(product.targetPrice)}</div></FitTip></div>
-            <div className="stmap-ppill-sep" />
-            <div className="stmap-ppill"><div className="stmap-ppill-lbl">Suppliers Mapped</div><div className="stmap-ppill-val green">{product.suppliers} Supplier{product.suppliers === 1 ? '' : 's'}</div></div>
-          </div>
-        </div>
-
-        {step === 'choose' && (
-          <div className="stmap-choose-body sct-scroller">
-            <div className="stmap-opt-grid">
-              <div className="stmap-ocard stmap-master-card" role="button" tabIndex={0} onClick={() => setStep('masterType')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStep('masterType'); } }}>
-                <div className="stmap-oc-glow stmap-master-glow" />
-                <div className="stmap-oc-top"><div className="stmap-oc-iconbox stmap-master-iconbox"><IcoDb size={20} sw={1.9} /></div></div>
-                <div className="stmap-oc-title">Supplier Master</div>
-                <div className="stmap-oc-desc">Select from your pre-verified supplier database</div>
-                <div className="stmap-oc-divider" />
-                <div className="stmap-oc-footer">
-                  <div className="stmap-oc-pills"><Pill cls="stmap-master-pill">Verified</Pill><Pill cls="stmap-master-pill">Instant</Pill><Pill cls="stmap-master-pill">Pre-filled</Pill></div>
-                  <div className="stmap-oc-cta stmap-master-cta"><IcoNext size={13} sw={2.5} /></div>
-                </div>
-              </div>
-
-              <div className="stmap-ocard stmap-new-card" role="button" tabIndex={0} onClick={() => setStep('newType')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStep('newType'); } }}>
-                <div className="stmap-oc-glow stmap-new-glow" />
-                <div className="stmap-oc-top"><div className="stmap-oc-iconbox stmap-new-iconbox"><IcoUserPlus size={20} sw={1.9} /></div></div>
-                <div className="stmap-oc-title">New Supplier</div>
-                <div className="stmap-oc-desc">Register a new supplier with full details &amp; documents</div>
-                <div className="stmap-oc-divider" />
-                <div className="stmap-oc-footer">
-                  <div className="stmap-oc-pills"><Pill cls="stmap-new-pill">Register</Pill><Pill cls="stmap-new-pill">Docs</Pill><Pill cls="stmap-new-pill">Location</Pill></div>
-                  <div className="stmap-oc-cta stmap-new-cta"><IcoNext size={13} sw={2.5} /></div>
-                </div>
-              </div>
-            </div>
-            <div className="stmap-cancel-row">
-              <button type="button" className="stmap-btn-cancel" onClick={onClose}>Cancel</button>
-            </div>
-          </div>
-        )}
-
-        {step === 'new' && (
-          <NewSupplierForm key={newScope} scope={newScope} product={product} saving={saving} onDirty={setFormDirty}
-            serverErrors={serverErrors} onClearServerErrors={clearServerErrors}
-            // Edit has no chooser behind it: Back closes the popup.
-            onBack={edit ? onClose : () => { setFormDirty(false); setServerErrors({}); setStep('newType'); }}
-            initial={edit?.values} initialCard={edit?.card || undefined}
-            onSave={save} />
-        )}
-      </div>
-      )}
-
-    </div>,
-    document.body,
+  const isNew = source === 'new';
+  const originTag = (s: SupplierScope) => (isNew ? 'New' : countTag((pool ?? []).filter(v => (v.origin === 'international') === (s === 'international')).length));
+  const toForm = (s: SupplierScope) => { setScope(s); setStep('form'); };
+  return (
+    <MasterPopup formHeader width={940} className="mk-mt-pop stm" icon={MasterIcon.userPlus(null)} onClose={onClose} title={isNew ? 'New Supplier' : 'Supplier Master'}
+      sub={`${isNew ? 'Register a new supplier' : 'Choose the supplier type'} for ${product.name}`}
+      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Pick the supplier type to map{isNew ? '' : ' from the Supplier Master'}</MasterPopupNote>}
+      footer={<><MasterPopupButton onClick={() => setStep('source')}>{MasterIcon.chevronLeft(14, 2.4)}Back</MasterPopupButton>{close}</>}>
+      <MasterPopupCard icon={MasterIcon.userPlus(null)} title="Choose Supplier Type" sub="Is the supplier based in India or overseas? Pick one to continue">
+        <MasterChoices>
+          <MasterChoice icon={MasterIcon.flag(null)} tag={originTag('domestic')} title="Domestic Supplier" selected={false} onSelect={() => toForm('domestic')}
+            desc="Supplier based in India — price in ₹ with GST applied." points={['Price in INR (₹)', 'GST % with CGST / SGST / IGST', 'State & GST state code']} />
+          <MasterChoice icon={MasterIcon.globe(null)} tag={originTag('international')} title="International Supplier" selected={false} onSelect={() => toForm('international')}
+            desc="Overseas supplier — price in its own currency, no GST charged." points={['Price in supplier currency', 'Exchange rate to INR', 'No GST — overseas supplier']} />
+        </MasterChoices>
+      </MasterPopupCard>
+    </MasterPopup>
   );
 }

@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import api from '../../api';
 import { useToast } from '../../contexts/ToastContext';
 import { MasterPopupButton, MasterPopupCard, MasterPopupNote } from '../master-kit/MasterPopup';
 import { MasterIcon } from '../master-kit/MasterIcon';
+import { formatDmy } from '../../utils/formatDmy';
+import Tooltip from '../ui/Tooltip';
 import { VAULT_ICON } from './vaultIcons';
 import { VaultPopFrame, VaultPopTile, type VaultPopTone } from './VaultPopFrame';
 import type { VaultShipmentDoc } from './vaultTypes';
@@ -25,7 +27,7 @@ type SigRow = {
   attempts?: Attempt[];
 };
 type StepState = 'done' | 'cur' | 'pend';
-type Step = { icon: ReactNode; title: string; desc: ReactNode; at: number | null; who?: string | null; state: StepState; tone?: 'amber' | 'green' | 'red'; follow?: boolean };
+type Step = { icon: ReactNode; title: string; desc: ReactNode; at: number | null; who?: string | null; state: StepState; tone?: 'amber' | 'green' | 'red'; follow?: boolean; full?: string };
 
 type Props = {
   doc: VaultShipmentDoc;
@@ -43,7 +45,38 @@ const STATUS_STATE: Record<VaultShipmentDoc['status'], string> = { Signed: 'ok',
 
 const ms = (v?: string | null) => { const t = v ? Date.parse(v) : NaN; return Number.isNaN(t) ? null : t; };
 const two = (n: number) => String(n).padStart(2, '0');
-const dOnly = (t: number | null) => { if (t === null) return ''; const d = new Date(t); return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()}`; };
+const declineStep = (reason: string | null | undefined, fallback: string): Pick<Step, 'desc' | 'full'> => {
+  const text = (reason ?? '').trim();
+  if (!text) return { desc: fallback };
+  const cut = text.indexOf(':');
+  const [label, note] = cut > 0 && cut <= 40 ? [text.slice(0, cut).trim(), text.slice(cut + 1).trim()] : ['Reason', text];
+  return { desc: <><b>{label}</b> — “{note}”</>, full: text };
+};
+function ClampDesc({ full, children }: { full: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => { const el = ref.current; if (el) setCut(el.scrollHeight > el.clientHeight + 1); }, [full]);
+  return <Tooltip label={full} disabled={!cut}><div ref={ref} className="evv-trk-d is-clamp">{children}</div></Tooltip>;
+}
+const sk = (kind: string) => <span className={`evv-sk evv-trk-sk is-${kind}`} aria-hidden="true" />;
+
+function TrackSkeleton({ count }: { count: number }) {
+  return (
+    <div className="evv-trk-tk" aria-busy="true">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="evv-trk-it">
+          <div className="evv-trk-rail">{sk('node')}{i < count - 1 && <span className="evv-trk-line" />}</div>
+          <div className="evv-trk-card">
+            <div className="evv-trk-hd"><span className="evv-trk-ttl">{sk('step')}{sk('t')}</span>{sk('chip')}</div>
+            {sk('d')}
+            <div className="evv-trk-meta">{sk('m')}{sk('m')}</div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+const dOnly = (t: number | null) => (t === null ? '' : formatDmy(t));
 const tOnly = (t: number | null) => { if (t === null) return ''; const d = new Date(t); const h = d.getHours(); return `${two(h % 12 || 12)}:${two(d.getMinutes())} ${h >= 12 ? 'PM' : 'AM'}`; };
 const gap = (a: number | null, b: number | null) => {
   if (a === null || b === null) return '';
@@ -110,22 +143,27 @@ export default function VaultTrackTimeline(p: Props) {
     const next = i + 1 < prior.length ? ms(prior[i + 1].created_at) : curAt;
     if (a.delivery_failed) head.push({ icon: VAULT_ICON.warning, title: 'Delivery Failed', desc: 'The e-sign email could not be delivered to the signer.', at: ms(a.created_at), state: 'done', tone: 'red' });
     else if (ast === 'recalled') head.push({ icon: VAULT_ICON.ban, title: 'Recalled', desc: a.recall_reason || 'The request was recalled before it was signed.', at: ms(a.recalled_at), state: 'done', tone: 'red' });
-    else if (ast === 'declined' || ast === 'rejected' || a.declined_at) head.push({ icon: VAULT_ICON.ban, title: 'Declined by Signer', desc: a.decline_reason ? <b>{a.decline_reason}</b> : 'A signer declined the document.', at: ms(a.declined_at), who: signer, state: 'done', tone: 'red' });
+    else if (ast === 'declined' || ast === 'rejected' || a.declined_at) head.push({ icon: VAULT_ICON.ban, title: 'Declined by Signer', ...declineStep(a.decline_reason, 'A signer declined the document.'), at: ms(a.declined_at), who: signer, state: 'done', tone: 'red' });
     else head.push({ icon: VAULT_ICON.ban, title: 'Closed without Signature', desc: 'This round ended without a signature and was replaced by a new request.', at: ms(a.created_at), state: 'done', tone: 'red' });
     head.push({ icon: VAULT_ICON.resend, title: 'Resent for Signature', desc: `Revised copy shared again with ${signer} through a fresh e-sign link.`, at: next, state: 'done' });
   });
 
   const events: Step[] = [];
   if (viewedAt !== null) events.push({ icon: MasterIcon.eye(), title: 'Viewed by Signer', desc: 'Document opened and reviewed via the e-sign link.', at: viewedAt, who: signer, state: 'done' });
-  if (rem > 0) events.push({ icon: VAULT_ICON.bell, title: rem === 1 ? 'Reminder 1 Sent' : `${rem} Reminders Sent`, desc: rem === 1 ? `First follow-up — no response since the e-sign link was shared. Sent to ${signer}.` : `Follow-ups while the signature was pending — the latest went to ${signer}.`, at: lastRem, state: 'done', tone: 'amber', follow: true });
+  const reminder = (k: number): Step => ({ icon: VAULT_ICON.bell, title: `Reminder ${k} of ${rem} Sent`, desc: k === 1 ? `First follow-up — no response since the e-sign link was shared. Sent to ${signer}.` : `Follow-up ${k} — still awaiting signature after reminder ${k - 1}. Sent to ${signer}.`, at: k === rem ? lastRem : null, state: 'done', tone: 'amber', follow: true });
+  if (rem > 0) events.push(reminder(rem));
   if (data?.delivery_failed) events.push({ icon: VAULT_ICON.warning, title: 'Delivery Failed', desc: `The e-sign email could not be delivered to ${(data.undelivered_recipients ?? []).join(', ') || signer}. Correct the address, then resend.`, at: failedAt, state: 'done', tone: 'red' });
-  if (declined && sent) events.push({ icon: VAULT_ICON.ban, title: 'Declined by Signer', desc: data?.decline_reason ? <b>{data.decline_reason}</b> : 'The signer declined the document.', at: declinedAt, who: signer, state: 'done', tone: 'red' });
+  if (declined && sent) events.push({ icon: VAULT_ICON.ban, title: 'Declined by Signer', ...declineStep(data?.decline_reason, 'The signer declined the document.'), at: declinedAt, who: signer, state: 'done', tone: 'red' });
   if (recalled && sent) events.push({ icon: VAULT_ICON.ban, title: 'Recalled', desc: data?.recall_reason || 'The request was recalled before it was signed.', at: ms(data?.recalled_at), state: 'done', tone: 'red' });
   if (signed) {
     events.push({ icon: VAULT_ICON.signed, title: 'Document Signed', desc: 'Signature captured and verified. Audit trail sealed.', at: signedAt, who: signer, state: 'done', tone: 'green' });
     events.push({ icon: VAULT_ICON.tick, title: 'Stored in Evidence Vault', desc: `Signed copy archived against ${p.context || 'the transaction'}.`, at: signedAt, who: 'System', state: 'done', tone: 'green' });
   }
   events.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+  if (rem > 1) {
+    const at = events.findIndex(e => e.follow);
+    events.splice(at, 0, ...Array.from({ length: rem - 1 }, (_, i) => reminder(i + 1)));
+  }
   if (signed && viewedAt === null) {
     const at = events.findIndex(e => e.title === 'Document Signed');
     events.splice(at < 0 ? events.length : at, 0, { icon: MasterIcon.eye(), title: 'Viewed by Signer', desc: 'Document opened and reviewed via the e-sign link.', at: null, who: signer, state: 'done' });
@@ -150,7 +188,8 @@ export default function VaultTrackTimeline(p: Props) {
   const badge: [VaultPopTone, string] = signed ? ['ok', 'Completed'] : declined ? ['dec', 'Declined'] : recalled ? ['dec', 'Recalled'] : sent ? ['warn', 'In Progress'] : ['bad', 'Not Started'];
   const lastSent = prior.length ? curAt : firstSent;
   const code = d.pi_code || null;
-  const tile = (icon: ReactNode, label: string, value: ReactNode, sub: string) => <VaultPopTile icon={icon} label={label} value={value} sub={sub} />;
+  const tile = (icon: ReactNode, label: string, value: ReactNode, sub: ReactNode) => <VaultPopTile icon={icon} label={label} value={value} sub={sub} />;
+  const live = (v: ReactNode, kind: 'v' | 's') => loading ? sk(kind) : v;
 
   let n = 0;
   return (
@@ -173,11 +212,11 @@ export default function VaultTrackTimeline(p: Props) {
       <MasterPopupCard icon={VAULT_ICON.file} title="Document Summary" sub={`${p.agreement ? 'Agreement' : 'Trade Document'} · ${p.optional ? 'Not Necessary' : 'Necessary'} · signing workflow status`}>
         <div className="evv-trk-sum">
           {tile(VAULT_ICON.file, 'Status', <span className={`evv-trk-st is-${STATUS_STATE[d.status] ?? 'bad'}`}><i />{d.status}</span>, p.optional ? 'Not Necessary' : 'Necessary')}
-          {tile(prior.length ? VAULT_ICON.resend : VAULT_ICON.send, prior.length ? 'Resent on' : 'Sent on', sent && lastSent !== null ? dOnly(lastSent) : '—', sent && lastSent !== null ? tOnly(lastSent) : sent && loading ? 'Loading…' : 'Not sent yet')}
-          {tile(VAULT_ICON.bell, 'Reminders', String(rem), rem && lastRem !== null ? `Last ${dOnly(lastRem)}` : 'None sent')}
+          {tile(prior.length ? VAULT_ICON.resend : VAULT_ICON.send, prior.length ? 'Resent on' : 'Sent on', live(sent && lastSent !== null ? dOnly(lastSent) : '—', 'v'), live(sent && lastSent !== null ? tOnly(lastSent) : 'Not sent yet', 's'))}
+          {tile(VAULT_ICON.bell, 'Reminders', live(String(rem), 'v'), live(rem && lastRem !== null ? `Last ${dOnly(lastRem)}` : 'None sent', 's'))}
           {declined && declinedAt !== null
             ? tile(VAULT_ICON.ban, 'Declined on', dOnly(declinedAt), tOnly(declinedAt))
-            : tile(VAULT_ICON.signed, 'Signed on', signed && signedAt !== null ? dOnly(signedAt) : '—', signed && signedAt !== null ? tOnly(signedAt) : 'Awaiting')}
+            : tile(VAULT_ICON.signed, 'Signed on', live(signed && signedAt !== null ? dOnly(signedAt) : '—', 'v'), live(signed && signedAt !== null ? tOnly(signedAt) : 'Awaiting', 's'))}
         </div>
         <div className="evv-trk-pg">
           <div className="evv-trk-pg__h"><span>Overall progress</span><b>{milestones} / 4 milestones · {pct}%</b></div>
@@ -186,9 +225,9 @@ export default function VaultTrackTimeline(p: Props) {
       </MasterPopupCard>
 
       <MasterPopupCard icon={VAULT_ICON.clock} title="Tracking Timeline" sub="Sequential signing workflow — each step in the order it happens"
-        actions={<span className="evv-trk-count">{doneCount} / {steps.length} steps completed</span>}>
+        actions={loading ? sk('count') : <span className="evv-trk-count">{doneCount} / {steps.length} steps completed</span>}>
         {loading ? (
-          <div className="evv-trk-ld"><span className="mk-spin" aria-hidden="true" />Loading signing activity…</div>
+          <TrackSkeleton count={steps.length} />
         ) : (
           <div className="evv-trk-tk">
             {steps.map((s, i) => {
@@ -209,7 +248,9 @@ export default function VaultTrackTimeline(p: Props) {
                         : s.state === 'cur' ? <span className="evv-trk-chip is-cur"><i />{curLabel}</span>
                         : <span className="evv-trk-chip">Pending</span>}
                     </div>
-                    <div className="evv-trk-d">{s.desc}</div>
+                    {s.full
+                      ? <ClampDesc full={s.full}>{s.desc}</ClampDesc>
+                      : <div className="evv-trk-d">{s.desc}</div>}
                     <div className="evv-trk-meta">
                       {s.state === 'done' && s.at !== null
                         ? <><span>{VAULT_ICON.calendar}{dOnly(s.at)}</span><span>{VAULT_ICON.clock}{tOnly(s.at)}</span></>

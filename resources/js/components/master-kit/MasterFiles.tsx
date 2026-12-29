@@ -5,7 +5,7 @@ import './MasterFiles.css';
 
 /** Drop files or click to pick them. The page checks type, size and count in `onFiles`. */
 export function MasterDropzone({ title, sub, accept, multiple = true, disabled, onFiles }: {
-  title: string; sub?: ReactNode;
+  title: ReactNode; sub?: ReactNode;
   /** Allowed extensions, e.g. ['pdf', 'png']. */
   accept?: string[]; multiple?: boolean; disabled?: boolean;
   onFiles: (files: FileList) => void;

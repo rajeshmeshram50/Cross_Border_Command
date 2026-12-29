@@ -13,6 +13,7 @@ import { expandParty } from '../../pages/clm/document-masters/tradeDocParty';
 import '../../pages/clm/document-masters/trade-doc-wizard.css';
 import { VAULT_ICON } from './vaultIcons';
 
+export type VaultDocParty = 'customer' | 'consignee';
 export type VaultDocBody = { content: string; header?: HeaderConfig; footer?: FooterConfig };
 export type VaultDocSource = { content: string; header: HeaderConfig; footer: FooterConfig; party?: string | null; code?: string | null };
 
@@ -27,6 +28,7 @@ type Props = {
   savesAs: number;
   updatesDraft: boolean;
   source: VaultDocSource;
+  parties?: VaultDocParty[];
   onCancel: (dirty: boolean) => void;
   onSave: (body: VaultDocBody | null) => void;
 };
@@ -58,7 +60,10 @@ export default function VaultDocEditor(p: Props) {
   const editor = mounted && ed.editor && !ed.editor.isDestroyed ? ed.editor : null;
   const pageTotal = useCtcPageCount(editor);
   useEffect(() => { if (editor && base.current === null) base.current = editor.getHTML(); }, [editor]);
-  const access = useMemo(() => placeholderAccess((p.source.party ?? 'Buyer').split(',').map(s => s.trim()).filter(Boolean).flatMap(expandParty)), [p.source.party]);
+  const sendTo = p.parties?.join(',');
+  const access = useMemo(() => placeholderAccess(sendTo
+    ? sendTo.split(',').map(k => (k === 'consignee' ? 'Consignee' : 'Buyer'))
+    : (p.source.party ?? 'Buyer').split(',').map(s => s.trim()).filter(Boolean).flatMap(expandParty)), [sendTo, p.source.party]);
   const agreement = p.kind === 'Agreements';
   const libUrl = agreement ? '/clm/agreement-library' : '/clm/trade-doc-library';
 
@@ -124,14 +129,16 @@ export default function VaultDocEditor(p: Props) {
         title: 'Document Placeholders',
         sub: 'Click a placeholder to insert it at the cursor',
         body: (
-          <ClmPlaceholderPanel
-            access={access}
-            detailsLabel={agreement ? 'Agreement Basic Details' : 'Document Basic Details'}
-            content={content}
-            onInsertText={t => guard(() => ed.insertText(t))}
-            onInsertHtml={h => guard(() => ed.insertHTML(h))}
-            onReplaceHtml={html => guard(() => { ed.setHTML(html); setContent(html); })}
-          />
+          <div className="evv-ph">
+            <ClmPlaceholderPanel
+              access={access}
+              detailsLabel={agreement ? 'Agreement Basic Details' : 'Document Basic Details'}
+              content={content}
+              onInsertText={t => guard(() => ed.insertText(t))}
+              onInsertHtml={h => guard(() => ed.insertHTML(h))}
+              onReplaceHtml={html => guard(() => { ed.setHTML(html); setContent(html); })}
+            />
+          </div>
         ),
       }}
       ruler={{ margins, onChange: setMargins }}
@@ -152,6 +159,7 @@ export default function VaultDocEditor(p: Props) {
             pageMargins={{ left: margins.left, right: margins.right }}
             pageColor={pageSetup.bg}
             readOnly={viewOnly}
+            onSave={viewOnly ? undefined : async () => { p.onSave(dirty() ? body() : null); return true; }}
             hfRequest={hfRequest}
             pageTotal={pageTotal}
             pageChrome

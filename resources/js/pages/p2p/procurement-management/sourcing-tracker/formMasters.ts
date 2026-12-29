@@ -69,3 +69,16 @@ export const rateOf = (m: FormMasters | null, code: string) => {
 /** A supplier in our own state is Intra-state (CGST + SGST); any other Indian state is Inter-state (IGST). */
 export const gstTypeFor = (m: FormMasters | null, stateName: string): 'intra' | 'inter' =>
   m?.homeState.state && norm(m.homeState.state) === norm(stateName) ? 'intra' : 'inter';
+
+/** 18% is the default GST rate when the GST master has it. */
+export const DEFAULT_GST = 18;
+export const gstRatesOf = (m: FormMasters | null) => (m?.gstRates.length ? m.gstRates : [0, 5, 12, 18, 28]);
+/** `current` when the GST master has it, else the default rate. */
+export const defaultGst = (m: FormMasters, current: string) => {
+  const rates = gstRatesOf(m);
+  return rates.includes(Number(current)) ? current : String(rates.includes(DEFAULT_GST) ? DEFAULT_GST : rates[0]);
+};
+export const currencyOptionsOf = (m: FormMasters | null) => (m?.currencies ?? []).map(c => {
+  const code = c.code.toUpperCase();
+  return { value: code, label: c.name ? `${code} · ${c.name}` : code };
+});

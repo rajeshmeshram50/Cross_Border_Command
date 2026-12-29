@@ -7,7 +7,7 @@ import {
   MasterPopupSearch, MasterPopupTableBox, MasterRadioList, type MasterRadioOption, MasterTable, MkAction, MkActions, MkBadge, MkClip,
   MkCode, MkDash, MkEntity, MkId, MkLine, MkPerson, MkPill, MkSr, MkStack, MkTag, MasterIcon,
 } from '../../../../components/master-kit';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmy, parseDate, contactsOf, type PartyContact, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmon, parseDate, contactsOf, type PartyContact, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
 import { isDomesticCountry, mailComposeLink } from '../partyOrigin';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { ic as cic, I as CI, PartyLocCell } from './CustomerConsigneesModal';
@@ -190,7 +190,7 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
 
   const cols: MasterColumn<LinkCust>[] = [
     { key: 'sr', label: 'Sr. No', width: 60, render: (_, i) => <MkSr n={(pg - 1) * LC_PAGE + i + 1} /> },
-    { key: 'code', label: 'Customer Code', width: 110, render: c => <MkCode code={c.id} date={dmy(parseDate(c.raw?.created_at ?? c.raw?.createdAt))} dateTitle="Customer created on" /> },
+    { key: 'code', label: 'Customer Code', width: 110, render: c => <MkCode code={c.id} date={dmon(parseDate(c.raw?.created_at ?? c.raw?.createdAt))} dateTitle="Customer created on" /> },
     {
       key: 'name', label: 'Customer', width: 255, align: 'left', indent: true,
       render: c => (

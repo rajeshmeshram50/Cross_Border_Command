@@ -158,9 +158,12 @@ export interface ConsigneeVaultTarget {
    *
    * Optional: callers that don't have the list to hand (the Buyer Profile, the
    * CTC form) still render the plain single-customer chip. */
-  customers?: { id?: number; code?: string | null; name?: string | null }[];
+  customers?: { id?: number; code?: string | null; name?: string | null; city?: string | null; country?: string | null }[];
 }
 
+
+const placeOf = (...parts: (string | null | undefined)[]) =>
+  [...new Set(parts.flatMap(p => (p ?? '').split(',')).map(x => x.trim()).filter(Boolean))].join(', ');
 
 interface Props {
   open: boolean;
@@ -654,7 +657,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
   const primary = linked.find(m => m.code === primaryCode) ?? linked[0];
   const riskName = (consignee.risk ?? '').replace(/\s*risk$/i, '').trim();
   const riskTone = (/high/i.test(riskName) ? 'hi' : /med/i.test(riskName) ? 'md' : 'lo') as VaultRiskTone;
-  const location = [consignee.contactCity, consignee.country].filter(Boolean).join(', ');
+  const location = placeOf(consignee.contactCity, consignee.country);
   const pendingFor = (leadId: number) => {
     const a = shipSend;
     return a && a.leadId === leadId ? { doc: a.doc, party: a.party } : null;
@@ -670,6 +673,10 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
     if (!r.buyer_is_consignee || !code) return undefined;
     return <MkPill tone="aqua" icon={VAULT_ICON.copy} title={`Consignee created Same as customer ${r.customer}`}>Same as Customer – {code}</MkPill>;
   };
+  const customerParty = (name: string) => {
+    const m = linked.find(x => x.name === name);
+    return { name, code: m?.code, location: m ? placeOf(m.city, m.country) : undefined };
+  };
   const caseRows: VaultCaseRow[] = dealRows.map(r => ({
     deal: {
       id: r.id,
@@ -678,7 +685,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
       opportunity: r.opportunity_id,
       opportunityDate: vaultDay(r.opportunity_date),
       parties: [
-        { name: r.customer, code: linked.find(m => m.name === r.customer)?.code },
+        customerParty(r.customer),
         { name: r.consignee && r.consignee !== '—' ? r.consignee : consignee.company, code: consignee.id, location, tag: sameTag(r) },
       ],
       ratios: vaultDealRatios(r),
@@ -823,10 +830,9 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
               partyCols={caseModeOf(caseMode).partyCols}
               ratioCols={VAULT_DEAL_RATIO_COLS}
               empty={<VaultEmpty title={caseEmpty} />}
-              check={picks.checkFor(id => caseById.get(id)?.docs)}
               renderExpanded={d => {
                 const c = caseById.get(d.id);
-                return c ? <VaultDealDocs {...c.docs} selection={picks.get(d.id)} onSelection={s => picks.pick(d.id, s)} /> : null;
+                return c ? <VaultDealDocs {...c.docs} leadId={d.id} selection={picks.get(d.id)} onSelection={s => picks.pick(d.id, s)} /> : null;
               }}
             />
           </VaultDocSection>
@@ -847,7 +853,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
               authorityLabel="Issuing Authority"
               renderActions={d => (
                 <VaultRowActions doc={d} partyName={uploadParty} ownerType="consignee" ownerId={consignee.db_id ?? null} category={DOC_CATEGORY[tab] ?? 'dd'}
-                                 onReload={reloadVault} onBusyChange={onRowBusyChange} withDelete />
+                                 onReload={reloadVault} onBusyChange={onRowBusyChange} />
               )}
             />
           </VaultDocSection>
@@ -891,7 +897,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
           ]}
           renderActions={({ doc, cat }) => (
             <VaultRowActions doc={doc} partyName={uploadParty} ownerType="consignee" ownerId={consignee.db_id ?? null} category={cat}
-                             onReload={reloadVault} onBusyChange={onRowBusyChange} withDownload withDelete />
+                             onReload={reloadVault} onBusyChange={onRowBusyChange} withDownload />
           )}
           onClose={() => setOverview(null)}
         />

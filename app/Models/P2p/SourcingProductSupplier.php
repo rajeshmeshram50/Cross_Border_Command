@@ -15,7 +15,7 @@ class SourcingProductSupplier extends Model
     protected $fillable = [
         'sourcing_product_id', 'supplier_id', 'source',
         'name', 'segment', 'contact', 'mobile', 'email',
-        'gmaps', 'address', 'country', 'state', 'state_code', 'city', 'card_path',
+        'gmaps', 'address', 'country', 'state', 'state_code', 'city', 'postal_code', 'card_path',
 
         'origin', 'currency_code', 'price', 'gst_percentage', 'gst_type',
         'cgst_amount', 'sgst_amount', 'igst_amount', 'gst_amount', 'total_amount',

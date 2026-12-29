@@ -5,7 +5,7 @@ import './clm-profile-table.css';
 
 export type CpProg = { d: number; t: number };
 export type CpCovKey = 'kyc' | 'dd' | 'tl' | 'td' | 'agr';
-export const COV_WIDTH: Record<CpCovKey, number> = { kyc: 70, dd: 70, tl: 70, td: 74, agr: 78 };
+export const COV_WIDTH: Record<CpCovKey, number> = { kyc: 76, dd: 84, tl: 80, td: 84, agr: 84 };
 
 export type CpContact = {
   name?: string | null; designation?: string | null; type?: string | null;

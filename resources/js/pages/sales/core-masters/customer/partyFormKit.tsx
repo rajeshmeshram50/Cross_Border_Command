@@ -6,6 +6,7 @@ import './partyFormKit.css';
 import Tooltip from '../../../../components/ui/Tooltip';
 import AttachPicker from '../../../p2p/procurement-management/sourcing-tracker/AttachPicker';
 import { isDomesticCountry } from '../partyOrigin';
+import { formatDmy } from '../../../../utils/formatDmy';
 import { MasterIcon, MasterPicker } from '../../../../components/master-kit';
 
 /* A failed API call: HTTP status and Laravel's error body (plus extra keys like the 409 confirmation).
@@ -25,11 +26,8 @@ export const usePartyWords = () => {
   return { party: p, isCons: c, noun: c ? 'consignee' : 'customer', Noun: c ? 'Consignee' : 'Customer', NOUN: c ? 'CONSIGNEE' : 'CUSTOMER' };
 };
 
-/* dd/mm/yyyy for an ISO date; anything else is shown as stored. */
-const s2Dmy = (v?: string | null) => {
-  const m = String(v ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(v ?? '');
-};
+/* DD-Mon-YYYY for an ISO date; anything else is shown as stored. */
+const s2Dmy = (v?: string | null) => (/^\d{4}-\d{2}-\d{2}/.test(String(v ?? '')) ? formatDmy(v) : String(v ?? ''));
 
 export const S2_I = {
   up:    MasterIcon.upload.paths,
@@ -47,7 +45,7 @@ export const S2_I = {
 };
 export const s2Ic = (d: React.ReactNode, w = 14, sw = 2.2) => <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
 
-/* Issuing date: dd/mm/yyyy, or "—". */
+/* Issuing date: DD-Mon-YYYY, or "—". */
 export function S2IssueDate({ value }: { value?: string | null }) {
   return value
     ? <span className="acm-s2idate">{s2Dmy(value)}</span>
@@ -197,6 +195,7 @@ export function PartyPick({ value, options, placeholder, title, noun, disabled, 
       placeholder={placeholder}
       groupTitle={title}
       noun={noun}
+      menuClassName="pty-pick-menu"
     />
   );
 }

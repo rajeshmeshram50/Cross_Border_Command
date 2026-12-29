@@ -3,7 +3,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import { ic, I, mapErrorOf, PartyLocCell } from '../customer/CustomerConsigneesModal';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmy, parseDate, contactsOf, WA_GLYPH, type PartyContact, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
+import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmon, parseDate, contactsOf, WA_GLYPH, type PartyContact, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import AddCustomerModalShimmer from '../customer/AddCustomerModalShimmer';
 import {
@@ -159,7 +159,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
 
   const cols = (start: number): MasterColumn<CuRow>[] => [
     { key: 'sr', label: 'Sr. No', width: 60, render: (_, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Customer Code', width: 110, render: r => <MkCode code={r.id} date={dmy(parseDate(r.raw?.created_at ?? r.raw?.createdAt))} dateTitle="Customer created on" /> },
+    { key: 'code', label: 'Customer Code', width: 110, render: r => <MkCode code={r.id} date={dmon(parseDate(r.raw?.created_at ?? r.raw?.createdAt))} dateTitle="Customer created on" /> },
     {
       key: 'name', label: 'Customer', width: 255, align: 'left', indent: true,
       render: r => (

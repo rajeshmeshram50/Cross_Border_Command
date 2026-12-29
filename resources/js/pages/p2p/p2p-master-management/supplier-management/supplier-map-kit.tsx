@@ -660,7 +660,7 @@ export function SegmentPicker(props: {
 
   const s = q.trim().toLowerCase();
   const list = useMemo(
-    () => (s ? props.options.filter(o => `${o.code ?? ''} ${o.label}`.toLowerCase().includes(s)) : props.options),
+    () => (s ? props.options.filter(o => `${o.code ?? ''} ${o.label} ${o.reg ? `${isHighReg(o.reg) ? 'High' : 'Low'} Regulatory` : ''}`.toLowerCase().includes(s)) : props.options),
     [props.options, s]);
 
   /* A row cut with "..." gets the full name as its title; blocked rows keep their reason. */

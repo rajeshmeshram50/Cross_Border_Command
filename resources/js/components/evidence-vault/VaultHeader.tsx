@@ -59,7 +59,7 @@ export function VaultHeader({ eyebrow, code, name, mode, tiles, onClose, closeDi
           </div>
         )}
       </div>
-      <button type="button" className="evv-hd__x" onClick={onClose} disabled={closeDisabled} title={closeTitle} aria-label="Close vault">
+      <button type="button" className="mk-pop-hd__x evv-hd__x" onClick={onClose} disabled={closeDisabled} title={closeTitle} aria-label="Close vault">
         {VAULT_ICON.close}
       </button>
     </div>

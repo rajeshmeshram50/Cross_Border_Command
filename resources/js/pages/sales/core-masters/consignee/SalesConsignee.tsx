@@ -216,7 +216,7 @@ export default function SalesConsignee() {
       key: 'origin', label: 'Consignee Origin', width: 150,
       render: r => (r.same && r.mirror ? (
         <MkStack>
-          <MkPill tone="aqua" icon={sv(P.copy, 11)} title={`Profile copied from customer ${r.mirror.name ?? ''} (${r.mirror.code ?? ''})`}>Same as Customer</MkPill>
+          <MkPill tone="cyan" type icon={sv(P.copy, 11)} title={`Profile copied from customer ${r.mirror.name ?? ''} (${r.mirror.code ?? ''})`}>Same as Customer</MkPill>
           <MkTwoLine title={<MkClip text={r.mirror.name || '—'} max={20} />} />
           {(r.mirror.code || r.mirror.type) && (
             <MkRow>

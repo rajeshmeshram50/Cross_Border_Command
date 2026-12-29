@@ -68,10 +68,28 @@ const s2MonthYear = (v?: string | null): string | null => {
 
 /* Expiry pill: MM/YYYY coloured by month end (expired red, <= 90 days amber, else green);
    "Varies" amber, other master text (e.g. Lifetime) grey, nothing -> N/A. */
-function S2Expiry({ value, fallback }: { value?: string | null; fallback?: string | null }) {
-  const my = s2MonthYear(value) ?? (value ? null : s2MonthYear(fallback));
+const S2_SPAN = /^(\d+)[\s-]*(day|week|month|year|yr)s?$/i;
+const s2AfterSpan = (issue: string | null | undefined, span: string): string | null => {
+  const n = span.match(S2_SPAN);
+  const t = String(issue ?? '').trim();
+  const iso = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const dmy = t.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  const d = iso ? [iso[1], iso[2], iso[3]] : dmy ? [dmy[3], dmy[2], dmy[1]] : null;
+  if (!n || !d) return null;
+  const at = new Date(Number(d[0]), Number(d[1]) - 1, Number(d[2]));
+  const k = Number(n[1]);
+  const unit = n[2].toLowerCase();
+  if (unit === 'day' || unit === 'week') at.setDate(at.getDate() + k * (unit === 'week' ? 7 : 1));
+  else at.setMonth(at.getMonth() + k * (unit === 'month' ? 1 : 12));
+  return `${String(at.getMonth() + 1).padStart(2, '0')}/${at.getFullYear()}`;
+};
+
+function S2Expiry({ value, fallback, issue }: { value?: string | null; fallback?: string | null; issue?: string | null }) {
+  const span = String(fallback ?? '').trim();
+  const my = s2MonthYear(value) ?? (value ? null : s2MonthYear(fallback) ?? s2AfterSpan(issue, span));
   if (!my) {
     const f = String((value || fallback) ?? '').trim();
+    if (!value && S2_SPAN.test(span)) return <Tooltip label={`Valid for ${span} from the issuing date`}><span className="acm-s2exp is-na">N/A</span></Tooltip>;
     if (/^varies$/i.test(f)) return <span className="acm-s2exp is-warn">Varies</span>;
     const na = !f || /^(n\/?a|—|-)$/i.test(f);
     return <span className="acm-s2exp is-na">{na ? 'N/A' : f}</span>;
@@ -275,7 +293,7 @@ const segRefColumns = ({ tabKey, category, nameCol, uploads, setUploads, persist
   { key: 'name', label: nameCol, width: 244, align: 'left', render: dl => <MkTwoLine title={dl.name.length > 32 ? <MkClip text={dl.name} max={32} /> : (dl.name || '—')} /> },
   { key: 'auth', label: 'Issuing Authority', width: 200, align: 'left', render: dl => <S2Authority value={dl.authority} doc={dl.name || undefined} /> },
   { key: 'idate', label: 'Issuing Date', width: 96, render: dl => <S2IssueDate value={uploads[`${tabKey}::${dl.code}`]?.issueDate} /> },
-  { key: 'exp', label: 'Expiry', width: 100, render: dl => <S2Expiry value={uploads[`${tabKey}::${dl.code}`]?.expiryDate} fallback={dl.expiry} /> },
+  { key: 'exp', label: 'Expiry', width: 100, render: dl => <S2Expiry value={uploads[`${tabKey}::${dl.code}`]?.expiryDate} fallback={dl.expiry} issue={uploads[`${tabKey}::${dl.code}`]?.issueDate} /> },
   { key: 'req', label: 'Requirement', width: 200, render: dl => <S2Requirement mandatory={dl.status === 'mandatory'} /> },
   { key: 'act', label: 'Actions', width: 156, render: dl => (
     <SegmentRefRowActions refKey={`${tabKey}::${dl.code}`} docName={dl.name} docCode={dl.code} authority={dl.authority}

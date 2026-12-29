@@ -80,7 +80,7 @@ export default function SalesTodo() {
   const access = useMemo(() => meetingAccess(user), [user]);
   const { canView, canAdd } = access;
   /** Why this user can't change the meeting (no permission, or someone else's in a branch user's list), or ''. */
-  const denyEdit = useCallback((m: Meeting) => access.denyEdit(m.ownerId), [access]);
+  const denyEdit = useCallback((m: Meeting) => access.denyEdit(m.ownerId, m.canManage), [access]);
   /* Every meeting the user may see: the whole client for admins, the whole branch for branch users. */
   const scope = 'all' as const;
 

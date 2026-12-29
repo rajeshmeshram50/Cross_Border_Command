@@ -167,11 +167,7 @@ export default function ClmBuyerProfilePage() {
   const buyerLink = {
     label: 'Mapped Consignees',
     count: (r: BuyerRow) => r.cn,
-    tip: (r: BuyerRow, n: number) => {
-      if (!n) return 'No consignees mapped';
-      const names = consOfBuyer.get(r.id);
-      return `${plural(n, 'consignee')} mapped — ${names?.length ? names.join(', ') : 'click to view'}`;
-    },
+    tip: (_: BuyerRow, n: number) => (n ? `${plural(n, 'consignee')} mapped — click to view` : 'No consignees mapped'),
     onClick: (r: BuyerRow) => { if (r.db_id) setMapCust({ id: r.id, db_id: r.db_id, company: r.name, country: r.country }); },
   };
   const linkedBuyers = (r: ConsRow) => linkedCodes(r)
@@ -180,10 +176,7 @@ export default function ClmBuyerProfilePage() {
   const consLink = {
     label: 'Linked Customers',
     count: (r: ConsRow) => linkedBuyers(r).length,
-    tip: (r: ConsRow, n: number) => {
-      if (!n) return 'No customers linked';
-      return `${plural(n, 'customer')} linked — click to view: ${linkedBuyers(r).map((b) => b.name).join(', ')}`;
-    },
+    tip: (_: ConsRow, n: number) => (n ? `${plural(n, 'customer')} linked — click to view` : 'No customers linked'),
     onClick: (r: ConsRow) => {
       if (!r.db_id) return;
       const customers = linkedBuyers(r).flatMap((b) => (b.db_id ? [{ id: b.db_id }] : []));
@@ -210,11 +203,6 @@ export default function ClmBuyerProfilePage() {
   const buyerByDb = useMemo(() => new Map(bp.buyers.map((b) => [b.db_id, b])), [bp.buyers]);
   const buyerByCode = useMemo(() => new Map(bp.buyers.map((b) => [b.id, b])), [bp.buyers]);
   const consByDb = useMemo(() => new Map(bp.consignees.map((c) => [c.db_id, c])), [bp.consignees]);
-  const consOfBuyer = useMemo(() => {
-    const m = new Map<string, string[]>();
-    bp.consignees.filter((c) => !c.same_as_customer).forEach((c) => linkedCodes(c).forEach((code) => m.set(code, [...(m.get(code) ?? []), c.name])));
-    return m;
-  }, [bp.consignees]);
   const neqShip = useMemo(() => {
     const cust = new Map<number, number>();
     const cons = new Map<number, number>();
@@ -229,12 +217,6 @@ export default function ClmBuyerProfilePage() {
   const consShipTip = (r: ConsRow) => shipTip(r.ship, (r.db_id && neqShip.cons.get(r.db_id)) || 0);
   const bpBuyerData = bp.buyers;
   const bpConsData  = bp.consignees;
-  const scopedBuyers = useMemo(
-    () => bpBuyerData.filter((r) => buyerScope === 'domestic' ? isDomesticBuyer(r.country) : !isDomesticBuyer(r.country)),
-    [bpBuyerData, buyerScope]);
-  const scopedCons = useMemo(
-    () => bpConsData.filter((r) => consScope === 'domestic' ? isDomesticCountry(r.country) : !isDomesticCountry(r.country)),
-    [bpConsData, consScope]);
   const inTxnScope = (country?: string) => (txnScope === 'domestic') === isDomesticCountry(country || '');
   const wsEqData   = useMemo(() => bp.ws_eq.filter((r) => hasShipmentId(r) && inTxnScope(r.country)), [bp.ws_eq, txnScope]);   // eslint-disable-line react-hooks/exhaustive-deps
   const wsNeqData  = useMemo(() => bp.ws_neq.filter((r) => hasShipmentId(r)
@@ -249,25 +231,31 @@ export default function ClmBuyerProfilePage() {
   const wsEqRows   = wsEqData.filter(txnMatch);
   const wsNeqRows  = wsNeqData.filter(txnMatch);
 
-  const buyerScopeCounts = useMemo(() => {
-    const dom = bpBuyerData.filter((r) => isDomesticBuyer(r.country)).length;
-    return { domestic: dom, international: bpBuyerData.length - dom };
-  }, [bpBuyerData]);
-  const consScopeCounts = useMemo(() => {
-    const dom = bpConsData.filter((r) => isDomesticCountry(r.country)).length;
-    return { domestic: dom, international: bpConsData.length - dom };
-  }, [bpConsData]);
   const buyerQ = buyerSearch.trim().toLowerCase();
-  const buyerFiltered = useMemo(() => scopedBuyers.filter((r) =>
+  const buyerMatched = useMemo(() => bpBuyerData.filter((r) =>
     matchCard(r) && hits(buyerQ, [r.id, r.name, r.type, r.state, r.city, r.country, r.contact, r.phone, r.email, ...r.seg])),
-    [scopedBuyers, buyerQ, cardFilter]);   // eslint-disable-line react-hooks/exhaustive-deps
+    [bpBuyerData, buyerQ, cardFilter]);   // eslint-disable-line react-hooks/exhaustive-deps
   const consQ = consSearch.trim().toLowerCase();
-  const consFiltered = useMemo(() => scopedCons.filter((r) =>
+  const consMatched = useMemo(() => bpConsData.filter((r) =>
     matchCard(r) && hits(consQ, [
       r.id, r.name, r.type, r.state, r.city, r.country, r.contact, r.phone, r.email, r.seg, r.same_as_customer ? 'same as customer' : 'independent',
       ...linkedBuyers(r).flatMap((b) => [b.name, b.id]),
     ])),
-    [scopedCons, consQ, cardFilter, buyerByCode]);   // eslint-disable-line react-hooks/exhaustive-deps
+    [bpConsData, consQ, cardFilter, buyerByCode]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const buyerScopeCounts = useMemo(() => {
+    const dom = buyerMatched.filter((r) => isDomesticBuyer(r.country)).length;
+    return { domestic: dom, international: buyerMatched.length - dom };
+  }, [buyerMatched]);
+  const consScopeCounts = useMemo(() => {
+    const dom = consMatched.filter((r) => isDomesticCountry(r.country)).length;
+    return { domestic: dom, international: consMatched.length - dom };
+  }, [consMatched]);
+  const buyerFiltered = useMemo(
+    () => buyerMatched.filter((r) => (buyerScope === 'domestic') === isDomesticBuyer(r.country)),
+    [buyerMatched, buyerScope]);
+  const consFiltered = useMemo(
+    () => consMatched.filter((r) => (consScope === 'domestic') === isDomesticCountry(r.country)),
+    [consMatched, consScope]);
   const buyerListTotal = buyerFiltered.length;
   const consListTotal = consFiltered.length;
 
@@ -301,9 +289,9 @@ export default function ClmBuyerProfilePage() {
   const clearTxn = () => { setTxnSearch(''); resetTxnPages(); };
   const nav = (
     <ClmBuyerProfileNav
-      view={clmTab} onView={(v) => { if (v === clmTab) return; setClmTab(v); clearParty(); clearTxn(); }} partyCount={bpBuyerData.length + bpConsData.length}
+      view={clmTab} onView={(v) => { if (v === clmTab) return; setClmTab(v); clearParty(); clearTxn(); }} partyCount={buyerMatched.length + consMatched.length}
       party={bpaTab} onParty={(p) => { if (p === bpaTab) return; setBpaTab(p); setCardFilter('all'); clearParty(); }}
-      partyCounts={{ buyer: bpBuyerData.length, consignee: bpConsData.length }}
+      partyCounts={{ buyer: buyerMatched.length, consignee: consMatched.length }}
       scope={bpaTab === 'buyer' ? buyerScope : consScope}
       onScope={(k) => { if (bpaTab === 'buyer') { setBuyerScope(k); setBuyerPage(1); } else { setConsScope(k); setConsPage(1); } }}
       scopeCounts={bpaTab === 'buyer' ? buyerScopeCounts : consScopeCounts}
@@ -350,7 +338,7 @@ export default function ClmBuyerProfilePage() {
   }, [bp]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <MasterPage className="ccp-page">
+    <MasterPage className="ccp-page pty-grad">
       <MasterHeader
         icon={HEAD_ICO}
         title="Customer Profile"
@@ -362,6 +350,7 @@ export default function ClmBuyerProfilePage() {
         title="Customer Profile Summary"
         sub="Live legal status of every customer & consignee — compliance, standard documents, shipments and signing progress."
         cards={summaryCards}
+        loading={bpLoading && bp === EMPTY_BP}
         collapsed={sumCollapsed}
         onToggle={() => setSumCollapsed((c) => !c)}
       />

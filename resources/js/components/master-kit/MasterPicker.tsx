@@ -90,7 +90,7 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, onMore, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, tick, groupHint, chipCode, locked }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, onMore, menuMinWidth, chipIcon, chipOwnIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, tick, groupHint, chipCode, locked }: {
   /** Multi-select: show each option's code after its name in the selected chips (e.g. the employee code). */
   chipCode?: boolean;
   /** Small grey note at the right of the list heading, e.g. what the row details are ("Department · Designation · Role"). */
@@ -119,6 +119,8 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   menuMinWidth?: number;
   /** Chips show this icon and a lighter pill instead of the initials avatar. */
   chipIcon?: ReactNode;
+  /** Chips show each option's own icon (e.g. a product photo) instead of its initials. */
+  chipOwnIcon?: boolean;
   /** "N selected" pill before the chevron. */
   showCount?: boolean;
   /** One pick only: choosing a row replaces the pick and closes the menu. */
@@ -317,7 +319,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                 <span key={o.value} className={cx('mk-pick__chip', !!chipIcon && 'is-ico')} title={o.title}>
                   {chipIcon
                     ? <span className="mk-pick__chip-ic">{chipIcon}</span>
-                    : <span className="mk-pick__av mk-pick__av--xs">{initialsOf(o)}</span>}
+                    : <span className="mk-pick__av mk-pick__av--xs">{chipOwnIcon && o.icon != null ? o.icon : initialsOf(o)}</span>}
                   <span className="mk-pick__chip-t">{o.title}</span>
                   {chipCode && o.code && <span className="mk-pick__chip-code">{o.code}</span>}
                 </span>

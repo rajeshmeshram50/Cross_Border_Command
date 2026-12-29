@@ -15,7 +15,7 @@ class SourcingProduct extends Model
 
     protected $fillable = [
         'sourcing_target_id', 'source', 'product_id',
-        'code', 'name', 'segment', 'hsn', 'target_price',
+        'code', 'name', 'segment', 'hsn', 'target_price', 'uom',
         'clarity_type', 'clarity_value', 'status',
     ];
 

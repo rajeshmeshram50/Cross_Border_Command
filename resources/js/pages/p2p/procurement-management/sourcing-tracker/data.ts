@@ -1,119 +1,117 @@
-/* ─────────────────────────────────────────────────────────────────────────
- * Sourcing Management Tracker — types and the API row mapper.
- *
- * The list comes from GET /p2p/sourcing-targets?tab=all|created|assigned
- * (same targets as Bulk Sourcing). The screens read SourcingTarget; fromApi()
- * is the one place where the API's field names are turned into ours.
- * ───────────────────────────────────────────────────────────────────────── */
+/* Sourcing Target Management: list rows, products and the state derived from them. */
 
-export type SourceType = 'Product Master' | 'Manual Entry';
+export type SourceType = 'master' | 'manual';
+export const SOURCE_LABEL: Record<SourceType, string> = { master: 'Product Master', manual: 'Manual Entry' };
 
 export type SourcingTarget = {
-  /** ST-001 — per-client sequential. */
   code: string;
-  /** Start date, ISO yyyy-mm-dd. Always the day the target was created. */
-  startDate: string;
-  /** Sourcing TAT — the due date, ISO yyyy-mm-dd. */
-  dueDate: string;
-  /** Where the products came from; a target can hold both. */
+  startDate: string;   // yyyy-mm-dd
+  dueDate: string;     // yyyy-mm-dd
   sources: SourceType[];
   createdBy: string;
-  assignedTo: string;
-  /** First product's name, shown as "Flow Meter DN50 +13". */
+  assignedTo: string;  // '' when unassigned
   firstProduct: string;
-  /** Products on the target. */
   totalProducts: number;
-  /** Products with at least one supplier mapped (= sourced). */
   completedProducts: number;
-  /** Suppliers mapped across all of the target's products. */
   mappedSuppliers: number;
-  /** Server-computed: past the TAT and not fully sourced. */
-  overdue?: boolean;
-  /** User ids, for the creator-only Edit and the assignee-only Map Supplier. */
-  createdById?: string | null;
-  assigneeId?: string | null;
+  overdue: boolean;
+  createdById: string | null;
+  assigneeId: string | null;
 };
 
-/** One row of GET /p2p/sourcing-targets?tab=… (only the fields the screens use). */
+/** One row of GET /p2p/sourcing-targets?tab=… */
 export type ApiTargetRow = {
-  id: string;
-  source?: string;
-  sources?: string[];
-  start?: string;
-  due?: string;
-  createdBy?: string;
-  assignee?: string;
-  products?: number;
-  completed?: number;
-  mappedSuppliers?: number;
-  overdue?: boolean;
-  createdById?: string | null;
-  assigneeId?: string | null;
-  firstProduct?: string | null;
+  id: string; source?: string; sources?: string[]; start?: string; due?: string; createdBy?: string; assignee?: string;
+  products?: number; completed?: number; overdue?: boolean; mappedSuppliers?: number; firstProduct?: string | null;
+  createdById?: string | null; assigneeId?: string | null;
 };
 
-const asSource = (s?: string): SourceType => (s === 'Manual Entry' ? 'Manual Entry' : 'Product Master');
+const asSource = (s?: string): SourceType => (s === 'Manual Entry' ? 'manual' : 'master');
+const named = (s?: string) => (s && s !== '—' ? s : '');
 
 export const fromApi = (r: ApiTargetRow): SourcingTarget => ({
   code: r.id,
   startDate: r.start ?? '',
   dueDate: r.due ?? '',
   sources: r.sources?.length ? r.sources.map(asSource) : [asSource(r.source)],
-  createdBy: r.createdBy || '—',
-  assignedTo: r.assignee || '—',
-  firstProduct: r.firstProduct || '—',
+  createdBy: named(r.createdBy),
+  assignedTo: named(r.assignee),
+  firstProduct: r.firstProduct || '',
   totalProducts: r.products ?? 0,
   completedProducts: r.completed ?? 0,
   mappedSuppliers: r.mappedSuppliers ?? 0,
-  overdue: r.overdue,
+  overdue: !!r.overdue,
   createdById: r.createdById ?? null,
   assigneeId: r.assigneeId ?? null,
 });
 
-/* ── Derived state (never stored) ─────────────────────────────────────── */
-
-export const isComplete = (r: SourcingTarget) => r.totalProducts > 0 && r.completedProducts >= r.totalProducts;
-
-const progressPct = (r: SourcingTarget) =>
-  r.totalProducts ? Math.round((Math.min(r.completedProducts, r.totalProducts) / r.totalProducts) * 100) : 0;
-
-/** Total / done / pending / % / complete for a target — the list row, the report and the Product
-    List popup all read these, so they always show the same numbers (CS-2216 V-T69). */
-export const progressOf = (r: SourcingTarget) => {
-  const total = r.totalProducts;
-  const done = Math.min(r.completedProducts, total);
-  return { total, done, pending: total - done, pct: progressPct(r), full: isComplete(r) };
-};
-
-type TatState = 'ontrack' | 'atrisk' | 'overdue';
-
-/** On track / at risk (due within 7 days) / overdue — a finished target is always on track. */
-export const tatState = (r: SourcingTarget): TatState => {
-  if (isComplete(r)) return 'ontrack';
-  // Overdue is the server's call (it knows the real date); at-risk is counted from today here.
-  const days = r.dueDate ? Math.round((Date.parse(r.dueDate) - Date.parse(todayIso())) / 86400000) : Infinity;
-  if (r.overdue ?? days < 0) return 'overdue';
-  return days <= 7 ? 'atrisk' : 'ontrack';
-};
-
-
-/** One product row in the Assign / Edit popup (until it is saved). */
-export type DraftProduct = {
-  key: string;
-  /** The saved product's id (Edit): sent back so the server keeps the row instead of re-adding it. */
-  id?: number;
-  /** Has suppliers mapped: it cannot be removed from the target. */
-  mapped?: boolean;
-  source: SourceType;
-  code: string;      // '—' for a manual product
-  name: string;
-  segment: string;
-  hsn: string;
-  targetPrice: string;   // required
-};
-
-/** Today's real date, local time, yyyy-mm-dd. */
+/** Today, local time, yyyy-mm-dd. */
 export const todayIso = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
+/** Whole days from one yyyy-mm-dd to another. */
+export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
+
+export type TatState = 'done' | 'overdue' | 'soon' | 'ontrack';
+/** Every product sourced = Completed; else overdue (the server's date), due within 7 days, or on track. */
+export const tatState = (r: Pick<SourcingTarget, 'totalProducts' | 'completedProducts' | 'overdue' | 'dueDate'>): TatState => {
+  if (r.totalProducts > 0 && r.completedProducts >= r.totalProducts) return 'done';
+  if (r.overdue) return 'overdue';
+  return r.dueDate && daysBetween(todayIso(), r.dueDate) <= 7 ? 'soon' : 'ontrack';
+};
+
+/* ── Products ── */
+export type ClarityType = 'text' | 'link' | 'pdf';
+/** A product's attachment. `file`: picked now, uploaded on save. Otherwise `value` is the stored path(s), newline-joined;
+    targets saved in Bulk Sourcing may hold a text note or a link instead. */
+export type Clarity = { type: ClarityType; value: string; file?: File };
+export type ApiClarity = { type: ClarityType; val: string } | null;
+
+/** What the Product Master says about a product; empty for a manual one. */
+export type ProductInfo = {
+  code: string; name: string; generic: string; segment: string; segmentCode: string; segmentReg: string;
+  hsn: string; gst: number | null; uom: string; image: string;
+};
+/** `suppliers`: how many are mapped to it in the Product Master. */
+export type MasterProduct = ProductInfo & { id: number; suppliers: number };
+
+/** A product row in the Assign / Edit popup. */
+export type DraftProduct = ProductInfo & {
+  key: string;
+  source: SourceType;
+  /** The saved row's id (Edit). */
+  id?: number;
+  /** Product Master id. */
+  productId?: number;
+  /** Has suppliers mapped: it cannot be removed from the target. */
+  mapped?: boolean;
+  /** Plain digits; '' = not set. */
+  price: string;
+  clarity?: Clarity;
+};
+
+/** A product row of the report. */
+export type ReportProduct = DraftProduct & { id: number; done: boolean; suppliers: number };
+
+export type ApiProduct = Partial<Omit<ProductInfo, 'image'>> & {
+  id: number; image?: string | null; type?: SourceType; price?: string | number | null; clarity?: ApiClarity;
+  mapped?: boolean; status?: string; supplierCount?: number;
+};
+
+export const toInfo = (p: Partial<Omit<ProductInfo, 'image'>> & { image?: string | null }): ProductInfo => ({
+  code: p.code ?? '', name: p.name || '—', generic: p.generic ?? '', segment: p.segment ?? '', segmentCode: p.segmentCode ?? '',
+  segmentReg: p.segmentReg ?? '', hsn: p.hsn ?? '', gst: p.gst ?? null, uom: p.uom ?? '', image: p.image ?? '',
+});
+export const toDraft = (p: ApiProduct, source: SourceType): DraftProduct & { id: number } => ({
+  ...toInfo(p), key: `s-${p.id}`, source, id: p.id, mapped: !!p.mapped,
+  // The server keeps the price as typed ("18,500"); the fields hold plain digits.
+  price: String(p.price ?? '').replace(/,/g, ''),
+  clarity: p.clarity?.val ? { type: p.clarity.type, value: p.clarity.val } : undefined,
+});
+export const toReport = (p: ApiProduct): ReportProduct => ({
+  ...toDraft(p, p.type === 'manual' ? 'manual' : 'master'), done: p.status === 'Completed', suppliers: p.supplierCount ?? 0,
+});
+
+/** GET /p2p/team-members */
+export type Member = { id: string; name: string; code?: string | null; department?: string | null; role?: string | null };

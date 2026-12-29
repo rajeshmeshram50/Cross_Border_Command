@@ -21,7 +21,7 @@ class Supplier extends Model
     protected $fillable = [
         'client_id', 'branch_id',
         'name', 'segment', 'contact', 'mobile', 'email',
-        'gmaps', 'address', 'country', 'state', 'state_code', 'city',
+        'gmaps', 'address', 'country', 'state', 'state_code', 'city', 'postal_code',
         'card_path', 'created_by', 'origin',
 
         'converted_vendor_id', 'converted_at', 'converted_by',

@@ -44,3 +44,4 @@ button.acm-drop { width: 100%; font: inherit; text-align: left; }
 [data-bs-theme="dark"] .acm-drop.is-readonly, [data-bs-theme="dark"] .acm-drop.is-readonly:hover { background: rgba(148,163,184,.06); border-color: rgba(148,163,184,.22); }
 [data-bs-theme="dark"] .acm-drop.is-readonly .acm-drop__ico { background: rgba(148,163,184,.16); color: #94a3b8; }
 [data-bs-theme="dark"] .acm-drop.is-readonly .acm-drop__t { color: #94a3b8; }
+.mk-pick__menu.pty-pick-menu { z-index: 10001; }
