@@ -270,8 +270,6 @@
 .evv-num .mk-code { align-items: flex-start; }
 :is(.evv-num, .evv-codecell) .mk-codepill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .evv-date { white-space: nowrap; }
-.evv-date.is-soon { color: #b45309; }
-.evv-date.is-over { color: #dc2626; }
 .evv-na { font-size: 11px; font-weight: 700; color: #94a3b8; }
 
 .evv-ptbar { flex: 0 0 auto; padding: 8px 16px 0; background: linear-gradient(#f6fafc, #fff); }
@@ -355,8 +353,6 @@
 [data-bs-theme="dark"] .evv-foot__div { background: rgba(34, 211, 238, .2); }
 [data-bs-theme="dark"] .evv-foot__by { color: #7f95a6; }
 [data-bs-theme="dark"] .evv-foot__by > svg { color: #22d3ee; }
-[data-bs-theme="dark"] .evv-date.is-soon { color: #fbbf24; }
-[data-bs-theme="dark"] .evv-date.is-over { color: #f87171; }
 [data-bs-theme="dark"] .evv-na { color: #64748b; }
 [data-bs-theme="dark"] .evv-ptbar { background: linear-gradient(rgba(6, 182, 212, .05), transparent); }
 [data-bs-theme="dark"] .evv-ptog { background: rgba(255, 255, 255, .03); border-color: rgba(34, 211, 238, .16); box-shadow: none; }

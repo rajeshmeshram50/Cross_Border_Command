@@ -75,9 +75,8 @@ function ExpiryCell({ date }: { date?: string | null }) {
   const due = new Date(date).getTime();
   const days = Number.isNaN(due) ? null : Math.ceil((due - Date.now()) / DAY);
   if (days === null) return <span className="evv-date">{date}</span>;
-  const tone = days < 0 ? 'is-over' : days <= 30 ? 'is-soon' : '';
   const note = days < 0 ? `Expired ${Math.abs(days)} day(s) ago` : `Expires in ${days} day(s)`;
-  return <Tooltip label={note}><span className={`evv-date ${tone}`.trim()}>{date}</span></Tooltip>;
+  return <Tooltip label={note}><span className="evv-date">{date}</span></Tooltip>;
 }
 
 export function VaultDocTable({ rows, authorityLabel, renderActions, empty = <VaultEmpty title="No documents yet" /> }: {
