@@ -38,7 +38,7 @@ import { MasterFormWait } from '../../../../components/master-kit/MasterForm';
 import { lazyPage } from '../../../../utils/lazyPage';
 import type { VaultESignBox, VaultESignBoxes, VaultESignDoc, VaultESignEdits, VaultESignParty, VaultESignRefs, VaultESignSigner } from '../../../../components/evidence-vault/VaultESignRequest';
 import type { VaultDocBody } from '../../../../components/evidence-vault/VaultDocEditor';
-import { STATUS_TONE, docKey, isAgreement, isOptional, isResend, sendableDoc, sigIdOf, vaultDocStem } from '../../../../components/evidence-vault/VaultDealDocs';
+import { STATUS_TONE, docKey, isAgreement, isOptional, isResend, sendableDoc, sigDocIndex, sigIdOf, vaultDocStem } from '../../../../components/evidence-vault/VaultDealDocs';
 
 const VaultESignRequest = lazy(() => import('../../../../components/evidence-vault/VaultESignRequest'));
 
@@ -1107,10 +1107,14 @@ export function ShipmentDocSendForSignature({ vault, deal, target, onClose, onSe
           : undefined;
         if (cancelled) return;
 
+        let leadSigs: Promise<SigReqRow[]> | undefined;
+        const sigRow = (id: number) => (leadSigs ??= api.get('/clm/signature-requests', { params: { lead_id: target.leadId } })
+          .then(r => (Array.isArray(r.data?.data) ? (r.data.data as SigReqRow[]) : []), () => [] as SigReqRow[]))
+          .then(list => list.find(r => Number(r.id) === id));
         const entries: ShipEntry[] = rows.map(({ d, side }) => {
           const ok = sendableDoc(d);
           const sigId = sigIdOf(d);
-          const sent = sigId ? () => api.get(`/clm/signature-requests/${sigId}/view-file/0`, { responseType: 'blob' }).then(r => r.data as Blob) : undefined;
+          const sent = sigId ? () => sigRow(sigId).then(row => api.get(`/clm/signature-requests/${sigId}/view-file/${sigDocIndex(row, d)}`, { responseType: 'blob' })).then(r => r.data as Blob) : undefined;
           const agr = isAgreement(d) ? applicable.find(a => a.id === d.db_id) : undefined;
           let roles: ShipRole[] = rolesOf(side);
           let blocked = ok ? undefined : lockedWhy(d);

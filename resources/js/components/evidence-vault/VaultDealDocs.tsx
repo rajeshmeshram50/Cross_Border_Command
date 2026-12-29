@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import api from '../../api';
 import { useToast } from '../../contexts/ToastContext';
 import { resolveFileUrl } from '../../utils/resolveFileUrl';
+import type { SigReqRow } from '../../utils/vaultSignatureRows';
 import Tooltip from '../ui/Tooltip';
 import TableFooter from '../ui/TableFooter';
 import { MasterTable, type MasterColumn } from '../master-kit/MasterTable';
@@ -38,6 +39,17 @@ export const docKey = (d: VaultShipmentDoc) => (d.db_id != null ? `${d.doc_type 
 export const sigIdOf = (d: VaultShipmentDoc) => d.signature_request_id ?? (d.sig_req_id > 0 ? d.sig_req_id : null);
 export const isOptional = (d: VaultShipmentDoc) => d.required === 'O' || d.required === 'OPT';
 export const isAgreement = (d: VaultShipmentDoc) => d.doc_type === 'agreement';
+export const sigDocIndex = (row: SigReqRow | undefined, d: VaultShipmentDoc): number => {
+  const id = Number(d.db_id);
+  if (!row || !id) return 0;
+  const kinds = row.metadata?.doc_kind_ids;
+  if (kinds) {
+    const trade = (kinds.trade_doc ?? []).map(Number);
+    const at = isAgreement(d) ? (kinds.agreement ?? []).map(Number).indexOf(id) : trade.indexOf(id);
+    if (at >= 0) return isAgreement(d) ? trade.length + at : at;
+  }
+  return Math.max(0, (row.trade_doc_ids ?? []).map(Number).indexOf(id));
+};
 export const isResend = (d: VaultShipmentDoc) => d.status === 'Declined' || d.status === 'Recalled';
 export const sendableDoc = (d: VaultShipmentDoc) => {
   if (!d.db_id && !d.pi_id) return false;

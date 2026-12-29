@@ -52,6 +52,7 @@ export interface SigReqRow {
   created_at?: string | null;
   completed_at?: string | null;
   expiry_date?: string | null;
+  metadata?: { doc_kind_ids?: Partial<Record<'trade_doc' | 'agreement', number[]>> } | null;
 }
 
 export interface VaultDocLike {
