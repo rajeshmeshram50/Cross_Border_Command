@@ -548,8 +548,8 @@
 .evv-trk-node > b { font-size: 12px; font-weight: 800; }
 .evv-trk-node > svg { width: 16px; height: 16px; }
 .evv-trk-it.is-done .evv-trk-node { border: 0; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 0 0 4px #e0f7fb, 0 8px 16px -8px rgba(8, 145, 178, .8); color: #fff; }
-.evv-trk-it.is-done.is-amber .evv-trk-node { background: linear-gradient(140deg, #fbbf24, #f59e0b); box-shadow: 0 0 0 4px #fef3c7, 0 8px 16px -8px rgba(245, 158, 11, .8); }
-.evv-trk-it.is-done.is-green .evv-trk-node { background: linear-gradient(140deg, #34d399, #059669); box-shadow: 0 0 0 4px #d1fae5, 0 8px 16px -8px rgba(5, 150, 105, .8); }
+.evv-trk-it.is-done.is-amber .evv-trk-node { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, linear-gradient(135deg, #b45309 0%, #d97706 55%, #f59e0b 100%); box-shadow: 0 0 0 4px #fef3c7, 0 8px 16px -8px rgba(245, 158, 11, .8); }
+.evv-trk-it.is-done.is-green .evv-trk-node { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, linear-gradient(135deg, #047857 0%, #059669 55%, #10b981 100%); box-shadow: 0 0 0 4px #d1fae5, 0 8px 16px -8px rgba(5, 150, 105, .8); }
 .evv-trk-it.is-done.is-red .evv-trk-node { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, linear-gradient(135deg, #be123c 0%, #e11d48 50%, #fb7185 100%); box-shadow: 0 6px 14px -6px rgba(225, 29, 72, .6); }
 .evv-trk-it.is-cur .evv-trk-node { border: 2px solid #f59e0b; background: #fffbeb; color: #b45309; animation: evvTrkPulse 1.8s ease-in-out infinite; }
 @keyframes evvTrkPulse { 0%, 100% { box-shadow: 0 0 0 4px rgba(245, 158, 11, .18); } 50% { box-shadow: 0 0 0 9px rgba(245, 158, 11, .06); } }
