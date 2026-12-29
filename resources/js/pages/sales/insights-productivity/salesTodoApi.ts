@@ -15,23 +15,25 @@ const MEETING_ADMINS = ['super_admin', 'client_admin', 'client_user'];
 /**
  * What the user may do with meetings, as the API decides it:
  * - admins: everything, on any meeting in their scope;
- * - branch users and employees: what their Productivity Tracker grant allows, and changes only to the
- *   meetings they created (the API returns 403 for anyone else's).
+ * - branch users and employees: what their Productivity Tracker grant allows, on the meetings they created, the
+ *   meetings of anyone reporting to them (HOD, team lead, executive, any level down), and, for a branch user, every
+ *   meeting of their branch. The API decides this per meeting and sends it as can_manage (403 for any other).
  * denyEdit / denyDelete give the reason a meeting can't be changed, or '' when it can.
  */
 export function meetingAccess(user: AuthUser | null | undefined) {
   const admin = !!user && MEETING_ADMINS.includes(user.user_type);
   const p = user?.permissions?.[MEETING_MODULE];
   const can = (k: 'can_view' | 'can_add' | 'can_edit' | 'can_delete') => admin || !!p?.[k];
-  const notOwner = (ownerId: number) => !admin && ownerId !== user?.id;
-  const OWN_ONLY = 'You can change only the meetings you created';
+  /* The server's can_manage when the row has it; otherwise (an older response) only the creator and admins. */
+  const notOwner = (ownerId: number, canManage?: boolean) => (canManage !== undefined ? !canManage : !admin && ownerId !== user?.id);
+  const OWN_ONLY = 'You can change only your own meetings and those of people who report to you';
   return {
     canView: can('can_view'),
     canAdd: can('can_add'),
-    denyEdit: (ownerId: number) =>
-      !can('can_edit') ? 'You do not have permission to change meetings' : notOwner(ownerId) ? OWN_ONLY : '',
-    denyDelete: (ownerId: number) =>
-      !can('can_delete') ? 'You do not have permission to delete meetings' : notOwner(ownerId) ? OWN_ONLY : '',
+    denyEdit: (ownerId: number, canManage?: boolean) =>
+      !can('can_edit') ? 'You do not have permission to change meetings' : notOwner(ownerId, canManage) ? OWN_ONLY : '',
+    denyDelete: (ownerId: number, canManage?: boolean) =>
+      !can('can_delete') ? 'You do not have permission to delete meetings' : notOwner(ownerId, canManage) ? OWN_ONLY : '',
   };
 }
 
@@ -44,6 +46,8 @@ export interface ApiMeeting {
   client_id: number | null;
   branch_id: number | null;
   created_by_user_id: number;
+  /** The signed-in user may change this meeting: creator, someone above the creator in the reporting chain, the branch user of its branch, or an admin. */
+  can_manage?: boolean;
   employee_id: number | null;
   code: string;                        // VM-001 / PM-001 (older rows: M-001 / P-001)
   opp_id: string | null;
@@ -132,8 +136,8 @@ export interface MeetingQuery {
   search?: string;
   date_from?: string;                  // YYYY-MM-DD
   date_to?: string;                    // YYYY-MM-DD
+  sort?: 'date';                       // default: newest added first; 'date': latest meeting date first
 }
-/* The list always comes latest meeting date first (then newest id); the API takes no sort parameter. */
 
 const STATUSES: MeetingStatus[] = ['In Progress', 'Done', 'Postponed', 'Cancelled'];
 
@@ -164,11 +168,11 @@ export const meetingsApi = {
   /** The (up to) `n` earliest matching meetings. The list runs latest date first, so they sit on its last pages:
    *  one request when everything fits in `n`, otherwise the last two pages. Returned earliest first. */
   async soonest(params: MeetingQuery, n = 50): Promise<ApiMeeting[]> {
-    const first = await meetingsApi.page({ ...params, page: 1, per_page: n });
+    const first = await meetingsApi.page({ ...params, sort: 'date', page: 1, per_page: n });
     let rows = first.data;
     if (first.total > n) {
       const last = Math.ceil(first.total / n);
-      const tail = await Promise.all([last - 1, last].filter(p => p > 1).map(p => meetingsApi.page({ ...params, page: p, per_page: n })));
+      const tail = await Promise.all([last - 1, last].filter(p => p > 1).map(p => meetingsApi.page({ ...params, sort: 'date', page: p, per_page: n })));
       rows = tail.flatMap(p => p.data);
     }
     const key = (m: ApiMeeting) => `${m.date.slice(0, 10)} ${m.start_time ?? ''}`;

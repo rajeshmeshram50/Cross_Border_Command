@@ -42,6 +42,8 @@ export type MasterMapCardProps<T> = {
   searchPlaceholder?: string;
   match?: (row: T, q: string) => boolean;
   searchable?: boolean;
+  /** No Prev / Next when every row fits on one page. */
+  hideNavWhenSinglePage?: boolean;
   /** Pager word: "suppliers", "products", "consignees". */
   unit: string;
   /** Nothing mapped yet. */
@@ -97,7 +99,7 @@ export function MasterMapCard<T>(props: MasterMapCardProps<T>) {
             <MasterTable columns={columns} rows={paged} rowKey={props.rowKey} empty={`No mapped ${props.unit} match your search.`} />
           </MasterPopupTableBox>
           {shown.length > 0 && (
-            <TableFooter plain total={shown.length} page={pageSafe} pageSize={PAGE_SIZE} onPage={setPage} unit={props.unit} />
+            <TableFooter plain total={shown.length} page={pageSafe} pageSize={PAGE_SIZE} onPage={setPage} unit={props.unit} hideNavWhenSinglePage={props.hideNavWhenSinglePage} />
           )}
         </>
       )}

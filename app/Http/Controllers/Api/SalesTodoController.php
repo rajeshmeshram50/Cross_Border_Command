@@ -197,13 +197,17 @@ class SalesTodoController extends Controller
             $q->whereDate('date', '<=', $request->validate(['date_to' => 'date'])['date_to']);
         }
 
-        $q->orderByDesc('date')->orderByDesc('id');
+        // Newest-added first, so a meeting just created is the top row whatever date it is for.
+        // sort=date keeps latest meeting date first (the calendar's Up next reads the last pages for the soonest).
+        if ($request->query('sort') === 'date') $q->orderByDesc('date');
+        $q->orderByDesc('id');
 
         // Default page size is 10, capped at 200.
         $request->validate(['per_page' => 'nullable|integer', 'page' => 'nullable|integer|min:1']);
         $perPage = min(200, max(1, (int) $request->query('per_page', 10)));
         $total   = (clone $q)->reorder()->toBase()->count();
         $rows    = $q->forPage(max(1, (int) $request->query('page', 1)), $perPage)->get();
+        $this->withManage($user, $rows);
         return response()->json([
             'status' => true,
             'data'   => $rows,
@@ -294,6 +298,7 @@ class SalesTodoController extends Controller
             ]);
 
             $row->refresh()->load('creator:id,name,email');
+            $this->withManage($user, [$row]);
             return response()->json(['status' => true, 'data' => $row], 201);
         });
     }
@@ -500,6 +505,7 @@ class SalesTodoController extends Controller
     private function meetingResponse(SalesMeeting $row)
     {
         $row->load(['creator:id,name,email', 'canceller:id,name,email']);
+        if ($user = request()->user()) $this->withManage($user, [$row]);
         return response()->json(['status' => true, 'data' => $row]);
     }
 
@@ -744,11 +750,17 @@ class SalesTodoController extends Controller
             $q->where('client_id', $user->client_id);
 
             if (in_array($user->user_type, ['branch_user', 'employee'], true)) {
-                if (!$user->branch_id) {
+                // Their branch, plus the meetings of anyone reporting to them (HOD, team lead, executive) wherever
+                // that person sits.
+                $reports = $this->reportUserIds($user);
+                if (!$user->branch_id && !$reports) {
                     $q->whereRaw('1 = 0');
                     return;
                 }
-                $q->where('branch_id', $user->branch_id);
+                $q->where(function ($w) use ($user, $reports) {
+                    if ($user->branch_id) $w->where('branch_id', $user->branch_id);
+                    if ($reports) $w->orWhereIn('created_by_user_id', $reports);
+                });
             } elseif ($branchFilter) {
                 $q->where('branch_id', $branchFilter);
             }
@@ -808,11 +820,63 @@ class SalesTodoController extends Controller
         $this->applyMeetingScope($q, $user, 'all');
         $row = $q->whereKey($id)->first();
         if (!$row) abort(404, 'Meeting not found.');
-        $canTouchAnyone = in_array($user->user_type, ['super_admin', 'client_admin', 'client_user'], true);
-        if (!$canTouchAnyone && (int) $row->created_by_user_id !== (int) $user->id) {
+        if (!$this->canManageMeeting($user, $row)) {
             abort(403, 'You cannot modify another user\'s meeting.');
         }
         return $row;
+    }
+
+    /**
+     * Who may view, edit, complete, postpone, cancel or delete a meeting (on top of the module grant):
+     * its creator; anyone above the creator in the reporting chain, at any level (HOD, team lead, executive);
+     * the branch user, for the meetings of their branch; client admins and super admins, for all of their scope.
+     */
+    private function canManageMeeting($user, SalesMeeting $row): bool
+    {
+        if (in_array($user->user_type, ['super_admin', 'client_admin', 'client_user'], true)) return true;
+        $owner = (int) $row->created_by_user_id;
+        if ($owner === (int) $user->id) return true;
+        if ($user->user_type === 'branch_user' && $user->branch_id && (int) $row->branch_id === (int) $user->branch_id) return true;
+        return in_array($owner, $this->reportUserIds($user), true);
+    }
+
+    /** Marks each meeting with can_manage, so the page freezes the actions the server would refuse. */
+    private function withManage($user, iterable $rows): void
+    {
+        foreach ($rows as $row) $row->setAttribute('can_manage', $this->canManageMeeting($user, $row));
+    }
+
+    /** @var array<int, int[]> users reporting to a user, per request */
+    private array $reportIds = [];
+
+    /**
+     * Users who report to this user, directly or further down the chain (employees.reporting_manager_id /
+     * reporting_manager_user_id), within the user's client. Same walk as PermissionController::subordinateUserIds,
+     * without its active / employee-only filter: a manager keeps access to the meetings of someone who has left.
+     */
+    private function reportUserIds($user): array
+    {
+        $uid = (int) $user->id;
+        if (isset($this->reportIds[$uid])) return $this->reportIds[$uid];
+        if (!$user->client_id) return $this->reportIds[$uid] = [];
+
+        $empId = $user->employee_id;
+        $seed = $empId ? '(e.reporting_manager_id = ? OR e.reporting_manager_user_id = ?)' : 'e.reporting_manager_user_id = ?';
+        $seedBindings = $empId ? [$empId, $uid] : [$uid];
+        $rows = DB::select(
+            "WITH RECURSIVE tree(id, lvl) AS (
+                SELECT e.id, 0 FROM employees e
+                 WHERE e.client_id = ? AND e.deleted_at IS NULL AND {$seed}
+                UNION
+                SELECT e.id, t.lvl + 1 FROM employees e
+                  JOIN tree t ON e.reporting_manager_id = t.id
+                 WHERE t.lvl < 19 AND e.client_id = ? AND e.deleted_at IS NULL
+            )
+            SELECT DISTINCT e.user_id AS id FROM employees e
+             WHERE e.id IN (SELECT id FROM tree) AND e.user_id IS NOT NULL AND e.user_id <> ?",
+            [$user->client_id, ...$seedBindings, $user->client_id, $uid]
+        );
+        return $this->reportIds[$uid] = array_map(fn ($r) => (int) $r->id, $rows);
     }
 
     private function allocateMeetingCode(string $type, ?int $clientId, ?int $branchId): string

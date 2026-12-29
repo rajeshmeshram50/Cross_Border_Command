@@ -72,7 +72,9 @@ export function MeetingActions({ m, deny, h }: { m: Meeting; deny: string; h: Me
   const lock = lockLabel(m, deny);
   const early = lock ? '' : doneWait(m);
   return (
-    <span className="mk-mt-acts"><MkActions>
+    /* A click on a locked (disabled) button runs nothing on the button but still bubbles to the row / agenda item,
+       which would open the View popup. Clicks inside the action buttons stay here: a locked button does nothing. */
+    <span className="mk-mt-acts" onClick={e => e.stopPropagation()}><MkActions>
       <MkAction icon={MasterIcon.edit(null)} label={lock || 'Edit Meeting'} disabled={!!lock} onClick={() => h.onEdit(m)} />
       <MkAction soft icon={MasterIcon.eyeWide(null)} label="View Meeting Details" onClick={() => h.onView(m)} />
       <MkAction soft icon={MasterIcon.checkCircle(null)} label={lock || early || 'Mark as Completed'} disabled={!!(lock || early)} onClick={() => h.onDone(m)} />

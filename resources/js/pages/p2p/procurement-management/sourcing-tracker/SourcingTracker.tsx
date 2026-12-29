@@ -1,638 +1,304 @@
-import { Suspense, lazy, memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import Tooltip from '../../../../components/ui/Tooltip';
-import { Shimmer } from '../../../../components/ui/Shimmer';
+/**
+ * Sourcing Target Management (/p2p/sourcing-tracker): assign products to a team member to source, and track
+ * each product until a supplier is mapped and it is marked Completed.
+ *
+ * GET /p2p/sourcing-targets?tab=all|created|assigned does the tab, search and paging, and sends the tab counts
+ * with every page. Pages already seen are kept, so going back to a tab shows it at once while it refreshes.
+ */
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
+  MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon, TableFooter,
+  MkAction, MkActions, MkBadge, MkCode, MkCount, MkDash, MkEntity, MkPill, MkSr,
+  type MasterColumn,
+} from '../../../../components/master-kit';
 import FullPageLoader from '../../../../components/ui/FullPageLoader';
-import TableFooter from '../../../../components/ui/TableFooter';
-import { useFitPageSize } from '../../../../hooks/useFitPageSize';
+import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useAuth } from '../../../../contexts/AuthContext';
+import { preloadable, useIdlePreload } from '../../../../utils/preloadable';
+import { useBodyClass } from '../../../../utils/useBodyClass';
 import api from '../../../../api';
-// Type-only: the Add Supplier form itself stays lazy-loaded (below).
 import type { SupplierPrefill, VendorPayload } from '../../p2p-master-management/supplier-management/AddVendorModal';
 import { apiErrorMessage } from './apiError';
-import type { MapEdit } from './MapSupplierModal';
-import {
-  fromApi, progressOf, tatState, type ApiTargetRow, type SourcingTarget,
-} from './data';
-import type { ReportProduct } from './targetProducts';
-import { dmy, initials } from './format';
-import './sourcing-tracker.css';
-import { useBodyClass } from '../../../../utils/useBodyClass';
-import { IcoBars, IcoClock, IcoEdit, IcoPen, IcoPlus, IcoSearch, IcoUser, IcoX, Svg } from './icons';
+import { fromApi, tatState, type ApiTargetRow, type SourceType, type SourcingTarget } from './data';
+import { dmy } from './format';
+import { PersonCell, ProgressCell, TatCell } from './StmBits';
+import { useLookups } from './useLookups';
+/* The planner's list and popup styling (mk-mt-*), shared so both screens look the same. */
+import '../../../sales/insights-productivity/meeting-planner/MeetingPlanner.css';
 
-/* Every popup is lazy-loaded: each opens only on a click, so it (and its CSS) downloads the first
-   time it is opened instead of with the page. Add Supplier (Convert to Supplier) is the big one,
-   ~139 KB, and is only used for a New Supplier conversion. */
-const AssignTargetModal = lazy(() => import('./AssignTargetModal'));
-const SourcingTargetReport = lazy(() => import('./SourcingTargetReport'));
-const ProductList = lazy(() => import('./ProductList'));
-const MapSupplierModal = lazy(() => import('./MapSupplierModal'));
-const loadAddVendorModal = () => import('../../p2p-master-management/supplier-management/AddVendorModal');
-const AddVendorModal = lazy(loadAddVendorModal);
+/* Popups load once the page is idle, so opening one needs no wait. Add Supplier (Convert) is large and rare: on demand. */
+const AssignTargetModal = preloadable(() => import('./AssignTargetModal'));
+const SourcingTargetReport = preloadable(() => import('./SourcingTargetReport'));
+const AddVendorModal = preloadable(() => import('../../p2p-master-management/supplier-management/AddVendorModal'));
+const POPUPS = [AssignTargetModal, SourcingTargetReport];
 
-/* Convert to Supplier, between the click and the form (CS-2222): the report has closed, the
-   prefill is loading and the form's code may still be downloading. Without this the bare list
-   sat there with nothing happening. No delay: the report is already gone. */
-const ConvertOpening = ({ name }: { name?: string }) => (
-  <FullPageLoader delayMs={0} label={name ? `Opening Add Supplier — loading ${name}'s details…` : 'Opening Add Supplier…'} />
-);
+type Tab = 'all' | 'created' | 'assigned';
+type Counts = Record<Tab, number>;
+type PageData = { rows: SourcingTarget[]; total: number; page: number };
+type ListResponse = { data: { rows: ApiTargetRow[]; counts: Counts; pagination: { page: number; total: number } } };
+type Dialog = { kind: 'add' } | { kind: 'edit' | 'report'; row: SourcingTarget };
+type Converting = { supplierId: number; name: string; row: SourcingTarget; scope: 'domestic' | 'international'; prefill: SupplierPrefill };
 
-/* ─────────────────────────────────────────────────────────────────────────
- * Sourcing Management Tracker — Procure to Pay (P2P) · Procurement Management.
- * Route: /p2p/sourcing-tracker.
- *
- * The markup follows the Figma prototype element for element, and
- * sourcing-tracker.css carries the Figma's computed values. The list is
- * GET /p2p/sourcing-targets?tab=all|created|assigned: the server does the
- * tab, search and paging; data.counts fills the three badges. Bulk Sourcing
- * reads the same targets and is untouched.
- * ───────────────────────────────────────────────────────────────────────── */
-
-type MainTab = 'targets' | 'rfq';
-type SubTab = 'all' | 'created' | 'assigned';
-type RowAction = 'edit' | 'report' | 'products';
-
-const PAGE_SIZE_OPTIONS = [10, 25, 50];
-
-/* ── Icons (the Figma's own glyphs) ─────────────────────────────────────── */
-const IcoStrip = () => (
-  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /><polyline points="8 11 10 13 14 9" />
-  </svg>
-);
-const IcoTarget = () => <Svg size={15}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.2" /></Svg>;
-const IcoRfq = () => (
-  <Svg size={15}>
-    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
-    <path d="M9.5 13a2.5 2.5 0 1 1 3.2 2.4c-.5.2-.7.6-.7 1.1" /><line x1="12" y1="19" x2="12.01" y2="19" />
-  </Svg>
-);
-const IcoGrid = () => (
-  <Svg size={14}>
-    <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
-    <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />
-  </Svg>
-);
-
-const SUB_TABS: { key: SubTab; label: string; icon: ReactNode }[] = [
-  { key: 'all', label: 'All Sourcing Targets', icon: <IcoGrid /> },
-  { key: 'created', label: 'Sourcing Target Created by Me', icon: <IcoPen size={14} /> },
-  { key: 'assigned', label: 'Sourcing Target Assigned to Me', icon: <IcoUser size={14} /> },
-];
-
-/** RFQ Management is frozen (out of scope, BR 1.2); its count is a placeholder until it is built. */
-const RFQ_COUNT = 129;
-
-/* ── Loading ──────────────────────────────────────────────────────────────
-   While a page is fetched the table shows skeleton rows in its own grid (same .sct-row class, so
-   the header stays and the auto-fit page size keeps measuring). */
-
-/** Typing in the search waits this long before asking the server. */
-const SEARCH_DEBOUNCE_MS = 300;
-
-type ListResponse = {
-  data?: {
-    rows?: ApiTargetRow[];
-    counts?: Partial<Record<SubTab, number>>;
-    pagination?: { page?: number; total?: number };
-  };
+const URL = '/p2p/sourcing-targets';
+/** Pages kept per visit (oldest dropped first). */
+const CACHE_MAX = 30;
+const SOURCE: Record<SourceType | 'mixed', { label: string; icon: ReactNode; sub: string; subIcon: ReactNode }> = {
+  mixed: { label: 'Mixed', icon: MasterIcon.box(11), sub: 'Master + Manual', subIcon: MasterIcon.box(12) },
+  master: { label: 'Master', icon: MasterIcon.database(11), sub: 'Product Master', subIcon: MasterIcon.box(12) },
+  manual: { label: 'Manual', icon: MasterIcon.edit(11), sub: 'Manual Entry', subIcon: MasterIcon.edit(12) },
 };
+/* Smallest column widths (px). compact: the Report button is icon only and Total Products takes any spare width. */
+const LIST_W = {
+  full: { sr: 53, code: 113, source: 128, tat: 128, by: 158, to: 165, products: 146, suppliers: 98, progress: 218, act: 278 },
+  compact: { sr: 46, code: 110, source: 126, tat: 124, by: 140, to: 156, products: 130, suppliers: 96, progress: 215, act: 100 },
+};
+/* Each column's part of the full width (%), from the design, so wide screens spread the spare room evenly. */
+const LIST_SHARE: Record<keyof typeof LIST_W.full, number> = { sr: 3.5, code: 7.5, source: 8.5, tat: 8.5, by: 10.5, to: 11, products: 11, suppliers: 6.5, progress: 14.5, act: 18.5 };
+const LIST_FULL_W = Object.values(LIST_W.full).reduce((a, b) => a + b, 0);
 
-/* One thin, even bar per column (like the CLM lists): calm while loading, and every column keeps
-   its place so nothing jumps when the rows arrive. Widths are fixed per column, not random. */
-const SKELETON_WIDTHS = ['45%', '70%', '75%', '70%', '80%', '80%', '75%', '45%', '85%', '85%'];
-
-const SkeletonRows = memo(function SkeletonRows({ n }: { n: number }) {
-  return (
-    <>
-      {Array.from({ length: n }).map((_, i) => (
-        <div key={i} className="sct-row sct-row--shim" aria-hidden>
-          {SKELETON_WIDTHS.map((w, c) => <span key={c}><Shimmer width={w} height={12} radius={6} /></span>)}
-        </div>
-      ))}
-    </>
-  );
-});
-
-/* ── Row ────────────────────────────────────────────────────────────────── */
-const TargetRow = memo(function TargetRow({ row, sr, canEdit, onAction }: {
-  row: SourcingTarget; sr: number;
-  /** Only the target's creator may edit it (the API answers 403 to anyone else). */
-  canEdit: boolean;
-  onAction: (a: RowAction, row: SourcingTarget) => void;
-}) {
-  const tat = tatState(row);
-  const { done, pending, pct, full } = progressOf(row);
-  const more = row.totalProducts - 1;
-
-  return (
-    <div className="sct-row" role="row">
-      <span role="cell" className="sct-sr">{sr}</span>
-      <span role="cell">
-        <span className="sct-idcell">
-          <span className="sct-idpill">{row.code}</span>
-          <span className="sct-idcell__date">{dmy(row.startDate)}</span>
-        </span>
-      </span>
-      <span role="cell" className="sct-srcs">
-        {row.sources.map(s => (
-          <span key={s} className={`sct-src${s === 'Manual Entry' ? ' sct-src--manual' : ''}`}>{s}</span>
-        ))}
-      </span>
-      <span role="cell" className="sct-c">
-        <span className={`sct-tat sct-tat--${tat}`}>
-          <span className="sct-tat__date"><IcoClock size={12} sw={2.4} />{dmy(row.dueDate)}</span>
-          {tat === 'overdue' && <span className="sct-tat__overdue">Overdue</span>}
-        </span>
-      </span>
-      <span role="cell" className="sct-person">
-        <span className="sct-av">{initials(row.createdBy)}</span>
-        <span className="sct-person__name">{row.createdBy}</span>
-      </span>
-      <span role="cell" className="sct-person">
-        <span className="sct-av">{initials(row.assignedTo)}</span>
-        <span className="sct-person__name">{row.assignedTo}</span>
-      </span>
-      <span role="cell">
-        <Tooltip label="View Products">
-          <button type="button" className="sct-prod" aria-label={`${row.firstProduct}${more > 0 ? ` and ${more} more` : ''}: view products of ${row.code}`}
-            onClick={() => onAction('products', row)}>
-            <span className="sct-prod__name">{row.firstProduct}</span>
-            {more > 0 && <span className="sct-prod__more">+{more}</span>}
-          </button>
-        </Tooltip>
-      </span>
-      <span role="cell" className="sct-c">
-        {/* 0 mapped: a grey badge, not clickable (CS-2219 V-T82). */}
-        {row.mappedSuppliers > 0 ? (
-          <Tooltip label="View Sourcing Target Report">
-            <button type="button" className="sct-pcount" aria-label={`${row.mappedSuppliers} mapped suppliers: view report of ${row.code}`}
-              onClick={() => onAction('report', row)}>{row.mappedSuppliers}</button>
-          </Tooltip>
-        ) : <span className="sct-pcount is-zero"><span aria-hidden>0</span><span className="visually-hidden">No suppliers mapped</span></span>}
-      </span>
-      <span role="cell" className="sct-c">
-        <span className="sct-prog">
-          <span className="sct-prog__head">
-            <span className={`sct-st${full ? ' sct-st--done' : ''}`}><span className="sct-st__dot" />{full ? 'Completed' : 'In Progress'}</span>
-            <span className={`sct-prog__pct${full ? ' is-done' : ''}`}>{pct}%</span>
-          </span>
-          <span className={`sct-bar${full ? ' is-done' : ''}`} role="progressbar" aria-label="Sourcing progress" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-            <span className="sct-bar__fill" style={{ width: `${pct}%` }} />
-          </span>
-          <span className="sct-legend">
-            <span className="sct-lg sct-lg--done"><i />{done} done</span>
-            <span className={`sct-lg sct-lg--pend${pending === 0 ? ' is-zero' : ''}`}><i />{pending} pending</span>
-          </span>
-        </span>
-      </span>
-      <span role="cell" className="sct-c">
-        <span className="sct-actions">
-          {canEdit ? (
-            <Tooltip label="Edit Sourcing Target">
-              <button type="button" className="sct-edit" aria-label={`Edit ${row.code}`} onClick={() => onAction('edit', row)}><IcoEdit size={15} sw={2.4} /></button>
-            </Tooltip>
-          ) : (
-            // Kept in place (the column does not shift) but off: a disabled button gets no hover,
-            // so the tooltip sits on a wrapper.
-            <Tooltip label="Only the creator can edit this target">
-              <span className="sct-frozen-wrap">
-                <button type="button" className="sct-edit is-off" disabled aria-label={`Edit ${row.code} — only the creator can edit`}><IcoEdit size={15} sw={2.4} /></button>
-              </span>
-            </Tooltip>
-          )}
-          {/* On tablet and phone the label hides and the button is icon-only;
-              the tooltip and aria-label still name it. */}
-          <Tooltip label="Sourcing Target Report">
-            <button type="button" className="sct-report" aria-label={`Sourcing Target Report — ${row.code}`} onClick={() => onAction('report', row)}>
-              <IcoBars size={12} sw={2.4} /><span className="sct-report__lbl">Sourcing Target Report</span>
-            </button>
-          </Tooltip>
-        </span>
-      </span>
-    </div>
-  );
-});
-
-const HEAD = (
-  <div className="sct-row sct-row--head" role="row">
-    <span role="columnheader">Sr No</span>
-    <span role="columnheader">Sourcing Target ID</span>
-    <span role="columnheader">I Want to Source To</span>
-    <span role="columnheader" className="sct-c">Sourcing TAT</span>
-    <span role="columnheader">Created By</span>
-    <span role="columnheader">Assigned To</span>
-    <span role="columnheader">Total Products</span>
-    <span role="columnheader" className="sct-c">Mapped Suppliers</span>
-    <span role="columnheader" className="sct-c">Sourcing Progress Status</span>
-    <span role="columnheader" className="sct-c">Action</span>
-  </div>
-);
-
-/* ── Page ───────────────────────────────────────────────────────────────── */
 export default function SourcingTracker() {
-  useBodyClass('sct-page-on');   // page scope for this page's CSS (see utils/useBodyClass)
+  useBodyClass('sct-page-on');   // the Add Supplier wizard's styles are scoped to this class
   const toast = useToast();
   const { user } = useAuth();
   const myId = user?.id != null ? String(user.id) : null;
-  const [mainTab, setMainTab] = useState<MainTab>('targets');
-  const [sub, setSub] = useState<SubTab>('all');
-  const [query, setQuery] = useState('');
+  useIdlePreload(POPUPS);
+
+  const [tab, setTab] = useState<Tab>('all');
+  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  // The current page of the current tab, as the server returned it.
-  const [pageRows, setPageRows] = useState<SourcingTarget[]>([]);
-  /** The rows on screen, for the fetch effect (read without making it re-run on every change). */
-  const pageRowsRef = useRef<SourcingTarget[]>(pageRows);
-  pageRowsRef.current = pageRows;
-  const [total, setTotal] = useState(0);
-  const [counts, setCounts] = useState<Record<SubTab, number>>({ all: 0, created: 0, assigned: 0 });
+  const [rpp, setRpp] = useState(10);
+  const [data, setData] = useState<PageData | null>(null);
+  const [counts, setCounts] = useState<Counts | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  // Bumped to fetch the same page again (Retry, after a save).
-  const [reloadKey, setReloadKey] = useState(0);
-  const reload = useCallback(() => setReloadKey(k => k + 1), []);
-  const [assignOpen, setAssignOpen] = useState(false);
-  const [editing, setEditing] = useState<SourcingTarget | null>(null);
-  const [reportRow, setReportRow] = useState<SourcingTarget | null>(null);
-  // Total Products → the read-only Product List popup ("View More").
-  const [productsRow, setProductsRow] = useState<SourcingTarget | null>(null);
-  /* Convert to Supplier (CS-2222): 1. GET /p2p/new-suppliers/{id}/convert pre-fills the real Add
-     Supplier form (Supplier Management); 2. that form saves the supplier as usual; 3. POST
-     /p2p/new-suppliers/{id}/convert { vendor_id } links it, and its mappings become Supplier Master
-     rows. The report closes while the form is open (FR-2222-02) and comes back after. */
-  const [converting, setConverting] = useState<{
-    supplierId: number; name: string; row: SourcingTarget | null;
-    scope: 'domestic' | 'international'; prefill: SupplierPrefill;
-  } | null>(null);
-  const [converted, setConverted] = useState<ReadonlySet<string>>(() => new Set());
-  /** Convert to Supplier clicked, form not up yet: the name shown on the loader. */
-  const [convertOpening, setConvertOpening] = useState<string | null>(null);
-  const [mapTarget, setMapTarget] = useState<{ row: SourcingTarget; product: ReportProduct; edit?: MapEdit } | null>(null);
+  const [dlg, setDlg] = useState<Dialog | null>(null);
+  const closeDlg = useCallback(() => setDlg(null), []);
 
-  // Search goes to the server (q) once typing pauses.
-  const [q, setQ] = useState('');
-  useEffect(() => {
-    // A new search starts on page 1; the page resets with the search itself, so typing fires no extra request.
-    const t = window.setTimeout(() => {
-      const next = query.trim();
-      setQ(prev => { if (prev !== next) setPage(1); return next; });
-    }, SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(t);
-  }, [query]);
+  /* The Assign popup's products and team, fetched once the list is in, so it opens with them ready. */
+  const lookups = useLookups(!!data);
 
-  /* Rows per page fit the table area, as on every app list (useFitPageSize):
-     no row is cut off at the bottom. The user's own pick in the pager sticks. */
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [pageSize, choosePageSize, refit] = useFitPageSize(scrollRef, {
-    min: 4,
-    rowSelector: '.sct-row:not(.sct-row--head)',
-    headSelector: '.sct-row--head',
-    deps: [mainTab, sub],
-  });
+  /* ── List ── */
+  const query = useMemo(() => ({ tab, page, per_page: rpp, ...(search ? { q: search } : {}) }), [tab, page, rpp, search]);
+  const key = JSON.stringify(query);
+  const cache = useRef(new Map<string, PageData>());
+  const reqRef = useRef(0);
 
-  /* While the table scrolls, rows sliding under the mouse must not fire their
-     hovers (buttons lifting, row tint, tooltips) — that is what made the
-     scroll bounce. The mouse is ignored until 150ms after the last scroll.
-     Refs and a class, not state: scroll fires many times a second and must
-     not re-render. The CSS rule targets only the table element, so adding or
-     removing the class restyles that one element, not the page. */
-  const scrollTimer = useRef<number | undefined>(undefined);
-  const onTableScroll = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    if (!el.classList.contains('is-scrolling')) el.classList.add('is-scrolling');
-    window.clearTimeout(scrollTimer.current);
-    scrollTimer.current = window.setTimeout(() => el.classList.remove('is-scrolling'), 150);
-  }, []);
-  useEffect(() => () => window.clearTimeout(scrollTimer.current), []);
-
-  /* One request per tab / page / page size / search. A newer request wins: the answer of an older
-     one that arrives late is dropped, so a fast tab switch never shows the wrong tab's rows. */
-  const reqSeq = useRef(0);
-  // What the last answer covered: when only the page size grows and that answer already held every
-  // row, there is nothing new to ask for (the auto-fit re-measures once the real rows are in).
-  // Only while every row still FITS the new size: shrinking 25 → 10 must ask again, or the 25-row
-  // answer stays on screen under a "10 per page" pager.
-  const lastServed = useRef<{ key: string; complete: boolean; total: number } | null>(null);
-  /* What the rows on screen were asked for (tab, search, reload and page — NOT the page size). The
-     first answer is followed by an auto-fit of the page size to the screen; that second request used
-     to bring the shimmer back, so the rows appeared, blinked to the skeleton and came back (CS-2215).
-     When only the page size changed and rows are already showing, they stay on screen and are
-     replaced in place when the answer arrives. */
-  const shownFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (mainTab !== 'targets') return;
-    const key = `${sub}|${q}|${reloadKey}`;
-    const held = lastServed.current;
-    if (page === 1 && held?.key === key && held.complete && pageSize >= held.total) { setLoading(false); return; }
-    const seq = ++reqSeq.current;
-    const view = `${key}|${page}`;
-    const quiet = shownFor.current === view && pageRowsRef.current.length > 0;
-    if (!quiet) setLoading(true);
+  const fetchPage = useCallback((q: typeof query, k: string) => {
+    // A newer request wins: the late answer of an older one is dropped.
+    const token = ++reqRef.current;
     setFailed(false);
-    // A short wait folds the quick page-size changes of the first layout into one request.
-    const t = window.setTimeout(() => {
-      api.get<ListResponse>('/p2p/sourcing-targets', {
-        params: { tab: sub, page, per_page: pageSize, ...(q ? { q } : {}) },
+    return api.get<ListResponse>(URL, { params: q })
+      .then(r => {
+        const { rows, counts: c, pagination } = r.data.data;
+        const d: PageData = { rows: rows.map(fromApi), total: pagination.total, page: pagination.page };
+        if (token !== reqRef.current) return;
+        cache.current.delete(k); cache.current.set(k, d);
+        if (cache.current.size > CACHE_MAX) cache.current.delete(cache.current.keys().next().value!);
+        setData(d);
+        setCounts(c);
+        // The server clamps a page past the end; follow it.
+        if (d.page !== q.page) setPage(d.page);
       })
-        .then(res => {
-          if (seq !== reqSeq.current) return;
-          const d = res.data?.data;
-          const list = d?.rows ?? [];
-          const all = d?.pagination?.total ?? 0;
-          setPageRows(list.map(fromApi));
-          shownFor.current = view;
-          setTotal(all);
-          setCounts({ all: d?.counts?.all ?? 0, created: d?.counts?.created ?? 0, assigned: d?.counts?.assigned ?? 0 });
-          // The server clamps a page past the end (e.g. after the page size grew); follow it.
-          const served = d?.pagination?.page ?? page;
-          lastServed.current = { key, complete: served === 1 && list.length >= all, total: all };
-          if (served !== page) setPage(served);
-        })
-        .catch(() => {
-          if (seq !== reqSeq.current) return;
-          lastServed.current = null;
-          shownFor.current = null;
-          setPageRows([]); setTotal(0); setFailed(true);
-        })
-        .finally(() => { if (seq === reqSeq.current) setLoading(false); });
-    }, 120);
-    return () => window.clearTimeout(t);
-  }, [mainTab, sub, page, pageSize, q, reloadKey]);
+      .catch(e => {
+        if (token !== reqRef.current) return;
+        setFailed(true);
+        toast.error('Could not load sourcing targets', apiErrorMessage(e, 'Please try again.'));
+      })
+      .finally(() => { if (token === reqRef.current) setLoading(false); });
+  }, [toast]);
 
-  // The badges read 0 only until the first answer arrives.
-  const [booted, setBooted] = useState(false);
-  useEffect(() => { if (!loading && !booted) setBooted(true); }, [loading, booted]);
-  const start = (page - 1) * pageSize;
-  // Re-fit on the real rows once the skeleton is gone (it has its own row height).
-  useEffect(() => { if (!loading && pageRows.length) refit(); }, [loading, pageRows.length, refit]);
-  const switchMain = (t: MainTab) => { if (t === mainTab) return; setMainTab(t); setPage(1); setQuery(''); setQ(''); };
-  const switchSub = (t: SubTab) => { if (t === sub) return; setSub(t); setPage(1); setQuery(''); setQ(''); };
+  /* A seen page shows at once and refreshes quietly; otherwise the rows on screen stay until the next ones arrive. */
+  useEffect(() => {
+    const hit = cache.current.get(key);
+    if (hit) setData(hit);
+    setLoading(!hit);
+    void fetchPage(query, key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, fetchPage]);
 
-  // Row actions open the popups. Callbacks are stable (useCallback) so a page re-render does not
-  // re-run the popups' Esc and scroll-lock effects.
-  const onAction = useCallback((a: RowAction, row: SourcingTarget) => {
-    if (a === 'edit') setEditing(row);
-    else if (a === 'report') setReportRow(row);
-    else setProductsRow(row);
-  }, []);
-  const closeAssign = useCallback(() => { setAssignOpen(false); setEditing(null); }, []);
-  const closeProducts = useCallback(() => setProductsRow(null), []);
-  const closeReport = useCallback(() => setReportRow(null), []);
-  const closeMap = useCallback(() => setMapTarget(null), []);
-  // Cancelled: the supplier stays a New Supplier with its mapping (V-T46); the report comes back.
-  const closeConvert = useCallback(() => {
-    if (converting?.row) setReportRow(converting.row);
-    setConverting(null);
-  }, [converting]);
-  const openMap = useCallback((row: SourcingTarget, product: ReportProduct) => setMapTarget({ row, product }), []);
-  // Edit a mapped New Supplier: the same Map Supplier popup, opened on its form with the saved values.
-  const openEditSupplier = useCallback((row: SourcingTarget, product: ReportProduct, edit: MapEdit) => setMapTarget({ row, product, edit }), []);
-  // Saved on the server: Add switches to Created by Me (the new target is on top); then the list is
-  // fetched again so it shows what the server holds.
-  const saveTarget = useCallback((r: { code: string; count: number; assignee: string; isEdit: boolean }) => {
-    if (r.isEdit) {
-      toast.success(`${r.code} updated`, `${r.count} product(s) on this target.`);
-    } else {
-      setSub('created'); setPage(1); setQuery(''); setQ('');
-      toast.success(`${r.code} created`, `${r.count} product(s) assigned to ${r.assignee || 'the team member'}.`);
-    }
-    setAssignOpen(false); setEditing(null);
-    reload();
-  }, [toast, reload]);
-  // After a supplier is mapped the open report and the list load again (counts and status change).
-  const [reportRefresh, setReportRefresh] = useState(0);
-  const finishMap = useCallback((supplier: string) => {
-    if (mapTarget) {
-      if (mapTarget.edit) toast.success('Supplier updated', `${supplier} on ${mapTarget.product.name} is updated.`);
-      else toast.info('Supplier mapped', `${supplier} mapped to ${mapTarget.product.name}.`);
-    }
-    setMapTarget(null);
-    setReportRefresh(n => n + 1);
-    reload();
-  }, [mapTarget, toast, reload]);
-  const finishConvert = useCallback(async (payload: VendorPayload) => {
-    const c = converting;
-    setConverting(null);
-    if (!c) return;
-    const back = () => { if (c.row) setReportRow(c.row); };
-    if (!payload.vendorId) {
-      toast.error('Supplier saved, not linked', `${payload.companyName || c.name} was saved, but its id did not come back. Open Convert to Supplier again to link it.`);
-      back();
-      return;
-    }
+  /** After a save: the other pages are stale, this one refreshes in place. */
+  const refresh = useCallback(() => { cache.current.clear(); void fetchPage(query, key); }, [fetchPage, query, key]);
+  const retry = () => { setLoading(true); void fetchPage(query, key); };
+  const changeTab = (t: Tab) => { setTab(t); setPage(1); };
+
+  const onSaved = (r: { code: string; count: number; assignee: string; isEdit: boolean }) => {
+    setDlg(null);
+    const n = `${r.count} product${r.count === 1 ? '' : 's'}`;
+    if (r.isEdit) toast.success(`Sourcing target ${r.code} updated`, `${n} · ${r.assignee}`);
+    else toast.success(`Sourcing target ${r.code} assigned`, `${n} assigned to ${r.assignee}`);
+    if (!r.isEdit && (tab === 'assigned' || page !== 1 || search)) {
+      // Show the list where the new target is on top (that query fetches by itself).
+      cache.current.clear();
+      setTab('created'); setPage(1); setSearch('');
+    } else refresh();
+  };
+
+  /* ── Convert to Supplier Master ──
+     1. GET …/convert pre-fills the Add Supplier form; 2. that form saves the supplier; 3. POST …/convert links it, and
+     its mappings become Supplier Master rows. The report closes meanwhile and comes back after. */
+  const [opening, setOpening] = useState<string | null>(null);
+  const [converting, setConverting] = useState<Converting | null>(null);
+  const startConvert = useCallback(async (row: SourcingTarget, supplierId: number, name: string) => {
+    setOpening(name);
+    setDlg(null);
+    const back = () => setDlg({ kind: 'report', row });
     try {
-      const r = await api.post<{ data?: { message?: string } }>(`/p2p/new-suppliers/${c.supplierId}/convert`, { vendor_id: payload.vendorId });
-      setConverted(prev => new Set(prev).add(`new-${c.supplierId}`));
-      toast.success('Converted to Supplier', r.data?.data?.message || `${payload.companyName || c.name} is now in the Supplier Master.`);
-      setReportRefresh(n => n + 1);
-      reload();
-    } catch (e) {
-      toast.error('Supplier saved, not linked', apiErrorMessage(e, 'The supplier was saved but could not be linked. Please try again.'));
-    }
-    back();
-  }, [converting, toast, reload]);
-  // FR-2222-02: the Mapped Suppliers popup and the report close, then the Add Supplier form opens.
-  const startConvert = useCallback(async (supplierId: number, name: string) => {
-    const row = reportRow;
-    setConvertOpening(name);
-    setReportRow(null);
-    try {
-      // The response is the shared Add Supplier prefill (the same one Bulk Sourcing uses), plus `converted`.
-      // The form's code downloads at the same time, so it opens the moment the prefill is in.
       const [r] = await Promise.all([
         api.get<{ data: Partial<SupplierPrefill> & { converted?: boolean } }>(`/p2p/new-suppliers/${supplierId}/convert`),
-        loadAddVendorModal(),
+        AddVendorModal.preload(),
       ]);
       const d = r.data?.data ?? {};
       if (d.converted) {
-        toast.info(`${name} is already in the Supplier Master`, 'Its mappings show it as Master.');
-        setReportRefresh(n => n + 1);
-        if (row) setReportRow(row);
+        toast.info(`${name} is already in the Supplier Master`, 'Its mappings show it as Supplier Master.');
+        back();
         return;
       }
-      const origin = d.origin === 'international' ? 'international' : 'domestic';
+      const scope = d.origin === 'international' ? 'international' : 'domestic';
       setConverting({
-        supplierId, name, row, scope: origin,
-        prefill: { origin, identity: { ...d.identity, company_name: d.identity?.company_name ?? name }, address: d.address ?? {} },
+        supplierId, name, row, scope,
+        prefill: { origin: scope, identity: { ...d.identity, company_name: d.identity?.company_name ?? name }, address: d.address ?? {} },
       });
     } catch (e) {
       toast.error('Couldn’t open Convert to Supplier', apiErrorMessage(e, 'Please try again.'));
-      if (row) setReportRow(row);
+      back();
     } finally {
-      setConvertOpening(null);
+      setOpening(null);
     }
-  }, [reportRow, toast]);
+  }, [toast]);
+  const closeConvert = useCallback(() => {
+    if (converting) setDlg({ kind: 'report', row: converting.row });
+    setConverting(null);
+  }, [converting]);
+  const finishConvert = async (payload: VendorPayload) => {
+    if (!converting) return;
+    const { supplierId, name, row } = converting;
+    const saved = payload.companyName || name;
+    setConverting(null);
+    if (!payload.vendorId) {
+      toast.error('Supplier saved, not linked', `${saved} was saved, but its id did not come back. Open Convert to Supplier again to link it.`);
+    } else {
+      try {
+        const r = await api.post<{ data?: { message?: string } }>(`/p2p/new-suppliers/${supplierId}/convert`, { vendor_id: payload.vendorId });
+        toast.success('Converted to Supplier', r.data?.data?.message || `${saved} is now in the Supplier Master.`);
+        refresh();
+      } catch (e) {
+        toast.error('Supplier saved, not linked', apiErrorMessage(e, 'The supplier was saved but could not be linked. Please try again.'));
+      }
+    }
+    setDlg({ kind: 'report', row });
+  };
 
-  const isTargets = mainTab === 'targets';
+  /* ── Fit the list to the screen: narrower screens use the compact widths before scrolling sideways ── */
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const fit = () => setCompact(el.clientWidth < LIST_FULL_W);
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const start = ((data?.page ?? 1) - 1) * rpp;
+  const columns = useMemo<MasterColumn<SourcingTarget>[]>(() => {
+    const W = compact ? LIST_W.compact : LIST_W.full;
+    const size = (k: keyof typeof LIST_SHARE) => (compact ? { width: W[k], grow: k === 'products' } : { width: W[k], share: LIST_SHARE[k] });
+    const report = (row: SourcingTarget) => setDlg({ kind: 'report', row });
+    return [
+      { key: 'sr', label: 'Sr. No', ...size('sr'), render: (_r, i) => <MkSr n={start + i + 1} /> },
+      { key: 'code', label: 'Sourcing Target ID', ...size('code'), render: r => <MkCode code={r.code} date={dmy(r.startDate)} dateTitle="Start date" /> },
+      { key: 'source', label: 'I Want to Source To', ...size('source'), render: r => {
+        const s = SOURCE[r.sources.length > 1 ? 'mixed' : r.sources[0]];
+        return <span className="stm-cell"><MkPill tone="cyan" icon={s.icon}>{s.label}</MkPill><span className="stm-val">{s.subIcon}{s.sub}</span></span>;
+      } },
+      { key: 'tat', label: 'Sourcing TAT', ...size('tat'), render: r => <TatCell due={r.dueDate} state={tatState(r)} /> },
+      { key: 'by', label: 'Created By', ...size('by'), align: 'left', render: r => <PersonCell name={r.createdBy} role="Target Creator" /> },
+      { key: 'to', label: 'Assigned To', ...size('to'), align: 'left', render: r => <PersonCell name={r.assignedTo} role="Sourcing Executive" none="Unassigned" /> },
+      { key: 'products', label: 'Total Products', ...size('products'), align: 'left', render: r => (r.totalProducts
+        ? <MkEntity title={r.firstProduct || '—'} fit
+            extra={r.totalProducts > 1 && <MkBadge tone="teal" title="View all products" onClick={() => report(r)}>+{r.totalProducts - 1}</MkBadge>} />
+        : <MkDash />) },
+      { key: 'suppliers', label: 'Mapped Suppliers', ...size('suppliers'), render: r =>
+        <MkCount value={r.mappedSuppliers} label="View mapped suppliers in the report" onClick={() => report(r)} /> },
+      { key: 'progress', label: 'Sourcing Progress Status', ...size('progress'), render: r =>
+        <ProgressCell total={r.totalProducts} done={Math.min(r.completedProducts, r.totalProducts)} /> },
+      { key: 'act', label: 'Action', ...size('act'), render: r => {
+        const mine = !!myId && r.createdById === myId;
+        return (
+          <MkActions>
+            <MkAction icon={MasterIcon.edit(15)} label={mine ? 'Edit Sourcing Target' : 'Only the creator can edit this target'} disabled={!mine}
+              onClick={() => setDlg({ kind: 'edit', row: r })} />
+            <MkAction icon={MasterIcon.barChart(14)} label="Sourcing Target Report" showLabel={!compact} onClick={() => report(r)} />
+          </MkActions>
+        );
+      } },
+    ];
+  }, [compact, start, myId]);
+
+  const rows = data?.rows ?? [];
+  const total = data?.total ?? 0;
+  const addButton = <MasterHeaderButton onClick={() => setDlg({ kind: 'add' })}>{MasterIcon.plus(14, 2.6)}Assign Sourcing Target</MasterHeaderButton>;
 
   return (
-    <div className="sct-page">
+    <MasterPage className="mk-mt-page stm stm-list">
+      <MasterHeader icon={MasterIcon.searchCheck(17)} title="Sourcing Target Management"
+        subtitle="Assign sourcing targets to team members and track product-wise sourcing progress." actions={addButton} />
 
-      <div className="sct-strip">
-        <span className="sct-strip__accent" /><span className="sct-strip__glow" /><span className="sct-strip__sheen" />
-        <div className="sct-strip__left">
-          <div className="sct-strip__avatar-wrap">
-            <div className="sct-strip__avatar"><IcoStrip /></div>
-            <span className="sct-strip__dot" />
-          </div>
-          <div>
-            <div className="sct-strip__title">Sourcing Management Tracker</div>
-            <div className="sct-strip__sub">Manage Requests for Quotation (RFQ) and sourcing targets — in one place.</div>
-          </div>
-        </div>
-        <div className="sct-strip__right">
-          <button type="button" className="sct-strip__btn" onClick={() => setAssignOpen(true)}>
-            <span className="sct-strip__btn-sheen" /><IcoPlus size={13} sw={2.8} />Assign Sourcing Target
-          </button>
-          {/* RFQ is out of scope for Sourcing Target Management (BR 1.2): frozen until its own build.
-              A disabled button gets no hover, so the tooltip sits on a wrapper. */}
-          <Tooltip label="RFQ Management — coming soon">
-            <span className="sct-frozen-wrap">
-              <button type="button" className="sct-strip__btn is-frozen" disabled aria-disabled="true">
-                <span className="sct-strip__btn-sheen" /><IcoPlus size={13} sw={2.8} />Create RFQ
-              </button>
-            </span>
-          </Tooltip>
-        </div>
-      </div>
+      <MasterPanel>
+        <MasterToolbar tabs={
+          <MasterTabs<Tab> ariaLabel="Sourcing targets" value={tab} onChange={changeTab} tabs={[
+            { key: 'all', label: 'All Sourcing Targets', icon: MasterIcon.grid(15, 2.1), count: counts?.all ?? null },
+            { key: 'created', label: 'Sourcing Target Created by Me', icon: MasterIcon.edit(15, 2.1), count: counts?.created ?? null },
+            { key: 'assigned', label: 'Sourcing Target Assigned to Me', icon: MasterIcon.user(15, 2.1), count: counts?.assigned ?? null },
+          ]} />
+        }>
+          <MasterSearch name="sourcing-target-search" value={search} onSearch={v => { setSearch(v); setPage(1); }}
+            placeholder="Search by ID, person, source or status…" />
+        </MasterToolbar>
 
-      <div className="sct-card">
-        <div className="sct-mainrow">
-          <div className="sct-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={isTargets} className={`sct-tab${isTargets ? ' is-active' : ''}`} onClick={() => switchMain('targets')}>
-              <span className="sct-tab__ico"><IcoTarget /></span>Sourcing Target Management<span className="sct-tab__c">{booted ? counts.all : 0}</span>
-            </button>
-            {/* Frozen with Create RFQ (out of scope, BR 1.2): the tab shows but cannot be opened. */}
-            <Tooltip label="RFQ Management — coming soon">
-              <span className="sct-frozen-wrap">
-                <button type="button" role="tab" aria-selected={false} aria-disabled="true" disabled className="sct-tab is-frozen">
-                  <span className="sct-tab__ico"><IcoRfq /></span>Request for Quotation (RFQ) Management<span className="sct-tab__c">{RFQ_COUNT}</span>
-                </button>
-              </span>
-            </Tooltip>
-          </div>
-          <div className="sct-search">
-            <IcoSearch size={15} />
-            <input type="text" autoComplete="off" value={query} placeholder="Search by ID, product, person, TAT date or status..."
-              aria-label="Search sourcing targets" onChange={e => setQuery(e.target.value)} />
-            {query && <button type="button" className="sct-search__clear" aria-label="Clear search" onClick={() => setQuery('')}><IcoX size={13} sw={2.4} /></button>}
-          </div>
-        </div>
-
-        {isTargets && (
-          <div className="sct-subrow">
-            <div className="sct-subtabs" role="tablist">
-              {SUB_TABS.map(t => (
-                <button key={t.key} type="button" role="tab" aria-selected={sub === t.key}
-                  className={`sct-subtab${sub === t.key ? ' is-active' : ''}`} onClick={() => switchSub(t.key)}>
-                  <span className="sct-subtab__ico">{t.icon}</span>{t.label}<span className="sct-subtab__c">{booted ? counts[t.key] : 0}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="sct-scroll sct-scroller" ref={scrollRef} onScroll={onTableScroll}>
-          {!isTargets ? (
-            <div className="sct-empty">
-              <span className="sct-empty__ico"><IcoRfq /></span>
-              <b>RFQ Management is designed next</b>
-              <span>Requests for Quotation raised to the suppliers mapped on a sourcing target will be tracked here.</span>
-            </div>
+        <MasterScrollArea scrollRef={scrollRef}>
+          {loading && !data ? (
+            <ShimmerTable rows={Math.max(10, rpp)} cols={columns.length} />
+          ) : failed && !data ? (
+            <MasterListEmpty icon={MasterIcon.target(null)} title="Sourcing targets could not be loaded">
+              Check your connection and <MasterListEmptyAction onClick={retry}>try again</MasterListEmptyAction>.
+            </MasterListEmpty>
+          ) : rows.length === 0 && !loading ? (
+            <MasterListEmpty icon={MasterIcon.target(null)} title={search ? `No sourcing targets match “${search}”` : 'No sourcing targets yet'}>
+              {search ? 'Try a different ID, product, person, date or status.'
+                : tab === 'assigned' ? 'Targets that a colleague assigns to you will appear here.'
+                : <>Use <MasterListEmptyAction onClick={() => setDlg({ kind: 'add' })}>Assign Sourcing Target</MasterListEmptyAction> to give a team member products to source.</>}
+            </MasterListEmpty>
           ) : (
-            <div className="sct-grid" role="table" aria-label="Sourcing targets" aria-busy={loading || undefined}>
-              {HEAD}
-              {loading ? <SkeletonRows n={pageSize} />
-              : failed
-                ? (
-                  <div className="sct-empty sct-empty--list" role="row">
-                    <span className="sct-empty__ico" aria-hidden><IcoX size={15} /></span>
-                    <b role="cell">Couldn’t load sourcing targets</b>
-                    <span role="cell">Check your connection and try again.</span>
-                    <button type="button" className="sct-retry" onClick={reload}>Retry</button>
-                  </div>
-                )
-              : pageRows.length === 0
-                ? (
-                  <div className="sct-empty sct-empty--list" role="row">
-                    <span className="sct-empty__ico" aria-hidden><IcoSearch size={15} /></span>
-                    <b role="cell">{q ? 'No results found' : 'No sourcing targets yet'}</b>
-                    <span role="cell">{q ? 'Try a different search term.' : 'Use “Assign Sourcing Target” to create the first one.'}</span>
-                  </div>
-                )
-                : pageRows.map((r, i) => <TargetRow key={r.code} row={r} sr={start + i + 1} canEdit={!!myId && r.createdById === myId} onAction={onAction} />)}
-            </div>
+            <MasterTable columns={columns} rows={rows} rowKey={r => r.code}
+              refetching={loading} empty="" />
           )}
-        </div>
+        </MasterScrollArea>
 
-        {isTargets && (
-          <TableFooter
-            className="wl-teal"
-            total={total}
-            page={page}
-            pageSize={pageSize}
-            onPage={setPage}
-            onPageSize={n => { choosePageSize(n); setPage(1); }}
-            pageSizeOptions={PAGE_SIZE_OPTIONS}
-          />
+        {!(failed && !data) && (
+          <TableFooter unit={total === 1 ? 'sourcing target' : 'sourcing targets'} total={total} page={page} pageSize={rpp}
+            onPage={setPage} onPageSize={n => { setRpp(n); setPage(1); }} pageSizeOptions={[10, 25, 50]} loading={loading && !data} />
         )}
-      </div>
+      </MasterPanel>
 
-      {/* One Suspense per popup: a popup whose chunk is still loading must not hide one that is
-          already open (Map Supplier opens on top of the Report). */}
-      {(assignOpen || editing) && (
-        <Suspense fallback={null}>
-          <AssignTargetModal
-            initial={editing ?? undefined}
-            onClose={closeAssign}
-            onSaved={saveTarget}
-          />
-        </Suspense>
-      )}
-      {productsRow && (
-        <Suspense fallback={null}><ProductList row={productsRow} onClose={closeProducts} /></Suspense>
-      )}
-      {reportRow && (
-        <Suspense fallback={null}>
-          <SourcingTargetReport
-            row={reportRow}
-            onClose={closeReport}
-            onMapSupplier={openMap}   // the report stays open behind
-            onEditSupplier={openEditSupplier}
-            converted={converted}
-            onConvert={startConvert}
-            /* The creator and the assignee both map suppliers; only the creator edits the target. */
-            canMap={!!myId && (reportRow.assigneeId === myId || reportRow.createdById === myId)}
-            refreshKey={reportRefresh}
-          />
-        </Suspense>
-      )}
-      {convertOpening && <ConvertOpening name={convertOpening} />}
-      {converting && (
-        <Suspense fallback={<ConvertOpening name={converting.name} />}>
-          <AddVendorModal
-            scope={converting.scope}
-            prefill={converting.prefill}
-            convertSupplierId={converting.supplierId}   // the server knows this New Supplier's email is not a duplicate
-            canMapProducts={false}
-            onClose={closeConvert}   // cancelled: stays New Supplier with its mapping (V-T46)
-            onSubmit={p => { void finishConvert(p); }}
-          />
-        </Suspense>
-      )}
-      {mapTarget && (
-        <Suspense fallback={null}>
-          <MapSupplierModal
-            targetCode={mapTarget.row.code}
-            product={mapTarget.product}
-            edit={mapTarget.edit}
-            onClose={closeMap}
-            onMapped={finishMap}
-          />
-        </Suspense>
-      )}
-
-    </div>
+      <Suspense fallback={null}>
+        {(dlg?.kind === 'add' || dlg?.kind === 'edit') && (
+          <AssignTargetModal initial={dlg.kind === 'edit' ? dlg.row : undefined} lookups={lookups} onClose={closeDlg} onSaved={onSaved} />
+        )}
+        {dlg?.kind === 'report' && (
+          <SourcingTargetReport row={dlg.row} canMap={!!myId && (dlg.row.createdById === myId || dlg.row.assigneeId === myId)}
+            onClose={closeDlg} onChanged={refresh} onConvert={(id, name) => { void startConvert(dlg.row, id, name); }} />
+        )}
+        {converting && (
+          <AddVendorModal scope={converting.scope} prefill={converting.prefill} convertSupplierId={converting.supplierId} canMapProducts={false}
+            onClose={closeConvert} onSubmit={(p: VendorPayload) => { void finishConvert(p); }} />
+        )}
+      </Suspense>
+      {opening && <FullPageLoader delayMs={0} label={`Opening Add Supplier — loading ${opening}'s details…`} />}
+    </MasterPage>
   );
 }

@@ -73,7 +73,7 @@ export type SupplierPrefill = {
   origin?: 'domestic' | 'international';
   identity: { company_name?: string | null; legal_name?: string | null; segment_id?: number | null; gst_applicable?: 'Yes' | 'No' | null };
   address: {
-    address_line?: string | null; country_id?: number | null; state_id?: number | null; state_code?: string | null; city?: string | null;
+    address_line?: string | null; country_id?: number | null; state_id?: number | null; state_code?: string | null; city?: string | null; postal_code?: string | null;
     google_location?: string | null; contact_name?: string | null; contact_no?: string | null; email?: string | null;
   };
 };
@@ -519,6 +519,7 @@ export default function AddVendorModal(props: {
     if (a.state_id) setState(s(a.state_id));
     if (a.state_code) setStateCode(s(a.state_code));
     if (a.city) setCity(s(a.city));
+    if (a.postal_code) setPincode(s(a.postal_code));
     if (a.google_location) setGoogleLocation(s(a.google_location));
     supplierContacts.prefill({ name: s(a.contact_name), phone: s(a.contact_no), email: s(a.email) });
     // eslint-disable-next-line react-hooks/exhaustive-deps

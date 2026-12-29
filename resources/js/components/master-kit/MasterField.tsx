@@ -104,10 +104,14 @@ export function MasterFieldSkeleton({ label = 60, height = 38 }: { label?: numbe
 }
 
 /** Small status line under a box. */
-export function MasterAutoInput({ value, tag = 'AUTO', label }: { value: string; tag?: string; label?: string }) {
+export function MasterAutoInput({ value, tag = 'AUTO', label, placeholder }: {
+  value: string; tag?: string; label?: string;
+  /** Shown greyed (with a grey tag) until there is a value. */
+  placeholder?: string;
+}) {
   return (
-    <div className="mk-auto">
-      <input className="mk-auto__in" value={value} readOnly tabIndex={-1} aria-label={label ? `${label} (generated automatically)` : undefined}
+    <div className={cx('mk-auto', placeholder != null && !value && 'is-empty')}>
+      <input className="mk-auto__in" value={value} placeholder={placeholder} readOnly tabIndex={-1} aria-label={label ? `${label} (generated automatically)` : undefined}
         onMouseDown={e => e.preventDefault()} />
       <span className="mk-auto__tag" aria-hidden="true">{tag}</span>
     </div>
