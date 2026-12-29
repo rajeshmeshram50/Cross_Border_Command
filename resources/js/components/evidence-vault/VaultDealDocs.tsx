@@ -97,12 +97,6 @@ const tabDocs = (p: VaultDealDocsSource, tab: PartyTab): VaultShipmentDoc[] => {
 const tabParty = (p: VaultDealDocsSource, tab: PartyTab): ShipmentSendParty =>
   p.buyerIsConsignee ? (p.primaryParty === 'consignee' ? 'consignee' : 'buyer') : tab;
 
-export const vaultDealPickAll = (p: VaultDealDocsSource, cur?: VaultDealSelection | null): VaultDealSelection | null => {
-  const tab = startTab(p, cur);
-  const docs = tabDocs(p, tab).filter(selectableDoc);
-  return docs.length ? { docs, party: tabParty(p, tab) } : null;
-};
-
 export interface VaultDealDocsProps {
   buyer: VaultShipmentDoc[];
   consignee: VaultShipmentDoc[];

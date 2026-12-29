@@ -736,7 +736,6 @@ export default function CustomerEvidenceVaultModal({ open, customer, onClose, da
               partyCols={dealNeq ? VAULT_DEAL_BOTH_PARTIES : DEAL_PARTIES_EQ}
               ratioCols={VAULT_DEAL_RATIO_COLS}
               empty={<VaultEmpty title={caseRows.length ? 'No shipments in this view' : 'No shipments for this customer yet.'} />}
-              check={picks.checkFor(id => caseById.get(id)?.docs)}
               renderExpanded={d => {
                 const c = caseById.get(d.id);
                 return c ? <VaultDealDocs {...c.docs} selection={picks.get(d.id)} onSelection={s => picks.pick(d.id, s)} /> : null;
