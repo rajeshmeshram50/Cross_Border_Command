@@ -520,7 +520,7 @@ class AuthController extends Controller
             return response()->json(['message' => 'Current password is incorrect'], 422);
         }
 
-        if ($this->isPasswordReused($user, $request->password)) {
+        if ($this->isPasswordReused($user, $request->password, (string) $request->current_password)) {
             return response()->json([
                 'message' => $this->passwordReuseMessage(),
             ], 422);

@@ -166,7 +166,7 @@ class LeaveRequestNotification extends Notification implements ShouldQueue
     public static function notifiableFromEmployee(Employee $employee): mixed
     {
         if ($employee->user_id) {
-            $user = \App\Models\User::find($employee->user_id);
+            $user = \App\Support\RequestMemo::once('leave-notif:user:' . (int) $employee->user_id, fn () => \App\Models\User::find($employee->user_id));
             if ($user && $user->email) return $user;
         }
         if (!empty($employee->email)) {

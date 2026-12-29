@@ -116,7 +116,9 @@ const attFmtDate  = (iso: string) => {
   return isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
 };
 
-export default function AttendanceTab({ employeeId }: { employeeId: string }) {
+/** knownEmployeeId: the profile's numeric employee id, when the page already has it. The
+    regularization list then loads alongside the summary instead of waiting for it. */
+export default function AttendanceTab({ employeeId, knownEmployeeId = null }: { employeeId: string; knownEmployeeId?: number | null }) {
   const [data, setData] = useState<AttendancePanelResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState<string | null>(null);
@@ -135,7 +137,7 @@ export default function AttendanceTab({ employeeId }: { employeeId: string }) {
   const [regPageSize, setRegPageSize] = useState(5);
   const [regPage, setRegPage]         = useState(1);
   const [regTotal, setRegTotal]       = useState(0);
-  const numericEmployeeId = data?.employee?.id ?? null;
+  const numericEmployeeId = data?.employee?.id ?? knownEmployeeId ?? null;
   /* Which month the tab OPENS on, for an employee who has already left. (#87)
    *
    * The initial state above is always the current month, which is correct for

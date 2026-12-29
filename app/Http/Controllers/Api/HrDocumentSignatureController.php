@@ -632,7 +632,8 @@ class HrDocumentSignatureController extends Controller
                 $this->clearTurnNotifications($row);
                 StoreSignedDocumentPdf::dispatch($row->id)->afterCommit();
             }
-            $row->load(self::withRelations());
+            // Same relations as load(), read in one round trip (as store() does).
+            \App\Support\FetchTogether::eager([$row], self::withRelations());
 
             return response()->json($row);
         });
@@ -847,6 +848,8 @@ class HrDocumentSignatureController extends Controller
         }
         if (!$targets) return;
 
+        // Template and employee in one read (they were two lazy loads).
+        \App\Support\FetchTogether::eager([$row], array_values(array_filter(['template', 'employee'], fn ($r) => !$row->relationLoaded($r))));
         $tplName = $row->template?->name ?: 'a document';
         $docCode = $row->code ?: ('doc-' . $row->id);
         $by      = $actor?->name ?: 'A signer';
@@ -854,35 +857,43 @@ class HrDocumentSignatureController extends Controller
             ?: trim(($row->employee?->first_name ?? '') . ' ' . ($row->employee?->last_name ?? ''));
 
         DB::afterCommit(function () use ($row, $targets, $tplName, $docCode, $by, $subject, $reason) {
-            foreach (array_keys($targets) as $uid) {
-                try {
-                    DB::table('notifications')->insert([
-                        'id'              => (string) Str::uuid(),
-                        'type'            => 'App\\Notifications\\HrSignatureRequest',
-                        'notifiable_type' => User::class,
-                        'notifiable_id'   => $uid,
-                        'data'            => json_encode([
-                            'kind'          => 'rejected',
-                            'document_id'   => $row->id,
-                            'code'          => $docCode,
-                            'template'      => $tplName,
-                            'sender_name'   => $by,
-                            'employee_name' => $subject ?: null,
-                            'employee_code' => (string) ($row->employee?->emp_code ?? '') ?: null,
-                            'subject'       => "{$tplName} was declined"
-                                . ($subject ? " — {$subject}" : ''),
-                            'message'       => "{$docCode} · declined by {$by}: {$reason}",
-                            'reason'        => $reason,
-                            'url'           => '/inbox',
-                        ]),
-                        'read_at'    => null,
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ]);
-                } catch (\Throwable $e) {
-                    Log::warning('[hr-document-signatures] rejection notification insert failed', [
-                        'id' => $row->id, 'user' => $uid, 'err' => $e->getMessage(),
-                    ]);
+            $data = json_encode([
+                'kind'          => 'rejected',
+                'document_id'   => $row->id,
+                'code'          => $docCode,
+                'template'      => $tplName,
+                'sender_name'   => $by,
+                'employee_name' => $subject ?: null,
+                'employee_code' => (string) ($row->employee?->emp_code ?? '') ?: null,
+                'subject'       => "{$tplName} was declined"
+                    . ($subject ? " — {$subject}" : ''),
+                'message'       => "{$docCode} · declined by {$by}: {$reason}",
+                'reason'        => $reason,
+                'url'           => '/inbox',
+            ]);
+            $rows = array_map(fn ($uid) => [
+                'id'              => (string) Str::uuid(),
+                'type'            => 'App\\Notifications\\HrSignatureRequest',
+                'notifiable_type' => User::class,
+                'notifiable_id'   => $uid,
+                'data'            => $data,
+                'read_at'         => null,
+                'created_at'      => now(),
+                'updated_at'      => now(),
+            ], array_keys($targets));
+            // One insert for every target; if it fails, row by row as before, so one bad row
+            // does not cost the others their notification.
+            try {
+                DB::table('notifications')->insert($rows);
+            } catch (\Throwable $e) {
+                foreach ($rows as $one) {
+                    try {
+                        DB::table('notifications')->insert($one);
+                    } catch (\Throwable $e) {
+                        Log::warning('[hr-document-signatures] rejection notification insert failed', [
+                            'id' => $row->id, 'user' => $one['notifiable_id'], 'err' => $e->getMessage(),
+                        ]);
+                    }
                 }
             }
         });

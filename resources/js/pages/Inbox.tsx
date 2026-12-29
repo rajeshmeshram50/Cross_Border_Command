@@ -495,13 +495,15 @@ export default function Inbox() {
   };
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
+  const applyLeaves = (list: unknown) => {
+    const all = (Array.isArray(list) ? list : []) as Awaited<ReturnType<typeof leaveRequestsApi.approvals>>;
+    setLeaveRows(all.filter(r => r.status === 'Pending' && r.can_act_now));
+    setHistLeave(all.filter(r => (r.status === 'Approved' || r.status === 'Rejected') && r.approved_by === user?.id));
+  };
   const loadLeaves = async () => {
     setLeaveLoading(true);
     try {
-      const list = await leaveRequestsApi.approvals({ status: 'All' });
-      const all = Array.isArray(list) ? list : [];
-      setLeaveRows(all.filter(r => r.status === 'Pending' && r.can_act_now));
-      setHistLeave(all.filter(r => (r.status === 'Approved' || r.status === 'Rejected') && r.approved_by === user?.id));
+      applyLeaves(await leaveRequestsApi.approvals({ status: 'All' }));
     } catch (err: any) {
       console.warn('[Inbox] leave approvals load failed', err);
       setLeaveRows([]);
@@ -591,15 +593,15 @@ export default function Inbox() {
     }
     setLeaveActing({ id, verdict });
     try {
-      if (verdict === 'approve') {
-        await leaveRequestsApi.approve(id, comment || undefined);
-        toast.success('Leave approved', 'The employee will be notified.');
-      } else {
-        await leaveRequestsApi.reject(id, comment);
-        toast.success('Leave rejected', 'The employee will see your remark.');
-      }
+      /* The decision answers with the same approvals list loadLeaves() reads (with_list), so the
+         inbox repaints from this reply instead of a second request. */
+      const { data: r } = await api.post<{ list?: { data?: unknown } }>(`/leave-requests/${id}/${verdict}`,
+        { comment: verdict === 'approve' ? (comment || undefined) : comment, with_list: 1, list_status: 'All' });
+      if (verdict === 'approve') toast.success('Leave approved', 'The employee will be notified.');
+      else toast.success('Leave rejected', 'The employee will see your remark.');
       setLeaveComment(prev => { const next = { ...prev }; delete next[id]; return next; });
-      await loadLeaves();
+      if (Array.isArray(r?.list?.data)) applyLeaves(r.list.data);
+      else await loadLeaves();
       return true;
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || 'Action failed';

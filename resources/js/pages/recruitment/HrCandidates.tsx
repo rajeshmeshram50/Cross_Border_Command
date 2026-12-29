@@ -817,6 +817,17 @@ export default function HrCandidates() {
           const fd = new FormData();
           fd.append('file', file);
           fd.append('recruitment_id', String(recruitmentId));
+          /* with_overview: the header and this page of the list come back with the result, so the
+             reload below uses them instead of asking again (as an add does). */
+          const listParams = {
+            list_status_group: tab,
+            list_page: page + 1,
+            list_per_page: perPage,
+            ...(debouncedSearch ? { list_search: debouncedSearch } : {}),
+          };
+          const branch = activeBranchParam().branch_id;
+          fd.append('with_overview', '1');
+          for (const [k, v] of Object.entries({ ...listParams, ...(branch ? { branch_id: branch } : {}) })) fd.append('overview_' + k, String(v));
 
           try {
             const { data } = await api.post('/candidates/import', fd, {
@@ -827,6 +838,13 @@ export default function HrCandidates() {
             const errors  = Array.isArray(data?.errors) ? data.errors : [];
 
             if (created > 0) {
+              if (data?.overview && typeof data.overview === 'object') {
+                primedOverviewRef.current = {
+                  headKey: `${recruitmentId}:${dataVersion + 1}`,
+                  listKey: JSON.stringify({ with_list: 1, ...listParams }),
+                  data: data.overview,
+                };
+              }
               toast.success('Import complete', `${created} candidate${created === 1 ? '' : 's'} added${skipped ? ` · ${skipped} skipped` : ''}.`);
               reload();
             } else {

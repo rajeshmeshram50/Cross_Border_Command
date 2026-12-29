@@ -1622,7 +1622,9 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
       // Refresh the list table so the new row appears immediately. Wrapped
       // in try/catch so a stale-fetch failure doesn't surface a second
       // error toast right after the success one.
-      try { await refreshAdvances({ force: true }); } catch { /* swallow */ }
+      // Not awaited: the popup is closed and the toast shown; the list catches up in the background
+      // instead of holding the Submit button until both lists are back.
+      void refreshAdvances({ force: true }).catch(() => { /* swallow */ });
     } catch (err: any) {
       // Same surface-the-best-message pattern submitAllDrafts uses —
       // 422 field errors first, then top-level message, then a status
@@ -2266,7 +2268,9 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
               : { employee_code: profileEmpCode }),
           },
         }),
-        api.get('/expense-claims', { params: { scope: 'team' } }),
+        /* The Team list only shows on the user's own profile (see claimsForView); on anyone
+           else's profile it was downloaded (for HR: every claim in the tenant) and never used. */
+        isOwnProfile ? api.get('/expense-claims', { params: { scope: 'team' } }) : Promise.resolve({ data: [] }),
       ]);
       setApiClaims(Array.isArray(mineRes.data) ? mineRes.data : []);
       setTeamClaims(Array.isArray(teamRes.data) ? teamRes.data : []);
@@ -2327,7 +2331,8 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
               : { employee_code: profileEmpCode }),
           },
         }),
-        api.get('/advance-requests', { params: { scope: 'team' } }),
+        // As for claims: the Team list is shown on the user's own profile only.
+        isOwnProfile ? api.get('/advance-requests', { params: { scope: 'team' } }) : Promise.resolve({ data: [] }),
       ]);
       setApiAdvances(Array.isArray(mineRes.data) ? mineRes.data : []);
       setTeamAdvances(Array.isArray(teamRes.data) ? teamRes.data : []);
@@ -2713,7 +2718,8 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
         // Nothing went through — keep the modal open with all drafts intact.
         toast.error('Submit failed', failed.length > 1 ? `All ${failed.length} claims failed. ${failed[0].label}: ${failed[0].msg}` : failed[0].msg);
       }
-      await refreshClaims({ force: true });
+      // Background: the new rows are already in the list from the replies; this only re-syncs it.
+      void refreshClaims({ force: true }).catch(() => { /* the list keeps the rows it has */ });
     } finally {
       setClaimSubmitting(false);
     }
@@ -3296,7 +3302,7 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
            ComingSoonShell wrapper was removed; the panel below renders
            real /api/attendance/employee/{id}/summary data. ── */}
       {tab === 'attendance' && (
-        <AttendanceTab employeeId={employeeId} />
+        <AttendanceTab employeeId={employeeId} knownEmployeeId={profileEmployeeId} />
       )}
 
 

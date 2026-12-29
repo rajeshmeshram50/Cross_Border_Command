@@ -693,7 +693,8 @@ export default function ExpenseSettlementModal({
     try {
       const { data: r } = await api.post(`${basePath}/payments/${paymentId}/sync-zoho`);
       toast.success('Synced to Zoho', r?.message ?? 'Payment marked as synced to Zoho Books.');
-      const s = (await api.get<Summary>(`${basePath}/${claimId}/settlement`)).data;
+      // The expense sync answers with the settlement; the advance one may not, so fall back to the GET.
+      const s = (r?.settlement as Summary) ?? (await api.get<Summary>(`${basePath}/${claimId}/settlement`)).data;
       setSummary(s);
       /* Tell the list too (QA #187). The refetch above only repaints THIS
          modal, so the row behind it kept its old "Pending" Zoho status until

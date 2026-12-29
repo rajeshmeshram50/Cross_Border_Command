@@ -518,7 +518,8 @@ class HrDocumentTemplateController extends Controller
         // cache hit, not a live DOMPDF render (big templates take 20s+).
         \App\Jobs\WarmHrTemplatePdf::dispatch($row->id, $request->user()?->id)->afterCommit();
 
-        $row->load(self::WITH);
+        // resolveRow() loaded the trigger point already: read it again only if the update moved it.
+        if ($row->wasChanged('trigger_point_id') || !$row->relationLoaded('triggerPoint')) $row->load(self::WITH);
         // Client already holds the content it just sent; don't echo it back.
         $row->makeHidden('content_html');
         return response()->json($row);

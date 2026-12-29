@@ -24,7 +24,7 @@ final class SignerResolver
                 }
             }
             if ($emp->reporting_manager_user_id) {
-                $u = User::find($emp->reporting_manager_user_id);
+                $u = RequestMemo::once('signer:user:' . (int) $emp->reporting_manager_user_id, fn () => User::find($emp->reporting_manager_user_id));
                 if ($u) {
                     return [$u->id, $u->name ?: ('Reporting Manager (' . $u->email . ')'), self::designationForUser($u->id)];
                 }
@@ -65,23 +65,24 @@ final class SignerResolver
     {
         if (!$emp->branch_id) return null;
 
-        return User::where('client_id', $emp->client_id)
+        // Per request: one send resolves its signers twice (workflow, then the document's tokens).
+        return RequestMemo::once('signer:branch-admin:' . (int) $emp->client_id . ':' . (int) $emp->branch_id, fn () => User::where('client_id', $emp->client_id)
             ->where('branch_id', $emp->branch_id)
             ->where('user_type', 'branch_user')
             ->where('status', 'active')
             ->orderBy('id')
-            ->first();
+            ->first());
     }
 
     private static function clientAdmin(Employee $emp): ?User
     {
         if (!$emp->client_id) return null;
 
-        return User::where('client_id', $emp->client_id)
+        return RequestMemo::once('signer:client-admin:' . (int) $emp->client_id, fn () => User::where('client_id', $emp->client_id)
             ->where('user_type', 'client_admin')
             ->where('status', 'active')
             ->orderBy('id')
-            ->first();
+            ->first());
     }
 
     public static function designationOf(Employee $emp): ?string
@@ -91,9 +92,10 @@ final class SignerResolver
 
     public static function designationForUser(int $userId): ?string
     {
-        $emp = Employee::with('designation')->where('user_id', $userId)->first();
-
-        return $emp ? self::designationOf($emp) : null;
+        return RequestMemo::once('signer:designation:' . $userId, function () use ($userId) {
+            $emp = Employee::with('designation')->where('user_id', $userId)->first();
+            return $emp ? self::designationOf($emp) : null;
+        });
     }
 
     public static function name(string $roleName, Employee $emp): string

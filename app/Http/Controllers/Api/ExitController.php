@@ -360,7 +360,9 @@ class ExitController extends Controller
             return $row;
         });
 
-        $this->sendFarewellEmail($employee, $row);
+        /* The farewell mail goes out once the reply has left (same process, no queue worker
+           needed): an SMTP send inside the request was most of the Complete Exit wait. */
+        app()->terminating(fn () => $this->sendFarewellEmail($employee, $row));
 
         $row->load(['manager:id,first_name,middle_name,last_name,display_name,emp_code']);
         return response()->json([

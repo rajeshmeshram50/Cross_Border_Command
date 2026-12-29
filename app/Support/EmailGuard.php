@@ -54,17 +54,26 @@ final class EmailGuard
     /** A table's columns only change when a migration runs. */
     private const COLUMNS_TTL_SECONDS = 86400;
 
+    /* Every table's columns sit in ONE cache entry: with a database cache store each read is a
+       query, and an employee / candidate save asks for about six tables. */
+    private const COLUMNS_CACHE_KEY = 'schema:cols:emailguard';
+    private static bool $columnsLoaded = false;
+
     private static function columnsOf(string $table): array
     {
+        if (!self::$columnsLoaded) {
+            self::$columnsLoaded = true;
+            try {
+                $all = Cache::get(self::COLUMNS_CACHE_KEY);
+                if (is_array($all)) self::$columns = $all + self::$columns;
+            } catch (\Throwable $e) { /* computed below */ }
+        }
         if (!array_key_exists($table, self::$columns)) {
             try {
-                self::$columns[$table] = Cache::remember(
-                    'schema:cols:' . $table,
-                    self::COLUMNS_TTL_SECONDS,
-                    fn () => array_flip(Schema::getColumnListing($table)),
-                );
+                self::$columns[$table] = array_flip(Schema::getColumnListing($table));
+                Cache::put(self::COLUMNS_CACHE_KEY, self::$columns, self::COLUMNS_TTL_SECONDS);
             } catch (\Throwable $e) {
-                self::$columns[$table] = [];
+                return []; // not cached: a later call tries again
             }
         }
         return self::$columns[$table];
