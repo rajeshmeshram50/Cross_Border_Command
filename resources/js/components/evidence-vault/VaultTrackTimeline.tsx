@@ -145,7 +145,8 @@ export default function VaultTrackTimeline(p: Props) {
 
   const events: Step[] = [];
   if (viewedAt !== null) events.push({ icon: MasterIcon.eye(), title: 'Viewed by Signer', desc: 'Document opened and reviewed via the e-sign link.', at: viewedAt, who: signer, state: 'done' });
-  if (rem > 0) events.push({ icon: VAULT_ICON.bell, title: rem === 1 ? 'Reminder 1 Sent' : `${rem} Reminders Sent`, desc: rem === 1 ? `First follow-up — no response since the e-sign link was shared. Sent to ${signer}.` : `Follow-ups while the signature was pending — the latest went to ${signer}.`, at: lastRem, state: 'done', tone: 'amber', follow: true });
+  const reminder = (k: number): Step => ({ icon: VAULT_ICON.bell, title: `Reminder ${k} of ${rem} Sent`, desc: k === 1 ? `First follow-up — no response since the e-sign link was shared. Sent to ${signer}.` : `Follow-up ${k} — still awaiting signature after reminder ${k - 1}. Sent to ${signer}.`, at: k === rem ? lastRem : null, state: 'done', tone: 'amber', follow: true });
+  if (rem > 0) events.push(reminder(rem));
   if (data?.delivery_failed) events.push({ icon: VAULT_ICON.warning, title: 'Delivery Failed', desc: `The e-sign email could not be delivered to ${(data.undelivered_recipients ?? []).join(', ') || signer}. Correct the address, then resend.`, at: failedAt, state: 'done', tone: 'red' });
   if (declined && sent) events.push({ icon: VAULT_ICON.ban, title: 'Declined by Signer', ...declineStep(data?.decline_reason, 'The signer declined the document.'), at: declinedAt, who: signer, state: 'done', tone: 'red' });
   if (recalled && sent) events.push({ icon: VAULT_ICON.ban, title: 'Recalled', desc: data?.recall_reason || 'The request was recalled before it was signed.', at: ms(data?.recalled_at), state: 'done', tone: 'red' });
@@ -154,6 +155,10 @@ export default function VaultTrackTimeline(p: Props) {
     events.push({ icon: VAULT_ICON.tick, title: 'Stored in Evidence Vault', desc: `Signed copy archived against ${p.context || 'the transaction'}.`, at: signedAt, who: 'System', state: 'done', tone: 'green' });
   }
   events.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+  if (rem > 1) {
+    const at = events.findIndex(e => e.follow);
+    events.splice(at, 0, ...Array.from({ length: rem - 1 }, (_, i) => reminder(i + 1)));
+  }
   if (signed && viewedAt === null) {
     const at = events.findIndex(e => e.title === 'Document Signed');
     events.splice(at < 0 ? events.length : at, 0, { icon: MasterIcon.eye(), title: 'Viewed by Signer', desc: 'Document opened and reviewed via the e-sign link.', at: null, who: signer, state: 'done' });
