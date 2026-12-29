@@ -105,7 +105,6 @@ export function VaultRatioCell({ r }: { r: VaultRatio }) {
     <span className={`evv-ratio is-${ratioTone(r)}`}>
       <MkPill tone={RATIO_PILL[ratioTone(r)]}>{done}/{total}</MkPill>
       <span className="evv-ratio__bar"><b style={{ width: `${Math.min(100, Math.max(0, r.pct))}%` }} /></span>
-      <span className="evv-ratio__pc">{r.pct}%</span>
     </span>
   );
 }
