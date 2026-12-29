@@ -9,7 +9,6 @@ import { MkPill, type MkTone } from '../master-kit/MasterCells';
 import { useToast } from '../../contexts/ToastContext';
 import { saveApiBlob } from '../../utils/downloadFile';
 import { formatDmy } from '../../utils/formatDmy';
-import CtcSignatoryPicker, { type CtcSignContact, type CtcSignatoryParty } from '../../pages/clm/operations/CtcSignatoryPicker';
 import '../../pages/clm/operations/ctcEsign.css';
 import '../../pages/clm/document-masters/clm-library.css';
 import { VAULT_ICON } from './vaultIcons';
@@ -123,7 +122,6 @@ export default function VaultESignRequest(p: Props) {
   const [emails, setEmails] = useState<Record<string, string>>({});
   const [contactsReady, setContactsReady] = useState(false);
   const [contactLists, setContactLists] = useState<Record<string, Contact[]>>({});
-  const [pickOpen, setPickOpen] = useState(false);
   const [docKey, setDocKey] = useState(p.active ?? p.selected?.[0] ?? eligible[0]?.key ?? p.docs[0]?.key ?? '');
   const [bulk, setBulk] = useState<string[]>(() => (p.selected ?? []).filter(k => eligible.some(d => d.key === k)));
   const [allBoxes, setAllBoxes] = useState<VaultESignBoxes>({});
@@ -402,7 +400,7 @@ export default function VaultESignRequest(p: Props) {
   const targets = bulk.length ? p.docs.filter(d => bulk.includes(d.key)) : (doc && editable ? [doc] : []);
   const readyCount = targets.filter(d => !reasonOf(d)).length;
   const ready = contactsReady && targets.length > 0 && readyCount === targets.length && !(!bulk.length && old);
-  const startSend = () => { if (!ready) return; if (pickParties.length) setPickOpen(true); else void send({}); };
+  const startSend = () => { if (ready) void send(); };
   const placedCount = doc ? placedOn(doc) : 0;
   const locked = doc?.locked;
   const remindCount = doc ? (reminded[doc.key] ?? doc.reminders ?? 0) : 0;
@@ -413,29 +411,19 @@ export default function VaultESignRequest(p: Props) {
   const allOn = eligible.length > 0 && bulk.length === eligible.length;
 
   const toggleBulk = (k: string, on: boolean) => setBulk(prev => (on ? [...prev.filter(x => x !== k), k] : prev.filter(x => x !== k)));
-  const pickRoles = Array.from(new Set(targets.filter(d => d.needsEmail).flatMap(d => d.roles))).filter(r => p.parties[r]);
-  const pickParties: CtcSignatoryParty[] = pickRoles.map(k => {
-    const s = p.parties[k];
-    const list = (contactLists[k] ?? []).filter(c => c.name || c.email);
-    const contacts: CtcSignContact[] = list.length
-      ? list.map(c => ({ name: String(c.name || c.email || ''), title: c.designation || 'Authorised Signatory', email: c.email ? String(c.email) : undefined, phone: c.phone ? String(c.phone) : undefined, primary: !!c.is_primary }))
-      : (s.email ? [{ name: s.name, title: 'Authorised Signatory', email: s.email, primary: true }] : []);
-    return { key: k, name: s.name, role: s.kind, code: s.sourceId !== undefined && s.sourceId !== null ? String(s.sourceId) : undefined, contacts };
-  });
-  const pickInitial = Object.fromEntries(pickParties.map(pp => { const i = pp.contacts.findIndex(c => c.primary && c.email); return [pp.key, i >= 0 ? i : pp.contacts.findIndex(c => c.email)]; }).filter(([, i]) => (i as number) >= 0));
+  const contactOf = (k: string) => { const list = contactLists[k] ?? []; return list.find(c => c.is_primary && c.email) ?? list.find(c => c.email); };
 
-  const send = async (picked: Record<string, CtcSignContact>) => {
+  const send = async () => {
     if (sending || !ready) return;
     setSending(true);
     try {
-      const signerMap = Object.fromEntries(roleKeys.map(k => [k, { name: picked[k]?.name || p.parties[k].name, email: String(picked[k]?.email || emails[k] || '') }]));
+      const signerMap = Object.fromEntries(roleKeys.map(k => [k, { name: contactOf(k)?.name || p.parties[k].name, email: String(emails[k] || '') }]));
       const edits: VaultESignEdits = Object.fromEntries(targets.flatMap(d => {
         const last = versOf(d).filter(x => !x.draft).pop();
         return last ? [[d.key, last.body]] : [];
       }));
       const msg = await p.onSend(targets, signerMap, allBoxes, edits);
       toast.success('Sent for signing', msg);
-      setPickOpen(false);
       p.onSent();
     } catch (e) {
       const m = (e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? (e instanceof Error ? e.message : '');
@@ -829,10 +817,6 @@ export default function VaultESignRequest(p: Props) {
         <VaultDeclineReason name={doc.title} code={doc.code} sigId={doc.sigId ?? null} optional={doc.required === false} agreement={doc.kind === 'Agreements'}
           context={r.shipment || r.opportunity} onClose={() => setReasonOpen(false)} onView={() => setReasonOpen(false)}
           onResend={ready ? () => { setReasonOpen(false); startSend(); } : undefined} />
-      )}
-      {pickOpen && (
-        <CtcSignatoryPicker code={r.opportunity || r.shipment || ''} title={targets.length === 1 ? targets[0].title : `${targets.length} documents`} parties={pickParties} initial={pickInitial}
-          busy={sending} zIndex={(p.zIndex ?? 9080) + 40} onClose={() => { if (!sending) setPickOpen(false); }} onSend={picked => void send(picked)} />
       )}
     </div>,
     document.body,
