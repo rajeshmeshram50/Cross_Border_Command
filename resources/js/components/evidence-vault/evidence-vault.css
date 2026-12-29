@@ -313,9 +313,6 @@
 @keyframes evvSpin { to { transform: rotate(360deg); } }
 
 .evv-deal.mk-tblwrap > .mk-tbl > tbody > tr.is-open > td { background: #f0fbfd; border-bottom-color: #d7eff5; }
-.evv-deal.mk-tblwrap > .mk-tbl > tbody > :is(tr.is-open, tr.evv-deal__sub) > td:first-child { position: relative; }
-.evv-deal.mk-tblwrap > .mk-tbl > tbody > :is(tr.is-open, tr.evv-deal__sub) > td:first-child::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 4px; background: linear-gradient(180deg, #22d3ee, #17b5d4); }
-.evv-deal.mk-tblwrap > .mk-tbl > tbody > tr.evv-deal__sub > td:first-child::before { background: linear-gradient(180deg, #17b5d4, #0891b2); }
 .evv-deal__ctl { display: inline-flex; align-items: center; gap: 8px; }
 .evv-deal__arr {
   display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
