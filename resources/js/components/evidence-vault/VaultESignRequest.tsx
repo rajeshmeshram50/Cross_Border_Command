@@ -14,7 +14,7 @@ import '../../pages/clm/operations/ctcEsign.css';
 import '../../pages/clm/document-masters/clm-library.css';
 import { VAULT_ICON } from './vaultIcons';
 import { remindSignature, saveSignatureFile, type VaultSignFile } from './vaultSignActions';
-import type { VaultDocBody, VaultDocSource } from './VaultDocEditor';
+import type { VaultDocBody, VaultDocParty, VaultDocSource } from './VaultDocEditor';
 import VaultDeclineReason from './VaultDeclineReason';
 
 const VaultDocEditor = lazy(() => import('./VaultDocEditor'));
@@ -33,6 +33,7 @@ export type VaultESignDoc = {
   generated?: string;
   required?: boolean;
   roles: string[];
+  placeholderParties?: VaultDocParty[];
   needsEmail: boolean;
   blocked?: string;
   locked?: 'signed' | 'sent';
@@ -801,7 +802,7 @@ export default function VaultESignRequest(p: Props) {
         <Suspense fallback={null}>
           <VaultDocEditor vault={p.vault} title={doc.title} code={doc.code} kind={doc.kind} status={doc.status}
             from={editing.from} latest={editing.from === latestV} savesAs={draft ? draft.v : latestV + 1} updatesDraft={!!draft}
-            source={editing.source} onSave={saveEdit}
+            source={editing.source} parties={doc.placeholderParties} onSave={saveEdit}
             onCancel={dirty => { setEditing(null); if (dirty) toast.info('Edits discarded', 'No new version was created.'); }} />
         </Suspense>
       )}

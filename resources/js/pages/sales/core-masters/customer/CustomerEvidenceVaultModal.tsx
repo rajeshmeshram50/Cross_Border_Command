@@ -1154,6 +1154,7 @@ export function ShipmentDocSendForSignature({ vault, deal, target, onClose, onSe
             generated: vaultDay(d.generated_at),
             required: !isOptional(d),
             roles,
+            placeholderParties: deal?.single ? ['customer', 'consignee'] : roles.map(r => (r === 'consignee' ? 'consignee' : 'customer')),
             needsEmail: !d.pi_id && !isAgreement(d),
             blocked,
             locked: d.status === 'Signed' ? 'signed' : !ok && d.status === 'Pending' && sigId ? 'sent' : undefined,

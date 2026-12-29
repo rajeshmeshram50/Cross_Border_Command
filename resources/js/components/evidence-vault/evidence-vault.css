@@ -377,6 +377,8 @@
 .evv-dd__tbl .mk-tbl tbody tr.is-sel td { background: #f0fdff; }
 .evv-dd__tbl .mk-tbl tbody tr:last-child td { border-bottom: 0; }
 .evv-dd__doc { display: block; min-width: 0; }
+.evv-ph { display: contents; }
+.evv-ph .cde-ph-i.is-used .cde-ph-i__a { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, linear-gradient(135deg, #047857 0%, #059669 55%, #10b981 100%); }
 .evv-dd__codesk { display: inline-block; width: 72px; height: 20px; border-radius: 6px; }
 .evv-chk-wrap { display: inline-flex; vertical-align: middle; }
 .evv-chk { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0; cursor: pointer; }
