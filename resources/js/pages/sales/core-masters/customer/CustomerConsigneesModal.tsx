@@ -2,12 +2,12 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import AddCustomerModalShimmer from './AddCustomerModalShimmer';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmon, parseDate, WA_GLYPH, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
+import { compliantOf, riskOf, PartyInfoPopup, dmon, parseDate, WA_GLYPH, PartyFlagPill, PartySegCell, partySeg, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupAction, MasterChoices, MasterChoice, MasterMapPopup,
-  MkSr, MkCode, MkTag, MkStack, MkId, MkRow, MkPill, MkBadge, MkEntity, MkPerson, MkPlace, MkLine, MkLineSep,
+  MkSr, MkCode, MkStack, MkId, MkRow, MkPill, MkBadge, MkEntity, MkPerson, MkPlace, MkLine, MkLineSep,
   MkDash, MkActions, MkAction, MkClip, MasterField, MasterPicker, type MasterColumn, type MasterPickOption, MasterIcon,
 } from '../../../../components/master-kit';
 
@@ -232,22 +232,8 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     {
       key: 'seg', label: 'Consignee Segment', width: 128,
       render: r => {
-        const segs = segsOf(r);
-        const seg = segs[0];
-        if (!seg) return <MkDash />;
-        const reg = seg.regulatory_status ? (isHighReg(seg.regulatory_status) ? 'hi' : 'lo') : null;
-        return (
-          <MkStack>
-            <MkTag title={seg.name}>{seg.name}</MkTag>
-            {seg.code && <MkId>{seg.code}</MkId>}
-            {reg && <PartyRegPill reg={reg} />}
-            {segs.length > 1 && (
-              <MkBadge title={`View all ${segs.length} segments`} onClick={() => setSegPop({ code: r.id, name: r.company, segs: segs.map(sg => ({ name: sg.name, code: sg.code ?? '', reg: sg.regulatory_status ? (isHighReg(sg.regulatory_status) ? 'hi' as const : 'lo' as const) : null })) })}>
-                +{segs.length - 1} more
-              </MkBadge>
-            )}
-          </MkStack>
-        );
+        const segs = segsOf(r).map(partySeg);
+        return <PartySegCell segs={segs} onMore={() => setSegPop({ code: r.id, name: r.company, segs })} />;
       },
     },
     {

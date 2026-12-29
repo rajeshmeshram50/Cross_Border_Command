@@ -194,6 +194,23 @@ export const riskOf = (r?: string | null) => {
   return v.charAt(0).toUpperCase() + v.slice(1).toLowerCase();
 };
 export const isHighReg = (s?: string | null) => String(s ?? '').toLowerCase().startsWith('high');
+
+export type PartySeg = { name: string; code: string; reg: 'hi' | 'lo' | null };
+export const partySeg = (s: { name: string; code?: string | null; regulatory_status?: string | null }): PartySeg =>
+  ({ name: s.name, code: s.code ?? '', reg: s.regulatory_status ? (isHighReg(s.regulatory_status) ? 'hi' : 'lo') : null });
+
+export function PartySegCell({ segs, onMore }: { segs: PartySeg[]; onMore: () => void }) {
+  const seg = segs[0];
+  if (!seg) return <MkDash />;
+  return (
+    <MkStack>
+      <MkTag title={seg.name}>{seg.name}</MkTag>
+      {seg.code && <MkId>{seg.code}</MkId>}
+      {seg.reg && <PartyRegPill reg={seg.reg} />}
+      {segs.length > 1 && <span className="pty-seg-more"><MkBadge title={`View all ${segs.length} segments`} onClick={onMore}>+{segs.length - 1} more</MkBadge></span>}
+    </MkStack>
+  );
+}
 export const dmon = (d: Date | null) => d ? formatDmy(d) : '';
 export const parseDate = (s?: string | null): Date | null => {
   if (!s) return null;
@@ -424,18 +441,7 @@ export function partyColumns<R extends PartyListRow>(o: {
     },
     seg: {
       key: 'seg', label: `${o.noun} Segment`, width: o.widths.seg,
-      render: r => {
-        const seg = r.segs[0];
-        if (!seg) return <MkDash />;
-        return (
-          <MkStack>
-            <MkTag title={seg.name}>{seg.name}</MkTag>
-            {seg.code && <MkId>{seg.code}</MkId>}
-            {seg.reg && <PartyRegPill reg={seg.reg} />}
-            {r.segs.length > 1 && <MkBadge title={`View all ${r.segs.length} segments`} onClick={() => o.onMore(r, 'seg')}>+{r.segs.length - 1} more</MkBadge>}
-          </MkStack>
-        );
-      },
+      render: r => <PartySegCell segs={r.segs} onMore={() => o.onMore(r, 'seg')} />,
     },
     flag: { key: 'flag', label: 'Classification & Flags', width: o.widths.flag, render: r => <PartyFlagPill flag={r.flag} /> },
     loc: {

@@ -3,12 +3,12 @@ import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import { ic, I, mapErrorOf, PartyLocCell } from '../customer/CustomerConsigneesModal';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, dmon, parseDate, contactsOf, WA_GLYPH, type PartyContact, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
+import { compliantOf, riskOf, PartyInfoPopup, dmon, parseDate, contactsOf, WA_GLYPH, type PartyContact, PartyFlagPill, PartySegCell, partySeg, type PartySeg, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import AddCustomerModalShimmer from '../customer/AddCustomerModalShimmer';
 import {
   MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupAction, MasterChoices, MasterChoice, MasterMapPopup,
-  MasterField, MasterPicker, MkSr, MkCode, MkTag, MkStack, MkId, MkPill, MkBadge, MkEntity, MkPerson, MkLine,
+  MasterField, MasterPicker, MkSr, MkCode, MkPill, MkBadge, MkEntity, MkPerson, MkLine,
   MkDash, MkActions, MkAction, MkClip, type MasterColumn, type MasterPickOption, MasterIcon,
 } from '../../../../components/master-kit';
 
@@ -54,7 +54,6 @@ const segsOf = (r: CuRow): SegRow[] => r.segments.length
   : String(r.segment || '').split(',').map(s => s.trim()).filter(Boolean).map(name => ({ name }));
 const initials = (n: string) => String(n || '?').split(/\s+/).filter(w => /\w/.test(w)).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
 const statusOf = (r: CuRow) => compliantOf(r.classification || '', riskOf(r.risk));
-const segInfo = (sg: SegRow) => ({ name: sg.name, code: sg.code ?? '', reg: sg.regulatory_status ? (isHighReg(sg.regulatory_status) ? 'hi' as const : 'lo' as const) : null });
 const USERS = <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>;
 
 /* This consignee's side (origin) of its linked customers, by db id (chunks of 200, the list API's page
@@ -82,7 +81,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
   const [originTotal, setOriginTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [linkedIds, setLinkedIds] = useState<number[]>([]);
-  const [listPop, setListPop] = useState<{ kind: 'seg' | 'contact'; code: string; name: string; segs: ReturnType<typeof segInfo>[]; contacts: PartyContact[] } | null>(null);
+  const [listPop, setListPop] = useState<{ kind: 'seg' | 'contact'; code: string; name: string; segs: PartySeg[]; contacts: PartyContact[] } | null>(null);
   const [step, setStep] = useState<'list' | 'choose' | 'link'>('list');
   const [choice, setChoice] = useState<'new' | 'link'>('new');
   const [addOpen, setAddOpen] = useState(false);
@@ -173,20 +172,8 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
     {
       key: 'seg', label: 'Customer Segment', width: 145,
       render: r => {
-        const segs = segsOf(r);
-        const seg = segs[0];
-        if (!seg) return <MkDash />;
-        const info = segInfo(seg);
-        return (
-          <MkStack>
-            <MkTag title={seg.name}>{seg.name}</MkTag>
-            {seg.code && <MkId>{seg.code}</MkId>}
-            {info.reg && <PartyRegPill reg={info.reg} />}
-            {segs.length > 1 && (
-              <MkBadge title={`View all ${segs.length} segments`} onClick={() => setListPop({ kind: 'seg', code: r.id, name: r.company, segs: segs.map(segInfo), contacts: [] })}>+{segs.length - 1} more</MkBadge>
-            )}
-          </MkStack>
-        );
+        const segs = segsOf(r).map(partySeg);
+        return <PartySegCell segs={segs} onMore={() => setListPop({ kind: 'seg', code: r.id, name: r.company, segs, contacts: [] })} />;
       },
     },
     {
