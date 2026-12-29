@@ -16,6 +16,7 @@ use App\Models\P2p\SourcingProductSupplier;
 use App\Models\P2p\SourcingTarget;
 use App\Models\P2p\Supplier as P2pSupplier;
 use App\Models\Product;
+use App\Models\ProductVendorMap;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Support\MasterVisibility;
@@ -263,14 +264,24 @@ class SourcingController extends Controller
         $user = $request->user();
 
         $branch = ($user->branch_id ?: null) ?: ($request->integer('branch_id') ?: null);
-        $rows = Product::where('client_id', $user->client_id)
+        $products = Product::where('client_id', $user->client_id)
             ->when($branch, fn ($q) => $q->where('branch_id', $branch))
             ->select(self::PRODUCT_COLUMNS)->with(self::PRODUCT_RELATIONS)
-
             ->orderByRaw("NULLIF(regexp_replace(product_code, '[^0-9]', '', 'g'), '')::int ASC NULLS LAST")
             ->orderBy('product_code')
-            ->get()
-            ->map(fn ($p) => ['id' => $p->id, 'code' => $this->padCode($p->product_code), 'name' => $p->name] + $this->productInfo($p));
+            ->get();
+
+        // Active suppliers mapped to each product, counted in one query for the whole list.
+        $supplierCounts = ProductVendorMap::query()
+            ->join('vendors as v', 'v.id', '=', 'product_vendor_maps.vendor_id')
+            ->whereNull('v.deleted_at')
+            ->whereRaw('LOWER(v.status) = ?', ['active'])
+            ->whereIn('product_vendor_maps.product_id', $products->pluck('id'))
+            ->groupBy('product_vendor_maps.product_id')
+            ->selectRaw('product_vendor_maps.product_id, COUNT(DISTINCT product_vendor_maps.vendor_id) AS c')
+            ->pluck('c', 'product_id');
+
+        $rows = $products->map(fn ($p) => ['id' => $p->id, 'code' => $this->padCode($p->product_code), 'name' => $p->name, 'supplierCount' => (int) ($supplierCounts[$p->id] ?? 0)] + $this->productInfo($p));
         return $this->ok($rows);
     }
 
