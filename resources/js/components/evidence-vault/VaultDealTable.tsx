@@ -102,9 +102,8 @@ const RATIO_PILL: Record<VaultRatioTone, MkTone> = { ok: 'green', warn: 'amber',
 export function VaultRatioCell({ r }: { r: VaultRatio }) {
   const { done, total } = ratioParts(r);
   return (
-    <span className={`evv-ratio is-${ratioTone(r)}`}>
+    <span className="evv-ratio">
       <MkPill tone={RATIO_PILL[ratioTone(r)]}>{done}/{total}</MkPill>
-      <span className="evv-ratio__bar"><b style={{ width: `${Math.min(100, Math.max(0, r.pct))}%` }} /></span>
     </span>
   );
 }
