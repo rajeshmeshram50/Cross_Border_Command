@@ -285,7 +285,7 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
         rows={shown}
         rowKey={(d, i) => `${docKey(d)}-${start + i}`}
         rowClassName={d => (picked.includes(docKey(d)) && selectable(d) ? 'is-sel' : undefined)}
-        empty={<VaultEmpty title={single ? 'No documents yet' : TAB_EMPTY[party]} />}
+        empty={<VaultEmpty title={single ? 'No case documents yet' : TAB_EMPTY[party]} />}
       />
       {pageSize && docs.length > 0 && (
         <TableFooter plain total={docs.length} page={cur} pageSize={pageSize} onPage={setPage} unit="documents" />

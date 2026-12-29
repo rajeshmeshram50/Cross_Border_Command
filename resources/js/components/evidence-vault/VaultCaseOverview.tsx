@@ -204,7 +204,7 @@ export function VaultCaseOverview<K extends string>({ code, name, modes, initial
                   rows={shown}
                   rowKey={r => r.deal.id}
                   onRowClick={pick}
-                  empty={<VaultEmpty title="No documents yet" />}
+                  empty={<VaultEmpty title="No case documents yet" />}
                 />
               </MasterPopupTableBox>
               {list.length > 0 && (
