@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Tooltip from '../ui/Tooltip';
+import TableFooter from '../ui/TableFooter';
 import { MasterIcon } from './MasterIcon';
 import './MasterFilterDrawer.css';
 
@@ -90,12 +91,16 @@ function QuickTile(props: { title: string; sub: string; icon: ReactNode; on?: bo
 
 type Chip = { id: string; group: string; label: string; onRemove: () => void };
 const APPLIED_SHOWN = 2;
+const APPLIED_PAGE_SIZE = 5;
 
 /** Applied Filters strip: first chips, then "+N more" opening the Applied Filters popup. */
 function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: string; popupSub: string; onClearAll: () => void; popupClassName?: string }) {
   const [popOpen, setPopOpen] = useState(false);
+  const [page, setPage] = useState(1);
   const { chips } = props;
   useEffect(() => { if (!props.drawerOpen || chips.length === 0) setPopOpen(false); }, [props.drawerOpen, chips.length]);
+  const pageSafe = Math.min(page, Math.max(1, Math.ceil(chips.length / APPLIED_PAGE_SIZE)));
+  const start = (pageSafe - 1) * APPLIED_PAGE_SIZE;
   return (
     <div className="mk-fx-applied">
       {chips.length === 0 ? (
@@ -117,7 +122,7 @@ function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: st
               </Tooltip>
             ))}
             {chips.length > APPLIED_SHOWN && (
-              <button type="button" className="mk-fx-applied__more" onClick={e => { e.stopPropagation(); setPopOpen(true); }}>
+              <button type="button" className="mk-fx-applied__more" onClick={e => { e.stopPropagation(); setPage(1); setPopOpen(true); }}>
                 +{chips.length - APPLIED_SHOWN} more
               </button>
             )}
@@ -147,9 +152,9 @@ function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: st
                   <table className="mk-afp-tbl">
                     <thead><tr><th>Sr. No</th><th>Filter Fields</th><th>Value</th><th>Action</th></tr></thead>
                     <tbody>
-                      {chips.map((t, i) => (
+                      {chips.slice(start, start + APPLIED_PAGE_SIZE).map((t, i) => (
                         <tr key={t.id}>
-                          <td><span className="mk-afp-sr">{i + 1}</span></td>
+                          <td><span className="mk-afp-sr">{start + i + 1}</span></td>
                           <td className="mk-afp-f">{t.group}</td>
                           <td><Tooltip label={t.label} zIndex={2000030}><span className="mk-afp-v">{t.label}</span></Tooltip></td>
                           <td>
@@ -164,6 +169,7 @@ function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: st
                     </tbody>
                   </table>
                 </div>
+                <TableFooter plain total={chips.length} page={pageSafe} pageSize={APPLIED_PAGE_SIZE} onPage={setPage} unit={chips.length === 1 ? 'filter' : 'filters'} />
               </div>
             </div>
             <div className="mk-afp-ft">

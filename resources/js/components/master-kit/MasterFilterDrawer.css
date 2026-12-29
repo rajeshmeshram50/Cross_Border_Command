@@ -170,6 +170,7 @@
   background: linear-gradient(rgba(34, 211, 238, .16), rgba(34, 211, 238, .16)) 0 39px / 100% 1px no-repeat, linear-gradient(rgba(34, 211, 238, .1), rgba(34, 211, 238, .1)) 0 0 / 100% 39px no-repeat, linear-gradient(#0f1d25, #0f1d25) 0 0 / 100% 39px no-repeat, transparent;
 }
 .mk-afp-tw, [data-bs-theme="dark"] .mk-afp-tw { scrollbar-width: auto; scrollbar-color: auto; }
+.mk-afp-card .wl-pg.is-plain { flex: 0 0 auto; margin-top: 8px; padding-bottom: 0; }
 .mk-afp-tw::-webkit-scrollbar { width: 6px; height: 6px; }
 .mk-afp-tw::-webkit-scrollbar-track { margin-top: 40px; margin-bottom: 6px; background: transparent; }
 .mk-afp-tw::-webkit-scrollbar-thumb { background: #b6e3ec; border-radius: 99px; }
@@ -197,7 +198,7 @@
   transition: background .15s, color .15s, border-color .15s;
 }
 .mk-afp-del:hover { color: #fff; border-color: #dc2626; background: #dc2626; }
-.mk-afp-ft { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 20px; background: linear-gradient(180deg, #fbfeff, #f1f9fb); }
+.mk-afp-ft { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 20px; border-top: 1px solid #e3f1f5; background: linear-gradient(180deg, #fbfeff, #f1f9fb); }
 .mk-afp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 22px; border-radius: 13px; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
 .mk-afp-btn--clear { border: 1px solid #fecaca; background: #fff; color: #dc2626; box-shadow: 0 1px 2px rgba(15, 23, 42, .06); }
 .mk-afp-btn--clear:hover { background: #fef2f2; }
@@ -237,7 +238,7 @@
 [data-bs-theme="dark"] .mk-afp-sr { background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .25); color: #67e8f9; }
 [data-bs-theme="dark"] .mk-afp-f { color: #f1f5f9; }
 [data-bs-theme="dark"] .mk-afp-v { background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .2); color: #67e8f9; }
-[data-bs-theme="dark"] .mk-afp-ft { background: rgba(255, 255, 255, .03); border-top: 1px solid var(--mk-d-line-soft); }
+[data-bs-theme="dark"] .mk-afp-ft { background: rgba(255, 255, 255, .03); border-top-color: var(--mk-d-line-soft); }
 [data-bs-theme="dark"] .mk-afp-btn--close { background: linear-gradient(135deg, #0b4f63, var(--mk-teal-700) 55%, var(--mk-teal-600)); box-shadow: 0 10px 22px -12px rgba(0, 0, 0, .6); }
 [data-bs-theme="dark"] .mk-afp-btn--close:hover { background: linear-gradient(135deg, #0e5a70, #0f7f9c 55%, #0a9bc0); }
 [data-bs-theme="dark"] .mk-afp-btn--clear { background: transparent; border-color: rgba(248, 113, 113, .4); color: #fca5a5; }
