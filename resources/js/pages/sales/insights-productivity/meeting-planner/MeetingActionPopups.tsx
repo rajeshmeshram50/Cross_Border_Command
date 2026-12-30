@@ -188,7 +188,7 @@ export function CancelPopup({ m, onClose, onDone }: { m: Meeting; onClose: () =>
   };
 
   return (
-    <MasterPopup size="medium" formHeader width={720} className="mk-mt-pop mk-mt-act mk-mt-red" icon={MasterIcon.xCircle(null)} title={`Cancel Meeting ${m.code}?`} sub="This meeting will be marked as Cancelled and locked"
+    <MasterPopup size="form" width={720} className="mk-mt-fade mk-mt-red" icon={MasterIcon.xCircle(null)} title={`Cancel Meeting ${m.code}?`} sub="This meeting will be marked as Cancelled and locked"
       busy={busy} onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>The meeting stays in the list as Cancelled</MasterPopupNote>}
       footer={<>
