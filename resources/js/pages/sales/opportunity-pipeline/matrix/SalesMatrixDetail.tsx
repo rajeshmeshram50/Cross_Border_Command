@@ -773,6 +773,7 @@ export default function SalesMatrixDetail() {
           bar={loading ? BAR_SHIMMER : <>
             <ActionBtn icon={IconUser} label="Customer" onClick={() => setCustomerPickerOpen(true)} />
             <ActionBtn icon={IconHouse} label="Consignee" off={!serverHeader.customerId} offTitle="Map a customer first" onClick={onConsigneeClick} />
+            <ActionBtn icon={IconPlus} label="Add New Product" off={writeLocked} onOff={onWriteLocked} onClick={() => setProductAddOpen(true)} />
           </>}
         />
 
@@ -926,6 +927,17 @@ export default function SalesMatrixDetail() {
         }}
       />
 
+      {productAddOpen && (
+        <AddProductModal
+          productId={null}
+          onClose={() => setProductAddOpen(false)}
+          onSaved={(_pid, finalised) => {
+            if (!finalised) return;
+            setProductAddOpen(false);
+            toast.success('Product created', 'Map it from the Product Directory to attach it to this opportunity');
+          }}
+        />
+      )}
 
 
 
