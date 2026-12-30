@@ -470,6 +470,7 @@ button.ccd-to__c:hover .ccd-to__x { opacity: 1; }
 .mk-strip__btn.cfh-x:hover { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, linear-gradient(140deg, #ef4444 0, #b91c1c 45%, #7f1d1d 100%); box-shadow: 0 8px 16px -6px rgba(127, 29, 29, .8), inset 0 1px 0 rgba(255, 255, 255, .3); }
 .mk-strip__btn.cfh-x > svg { width: 14px; height: 14px; }
 [data-bs-theme="dark"] .mk-strip__btn.cfh-x { background: linear-gradient(140deg, #991b1b, #7f1d1d); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+[data-bs-theme="dark"] .mk-strip__btn.cfh-x:not(.mk-strip__btn--ghost):hover { background: linear-gradient(140deg, #dc2626, #991b1b 55%, #7f1d1d); box-shadow: 0 8px 16px -8px rgba(127, 29, 29, .9), inset 0 1px 0 rgba(255, 255, 255, .18); }
 .cfh-act > em { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #fff; font: 700 10px/1 'DM Sans', sans-serif; font-style: normal; color: #0e7490; }
 .cfh-act > i { position: absolute; top: -4px; right: -4px; width: 11px; height: 11px; border: 2px solid #fff; border-radius: 50%; background: #22d3ee; animation: ctcVwPing 1.8s ease-out infinite; }
 .cfh-steps { padding: 8px 8px 8px 13px; background: linear-gradient(#fbfeff, #fff); }
