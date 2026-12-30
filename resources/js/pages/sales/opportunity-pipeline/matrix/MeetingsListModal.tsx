@@ -21,7 +21,7 @@ type Dialog = { kind: 'add' } | { kind: 'view' | 'edit' | 'done' | 'post' | 'can
 const PER_PAGE = 5;
 const TABS: [StatusFilter, string, ReactNode][] = [
   ['all', 'All Meetings', MasterIcon.calendar(null)], ['Pending', 'Pending', MasterIcon.clock(null)], ['Postponed', 'Postponed', MasterIcon.postpone(null)],
-  ['Completed', 'Completed', MasterIcon.checkCircle(null)], 
+  ['Completed', 'Completed', MasterIcon.checkCircle(null)], ['Cancelled', 'Cancelled', MasterIcon.xCircle(null)],
 ];
 
 export default function MeetingsListModal({ opp, onClose }: { opp: MeetingOpp; onClose: () => void }) {
