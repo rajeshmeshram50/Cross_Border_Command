@@ -8,7 +8,7 @@ import { resolveFileUrl } from '../../../../../utils/resolveFileUrl';
 import { InfoGrid, InfoItem } from '../../../insights-productivity/meeting-planner/MeetingBits';
 import '../../../insights-productivity/meeting-planner/MeetingPlanner.css';
 import { VIEW_ONLY, type StageProps } from './stageTypes';
-import CreateShipmentOrderModal, { type ShipmentInitialContext } from './CreateShipmentOrderModal';
+import CreateShipmentOrderModal, { coldChainLabel, liabilityLabel, modeLabel, type ShipmentInitialContext } from './CreateShipmentOrderModal';
 import { DealWonPopup, SHIP, TROPHY, sigLabel, sigTone, type PIRow } from './Stage5QuotationVsPI';
 import '../../salesOpportunities.css';
 
@@ -146,7 +146,6 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
   const currency = currencyOf(pi?.currency);
 
   const shipmentContext: ShipmentInitialContext = useMemo(() => {
-    const gst = pi?.customer_gst_no ?? lead?.customer?.gst_number ?? null;
     return {
       oppCode:           header.oppId,
       oppDate:           header.oppDate,
@@ -157,8 +156,6 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
       docType:           pi?.doc_type ?? null,
       customerCode:      lead?.customer?.customer_code ?? null,
       customerName:      lead?.customer?.company_name ?? header.customer,
-      customerGstNumber: gst,
-      customerStateCode: pi?.state_code ?? ((gst ?? '').trim().slice(0, 2) || null),
       placeOfDispatch:   pi?.dispatch_from ?? null,
       placeOfDelivery:   pi?.deliver_to ?? null,
       consigneeCode:     lead?.consignee?.consignee_code ?? null,
@@ -223,9 +220,9 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
             <InfoItem label="Shipment Date">{day(s.created_at)}</InfoItem>
             <InfoItem label="Created By">{s.creator?.name}</InfoItem>
             <InfoItem label="Shipment Type">{kind}</InfoItem>
-            <InfoItem label="Shipping Liability">{s.shipping_liability === 'Buyer' ? 'Customer' : s.shipping_liability}</InfoItem>
-            <InfoItem label="Cold Chain">{s.cold_chain ? 'Yes — Required' : 'No — Not Required'}</InfoItem>
-            <InfoItem label="Mode of Transport">{s.shipping_mode}</InfoItem>
+            <InfoItem label="Shipping Liability">{liabilityLabel(s.shipping_liability)}</InfoItem>
+            <InfoItem label="Cold Chain">{coldChainLabel(!!s.cold_chain)}</InfoItem>
+            <InfoItem label="Mode of Transport">{modeLabel(s.shipping_mode)}</InfoItem>
             <InfoItem label={domestic ? 'Shipping Cost' : 'Freight Cost'}>{money(domestic ? s.shipping_cost : s.freight_cost, currency)}</InfoItem>
           </>)}
           {section(domestic ? 'Dispatch & Delivery' : 'Route & Destination', <>
