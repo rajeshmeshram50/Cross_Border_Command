@@ -2747,7 +2747,8 @@ export default function HrEmployees({ embedEditCode, onEmbedClose }: {
       if (raw.overtime !== undefined && raw.overtime !== null) setEOvertime(raw.overtime);
       { const otv = String(raw.overtime ?? '').trim(); setEOvertimeApplicable(otv && otv.toLowerCase() !== 'not applicable' ? 'Yes' : 'No'); }
       if (raw.expense_policy !== undefined && raw.expense_policy !== null) setEExpensePolicy(raw.expense_policy);
-      if (raw.laptop_assigned !== undefined && raw.laptop_assigned !== null) setELaptopAssigned(raw.laptop_assigned);
+      if (raw.laptop_master_asset_id) setELaptopAssigned('Yes');
+      else if (raw.laptop_assigned !== undefined && raw.laptop_assigned !== null) setELaptopAssigned(raw.laptop_assigned);
       if (raw.laptop_asset_id !== undefined && raw.laptop_asset_id !== null) setELaptopAssetId(raw.laptop_asset_id);
       if (raw.mobile_device !== undefined && raw.mobile_device !== null) setEMobileDevice(raw.mobile_device);
       if (raw.other_assets !== undefined && raw.other_assets !== null) setEOtherAssets(raw.other_assets);
@@ -5010,7 +5011,8 @@ const STEP_SAFE_FIELDS = new Set([
                   className="btn p-0 d-inline-flex align-items-center justify-content-center emp-close-btn"
                   style={{
                     width: 28, height: 28, borderRadius: 8,
-                    border: 'none',
+                    border: '1.5px solid rgba(255,255,255,0.9)',
+                    background: 'rgba(255,255,255,0.12)',
                     color: '#fff',
                   }}
                 >

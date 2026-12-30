@@ -62,7 +62,7 @@ class HrEmployeeFormBundleController extends Controller
                 'legal_entities' => $safe(fn () => $json((new BranchController())->legalEntityOptions($sub([]))), null),
                 'holiday_groups' => $safe(fn () => $json((new HolidayGroupController())->index($sub([]))), []),
                 'branch_shifts'  => $safe(fn () => $json((new BranchController())->shiftOptions($sub([]))), null),
-                'leave_plans'    => $safe(fn () => $json((new LeavePlanController())->index($sub([]))), null),
+                'leave_plans'    => $safe(fn () => $json((new LeavePlanController())->index($sub(['status' => 'Active']))), null),
                 'managers'       => $safe(fn () => $json((new EmployeeController())->managers($sub([]))), null),
             ],
         );
