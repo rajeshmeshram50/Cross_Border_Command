@@ -67,6 +67,31 @@ class SourcingController extends Controller
         return response()->json(['status' => true, 'data' => $data]);
     }
 
+    /** One page of a list: 10 rows by default, at most 200 per page. */
+    private function paged(Request $request, $rows)
+    {
+        $request->validate([
+            'page' => 'nullable|integer|min:1',
+            'per_page' => 'nullable|integer|min:1|max:200',
+        ]);
+
+        $perPage = (int) ($request->integer('per_page') ?: 10);
+        $page = max(1, (int) $request->integer('page') ?: 1);
+        $all = collect($rows)->values();
+        $total = $all->count();
+
+        return response()->json([
+            'status' => true,
+            'data' => $all->forPage($page, $perPage)->values(),
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'last_page' => max(1, (int) ceil($total / $perPage)),
+            ],
+        ]);
+    }
+
     private function target(Request $request, string $code): SourcingTarget
     {
         return SourcingTarget::where('client_id', $request->user()->client_id)
@@ -310,7 +335,7 @@ class SourcingController extends Controller
     {
         $user = $request->user();
 
-        $branch = ($user->branch_id ?: null) ?: ($request->integer('branch_id') ?: null);
+        $branch = \App\Support\BranchScope::forRequest($user, $request);
         $products = Product::where('client_id', $user->client_id)
             ->when($branch, fn ($q) => $q->where('branch_id', $branch))
             ->select([...self::PRODUCT_COLUMNS, 'status'])->with(self::PRODUCT_RELATIONS)
@@ -335,7 +360,7 @@ class SourcingController extends Controller
     public function teamMembers(Request $request)
     {
         $user = $request->user();
-        $branch = ($user->branch_id ?: null) ?: ($request->integer('branch_id') ?: null);
+        $branch = \App\Support\BranchScope::forRequest($user, $request);
 
         // Every department now, not just Sales/Purchase — carry the department
         // name so the picker can badge each person.
@@ -781,10 +806,22 @@ class SourcingController extends Controller
     {
         $user = $request->user();
 
-        $request->validate(['origin' => ['nullable', Rule::in(SupplierPricing::ORIGINS)]]);
+        $request->validate([
+            'origin' => ['nullable', Rule::in(SupplierPricing::ORIGINS)],
+            'q' => 'nullable|string|max:100',
+        ]);
         $origin = $request->query('origin');
+        $q = trim((string) $request->query('q', ''));
 
         $rows = Vendor::query()->forUser($user, $request->integer('branch_id') ?: null)
+            ->when($q !== '', function ($query) use ($q) {
+                $like = '%'.addcslashes(mb_strtolower($q), '%_\\').'%';
+                $query->where(function ($w) use ($like) {
+                    $w->whereRaw('LOWER(company_name) LIKE ?', [$like])
+                        ->orWhereRaw("LOWER(COALESCE(vendor_code, '')) LIKE ?", [$like])
+                        ->orWhereRaw("LOWER(COALESCE(primary_email, '')) LIKE ?", [$like]);
+                });
+            })
             ->with(['segment:id,name', 'vendorType:id,name', 'addresses', 'addresses.country:id,name', 'addresses.state:id,name'])
             ->orderBy('company_name')
             ->get()
@@ -817,7 +854,7 @@ class SourcingController extends Controller
             })
             ->when($origin, fn ($c) => $c->where('origin', $origin)->values());
 
-        return $this->ok($rows);
+        return $this->paged($request, $rows);
     }
 
     public function newSuppliers(Request $request)
@@ -863,7 +900,7 @@ class SourcingController extends Controller
             'created_at' => optional($s->created_at)->toIso8601String(),
         ]);
 
-        return $this->ok($rows);
+        return $this->paged($request, $rows);
     }
 
     public function supplierSourcings(Request $request, int $supplier)

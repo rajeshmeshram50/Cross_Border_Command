@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Support\RfqRules;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\DB;
 
 trait RfqConcerns
@@ -24,7 +25,7 @@ trait RfqConcerns
     {
         $user = $request->user();
 
-        return ($user->branch_id ?: null) ?: ($request->integer('branch_id') ?: null);
+        return \App\Support\BranchScope::forRequest($user, $request);
     }
 
     protected function scopeBranch(Builder $query, ?int $branch): Builder
@@ -79,6 +80,34 @@ trait RfqConcerns
             ->whereNotNull('product_id')->orderBy('line_no')->orderBy('id')->get();
     }
 
+    /** Country of the customer behind a deal (primary address), or null. */
+    protected function dealCountry(int $clientId, string $sub, int $dealId): ?string
+    {
+        $q = DB::table($sub === RfqRules::SUB_SHIPMENT ? 'shipment_orders as so' : 'leads as ld');
+        $leadCol = $sub === RfqRules::SUB_SHIPMENT ? 'so.lead_id' : 'ld.id';
+        $q->join('leads as dl', 'dl.id', '=', $sub === RfqRules::SUB_SHIPMENT ? 'so.lead_id' : 'ld.id')
+            ->leftJoin('customer_addresses as ca', fn ($j) => $j->on('ca.customer_id', '=', 'dl.customer_id')->where('ca.is_primary', true))
+            ->where($sub === RfqRules::SUB_SHIPMENT ? 'so.id' : 'ld.id', $dealId);
+
+        return $q->value('ca.country');
+    }
+
+    /** A domestic RFQ needs an Indian customer; an international RFQ needs a customer outside India. */
+    protected function assertCategoryMatchesCountry(string $category, int $clientId, string $sub, int $dealId): void
+    {
+        if (! RfqRules::isDealCategory($category)) {
+            return;
+        }
+        $country = $this->dealCountry($clientId, $sub, $dealId);
+        $india = strcasecmp(trim((string) $country), 'India') === 0;
+        if ($category === RfqRules::DOMESTIC && ! $india) {
+            throw ValidationException::withMessages(['category' => ['A domestic RFQ needs an Indian customer. This deal\'s customer is in '.($country ?: 'no country').'.']]);
+        }
+        if ($category === RfqRules::INTERNATIONAL && $india) {
+            throw ValidationException::withMessages(['category' => ['An international RFQ needs a customer outside India. This deal\'s customer is in India.']]);
+        }
+    }
+
     /**
      * One product can be in one RFQ per opportunity. Returns [product_id => [rfq_id, code]] for the
      * products that already have a live RFQ on this lead, ignoring $exceptRfqId (the RFQ being edited).
@@ -129,6 +158,7 @@ trait RfqConcerns
     protected function productFields($p): array
     {
         return [
+            'classificationLabel' => null,
             'code' => $p?->product_code,
             'name' => $p?->name,
             'generic' => $p?->generic_name,

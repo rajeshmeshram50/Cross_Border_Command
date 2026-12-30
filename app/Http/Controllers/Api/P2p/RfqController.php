@@ -87,7 +87,7 @@ class RfqController extends Controller
             ->forPage($page, $perPage)->get();
 
         return $this->ok([
-            'rows' => $rows->map(fn ($r) => $this->rowShape($r))->values(),
+            'rows' => $rows->map(fn ($r) => $this->rowShape($r, $user))->values(),
             'counts' => $this->counts($searched, $category, $sub),
             'pagination' => [
                 'page' => $page,
@@ -108,6 +108,9 @@ class RfqController extends Controller
         $user = $request->user();
         $branch = $this->branchFilter($request);
         $data = $this->validatePayload($request);
+        if ($data['due_date'] < now()->toDateString()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['due_date' => ['The due date cannot be in the past.']]);
+        }
         $prep = $this->prepare($data, (int) $user->client_id, $branch, null);
 
         $rfq = DB::transaction(function () use ($user, $data, $prep, $branch) {
@@ -160,7 +163,7 @@ class RfqController extends Controller
             ->orderBy('sort_order')->orderBy('id')->get();
         $details = $this->itemDetails($items);
 
-        return $this->ok(array_merge($this->rowShape($row), [
+        return $this->ok(array_merge($this->rowShape($row, $user), [
             'customer' => $row->customer_name,
             'currency' => $pi?->currency ?: RfqRules::defaultCurrency($rfq->category),
             'linkedItems' => $linked,
@@ -231,7 +234,7 @@ class RfqController extends Controller
     {
         $query->select([
             'r.id', 'r.code', 'r.category', 'r.sub', 'r.type', 'r.shipment_id', 'r.opportunity_id',
-            'r.due_date', 'r.assignee_id', 'r.created_at',
+            'r.due_date', 'r.assignee_id', 'r.created_by', 'r.created_at',
             'so.shipment_code', 'so.created_at as shipment_date',
             'ld.opp_code', 'ld.created_at as opportunity_date',
             'cs.company_name as customer_name',
@@ -356,7 +359,7 @@ class RfqController extends Controller
     }
 
     /** One list row. Dates are yyyy-mm-dd; overdue and completed are computed here, from SQL counts. */
-    private function rowShape(object $r): array
+    private function rowShape(object $r, $user = null): array
     {
         $total = (int) $r->total_items;
         $done = (int) $r->completed_items;
@@ -370,6 +373,8 @@ class RfqController extends Controller
             'dueDate' => $dueDate,
             'overdue' => $dueDate < now()->toDateString() && ! $completed,
             'completed' => $completed,
+            'canEdit' => $user !== null && ($user->user_type === 'super_admin'
+                || (int) $r->assignee_id === (int) $user->id || (int) $r->created_by === (int) $user->id),
             'category' => $r->category,
             'sub' => $r->sub,
             'type' => $r->type,
@@ -437,7 +442,10 @@ class RfqController extends Controller
 
     private function serviceFields($s): array
     {
+        $label = $s?->classification ? (\App\Models\P2p\Service::TYPES[$s->service_type]['classifications'][$s->classification]['label'] ?? null) : null;
+
         return [
+            'classificationLabel' => $label,
             'code' => $s?->code,
             'name' => $s?->name,
             'generic' => null,
@@ -526,6 +534,7 @@ class RfqController extends Controller
                 throw ValidationException::withMessages(['deal_id' => ['The linked deal cannot be changed after the RFQ is created.']]);
             }
             [$shipmentId, $opportunityId] = $this->resolveDeal($clientId, $branch, $sub, $dealId);
+            $this->assertCategoryMatchesCountry($category, $clientId, $sub, $dealId);
             $pi = $this->dealPi($clientId, $branch, $sub, $dealId);
         } elseif (! empty($data['deal_id'])) {
             throw ValidationException::withMessages(['deal_id' => ['Only international and domestic RFQs link to a deal.']]);
@@ -567,9 +576,12 @@ class RfqController extends Controller
         }
 
         $lead = Lead::where('client_id', $clientId)->when($branch, fn ($q) => $q->where('branch_id', $branch))
-            ->whereKey($dealId)->first(['id']);
+            ->whereKey($dealId)->first(['id', 'won_at']);
         if (! $lead) {
             throw ValidationException::withMessages(['deal_id' => ['That opportunity was not found.']]);
+        }
+        if ($lead->won_at !== null) {
+            throw ValidationException::withMessages(['deal_id' => ['This opportunity is already won. Link the shipment instead.']]);
         }
 
         return [null, $lead->id];
@@ -595,6 +607,9 @@ class RfqController extends Controller
         foreach ($items as $i => $row) {
             $itemId = (int) $row['item_id'];
             $masterItem = $master->get($itemId);
+            if (! $isMaterial && $masterItem && $masterItem->service_type !== RfqRules::serviceTypeFor($type)) {
+                throw ValidationException::withMessages(["items.$i.item_id" => ["This service is a ".($masterItem->service_type ?? 'unknown')." service; a ".$type." RFQ needs a ".RfqRules::serviceTypeFor($type)." service."]]);
+            }
             if (! $masterItem) {
                 throw ValidationException::withMessages(["items.$i.item_id" => [$isMaterial ? 'Product not found in the Product Master.' : 'Service not found in the Service Master.']]);
             }

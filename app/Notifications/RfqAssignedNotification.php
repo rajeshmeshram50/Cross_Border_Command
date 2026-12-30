@@ -29,7 +29,7 @@ class RfqAssignedNotification extends Notification
             'due_date' => optional($this->rfq->due_date)->toDateString(),
             'subject' => "RFQ {$this->rfq->code} assigned to you",
             'message' => 'Due '.optional($this->rfq->due_date)->format('d M Y'),
-            'action_url' => '/p2p/rfqs',
+            'action_url' => '/p2p/rfq',
         ];
     }
 }

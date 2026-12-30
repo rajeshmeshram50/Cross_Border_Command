@@ -84,6 +84,17 @@ final class RfqRules
         return $category === self::INTERNATIONAL ? 'USD' : 'INR';
     }
 
+    /** The service type a non-material RFQ type needs (matches Service::service_type). */
+    public static function serviceTypeFor(string $type): ?string
+    {
+        return match ($type) {
+            self::TYPE_SOFT_DIGITAL => 'soft_digital',
+            self::TYPE_OTHER_OPERATIONAL => 'other_operational',
+            self::TYPE_TRACKABLE, self::TYPE_CONSUMABLE => 'self_consumable',
+            default => null,
+        };
+    }
+
     /** Deal sub -> the column that stores the deal id. */
     public static function dealColumn(string $sub): string
     {

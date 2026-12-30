@@ -180,6 +180,7 @@ class RfqSupplierController extends Controller
 
         return [
             'id' => (string) $s->id,
+            'code' => $v?->vendor_code ?? '',
             'converted' => false,
             'canConvert' => false,
             'supplier_id' => (int) $s->vendor_id,
