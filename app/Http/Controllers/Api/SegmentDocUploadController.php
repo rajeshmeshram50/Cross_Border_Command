@@ -924,7 +924,7 @@ class SegmentDocUploadController extends Controller
         $custIds = $leads->pluck('customer_id')->filter()->unique()->all();
         $consIds = $leads->pluck('consignee_id')->filter()->unique()->all();
         $custById = $custIds ? Customer::whereIn('id', $custIds)->get(['id', 'company_name'])->keyBy('id') : collect();
-        $consById = $consIds ? Consignee::whereIn('id', $consIds)->get(['id', 'company_name', 'same_as_customer'])->keyBy('id') : collect();
+        $consById = $consIds ? Consignee::whereIn('id', $consIds)->get(['id', 'company_name', 'same_as_customer', 'customer_id'])->keyBy('id') : collect();
 
         $sigByLead = ClmSignatureRequest::where('client_id', $cid)
             ->whereIn('lead_id', $leadIds)
@@ -995,7 +995,7 @@ class SegmentDocUploadController extends Controller
             $reqs = $sigByLead->get($lid) ?? collect();
 
             $cons = $lead->consignee_id ? $consById->get($lead->consignee_id) : null;
-            $buyerIsConsignee = !$cons || (bool) ($cons->same_as_customer ?? false);
+            $buyerIsConsignee = !$cons || $cons->isSameAsCustomer($lead->customer_id);
 
             $applicable = $this->applicableShipmentDocs($lead, $cid, $reqs, $owner->segment ?? null, $dealCtx, $needsByLead[$lid] ?? [], $buyerIsConsignee);
             // generated_at: when the document was attached to the deal (marked needed), else the PI date.

@@ -800,7 +800,8 @@ class ClmAgreementController extends Controller
             $consignee ? ['party' => 'consignee', 'model' => $consignee] : null,
         ]));
 
-        $buyerEqualsConsignee = !$consignee || (bool) ($consignee->same_as_customer ?? false);
+        // Same party only when the consignee is this customer's own "Same as Customer" consignee.
+        $buyerEqualsConsignee = !$consignee || $consignee->isSameAsCustomer($lead->customer_id);
 
         $needs = [];
         $attachedAt = [];

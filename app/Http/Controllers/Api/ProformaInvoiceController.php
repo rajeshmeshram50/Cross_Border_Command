@@ -137,6 +137,7 @@ class ProformaInvoiceController extends Controller
             (int) $user->client_id,
             array_map(fn($it) => $it['product_id'] ?? null, $data['items']),
             $data['consignee_id'] ?? null,
+            $data['customer_id'] ?? null,
         )) {
             return $block;
         }
@@ -324,7 +325,8 @@ class ProformaInvoiceController extends Controller
         }
         if ($consigneeId) {
             $consignee = Consignee::where('client_id', $user->client_id)->find($consigneeId);
-            if ($consignee && !$consignee->same_as_customer) {
+            // Skipped only when the consignee is this customer's own "Same as Customer" consignee.
+            if ($consignee && !$consignee->isSameAsCustomer($customerId)) {
                 $miss = $onlyGated($checker->missingMandatoryDocs($consignee, 'consignee', $customer));
                 if (!empty($miss)) $blocks['Consignee'] = $miss;
             }
@@ -568,6 +570,7 @@ class ProformaInvoiceController extends Controller
             (int) $user->client_id,
             $qt->items()->pluck('product_id')->all(),
             $qt->consignee_id,
+            $qt->customer_id,
         )) {
             return $block;
         }
