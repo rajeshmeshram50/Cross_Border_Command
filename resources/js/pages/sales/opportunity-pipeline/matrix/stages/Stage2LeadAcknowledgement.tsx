@@ -17,6 +17,41 @@ import '../../salesOpportunities.css';
 
 const PER_PAGE = 4;
 
+function MarkStatusPopup({ oppId, reasons, onClose, onSubmit }: {
+  oppId: string;
+  reasons: Reasons | null;
+  onClose: () => void;
+  onSubmit: (r: Reason) => void;
+}) {
+  const [bucket, setBucket] = useState<Bucket | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const list = bucket && reasons ? reasons[bucket] : [];
+  const reason = list.find(r => String(r.id) === picked);
+
+  return (
+    <MasterPopup size="form" width={1280} className="mk-tight" onClose={onClose} icon={ackIcon(22, 2)} title="Mark Lead Acknowledgement Status" sub={`${oppId} · choose a status and one reason`}
+      footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Entry is recorded with the current date &amp; time</MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary disabled={!reason} onClick={() => { if (reason) onSubmit(reason); }}>{MasterIcon.check(14, 2.6)}Mark Acknowledgement</MasterPopupButton>
+      </>}>
+      <MasterPopupCard icon={ackIcon(13)} title="How do you want to mark this opportunity?" sub={`Select the acknowledgement status for ${oppId}`}>
+        <BucketChoices value={bucket} reasons={reasons} onSelect={b => { if (b !== bucket) { setBucket(b); setPicked(null); } }} />
+      </MasterPopupCard>
+      {bucket && (
+        <MasterPopupCard icon={listIcon(13)} title={`Select Reason · ${BUCKETS[bucket].label}`}
+          sub={`Choose one reason that best describes this status${reasons ? ` · ${list.length} reason${list.length === 1 ? '' : 's'}` : ''}`}>
+          {!reasons ? <MasterFieldSkeleton height={80} /> : list.length ? (
+            <MasterRadioList plain tone={BUCKETS[bucket].tone} ariaLabel="Reason" value={picked} onChange={setPicked}
+              options={list.map(r => ({ value: String(r.id), title: r.reason }))} />
+          ) : (
+            <MasterPopupEmpty className="so-blank" icon={listIcon(20)} title="No active reasons for this status">Add one with <strong>Add New Reason</strong> or in the Lead Acknowledgement master.</MasterPopupEmpty>
+          )}
+        </MasterPopupCard>
+      )}
+    </MasterPopup>
+  );
+}
 
 export default function Stage2LeadAcknowledgement({ header, onNext, reloadLead, canEnterNextStage, footAction }: StageProps) {
   const toast = useToast();
@@ -52,6 +87,31 @@ export default function Stage2LeadAcknowledgement({ header, onNext, reloadLead, 
     setPopup('mark');
   };
 
+  const submit = async (r: Reason) => {
+    const work = header.downstreamWork ?? [];
+    if (r.opportunity_type !== 'qualified' && work.length > 0) {
+      toast.error(
+        r.opportunity_type === 'disqualified' ? 'Cannot disqualify this lead' : 'Cannot move this lead back',
+        `This opportunity already carries ${work.join(' and ')}. Remove that work from Stage 3 onwards first — the status is open again once the lead is clean.`,
+      );
+      return;
+    }
+    const row: StageAcknowledgement = {
+      id: -Date.now(), lead_ack_reason_id: r.id, opportunity_type: r.opportunity_type, dq_status: r.dq_status, reason_snapshot: r.reason, created_at: new Date().toISOString(),
+    };
+    savedBefore.current = saved.length;
+    setPending([row]);
+    setPopup(null);
+    setPage(1);
+    try {
+      await api.post(`/sales/leads/${header.leadId}/acknowledgements`, { reason_ids: [r.id] });
+      toast.success(`Lead marked as ${BUCKETS[r.opportunity_type].label}`, r.reason);
+      await reloadLead?.();
+    } catch (e: any) {
+      toast.error('Save failed', e?.response?.data?.message ?? 'Could not save the acknowledgement');
+    }
+    setPending([]);
+  };
 
   const onSaveAndNext = async () => {
     if (!header.leadId) {
@@ -99,6 +159,7 @@ export default function Stage2LeadAcknowledgement({ header, onNext, reloadLead, 
         <MasterPopupCard icon={ackIcon(14)} title="Lead Acknowledgement Report" count={acks.length || undefined} sub="Status history for this lead · latest entry on top"
           actions={<>
             {canAddReason && <MasterHeaderButton className="cfh-bb" onClick={() => setPopup('reason')}><span>{MasterIcon.plus(13, 2.3)}</span><span>Add New Reason</span></MasterHeaderButton>}
+            <MasterHeaderButton className="cfh-bb" onClick={openMark}><span>{ackIcon(13, 2.3)}</span><span>Mark Lead Ack. Status</span></MasterHeaderButton>
           </>}>
           {acks.length ? (
             <>
@@ -113,6 +174,7 @@ export default function Stage2LeadAcknowledgement({ header, onNext, reloadLead, 
         </MasterPopupCard>
       </div>
 
+      {popup === 'mark' && <MarkStatusPopup oppId={header.oppId} reasons={reasons} onClose={() => setPopup(null)} onSubmit={r => void submit(r)} />}
       {popup === 'reason' && <LeadAckReasonModal reasons={reasons} onClose={() => setPopup(null)} onSaved={r => setReasons(p => (p ? { ...p, [r.opportunity_type]: [...p[r.opportunity_type], r] } : p))} />}
 
       {footAction && createPortal(
