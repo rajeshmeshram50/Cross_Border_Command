@@ -108,6 +108,7 @@ export default function MeetingsListModal({ opp, onClose }: { opp: MeetingOpp; o
 
       {dialog?.kind === 'add' && <MeetingFormPopup opp={opp} onClose={close} onSaved={saved} />}
       {dialog?.kind === 'edit' && <MeetingFormPopup editing={dialog.m} onClose={close} onSaved={saved} />}
+      {dialog?.kind === 'view' && <MeetingViewPopup m={dialog.m} canEdit={!deny(dialog.m)} onClose={close} onEdit={() => h.onEdit(dialog.m)} />}
     </>
   );
 }

@@ -17,7 +17,7 @@ export default function MeetingViewPopup({ m, canEdit, onClose, onEdit }: { m: M
   const showHistory = hist.length > 0 || isFinal(m) || m.status === 'Postponed';
 
   return (
-    <MasterPopup size="form" width={860} className="mk-mt-pop" icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={`Meeting Details · ${m.code}`}
+    <MasterPopup size="form" width={860} className="mk-mt-fade" icon={virt ? MasterIcon.video(null) : MasterIcon.mapPin(null)} title={`Meeting Details · ${m.code}`}
       sub={`${virt ? 'Virtual' : 'Physical'} meeting with ${m.personName}`} onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Read-only view of the meeting</MasterPopupNote>}
       footer={<>
