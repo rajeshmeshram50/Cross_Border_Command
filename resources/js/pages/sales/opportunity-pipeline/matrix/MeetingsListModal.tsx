@@ -20,7 +20,7 @@ type Dialog = { kind: 'add' } | { kind: 'view' | 'edit' | 'done' | 'post' | 'can
 
 const PER_PAGE = 5;
 const TABS: [StatusFilter, string, ReactNode][] = [
-  ['all', 'All Meetings', MasterIcon.calendar(null)], 
+  ['all', 'All Meetings', MasterIcon.calendar(null)], ['Pending', 'Pending', MasterIcon.clock(null)], 
   
 ];
 
