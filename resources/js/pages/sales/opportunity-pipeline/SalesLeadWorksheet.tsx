@@ -570,6 +570,7 @@ export default function SalesLeadWorksheet() {
       key: 'act', label: 'Action', width: tab === 'disqualified' ? 252 : 208,
       render: l => (
         <MkActions>
+          {canAssign && !l.readOnly && <MkAction icon={ASSIGN_ICON} label={l.ownerId ? 'Reassign Lead' : 'Assign Lead'} onClick={() => openAssign('single', [l])} />}
         </MkActions>
       ),
     },
@@ -585,6 +586,7 @@ export default function SalesLeadWorksheet() {
         actions={(
           <>
             <MasterHeaderButton onClick={() => setPopup({ kind: 'add' })}>{I.plus(13, 2.8)}Add New Lead</MasterHeaderButton>
+            {canAssign && <MasterHeaderButton onClick={() => openAssign('filters')}>{ASSIGN_ICON}Assign Lead</MasterHeaderButton>}
           </>
         )}
       />
@@ -641,6 +643,10 @@ export default function SalesLeadWorksheet() {
 
       <Suspense fallback={null}>
         {popup?.kind === 'add' && <AddNewLeadModal onClose={() => setPopup(null)} onSave={saveNewLead} />}
+        {popup?.kind === 'assign' && (
+          <AssignLeadsModal mode={popup.mode} leads={popup.leads} accountLabels={accounts} totalLeads={totalLeads} onAccountsOpen={loadAccounts} salespeople={people ?? []} loadingPeople={!people}
+            onRemove={dropFromPopup} onClose={() => setPopup(null)} onAssigned={refreshList} />
+        )}
       </Suspense>
     </MasterPage>
   );
