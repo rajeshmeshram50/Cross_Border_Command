@@ -799,6 +799,7 @@ export default function SalesMatrixDetail() {
             <ActionBtn icon={IconStar} label="Key Opportunity" on={isKeyOpportunity} off={isReadOnlyLead} onOff={onReadOnlyClick} onClick={() => void toggleKey()} />
             <ActionBtn icon={IconBell} label="Reminders" onClick={() => setRemindersOpen(true)} />
             <ActionBtn icon={IconCalendar} label="Meetings" count={serverHeader.badges?.upcoming_meetings} onClick={() => setMeetingsOpen(true)} />
+            <ActionBtn icon={IconMsg} label="Remark" count={serverHeader.badges?.remarks} onClick={() => setRemarksOpen(true)} />
           </>}
         />
 
@@ -1020,6 +1021,10 @@ export default function SalesMatrixDetail() {
           onClose={() => setChangeOwnerOpen(false)} onAssigned={() => setChangeOwnerOpen(false)} />
       )}
 
+      {remarksOpen && resolvedLeadId && (
+        <RemarksModal leadId={resolvedLeadId} oppId={header.oppId} readOnly={isReadOnlyLead} stageText={`Stage ${String(furthestStage).padStart(2, '0')} · ${STAGES[furthestStage - 1].label}`}
+          onClose={() => setRemarksOpen(false)} onAdded={() => void reloadLead()} />
+      )}
 
       <WhatsAppStatusModal
         open={whatsappOpen}
