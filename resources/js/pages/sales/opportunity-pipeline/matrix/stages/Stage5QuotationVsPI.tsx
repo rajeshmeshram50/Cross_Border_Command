@@ -501,10 +501,11 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
       <div className="so-stage-scroll">
         <MasterPopupCard icon={SWAP(14)} title="Quotation to PI Summary" count={loading ? undefined : quotations.length + pis.length || undefined}
           sub="Quotations shared with the customer and their proforma invoices"
-          actions={<>{createButton('quotation')}</>}>
+          actions={<>{createButton('quotation')}{createButton('pi')}</>}>
           <div className="so-tabs-row">
             <MasterTabs<DocType> ariaLabel="Quotations and proforma invoices" value={docType} onChange={setDocType} tabs={[
               { key: 'quotation', label: 'Quotations List', icon: QUOTE_ICON(), count: loading ? null : quotations.length, disabled: anyActing },
+              { key: 'pi', label: 'Proforma Invoice', icon: PI_ICON(), count: loading ? null : pis.length, disabled: anyActing },
             ]} />
           </div>
           {tableBusy ? (
@@ -571,6 +572,23 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
           onClose={() => { setCreateQtOpen(false); setEditQtId(null); }}
           onSubmit={() => {
             setCreateQtOpen(false); setEditQtId(null);
+            void fetchAll(true);
+            onPiChange?.();
+            void reloadLead?.();
+          }}
+        />
+      )}
+      {createPiOpen && (
+        <CreatePIModal
+          editId={editPiId}
+          source={piSource}
+          initialOpp={editPiId == null && !piSource ? initialOpp : undefined}
+          leadConsigneeId={header.consigneeId ?? null}
+          onClose={() => { setCreatePiOpen(false); setEditPiId(null); setPiSource(null); }}
+          onSubmit={() => {
+            setCreatePiOpen(false);
+            setEditPiId(null);
+            setPiSource(null);
             void fetchAll(true);
             onPiChange?.();
             void reloadLead?.();
