@@ -775,6 +775,7 @@ export default function SalesMatrixDetail() {
             <ActionBtn icon={IconHouse} label="Consignee" off={!serverHeader.customerId} offTitle="Map a customer first" onClick={onConsigneeClick} />
             <ActionBtn icon={IconPlus} label="Add New Product" off={writeLocked} onOff={onWriteLocked} onClick={() => setProductAddOpen(true)} />
             <ActionBtn icon={IconBox} label="Product Directory" off={isSigned} onOff={onLockedClick} onClick={() => setProductDirectoryOpen(true)} />
+            <ActionBtn icon={IconSearch} label="Product Sourcing" off={writeLocked} onOff={onWriteLocked} onClick={() => setProductSourcingOpen(true)} />
           </>}
         />
 
@@ -954,6 +955,23 @@ export default function SalesMatrixDetail() {
         onChanged={() => setProductsTick(t => t + 1)}
       />
 
+      {productSourcingOpen && (
+        <MasterPopup formHeader width={1320} className="so-embed" icon={SEARCH_ICON} title={`Product Sourcing · ${header.oppId}`}
+          sub="Set sourcing status, create RFQs and complete sourcing for the products of this opportunity." onClose={() => setProductSourcingOpen(false)}
+          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Changes apply to <b>{header.oppId}</b> and stay in sync with Stage 3</MasterPopupNote>}
+          footer={<MasterPopupButton primary onClick={() => setProductSourcingOpen(false)}>{MasterIcon.check(14, 2.2)}Done</MasterPopupButton>}>
+          <Stage3ProductSourcing
+            header={header}
+            onNext={() => {}}
+            reloadLead={reloadLead}
+            refreshTick={productsTick}
+            onProductsChanged={() => setProductsTick(t => t + 1)}
+            locked={isSigned}
+            readOnly={isReadOnlyLead}
+            embedded
+          />
+        </MasterPopup>
+      )}
 
 
 
