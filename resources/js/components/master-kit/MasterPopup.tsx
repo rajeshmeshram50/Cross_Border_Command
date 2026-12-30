@@ -420,14 +420,15 @@ export function MasterTimeline({ children }: { children: ReactNode }) {
 }
 
 /** One event: tinted dot icon, title, then "by" / when meta. `tone`: teal (default), green, amber, red. */
-export function MasterTimelineItem({ icon, title, by, byLabel, at, tone = 'teal' }: {
-  icon: ReactNode; title: ReactNode; by?: ReactNode; byLabel?: string; at?: ReactNode; tone?: 'teal' | 'green' | 'amber' | 'red';
+export function MasterTimelineItem({ icon, title, note, by, byLabel, at, tone = 'teal', children }: {
+  icon: ReactNode; title: ReactNode; /** Line under the title. */ note?: ReactNode; /** Buttons under the meta. */ children?: ReactNode; by?: ReactNode; byLabel?: string; at?: ReactNode; tone?: 'teal' | 'green' | 'amber' | 'red';
 }) {
   return (
     <div className={cx('mk-tl__item', `is-${tone}`)}>
       <span className="mk-tl__dot">{icon}</span>
       <span className="mk-tl__b">
         <span className="mk-tl__t">{title}</span>
+        {note && <span className="mk-tl__note">{note}</span>}
         {(by || at) && (
           <span className="mk-tl__meta">
             {by && <>{byLabel && <span className="mk-tl__lbl">{byLabel}</span>}<span className="mk-tl__by">{MasterIcon.user(11)}{by}</span></>}
@@ -435,6 +436,7 @@ export function MasterTimelineItem({ icon, title, by, byLabel, at, tone = 'teal'
             {at && <span className="mk-tl__at">{MasterIcon.clock(11)}{at}</span>}
           </span>
         )}
+        {children}
       </span>
     </div>
   );
