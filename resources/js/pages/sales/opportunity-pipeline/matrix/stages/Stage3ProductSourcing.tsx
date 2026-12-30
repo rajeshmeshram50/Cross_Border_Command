@@ -313,7 +313,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
       sub={ticked.length > 0 ? `${products(ticked.length)} selected` : 'Auto-fetched from the Product Directory · set the sourcing status for each product'}
       actions={ticked.length > 0 && (tab === 'required'
         ? <MasterHeaderButton className="cfh-bb" disabled={savingIds.size > 0} onClick={() => { if (!blocked()) setRfqRows(ticked); }}><span>{FILE_PLUS_ICON}</span><span>Create RFQ</span><span className="smd-cnt">{ticked.length}</span></MasterHeaderButton>
-        : null)}>
+        : <MasterHeaderButton className="cfh-bb" busy={savingIds.size > 0} onClick={() => void setDecision(ticked, 'required')}><span>{savingIds.size > 0 ? <i className="mk-spin" aria-hidden="true" /> : REPEAT_ICON}</span><span>Convert to Sourcing Required</span><span className="smd-cnt">{ticked.length}</span></MasterHeaderButton>)}>
       <div className="so-tabs-row">
         <MasterTabs<Tab> ariaLabel="Product sourcing views" value={tab} onChange={setTab} tabs={[
           { key: 'all', label: 'All Product Details', icon: ALL_ICON, count: loading ? null : rows.length },
