@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\P2p;
 use App\Http\Controllers\Api\P2p\Concerns\RfqConcerns;
 use App\Http\Controllers\Controller;
 use App\Models\Lead;
+use App\Models\LeadProduct;
 use App\Models\Product;
 use App\Models\ShipmentOrder;
 use App\Support\RfqRules;
@@ -94,15 +95,61 @@ class RfqDealController extends Controller
         $products = $piItems->isEmpty() ? collect() : Product::with(['segment:id,name,code,regulatory_status', 'hsn:id,hsn_code', 'gstPercentage:id,percentage', 'uom:id,title'])
             ->whereIn('id', $piItems->pluck('product_id')->unique())->get()->keyBy('id');
 
+        // Products already in an RFQ on this opportunity stay listed, marked unavailable (not removed).
+        $leadId = $sub === RfqRules::SUB_OPPORTUNITY
+            ? $dealId
+            : (int) ShipmentOrder::where('client_id', $clientId)->whereKey($dealId)->value('lead_id');
+        $taken = $leadId ? $this->productsInOtherRfqs($clientId, $leadId, $piItems->pluck('product_id')->map(fn ($v) => (int) $v)->values()->all()) : [];
+
         return $this->ok([
             'currency' => $pi?->currency ?: 'USD',
-            'items' => $piItems->map(function ($line) use ($products) {
+            'items' => $piItems->map(function ($line) use ($products, $taken) {
                 $p = $products->get($line->product_id);
+                $rfq = $taken[(int) $line->product_id] ?? null;
 
                 return ['itemId' => (int) $line->product_id] + $this->productFields($p)
-                    + ['uom' => $line->unit ?: ($p?->uom?->title), 'quantity' => (float) $line->quantity];
+                    + ['uom' => $line->unit ?: ($p?->uom?->title), 'quantity' => (float) $line->quantity]
+                    + ['rfq' => $rfq ? ['id' => $rfq['rfq_id'], 'code' => $rfq['code']] : null, 'available' => $rfq === null];
             })->values(),
         ]);
+    }
+
+    /**
+     * Lead products of one opportunity, for the RFQ form. Each row says whether the product is already
+     * in an RFQ on this opportunity (rfq: {id, code}), so the form can disable it.
+     */
+    public function opportunityProducts(Request $request, int $leadId)
+    {
+        $user = $request->user();
+        $clientId = (int) $user->client_id;
+        $branch = $this->branchFilter($request);
+        $this->assertDealInScope($clientId, $branch, RfqRules::SUB_OPPORTUNITY, $leadId);
+
+        $rows = LeadProduct::with(['product:id,product_code,name,uom_id,segment_id', 'product.segment:id,name', 'product.uom:id,title'])
+            ->where('client_id', $clientId)
+            ->where('lead_id', $leadId)
+            ->orderBy('id')
+            ->get();
+
+        $taken = $this->productsInOtherRfqs($clientId, $leadId, $rows->pluck('product_id')->filter()->map(fn ($v) => (int) $v)->values()->all());
+
+        return $this->ok($rows->map(function ($lp) use ($taken) {
+            $rfq = $taken[(int) $lp->product_id] ?? null;
+
+            return [
+                'leadProductId' => $lp->id,
+                'productId' => (int) $lp->product_id,
+                'code' => $lp->product?->product_code,
+                'name' => $lp->product?->name,
+                'segment' => $lp->product?->segment?->name,
+                'uom' => $lp->product?->uom?->title,
+                'quantity' => $lp->quantity !== null ? (float) $lp->quantity : null,
+                'targetPrice' => $lp->target_price !== null ? (float) $lp->target_price : null,
+                'currency' => $lp->currency,
+                'rfq' => $rfq ? ['id' => $rfq['rfq_id'], 'code' => $rfq['code']] : null,
+                'available' => $rfq === null,
+            ];
+        })->values());
     }
 
     private function assertDealInScope(int $clientId, ?int $branch, string $sub, int $dealId): void

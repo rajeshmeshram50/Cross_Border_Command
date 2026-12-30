@@ -486,6 +486,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
         $deal = \App\Http\Controllers\Api\P2p\RfqDealController::class;
         Route::get   ('/deals',                                      [$deal, 'deals']);
         Route::get   ('/deals/{sub}/{dealId}/items',                 [$deal, 'dealItems'])->where('sub', 'shipment|opportunity')->whereNumber('dealId');
+        Route::get   ('/opportunities/{lead}/products',              [$deal, 'opportunityProducts'])->whereNumber('lead');
         Route::get   ('/next-code',                                  [$rfq, 'nextCode']);
         Route::get   ('/',                                           [$rfq, 'index']);
         Route::post  ('/',                                           [$rfq, 'store']);
