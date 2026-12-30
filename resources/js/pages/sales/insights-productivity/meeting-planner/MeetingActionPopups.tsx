@@ -35,7 +35,7 @@ export function CompletePopup({ m, onClose, onDone }: { m: Meeting; onClose: () 
   };
 
   return (
-    <MasterPopup size="medium" formHeader width={720} className="mk-mt-pop mk-mt-act" icon={MasterIcon.check(null)} title={`Mark ${m.code} as Completed?`} sub="The meeting status changes to Completed"
+    <MasterPopup size="form" width={720} className="mk-mt-fade" icon={MasterIcon.check(null)} title={`Mark ${m.code} as Completed?`} sub="The meeting status changes to Completed"
       busy={busy} onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>The change is recorded against the meeting</MasterPopupNote>}
       footer={<>
