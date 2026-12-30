@@ -99,7 +99,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
   const count = (t: Tab) => (rows ? (t === 'all' ? all.length : all.filter(r => stateOf(r) === t).length) : null);
   const tabs: [Tab, string, ReactNode][] = [
     ['all', 'All Reminders', MasterIcon.list(null)], ['Upcoming', 'Upcoming', MasterIcon.clock(null)], ['Due Today', 'Due Today', BELL()],
-    
+    ['Overdue', 'Overdue', MasterIcon.warning(null)], 
   ];
 
   const columns: MasterColumn<Reminder>[] = [
