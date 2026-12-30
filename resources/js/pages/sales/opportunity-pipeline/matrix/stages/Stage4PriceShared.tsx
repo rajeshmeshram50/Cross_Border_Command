@@ -171,6 +171,11 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
   };
 
   const onSaveAndNext = async () => {
+    if (readOnly) {
+      if ((header.leadStageId ?? 1) > 4) onNext();
+      else toast.warning('View only', 'This opportunity cannot be changed or moved to the next stage.');
+      return;
+    }
     if (!leadId) {
       toast.warning('Open from worksheet', 'Re-enter this stage from the Lead Worksheet to save your progress.');
       return;
