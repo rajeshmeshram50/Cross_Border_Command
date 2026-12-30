@@ -150,14 +150,22 @@ class ClmTradeDocumentController extends Controller
         return $v !== strip_tags($v) || preg_match('/[<>]/', $v) === 1;
     }
 
-    /* Every name in "Foods, Oil" must resolve to a segment of this client, or the row
-       would sit in the library matching nothing. */
-    private function unknownSegments($user, ?string $csv, ?int $branchId): array
+    /**
+     * segment_ids from the form (the long-term fix: no matching by name). When sent, every id
+     * must be a segment of this client; the segment text is then rewritten from those segments
+     * so the two never disagree. Empty or absent = match the segment text by name as before.
+     */
+    private function applySegmentIds($user, array &$data)
     {
-        $tokens = LibrarySegments::tokens($csv);
-        if (!$tokens) return [];
-        $found = LibrarySegments::idsFor((int) $user->client_id, $csv, $branchId);
-        return count($found) >= count($tokens) ? [] : $tokens;
+        if (!array_key_exists('segment_ids', $data)) return null;
+        if (empty($data['segment_ids'])) { unset($data['segment_ids']); return null; }
+        $hit = \App\Support\LibrarySegments::fromIds((int) $user->client_id, (array) $data['segment_ids']);
+        if (!$hit) {
+            $msg = 'One of the selected segments is not in the Segment master. Pick the segment again.';
+            return response()->json(['status' => false, 'message' => $msg, 'errors' => ['segment_ids' => [$msg]]], 422);
+        }
+        [$data['segment_ids'], $data['segment']] = $hit;
+        return null;
     }
 
     public function namesIndex(Request $request)
@@ -424,17 +432,22 @@ class ClmTradeDocumentController extends Controller
             'party'     => 'required|string|max:255',
             // The column is NOT NULL with a 'less' default; a literal null used to be a 500.
             'regulatory' => ['sometimes', Rule::in(ClmTradeDocLibrary::REG_VALUES)],
-            'segment'    => 'required|string|max:255',   // the column is varchar(255), not 500
+            'segment'    => 'required_without:segment_ids|nullable|string|max:255',   // the column is varchar(255), not 500
+            'segment_ids'    => 'nullable|array|max:50',
+            'segment_ids.*'  => 'integer',
             'file_path' => 'nullable|string|max:500',
             'content'   => 'nullable|string',
             'header_config' => 'nullable|array',
             'footer_config' => 'nullable|array',
         ]);
 
-        if ($bad = $this->rejectLibraryPayload($user, $data, null)) return $bad;
+        if ($bad = $this->applySegmentIds($user, $data)) return $bad;
+        if ($bad = $this->rejectLibraryPayload($user, $data, null, null, $saveBranch)) return $bad;
         if ($over = $this->contentOverLimit($data)) return $over;
         // No regulatory sent: take the segment's, so a highly regulated segment is not stored as 'less'.
-        $data['regulatory'] = $data['regulatory'] ?? $this->singleSegmentRegulatory($user, $data['segment'], null) ?? ClmTradeDocLibrary::REG_LESS;
+        $data['regulatory'] = $data['regulatory']
+            ?? $this->singleSegmentRegulatory($user, $data['segment'], $saveBranch, $data['segment_ids'] ?? null)
+            ?? ClmTradeDocLibrary::REG_LESS;
 
         $result = DB::transaction(function () use ($user, $data, $saveBranch) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
@@ -460,7 +473,7 @@ class ClmTradeDocumentController extends Controller
        $branchId is null on every call: the type and segment masters are client-wide, and
        scoping these checks to the caller's branch refused every draft on a branch that
        owns no master rows. Who may write the row is settled by hierarchicalDenial. */
-    private function rejectLibraryPayload($user, array $data, ?int $branchId, $existing = null)
+    private function rejectLibraryPayload($user, array $data, ?int $branchId, $existing = null, ?int $docBranch = null)
     {
         foreach (['name', 'title'] as $f) {
             if (isset($data[$f]) && $this->hasMarkup($data[$f])) {
@@ -478,14 +491,18 @@ class ClmTradeDocumentController extends Controller
                 return response()->json(['status' => false, 'message' => $msg, 'errors' => ['name' => [$msg]]], 422);
             }
         }
-        if (isset($data['segment']) && $bad = $this->unknownSegments($user, $data['segment'], $branchId)) {
-            $msg = 'This segment is not in the Segment master: ' . implode(', ', $bad) . '.';
+        $reg = $data['regulatory'] ?? $existing?->regulatory;
+        /* "Not in the Segment master" only when a name matches nothing; a name shared by several
+           segments is settled by the document's branch, then its regulatory status. */
+        if (isset($data['segment']) && empty($data['segment_ids'])
+            && $msg = LibrarySegments::problemMessage((int) $user->client_id, $data['segment'], $docBranch, $reg)) {
             return response()->json(['status' => false, 'message' => $msg, 'errors' => ['segment' => [$msg]]], 422);
         }
         // The regulatory must match the segment it is filed under (the stored values, when a field is not sent).
         $segText = $data['segment'] ?? $existing?->segment;
-        $reg = $data['regulatory'] ?? $existing?->regulatory;
-        if ($segText && $reg && $hit = $this->regulatoryMismatch($user, (string) $segText, (string) $reg, $branchId)) {
+        // Stored ids stand only when neither the text nor the regulatory changes; otherwise the name is looked up again.
+        $ids = $data['segment_ids'] ?? ((isset($data['segment']) || isset($data['regulatory'])) ? null : LibrarySegments::rowIds($existing ?? []));
+        if ($segText && $reg && $hit = $this->regulatoryMismatch($user, (string) $segText, (string) $reg, $docBranch, $ids ?: null)) {
             $label = $hit['reg'] === ClmTradeDocLibrary::REG_HIGHLY ? 'Highly Regulated' : 'Less Regulated';
             $msg = "{$hit['name']} is {$label} — the regulatory status must match the segment.";
             return response()->json(['status' => false, 'message' => $msg, 'errors' => ['regulatory' => [$msg]]], 422);
@@ -494,21 +511,32 @@ class ClmTradeDocumentController extends Controller
     }
 
     /** The segment a library row resolves to, when it is exactly one; its regulatory, or null. */
-    private function singleSegmentRegulatory($user, ?string $csv, ?int $branchId): ?string
+    private function singleSegmentRegulatory($user, ?string $csv, ?int $docBranch, ?array $ids = null): ?string
     {
-        $ids = LibrarySegments::idsFor((int) $user->client_id, $csv, $branchId);
+        $ids = $ids ?: $this->resolvedIds($user, $csv, $docBranch, null);
         if (count($ids) !== 1) return null;
         return ClmSegment::withoutGlobalScopes()->whereKey($ids[0])->value('regulatory_status');
     }
 
     /** The first segment in the text whose regulatory differs from $reg, or null. */
-    private function regulatoryMismatch($user, string $csv, string $reg, ?int $branchId): ?array
+    private function regulatoryMismatch($user, string $csv, string $reg, ?int $docBranch, ?array $ids = null): ?array
     {
-        $ids = LibrarySegments::idsFor((int) $user->client_id, $csv, $branchId);
+        $ids = $ids ?: $this->resolvedIds($user, $csv, $docBranch, $reg);
         if (!$ids) return null;
         $seg = ClmSegment::withoutGlobalScopes()->whereIn('id', $ids)->where('regulatory_status', '<>', $reg)
             ->first(['name', 'regulatory_status']);
         return $seg ? ['name' => $seg->name, 'reg' => $seg->regulatory_status] : null;
+    }
+
+    /** Segment ids for the text across the client, shared names settled as in LibrarySegments::resolve; [] if any is unclear. */
+    private function resolvedIds($user, ?string $csv, ?int $docBranch, ?string $reg): array
+    {
+        $ids = [];
+        foreach (LibrarySegments::resolve((int) $user->client_id, $csv, null, $docBranch, $reg) as $r) {
+            if ($r['id'] === null) return [];
+            $ids[] = $r['id'];
+        }
+        return array_values(array_unique($ids));
     }
 
     /** Two drafts of the same type may not share a title inside one scope. */
@@ -558,16 +586,19 @@ class ClmTradeDocumentController extends Controller
             // Not nullable: the column is NOT NULL, so a literal null was a 500.
             'regulatory' => ['sometimes', 'required', Rule::in(ClmTradeDocLibrary::REG_VALUES)],
             'segment'    => 'sometimes|required|string|max:255',
+            'segment_ids'    => 'nullable|array|max:50',
+            'segment_ids.*'  => 'integer',
             'file_path' => 'nullable|string|max:500',
             'content'   => 'nullable|string',
             'header_config' => 'nullable|array',
             'footer_config' => 'nullable|array',
         ]);
         if ($inLead) {
-            $data = Arr::except($data, ['name', 'title', 'doc_type', 'document_scope', 'purpose', 'party', 'regulatory', 'segment']);
+            $data = Arr::except($data, ['name', 'title', 'doc_type', 'document_scope', 'purpose', 'party', 'regulatory', 'segment', 'segment_ids']);
         }
 
-        if ($bad = $this->rejectLibraryPayload($user, $data, null, $row)) return $bad;
+        if ($bad = $this->applySegmentIds($user, $data)) return $bad;
+        if ($bad = $this->rejectLibraryPayload($user, $data, null, $row, $row->branch_id ? (int) $row->branch_id : null)) return $bad;
         if (isset($data['title']) || isset($data['name'])) {
             $title = $data['title'] ?? (string) $row->title;
             $name  = $data['name']  ?? (string) $row->name;

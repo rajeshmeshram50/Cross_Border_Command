@@ -11,7 +11,12 @@ use Illuminate\Http\JsonResponse;
 
 trait EnforcesSegmentBuyerConsignee
 {
-    protected function segmentPartyBlockResponse(int $clientId, array $productIds, ?int $consigneeId): ?JsonResponse
+    /**
+     * A segment that does not allow a separate consignee blocks a deal whose consignee is not
+     * the customer itself. "Same as Customer" counts only for that customer's own consignee
+     * (Consignee::isSameAsCustomer), so pass the deal's customer.
+     */
+    protected function segmentPartyBlockResponse(int $clientId, array $productIds, ?int $consigneeId, ?int $customerId = null): ?JsonResponse
     {
         $productIds = array_values(array_unique(array_filter($productIds)));
         if (empty($productIds)) {
@@ -22,7 +27,7 @@ trait EnforcesSegmentBuyerConsignee
             return null;
         }
         $consignee = Consignee::where('client_id', $clientId)->find($consigneeId);
-        if (!$consignee || $consignee->same_as_customer) {
+        if (!$consignee || $consignee->isSameAsCustomer($customerId)) {
             return null;
         }
 

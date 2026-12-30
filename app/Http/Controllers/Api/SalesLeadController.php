@@ -684,6 +684,7 @@ class SalesLeadController extends Controller
                 (int) $user->client_id,
                 $leadProductIds,
                 (int) $data['consignee_id'],
+                array_key_exists('customer_id', $data) ? ($data['customer_id'] ? (int) $data['customer_id'] : null) : $lead->customer_id,
             )) {
                 return $block;
             }
@@ -1566,6 +1567,7 @@ class SalesLeadController extends Controller
             (int) $user->client_id,
             [$data['product_id']],
             $lead->consignee_id,
+            $lead->customer_id,
         )) {
             return $block;
         }

@@ -128,6 +128,7 @@ class QuotationController extends Controller
             (int) $user->client_id,
             array_map(fn($it) => $it['product_id'] ?? null, $data['items']),
             $data['consignee_id'] ?? null,
+            $data['customer_id'] ?? null,
         )) {
             return $block;
         }
@@ -228,6 +229,7 @@ class QuotationController extends Controller
             (int) $user->client_id,
             array_map(fn($it) => $it['product_id'] ?? null, $data['items']),
             $data['consignee_id'] ?? null,
+            $data['customer_id'] ?? null,
         )) {
             return $block;
         }
