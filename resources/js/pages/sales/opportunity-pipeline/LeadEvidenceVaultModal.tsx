@@ -8,7 +8,7 @@ import { downloadFile } from '../../../utils/downloadFile';
 import { lazyPage } from '../../../utils/lazyPage';
 import { resolveFileUrl } from '../../../utils/resolveFileUrl';
 import {
-  MasterFormWait, MasterIcon, MasterPopup, MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupEmpty, MasterPopupNote,
+  MasterFormWait, MasterIcon, MasterPopup, MasterPopupAction, MasterPopupButton, MasterPopupEmpty, MasterPopupNote,
   MasterPopupSearch, MasterTabs, MkAction, MkActions, MkClip, MkCode,
 } from '../../../components/master-kit';
 import { VaultDocSection, vaultStatusPills } from '../../../components/evidence-vault/VaultDocSection';
@@ -28,7 +28,7 @@ export interface LeadVaultTarget {
 }
 
 type TabKey = 'dd' | 'kyc' | 'tl';
-type StdDocs = { company_dd: VaultDoc[]; owner_kyc: VaultDoc[]; trade_licenses: VaultDoc[]; same_as_customer?: boolean };
+type StdDocs = { company_dd: VaultDoc[]; owner_kyc: VaultDoc[]; trade_licenses: VaultDoc[] };
 type Ref = { label: string; value?: string; chip?: string; relation?: 'same' | 'diff' };
 
 const svg = (body: ReactNode, size = 14) => (
@@ -39,7 +39,7 @@ const LICENSE = <><rect x="3" y="4" width="18" height="16" rx="2" /><line x1="7"
 const AWARD = <><circle cx="12" cy="8" r="6" /><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11" /></>;
 const BACK = <><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></>;
 
-const TABS: { key: TabKey; label: string; sub: string; icon: ReactNode; rows: keyof Omit<StdDocs, 'same_as_customer'>; upload: string }[] = [
+const TABS: { key: TabKey; label: string; sub: string; icon: ReactNode; rows: keyof StdDocs; upload: string }[] = [
   { key: 'dd', label: 'Company Due Diligence', sub: 'Business registration, tax, compliance & identity documents', icon: MasterIcon.home(14, 2.2), rows: 'company_dd', upload: 'Due Diligence' },
   { key: 'kyc', label: 'Owner KYC Details', sub: 'Owner & director identity verification documents', icon: MasterIcon.user(14, 2.2), rows: 'owner_kyc', upload: 'KYC' },
   { key: 'tl', label: 'Trade Licenses', sub: 'Export / import licenses & regulatory permits', icon: svg(LICENSE), rows: 'trade_licenses', upload: 'Trade Licence' },
@@ -74,14 +74,12 @@ export const docRefs = (refs: Ref[]) => (
   </div>
 );
 
-export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCustomerId, onOpenCustomer, onBack, backLabel, onClose }: {
+export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCustomerId, onBack, onClose }: {
   target: LeadVaultTarget;
   oppId: string;
   refs: Ref[];
   scopeCustomerId?: number | null;
-  onOpenCustomer?: () => void;
   onBack?: () => void;
-  backLabel?: string;
   onClose: () => void;
 }) {
   const toast = useToast();
@@ -99,7 +97,7 @@ export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCusto
     const params = { docs: 1, ...(ownerType === 'consignee' && scopeCustomerId ? { scope_customer_id: scopeCustomerId } : {}) };
     const r = await api.get<{ data?: Partial<StdDocs> | null }>(vaultUrl(ownerType, ownerId), { params });
     const d = r.data?.data ?? {};
-    return { company_dd: d.company_dd ?? [], owner_kyc: d.owner_kyc ?? [], trade_licenses: d.trade_licenses ?? [], same_as_customer: !!d.same_as_customer } as StdDocs;
+    return { company_dd: d.company_dd ?? [], owner_kyc: d.owner_kyc ?? [], trade_licenses: d.trade_licenses ?? [] } as StdDocs;
   }, [ownerType, ownerId, scopeCustomerId]);
 
   const [tick, setTick] = useState(0);
@@ -112,7 +110,6 @@ export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCusto
   }, [load, tick]);
 
   const meta = TABS.find(t => t.key === tab)!;
-  const mirrored = ownerType === 'consignee' && !!data?.same_as_customer;
   const all = useMemo(() => data?.[meta.rows] ?? [], [data, meta.rows]);
   const needle = q.trim().toLowerCase();
   const rows = useMemo(() => (needle
@@ -187,37 +184,28 @@ export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCusto
         headerActions={docRefs(refs)}
         footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Documents of <MkCode code={code} /> · managed in the {noun} Master</MasterPopupNote>}
         footer={<>
-          {onBack && <MasterPopupButton onClick={onBack}>{svg(BACK)}{backLabel}</MasterPopupButton>}
-          {!mirrored && <MasterPopupButton busy={exporting} disabled={!data} onClick={() => void exportAll()}>{!exporting && MasterIcon.download(14, 2.2)}{exporting ? 'Exporting…' : 'Export All'}</MasterPopupButton>}
+          {onBack && <MasterPopupButton onClick={onBack}>{svg(BACK)}Back to Consignees</MasterPopupButton>}
+          <MasterPopupButton busy={exporting} disabled={!data} onClick={() => void exportAll()}>{!exporting && MasterIcon.download(14, 2.2)}{exporting ? 'Exporting…' : 'Export All'}</MasterPopupButton>
           <MasterPopupButton primary onClick={onClose}>{MasterIcon.check(14, 2.6)}Done</MasterPopupButton>
         </>}>
-        {mirrored ? (
-          <MasterPopupCard icon={svg(DOC_CHECK)} title="Standard Documents" sub={company}
-            actions={onOpenCustomer && <MasterPopupAction onClick={onOpenCustomer}>{MasterIcon.user(13, 2.2)}Open Customer Documents</MasterPopupAction>}>
-            <MasterPopupEmpty className="so-blank" icon={MasterIcon.info(20)} title="Same as Customer">
-              This consignee is the same company as its customer, so its documents are kept in the customer documents.
+        <div className="so-std-bar">
+          <MasterTabs<TabKey> ariaLabel="Document type" value={tab} onChange={setTab}
+            tabs={TABS.map(t => ({ key: t.key, label: t.label, icon: t.icon, count: data?.[t.rows].length }))} />
+          <MasterPopupSearch value={q} onChange={setQ} placeholder="Search document name, number, authority or status…" />
+        </div>
+        <VaultDocSection icon={meta.icon} title={meta.label} sub={`${meta.sub} · ${company}`} pills={vaultStatusPills(all)} count={data ? all.length : undefined}>
+          {failed ? (
+            <MasterPopupEmpty className="so-blank" icon={MasterIcon.warning(20)} title="Could not load the documents">
+              <MasterPopupAction onClick={() => setTick(t => t + 1)}>{MasterIcon.revert(13, 2.2)}Try Again</MasterPopupAction>
             </MasterPopupEmpty>
-          </MasterPopupCard>
-        ) : <>
-          <div className="so-std-bar">
-            <MasterTabs<TabKey> ariaLabel="Document type" value={tab} onChange={setTab}
-              tabs={TABS.map(t => ({ key: t.key, label: t.label, icon: t.icon, count: data?.[t.rows].length }))} />
-            <MasterPopupSearch value={q} onChange={setQ} placeholder="Search document name, number, authority or status…" />
-          </div>
-          <VaultDocSection icon={meta.icon} title={meta.label} sub={`${meta.sub} · ${company}`} pills={vaultStatusPills(all)} count={data ? all.length : undefined}>
-            {failed ? (
-              <MasterPopupEmpty className="so-blank" icon={MasterIcon.warning(20)} title="Could not load the documents">
-                <MasterPopupAction onClick={() => setTick(t => t + 1)}>{MasterIcon.revert(13, 2.2)}Try Again</MasterPopupAction>
-              </MasterPopupEmpty>
-            ) : !data ? (
-              <VaultDocTable rows={[]} authorityLabel="Issuing Authority" renderActions={actions} skeleton={cols => <LeadTableSkeleton columns={cols.map(c => (c.key === 'name' ? { ...c, key: 'doc' } : c))} rows={5} />} />
-            ) : (
-              <VaultDocTable alwaysFooter key={`${tab}:${needle}`} rows={rows} authorityLabel="Issuing Authority" renderActions={actions}
-                onDownload={d => void downloadFile(d.attachment_url, d.attachment || undefined)}
-                empty={<VaultEmpty title={needle ? `No documents match “${q.trim()}”` : 'No documents in this category yet'} />} />
-            )}
-          </VaultDocSection>
-        </>}
+          ) : !data ? (
+            <VaultDocTable rows={[]} authorityLabel="Issuing Authority" renderActions={actions} skeleton={cols => <LeadTableSkeleton columns={cols.map(c => (c.key === 'name' ? { ...c, key: 'doc' } : c))} rows={5} />} />
+          ) : (
+            <VaultDocTable alwaysFooter key={`${tab}:${needle}`} rows={rows} authorityLabel="Issuing Authority" renderActions={actions}
+              onDownload={d => void downloadFile(d.attachment_url, d.attachment || undefined)}
+              empty={<VaultEmpty title={needle ? `No documents match “${q.trim()}”` : 'No documents in this category yet'} />} />
+          )}
+        </VaultDocSection>
       </MasterPopup>
       {upload && (
         <Suspense fallback={<MasterFormWait />}>

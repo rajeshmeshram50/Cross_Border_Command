@@ -183,8 +183,6 @@ export default function SalesMatrixDetail() {
 
   const [leadVaultTarget, setLeadVaultTarget] = useState<LeadVaultTarget | null>(null);
   const [consigneeDocs, setConsigneeDocs] = useState<CustomerLite | null>(null);
-  const [leadVaultBackTo, setLeadVaultBackTo] = useState<LeadVaultTarget | null>(null);
-
 
   const [productAddOpen, setProductAddOpen] = useState(false);
   const [productDirectoryOpen, setProductDirectoryOpen] = useState(false);
@@ -614,17 +612,15 @@ export default function SalesMatrixDetail() {
       country: (row.country as string | undefined) ?? header.country ?? undefined,
     };
   };
-  const openCustomerVault = (backTo: LeadVaultTarget | null = null) => {
+  const openCustomerVault = () => {
     const { id, db_id, company } = customerLite();
     if (!db_id) return;
-    setLeadVaultBackTo(backTo);
     setLeadVaultTarget({ ownerType: 'customer', id, db_id, company });
   };
   const closeVaults = () => {
     setCustRefreshTick(t => t + 1);
     setConsRefreshTick(t => t + 1);
     setLeadVaultTarget(null);
-    setLeadVaultBackTo(null);
     setConsigneeDocs(null);
   };
   const vaultRefs = (consignee?: LeadVaultTarget | null) => {
@@ -1094,11 +1090,7 @@ export default function SalesMatrixDetail() {
           oppId={header.oppId}
           refs={vaultRefs(leadVaultTarget.ownerType === 'consignee' ? leadVaultTarget : null)}
           scopeCustomerId={serverHeader.customerId}
-          onOpenCustomer={() => openCustomerVault(leadVaultTarget)}
-          onBack={leadVaultBackTo
-            ? () => { setLeadVaultTarget(leadVaultBackTo); setLeadVaultBackTo(null); }
-            : leadVaultTarget.ownerType === 'consignee' ? () => setLeadVaultTarget(null) : undefined}
-          backLabel={leadVaultBackTo ? `Back to ${leadVaultBackTo.id}` : 'Back to Consignees'}
+          onBack={leadVaultTarget.ownerType === 'consignee' ? () => setLeadVaultTarget(null) : undefined}
           onClose={closeVaults}
         />
       )}
