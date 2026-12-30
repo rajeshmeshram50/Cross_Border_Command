@@ -6,7 +6,7 @@ import { useToast } from '../../../../../contexts/ToastContext';
 import { MasterSelect } from '../../../../../components/ui/MasterSelect';
 import Tooltip from '../../../../../components/ui/Tooltip';
 import { useScrollLock } from '../../../../../hooks/useScrollLock';
-import { useQpiMasters } from '../../SalesQPI';
+import { useQpiMasters } from '../../qpiMasters';
 
 /* Ensure a pre-filled value (carried over from the PI/quotation) still
  * renders in a MasterSelect even if it isn't an exact option in the
