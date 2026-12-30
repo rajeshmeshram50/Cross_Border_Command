@@ -489,6 +489,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
         {st === 'declined' && <MkAction soft icon={REASON_ICON} label="View Declined Reason" disabled={anyActing} onClick={() => setReasonFor(r)} />}
         <MkAction soft={!!editOff} icon={MasterIcon.editAlt(null)} label={editOff || 'Edit PI'} disabled={anyActing} locked={!!editOff} onClick={() => explain(editOff, () => onEdit('pi', r.id))} />
         {mailAction('pi', r)}
+        <MkAction soft icon={MasterIcon.eyeWide(null)} label="View Draft" busy={actingId === r.id} disabled={anyActing} onClick={() => void onPdf('view', 'pi', r.id, null, false)} />
         {moreAction('pi', r)}
       </MkActions>
     );
