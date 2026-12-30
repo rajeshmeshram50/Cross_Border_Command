@@ -6,6 +6,7 @@ import './ctc.css';
 
 export type CtcLogVersion = { v: number; label: string; status: string; date: string; by: string };
 export type CtcLogSigner = { name: string; role?: string; signed: boolean; signed_at: string | null; declined?: boolean; decline_reason?: string; declined_at?: string | null };
+export type CtcLogEvent = { at: string | null; title: string; by: string; detail?: string; cat: 'nw' | 'cp' | 'rv' | 'sv' | 'ok' | 'x' | 'cq'; icon?: ReactNode };
 export type CtcLogApprover = { name?: string; role?: string; status?: string; acted_at?: string; remark?: string };
 
 type Tone = 't' | 'ok' | 'x' | 'am' | 'in' | 'vi';
@@ -80,7 +81,6 @@ function build(versions: CtcLogVersion[], approvers: CtcLogApprover[], signers: 
     .filter(e => { const k = `${e.title.toLowerCase()}|${Math.floor(e.at.getTime() / 60000)}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
-/** Clarifications, responses and notes from GET /timeline (versions and approver actions come in as props). */
 const talkOf = (events: TimelineEvent[]): Entry[] => {
   let n = 0;
   const nums = new Map<number, number>();
@@ -95,12 +95,13 @@ const talkOf = (events: TimelineEvent[]): Entry[] => {
   });
 };
 
-export default function CtcActivityLogs({ code, title, versions, approvers = [], signers = [], dbId, loading, zIndex, onClose }: {
-  code: string; title: string; versions: CtcLogVersion[]; approvers?: CtcLogApprover[]; signers?: CtcLogSigner[];
-  /** When given, clarifications, responses and notes are loaded from the contract's timeline. */
+const NONE: never[] = [];
+
+export default function CtcActivityLogs({ code, title, heading = 'Contract Activity Logs', emptyText = 'Actions on this contract will appear here.', versions = NONE, approvers = NONE, signers = NONE, events = NONE, dbId, loading, ring, zIndex, onClose }: {
+  code: string; title: string; heading?: string; emptyText?: string; versions?: CtcLogVersion[]; events?: CtcLogEvent[]; approvers?: CtcLogApprover[]; signers?: CtcLogSigner[];
   dbId?: number | null;
-  /** The contract is still loading: shimmer entries show in its place. */
   loading?: boolean;
+  ring?: boolean;
   zIndex?: number; onClose: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -112,11 +113,14 @@ export default function CtcActivityLogs({ code, title, versions, approvers = [],
     setTalkLoading(true);
     api.get<{ data?: { events?: TimelineEvent[] } }>(`/clm/ctc-contracts/${dbId}/timeline`)
       .then(r => { if (alive) setTalk(talkOf(r.data?.data?.events ?? [])); })
-      .catch(() => { /* the version and approver history still shows */ })
+      .catch(() => { })
       .finally(() => { if (alive) setTalkLoading(false); });
     return () => { alive = false; };
   }, [dbId]);
-  const entries = useMemo(() => [...build(versions, approvers, signers), ...talk].sort((a, b) => b.at.getTime() - a.at.getTime()), [versions, approvers, signers, talk]);
+  const entries = useMemo(() => {
+    const given = events.flatMap(({ cat, at, icon, ...e }): Entry[] => { const d = parse(at); return d ? [{ ...e, ...CAT[cat], ...(icon ? { icon } : {}), at: d }] : []; });
+    return [...build(versions, approvers, signers), ...talk, ...given].sort((a, b) => b.at.getTime() - a.at.getTime());
+  }, [versions, approvers, signers, talk, events]);
   const close = () => { setOpen(false); window.setTimeout(onClose, 260); };
 
   useEffect(() => {
@@ -124,7 +128,6 @@ export default function CtcActivityLogs({ code, title, versions, approvers = [],
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.mk-pop-ov')) { e.stopPropagation(); e.preventDefault(); close(); } };
     document.addEventListener('keydown', onKey, true);
     return () => { cancelAnimationFrame(id); document.removeEventListener('keydown', onKey, true); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const today = dayKey(new Date());
@@ -132,13 +135,12 @@ export default function CtcActivityLogs({ code, title, versions, approvers = [],
   let last = '';
 
   return createPortal(
-    <div className={`cal${open ? ' is-open' : ''}`} style={zIndex ? { zIndex } : undefined}>
-      {/* A click outside does not close the drawer: only the × or Esc do. */}
+    <div className={`cal${open ? ' is-open' : ''}${ring ? ' has-ring' : ''}`} style={zIndex ? { zIndex } : undefined}>
       <div className="cal-bd" />
-      <aside className="cal-dr" role="dialog" aria-modal="true" aria-label="Contract Activity Logs">
+      <aside className="cal-dr" role="dialog" aria-modal="true" aria-label={heading}>
         <div className="cal-hd">
           <span className="cal-hd__i">{IC.hist}</span>
-          <div className="cal-hd__t"><b>Contract Activity Logs</b><small title={title}>{title || 'Untitled contract'}</small></div>
+          <div className="cal-hd__t"><b>{heading}</b><small title={title}>{title || 'Untitled contract'}</small></div>
           {code && <span className="cal-id">{code}</span>}
           <button type="button" className="cal-x" onClick={close} aria-label="Close">{IC.x}</button>
         </div>
@@ -158,12 +160,12 @@ export default function CtcActivityLogs({ code, title, versions, approvers = [],
                   <div className="cal-row"><b>{e.title}</b><time>{`${p2(e.at.getHours())}:${p2(e.at.getMinutes())}:${p2(e.at.getSeconds())}`}</time></div>
                   {e.detail && <em>{e.detail}</em>}
                   {e.quote && <span className="cal-q">“{e.quote}”</span>}
-                  <MkSubLine icon={IC.user} title={e.by}>{e.by}</MkSubLine>
+                  {e.by && <MkSubLine icon={IC.user} title={e.by}>{e.by}</MkSubLine>}
                 </div>
               </div>
             )];
           }) : (
-            <div className="cal-empty">{IC.empty}<b>No activity yet</b><span>Actions on this contract will appear here.</span></div>
+            <div className="cal-empty">{IC.empty}<b>No activity yet</b><span>{emptyText}</span></div>
           )}
         </div>
       </aside>

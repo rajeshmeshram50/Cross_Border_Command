@@ -1,411 +1,105 @@
-import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useState, type ReactNode } from 'react';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
+import CtcActivityLogs, { type CtcLogEvent } from '../../clm/operations/CtcActivityLogs';
+import { MasterIcon } from '../../../components/master-kit';
+import type { Lead } from './SalesLeadWorksheet';
 
+const svg = (shape: ReactNode) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{shape}</svg>;
+const ASSIGN_ICON = svg(<><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><polyline points="17 11 19 13 23 9" /></>);
+const SEND_ICON = svg(<><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></>);
+const TROPHY_ICON = svg(<><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M4 22h16" /><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" /><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" /><path d="M18 2H6v7a6 6 0 0 0 12 0V2z" /></>);
 
-type ActivityRow = {
-  id:          number;
-  action:      string | null;
-  description: string | null;
-  actor:       string | null;
-  platform:    string | null;
-  source:      string | null;
-  old:         Record<string, unknown> | null;
-  new:         Record<string, unknown> | null;
-  at:          string | null;
+export type LeadPerson = { name: string; role: string };
+type Party = { salesperson_id?: number | null; salesperson_name?: string | null } | null;
+type ActivityRow = { action: string | null; description: string | null; actor: string | null; source?: string; old: Party; new: Party; at: string | null };
+type Ack = { opportunity_type: string; reason_snapshot: string | null; created_by: number | null; created_at: string };
+type LeadRecord = { acknowledgements?: Ack[] | null; opportunity_date_iso?: string | null };
+
+const STAR_ICON = MasterIcon.star(null, 2.2);
+const LOG: Record<string, Pick<CtcLogEvent, 'title' | 'cat' | 'icon'>> = {
+  key_opportunity_marked: { title: 'Marked as Key Opportunity', cat: 'cq', icon: STAR_ICON },
+  key_opportunity_removed: { title: 'Removed from Key Opportunity', cat: 'sv', icon: STAR_ICON },
+  converted_qualified: { title: 'Converted to Qualified', cat: 'ok' },
+  customer_mapped: { title: 'Customer mapped', cat: 'cp', icon: MasterIcon.user(null) },
+  customer_changed: { title: 'Customer changed', cat: 'rv', icon: MasterIcon.user(null) },
+  customer_removed: { title: 'Customer removed', cat: 'x', icon: MasterIcon.user(null) },
+  consignee_mapped: { title: 'Consignee mapped', cat: 'cp', icon: MasterIcon.home(null) },
+  consignee_changed: { title: 'Consignee changed', cat: 'rv', icon: MasterIcon.home(null) },
+  consignee_removed: { title: 'Consignee removed', cat: 'x', icon: MasterIcon.home(null) },
+  stage_completed: { title: 'Stage completed', cat: 'ok' },
+  remark_added: { title: 'Remark added', cat: 'sv', icon: MasterIcon.chat(null) },
+  whatsapp_status_changed: { title: 'WhatsApp status changed', cat: 'cp', icon: MasterIcon.chat(null) },
+  pi_sent_for_signature: { title: 'PI sent for signature', cat: 'cp', icon: SEND_ICON },
+  pi_signed: { title: 'PI signed', cat: 'ok' },
+  deal_won: { title: 'Marked as Deal Won', cat: 'ok', icon: TROPHY_ICON },
 };
+const PREFIX = /^(Acknowledged as [^:]+|(Customer|Consignee) (mapped|removed)|(Customer|Consignee|WhatsApp status) changed|Remark added at|PI sent for signature|PI signed|Deal won|Marked as Key Opportunity|Removed from Key Opportunity|Converted to Qualified):?\s*/;
+const ACK_GAP = 60000;
 
-type Props = {
-  open:   boolean;
-  leadId: number | null;
-  oppCode?: string | null;
-  onClose: () => void;
+const ACK: Record<string, Pick<CtcLogEvent, 'title' | 'cat' | 'icon'>> = {
+  qualified: { title: 'Lead qualified', cat: 'ok' },
+  disqualified: { title: 'Lead disqualified', cat: 'x', icon: MasterIcon.xCircle(null) },
+  clarity_pending: { title: 'Clarity pending', cat: 'cq' },
 };
+const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
 
-const ACTION_META: Record<string, { color: string; bg: string; label: string }> = {
-  generated:  { color: '#16a34a', bg: '#dcfce7', label: 'Generated' },
-  assigned:   { color: '#2563eb', bg: '#dbeafe', label: 'Assigned' },
-  reassigned: { color: '#d97706', bg: '#fef3c7', label: 'Reassigned' },
-};
+function toEvents(rows: ActivityRow[], record: LeadRecord | null, lead: Lead, people: Map<number, LeadPerson>): CtcLogEvent[] {
+  const withRole = (p: Party) => join(p?.salesperson_name, people.get(Number(p?.salesperson_id))?.role);
+  const created = (at: string | null, by: string): CtcLogEvent => ({ at, by, cat: 'cp', icon: MasterIcon.target(null), title: 'Lead created', detail: join(lead.type, lead.source, lead.product) });
 
-const FALLBACK_META = { color: '#475569', bg: '#f1f5f9', label: 'Update' };
-
-const FOOT_LABEL: Record<string, string> = {
-  generated:  'Created by',
-  assigned:   'Assigned by',
-  reassigned: 'Reassigned by',
-};
-
-function fmt(at: string | null): string {
-  if (!at) return '—';
-  const d = new Date(at);
-  if (isNaN(d.getTime())) return '—';
-  return d.toLocaleString('en-GB', {
-    day: '2-digit', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
+  const events = rows.map((r): CtcLogEvent => {
+    const base = { at: r.at, by: r.actor || 'System', icon: ASSIGN_ICON };
+    if (r.action === 'generated') return created(r.at, r.actor || (lead.source ? `System (${lead.source})` : 'System'));
+    if (r.action === 'assigned') return { ...base, cat: 'cp', title: 'Lead assigned', detail: withRole(r.new) || r.description || undefined };
+    if (r.action === 'reassigned') return { ...base, cat: 'cp', title: 'Lead reassigned', detail: r.old?.salesperson_name && r.new?.salesperson_name ? `${r.old.salesperson_name} → ${withRole(r.new)}` : withRole(r.new) || r.description || undefined };
+    const text = (r.description?.replace(PREFIX, '') ?? '').replace(/^\((.*)\)$/, '$1');
+    const detail = text ? text[0].toUpperCase() + text.slice(1) : undefined;
+    const ack = r.action?.startsWith('ack_') ? ACK[r.action.slice(4)] : undefined;
+    if (ack) return { ...ack, at: r.at, by: base.by, detail: `Stage 2 · Lead Acknowledgement${text ? ` — ${text}` : ''}` };
+    const known = LOG[r.action ?? ''];
+    if (known) return { ...known, at: r.at, by: r.source === 'milestone' ? r.actor ?? '' : base.by, detail: r.action === 'deal_won' ? `${lead.oppId} closed` : detail };
+    return { at: r.at, by: base.by, cat: 'sv', title: 'Lead updated', detail: r.description ?? undefined };
   });
+  if (!record) return events;
+
+  if (!rows.some(r => r.action === 'generated') && record.opportunity_date_iso) events.push(created(record.opportunity_date_iso, lead.source ? `System (${lead.source})` : 'System'));
+
+  const acks = new Map<string, { ack: Ack; reasons: string[] }>();
+  for (const a of record.acknowledgements ?? []) {
+    const key = `${a.opportunity_type}|${a.created_at}`;
+    const group = acks.get(key) ?? { ack: a, reasons: [] };
+    if (a.reason_snapshot) group.reasons.unshift(a.reason_snapshot);
+    acks.set(key, group);
+  }
+  for (const { ack, reasons } of acks.values()) {
+    const kind = ACK[ack.opportunity_type];
+    const logged = rows.some(r => r.action === `ack_${ack.opportunity_type}` && Math.abs(Date.parse(r.at ?? '') - Date.parse(ack.created_at)) < ACK_GAP);
+    if (kind && !logged) events.push({ ...kind, at: ack.created_at, by: people.get(Number(ack.created_by))?.name ?? '', detail: `Stage 2 · Lead Acknowledgement${reasons.length ? ` — ${reasons.join(', ')}` : ''}` });
+  }
+  return events;
 }
 
-function rel(at: string | null): string {
-  if (!at) return '';
-  const d = new Date(at).getTime();
-  if (isNaN(d)) return '';
-  const s = Math.round((Date.now() - d) / 1000);
-  if (s < 45) return 'just now';
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m} min ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h} hour${h > 1 ? 's' : ''} ago`;
-  const days = Math.round(h / 24);
-  if (days < 30) return `${days} day${days > 1 ? 's' : ''} ago`;
-  const mo = Math.round(days / 30);
-  if (mo < 12) return `${mo} month${mo > 1 ? 's' : ''} ago`;
-  return `${Math.round(mo / 12)} year${mo >= 24 ? 's' : ''} ago`;
-}
-
-function initials(name?: string | null): string {
-  if (!name) return '?';
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '?';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-const AVATAR_TINTS = ['#0891b2', '#7c3aed', '#db2777', '#d97706', '#16a34a', '#2563eb', '#0d9488', '#dc2626'];
-function tint(name?: string | null): string {
-  if (!name) return AVATAR_TINTS[0];
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return AVATAR_TINTS[h % AVATAR_TINTS.length];
-}
-
-function strOrNull(v: unknown): string | null {
-  return typeof v === 'string' && v.trim() ? v : null;
-}
-
-export default function LeadActivityModal({ open, leadId, oppCode, onClose }: Props) {
+export default function LeadActivityModal({ lead, people, onClose }: { lead: Lead; people: Map<number, LeadPerson>; onClose: () => void }) {
   const toast = useToast();
-  const [rows, setRows] = useState<ActivityRow[]>([]);
-  const [headOpp, setHeadOpp] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [data, setData] = useState<{ rows: ActivityRow[]; record: LeadRecord | null } | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    const b = document.body.style.overflow;
-    const h = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = b; document.documentElement.style.overflow = h; };
-  }, [open]);
+    let live = true;
+    Promise.allSettled([
+      api.get<{ data?: ActivityRow[] }>(`/sales/leads/${lead.id}/activity`),
+      api.get<{ data?: LeadRecord }>(`/sales/leads/${lead.id}`),
+    ]).then(([log, record]) => {
+      if (!live) return;
+      if (log.status === 'rejected' || record.status === 'rejected') toast.error('Load failed', log.status === 'rejected' && record.status === 'rejected' ? 'Could not load lead activity' : 'Some of this lead’s activity could not be loaded');
+      setData({ rows: log.status === 'fulfilled' ? log.value.data.data ?? [] : [], record: record.status === 'fulfilled' ? record.value.data.data ?? null : null });
+    });
+    return () => { live = false; };
+  }, [lead.id]);
 
-  useEffect(() => {
-    if (!open || !leadId) { setRows([]); setHeadOpp(null); return; }
-    setLoading(true);
-    api.get<{ status: boolean; opp_code: string | null; data: ActivityRow[] }>(`/sales/leads/${leadId}/activity`)
-      .then(({ data }) => { setRows(data.data ?? []); setHeadOpp(data.opp_code ?? null); })
-      .catch(() => toast.error('Load failed', 'Could not load lead activity'))
-      .finally(() => setLoading(false));
-  }, [open, leadId, toast]);
-
-  if (!open) return null;
-
-  return createPortal((
-    <div className="lat-backdrop" onClick={onClose}>
-      <style>{LAT_CSS}</style>
-      <div className="lat-modal" onClick={e => e.stopPropagation()}>
-        <div className="lat-head">
-          <div className="lat-head-left">
-            <div className="lat-head-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
-              </svg>
-            </div>
-            <div>
-              <div className="lat-head-title">Activity Tracker</div>
-              <div className="lat-head-sub">Opp ID: {headOpp ?? oppCode ?? '—'}</div>
-            </div>
-          </div>
-          <button className="lat-close" onClick={onClose} aria-label="Close">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
-
-        <div className="lat-body">
-          {loading && (
-            <div className="lat-loading">
-              <div className="lat-skel" /><div className="lat-skel" /><div className="lat-skel" />
-            </div>
-          )}
-
-          {!loading && rows.length === 0 && (
-            <div className="lat-empty">
-              <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-                <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
-              </svg>
-              <div className="lat-empty-t">No activity yet</div>
-              <div className="lat-empty-s">Generation and ownership changes will appear here.</div>
-            </div>
-          )}
-
-          {!loading && rows.length > 0 && (
-            <div className="lat-timeline">
-              {rows.map(r => {
-                const meta    = ACTION_META[r.action ?? ''] ?? FALLBACK_META;
-                const fromName = strOrNull(r.old?.salesperson_name);
-                const toName   = strOrNull(r.new?.salesperson_name);
-                const oppCode  = strOrNull(r.new?.opp_code);
-                const isGenerated = r.action === 'generated';
-                const source   = strOrNull(r.source);
-                const platform = strOrNull(r.platform);
-                return (
-                  <div className="lat-item" key={r.id}>
-                    <div className="lat-card">
-                      <div className="lat-card-top">
-                        <span className="lat-tag" style={{ '--lat-c': meta.color, '--lat-bg': meta.bg } as React.CSSProperties}>
-                          <span className="lat-tag-dot" />
-                          {meta.label}
-                        </span>
-                        <span className="lat-time" title={fmt(r.at)}>{rel(r.at)}</span>
-                      </div>
-
-                      <div className="lat-desc">{r.description ?? '—'}</div>
-
-                      {(fromName || toName) && (
-                        <div className="lat-flow">
-                          {fromName && (
-                            <>
-                              <span className="lat-owner lat-owner-old">
-                                <span className="lat-ava" style={{ background: tint(fromName) }}>{initials(fromName)}</span>
-                                {fromName}
-                              </span>
-                              <svg className="lat-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                <line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" />
-                              </svg>
-                            </>
-                          )}
-                          {toName && (
-                            <span className="lat-owner lat-owner-new">
-                              <span className="lat-ava" style={{ background: tint(toName) }}>{initials(toName)}</span>
-                              {toName}
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      {isGenerated && (source || platform || oppCode) && (
-                        <div className="lat-flow lat-meta">
-                          {source && (
-                            <span className="lat-meta-chip"><span className="lat-meta-k">Source</span>{source}</span>
-                          )}
-                          {platform && (
-                            <span className="lat-meta-chip"><span className="lat-meta-k">Platform</span>{platform}</span>
-                          )}
-                          {oppCode && <span className="lat-opp">{oppCode}</span>}
-                        </div>
-                      )}
-
-                      <div className="lat-card-foot">
-                        <span className="lat-by">
-                          <span className="lat-by-label">{FOOT_LABEL[r.action ?? ''] ?? 'By'}</span>
-                          {r.actor ? (
-                            <>
-                              <span className="lat-ava lat-ava-sm" style={{ background: tint(r.actor) }}>{initials(r.actor)}</span>
-                              <span className="lat-by-name">{r.actor}</span>
-                            </>
-                          ) : (
-                            <span className="lat-by-system">Not recorded</span>
-                          )}
-                        </span>
-                        <span className="lat-exact">{fmt(r.at)}</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="lat-foot">
-          <span className="lat-foot-meta">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-              <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12.01" y2="8" />
-            </svg>
-            Generation &amp; ownership history
-          </span>
-          <button className="lat-btn lat-btn-primary" onClick={onClose}>Close</button>
-        </div>
-      </div>
-    </div>
-  ), document.body);
+  return (
+    <CtcActivityLogs ring heading="Lead Activity Logs" emptyText="Actions on this lead will appear here."
+      code={lead.oppId} title={(lead.existing ? lead.customer : lead.company) || lead.customer || lead.type}
+      events={data ? toEvents(data.rows, data.record, lead, people) : undefined} loading={!data} onClose={onClose} />
+  );
 }
-
-const LAT_CSS = `
-.lat-backdrop {
-  position: fixed; inset: 0; z-index: 1080;
-  background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(3px);
-  display: flex; align-items: center; justify-content: center;
-  animation: lat-fade .15s ease-out; padding: 24px;
-}
-@keyframes lat-fade { from { opacity: 0; } to { opacity: 1; } }
-.lat-modal {
-  width: 560px; max-width: 100%; max-height: 88vh;
-  background: #fff; border-radius: 16px;
-  box-shadow: 0 18px 48px rgba(15,23,42,.28);
-  overflow: hidden; display: flex; flex-direction: column;
-  animation: lat-pop .18s ease-out;
-}
-@keyframes lat-pop { from { transform: scale(.96); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-
-.lat-head {
-  display: flex; align-items: center; gap: 11px;
-  padding: 13px 18px; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee);
-  color: #fff;
-}
-.lat-head-left { display: flex; align-items: center; gap: 11px; flex: 1; min-width: 0; }
-.lat-head-icon {
-  width: 34px; height: 34px; border-radius: 10px; background: rgba(255,255,255,.2);
-  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-}
-.lat-head-title { font-size: 14.5px; font-weight: 800; line-height: 1.2; letter-spacing: -.2px; }
-.lat-head-sub { font-size: 10.5px; opacity: .85; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.lat-close {
-  width: 26px; height: 26px; border: none; background: rgba(255,255,255,.18);
-  color: #fff; border-radius: 8px; cursor: pointer;
-  display: flex; align-items: center; justify-content: center; transition: background .15s;
-}
-.lat-close:hover { background: rgba(255,255,255,.32); }
-
-.lat-body { padding: 18px; flex: 1; overflow-y: auto; background: #f8fafc; }
-
-.lat-loading { display: flex; flex-direction: column; gap: 12px; }
-.lat-skel {
-  height: 58px; border-radius: 10px;
-  background: linear-gradient(90deg, #e2e8f0 0%, #f1f5f9 50%, #e2e8f0 100%);
-  background-size: 200% 100%; animation: lat-shimmer 1.1s ease-in-out infinite;
-}
-@keyframes lat-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-
-.lat-empty { text-align: center; padding: 40px 16px; color: #94a3b8; }
-.lat-empty svg { color: #cbd5e1; margin-bottom: 10px; }
-.lat-empty-t { font-size: 13px; font-weight: 700; color: #475569; }
-.lat-empty-s { font-size: 11px; margin-top: 3px; }
-
-.lat-timeline { position: relative; padding: 2px 0; }
-.lat-item { display: flex; position: relative; }
-.lat-tag { background: var(--lat-bg); color: var(--lat-c); }
-.lat-tag-dot { background: var(--lat-c); }
-[data-bs-theme="dark"] .lat-tag {
-  background: color-mix(in srgb, var(--lat-c) 18%, transparent);
-  color: color-mix(in srgb, var(--lat-c) 55%, #fff);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lat-c) 40%, transparent);
-}
-[data-bs-theme="dark"] .lat-tag-dot { background: color-mix(in srgb, var(--lat-c) 55%, #fff); }
-
-.lat-card {
-  flex: 1; min-width: 0; margin-bottom: 14px;
-  background: #fff; border: 1px solid #e8edf3; border-radius: 12px;
-  padding: 11px 13px; box-shadow: 0 1px 3px rgba(15,23,42,.04);
-  transition: border-color .15s, box-shadow .15s, transform .15s;
-}
-.lat-card:hover { border-color: #cbd5e1; box-shadow: 0 4px 14px rgba(15,23,42,.07); transform: translateY(-1px); }
-
-.lat-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.lat-tag {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 3px 9px 3px 7px; border-radius: 999px;
-  font-size: 9.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
-}
-.lat-tag-dot { width: 5px; height: 5px; border-radius: 50%; }
-.lat-time { font-size: 10.5px; color: #94a3b8; font-weight: 600; white-space: nowrap; }
-
-.lat-desc { font-size: 12.5px; font-weight: 600; color: #0f172a; margin-top: 8px; line-height: 1.45; }
-
-.lat-flow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-.lat-owner {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 3px 10px 3px 3px; border-radius: 999px;
-  font-size: 11px; font-weight: 700; color: #0f172a;
-  background: #f1f5f9; border: 1px solid #e2e8f0;
-}
-.lat-owner-old { opacity: .72; text-decoration: line-through; text-decoration-color: #cbd5e1; }
-.lat-owner-new { background: #ecfeff; border-color: #a5f3fc; color: #0e7490; }
-.lat-arrow { color: #94a3b8; flex-shrink: 0; }
-/* Source / Platform / Opp ID share one pill geometry so the row lines up. */
-.lat-opp, .lat-meta-chip {
-  display: inline-flex; align-items: baseline; box-sizing: border-box;
-  height: 24px; padding: 0 10px; border-radius: 999px;
-  line-height: 22px; white-space: nowrap;
-}
-.lat-opp {
-  font-size: 10.5px; font-weight: 700; color: #0e7490;
-  background: #ecfeff; border: 1px solid #a5f3fc;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-.lat-meta { gap: 6px; }
-.lat-meta-chip {
-  gap: 6px;
-  font-size: 11px; font-weight: 700; color: #334155;
-  background: #f8fafc; border: 1px solid #e2e8f0;
-}
-.lat-meta-k {
-  font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
-  color: #94a3b8;
-}
-
-.lat-ava {
-  width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 9px; font-weight: 800; letter-spacing: .02em;
-}
-.lat-ava-sm { width: 18px; height: 18px; font-size: 8px; }
-
-.lat-card-foot {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  margin-top: 11px; padding-top: 9px; border-top: 1px dashed #eef2f6;
-}
-.lat-by { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: #475569; font-weight: 700; min-width: 0; }
-.lat-by-label { font-size: 10px; font-weight: 700; color: #94a3b8; letter-spacing: .01em; }
-.lat-by-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #334155; }
-.lat-by-system {
-  padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: #94a3b8;
-  font-size: 10px; font-weight: 700; letter-spacing: .03em; font-style: italic;
-}
-.lat-exact { font-size: 10px; color: #b6c2cf; font-weight: 600; white-space: nowrap; }
-
-.lat-foot {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 10px 18px; background: #fff; border-top: 1px solid #e2e8f0;
-}
-.lat-foot-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; color: #0891b2; }
-.lat-btn { padding: 7px 22px; border-radius: 8px; font-size: 11px; font-weight: 700; cursor: pointer; border: 1.5px solid transparent; transition: all .15s; }
-.lat-btn-primary { background: linear-gradient(135deg, #0891b2, #0e7490); color: #fff; }
-.lat-btn-primary:hover { filter: brightness(1.08); }
-
-[data-bs-theme="dark"] .lat-modal { background: #0f172a; color: #e2e8f0; }
-[data-bs-theme="dark"] .lat-body { background: #0b1226; }
-[data-bs-theme="dark"] .lat-card { background: #0f1a30; border-color: #1e293b; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
-[data-bs-theme="dark"] .lat-card:hover { border-color: #334155; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
-[data-bs-theme="dark"] .lat-desc { color: #e2e8f0; }
-[data-bs-theme="dark"] .lat-owner { background: #1e293b; border-color: #334155; color: #e2e8f0; }
-[data-bs-theme="dark"] .lat-owner-old { text-decoration-color: #475569; }
-[data-bs-theme="dark"] .lat-owner-new { background: rgba(8,145,178,.16); border-color: rgba(34,211,238,.4); color: #67e8f9; }
-[data-bs-theme="dark"] .lat-opp { background: rgba(8,145,178,.16); border-color: rgba(34,211,238,.4); color: #67e8f9; }
-[data-bs-theme="dark"] .lat-meta-chip { background: #16213c; border-color: #1e293b; color: #cbd5e1; }
-[data-bs-theme="dark"] .lat-meta-k { color: #64748b; }
-[data-bs-theme="dark"] .lat-card-foot { border-top-color: #1e293b; }
-[data-bs-theme="dark"] .lat-by { color: #cbd5e1; }
-[data-bs-theme="dark"] .lat-by-name { color: #cbd5e1; }
-[data-bs-theme="dark"] .lat-by-system { background: #1e293b; color: #94a3b8; }
-[data-bs-theme="dark"] .lat-exact { color: #64748b; }
-[data-bs-theme="dark"] .lat-foot { background: #0f172a; border-color: #1e293b; }
-[data-bs-theme="dark"] .lat-skel { background: linear-gradient(90deg, #1e293b 0%, #334155 50%, #1e293b 100%); background-size: 200% 100%; }
-
-@media (max-width: 480px) {
-  .lat-backdrop { padding: 0; }
-  .lat-modal { border-radius: 0; max-height: 100vh; height: 100vh; }
-}
-`;

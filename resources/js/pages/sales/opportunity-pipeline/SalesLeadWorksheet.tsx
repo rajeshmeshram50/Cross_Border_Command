@@ -636,6 +636,7 @@ export default function SalesLeadWorksheet() {
             <MkAction soft={l.whatsapp !== 'connected'} disabled={l.readOnly} icon={whatsAppIcon()}
               label={`WhatsApp: ${WA_LABEL[l.whatsapp ?? ''] ?? 'Pending'}`} onClick={() => setPopup({ kind: 'whatsapp', lead: l })} />
           </span>
+          <MkAction soft icon={HISTORY_ICON} label="Lead Activity Logs" onClick={() => setPopup({ kind: 'activity', lead: l })} />
         </MkActions>
       ),
     },
@@ -752,6 +753,7 @@ export default function SalesLeadWorksheet() {
           <LeadDetailsModal lead={popup.lead} ownerRole={popup.lead.ownerId ? roles.get(popup.lead.ownerId) : undefined}
             onAssign={canAssign && !popup.lead.readOnly ? () => openAssign('single', [popup.lead]) : undefined} onClose={() => setPopup(null)} />
         )}
+        {popup?.kind === 'activity' && <LeadActivityModal lead={popup.lead} people={staff} onClose={() => setPopup(null)} />}
         {popup?.kind === 'whatsapp' && (
           <WhatsAppStatusModal open leadId={popup.lead.id} oppId={popup.lead.oppId} company={popup.lead.company || popup.lead.customer} currentStatus={popup.lead.whatsapp as 'connected' | 'not_connected' | null}
             currentReason={popup.lead.waReason} currentScreenshot={popup.lead.waProof} onClose={() => setPopup(null)} onSaved={refreshList} />
