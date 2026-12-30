@@ -776,6 +776,7 @@ export default function SalesMatrixDetail() {
             <ActionBtn icon={IconPlus} label="Add New Product" off={writeLocked} onOff={onWriteLocked} onClick={() => setProductAddOpen(true)} />
             <ActionBtn icon={IconBox} label="Product Directory" off={isSigned} onOff={onLockedClick} onClick={() => setProductDirectoryOpen(true)} />
             <ActionBtn icon={IconSearch} label="Product Sourcing" off={writeLocked} onOff={onWriteLocked} onClick={() => setProductSourcingOpen(true)} />
+            <ActionBtn icon={IconDollar} label="Price Shared" off={writeLocked} onOff={onWriteLocked} onClick={() => setPriceSharedOpen(true)} />
           </>}
         />
 
@@ -973,6 +974,23 @@ export default function SalesMatrixDetail() {
         </MasterPopup>
       )}
 
+      {priceSharedOpen && (
+        <MasterPopup formHeader width={1320} className="so-embed" icon={MasterIcon.dollar(22, 2)} title={`Price Shared · ${header.oppId}`}
+          sub="Quote prices per product, view versioned history and share quotation PDFs." onClose={() => setPriceSharedOpen(false)}
+          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Changes apply to <b>{header.oppId}</b> and stay in sync with Stage 4</MasterPopupNote>}
+          footer={<MasterPopupButton primary onClick={() => setPriceSharedOpen(false)}>{MasterIcon.check(14, 2.2)}Done</MasterPopupButton>}>
+          <Stage4PriceShared
+            header={header}
+            onNext={() => {}}
+            reloadLead={reloadLead}
+            priceRefreshTick={priceTick}
+            onPricesChanged={() => setPriceTick(t => t + 1)}
+            locked={isSigned}
+            readOnly={isReadOnlyLead}
+            embedded
+          />
+        </MasterPopup>
+      )}
 
 
 
