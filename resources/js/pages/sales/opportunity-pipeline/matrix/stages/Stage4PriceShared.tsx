@@ -133,6 +133,21 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
     return new Blob([res.data as BlobPart], { type: 'application/pdf' });
   };
 
+  const onViewPdf = async (entryId: number) => {
+    if (pdfBusy !== null) return;
+    setPdfBusy({ id: entryId, action: 'view' });
+    toast.info('Opening PDF…', 'Generating the quotation PDF');
+    try {
+      const blob = await fetchPdfBlob(entryId);
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch {
+      toast.error('Open failed', 'Could not open the quotation PDF');
+    } finally {
+      setPdfBusy(null);
+    }
+  };
 
 
   const onSaveAndNext = async () => {
@@ -183,7 +198,7 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
   const pdfCell = (r: SharedRow) => (
     <span className="so-s4-pdf">
       <MkFile name={`V${versions.no.get(r.id)} PDF`} busy={pdfBusy?.id === r.id ? pdfBusy.action : null} disabled={pdfBusy !== null}
-         />
+        onView={() => void onViewPdf(r.id)}  />
     </span>
   );
 
