@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../../../../api';
 import {
-  MasterAutoInput, MasterDropzone, MasterField, MasterFieldSkeleton, MasterFile, MasterFormGrid, MasterIcon, MasterInput, MasterPopup, MasterPopupButton,
-  MasterPopupCard, MasterPopupNote, MasterRequiredMark, MasterSelectField, MasterTextarea,
+  MasterAutoInput, MasterDropzone, MasterField, MasterFieldSkeleton, MasterFileRow, MasterFormGrid, MasterIcon, MasterIconButton, MasterInput, MasterPopup, MasterPopupButton,
+  MasterPopupCard, MasterPopupNote, MasterRequiredMark, MasterSelectField,
 } from '../../../../../components/master-kit';
+import AttachPicker from '../../../../../components/attach-picker/AttachPicker';
 import { useToast } from '../../../../../contexts/ToastContext';
 import { formatDmy } from '../../../../../utils/formatDmy';
 import { useQpiMasters } from '../../qpiMasters';
@@ -22,8 +23,6 @@ export type ShipmentInitialContext = {
   docType?: string | null;
   customerCode?: string | null;
   customerName?: string | null;
-  customerGstNumber?: string | null;
-  customerStateCode?: string | null;
   consigneeCode?: string | null;
   consigneeName?: string | null;
   incoTerm?: string | null;
@@ -36,13 +35,17 @@ export type ShipmentInitialContext = {
   placeOfDelivery?: string | null;
 };
 
-const LIABILITY: Option[] = [{ value: 'Seller', label: 'Seller' }, { value: 'Buyer', label: 'Customer' }];
-const COLD_CHAIN: Option[] = [{ value: 'yes', label: 'Yes — Required' }, { value: 'no', label: 'No — Not Required' }];
-const MODES: Option[] = ['Air', 'Water', 'By Road', 'Train'].map(v => ({ value: v, label: v }));
+const LIABILITY: Option[] = [{ value: 'Seller', label: 'Seller' }, { value: 'Buyer', label: 'Buyer (Customer)' }, { value: 'Shared Liability', label: 'Shared Liability' }];
+const COLD_CHAIN: Option[] = [{ value: 'yes', label: 'Yes — Temperature controlled' }, { value: 'no', label: 'No — Ambient' }];
+const MODES: Option[] = [{ value: 'Air', label: 'By Air' }, { value: 'Water', label: 'By Sea' }, { value: 'By Road', label: 'By Road' }, { value: 'Train', label: 'By Train' }];
+const labelIn = (options: Option[], value?: string | null) => options.find(o => o.value === value)?.label ?? value;
+export const liabilityLabel = (v?: string | null) => labelIn(LIABILITY, v);
+export const coldChainLabel = (on: boolean) => labelIn(COLD_CHAIN, on ? 'yes' : 'no');
+export const modeLabel = (v?: string | null) => labelIn(MODES, v);
 
 const FILE_TYPES = ['jpg', 'jpeg', 'png', 'webp', 'pdf'];
 const MAX_FILE = 2 * 1024 * 1024;
-const MAX_REMARKS = 20000;
+const MAX_REMARKS = 250;
 
 const TRUCK = (size: number) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -67,6 +70,7 @@ const day = (s?: string | null) => {
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? s : formatDmy(d);
 };
+const fileSize = (bytes: number) => (bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' · ') || '—';
 
 export default function CreateShipmentOrderModal({ leadId, context, onClose, onCreated }: {
@@ -88,6 +92,12 @@ export default function CreateShipmentOrderModal({ leadId, context, onClose, onC
     dispatch: context.placeOfDispatch ?? '', delivery: context.placeOfDelivery ?? '',
   }));
   const [file, setFile] = useState<File | null>(null);
+  const fileUrl = useMemo(() => (file ? URL.createObjectURL(file) : ''), [file]);
+  useEffect(() => () => { if (fileUrl) URL.revokeObjectURL(fileUrl); }, [fileUrl]);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const closeAttach = useCallback(() => setAttachOpen(false), []);
+  const dropRef = useRef<HTMLButtonElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
   const [saving, setSaving] = useState(false);
   const [code, setCode] = useState('');
@@ -134,9 +144,9 @@ export default function CreateShipmentOrderModal({ leadId, context, onClose, onC
     need('liability', 'Select');
     need('cold', 'Select');
     need('zip');
-    if (!e.zip && domestic && !/^\d{6}$/.test(f.zip.trim())) e.zip = 'Enter a valid 6-digit PIN code';
+    if (domestic && !/^\d{6}$/.test(f.zip.trim())) e.zip = 'Enter a valid 6-digit PIN code';
     if (!e.zip && !domestic && f.zip.trim().length > 12) e.zip = 'Must be 12 characters or fewer';
-    if (!f.cost || !Number.isFinite(Number(f.cost)) || Number(f.cost) < 0) e.cost = 'Positive number required';
+    if (!f.cost || !Number.isFinite(Number(f.cost)) || Number(f.cost) <= 0) e.cost = 'Positive number required';
     need('mode', 'Select');
     if (domestic) { need('dispatch'); need('delivery'); }
     else { need('inco', 'Select'); need('pol', 'Select'); need('pou', 'Select'); need('dest'); }
@@ -213,15 +223,21 @@ export default function CreateShipmentOrderModal({ leadId, context, onClose, onC
       <MasterSelectField value={f[k]} options={withCurrent(options, f[k])} placeholder="— Select —" onChange={put(k)} invalid={!!errors[k]} />
     </MasterField>
   );
-  const auto = (label: string, value: string) => (
-    <MasterField label={label}><span title={value} className="so-min0-block"><MasterAutoInput value={value} label={label} /></span></MasterField>
+  const auto = (label: string, value?: string | null, note?: string | null) => (
+    <MasterField label={label}><MasterAutoInput value={value || '—'} note={(value && note) || undefined} label={label} /></MasterField>
   );
+  const download = () => {
+    const a = document.createElement('a');
+    a.href = fileUrl;
+    a.download = file?.name ?? '';
+    a.click();
+  };
 
   return (
-    <MasterPopup size="form" formHeader width={920} busy={saving} onClose={onClose} icon={TRUCK(22)}
+    <MasterPopup size="form" formHeader className="so-shp" width={920} busy={saving} onClose={onClose} icon={TRUCK(22)}
       title={`Create ${domestic ? 'Domestic' : 'International'} Shipment ID${code && code !== '—' ? ` · ${code}` : ''}`}
       sub={`${join(context.piCode, context.customerName)} — shipping & logistics details for the order hand-over.`}
-      footerStart={<MasterPopupNote><span>Fields marked <MasterRequiredMark /> are required</span></MasterPopupNote>}
+      footerStart={<MasterPopupNote icon={MasterIcon.info(13)}><span>Fields marked <MasterRequiredMark /> are required</span></MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
         <MasterPopupButton primary busy={saving} disabled={masters.loading} onClick={() => void submit()}>{!saving && MasterIcon.check(14, 2.6)}{saving ? 'Creating…' : 'Create Shipment ID'}</MasterPopupButton>
@@ -229,19 +245,17 @@ export default function CreateShipmentOrderModal({ leadId, context, onClose, onC
       <MasterPopupCard icon={MasterIcon.file(13)} title="Shipment Reference" sub="Fetched from the opportunity and proforma invoice — locked">
         <MasterFormGrid cols={3}>
           {auto('Shipment ID', code || 'Loading…')}
-          {auto('Proforma Invoice', join(context.piCode, day(context.piDate)))}
-          {auto('Opportunity', join(context.oppCode, day(context.oppDate)))}
-          {auto('Customer', join(context.customerName, context.customerCode))}
-          {auto('Consignee', join(context.consigneeName, context.consigneeCode))}
-          {auto('Currency', currency || '—')}
-          {domestic && auto('GST Number', context.customerGstNumber || '—')}
-          {domestic && auto('State Code', context.customerStateCode || '—')}
+          {auto('Proforma Invoice', context.piCode, day(context.piDate))}
+          {auto('Opportunity', context.oppCode)}
+          {auto('Customer', context.customerName, context.customerCode)}
+          {auto('Consignee', context.consigneeName, context.consigneeCode)}
+          {auto('Currency', currency)}
         </MasterFormGrid>
       </MasterPopupCard>
 
       <MasterPopupCard icon={TRUCK(13)} title="Shipping & Logistics Details" sub={domestic ? 'Domestic shipment · dispatch & delivery' : 'International shipment · freight, ports & destination'}>
         <MasterFormGrid cols={3}>
-          {masters.loading ? Array.from({ length: domestic ? 7 : 10 }, (_, i) => <MasterFieldSkeleton key={i} />) : (
+          {masters.loading ? Array.from({ length: domestic ? 8 : 11 }, (_, i) => <MasterFieldSkeleton key={i} />) : (
             <>
               {select('liability', LIABILITY)}
               {select('cold', COLD_CHAIN)}
@@ -264,9 +278,9 @@ export default function CreateShipmentOrderModal({ leadId, context, onClose, onC
                   {select('origin', masters.countries, false)}
                 </>
               )}
-              <div className="so-shp-full">
-                <MasterField label={LABELS.remarks} error={errors.remarks} fieldKey="shp_remarks" count={{ len: f.remarks.length, max: MAX_REMARKS }}>
-                  <MasterTextarea rows={2} maxLength={MAX_REMARKS} value={f.remarks} placeholder="Add remarks (optional)" onChange={e => put('remarks')(e.target.value)} />
+              <div className="so-shp-rem">
+                <MasterField label={LABELS.remarks} error={errors.remarks} fieldKey="shp_remarks">
+                  <MasterInput maxLength={MAX_REMARKS} value={f.remarks} placeholder="Add remarks (optional)" onChange={e => put('remarks')(e.target.value)} />
                 </MasterField>
               </div>
             </>
@@ -275,10 +289,17 @@ export default function CreateShipmentOrderModal({ leadId, context, onClose, onC
       </MasterPopupCard>
 
       <MasterPopupCard icon={MasterIcon.clip(13)} title="Attachment" sub="Optional supporting shipping document">
-        <MasterField label="Shipping Document" error={errors.file} fieldKey="shp_file">
+        <MasterField label="" error={errors.file} fieldKey="shp_file" className="so-shp-file">
           {file
-            ? <MasterFile file={file} onPick={pick} types={FILE_TYPES} maxMb={2} />
-            : <MasterDropzone multiple={false} accept={FILE_TYPES} title="Click to upload or drag & drop" sub="PDF, JPG, PNG, WEBP · Max 2 MB · Packing list, invoice or shipping docs" onFiles={l => pick(l[0])} />}
+            ? <div ref={rowRef} tabIndex={-1}><MasterFileRow name={file.name} meta={`${fileSize(file.size)} · ready to attach`} actions={<>
+              <MasterIconButton size="md" icon={MasterIcon.eye(14)} label="View" href={fileUrl} />
+              <MasterIconButton size="md" icon={MasterIcon.download(14)} label="Download" onClick={download} />
+              <MasterIconButton size="md" icon={MasterIcon.replace(14)} label="Re-upload" onClick={() => setAttachOpen(o => !o)} />
+              <MasterIconButton size="md" red icon={MasterIcon.trash(14)} label="Delete" onClick={() => pick(null)} />
+            </>} /></div>
+            : <MasterDropzone browse menu={{ ref: dropRef, open: attachOpen, onToggle: () => setAttachOpen(o => !o) }} multiple={false} accept={FILE_TYPES} title="Click to upload or drag & drop" sub="PDF, JPG, PNG, WEBP · Max 2 MB · Packing list, invoice or shipping docs" onFiles={l => pick(l[0])} />}
+          <AttachPicker anchorRef={file ? rowRef : dropRef} open={attachOpen} onClose={closeAttach} accept={FILE_TYPES.map(t => `.${t}`).join(',')} onFile={pick} zIndex={1200}
+            camera={{ title: 'Shipment attachment', subject: context.oppCode, namePrefix: 'shipment' }} />
         </MasterField>
       </MasterPopupCard>
     </MasterPopup>
