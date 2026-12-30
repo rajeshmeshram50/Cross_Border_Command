@@ -1667,10 +1667,42 @@ class ClmSignatureController extends Controller
         }
     }
 
+    /**
+     * The buyer who signs a quotation / PI. With $override (the signers the user picked), the buyer
+     * signer's email must be one of the customer's contacts (cp_email of an address) — 422 otherwise.
+     * Without it, the customer's primary contact, as before.
+     */
     private function resolveSalesDocSigners($record, ?array $override): array
     {
         $customer = $record->customer;
         if (!$customer) return [];
+
+        $override = array_values(array_filter((array) $override, fn($s) => is_array($s) && trim((string) ($s['email'] ?? '')) !== ''));
+        if (!empty($override)) {
+            $picked = collect($override)->first(fn($s) => strcasecmp(trim((string) ($s['role'] ?? '')), 'buyer') === 0)
+                ?? $override[0];
+            $email = trim((string) $picked['email']);
+
+            $contact = $customer->addresses()->get(['id', 'cp_name', 'cp_email'])
+                ->first(fn($a) => strcasecmp(trim((string) $a->cp_email), $email) === 0);
+            if (!$contact) {
+                abort(response()->json([
+                    'status'  => false,
+                    'message' => "{$email} is not a contact person of " . ($customer->company_name ?: 'this customer')
+                        . '. Pick a contact person saved on the customer, or add this contact to the customer first.',
+                    'errors'  => ['signers' => ['The signer must be one of the customer\'s contact persons.']],
+                ], 422));
+            }
+
+            $name = trim((string) ($picked['name'] ?? '')) ?: (trim((string) $contact->cp_name) ?: ($customer->company_name ?: 'Customer'));
+
+            return [[
+                'email' => trim((string) $contact->cp_email),
+                'name'  => $name,
+                'order' => 1,
+                'role'  => 'buyer',
+            ]];
+        }
 
         $addr  = $customer->primaryAddress;
         $email = trim((string) ($addr->cp_email ?? '')) ?: trim((string) ($customer->primary_email ?? ''));
