@@ -555,7 +555,7 @@
 .mk-pop-info__t { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #0e7490; }
 .mk-pop-info__t svg { flex-shrink: 0; width: 13px; height: 13px; }
 .mk-pop-info__i { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: #334155; }
-.mk-pop-info__pill { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border: 1px solid; border-radius: 7px; font-style: normal; font-size: 11px; font-weight: 700; }
+.mk-pop-info__pill { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border: 1px solid; border-radius: 7px; font-style: normal; font-size: 10.5px; font-weight: 700; }
 .mk-pop-info__pill svg { width: 11px; height: 11px; }
 .mk-pop-info__pill.is-ok { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
 .mk-pop-info__pill.is-no { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
@@ -635,6 +635,28 @@
 [data-bs-theme="dark"] .mk-tl__meta { color: #94a3b8; }
 [data-bs-theme="dark"] .mk-tl__by { color: #e2e8f0; }
 
+.mk-choice:is(.is-green, .is-red, .is-amber) { position: relative; isolation: isolate; overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -20px rgba(15, 23, 42, .35); transition: transform .2s, box-shadow .2s, border-color .2s; }
+.mk-choice.is-green { --mk-c1: #10b981; --mk-c2: #059669; --mk-ct: #ecfdf5; --mk-crgb: 16, 185, 129; }
+.mk-choice.is-red { --mk-c1: #f43f5e; --mk-c2: #e11d48; --mk-ct: #fff1f2; --mk-crgb: 244, 63, 94; }
+.mk-choice.is-amber { --mk-c1: #f59e0b; --mk-c2: #d97706; --mk-ct: #fffbeb; --mk-crgb: 245, 158, 11; }
+.mk-choice:is(.is-green, .is-red, .is-amber)::before { content: ''; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, var(--mk-c1), var(--mk-c2)); opacity: .55; }
+.mk-choice:is(.is-green, .is-red, .is-amber):hover:not(:disabled):not(.is-on) { border-color: rgba(var(--mk-crgb), .45); }
+.mk-choice:is(.is-green, .is-red, .is-amber) .mk-choice__ico,
+.mk-choice:is(.is-green, .is-red, .is-amber).is-on .mk-choice__ico { color: #fff; border: 0; background: linear-gradient(140deg, var(--mk-c1), var(--mk-c2)); box-shadow: 0 8px 18px -8px rgba(var(--mk-crgb), .8), inset 0 1px 0 rgba(255, 255, 255, .35); }
+.mk-choice:is(.is-green, .is-red, .is-amber) .mk-choice__tag { color: var(--mk-c2); background: rgba(var(--mk-crgb), .08); border-color: rgba(var(--mk-crgb), .35); text-transform: none; letter-spacing: 0; }
+.mk-choice:is(.is-green, .is-red, .is-amber).is-on { border-color: var(--mk-c1); background: linear-gradient(160deg, #fff 0, var(--mk-ct) 100%); box-shadow: 0 0 0 3px rgba(var(--mk-crgb), .13), 0 16px 30px -18px rgba(var(--mk-crgb), .6); }
+.mk-choice:is(.is-green, .is-red, .is-amber).is-on::before { opacity: 1; }
+.mk-choice:is(.is-green, .is-red, .is-amber)::after { content: ''; position: absolute; z-index: -1; right: -40px; top: -40px; width: 140px; height: 140px; border-radius: 50%; background: radial-gradient(circle, rgba(var(--mk-crgb), .14), rgba(var(--mk-crgb), 0) 70%); transition: transform .3s; }
+.mk-choice:is(.is-green, .is-red, .is-amber):hover { transform: translateY(-2px); }
+.mk-choice:is(.is-green, .is-red, .is-amber):hover::after { transform: scale(1.25); }
+.mk-choice:is(.is-green, .is-red, .is-amber):hover:not(.is-on) { box-shadow: 0 16px 30px -18px rgba(var(--mk-crgb), .55), 0 2px 6px rgba(15, 23, 42, .05); }
+.mk-choice:is(.is-green, .is-red, .is-amber).is-on .mk-choice__radio { border-color: var(--mk-c2); }
+.mk-choice:is(.is-green, .is-red, .is-amber).is-on .mk-choice__radio i { background: linear-gradient(135deg, var(--mk-c1), var(--mk-c2)); }
+.mk-choice:is(.is-green, .is-red, .is-amber).is-on .mk-choice__t { color: var(--mk-c2); }
+[data-bs-theme="dark"] .mk-choice:is(.is-green, .is-red, .is-amber).is-on { background: rgba(var(--mk-crgb), .1); }
+[data-bs-theme="dark"] .mk-choice:is(.is-green, .is-red, .is-amber).is-on .mk-choice__t,
+[data-bs-theme="dark"] .mk-choice:is(.is-green, .is-red, .is-amber) .mk-choice__tag { color: color-mix(in srgb, var(--mk-c1) 70%, #fff); }
+[data-bs-theme="dark"] .mk-choice:is(.is-green, .is-red, .is-amber):is(.is-on, :not(.is-on)) .mk-choice__ico { color: #fff; background: linear-gradient(140deg, var(--mk-c1), var(--mk-c2)); }
 /* ── Planner look (mk-mt-page, mk-mt-pop, mk-mt-form): Sales Meeting Planner, Sourcing Target Management, RFQ ── */
 /* ── Popup body, and one read-only value tile ── */
 .mk-mt-form { display: flex; flex-direction: column; gap: var(--mk-gap); }

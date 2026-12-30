@@ -466,6 +466,30 @@ export default function SalesLeadWorksheet() {
     state: { row: { id: l.id, oppId: l.oppId, customer: l.customer || '—', customerCode: `C-${l.oppId.replace(/^OPP-/, '')}`, date: l.date, country: l.iso || '—', ownerRole: l.ownerId ? roles.get(l.ownerId) : '' } },
   });
 
+  const saveNewLead = async (v: LeadFormValues, customerId: number | null) => {
+    try {
+      await api.post('/sales/leads', {
+        sender_name: v.customerName,
+        sender_mobile: v.mobileNumber || null,
+        sender_email: v.customerEmail || null,
+        sender_company: v.companyName || null,
+        sender_address: v.customerAddress || null,
+        sender_city: v.customerCity || null,
+        sender_state: v.state || null,
+        sender_country_name: v.country || null,
+        sender_pincode: v.pincode || null,
+        customer_id: customerId,
+      });
+    } catch (e: any) {
+      const first = (Object.values(e?.response?.data?.errors ?? {}) as string[][])[0]?.[0];
+      toast.error('Save failed', first ?? e?.response?.data?.message ?? 'Could not save lead');
+      return;
+    }
+    toast.success('Lead created', `${v.customerName} was added to your leads`);
+    setTab('all');
+    setPage(1);
+    refreshList();
+  };
 
 
 
@@ -560,6 +584,7 @@ export default function SalesLeadWorksheet() {
         icon={I.target(17)} title="My Sales Opportunities" subtitle="Track and manage your sales leads from enquiry to closure."
         actions={(
           <>
+            <MasterHeaderButton onClick={() => setPopup({ kind: 'add' })}>{I.plus(13, 2.8)}Add New Lead</MasterHeaderButton>
           </>
         )}
       />
@@ -615,6 +640,7 @@ export default function SalesLeadWorksheet() {
 
 
       <Suspense fallback={null}>
+        {popup?.kind === 'add' && <AddNewLeadModal onClose={() => setPopup(null)} onSave={saveNewLead} />}
       </Suspense>
     </MasterPage>
   );

@@ -1,7 +1,3 @@
-/**
- * MasterPicker: rich multi-select for "pick records" fields. Picks show as chips in the box and as a
- * removable list under it; the dropdown is portalled to <body>. Escape or an outside click closes it.
- */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MasterIcon } from './MasterIcon';
@@ -13,31 +9,20 @@ import './MasterPicker.css';
 export type MasterPickOption = {
   value: string;
   title: string;
-  /** Avatar letters; defaults to the first letters of the title. */
   initials?: string;
-  /** Shown in the avatar instead of the initials. */
   icon?: ReactNode;
-  /** Sub-heading the row is listed under; rows of one group must follow each other. */
   group?: string;
   groupIcon?: ReactNode;
   code?: string;
   /** Second, softer ID after the code. */
   code2?: string;
-  /** Second line under the title in a single-select field once this option is picked. */
   sub?: string | null;
-  /** Own line between the title and the detail line in the dropdown list. */
   desc?: string | null;
-  /** Pill after the code; amber = warning. */
-  tag?: { label: string; icon?: ReactNode; title?: string; tone?: 'amber' };
-  /** Detail line items; empty ones are skipped. */
+  tag?: { label: string; icon?: ReactNode; title?: string; tone?: 'amber'; className?: string };
   meta?: { icon?: ReactNode; text?: string | null; value?: { text: string; ok?: boolean } }[];
   status?: { label: string; ok: boolean };
-  /** Extra words the search should match. */
   keywords?: string;
-  /** Shown at the right end of the row in the dropdown (e.g. a status pill). */
   end?: ReactNode;
-  /** Greyed out and not pickable (e.g. an inactive master value), with this reason as the row tooltip.
-      A picked one stays listed and can still be removed. */
   off?: string;
 };
 
@@ -61,8 +46,7 @@ function Title({ o, softCode, children }: { o: MasterPickOption; softCode?: bool
       <b title={o.title}>{o.title}</b>
       {o.code && <span className={cx('mk-pick__code', softCode && 'is-soft')}>{o.code}</span>}
       {o.code2 && <span className="mk-pick__code is-soft">{o.code2}</span>}
-      {/* Same badge as the tables (MkPill): a dot, or the tag's own icon. */}
-      {o.tag && <MkPill tone={o.tag.tone ?? 'teal'} dot={!o.tag.icon} icon={o.tag.icon} title={o.tag.title}>{o.tag.label}</MkPill>}
+      {o.tag && <MkPill tone={o.tag.tone ?? 'teal'} dot={!o.tag.icon} icon={o.tag.icon} title={o.tag.title} className={o.tag.className}>{o.tag.label}</MkPill>}
       {children}
     </span>
   );
@@ -90,84 +74,55 @@ function Status({ o }: { o: MasterPickOption }) {
 /** "shipment" → "shipments", "category" → "categories"; a word already plural stays. */
 const pluralOf = (noun: string) => (/s$/.test(noun) ? noun : /[^aeiou]y$/.test(noun) ? `${noun.slice(0, -1)}ies` : `${noun}s`);
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, onMore, menuMinWidth, chipIcon, chipOwnIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, showEnd, tick, groupHint, chipCode, locked, record, codeFirst, view }: {
+export function MasterPicker({ options, chipOwnIcon, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, onMore, menuMinWidth, chipIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, showEnd, tick, groupHint, chipCode, locked, fullPick, cards, codeLead, record, codeFirst, view }: {
+  codeLead?: boolean;
+  cards?: boolean;
+  fullPick?: boolean;
   /** Single pick: what the box shows for the picked option, e.g. the table's own MkItem; the box then has no frame. */
   view?: ReactNode;
   /** Single pick: the code comes before the name in the box. */
   codeFirst?: boolean;
   /** Single pick of a record: rows start with a radio and the IDs; the picked one is a chip with its `sub` beside it. */
   record?: boolean;
-  /** Multi-select: show each option's code after its name in the selected chips (e.g. the employee code). */
   chipCode?: boolean;
-  /** Small grey note at the right of the list heading, e.g. what the row details are ("Department · Designation · Role"). */
   groupHint?: ReactNode;
   options: MasterPickOption[];
   selected: string[];
   onChange: (values: string[]) => void;
-  placeholder: string;
-  /** Sticky heading of the list. */
+  placeholder: ReactNode;
   groupTitle: string;
   searchPlaceholder?: string;
   loading?: boolean;
   disabled?: boolean;
-  /** Empty-preview text under the box; omit to hide the preview. */
   emptyHint?: ReactNode;
   emptyIcon?: ReactNode;
-  /** Singular noun for the "N … selected" text. */
   noun?: string;
-  /** Server search: gets the typed text, and `options` are already the matches (no filtering here). */
   onSearch?: (q: string) => void;
-  /** With onSearch: how many records match in all (options may hold only the first page). */
   total?: number | null;
-  /** With onSearch and total: load the next server page when the list is scrolled to its end. */
   onMore?: () => void;
-  /** Lets the menu be wider than the box; it then lines up with the box's right edge. */
   menuMinWidth?: number;
-  /** Chips show this icon and a lighter pill instead of the initials avatar. */
   chipIcon?: ReactNode;
-  /** Chips show each option's own icon (e.g. a product photo) instead of its initials. */
   chipOwnIcon?: boolean;
-  /** "N selected" pill before the chevron. */
   showCount?: boolean;
-  /** One pick only: choosing a row replaces the pick and closes the menu. */
   single?: boolean;
-  /** Multi-select rows without the checkbox: a picked row shows the tick on the right instead. */
   tick?: boolean;
-  /** Single pick: the picked option's icon is shown in a teal tile before its title. */
   showIcon?: boolean;
-  /** Code pills in the dropdown rows use the light outlined style instead of the filled one. */
   softCode?: boolean;
-  /** Rows without their own outline; the picked row is tinted and ends with a round tick. */
   flat?: boolean;
-  /** Multi-select: a bar under the list with the picked count, Clear and Done, in place of Select all. */
   footer?: boolean;
-  /** 8px between the search box and the list heading instead of the roomier default. */
   snug?: boolean;
-  /** Leaves the number out of the list heading. */
   hideCount?: boolean;
-  /** Icon before the list heading. */
   groupIcon?: ReactNode;
-  /** List rows show the option's status pill at the right. */
   rowStatus?: boolean;
-  /** Arrow keys move through the list, Enter picks. */
   keys?: boolean;
-  /** The list shows this many rows, then scrolls; it opens downwards while 1½ rows fit below. */
   rows?: number;
-  /** Extra class on the dropdown menu, which is rendered outside the form. */
   menuClassName?: string;
-  /** The list shows this many rows first and adds as many again each time it is scrolled to its end. */
   pageSize?: number;
-  /** The match count sits in a pill beside the search box, in place of the list heading. */
   searchCount?: boolean;
-  /** A wider menu lines up with the box's left edge instead, unless it would then cross the popup's or the screen's right edge. */
   menuStart?: boolean;
-  /** Show the search box at the top of the list (default true); turn off for a short fixed list. */
   searchable?: boolean;
-  /** Show the icon (or initials) tile at the start of each list row (default true). */
   rowIcon?: boolean;
-  /** Single pick: the picked option's `end` (e.g. a type pill) is shown in the box too. */
   showEnd?: boolean;
-  /** Fixes the selection: no dropdown, no Clear all, no remove; this text shows (with a lock) in the list header. Needs emptyHint for the list. */
   locked?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -200,7 +155,6 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     ? selected.filter(v => !list.some(o => o.value === v))
     : [...selected, ...list.filter(o => !o.off).map(o => o.value).filter(v => !selected.includes(v))]);
 
-  // Open below the box, or above when there is more room; size the list to fit.
   const place = () => {
     const r = trigRef.current?.getBoundingClientRect();
     if (!r) return;
@@ -215,7 +169,6 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     setListH(rows
       ? Math.max(gh + rowH, Math.min(gh + rowH * rows + 14, room))
       : Math.max(160, Math.min(340, room)));
-    /* Portalled to <body>, so it must sit one layer above any popup it opens from. */
     const ov = trigRef.current?.closest<HTMLElement>('.mk-pop-ov');
     const popZ = ov ? Number(getComputedStyle(ov).zIndex) || 0 : 0;
     setPos({
@@ -235,7 +188,6 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     if (!keys || !open) return;
     const i = list.findIndex(o => selected.includes(o.value));
     setAct(i < 0 ? 0 : i);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, q]);
   useEffect(() => {
     if (keys && open) menuRef.current?.querySelector('.mk-pick__opt.is-act')?.scrollIntoView({ block: 'nearest' });
@@ -251,7 +203,6 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
       if (o) toggle(o.value);
     }
   };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { onSearch?.(q); }, [q]);
   useEffect(() => {
     if (!open) { setQ(''); return; }
@@ -276,7 +227,6 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     document.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', onMove, true);
-    /* Picking rows grows the selected list under the field, which resizes (and re-centres) the popup: keep the menu on the field. */
     const box = trigRef.current?.closest<HTMLElement>('.mk-pop') ?? trigRef.current?.parentElement ?? null;
     let raf = 0;
     const ro = box && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(place); }) : null;
@@ -295,7 +245,6 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     <label className={cx('mk-pick__search', snug && 'is-snug')}>
       {SEARCH}
       <input autoFocus type="text" value={q} onChange={e => setQ(e.target.value)} onKeyDown={onSearchKey} placeholder={searchPlaceholder ?? 'Search…'} autoComplete="off" />
-      {/* Clear, as in the list view search: kept in the layout (just hidden) so the box never changes width. */}
       <button type="button" className="mk-pick__clear" aria-label="Clear search" title="Clear search" hidden={!q} tabIndex={q ? 0 : -1}
         onMouseDown={e => e.preventDefault()} onClick={e => { e.preventDefault(); setQ(''); e.currentTarget.parentElement?.querySelector('input')?.focus(); }}>
         {CLEAR_X}
@@ -306,12 +255,18 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   return (
     <>
       {!locked && <>
-      {/* Opens while loading too: the menu says so, instead of a dead box that ignores the click. */}
-      <button type="button" ref={trigRef} className={cx('mk-pick__trig', open && 'is-open', single && view != null && picked.length > 0 && 'has-view')} disabled={disabled}
+      <button type="button" ref={trigRef} className={cx('mk-pick__trig', open && 'is-open', codeLead && 'is-code-first', single && view != null && picked.length > 0 && 'has-view')} disabled={disabled}
         aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         <span className="mk-pick__val">
           {!picked.length
             ? <span className="mk-pick__ph">{loading && !options.length ? 'Loading…' : placeholder}</span>
+            : single && fullPick ? (
+              <span className="mk-pick__one is-full">
+                <span className={cx('mk-pick__av mk-pick__av--lg', picked[0].icon != null && 'is-ico')}>{picked[0].icon ?? initialsOf(picked[0])}</span>
+                <span className="mk-pick__b"><Title o={{ ...picked[0], tag: undefined }} softCode={softCode} /><Meta o={picked[0]} /></span>
+                {showEnd && picked[0].end != null && <span className="mk-pick__end">{picked[0].end}</span>}
+              </span>
+            )
             : single && view ? view
             : single && record ? (
               <span className="mk-pick__rec" title={[picked[0].title, picked[0].code, picked[0].code2, picked[0].sub].filter(Boolean).join(' · ')}>
@@ -375,7 +330,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
       )}
 
       {open && !locked && createPortal(
-        <div ref={menuRef} className={cx('mk-pick__menu', flat && 'is-flat', record && 'is-record', menuClassName)} style={pos} role="listbox" aria-multiselectable={!single}>
+        <div ref={menuRef} className={cx('mk-pick__menu', flat && 'is-flat', cards && 'is-cards', codeLead && 'is-code-first', record && 'is-record', menuClassName)} style={pos} role="listbox" aria-multiselectable={!single}>
           {searchable && (searchCount ? (
             <div className="mk-pick__hd">
               {searchBox}
@@ -391,7 +346,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
             } : undefined}>
             {list.length ? (
               <>
-                {!searchCount && <div className={cx('mk-pick__gh', (groupIcon != null || snug) && 'is-tight')}>
+                {!searchCount && !cards && <div className={cx('mk-pick__gh', (groupIcon != null || snug) && 'is-tight')}>
                   {groupIcon != null && <span className="mk-pick__gh-ic">{groupIcon}</span>}
                   {groupTitle}{!hideCount && <span className="mk-pick__gh-n">{onSearch && total != null ? total : list.length}</span>}
                   {groupHint != null && <span className="mk-pick__gh-hint">{groupHint}</span>}
@@ -410,7 +365,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                     <button type="button" role="option" aria-selected={on} aria-disabled={(!!o.off && !on) || undefined} title={o.off}
                       className={cx('mk-pick__opt', on && 'is-on', o.off && 'is-off', keys && i === act && 'is-act')}
                       onClick={() => toggle(o.value)} onMouseMove={keys ? () => setAct(i) : undefined}>
-                      {!single && !tick && <span className="mk-pick__box">{CHECK}</span>}
+                      {(!single || cards) && !tick && <span className="mk-pick__box">{CHECK}</span>}
                       {record && <span className="mk-radio__dot"><i /></span>}
                       {rowIcon && <span className={cx('mk-pick__av mk-pick__av--lg', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>}
                       <span className="mk-pick__b"><Title o={o} softCode={softCode} />{o.desc && <span className="mk-pick__d" title={o.desc}>{o.desc}</span>}<Meta o={o} /></span>
@@ -444,7 +399,6 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
             <div className="mk-pick__ft">
               <span className="mk-pick__ft-n"><b>{picked.length}</b> selected</span>
               {picked.length > 0 && <button type="button" className="mk-pick__ft-clr" onClick={() => onChange([])}>Clear</button>}
-              {/* The header Add button (MasterHeaderButton), as on every list. */}
               <MasterHeaderButton className="mk-pick__done" onClick={() => setOpen(false)}>{CHECK}Done</MasterHeaderButton>
             </div>
           )}
@@ -455,22 +409,19 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
   );
 }
 
-/** A row of MasterRadioList: a picker option, plus extra badges and an optional lock. */
 export type MasterRadioOption = MasterPickOption & {
-  /** Extra pills after the title. */
   badges?: { label: string; tone: 'amber' | 'dashed'; icon?: ReactNode }[];
-  /** Locks the row (greyed, not pickable); the text is its tooltip. */
   locked?: string;
 };
 
 const LOCK = svg(<><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>, 2.4);
 
-/** Pick one record from a short list; rows look like MasterPicker options with a radio circle. */
-export function MasterRadioList({ options, value, onChange, ariaLabel }: {
+export function MasterRadioList({ options, value, onChange, ariaLabel, plain, tone }: {
   options: MasterRadioOption[]; value: string | null; onChange: (value: string) => void; ariaLabel?: string;
+  plain?: boolean; tone?: 'green' | 'red' | 'amber';
 }) {
   return (
-    <div className="mk-radio" role="radiogroup" aria-label={ariaLabel}>
+    <div className={cx('mk-radio', plain && 'is-plain mk-scrollbar', tone && `is-${tone}`)} role="radiogroup" aria-label={ariaLabel}>
       {options.map(o => {
         const on = !o.locked && value === o.value;
         return (
@@ -478,7 +429,7 @@ export function MasterRadioList({ options, value, onChange, ariaLabel }: {
             title={o.locked} className={cx('mk-pick__opt', 'mk-radio__opt', on && 'is-on', o.locked && 'is-locked')}
             onClick={() => { if (!o.locked) onChange(o.value); }}>
             <span className="mk-radio__dot">{o.locked ? LOCK : <i />}</span>
-            <span className="mk-pick__av mk-pick__av--lg">{initialsOf(o)}</span>
+            {!plain && <span className="mk-pick__av mk-pick__av--lg">{initialsOf(o)}</span>}
             <span className="mk-pick__b">
               <Title o={o} softCode>
                 {o.badges?.map(b => <span key={b.label} className={cx('mk-radio__badge', `is-${b.tone}`)}>{b.icon}{b.label}</span>)}

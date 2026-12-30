@@ -299,19 +299,19 @@ export function MasterPopupTableBox({ dense, children }: {
 
 const ICON_TICK = MasterIcon.check(null);
 
-/** Two (or more) "pick one" option cards; `cols`: cards per row. */
 export function MasterChoices({ cols = 2, children }: { cols?: 1 | 2 | 3; children: ReactNode }) {
   return <div className={cx('mk-choices', cols !== 2 && `is-c${cols}`)} role="radiogroup">{children}</div>;
 }
 
 /** One option card: icon, tag, radio, title, description and ticked points. */
-export function MasterChoice({ icon, tag, title, desc, points, selected, disabled, onSelect }: {
+export function MasterChoice({ icon, tag, title, desc, points, tone, selected, disabled, onSelect }: {
   icon: ReactNode; tag?: ReactNode; title: string; desc?: ReactNode; points?: ReactNode[];
+  tone?: 'green' | 'red' | 'amber';
   selected: boolean; disabled?: boolean; onSelect: () => void;
 }) {
   return (
     <button type="button" role="radio" aria-checked={selected} disabled={disabled}
-      className={cx('mk-choice', selected && 'is-on')} onClick={onSelect}>
+      className={cx('mk-choice', tone && `is-${tone}`, selected && 'is-on')} onClick={onSelect}>
       <span className="mk-choice__top">
         <span className="mk-choice__ico">{icon}</span>
         {tag && <span className="mk-choice__tag">{tag}</span>}
@@ -404,10 +404,9 @@ export function MasterPopupInfoItem({ tone, label, children }: { tone: 'ok' | 'n
   );
 }
 
-/** Empty state inside a popup card; without icon/title it is a small "no match" line. `line`: one row, under a table's entry row. */
-export function MasterPopupEmpty({ icon, title, line, children }: { icon?: ReactNode; title?: ReactNode; line?: boolean; children?: ReactNode }) {
+export function MasterPopupEmpty({ icon, title, line, className, children }: { icon?: ReactNode; title?: ReactNode; line?: boolean; className?: string; children?: ReactNode }) {
   return (
-    <div className={cx('mk-pop-empty', line && 'is-line')}>
+    <div className={cx('mk-pop-empty', line && 'is-line', className)}>
       {icon && <span className="mk-pop-empty__ico">{icon}</span>}
       {title && <b>{title}</b>}
       {children && <small>{children}</small>}

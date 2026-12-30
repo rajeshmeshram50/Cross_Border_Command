@@ -1,12 +1,9 @@
-/* MasterPicker: rich multi-select with search and "Select all", plus the selected-rows preview. */
-
-/* ── Field box ── */
 .mk-pick__trig {
   display: flex; align-items: center; gap: 10px; width: 100%;
-  min-height: 42px; padding: 0 12px; text-align: left; cursor: pointer;
+  min-height: 42px; padding: 0 12px 0 var(--mk-pick-pad, 12px); text-align: left; cursor: pointer;
   border: 1.5px solid #dfeaf0; border-radius: 12px; background: #fbfdfe;
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
-  font: 600 13px/1 var(--mk-font); color: #0f2b3d;
+  font: 600 13px/1 var(--mk-font); color: var(--mk-pick-ink, #0f2b3d);
   transition: border-color .15s, box-shadow .15s;
 }
 .mk-pick__trig:hover:not(:disabled) { border-color: #9ddbe8; }
@@ -21,7 +18,7 @@
 .mk-pick__chev {
   flex: 0 0 26px; width: 26px; height: 26px; border-radius: 8px;
   display: flex; align-items: center; justify-content: center;
-  color: #0891b2; background: #ecfeff; transition: transform .2s;
+  color: var(--mk-pick-chev, #0891b2); background: var(--mk-pick-chev-bg, #ecfeff); transition: transform .2s;
 }
 .mk-pick__chev svg { width: 14px; height: 14px; }
 .mk-pick__trig.is-open .mk-pick__chev { transform: rotate(180deg); }
@@ -32,10 +29,8 @@
   font-size: 11px; font-weight: 700; line-height: 1; color: #0c2c3a; white-space: nowrap;
 }
 .mk-pick__chip > .mk-pick__chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* Code after the name (chipCode): a light divider, then the code; it never shrinks. */
 .mk-pick__chip-code { flex-shrink: 0; padding-left: 6px; border-left: 1px solid #bfe9f1; font-size: 10px; font-weight: 700; letter-spacing: .1px; color: #0891b2; }
 [data-bs-theme="dark"] .mk-pick__chip-code { border-left-color: rgba(34, 211, 238, .3); color: #67e8f9; }
-/* "+N more" badge */
 .mk-pick__more {
   flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
   height: 20px; padding: 0 10px; border-radius: 999px; white-space: nowrap;
@@ -44,14 +39,12 @@
   box-shadow: 0 4px 10px -4px rgba(var(--mk-teal-rgb), .6);
 }
 
-/* ── Avatars (initials) ── */
 .mk-pick__av {
   flex-shrink: 0; display: flex; align-items: center; justify-content: center;
   font-weight: 800; line-height: 1; color: #fff;
 }
 .mk-pick__av--lg {
   width: 40px; height: 40px; border-radius: 12px; font-size: 12.5px;
-  /* Same gradient and gloss as the header button and the table icons. */
   background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   box-shadow: 0 8px 16px -8px rgba(8, 145, 178, .85), inset 0 1px 0 rgba(255, 255, 255, .35);
 }
@@ -64,7 +57,6 @@
 .mk-pick__av--sm { width: 28px; height: 28px; border-radius: 8px; font-size: 10.5px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 5px 10px -6px rgba(8, 145, 178, .8); }
 .mk-pick__av--xs { width: 22px; height: 22px; border-radius: 50%; font-size: 9px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 5px 10px -6px rgba(8, 145, 178, .8); }
 
-/* ── Dropdown (opens in <body>) ── */
 .mk-pick__menu {
   position: fixed; z-index: 1120; overflow: hidden;
   border: 1px solid #cdeef4; border-radius: 14px; background: #fff;
@@ -80,7 +72,6 @@
 .mk-pick__search svg { flex-shrink: 0; width: 13px; height: 13px; }
 .mk-pick__search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; font: 600 12px var(--mk-font); color: var(--vz-heading-color, var(--vz-body-color)); }
 .mk-pick__search input::placeholder { font-weight: 500; }
-/* Clear button: the list view search's (MasterToolbar .mk-search__clear). */
 .mk-pick__clear { flex: 0 0 auto; width: 24px; height: 24px; margin-right: -4px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: #ecfeff; color: #7393a3; cursor: pointer; }
 .mk-pick__clear:hover { background: #cffafe; }
 .mk-pick__clear[hidden] { display: flex; visibility: hidden; }
@@ -109,7 +100,6 @@
 .mk-pick__all:hover { background: #cffafe; }
 .mk-pick__none { padding: 18px 8px; text-align: center; font-size: 12px; font-weight: 600; color: #6a869c; }
 
-/* One option row */
 .mk-pick__opt {
   position: relative; display: flex; align-items: center; gap: 12px; width: 100%;
   margin: 0 0 6px; padding: 11px 14px 11px 12px; text-align: left; cursor: pointer;
@@ -118,7 +108,6 @@
   font-family: inherit; transition: border-color .15s, box-shadow .15s, background .15s;
 }
 .mk-pick__opt:hover:not(.is-on) { border-color: #a5e6f1; }
-/* An inactive master value: greyed out, not pickable (a picked one can still be removed). */
 .mk-pick__opt.is-off { opacity: .5; cursor: not-allowed; }
 .mk-pick__opt.is-off.is-on { cursor: pointer; }
 .mk-pick__opt.is-on {
@@ -134,10 +123,9 @@
 .mk-pick__box svg { width: 11px; height: 11px; }
 .mk-pick__opt.is-on .mk-pick__box { color: #fff; border-color: transparent; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); background-origin: border-box; }
 
-/* Body: title row (name, code, tag) and detail line */
 .mk-pick__b { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .mk-pick__t { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.mk-pick__t > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 700; line-height: 1.3; color: #1e293b; }
+.mk-pick__t > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 700; line-height: 1.3; color: var(--mk-pick-ink, #1e293b); }
 .mk-pick__opt .mk-pick__code { font-weight: 700; }
 .mk-pick__code {
   flex-shrink: 0; display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 7px;
@@ -150,7 +138,6 @@
 .mk-pick__d { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; font-weight: 500; line-height: 1.3; color: #334155; }
 .mk-pick__b:has(> .mk-pick__d) { gap: 0; }
 .mk-pick__d + .mk-pick__m { margin-top: 4px; }
-/* menuClassName "mk-pick-mono": detail-line icons and dots in the text colour. */
 :is(.mk-pick-mono, [data-bs-theme="dark"] .mk-pick-mono) .mk-pick__m svg { color: inherit; }
 .mk-pick-mono .mk-pick__m > i { background: currentColor; }
 [data-bs-theme="dark"] .mk-pick__d { color: #cbd5e1; }
@@ -159,7 +146,6 @@
 .mk-pick__m strong.is-ok { color: #0e7490; }
 .mk-pick__m > i { flex: 0 0 3px; width: 3px; height: 3px; border-radius: 50%; background: #cbe5ec; }
 
-/* Status pill (Compliant / Non Compliant) */
 .mk-pick__st {
   flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px;
   height: 24px; padding: 0 10px; border: 1px solid #a7f3d0; border-radius: 999px; background: #ecfdf5;
@@ -168,7 +154,6 @@
 .mk-pick__st > i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .mk-pick__st.is-no { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
 
-/* ── Preview under the field ── */
 .mk-pick__prev { margin-top: 12px; }
 .mk-pick__empty {
   display: flex; align-items: center; gap: 10px; padding: 14px 16px;
@@ -205,12 +190,12 @@
   box-shadow: 0 8px 16px -6px rgba(220, 38, 38, .6), inset 0 1px 0 rgba(255, 255, 255, .3);
 }
 
-/* ── Dark mode ── */
 [data-bs-theme="dark"] .mk-pick__trig { background: var(--mk-d-field); border-color: var(--mk-d-field-line); color: #e2e8f0; }
 [data-bs-theme="dark"] .mk-pick__trig.has-view { border-color: transparent; background: none; }
 [data-bs-theme="dark"] .mk-pick__trig:disabled:has(.mk-pick__ph) { border-color: rgba(34, 211, 238, .12); background: rgba(255, 255, 255, .03); }
 [data-bs-theme="dark"] .mk-pick__trig.is-open { border-color: #22d3ee; background: var(--mk-d-field); box-shadow: 0 0 0 4px rgba(34, 211, 238, .16); }
 [data-bs-theme="dark"] :is(.mk-pick__chev, .mk-pick__chip, .mk-pick__gh-n, .mk-pick__all) { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-pick__chev { color: var(--mk-pick-chev, #67e8f9); background: var(--mk-pick-chev-bg, rgba(34, 211, 238, .12)); }
 [data-bs-theme="dark"] .mk-pick__chip { color: #e2e8f0; }
 [data-bs-theme="dark"] .mk-pick__menu { background: var(--mk-d-card); border-color: rgba(34, 211, 238, .25); box-shadow: 0 22px 44px -18px rgba(0, 0, 0, .6); }
 [data-bs-theme="dark"] .mk-pick__search { background: var(--mk-d-field); border-color: var(--mk-d-field-line); }
@@ -235,7 +220,6 @@
 [data-bs-theme="dark"] .mk-pick__rm { background: rgba(239, 68, 68, .12); box-shadow: none; color: #fca5a5; }
 [data-bs-theme="dark"] .mk-pick__rm:hover { color: #fff; background: linear-gradient(140deg, #f87171, #dc2626); }
 
-/* ── MasterRadioList ── */
 .mk-radio { display: flex; flex-direction: column; gap: 8px; }
 .mk-radio .mk-pick__opt { margin: 0; }
 .mk-pick__code.is-soft { height: 20px; padding: 0 7px; border: 1px solid #bfe9f1; color: #0e7490; background: #ecfeff; box-shadow: none; }
@@ -263,13 +247,12 @@
 [data-bs-theme="dark"] .mk-pick__rec-c { background: rgba(34, 211, 238, .08); border-color: rgba(34, 211, 238, .3); }
 [data-bs-theme="dark"] .mk-pick__rec > small { color: #94a3b8; }
 .mk-radio__badge {
-  flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px;
-  font-size: 9.5px; font-weight: 800; line-height: 1; white-space: nowrap;
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 700; line-height: 1; white-space: nowrap;
 }
 .mk-radio__badge svg { width: 10px; height: 10px; }
 .mk-radio__badge.is-amber { border: 1px solid #fcd34d; background: #fffbeb; color: #b45309; box-shadow: none; }
 .mk-radio__badge.is-dashed { border: 1px dashed #94a3b8; background: #fff; color: #475569; }
-/* Locked: greyed, light stripes, not clickable. */
 .mk-radio__opt.is-locked {
   cursor: not-allowed; box-shadow: none; border-color: #e2e8f0;
   background: repeating-linear-gradient(135deg, #f8fafc 0 8px, #f1f5f9 8px 16px);
@@ -300,8 +283,10 @@
 [data-bs-theme="dark"] .mk-pick__val:has(.mk-pick__chip.is-ico) .mk-pick__more { background: none; box-shadow: none; color: #67e8f9; }
 .mk-pick__end { flex-shrink: 0; margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 .mk-pick__one { min-width: 0; display: inline-flex; align-items: center; gap: 8px; }
-.mk-pick__one > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 650; line-height: 1.3; color: #1e293b; }
+.mk-pick__one > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 650; line-height: 1.3; color: var(--mk-pick-ink, #1e293b); }
 .mk-pick__one > .mk-pick__code { flex-shrink: 0; }
+.mk-pick__trig:has(.mk-pick__one.is-full) { height: auto; padding: 7px; }
+.mk-pick__one.is-full { flex: 1 1 auto; gap: 12px; padding: 1px; text-align: left; }
 .mk-pick__one.has-sub { flex: 1 1 auto; display: flex; }
 .mk-pick__one.has-sub > .mk-pick__code { margin-left: auto; }
 .mk-pick__one.is-code1 > .mk-pick__code { order: -1; margin-left: 0; }
@@ -334,7 +319,6 @@
 .mk-pick__ft-n > b { font-weight: 800; color: #0e7490; }
 .mk-pick__ft-clr { padding: 0; border: 0; background: none; cursor: pointer; font: 800 11px/1 var(--mk-font); color: #0891b2; }
 .mk-pick__ft-clr:hover { text-decoration: underline; }
-/* Done is MasterHeaderButton (.mk-strip__btn); here only its place on the right. */
 .mk-pick__done { margin-left: auto; }
 [data-bs-theme="dark"] .mk-pick__ft { background: rgba(255, 255, 255, .03); border-top-color: var(--mk-d-line); color: #94a3b8; }
 [data-bs-theme="dark"] .mk-pick__ft-n > b, [data-bs-theme="dark"] .mk-pick__ft-clr { color: #67e8f9; }
@@ -364,8 +348,28 @@
 [data-bs-theme="dark"] .mk-pick__menu .mk-pick__hd > .mk-pick__search { background: var(--mk-d-field); border-color: var(--mk-d-field-line); }
 [data-bs-theme="dark"] .mk-pick__menu .mk-pick__hd > .mk-pick__search input { color: var(--vz-heading-color, var(--vz-body-color)); }
 [data-bs-theme="dark"] .mk-pick__hd-n { color: #67e8f9; background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }
-/* Option and picked-value names use fixed light-theme colours; dark mode keeps the theme heading colour. */
 [data-bs-theme="dark"] :is(.mk-pick__t > b, .mk-pick__one > b, .mk-pick__one-t > b) { color: var(--vz-heading-color, #e2e8f0); }
+.mk-pick__menu.is-cards { --mk-pick-ink: #0c2c3a; }
+.mk-pick__menu.is-cards .mk-pick__t > b { font-size: 12px; font-weight: 800; }
+[data-bs-theme="light"] .mk-pill.mk-pick__used { background: linear-gradient(135deg, #fffbeb, #fef3c7); }
+.mk-pick__menu.is-cards .mk-pick__code { order: -1; font-weight: 800; }
+.mk-pick__menu.is-cards .mk-pick__m { font-weight: 600; }
+.mk-pick__menu.is-cards .mk-pick__m > i { flex-basis: 4px; width: 4px; height: 4px; }
+.mk-pick__menu.is-cards .mk-pick__sub { position: sticky; top: 0; z-index: 1; gap: 6px; margin: 0 -8px 6px; padding: 12px 14px 10px; background: #fff; box-shadow: 0 6px 10px -8px rgba(8, 60, 80, .25); font-size: 9.5px; font-weight: 800; letter-spacing: .7px; }
+.mk-pick__menu.is-cards .mk-pick__sub-n { margin-left: 0; min-width: 0; height: 16px; padding: 0 5px; font-size: 9px; }
+[data-bs-theme="dark"] .mk-pick__menu.is-cards .mk-pick__sub { background: var(--mk-d-card); }
+.is-code-first .mk-pick__code { order: -1; justify-content: center; min-width: 34px; }
+
+.mk-radio.is-plain { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-height: min(330px, calc(100vh - 420px)); min-height: 120px; overflow-y: auto; align-content: start; }
+@media (max-width: 640px) { .mk-radio.is-plain { grid-template-columns: 1fr; } }
+.mk-radio.is-plain .mk-pick__opt { padding: 8px; min-height: 38px; }
+.mk-radio.is-plain .mk-pick__t > b { font-size: 12px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.mk-radio.is-green { --mk-c1: #10b981; --mk-c2: #059669; --mk-crgb: 16, 185, 129; }
+.mk-radio.is-red { --mk-c1: #f43f5e; --mk-c2: #e11d48; --mk-crgb: 244, 63, 94; }
+.mk-radio.is-amber { --mk-c1: #f59e0b; --mk-c2: #d97706; --mk-crgb: 245, 158, 11; }
+.mk-radio:is(.is-green, .is-red, .is-amber) .mk-radio__opt.is-on { border-color: var(--mk-c1); background: rgba(var(--mk-crgb), .08); box-shadow: none; }
+.mk-radio:is(.is-green, .is-red, .is-amber) .mk-radio__opt.is-on .mk-radio__dot { border-color: var(--mk-c2); }
+.mk-radio:is(.is-green, .is-red, .is-amber) .mk-radio__opt.is-on .mk-radio__dot > i { background: linear-gradient(135deg, var(--mk-c1), var(--mk-c2)); }
 
 /* ── Sourcing Target Management (mk-stm) ── */
 /* Assigned To: online dot on the avatar, and an empty ring where the tick comes. */

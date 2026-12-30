@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import api from '../../../api';
 import { fetchCustomerMasterBundle } from '../core-masters/customer/customerBundleCache';
 import { useToast } from '../../../contexts/ToastContext';
-import { MasterSelect, MasterFormStyles } from '../../master/masterFormKit';
-
+import {
+  MasterField, MasterFormGrid, MasterIcon, MasterInput, MasterPicker, MasterPopup, MasterPopupButton, MasterPopupCard,
+  MasterPopupAction, MasterPopupNote, MasterRequiredMark, type MasterPickOption,
+} from '../../../components/master-kit';
+import { LINE } from './leadMeta';
+import './salesOpportunities.css';
 
 export type LeadFormValues = {
   customerName: string;
@@ -17,893 +20,296 @@ export type LeadFormValues = {
   country: string;
   state: string;
 };
+type Key = keyof LeadFormValues;
+type Errors = Partial<Record<Key, string>>;
 
 const EMPTY_LEAD: LeadFormValues = {
-  customerName: '',
-  mobileNumber: '',
-  customerEmail: '',
-  companyName: '',
-  customerAddress: '',
-  customerCity: '',
-  pincode: '',
-  country: '',
-  state: '',
+  customerName: '', mobileNumber: '', customerEmail: '', companyName: '', customerAddress: '',
+  customerCity: '', pincode: '', country: '', state: '',
 };
 
-type CustomerOption = {
-  id: string;
-  dbId: number;
-  company: string;
-  legalName: string;
-  country: string;
+type CustomerOption = { id: string; dbId: number; company: string; legalName: string; category: string; state: string; country: string; contact: string; usedFor: number };
+type Raw = Record<string, any>;
+type UsedFor = { code: string; name: string };
+
+const icon = (shape: ReactNode, size = 14) => <svg {...LINE} width={size} height={size}>{shape}</svg>;
+const ICON = {
+  existing: icon(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><polyline points="16 11 18 13 22 9" /></>, 15),
+  user: MasterIcon.user(14),
+  bag: icon(<><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></>),
+  phone: icon(<><rect x="5" y="2" width="14" height="20" rx="2" /><line x1="12" y1="18" x2="12.01" y2="18" /></>),
+  mail: icon(<><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></>),
+  pin: MasterIcon.mapPin(14),
+  globe: MasterIcon.globe(14),
+  map: icon(<><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" /><line x1="8" y1="2" x2="8" y2="18" /><line x1="16" y1="6" x2="16" y2="22" /></>),
+  city: icon(<><path d="M3 21h18" /><path d="M5 21V7l7-4v18" /><path d="M19 21V11l-7-4" /><path d="M9 9v.01M9 12v.01M9 15v.01M9 18v.01" /></>),
+  hash: icon(<><line x1="4" y1="9" x2="20" y2="9" /><line x1="4" y1="15" x2="20" y2="15" /><line x1="10" y1="3" x2="8" y2="21" /><line x1="16" y1="3" x2="14" y2="21" /></>),
+  category: icon(<><rect x="3" y="4" width="18" height="16" rx="2" /><line x1="3" y1="9" x2="21" y2="9" /></>, 11),
+  copy: <svg {...LINE} width={10} height={10} strokeWidth={2.4}><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>,
 };
 
-const COUNTRY_OPTIONS = ['India', 'United States', 'United Kingdom', 'Australia', 'Italy', 'Pakistan', 'China', 'Saudi Arabia', 'Nigeria'];
-const STATE_BY_COUNTRY: Record<string, string[]> = {
-  India:           ['Maharashtra', 'Gujarat', 'Delhi', 'Karnataka', 'Tamil Nadu', 'Uttar Pradesh', 'West Bengal'],
-  'United States': ['California', 'Texas', 'New York', 'Florida'],
-  'United Kingdom':['England', 'Scotland', 'Wales', 'Northern Ireland'],
-  Australia:       ['New South Wales', 'Victoria', 'Queensland', 'Western Australia'],
-  Italy:           ['Lombardy', 'Lazio', 'Sicily', 'Veneto'],
-  Pakistan:        ['Sindh', 'Punjab', 'Balochistan', 'KPK'],
-  China:           ['Guangdong', 'Shanghai', 'Beijing', 'Zhejiang'],
-  'Saudi Arabia':  ['Riyadh', 'Makkah', 'Eastern', 'Madinah'],
-  Nigeria:         ['Lagos', 'Abuja', 'Kano', 'Rivers'],
+const usedTag = (sources: UsedFor[] = []): MasterPickOption['tag'] => ({
+  tone: 'amber',
+  className: 'mk-pick__used',
+  icon: ICON.copy,
+  label: sources.length ? `Used for Consignee – ${sources[0].code}${sources.length > 1 ? ` +${sources.length - 1}` : ''}` : 'Used for Consignee',
+  title: sources.length ? `Used as the source profile for: ${sources.map(s => `${s.code} ${s.name}`.trim()).join(', ')}` : 'Used as the source profile for a consignee',
+});
+
+const ISO_BY_NAME = new Map<string, string>();
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+LETTERS.forEach(a => LETTERS.forEach(b => {
+  const name = regionNames.of(a + b);
+  if (name && new Intl.Locale(`und-${a}${b}`).region === a + b) ISO_BY_NAME.set(name.toLowerCase(), a + b);
+}));
+const MASTER_NAMES: Record<string, string> = {
+  AX: 'Aland Islands', AG: 'Antigua and Barbuda', BQ: 'Bonaire, Sint Eustatius and Saba', BA: 'Bosnia and Herzegovina',
+  BN: 'Brunei Darussalam', CV: 'Cabo Verde', CG: 'Congo', CD: 'Congo, Democratic Republic of the',
+  CI: "Cote d'Ivoire", CW: 'Curacao', HM: 'Heard Island and McDonald Islands', VA: 'Holy See',
+  HK: 'Hong Kong', KP: 'Korea, North', KR: 'Korea, South', MO: 'Macao',
+  MM: 'Myanmar', PS: 'Palestine, State of', PN: 'Pitcairn', RE: 'Reunion',
+  RU: 'Russian Federation', BL: 'Saint Barthelemy', SH: 'Saint Helena', KN: 'Saint Kitts and Nevis',
+  LC: 'Saint Lucia', MF: 'Saint Martin (French part)', PM: 'Saint Pierre and Miquelon', VC: 'Saint Vincent and the Grenadines',
+  ST: 'Sao Tome and Principe', SX: 'Sint Maarten (Dutch part)', GS: 'South Georgia and the South Sandwich Islands', SJ: 'Svalbard and Jan Mayen',
+  SY: 'Syrian Arab Republic', TT: 'Trinidad and Tobago', TR: 'Turkey', TC: 'Turks and Caicos Islands',
+  UM: 'United States Minor Outlying Islands', VN: 'Viet Nam', VG: 'Virgin Islands (British)', VI: 'Virgin Islands (U.S.)',
+  WF: 'Wallis and Futuna',
+};
+Object.entries(MASTER_NAMES).forEach(([code, name]) => ISO_BY_NAME.set(name.toLowerCase(), code));
+
+const isIndia = (country: string) => ['india', 'in'].includes(country.trim().toLowerCase());
+const pinIsIndian = (country: string) => !country.trim() || isIndia(country);
+const digitsOnly = (raw: string) => raw.replace(/\D/g, '').slice(0, 15);
+const savedMobile = (raw: string, country: string) => {
+  const d = digitsOnly(raw);
+  return isIndia(country) && d.length > 10 ? d.replace(/^(0091|91|0)(?=\d{10}$)/, '') : d;
+};
+const cleanPin = (v: string, country: string) =>
+  pinIsIndian(country) ? v.replace(/\D/g, '').slice(0, 6) : v.toUpperCase().replace(/[^A-Z0-9 -]/g, '').slice(0, 10);
+
+const pinError = (pin: string, country: string) => {
+  if (pinIsIndian(country)) return /^[1-9]\d{5}$/.test(pin.trim()) ? undefined : 'Enter a valid 6-digit PIN code';
+  return /^[A-Za-z0-9 -]{3,10}$/.test(pin.trim()) ? undefined : 'Enter a valid ZIP code';
 };
 
-const digitsOnly = (raw: string): string => (raw ?? '').replace(/\D/g, '').slice(0, 15);
+const check = (v: LeadFormValues): Errors => {
+  const e: Errors = {};
+  if (!v.customerName.trim()) e.customerName = 'Enter customer name';
+  if (!v.mobileNumber.trim()) e.mobileNumber = 'Enter a valid mobile number';
+  else if (isIndia(v.country)) { if (!/^\d{10}$/.test(v.mobileNumber)) e.mobileNumber = 'Enter a valid 10-digit mobile number'; }
+  else if (!/^\d{6,15}$/.test(v.mobileNumber)) e.mobileNumber = 'Mobile Number must be 6 to 15 digits';
+  if (!v.customerEmail.trim()) e.customerEmail = 'Enter a valid email address';
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.customerEmail.trim())) e.customerEmail = 'Enter a valid email address';
+  if (!v.customerCity.trim()) e.customerCity = 'Enter city';
+  if (!v.country.trim()) e.country = 'Select country';
+  if (!v.state.trim()) e.state = 'Select state';
+  const pin = pinError(v.pincode, v.country);
+  if (pin) e.pincode = pin;
+  return e;
+};
 
-const isDomesticCountry = (country?: string) => (country ?? '').trim() === 'India';
-const PIN_DOMESTIC_RE = /^[0-9]{6}$/;
-const ZIP_INTL_RE = /^[A-Za-z0-9\s\-]+$/;
-
-const pinLabel = (country?: string) => (isDomesticCountry(country) ? 'PIN Code' : 'Zip Code');
-const pinMaxLen = (country?: string) => (isDomesticCountry(country) ? 6 : 12);
-const pinPlaceholder = (country?: string) =>
-  isDomesticCountry(country) ? '6-digit PIN' : 'Enter zip code';
-
-const pinSanitize = (v: string, country?: string) =>
-  isDomesticCountry(country)
-    ? (v ?? '').replace(/\D/g, '').slice(0, 6)
-    : (v ?? '').replace(/[^A-Za-z0-9\s\-]/g, '').slice(0, 12);
-
-function pinError(v: string, country?: string): string | undefined {
-  const s = (v ?? '').trim();
-  if (!s) return undefined;
-  if (isDomesticCountry(country)) {
-    return PIN_DOMESTIC_RE.test(s) ? undefined : 'PIN Code must be exactly 6 digits';
-  }
-  if (s.length < 3)  return 'Zip Code must be at least 3 characters';
-  if (s.length > 12) return 'Zip Code must be 12 characters or fewer';
-  return ZIP_INTL_RE.test(s)
-    ? undefined
-    : 'Zip Code can contain only letters, digits, spaces and hyphens';
-}
-
-export default function AddNewLeadModal(props: {
-  open: boolean;
+export default function AddNewLeadModal({ onClose, onSave }: {
   onClose: () => void;
-  onSave: (lead: LeadFormValues, pickedCustomerDbId?: number | null) => void | Promise<void>;
+  onSave: (lead: LeadFormValues, pickedCustomerDbId: number | null) => Promise<void>;
 }) {
-  const { open, onClose, onSave } = props;
   const toast = useToast();
-
-  useEffect(() => {
-    if (!open) return;
-    const b = document.body.style.overflow;
-    const h = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = b; document.documentElement.style.overflow = h; };
-  }, [open]);
-
   const [useExisting, setUseExisting] = useState(false);
   const [values, setValues] = useState<LeadFormValues>(EMPTY_LEAD);
-  const [pickedCustomerId, setPickedCustomerId] = useState<string>('');
-  const [errors, setErrors] = useState<Partial<Record<keyof LeadFormValues, string>>>({});
+  const [pickedId, setPickedId] = useState('');
+  const [locked, setLocked] = useState<Set<Key>>(new Set());
+  const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
+  const [fetching, setFetching] = useState(false);
 
-  const [customerOpts, setCustomerOpts] = useState<CustomerOption[]>([]);
-  const [customersLoading, setCustomersLoading] = useState(false);
-  const [customerFetching, setCustomerFetching] = useState(false);
-
-  const [masterCountries, setMasterCountries] = useState<Array<{ id: number; name: string }>>([]);
-  const [masterStates, setMasterStates] = useState<Array<{ id: number; name: string; country_id: number }>>([]);
+  const [customers, setCustomers] = useState<CustomerOption[] | null>(null);
+  const [consignees, setConsignees] = useState<Map<number, UsedFor[]>>(new Map());
+  const [countries, setCountries] = useState<{ id: number; name: string }[]>([]);
+  const [states, setStates] = useState<{ name: string; country_id: number }[]>([]);
+  const [placesLoading, setPlacesLoading] = useState(true);
 
   useEffect(() => {
-    if (!open) return;
-    let alive = true;
-    fetchCustomerMasterBundle<{ countries?: any[]; states?: any[] }>()
+    let live = true;
+    fetchCustomerMasterBundle<{ countries?: Raw[]; states?: Raw[] }>()
       .then(b => {
-        if (!alive) return;
-        const cs = (b?.countries ?? [])
-          .filter((c: any) => String(c?.status ?? '').trim().toLowerCase() !== 'inactive')
-          .map((c: any) => ({ id: Number(c.id), name: String(c.name ?? '').trim() }))
-          .filter((c: { name: string }) => c.name);
-        const st = (b?.states ?? [])
-          .map((s: any) => ({ id: Number(s.id), name: String(s.name ?? '').trim(), country_id: Number(s.country_id ?? 0) }))
-          .filter((s: { name: string }) => s.name);
-        setMasterCountries(cs);
-        setMasterStates(st);
+        if (!live) return;
+        setCountries((b?.countries ?? [])
+          .filter(c => String(c.status ?? '').trim().toLowerCase() !== 'inactive' && String(c.name ?? '').trim())
+          .map(c => ({ id: Number(c.id), name: String(c.name).trim() })));
+        setStates((b?.states ?? [])
+          .filter(s => String(s.name ?? '').trim())
+          .map(s => ({ name: String(s.name).trim(), country_id: Number(s.country_id ?? 0) })));
       })
-      .catch(() => {  });
-    return () => { alive = false; };
-  }, [open]);
+      .catch(() => { if (live) toast.error('Load failed', 'Could not load the country list'); })
+      .finally(() => { if (live) setPlacesLoading(false); });
+    return () => { live = false; };
+  }, []);
 
   useEffect(() => {
-    if (!open) { setCustomerOpts([]); return; }
-    setCustomersLoading(true);
-    api
-      .get<{ data?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>('/customers', { params: { tab: 'all' } })
-      .then(r => {
-        const rows = Array.isArray(r.data) ? r.data : (r.data?.data ?? []);
-        const opts: CustomerOption[] = rows
+    if (!useExisting || customers) return;
+    let live = true;
+    api.get<{ data?: Raw[] } | Raw[]>('/customers', { params: { tab: 'all' } })
+      .then(({ data }) => {
+        if (!live) return;
+        setCustomers((Array.isArray(data) ? data : data.data ?? [])
           .map(c => ({
-            id:        String((c as Record<string, unknown>).id ?? ''),
-            dbId:      Number((c as Record<string, unknown>).db_id ?? (c as Record<string, unknown>).id_pk ?? 0),
-            company:   String((c as Record<string, unknown>).company ?? (c as Record<string, unknown>).company_name ?? ''),
-            legalName: String((c as Record<string, unknown>).legal_name ?? (c as Record<string, unknown>).legalName ?? (c as Record<string, unknown>).legal ?? ''),
-            country:   String((c as Record<string, unknown>).country ?? (c as Record<string, unknown>).country_iso ?? (c as Record<string, unknown>).country_name ?? ''),
+            id: String(c.id ?? ''),
+            dbId: Number(c.db_id ?? 0),
+            company: String(c.company ?? c.company_name ?? ''),
+            legalName: String(c.legal_name ?? c.legalName ?? ''),
+            category: String(c.classification ?? ''),
+            state: String(c.state ?? ''),
+            country: String(c.country ?? c.country_iso ?? ''),
+            contact: String(c.contact ?? ''),
+            usedFor: Number(c.sameAsCustomerConsigneeCount ?? 0),
           }))
-          .filter(c => c.dbId > 0 && c.company);
-        setCustomerOpts(opts);
+          .filter(c => c.dbId > 0 && c.company));
       })
-      .catch(() => {
-        toast.error('Failed to load customers', 'Could not reach the Customer API');
-        setCustomerOpts([]);
-      })
-      .finally(() => setCustomersLoading(false));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+      .catch(() => { if (live) { toast.error('Load failed', 'Could not load customers'); setCustomers([]); } });
+    return () => { live = false; };
+  }, [useExisting, customers]);
 
   useEffect(() => {
-    if (open) {
-      setUseExisting(false);
-      setValues(EMPTY_LEAD);
-      setPickedCustomerId('');
-      setErrors({});
-      setSaving(false);
-    }
-  }, [open]);
+    const ids = (customers ?? []).filter(c => c.usedFor > 0).map(c => c.dbId).slice(0, 200);
+    if (!ids.length) return;
+    let live = true;
+    api.get<{ data?: Raw[] }>('/consignees', { params: { same_as_customer: 'yes', customer_ids: ids.join(','), per_page: 200 } })
+      .then(({ data }) => {
+        if (!live) return;
+        const found = new Map<number, UsedFor[]>();
+        for (const c of data.data ?? []) {
+          const id = Number(c.customer_id);
+          found.set(id, [...(found.get(id) ?? []), { code: String(c.id ?? ''), name: String(c.company ?? '') }]);
+        }
+        setConsignees(found);
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [customers]);
 
-  const set = <K extends keyof LeadFormValues>(key: K, v: LeadFormValues[K]) => {
-    setValues(prev => ({ ...prev, [key]: v }));
-    if (errors[key]) setErrors(prev => { const n = { ...prev }; delete n[key]; return n; });
-  };
-
-  const onPickExisting = async (publicId: string) => {
-    setPickedCustomerId(publicId);
-    if (!publicId) return;
-    const picked = customerOpts.find(c => c.id === publicId);
-    if (!picked) return;
-    setCustomerFetching(true);
-    try {
-      const res = await api.get<{ data?: Record<string, unknown> } | Record<string, unknown>>(`/customers/${picked.dbId}`);
-      const raw = (res.data as { data?: Record<string, unknown> }).data ?? (res.data as Record<string, unknown>);
-      const pa = (raw.primary_address as Record<string, unknown> | undefined) ?? null;
-      setValues({
-        customerName:    String(raw.company || picked.company || raw.legalName || picked.legalName || ''),
-        mobileNumber:    String(pa?.cp_contact ?? raw.phone ?? ''),
-        customerEmail:   String(pa?.cp_email   ?? raw.email ?? '').toLowerCase(),
-        companyName:     String(raw.legalName || picked.legalName || raw.company || picked.company || ''),
-        customerAddress: String(pa?.address_line ?? raw.addr ?? ''),
-        customerCity:    String(pa?.city ?? raw.city ?? ''),
-        pincode:         String(pa?.pin  ?? raw.pin  ?? ''),
-        country:         String(pa?.country ?? raw.country ?? ''),
-        state:           String(pa?.state   ?? raw.state   ?? ''),
-      });
-      setErrors({});
-    } catch {
-      toast.error('Failed to load customer', `Could not fetch ${picked.company}`);
-    } finally {
-      setCustomerFetching(false);
-    }
-  };
-
-  const toggleUseExisting = (next: boolean) => {
-    setUseExisting(next);
-    setValues(EMPTY_LEAD);
-    setPickedCustomerId('');
-    setErrors({});
-  };
-
-  const countryOpts = useMemo(() => {
-    const list = masterCountries.length ? masterCountries.map(c => c.name) : [...COUNTRY_OPTIONS];
-    if (values.country && !list.includes(values.country)) list.unshift(values.country);
-    return list;
-  }, [values.country, masterCountries]);
-
-  const stateOpts = useMemo(() => {
-    let base: string[];
-    if (masterStates.length && masterCountries.length) {
-      const c = masterCountries.find(x => x.name === values.country);
-      base = c ? masterStates.filter(s => s.country_id === c.id).map(s => s.name) : [];
-    } else {
-      base = STATE_BY_COUNTRY[values.country] ?? [];
-    }
-    const list = [...base];
-    if (values.state && !list.includes(values.state)) list.unshift(values.state);
-    return list;
-  }, [values.country, values.state, masterCountries, masterStates]);
-
-  const isIndiaMobile = (values.country ?? '').trim().toLowerCase() === 'india';
+  const customerBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!isIndiaMobile) return;
-    setValues(v => (/\D/.test(v.mobileNumber) || v.mobileNumber.length > 10)
-      ? { ...v, mobileNumber: v.mobileNumber.replace(/\D/g, '').slice(0, 10) } : v);
-  }, [isIndiaMobile]);
+    if (useExisting) customerBox.current?.querySelector('button')?.click();
+  }, [useExisting]);
 
-  const validate = (): boolean => {
-    const next: Partial<Record<keyof LeadFormValues, string>> = {};
-    if (!values.customerName.trim())  next.customerName  = 'Customer Name is required';
-    if (!values.mobileNumber.trim())  next.mobileNumber  = 'Mobile Number is required';
-    else if (isIndiaMobile) { if (!/^\d{10}$/.test(values.mobileNumber)) next.mobileNumber = 'Enter a valid 10-digit mobile number'; }
-    else if (values.mobileNumber.length < 6 || values.mobileNumber.length > 15) next.mobileNumber = 'Mobile Number must be 6 to 15 digits';
-    if (!values.customerEmail.trim()) next.customerEmail = 'Customer Email is required';
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.customerEmail.trim())) next.customerEmail = 'Enter a valid email';
-    if (!values.customerCity.trim())  next.customerCity  = 'City is required';
-    if (!values.country.trim())       next.country       = 'Country is required';
-    if (!values.state.trim())         next.state         = 'State is required';
-    const pinMsg = pinError(values.pincode, values.country);
-    if (pinMsg)                       next.pincode       = pinMsg;
-    setErrors(next);
-    return Object.keys(next).length === 0;
+  const customerOptions = useMemo<MasterPickOption[]>(() => (customers ?? [])
+    .map(c => ({
+      value: c.id, title: c.company, code: c.id,
+      group: isIndia(c.country) ? 'Domestic Customers' : 'International Customers',
+      meta: [{ icon: ICON.category, text: c.category }, { icon: MasterIcon.mapPin(11), text: [c.state, c.country].filter(Boolean).join(', ') }, { icon: MasterIcon.user(11), text: c.contact }],
+      tag: c.usedFor > 0 ? usedTag(consignees.get(c.dbId)) : undefined,
+      keywords: c.legalName,
+    }))
+    .sort((a, b) => b.group.localeCompare(a.group) || a.title.localeCompare(b.title)), [customers, consignees]);
+
+  const countryNames = countries.map(c => c.name);
+  if (values.country && !countryNames.includes(values.country)) countryNames.unshift(values.country);
+  const countryOptions = countryNames.map(c => ({ value: c, title: c, code: ISO_BY_NAME.get(c.toLowerCase()) }));
+  const countryId = countries.find(c => c.name === values.country)?.id;
+  const stateNames = states.filter(s => s.country_id === countryId).map(s => s.name);
+  const typeState = !!values.country && !placesLoading && stateNames.length === 0;
+  if (values.state && !stateNames.includes(values.state)) stateNames.unshift(values.state);
+
+  const change = (patch: Partial<LeadFormValues>) => {
+    setValues(v => ({ ...v, ...patch }));
+    setErrors(e => {
+      const next = { ...e };
+      (Object.keys(patch) as Key[]).forEach(k => { delete next[k]; });
+      return next;
+    });
   };
+  const changeCountry = (country: string) => change({
+    country, state: '', pincode: cleanPin(values.pincode, country),
+    mobileNumber: isIndia(country) ? values.mobileNumber.slice(0, 10) : values.mobileNumber,
+  });
 
-  const handleSave = async () => {
+
+
+  const save = async () => {
     if (saving) return;
-    if (!validate()) {
-      toast.error('Missing details', 'Please complete the highlighted fields');
-      return;
-    }
-    const pickedDbId = useExisting && pickedCustomerId
-      ? customerOpts.find(c => c.id === pickedCustomerId)?.dbId ?? null
-      : null;
+    const found = check(values);
+    if (useExisting && !pickedId) found.customerName = 'Select an existing customer';
+    setErrors(found);
+    if (Object.keys(found).length) return;
     setSaving(true);
     try {
-      await onSave(values, pickedDbId);
+      await onSave(values, useExisting ? customers?.find(c => c.id === pickedId)?.dbId ?? null : null);
     } finally {
       setSaving(false);
     }
   };
 
-  if (!open) return null;
+  const waiting = useExisting && (!pickedId || fetching);
+  const off = (k: Key) => waiting || locked.has(k);
+  const boxed = (icon: ReactNode, box: ReactNode, error?: string, disabled?: boolean) => (
+    <div className={disabled ? 'so-anl-box so-anl-box-off' : 'so-anl-box'}><span className={error ? 'so-anl-icon so-anl-icon-error' : 'so-anl-icon'}>{icon}</span>{box}</div>
+  );
+  const input = (k: Key, icon: ReactNode, placeholder: string, clean: (v: string) => string = v => v, extra: InputHTMLAttributes<HTMLInputElement> = {}) => boxed(icon, (
+    <MasterInput {...extra} prefix={undefined} className="so-anl-input" value={values[k]} placeholder={fetching ? 'Loading…' : placeholder} disabled={waiting} readOnly={locked.has(k)} readOnlyLook={locked.has(k)} aria-invalid={!!errors[k] || undefined}
+      onChange={e => change({ [k]: clean(e.target.value) })} />
+  ), errors[k]);
+  const india = pinIsIndian(values.country);
 
-  const lockCustomer = useExisting;
-
-  const customerBusy = useExisting && (customersLoading || customerFetching);
-
-  return createPortal((
-    <div className="anl-backdrop master-modal">
-      <style>{SCOPED_CSS}</style>
-      <MasterFormStyles />
-      <div className="anl-modal" onClick={(e) => e.stopPropagation()}>
-        {saving && (
-          <div className="busy-veil anl-saving-veil" role="status" aria-live="polite">
-            <span className="busy-veil-spinner" />
-            <span className="busy-veil-label">Saving lead…</span>
-          </div>
-        )}
-        <div className="anl-head">
-          <div className="anl-head-left">
-            <div className="anl-head-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <line x1="19" y1="8" x2="19" y2="14" />
-                <line x1="22" y1="11" x2="16" y2="11" />
-              </svg>
-            </div>
-            <div>
-              <div className="anl-head-title">Add New Lead</div>
-              <div className="anl-head-sub">Complete the form below to register a new sales lead</div>
-            </div>
-          </div>
-          <button className="anl-close" onClick={onClose} disabled={saving} aria-label="Close">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
-
-        <div className="anl-body" inert={saving}>
-          <label className="anl-existing-toggle">
-            <input
-              type="checkbox"
-              checked={useExisting}
-              onChange={(e) => toggleUseExisting(e.target.checked)}
-            />
-            <span className="anl-existing-icon">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-              </svg>
-            </span>
-            <span>
-              <span className="anl-existing-title">Take customer from existing sales database</span>
-              <span className="anl-existing-sub">Auto-fill customer details from your sales records</span>
-            </span>
-          </label>
-
-
-          <div className={`anl-fill-zone${customerFetching ? ' is-loading' : ''}`}>
-            {customerFetching && (
-              <div className="anl-fill-overlay" role="status" aria-live="polite">
-                <span className="anl-fill-spinner" aria-hidden="true" />
-                <span>Loading customer details…</span>
-              </div>
-            )}
-            <div className="anl-section-label">
-              <span className="anl-section-icon">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
-                </svg>
-              </span>
-              Customer Information
-            </div>
-            <div className="anl-grid-3">
-              <Field label="Customer Name" required error={errors.customerName}>
-                {useExisting ? (
-                  <div className="master-field">
-                    <i className="ri-user-line master-field-icon" />
-                    <MasterSelect
-                      value={pickedCustomerId}
-                      fitWidth
-                      onChange={(v) => { void onPickExisting(v); }}
-                      placeholder={customersLoading ? 'Loading customers…' : 'Select a customer'}
-                      options={customerOpts.map(c => {
-                        const cy = c.country.trim().toLowerCase();
-                        const badge = !cy ? undefined
-                          : (cy === 'india' || cy === 'in')
-                            ? { text: 'Dom', tone: 'green' as const, title: 'India — domestic' }
-                            : { text: 'Int', tone: 'violet' as const, title: `${c.country} — international` };
-                        return { value: c.id, label: `${c.id} — ${c.company || c.legalName}`, badge };
-                      })}
-                      disabled={customersLoading || customerFetching}
-                    />
-                  </div>
-                ) : (
-                  <TextInput
-                    value={values.customerName}
-                    onChange={(v) => set('customerName', v)}
-                    placeholder="e.g. GreenHarvest Global"
-                    iconLeft="ri-user-line"
-                    error={!!errors.customerName}
-                  />
-                )}
-              </Field>
-              <Field label="Mobile Number" required error={errors.mobileNumber}>
-                <TextInput
-                  value={values.mobileNumber}
-                  onChange={(v) => set('mobileNumber', isIndiaMobile ? digitsOnly(v).slice(0, 10) : digitsOnly(v))}
-                  placeholder={isIndiaMobile ? '10-digit mobile' : '10-15 digit number'}
-                  iconLeft={isIndiaMobile ? undefined : 'ri-smartphone-line'}
-                  prefix={isIndiaMobile ? '+91' : undefined}
-                  inputMode="numeric"
-                  maxLength={isIndiaMobile ? 10 : 15}
-                  error={!!errors.mobileNumber}
-                  disabled={lockCustomer}
-                />
-              </Field>
-              <Field label="Customer Email" required error={errors.customerEmail}>
-                <TextInput
-                  value={values.customerEmail}
-                  onChange={(v) => set('customerEmail', v.toLowerCase())}
-                  placeholder="Enter email address"
-                  iconLeft="ri-mail-line"
-                  error={!!errors.customerEmail}
-                  disabled={lockCustomer}
-                />
-              </Field>
-              <Field label="Company Name">
-                <TextInput
-                  value={values.companyName}
-                  onChange={(v) => set('companyName', v)}
-                  placeholder="Enter company name"
-                  iconLeft="ri-briefcase-line"
-                  disabled={lockCustomer}
-                />
-              </Field>
-              <div className="anl-col-span-2">
-                <Field label="Customer Address">
-                  <TextInput
-                    value={values.customerAddress}
-                    onChange={(v) => set('customerAddress', v)}
-                    placeholder="Enter complete address"
-                    iconLeft="ri-map-pin-line"
-                    disabled={lockCustomer}
-                  />
-                </Field>
-              </div>
-            </div>
-
-            <div className="anl-section-label">
-              <span className="anl-section-icon">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z" />
-                  <circle cx="12" cy="10" r="3" />
-                </svg>
-              </span>
-              Location Details
-            </div>
-            <div className="anl-grid-4">
-              <Field label="Customer City" required error={errors.customerCity}>
-                <TextInput
-                  value={values.customerCity}
-                  onChange={(v) => set('customerCity', v)}
-                  placeholder="Enter city"
-                  iconLeft="ri-building-2-line"
-                  error={!!errors.customerCity}
-                  disabled={lockCustomer}
-                />
-              </Field>
-              <Field label="Country" required error={errors.country}>
-                <div className="master-field">
-                  <i className="ri-earth-line master-field-icon" />
-                  <MasterSelect
-                    value={values.country}
-                    onChange={(v) => {
-                      setValues(prev => ({ ...prev, country: v, state: '' }));
-                      setErrors(prev => {
-                        const n = { ...prev }; delete n.country; delete n.state;
-                        const pinMsg = pinError(values.pincode, v);
-                        if (pinMsg) n.pincode = pinMsg; else delete n.pincode;
-                        return n;
-                      });
-                    }}
-                    placeholder="Select country"
-                    options={countryOpts.map(c => ({ value: c, label: c }))}
-                    invalid={!!errors.country}
-                    disabled={lockCustomer}
-                  />
-                </div>
-              </Field>
-              <Field label="State" required error={errors.state}>
-                <div className="master-field">
-                  <i className="ri-map-2-line master-field-icon" />
-                  <MasterSelect
-                    value={values.state}
-                    onChange={(v) => set('state', v)}
-                    placeholder={values.country ? 'Select state' : 'Select country first'}
-                    options={stateOpts.map(s => ({ value: s, label: s }))}
-                    disabled={lockCustomer || !values.country}
-                    invalid={!!errors.state}
-                  />
-                </div>
-              </Field>
-              <Field label={pinLabel(values.country)} error={errors.pincode}>
-                <TextInput
-                  value={values.pincode}
-                  onChange={(v) => set('pincode', pinSanitize(v, values.country))}
-                  placeholder={pinPlaceholder(values.country)}
-                  inputMode={isDomesticCountry(values.country) ? 'numeric' : 'text'}
-                  maxLength={pinMaxLen(values.country)}
-                  disabled={lockCustomer}
-                />
-              </Field>
-            </div>
-          </div>
-        </div>
-
-        <div className="anl-foot">
-          <div className="anl-foot-hint">
-            <span className="anl-req-dot" />
-            <span>Fields marked with <span className="anl-req">*</span> are required</span>
-          </div>
-          <div className="anl-foot-actions">
-            <button className="anl-btn-ghost" onClick={onClose} disabled={saving}>Cancel</button>
-            <button
-              className="anl-btn-primary"
-              onClick={handleSave}
-              disabled={saving || customerBusy}
-              title={customerBusy ? 'Loading customer details…' : undefined}
-            >
-              {saving ? (
-                <>
-                  <span className="anl-spinner" aria-hidden="true" />
-                  Saving…
-                </>
-              ) : (
-                <>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-                    <polyline points="17 21 17 13 7 13 7 21" />
-                    <polyline points="7 3 7 8 15 8" />
-                  </svg>
-                  Save Lead
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  ), document.body);
-}
-
-
-function Field(props: { label: string; required?: boolean; error?: string; children: React.ReactNode }) {
   return (
-    <div className={`anl-field ${props.error ? 'has-error' : ''}`}>
-      <label className="anl-label">
-        {props.label}
-        {props.required && <span className="anl-req"> *</span>}
-      </label>
-      {props.children}
-      {props.error && <span className="anl-field-error">{props.error}</span>}
-    </div>
+    <MasterPopup
+      size="form" formHeader width={1240} busy={saving} onClose={onClose}
+      icon={MasterIcon.target(22)} title="Add New Lead" sub="Capture a manual lead with customer contact and location details"
+      footerStart={<MasterPopupNote icon={MasterIcon.info(13)}><span>Fields marked <MasterRequiredMark /> are required</span></MasterPopupNote>}
+      footer={(
+        <>
+          <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+          <MasterPopupButton primary busy={saving} disabled={fetching} onClick={() => void save()}>
+            {!saving && MasterIcon.check(14, 2.2)}{saving ? 'Saving…' : 'Save Lead'}
+          </MasterPopupButton>
+        </>
+      )}
+    >
+      <MasterPopupCard icon={MasterIcon.user(13)} title="Customer Information" sub="Who the lead is from and how to reach them"
+        >
+        <MasterFormGrid cols={4}>
+          <MasterField label="Customer Name" required error={errors.customerName}>
+            {input('customerName', ICON.user, 'e.g. GreenHarvest Global', undefined, { autoFocus: true })}
+          </MasterField>
+          <MasterField label="Company Name">{input('companyName', ICON.bag, 'Enter company name')}</MasterField>
+          <MasterField label="Mobile Number" required error={errors.mobileNumber}>
+            {input('mobileNumber', ICON.phone, isIndia(values.country) ? '10-digit mobile number' : '6–15 digit number',
+              v => digitsOnly(v).slice(0, isIndia(values.country) ? 10 : 15), { inputMode: 'numeric' })}
+          </MasterField>
+          <MasterField label="Customer Email" required error={errors.customerEmail}>
+            {input('customerEmail', ICON.mail, 'Enter email address', v => v.toLowerCase())}
+          </MasterField>
+        </MasterFormGrid>
+      </MasterPopupCard>
+
+      <MasterPopupCard icon={MasterIcon.mapPin(13)} title="Location Details" sub="Full address of the customer with country, state, city and postal code">
+        <div className="so-anl-rows">
+          <MasterField label="Customer Address">{input('customerAddress', ICON.pin, 'Enter complete address — building, street, area and landmark')}</MasterField>
+          <MasterFormGrid cols={4}>
+            <MasterField label="Country" required error={errors.country}>
+              {boxed(ICON.globe, (
+                <MasterPicker
+                  single flat softCode codeLead snug rowIcon={false} rows={5} pageSize={50} options={countryOptions} selected={values.country ? [values.country] : []} onChange={v => changeCountry(v[0] ?? '')}
+                  loading={placesLoading} disabled={off('country') || placesLoading} placeholder={placesLoading ? 'Loading…' : 'Select country'}
+                  groupTitle="Countries" noun="country" searchPlaceholder="Search country name or code"
+                />
+              ), errors.country, off('country') || placesLoading)}
+            </MasterField>
+            <MasterField label="State" required error={errors.state}>
+              {typeState ? input('state', ICON.map, 'Enter state') : boxed(ICON.map, (
+                <MasterPicker
+                  single flat snug rowIcon={false} rows={5} pageSize={50} options={stateNames.map(s => ({ value: s, title: s }))} selected={values.state ? [values.state] : []} onChange={v => change({ state: v[0] ?? '' })}
+                  disabled={off('state') || !values.country} placeholder={values.country ? 'Select state' : 'Select country first'}
+                  groupTitle="States" noun="state" searchPlaceholder="Search state"
+                />
+              ), errors.state, off('state') || !values.country)}
+            </MasterField>
+            <MasterField label="City" required error={errors.customerCity}>{input('customerCity', ICON.city, 'Enter city')}</MasterField>
+            <MasterField label={india ? 'PIN Code' : 'ZIP Code'} required error={errors.pincode}>
+              {input('pincode', ICON.hash, india ? 'Enter 6-digit PIN code' : 'Enter ZIP code', v => cleanPin(v, values.country), india ? { inputMode: 'numeric' } : {})}
+            </MasterField>
+          </MasterFormGrid>
+        </div>
+      </MasterPopupCard>
+    </MasterPopup>
   );
 }
-
-function TextInput(props: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  iconLeft?: string;
-  prefix?: string;
-  inputMode?: 'numeric' | 'text';
-  maxLength?: number;
-  error?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <div className={`anl-input-wrap ${props.iconLeft ? 'has-icon' : ''} ${props.prefix ? 'has-prefix' : ''} ${props.error ? 'has-error' : ''}`}>
-      {props.iconLeft && <i className={`${props.iconLeft} anl-input-icon`} />}
-      {props.prefix && <span className="anl-input-prefix">{props.prefix}</span>}
-      <input
-        type="text"
-        className="anl-input"
-        value={props.value}
-        onChange={(e) => props.onChange(e.target.value)}
-        placeholder={props.placeholder}
-        inputMode={props.inputMode}
-        maxLength={props.maxLength}
-        disabled={props.disabled}
-      />
-    </div>
-  );
-}
-
-const SCOPED_CSS = `
-.anl-backdrop {
-  position: fixed; inset: 0; z-index: 1100;
-  background: rgba(15, 23, 42, .55);
-  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
-  display: flex; align-items: flex-start; justify-content: center;
-  padding: 36px 20px;
-  overflow-y: auto;
-  font-family: var(--font-sans);
-}
-.anl-modal {
-  width: 100%; max-width: 820px;
-  margin: auto;
-  position: relative;
-  background: #fff;
-  border-radius: 20px;
-  overflow: hidden;
-  display: flex; flex-direction: column;
-  box-shadow: 0 30px 80px rgba(15, 23, 42, .45);
-  color: #1e1b4b;
-  max-height: calc(100vh - 72px);
-}
-.anl-modal *, .anl-modal *::before, .anl-modal *::after { box-sizing: border-box; }
-.anl-saving-veil {
-  z-index: 20;
-  border-radius: 20px;
-  backdrop-filter: blur(2.5px);
-  -webkit-backdrop-filter: blur(2.5px);
-}
-[data-bs-theme="dark"] .anl-saving-veil { background: rgba(6, 22, 33, .55); }
-
-.anl-head {
-  position: relative;
-  padding: 16px 22px;
-  background: linear-gradient(135deg, #0e7490 0%, #0891b2 60%, #06b6d4 100%);
-  color: #fff;
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  overflow: hidden;
-}
-.anl-head::before {
-  content: '';
-  position: absolute;
-  right: -40px; top: -40px;
-  width: 160px; height: 160px; border-radius: 50%;
-  background: rgba(255,255,255,.06);
-  pointer-events: none;
-}
-.anl-head::after {
-  content: '';
-  position: absolute;
-  right: 80px; bottom: -50px;
-  width: 120px; height: 120px; border-radius: 50%;
-  background: rgba(255,255,255,.04);
-  pointer-events: none;
-}
-.anl-head-left { display: flex; align-items: center; gap: 14px; min-width: 0; position: relative; z-index: 1; }
-.anl-head-icon {
-  width: 40px; height: 40px; border-radius: 10px; flex-shrink: 0;
-  background: rgba(255,255,255,.18);
-  border: 1px solid rgba(255,255,255,.28);
-  display: flex; align-items: center; justify-content: center;
-  color: #fff;
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-}
-.anl-head-title { font-size: 15px; font-weight: 700; letter-spacing: -0.2px; }
-.anl-head-sub   { font-size: 11px; font-weight: 500; color: rgba(255,255,255,.85); margin-top: 2px; }
-.anl-close {
-  box-sizing: border-box; width: 40px; height: 40px; border-radius: 10px; flex-shrink: 0;
-  border: 1px solid rgba(255,255,255,.25);
-  background: rgba(255,255,255,.12);
-  color: #fff; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-  transition: background .15s, transform .12s;
-  position: relative; z-index: 1;
-}
-.anl-close:hover:not(:disabled) { background: rgba(255,255,255,.22); transform: rotate(90deg); }
-.anl-close:disabled { opacity: .45; cursor: not-allowed; transform: none; }
-
-.anl-body {
-  padding: 16px 22px 18px;
-  display: flex; flex-direction: column; gap: 14px;
-  background: linear-gradient(180deg, #f0fdff 0%, #ffffff 100%);
-  overflow-y: auto;
-}
-.anl-body[inert] { opacity: .6; cursor: wait; user-select: none; }
-
-.anl-fill-zone { position: relative; display: flex; flex-direction: column; gap: 14px; }
-.anl-fill-zone.is-loading > *:not(.anl-fill-overlay) {
-  opacity: .4; pointer-events: none; user-select: none;
-}
-.anl-fill-overlay {
-  position: absolute; inset: -6px -10px; z-index: 5;
-  display: flex; align-items: center; justify-content: center; gap: 10px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.66);
-  font-size: 12.5px; font-weight: 700; letter-spacing: .2px; color: #0e7490;
-  cursor: wait;
-}
-.anl-fill-spinner {
-  width: 20px; height: 20px;
-  border: 2.5px solid rgba(8, 145, 178, 0.22);
-  border-top-color: #0891b2;
-  border-radius: 50%;
-  animation: anl-spin 0.6s linear infinite;
-}
-
-.anl-existing-toggle {
-  display: flex; align-items: center; gap: 12px;
-  padding: 9px 14px;
-  border: 1.5px solid #0e7490 ;
-  border-radius: 11px;
-  background: #ffffff;
-  cursor: pointer;
-  transition: border-color .15s, background .15s;
-}
-.anl-existing-toggle:hover { border-color: #0e7490 ; background: #f8fdff; }
-.anl-existing-toggle input[type="checkbox"] {
-  width: 15px; height: 15px;
-  accent-color: #0891b2;
-  cursor: pointer; flex-shrink: 0;
-}
-.anl-existing-icon {
-  width: 28px; height: 28px; border-radius: 8px;
-  background: #cffafe; color: #0891b2;
-  display: inline-flex; align-items: center; justify-content: center;
-  flex-shrink: 0;
-}
-.anl-existing-title {
-  display: block;
-  font-size: 12px; font-weight: 700; color: #155e75;
-  letter-spacing: -0.01em;
-}
-.anl-existing-sub {
-  display: block;
-  font-size: 10px; color: #475569; font-weight: 400;
-  margin-top: 1px;
-}
-
-.anl-section-label {
-  display: inline-flex; align-items: center; gap: 8px;
-  font-size: 9.5px; font-weight: 800;
-  color: #0891b2;
-  text-transform: uppercase; letter-spacing: 0.12em;
-  margin-top: 2px; margin-bottom: -4px;
-}
-.anl-section-icon {
-  width: 20px; height: 20px; border-radius: 6px;
-  background: #cffafe; color: #0891b2;
-  display: inline-flex; align-items: center; justify-content: center;
-}
-
-.anl-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.anl-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.anl-col-span-2 { grid-column: span 2; }
-
-@media (max-width: 900px) {
-  .anl-grid-3, .anl-grid-4 { grid-template-columns: repeat(2, 1fr); }
-  .anl-col-span-2 { grid-column: span 2; }
-}
-@media (max-width: 560px) {
-  .anl-grid-3, .anl-grid-4 { grid-template-columns: 1fr; }
-  .anl-col-span-2 { grid-column: span 1; }
-}
-
-.anl-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.anl-label {
-  font-size: 9.5px; font-weight: 700;
-  letter-spacing: 0.06em; text-transform: uppercase;
-  color: #0e7490;
-  margin-bottom: 4px;
-}
-.anl-req { color: #f06548; font-weight: 600; }
-.anl-field-error {
-  font-size: 11px; color: #ef4444; font-weight: 500;
-  margin-top: 2px;
-}
-
-.anl-input-wrap {
-  position: relative;
-  width: 100%;
-}
-.anl-input {
-  width: 100%; height: 34px;
-  padding: 8px 10px;
-  border: 1.5px solid #e2e8f0;
-  border-radius: 9px;
-  background: #fff;
-  color: #0f172a;
-  font-family: inherit; font-size: 12px; font-weight: 500;
-  outline: none;
-  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
-}
-.anl-input::placeholder { color: #94a3b8; opacity: 0.85; font-weight: 400; }
-.anl-input:hover { border-color: #cbd5e1; }
-.anl-input:focus {
-  background: #fff;
-  border-color: #0891b2;
-  box-shadow: 0 0 0 3px rgba(8,145,178,0.15);
-}
-.anl-input:disabled {
-  background: #f1f5f9; color: #94a3b8; cursor: not-allowed;
-}
-.anl-input-wrap.has-icon .anl-input { padding-left: 30px; }
-.anl-input-icon {
-  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
-  font-size: 13px; color: #94a3b8; pointer-events: none;
-  transition: color .18s ease;
-}
-.anl-input-wrap:focus-within .anl-input-icon { color: #0891b2; }
-.anl-input-prefix {
-  position: absolute; left: 1.5px; top: 1.5px; bottom: 1.5px;
-  display: flex; align-items: center; padding: 0 9px;
-  font-size: 12px; font-weight: 700; color: #0f172a;
-  background: #f1f5f9; border-right: 1.5px solid #e2e8f0;
-  border-radius: 8px 0 0 8px; pointer-events: none;
-}
-.anl-input-wrap.has-prefix .anl-input { padding-left: 48px; }
-[data-bs-theme="dark"] .anl-input-prefix { background: transparent; color: #cffafe; border-right-color: rgba(34, 211, 238, 0.22); }
-
-.anl-input-wrap.has-error .anl-input {
-  border-color: #ef4444;
-  background: #fef2f2;
-}
-.anl-input-wrap.has-error .anl-input:focus {
-  box-shadow: 0 0 0 3px rgba(239,68,68,0.15);
-}
-.anl-field.has-error .anl-label { color: #ef4444; }
-
-.anl-foot {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 14px 22px;
-  background: #fff;
-  border-top: 1px solid #cffafe;
-}
-.anl-foot-hint {
-  display: inline-flex; align-items: center; gap: 6px;
-  font-size: 11.5px; color: #64748b; font-weight: 400;
-}
-.anl-req-dot {
-  width: 8px; height: 8px; border-radius: 50%;
-  background: #fecaca; border: 1.5px solid #f87171;
-  display: inline-block;
-}
-.anl-foot-actions { display: flex; align-items: center; gap: 8px; }
-.anl-btn-ghost, .anl-btn-primary {
-  display: inline-flex; align-items: center; gap: 6px;
-  box-sizing: border-box; height: 40px; padding: 0 18px;
-  font-family: inherit; font-size: 11.5px; font-weight: 700;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: background .15s, border-color .15s, transform .12s, box-shadow .15s;
-}
-.anl-btn-ghost {
-  background: #fff;
-  border: 1.5px solid #e2e8f0;
-  color: #475569;
-}
-.anl-btn-ghost:hover { background: #f1f5f9; border-color: #cbd5e1; }
-.anl-btn-primary {
-  border: none;
-  background: linear-gradient(135deg, #0891b2, #0e7490);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(8, 145, 178, 0.30);
-}
-.anl-btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(8, 145, 178, 0.40); }
-.anl-btn-ghost:disabled, .anl-btn-primary:disabled {
-  opacity: 0.65; cursor: not-allowed; transform: none; box-shadow: none;
-}
-.anl-spinner {
-  width: 14px; height: 14px;
-  border: 2px solid rgba(255,255,255,0.45);
-  border-top-color: #fff;
-  border-radius: 50%;
-  display: inline-block;
-  animation: anl-spin 0.6s linear infinite;
-}
-@keyframes anl-spin { to { transform: rotate(360deg); } }
-
-[data-bs-theme="dark"] .anl-modal { background: #0c1f2e; color: #cffafe; box-shadow: 0 30px 80px rgba(0,0,0,0.75); }
-[data-bs-theme="dark"] .anl-body  { background: linear-gradient(180deg, #0e2940 0%, #0c1f2e 100%); }
-[data-bs-theme="dark"] .anl-fill-overlay { background: rgba(12, 31, 46, 0.72); color: #67e8f9; }
-[data-bs-theme="dark"] .anl-fill-spinner { border-color: rgba(103, 232, 249, 0.22); border-top-color: #22d3ee; }
-[data-bs-theme="dark"] .anl-foot  { background: #0e2940; border-top-color: #102a3a; }
-[data-bs-theme="dark"] .anl-input { background: #102a3a; border-color: rgba(34, 211, 238, 0.22); color: #cffafe; }
-[data-bs-theme="dark"] .anl-input:hover { border-color: rgba(34, 211, 238, 0.40); }
-[data-bs-theme="dark"] .anl-input:focus { background: #0c1f2e; border-color: #06b6d4; box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.20); }
-[data-bs-theme="dark"] .anl-input::placeholder { color: #94a3b8; opacity: 0.7; }
-[data-bs-theme="dark"] .anl-input:disabled { background: #0e2940; color: #6b7280; }
-[data-bs-theme="dark"] .anl-input-icon { color: #6b7280; }
-[data-bs-theme="dark"] .anl-input-wrap:focus-within .anl-input-icon { color: #67e8f9; }
-[data-bs-theme="dark"] .anl-label { color: #8aa1d9; }
-[data-bs-theme="dark"] .anl-section-label { color: #67e8f9; }
-[data-bs-theme="dark"] .anl-section-icon { background: rgba(8, 145, 178, 0.22); color: #67e8f9; }
-[data-bs-theme="dark"] .anl-existing-toggle { background: rgba(34, 197, 94, 0.08); border-color: rgba(34, 197, 94, 0.35); }
-[data-bs-theme="dark"] .anl-existing-toggle:hover { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.55); }
-[data-bs-theme="dark"] .anl-existing-title { color: #67e8f9; }
-[data-bs-theme="dark"] .anl-existing-sub   { color: #94a3b8; }
-[data-bs-theme="dark"] .anl-existing-icon  { background: rgba(8, 145, 178, 0.22); color: #67e8f9; }
-[data-bs-theme="dark"] .anl-foot-hint      { color: #94a3b8; }
-[data-bs-theme="dark"] .anl-btn-ghost      { background: transparent; color: #cbd5e1; border-color: rgba(34, 211, 238, 0.22); }
-[data-bs-theme="dark"] .anl-btn-ghost:hover{ background: #102a3a; border-color: rgba(34, 211, 238, 0.45); }
-[data-bs-theme="dark"] .anl-input-wrap.has-error .anl-input { background: rgba(239, 68, 68, 0.12); border-color: #ef4444; color: #fecaca; }
-[data-bs-theme="dark"] .anl-field-error    { color: #fca5a5; }
-
-[data-bs-theme="dark"] .master-modal .anl-modal .master-field-icon { color: #6b7280; }
-[data-bs-theme="dark"] .master-modal .anl-modal .master-field:focus-within .master-field-icon { color: #67e8f9; }
-
-[data-bs-theme="dark"] .master-modal .anl-modal .master-select-toggle {
-  background: #102a3a;
-  border-color: rgba(34, 211, 238, 0.22);
-  color: #cffafe;
-}
-[data-bs-theme="dark"] .master-modal .anl-modal .master-select-wrap:not(.show):not(.invalid) .master-select-toggle:is(:focus, :focus-visible, :active):not(:disabled) {
-  background: #102a3a;
-  color: #cffafe;
-}
-[data-bs-theme="dark"] .master-modal .anl-modal .master-select-toggle:hover:not(:disabled) {
-  border-color: rgba(34, 211, 238, 0.40);
-  box-shadow: none;
-}
-[data-bs-theme="dark"] .master-modal .anl-modal .master-select-wrap.show .master-select-toggle {
-  background: #0c1f2e;
-  border-color: #06b6d4 !important;
-  box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.20) !important;
-}
-[data-bs-theme="dark"] .master-modal .anl-modal .master-select-wrap.invalid .master-select-toggle {
-  background: rgba(239, 68, 68, 0.12);
-  border-color: #ef4444 !important;
-  color: #fecaca;
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15) !important;
-}
-[data-bs-theme="dark"] .master-modal .anl-modal .master-select-toggle:disabled {
-  background: #0e2940;
-  color: #6b7280;
-}
-[data-bs-theme="dark"] .master-modal .anl-modal .master-select-placeholder {
-  color: #94a3b8;
-  opacity: 0.7;
-}
-`;
