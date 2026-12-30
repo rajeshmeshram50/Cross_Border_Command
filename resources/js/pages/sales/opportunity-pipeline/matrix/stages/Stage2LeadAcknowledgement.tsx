@@ -98,6 +98,7 @@ export default function Stage2LeadAcknowledgement({ header, onNext, reloadLead, 
       <div className="so-stage-scroll">
         <MasterPopupCard icon={ackIcon(14)} title="Lead Acknowledgement Report" count={acks.length || undefined} sub="Status history for this lead · latest entry on top"
           actions={<>
+            {canAddReason && <MasterHeaderButton className="cfh-bb" onClick={() => setPopup('reason')}><span>{MasterIcon.plus(13, 2.3)}</span><span>Add New Reason</span></MasterHeaderButton>}
           </>}>
           {acks.length ? (
             <>
@@ -112,6 +113,7 @@ export default function Stage2LeadAcknowledgement({ header, onNext, reloadLead, 
         </MasterPopupCard>
       </div>
 
+      {popup === 'reason' && <LeadAckReasonModal reasons={reasons} onClose={() => setPopup(null)} onSaved={r => setReasons(p => (p ? { ...p, [r.opportunity_type]: [...p[r.opportunity_type], r] } : p))} />}
 
       {footAction && createPortal(
         <MasterHeaderButton busy={advancing} onClick={() => void onSaveAndNext()}>

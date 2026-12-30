@@ -517,13 +517,10 @@ export default function SalesLeadAckMaster({ variant = 'violet' }: { variant?: '
       </div>
 
       {/* ── Add / Edit Reason popup (shared with Sales Matrix Stage 2) ── */}
-      <LeadAckReasonModal
-        open={modalOpen}
-        editing={editingRow}
-        onClose={() => { setModalOpen(false); setEditingRow(null); }}
-        onSaved={onReasonSaved}
-        variant={variant}
-      />
+      {modalOpen && (
+        <LeadAckReasonModal reasons={data} editing={editingRow} onSaved={onReasonSaved}
+          onClose={() => { setModalOpen(false); setEditingRow(null); }} />
+      )}
     </div>
   );
 }

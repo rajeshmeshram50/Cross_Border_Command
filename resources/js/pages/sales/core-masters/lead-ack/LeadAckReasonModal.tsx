@@ -1,417 +1,149 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import api from '../../../../api';
+import { useState, type ReactNode } from 'react';
+import api, { activeBranchParam } from '../../../../api';
+import {
+  MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterFormGrid, MasterIcon, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote,
+  MasterSegment, MasterTextarea, MkPill,
+} from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
-import { useAuth } from '../../../../contexts/AuthContext';
-import { MasterSelect } from '../../../../components/ui/MasterSelect';
-import { LEAD_ACK_CSS, LEAD_ACK_CSS_TEAL } from './leadAckStyles';
-
-/* ────────────────────────────────────────────────────────────────────────────
- * Lead Acknowledgement — Add / Edit Reason popup.
- *
- * The master page's two-step popup ("Select Opportunity Type" → "Add …
- * Reason" form), lifted out so Sales Matrix Stage 2 adds reasons through the
- * very same popup instead of a look-alike (QA #70). Both callers write to
- * /sales/lead-ack-reasons with the same validation, toasts and branch scope.
- *
- *   - Add:  opens on "Select Opportunity Type"; `presetType` skips straight to
- *           the form for that type (Stage 2's reason picker already knows it).
- *   - Edit: pass `editing` — opens on the form, filled in.
- *
- * Rendered in a portal with the master's stylesheet, so it looks identical
- * wherever it is opened from.
- * ──────────────────────────────────────────────────────────────────────── */
 
 export type OppType = 'qualified' | 'disqualified' | 'clarity_pending';
-export type Status  = 'active' | 'inactive';
-export type DQ      = 'positive' | 'negative';
-
-export type LeadAckReason = {
-  id: number;
-  opportunity_type: OppType;
-  reason: string;
-  status: Status;
-  dq_status: DQ | null;
-};
+export type Status = 'active' | 'inactive';
+export type DQ = 'positive' | 'negative';
+export type LeadAckReason = { id: number; opportunity_type: OppType; reason: string; status: Status; dq_status: DQ | null };
+export type ReasonGroups = Record<OppType, LeadAckReason[]>;
 
 export const LEAD_ACK_TYPE_LABELS: Record<OppType, string> = {
   qualified: 'Qualified Opportunity',
   disqualified: 'Disqualified Opportunity',
   clarity_pending: 'Clarity Pending Opportunity',
 };
-const TYPE_SHORT: Record<OppType, string> = {
-  qualified: 'Qualified',
-  disqualified: 'Disqualified',
-  clarity_pending: 'Clarity Pending',
+
+const REASON_MIN = 10;
+const REASON_MAX = 120;
+
+const svg = (children: ReactNode, size: number | null = null, sw = 2.2) => (
+  <svg width={size ?? undefined} height={size ?? undefined} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+export const ackIcon = (size: number | null = null, sw = 2.2) => svg(<><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></>, size, sw);
+const filePlusIcon = (size: number) => svg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="18" x2="12" y2="12" /><line x1="9" y1="15" x2="15" y2="15" /></>, size, 2);
+
+export const listIcon = (size: number) => svg(<><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></>, size);
+
+export const BUCKETS: Record<OppType, { label: string; desc: string; tone: 'green' | 'red' | 'amber'; icon: ReactNode }> = {
+  qualified: { label: 'Qualified', desc: 'The lead is genuine and ready to move forward', tone: 'green', icon: svg(<><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></>) },
+  disqualified: { label: 'Disqualified', desc: 'The lead cannot be converted into business', tone: 'red', icon: MasterIcon.xCircle(null) },
+  clarity_pending: { label: 'Clarity Pending', desc: 'More information is needed before deciding', tone: 'amber', icon: MasterIcon.clock(null) },
 };
+const KEYS = Object.keys(BUCKETS) as OppType[];
+const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-type Props = {
-  open: boolean;
-  /** Row to edit. Omit (or null) to add a new reason. */
-  editing?: LeadAckReason | null;
-  /** Add straight into this type, skipping "Select Opportunity Type". */
-  presetType?: OppType | null;
-  onClose: () => void;
-  onSaved: (row: LeadAckReason, mode: 'add' | 'edit') => void;
-  /** teal when opened from the Master Control Center; violet (Sales) otherwise. */
-  variant?: 'violet' | 'teal';
-};
-
-export default function LeadAckReasonModal({ open, editing = null, presetType = null, onClose, onSaved, variant = 'violet' }: Props) {
-  const toast = useToast();
-  const { user } = useAuth();
-  // Active branch (from the switcher) so writes are scoped to the SAME branch
-  // the list is showing — the Axios interceptor only injects branch_id on GETs,
-  // so POST/PUT must pass it explicitly to keep reasons branch-isolated.
-  const branchParam = (): { branch_id?: number } => {
-    try {
-      const s = user?.id ? localStorage.getItem(`cbc_selected_branch_id_${user.id}`) : null;
-      const n = s ? Number(s) : NaN;
-      return Number.isFinite(n) && n > 0 ? { branch_id: n } : {};
-    } catch { return {}; }
-  };
-
-  const [step, setStep]               = useState<'select' | 'form'>('select');
-  const [pendingType, setPendingType] = useState<OppType | null>(null);
-  const [formReason, setFormReason]   = useState('');
-  const [formStatus, setFormStatus]   = useState<Status>('active');
-  const [formDQ,     setFormDQ]       = useState<DQ>('positive');
-  const [formError,  setFormError]    = useState('');
-  const [saving,     setSaving]       = useState(false);
-
-  // The form flashes a field skeleton on open before the inputs settle in,
-  // so it materialises with the same shimmer language as the table.
-  const [formLoading, setFormLoading] = useState(false);
-  const formTimer = useRef<number | null>(null);
-  useEffect(() => () => {
-    if (formTimer.current) window.clearTimeout(formTimer.current);
-  }, []);
-  const flashFormSkeleton = () => {
-    setFormLoading(true);
-    if (formTimer.current) window.clearTimeout(formTimer.current);
-    formTimer.current = window.setTimeout(() => setFormLoading(false), 400);
-  };
-
-  const startForm = (t: OppType) => {
-    setPendingType(t);
-    setFormReason('');
-    setFormStatus('active');
-    setFormDQ('positive');
-    setFormError('');
-    setStep('form');
-    flashFormSkeleton();
-  };
-
-  // Each open starts fresh: edit → filled form, preset → blank form of that
-  // type, otherwise the type selector.
-  useEffect(() => {
-    if (!open) return;
-    setSaving(false);
-    if (editing) {
-      setPendingType(editing.opportunity_type);
-      setFormReason(editing.reason);
-      setFormStatus(editing.status);
-      setFormDQ(editing.dq_status ?? 'positive');
-      setFormError('');
-      setStep('form');
-      flashFormSkeleton();
-    } else if (presetType) {
-      startForm(presetType);
-    } else {
-      setPendingType(null);
-      setStep('select');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  const close = () => { if (!saving) onClose(); };
-
-  // Escape closes the popup. Saving disables the shortcut so a stray key
-  // press can't abandon an in-flight request.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      if (!saving) onClose();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, saving, onClose]);
-
-  // Lock scroll while open — lock BOTH <html> and <body> so the page behind
-  // can't scroll regardless of which owns the viewport scroll.
-  useEffect(() => {
-    if (!open) return;
-    const b = document.body.style.overflow;
-    const h = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = b; document.documentElement.style.overflow = h; };
-  }, [open]);
-
-  const save = async () => {
-    const reason = formReason.trim();
-    if (!reason) { setFormError('⚠  Reason is required.'); return; }
-    if (!/[\p{L}\p{N}]/u.test(reason)) {
-      setFormError('⚠  Reason must contain letters or numbers, not only special characters.');
-      return;
-    }
-    if (!pendingType) { setFormError('Internal error: opportunity type missing.'); return; }
-    setFormError('');
-    setSaving(true);
-    try {
-      if (editing) {
-        const payload: any = { reason, status: formStatus };
-        if (pendingType === 'disqualified') payload.dq_status = formDQ;
-        const res = await api.put(`/sales/lead-ack-reasons/${editing.id}`, payload, { params: branchParam() });
-        toast.success('Saved', 'Reason updated successfully');
-        onSaved(res.data, 'edit');
-      } else {
-        const payload: any = {
-          opportunity_type: pendingType,
-          reason,
-          status: formStatus,
-        };
-        if (pendingType === 'disqualified') payload.dq_status = formDQ;
-        const res = await api.post('/sales/lead-ack-reasons', payload, { params: branchParam() });
-        toast.success('Added', `Reason added to ${LEAD_ACK_TYPE_LABELS[pendingType]}`);
-        onSaved(res.data, 'add');
-      }
-      setSaving(false);
-      onClose();
-    } catch (err: any) {
-      const msg = err?.response?.data?.message || 'Failed to save reason';
-      setFormError(msg);
-      toast.error('Save failed', msg);
-      setSaving(false);
-    }
-  };
-
-  if (!open) return null;
-
-  // Master Control Center (teal): the popup wears the other masters' form classes
-  // (.mp-tealf in master.css, .spi-mdl-* / .whm-* ) on top of its own.
-  const teal = variant === 'teal';
-  const overlayCls = teal ? ' master-modal mp-tealf' : '';
-  const boxCls     = teal ? ' modal-content whm-addmdl mp-tealf-content' : '';
-  const bodyCls    = teal ? ' modal-body mp-tealf-body' : '';
-  const inCard = (fields: ReactNode) => (teal ? <div className="whm-card">{fields}</div> : fields);
-  const tealHead = (icon: string, title: string, sub: string) => (
-    <div className="spi-mdl-head">
-      <div className="spi-mdl-head-left">
-        <div className="spi-mdl-head-ico"><i className={icon} style={{ fontSize: 20 }} /></div>
-        <div className="min-w-0">
-          <div className="spi-mdl-title">{title}</div>
-          <div className="spi-mdl-sub">{sub}</div>
-        </div>
-      </div>
-      <button type="button" className="spi-mdl-x" onClick={close} disabled={saving} aria-label="Close">
-        <i className="ri-close-line" style={{ fontSize: 18 }} />
-      </button>
-    </div>
+export function BucketChoices({ value, reasons, counts, onSelect }: { value: OppType | null; reasons: ReasonGroups | null; counts?: boolean; onSelect: (b: OppType) => void }) {
+  return (
+    <MasterChoices cols={3}>
+      {KEYS.map(k => (
+        <MasterChoice key={k} tone={BUCKETS[k].tone} icon={BUCKETS[k].icon} title={BUCKETS[k].label} selected={value === k} onSelect={() => onSelect(k)}
+          desc={counts && reasons ? <span className="d-flex flex-column align-items-start gap-2">{BUCKETS[k].desc}<MkPill dot tone={BUCKETS[k].tone}>{reasons[k].length} reason{reasons[k].length === 1 ? '' : 's'}</MkPill></span> : BUCKETS[k].desc} />
+      ))}
+    </MasterChoices>
   );
-
-  return createPortal((
-    <div className="lam-modal-scope">
-      <style>{teal ? LEAD_ACK_CSS_TEAL : LEAD_ACK_CSS}{SCOPE_CSS}</style>
-
-      {/* ── Opportunity-type selector ── */}
-      {/* No backdrop-click-to-close — users were losing partially filled
-          forms by misclicking the overlay. Close only via the X / Cancel
-          button or the ESC key. */}
-      {step === 'select' && (
-        <div className={`lam-overlay${overlayCls}`}>
-          <div className={`lam-modal lam-modal-md${boxCls}`} onMouseDown={e => e.stopPropagation()}>
-            {teal ? tealHead('ri-folder-add-line', 'Select Opportunity Type', 'Choose where to store this reason') : (
-            <div className="lam-modal-header">
-              <div className="lam-modal-hicon"><i className="ri-folder-add-line" /></div>
-              <div className="lam-modal-htext">
-                <div className="lam-modal-title">Select Opportunity Type</div>
-                <div className="lam-modal-sub">Choose where to store this reason</div>
-              </div>
-              <button type="button" className="lam-modal-close" onClick={close} aria-label="Close">
-                <i className="ri-close-line" />
-              </button>
-            </div>
-            )}
-            <div className={`lam-modal-body${bodyCls}`}>
-              <p className="lam-modal-helper">Select the opportunity type for which you want to add a new reason:</p>
-              <div className="lam-opp-options">
-                <button type="button" className="lam-opp lam-opp-qualified" onClick={() => startForm('qualified')}>
-                  <div className="lam-opp-icon"><i className="ri-checkbox-circle-line" /></div>
-                  <div className="lam-opp-text">
-                    <div className="lam-opp-title">Qualified Opportunity</div>
-                    <div className="lam-opp-sub">Add reason for qualifying a lead</div>
-                  </div>
-                  <i className="ri-arrow-right-s-line lam-opp-chev" />
-                </button>
-                <button type="button" className="lam-opp lam-opp-disqualified" onClick={() => startForm('disqualified')}>
-                  <div className="lam-opp-icon"><i className="ri-close-circle-line" /></div>
-                  <div className="lam-opp-text">
-                    <div className="lam-opp-title">Disqualified Opportunity</div>
-                    <div className="lam-opp-sub">Add reason for disqualifying a lead</div>
-                  </div>
-                  <i className="ri-arrow-right-s-line lam-opp-chev" />
-                </button>
-                <button type="button" className="lam-opp lam-opp-clarity" onClick={() => startForm('clarity_pending')}>
-                  <div className="lam-opp-icon"><i className="ri-question-line" /></div>
-                  <div className="lam-opp-text">
-                    <div className="lam-opp-title">Clarity Pending Opportunity</div>
-                    <div className="lam-opp-sub">Add reason for pending clarification</div>
-                  </div>
-                  <i className="ri-arrow-right-s-line lam-opp-chev" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Add / Edit form — clean two-column form. Reason textarea spans the
-              full width; Status / DQ Status sit side-by-side in equal columns. ── */}
-      {step === 'form' && pendingType && (
-        /* No backdrop-click-to-close — users were losing partially filled
-           forms by misclicking the overlay. Close only via Cancel or ESC. */
-        <div className={`lam-overlay lam-overlay-strong${overlayCls}`}>
-          <div className={`lam-modal lam-modal-lg lam-modal-noclose${boxCls}`} onMouseDown={e => e.stopPropagation()}>
-            {teal ? tealHead(
-              editing ? 'ri-edit-line' : 'ri-add-circle-line',
-              editing ? 'Edit Reason' : `Add ${TYPE_SHORT[pendingType]} Reason`,
-              LEAD_ACK_TYPE_LABELS[pendingType],
-            ) : (
-            <div className="lam-modal-header lam-modal-header-rich">
-              <span className="lam-mh-orb lam-mh-orb-tr" aria-hidden />
-              <span className="lam-mh-orb lam-mh-orb-br" aria-hidden />
-              <span className="lam-mh-orb lam-mh-orb-bl" aria-hidden />
-              <span className="lam-mh-sheen" aria-hidden />
-              <div className="lam-modal-hicon">
-                <i className={editing ? 'ri-edit-line' : 'ri-add-circle-line'} />
-              </div>
-              <div className="lam-modal-htext">
-                <div className="lam-modal-title">{editing ? 'Edit Reason' : `Add ${TYPE_SHORT[pendingType]} Reason`}</div>
-                <div className="lam-modal-sub">{LEAD_ACK_TYPE_LABELS[pendingType]}</div>
-              </div>
-            </div>
-            )}
-
-            <div className={`lam-modal-body${bodyCls}`}>
-              {inCard(formLoading ? (
-                /* Field skeleton — mirrors the real form shape (label +
-                   textarea, then the Status / DQ Status row) so the inputs
-                   resolve in place rather than popping in cold. */
-                <>
-                  <div className="lam-fld">
-                    <span className="lam-skel lam-skel-flabel" />
-                    <span className="lam-skel lam-skel-ftext" />
-                  </div>
-                  <div className={`lam-row ${pendingType === 'disqualified' ? 'cols-2' : 'cols-1'}`} style={{ marginTop: 18 }}>
-                    <div className="lam-fld">
-                      <span className="lam-skel lam-skel-flabel" />
-                      <span className="lam-skel lam-skel-finput" />
-                    </div>
-                    {pendingType === 'disqualified' && (
-                      <div className="lam-fld">
-                        <span className="lam-skel lam-skel-flabel" />
-                        <span className="lam-skel lam-skel-finput" />
-                      </div>
-                    )}
-                  </div>
-                </>
-              ) : (<>
-              {/* Reason — full width row */}
-              <div className="lam-fld">
-                <label className="lam-lbl">Reason <span className="lam-req">*</span></label>
-                <textarea
-                  className={`lam-textarea${teal ? ' form-control' : ''}`}
-                  placeholder="Enter reason (max 500 characters)"
-                  maxLength={500}
-                  rows={3}
-                  value={formReason}
-                  onChange={e => setFormReason(e.target.value)}
-                />
-                <div className={`lam-char-count ${formReason.length >= 450 ? (formReason.length >= 500 ? 'lam-cc-max' : 'lam-cc-warn') : ''}`}>
-                  <span>{formReason.length}</span>
-                  <span className="lam-char-max">/500</span>
-                </div>
-              </div>
-
-              {/* Status / DQ Status — equal-width 2-column row */}
-              <div className={`lam-row ${pendingType === 'disqualified' ? 'cols-2' : 'cols-1'}`}>
-                <div className="lam-fld">
-                  <label className="lam-lbl">Status <span className="lam-req">*</span></label>
-                  <MasterSelect
-                    value={formStatus}
-                    options={[
-                      { value: 'active',   label: 'Active' },
-                      { value: 'inactive', label: 'Inactive' },
-                    ]}
-                    onChange={(v) => setFormStatus(v as Status)}
-                  />
-                </div>
-                {pendingType === 'disqualified' && (
-                  <div className="lam-fld">
-                    <label className="lam-lbl">DQ Status <span className="lam-req">*</span></label>
-                    <MasterSelect
-                      value={formDQ}
-                      options={[
-                        { value: 'positive', label: 'Positive' },
-                        { value: 'negative', label: 'Negative' },
-                      ]}
-                      onChange={(v) => setFormDQ(v as DQ)}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {formError && <div className="lam-error"><i className="ri-error-warning-line" /> {formError}</div>}
-              </>))}
-            </div>
-
-            {teal ? (
-            <div className="spi-mdl-foot">
-              <span className="whm-footnote"><i className="ri-information-line" style={{ fontSize: 15, color: '#0891b2' }} /> Fields marked * are required</span>
-              <div className="spi-mdl-foot-btns">
-                <button type="button" className="spi-mdl-cancel" onClick={close} disabled={saving}>Cancel</button>
-                <button type="button" className="spi-mdl-confirm" onClick={save} disabled={saving} aria-busy={saving || undefined}>
-                  {saving ? <span className="spi-mdl-spin" aria-hidden /> : <i className="ri-check-line" style={{ fontSize: 16 }} />}
-                  {saving ? (editing ? 'Updating...' : 'Saving...') : (editing ? 'Update Reason' : 'Save Reason')}
-                </button>
-              </div>
-            </div>
-            ) : (
-            <div className="lam-modal-footer lam-modal-footer-right">
-              <div className="lam-footer-actions">
-                <button type="button" className="lam-btn lam-btn-light" onClick={close} disabled={saving}>Cancel</button>
-                <button type="button" className="lam-btn lam-btn-primary" onClick={save} disabled={saving}>
-                  {saving ? <>
-                    <span className="lam-spinner" aria-hidden />
-                    Saving…
-                  </> : <>
-                    <i className="ri-save-3-line" />
-                    Save Reason
-                  </>}
-                </button>
-              </div>
-            </div>
-            )}
-            {/* While saving, lock the whole form so no other field/button can be used. */}
-            {saving && (
-              <div className="lam-save-lock" aria-live="polite" aria-busy="true">
-                <span className="lam-save-lock-spinner" />
-                <span className="lam-save-lock-text">{editing ? 'Updating…' : 'Saving…'}</span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  ), document.body);
 }
 
-/* On the master page the popup inherited these from .lam-root; in a portal it
-   carries them itself so it reads the same from any page. */
-const SCOPE_CSS = `
-.lam-modal-scope { font-family: var(--font-sans); color: #111827; font-size: 13.5px; }
-.lam-modal-scope *, .lam-modal-scope *::before, .lam-modal-scope *::after { box-sizing: border-box; }
-`;
+export default function LeadAckReasonModal({ reasons, editing = null, onClose, onSaved }: {
+  reasons: ReasonGroups | null;
+  editing?: LeadAckReason | null;
+  onClose: () => void;
+  onSaved: (row: LeadAckReason, mode: 'add' | 'edit') => void;
+}) {
+  const toast = useToast();
+  const [bucket, setBucket] = useState<OppType | null>(editing?.opportunity_type ?? null);
+  const [text, setText] = useState(editing?.reason ?? '');
+  const [status, setStatus] = useState<Status>(editing?.status ?? 'active');
+  const [dq, setDq] = useState<DQ>(editing?.dq_status ?? 'negative');
+  const [saving, setSaving] = useState<'one' | 'more' | null>(null);
+  const [added, setAdded] = useState(false);
+  const [round, setRound] = useState(0);
+
+  const max = Math.max(REASON_MAX, editing?.reason.length ?? 0);
+  const value = clean(text);
+  const same = !!editing && value === clean(editing.reason);
+  const twin = value && !same && reasons ? KEYS.find(k => reasons[k].some(r => r.id !== editing?.id && clean(r.reason).toLowerCase() === value.toLowerCase())) : undefined;
+  const error = !value ? (editing ? 'Reason is required' : '')
+    : same ? ''
+    : value.length < REASON_MIN ? `Reason must be at least ${REASON_MIN} characters (${value.length}/${REASON_MIN})`
+    : !/[\p{L}\p{N}]/u.test(value) ? 'Reason must contain letters or numbers'
+    : twin ? (twin === bucket ? `This reason already exists under ${BUCKETS[twin].label}` : `This reason already exists under ${BUCKETS[twin].label} — a reason can belong to one category only`)
+    : '';
+  const ok = !!bucket && !!value && !error;
+
+  const save = async (more: boolean) => {
+    if (!ok || !bucket || saving) return;
+    setSaving(more ? 'more' : 'one');
+    const isDq = bucket === 'disqualified';
+    const reason = same ? editing!.reason : value.charAt(0).toUpperCase() + value.slice(1);
+    try {
+      if (editing) {
+        const { data } = await api.put<LeadAckReason>(`/sales/lead-ack-reasons/${editing.id}`, { reason, status, ...(isDq ? { dq_status: dq } : {}) }, { params: activeBranchParam() });
+        onSaved(data, 'edit');
+        toast.success('Reason updated');
+        onClose();
+        return;
+      }
+      const { data } = await api.post<LeadAckReason>('/sales/lead-ack-reasons',
+        { opportunity_type: bucket, reason, status: 'active', ...(isDq ? { dq_status: 'negative' } : {}) }, { params: activeBranchParam() });
+      onSaved(data, 'add');
+      toast.success(`Reason added to ${BUCKETS[bucket].label}`);
+      if (!more) { onClose(); return; }
+      setText('');
+      setAdded(true);
+      setRound(n => n + 1);
+    } catch (e: any) {
+      toast.error('Save failed', e?.response?.data?.message ?? 'Could not save the reason');
+    }
+    setSaving(null);
+  };
+
+  return (
+    <MasterPopup size="form" width={1280} className="mk-tight" busy={!!saving} onClose={onClose} icon={editing ? MasterIcon.edit(22, 2) : filePlusIcon(22)}
+      title={editing ? 'Edit Reason' : 'Add New Reason'} sub="Lead acknowledgement reason master · Qualified, Disqualified & Clarity Pending"
+      footerStart={<MasterPopupNote>{bucket ? <span>{editing ? 'Editing in' : 'Adding to'} <b className={`is-${BUCKETS[bucket].tone}`}>{BUCKETS[bucket].label}</b></span> : 'Select a category to continue'}</MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        {!editing && <MasterPopupButton disabled={!ok} busy={saving === 'more'} onClick={() => void save(true)}>{saving !== 'more' && MasterIcon.plus(14, 2.6)}Save &amp; Add Another</MasterPopupButton>}
+        <MasterPopupButton primary disabled={!ok} busy={saving === 'one'} onClick={() => void save(false)}>{saving !== 'one' && MasterIcon.check(14, 2.6)}{editing ? 'Update Reason' : 'Save Reason'}</MasterPopupButton>
+      </>}>
+      {!editing && (
+        <MasterPopupCard icon={MasterIcon.tag(13)} title="Step 1 · Select Reason Category" sub="Choose the acknowledgement status this reason belongs to">
+          <BucketChoices counts value={bucket} reasons={reasons} onSelect={b => { setBucket(b); setAdded(false); }} />
+        </MasterPopupCard>
+      )}
+      {bucket && (
+        <MasterPopupCard icon={MasterIcon.edit(13)} title={<>{editing ? 'Edit Reason' : 'Step 2 · Enter Reason'}<span className="ms-2 text-capitalize"><MkPill dot tone={BUCKETS[bucket].tone}>{BUCKETS[bucket].label}</MkPill></span></>}
+          sub={`Write one clear, complete sentence · it becomes selectable under ${BUCKETS[bucket].label} in Mark Lead Ack. Status`}>
+          <MasterField label="Reason" required error={error} count={{ len: text.length, max }}>
+            <MasterTextarea key={`${bucket}-${round}`} autoFocus rows={3} maxLength={max} placeholder={`Enter the reason for marking a lead as ${BUCKETS[bucket].label}`} value={text}
+              onChange={e => { setText(e.target.value); setAdded(false); }} />
+          </MasterField>
+          {!error && (added && !value
+              ? <MasterFieldNote tone="ok" icon={MasterIcon.check(12, 2.4)}>Reason added to {BUCKETS[bucket].label} · you can add another</MasterFieldNote>
+              : ok && !editing
+                ? <MasterFieldNote tone="ok" icon={MasterIcon.check(12, 2.4)}>Looks good — this reason will be added to {BUCKETS[bucket].label}</MasterFieldNote>
+                : <MasterFieldNote>Minimum {REASON_MIN} characters</MasterFieldNote>)}
+          {editing && (
+            <div className="mt-2">
+              <MasterFormGrid cols={2}>
+                <MasterField label="Status" required>
+                  <MasterSegment<Status> ariaLabel="Status" value={status} onChange={setStatus} options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]} />
+                </MasterField>
+                {bucket === 'disqualified' && (
+                  <MasterField label="DQ Status" required>
+                    <MasterSegment<DQ> ariaLabel="DQ status" value={dq} onChange={setDq} options={[{ value: 'negative', label: 'Negative' }, { value: 'positive', label: 'Positive' }]} />
+                  </MasterField>
+                )}
+              </MasterFormGrid>
+            </div>
+          )}
+        </MasterPopupCard>
+      )}
+    </MasterPopup>
+  );
+}
