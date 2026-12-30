@@ -101,4 +101,17 @@ class Consignee extends Model
         \App\Support\MasterVisibility::applyReadScope($q, $user, $branchFilter);
         return $q;
     }
+
+    /**
+     * The consignee is the deal's customer itself: marked "Same as Customer" AND it is that
+     * customer's own consignee. A "Same as Customer" consignee of a different customer is a
+     * separate party (same rule as ClmSignatureController::leadConsigneeIsCustomer).
+     */
+    public function isSameAsCustomer($customerId): bool
+    {
+        return (bool) $this->same_as_customer
+            && $customerId
+            && $this->customer_id
+            && (int) $this->customer_id === (int) $customerId;
+    }
 }
