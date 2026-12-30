@@ -512,6 +512,45 @@ export default function SalesLeadWorksheet() {
     }
   };
 
+  const exportLeads = async (which: TabKey) => {
+    if (exporting) return;
+    setExportAt(null);
+    setExporting(true);
+    try {
+      const leads: Lead[] = [];
+      for (let p = 1, last = 1; p <= last; p++) {
+        const { data } = await api.get<ListResponse>('/sales/leads', { params: { ...scope, status: which, page: p, per_page: 200, with_counts: 0 } });
+        leads.push(...(data.data ?? []).map(toLead));
+        last = data.pagination?.last_page ?? 1;
+      }
+      if (!leads.length) { toast.warning('Nothing to export', `No ${TAB_LABEL[which]} to export`); return; }
+      const XLSX = await import('xlsx');
+      const sheet = XLSX.utils.json_to_sheet(leads.map(l => ({
+        'Opportunity ID': l.oppId,
+        'Date': l.date,
+        'Lead Type': l.type,
+        'Lead Source': l.source,
+        'Assigned To': l.owner || 'Unassigned',
+        'Customer': l.customer,
+        'Phone': l.phone,
+        'Email': l.email,
+        'Company': l.company,
+        'Product': l.product,
+        'Country': l.country,
+        'Status': { qualified: 'Qualified', disqualified: 'Disqualified', new: 'New' }[l.status],
+        'WhatsApp Status': WA_LABEL[l.whatsapp ?? ''] ?? 'Pending',
+        'Key Opportunity': l.keyOpportunity ? 'Yes' : 'No',
+      })));
+      const book = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(book, sheet, TAB_LABEL[which]);
+      XLSX.writeFile(book, `Leads_${which}_${isoDay()}.xlsx`);
+      toast.success('Exported', `${plural(leads.length)} exported from ${TAB_LABEL[which]}`);
+    } catch (e: any) {
+      toast.error('Export failed', e?.response?.data?.message ?? 'Could not export leads');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   if (!canView) {
     return (
@@ -609,6 +648,12 @@ export default function SalesLeadWorksheet() {
             {canAssign && <MasterHeaderButton onClick={() => openAssign('filters')}>{ASSIGN_ICON}Assign Lead</MasterHeaderButton>}
             {canDistribute && <MasterHeaderButton onClick={() => navigate('/sales/lead-distribution')}>{SHARE_ICON}Lead Distribution</MasterHeaderButton>}
             <MasterHeaderButton busy={refreshing} onClick={() => void refresh()}>{refreshing ? <MkSpin /> : REFRESH_ICON}{refreshing ? 'Refreshing…' : 'Refresh Leads'}</MasterHeaderButton>
+            <span ref={exportBtn} className="so-slw-export-anchor">
+              <MasterHeaderButton busy={exporting} aria-haspopup="menu" aria-expanded={!!exportAt} onClick={toggleExport}>
+                {exporting ? <MkSpin /> : I.download(14, 2.4)}{exporting ? 'Exporting…' : 'Export Leads'}
+                <span className={`so-slw-export-chevron${exportAt ? ' is-open' : ''}`}>{I.chevronDown(12, 2.4)}</span>
+              </MasterHeaderButton>
+            </span>
           </>
         )}
       />
@@ -661,6 +706,26 @@ export default function SalesLeadWorksheet() {
           <MasterPopupHeadButton onClick={() => setSelected(new Map())}>{I.x(13)}Clear</MasterPopupHeadButton>
         </div>, document.body)}
 
+      {exportAt && createPortal(
+        <div ref={exportMenu} role="menu" aria-label="Export leads" className="mk-pick__menu is-flat so-slw-export-menu" style={exportAt}>
+          <div className="so-slw-export-head">
+            {I.download(15, 2.2)}
+            <div>
+              <div className="so-slw-export-title">Export Leads</div>
+              <div className="so-slw-export-note">{narrowed ? 'Download as Excel · current search and filters only' : 'Download as Excel'}</div>
+            </div>
+          </div>
+          {EXPORTS.map(x => {
+            const n = counts[x.tab] ?? 0;
+            return (
+              <button key={x.tab} type="button" role="menuitem" disabled={!n} className={`${n ? 'mk-pick__opt' : 'mk-pick__opt is-off'} so-slw-export-item`} onClick={() => void exportLeads(x.tab)}>
+                <span className={`so-slw-export-tile is-${x.tab}`}>{x.icon}</span>
+                <span className="so-slw-export-text"><b className="so-slw-export-name">Export {TAB_LABEL[x.tab]}</b><small className="so-slw-export-note">{x.note}</small></span>
+                <MkPill tone="cyan">{n}</MkPill>
+              </button>
+            );
+          })}
+        </div>, document.body)}
 
 
       <Suspense fallback={null}>
