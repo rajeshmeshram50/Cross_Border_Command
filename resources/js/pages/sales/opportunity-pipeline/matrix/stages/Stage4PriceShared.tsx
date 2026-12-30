@@ -149,6 +149,24 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
     }
   };
 
+  const onDownloadPdf = async (entryId: number) => {
+    if (pdfBusy !== null) return;
+    setPdfBusy({ id: entryId, action: 'download' });
+    toast.info('Preparing download…', 'Generating the quotation PDF');
+    try {
+      const blob = await fetchPdfBlob(entryId);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `quotation_${String(entryId).padStart(5, '0')}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Download failed', 'Could not download the quotation PDF');
+    } finally {
+      setPdfBusy(null);
+    }
+  };
 
   const onSaveAndNext = async () => {
     if (!leadId) {
@@ -198,7 +216,7 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
   const pdfCell = (r: SharedRow) => (
     <span className="so-s4-pdf">
       <MkFile name={`V${versions.no.get(r.id)} PDF`} busy={pdfBusy?.id === r.id ? pdfBusy.action : null} disabled={pdfBusy !== null}
-        onView={() => void onViewPdf(r.id)}  />
+        onView={() => void onViewPdf(r.id)} onDownload={() => void onDownloadPdf(r.id)} />
     </span>
   );
 
