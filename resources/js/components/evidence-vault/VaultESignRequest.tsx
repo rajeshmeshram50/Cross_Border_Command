@@ -39,7 +39,7 @@ export type VaultESignDoc = {
   word?: (body?: VaultDocBody) => Promise<Blob>;
 };
 export type VaultESignEdits = Record<string, VaultDocBody>;
-export type VaultESignParty = { name: string; email?: string; kind: string; sourceType: string; sourceId?: string | number };
+export type VaultESignParty = { name: string; email?: string; kind: string; sourceType: string; sourceId?: string | number; isOrg?: boolean };
 export type VaultESignSigner = { name: string; email: string };
 export type VaultESignRefs = {
   shipment?: string | null;
@@ -142,12 +142,19 @@ export default function VaultESignRequest(p: Props) {
 
   const placedOn = (d: VaultESignDoc) => d.locked ? signersOf(d).length : signersOf(d).filter(s => (allBoxes[d.key]?.[s.key] ?? []).length).length;
   const noEmail = (d: VaultESignDoc) => (d.needsEmail && contactsReady ? signersOf(d).filter(s => !emails[s.key]) : []);
+  const sameEmail = (d: VaultESignDoc) => {
+    const mail = (k: string) => String(emails[k] || '').trim().toLowerCase();
+    const own = signersOf(d).find(s => s.isOrg);
+    return d.needsEmail && own && mail(own.key) ? signersOf(d).find(s => !s.isOrg && mail(s.key) === mail(own.key)) : undefined;
+  };
   const reasonOf = (d: VaultESignDoc) => {
     if (d.blocked) return d.blocked;
     const dv = draftOf(d);
     if (dv) return `v${dv.v} is in review — mark it reviewed first`;
     const miss = noEmail(d);
     if (miss.length) return `No contact email for ${miss.map(s => s.name).join(', ')}`;
+    const twin = sameEmail(d);
+    if (twin) return `Our Organization and ${twin.name} have the same email`;
     const open = signersOf(d).length - placedOn(d);
     if (open > 0) return `${plural(open, 'signature field')} not placed`;
     return '';
@@ -161,6 +168,7 @@ export default function VaultESignRequest(p: Props) {
   const remindCount = doc ? (reminded[doc.key] ?? doc.reminders ?? 0) : 0;
   const single = !bulk.length;
   const missingEmail = doc ? noEmail(doc) : [];
+  const twinEmail = doc ? sameEmail(doc) : undefined;
   const unplaced = signers.filter(s => !(boxes[s.key] ?? []).length);
   const fieldTotal = signers.reduce((n, s) => n + (boxes[s.key] ?? []).length, 0);
   const allOn = eligible.length > 0 && bulk.length === eligible.length;
@@ -266,6 +274,8 @@ export default function VaultESignRequest(p: Props) {
     : !editable ? <><b>{doc.title}</b> {doc.blocked}.</>
     : old ? <>You are viewing <b>v{shownV}</b>, an earlier version — switch to <b>v{latestV}</b> in Version History to send.</>
     : draft ? <><b>v{draft.v}</b> of <b>{doc.title}</b> is in review — mark it reviewed before sending.</>
+    : missingEmail.some(s => s.isOrg) ? `No email on the branch record of ${missingEmail.find(s => s.isOrg)!.name} — add it in the branch first`
+    : twinEmail ? <>Our Organization and <b>{twinEmail.name}</b> have the same email — each signer needs a different email.</>
     : missingEmail.length ? `No contact email for ${missingEmail.map(s => s.name).join(', ')} — add a contact person in the master first`
     : unplaced.length ? <>Place signature fields for <b>{unplaced.map(s => s.name).join(', ')}</b> on <b>{doc.title}</b>.</>
     : <>Ready — <b>{doc.title}</b> will be sent to {signers.map(s => s.name).join(', ')}.</>;
@@ -364,10 +374,12 @@ export default function VaultESignRequest(p: Props) {
       signers={signers.map(s => ({
         key: s.key,
         name: s.name,
+        isOrg: s.isOrg,
         role: s.kind,
         code: s.sourceId !== undefined && s.sourceId !== null ? String(s.sourceId) : undefined,
         title: emails[s.key] || s.name,
-        warn: missingEmail.some(m => m.key === s.key) ? 'No contact email' : undefined,
+        lines: s.isOrg && emails[s.key] ? <span className="esr-party__em" title={emails[s.key]}>{MasterIcon.mail(12)}<span>{emails[s.key]}</span></span> : undefined,
+        warn: missingEmail.some(m => m.key === s.key) ? (s.isOrg ? 'No email on the organisation (branch) record' : 'No contact email') : undefined,
       }))}
       boxes={boxes}
       setBoxes={setBoxes}
@@ -390,7 +402,7 @@ export default function VaultESignRequest(p: Props) {
       </>}
       noFieldText={canPlace ? undefined : editable ? 'Switch to the latest version to place fields' : locked === 'signed' ? 'Signed — the field is on the signed copy' : locked ? 'Field placed and locked in the sent document' : 'Fields can’t be placed on this document'}
       note={hint}
-      noteClass={ready ? 'evv-esr-ok' : single && missingEmail.length ? 'is-x' : undefined}
+      noteClass={ready ? 'evv-esr-ok' : single && (missingEmail.length || twinEmail) ? 'is-x' : undefined}
       noteIcon={ready ? VAULT_ICON.tick : undefined}
       actions={() => (<>
         {single && locked === 'sent' && (

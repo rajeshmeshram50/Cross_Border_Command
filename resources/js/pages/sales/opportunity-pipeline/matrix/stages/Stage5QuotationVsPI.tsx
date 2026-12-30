@@ -461,6 +461,20 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
     );
   };
 
+  const sendForSignature = (r: PIRow) => {
+    const sig = sigByRow[`pi:${r.id}`];
+    const party = (p: DocRow['customer'] | DocRow['consignee'], code?: string | null) => p && { id: p.id, name: p.company_name, code };
+    setSigSendFor({
+      target: {
+        leadId: leadId ?? null,
+        party: 'buyer',
+        doc: piDoc({ pi_id: r.id, pi_code: r.code ?? `#${r.id}`, generated_at: r.created_at, signature_request: sig && sig.status !== 'expired' ? sig : null }),
+        customer: party(r.customer, r.customer?.customer_code),
+        consignee: party(r.consignee, r.consignee?.consignee_code),
+      },
+      deal: { shipment: r.shipment_code, shipmentDate: r.shipment_date && formatDmy(r.shipment_date), opportunity: header.oppId, opportunityDate: header.oppDate },
+    });
+  };
 
   const piActions = (r: PIRow) => {
     const sig = sigByRow[`pi:${r.id}`];
@@ -469,6 +483,9 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
     const editOff = st === 'completed' ? 'PI signed — editing locked' : st === 'inprogress' ? 'PI sent for signature — editing locked' : '';
     return (
       <MkActions>
+        {st === 'inprogress'
+          ? <MkAction icon={BELL_ICON} label="Send Reminder" busy={remindingId === sig?.id} disabled={anyActing} onClick={() => void onRemindSig(sig!.id)} />
+          : st !== 'completed' && <MkAction icon={resend ? RESEND_ICON : MasterIcon.send(null)} label={resend ? 'Resend for Signature' : 'Send for Signature'} disabled={anyActing} onClick={() => sendForSignature(r)} />}
         {st === 'declined' && <MkAction soft icon={REASON_ICON} label="View Declined Reason" disabled={anyActing} onClick={() => setReasonFor(r)} />}
         {moreAction('pi', r)}
       </MkActions>
@@ -599,7 +616,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
         <VaultDeclineReason name="Proforma Invoice" code={reasonFor.code} sigId={sigByRow[`pi:${reasonFor.id}`]?.id ?? null} optional={false} agreement={false} context={header.oppId}
           onClose={() => setReasonFor(null)}
           onView={() => { const r = reasonFor; setReasonFor(null); void onPdf('view', 'pi', r.id, null, false); }}
-          onResend={() => { const r = reasonFor; setReasonFor(null); }} />
+          onResend={() => { const r = reasonFor; setReasonFor(null); sendForSignature(r); }} />
       )}
 
 
@@ -636,6 +653,19 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
       )}
 
 
+      {sigSendFor && (
+        <Suspense fallback={null}>
+          <SendForSignature
+            vault="Customer"
+            {...sigSendFor}
+            onClose={() => setSigSendFor(null)}
+            onSent={() => {
+              setSigSendFor(null);
+              void fetchSignatures(false).then(() => fetchSignatures(true));
+            }}
+          />
+        </Suspense>
+      )}
 
       {convertTarget && <ConvertPopup quotation={convertTarget} newCode={convertPreviewCode} oppId={header.oppId} oppDate={header.oppDate} busy={converting} onClose={() => setConvertTarget(null)} onConfirm={() => void confirmConvert()} />}
 

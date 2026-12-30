@@ -370,7 +370,7 @@ export function ESignRequest(p: ESignRequestProps) {
     body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       const root = rootRef.current, cur = live.current;
-      if (e.key !== 'Escape' || !root || cur.escapeOff) return;
+      if (e.key !== 'Escape' || !root || cur.escapeOff || (e.target as Element | null)?.classList?.contains('esr-pg__in')) return;
       const above = Array.from(document.querySelectorAll('.mk-pop-ov')).some(o => root.contains(o) || !!(root.compareDocumentPosition(o) & Node.DOCUMENT_POSITION_FOLLOWING));
       if (above) return;
       e.stopPropagation();

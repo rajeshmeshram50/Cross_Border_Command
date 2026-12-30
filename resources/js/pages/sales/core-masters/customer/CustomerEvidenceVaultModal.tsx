@@ -4,7 +4,8 @@ import { PartyInfoPopup, isHighReg } from '../PartyListKit';
 import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
-import api from '../../../../api';
+import api, { activeBranchParam } from '../../../../api';
+import { useAuth } from '../../../../contexts/AuthContext';
 import { useToast } from '../../../../contexts/ToastContext';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { downloadFile } from '../../../../utils/downloadFile';
@@ -42,6 +43,9 @@ import { STATUS_TONE, docKey, isAgreement, isOptional, isResend, sendableDoc, si
 const VaultESignRequest = lazy(() => import('../../../../components/evidence-vault/VaultESignRequest'));
 
 type ShipRole = 'buyer' | 'consignee';
+type ShipOrg = { id: number; name: string; code?: string | null; email?: string | null };
+const ORG = 'org';
+const NO_ORG = 'can’t be sent yet — select your organization’s branch first';
 type ShipEntry = { d: VaultShipmentDoc; side: ShipmentSendParty; doc: VaultESignDoc };
 type ShipESign = {
   docs: VaultESignDoc[];
@@ -1022,6 +1026,7 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, onPr
   onSent: () => void;
 }) {
   const toast = useToast();
+  const { user } = useAuth();
   const [esign, setEsign] = useState<ShipESign | null>(null);
 
   useEffect(() => {
@@ -1029,8 +1034,16 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, onPr
     let cancelled = false;
     (async () => {
       try {
-        const res = target.leadId ? await api.get(`/clm/leads/${target.leadId}/agreement-applicable`) : null;
+        const orgSigns = (d: VaultShipmentDoc) => !d.pi_id && sendableDoc(d);
+        const needsOrg = [...(deal?.buyer ?? []), ...(deal?.consignee ?? []), ...(target.docs ?? []), target.doc].some(orgSigns);
+        const [res, orgRes] = await Promise.all([
+          target.leadId ? api.get(`/clm/leads/${target.leadId}/agreement-applicable`) : null,
+          needsOrg ? api.get('/clm/ctc-organisations') : null,
+        ]);
         if (cancelled) return;
+        const orgs: ShipOrg[] = orgRes?.data?.data ?? [];
+        const branchId = Number(user?.branch_id || activeBranchParam().branch_id || 0);
+        const org = branchId ? orgs.find(o => Number(o.id) === branchId) : orgs.length === 1 ? orgs[0] : undefined;
         const data = res?.data?.data;
         const cust = data?.lead?.customer ?? target.customer;
         const cons = data?.lead?.consignee ?? target.consignee;
@@ -1106,12 +1119,14 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, onPr
           } else if (isAgreement(d)) {
             if (agr && tokensOf(agr).length) roles = tokensOf(agr);
             if (ok && !agr) blocked = 'is no longer applicable to this shipment';
+            else if (ok && !org) blocked = NO_ORG;
             if (ok && agr) {
               preview = system;
               edit = editOf(sysUrl, `/clm/agreement-library/${d.db_id}`, base);
               word = wordOf(sysUrl, base);
             }
           } else if (ok) {
+            if (!org) blocked = NO_ORG;
             preview = system;
             edit = editOf(sysUrl, `/clm/trade-doc-library/${d.db_id}`, base);
             word = wordOf(sysUrl, base);
@@ -1126,9 +1141,9 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, onPr
             tone: STATUS_TONE[d.status] ?? 'red',
             generated: vaultDay(d.generated_at),
             required: !isOptional(d),
-            roles,
+            roles: orgSigns(d) ? [ORG, ...roles] : roles,
             placeholderParties: deal?.single ? ['customer', 'consignee'] : roles.map(r => (r === 'consignee' ? 'consignee' : 'customer')),
-            needsEmail: !d.pi_id && !isAgreement(d),
+            needsEmail: orgSigns(d),
             blocked,
             locked: d.status === 'Signed' ? 'signed' : !ok && d.status === 'Pending' && sigId ? 'sent' : undefined,
             resend: isResend(d),
@@ -1144,6 +1159,7 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, onPr
 
         const usesConsignee = entries.some(e => e.doc.roles.includes('consignee'));
         const parties: Record<string, VaultESignParty> = {
+          ...(org ? { [ORG]: { name: org.name, email: org.email ?? undefined, kind: 'Our Organization', sourceType: '', sourceId: org.code ?? undefined, isOrg: true } } : {}),
           buyer: { name: cust?.name ?? '⚠ Customer not mapped', email: piSigner?.email ?? cust?.email ?? undefined, kind: 'Customer', sourceType: 'customer', sourceId: cust?.code ?? undefined },
           ...(usesConsignee ? { consignee: { name: cons?.name ?? '⚠ Consignee not mapped', email: cons?.email ?? undefined, kind: 'Consignee', sourceType: 'consignee', sourceId: cons?.code ?? undefined } } : {}),
         };
@@ -1174,13 +1190,16 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, onPr
             });
             return 1;
           }));
+          const partyRoles = (e: ShipEntry) => e.doc.roles.filter((r): r is ShipRole => r !== ORG);
+          const signersFor = (roles: ShipRole[]) => [...roles, ORG].map((role, i) => ({ name: signers[role].name.trim(), email: signers[role].email.trim(), order: i + 1, role }));
+          const boxesFor = (e: ShipEntry, roles: ShipRole[]) => Object.fromEntries([...roles, ORG].map(role => [role, placed(boxes[e.doc.key]?.[role])]));
           const rest = picked.filter(e => !e.d.pi_id);
           const lone: ShipEntry[] = [];
           Array.from(new Set(rest.map(e => e.side))).forEach(side => {
             const roles = rolesOf(side);
             const trade = rest.filter(e => e.side === side && !isAgreement(e.d));
             const agrs = rest.filter(e => e.side === side && isAgreement(e.d));
-            const mix = trade.length ? agrs.filter(e => e.doc.roles.join('|') === roles.join('|')) : [];
+            const mix = trade.length ? agrs.filter(e => partyRoles(e).join('|') === roles.join('|')) : [];
             lone.push(...agrs.filter(e => !mix.includes(e)));
             if (!trade.length) return;
             const group = [...trade, ...mix];
@@ -1194,32 +1213,32 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, onPr
                 party_id: owner.id,
                 model_name: modelOf(side),
                 lead_id: leadId,
-                signers: roles.map((role, i) => ({ name: signers[role].name.trim(), email: signers[role].email.trim(), order: i + 1, ...(roles.length > 1 ? { role } : {}) })),
+                signers: signersFor(roles),
                 is_sequential: false,
                 expiry_days: 30,
                 notes,
-                document_settings: Object.fromEntries(group.map(e => {
-                  const l = boxes[e.doc.key] ?? {};
-                  const value = roles.length > 1
-                    ? Object.fromEntries(roles.map(role => [role, placed(l[role])]))
-                    : { ...(l[roles[0]] ?? [])[0], boxes: l[roles[0]] ?? [] };
-                  return [mixing ? e.doc.key : e.doc.key.split(':')[1], value];
-                })),
+                document_settings: Object.fromEntries(group.map(e => [mixing ? e.doc.key : e.doc.key.split(':')[1], boxesFor(e, roles)])),
                 ...editBags(group, e => (mixing ? e.doc.key : e.d.db_id!)),
               });
               return Number(r.data?.data?.document_count ?? group.length);
             });
           });
           const bySigners = new Map<string, ShipEntry[]>();
-          lone.forEach(e => { const k = e.doc.roles.join('|'); bySigners.set(k, [...(bySigners.get(k) ?? []), e]); });
+          lone.forEach(e => { const k = partyRoles(e).join('|'); bySigners.set(k, [...(bySigners.get(k) ?? []), e]); });
           bySigners.forEach(group => jobs.push(async () => {
-            await api.post('/clm/signature-requests/agreement-send', {
+            const roles = partyRoles(group[0]);
+            const owner = cust?.id ? cust : cons;
+            if (!owner?.id) throw new Error('Customer is not mapped on this shipment.');
+            await api.post('/clm/signature-requests', {
               agreement_ids: group.map(e => e.d.db_id),
+              party_id: owner.id,
+              model_name: cust?.id ? 'Customer' : 'Consignee',
               lead_id: leadId,
+              signers: signersFor(roles),
               is_sequential: false,
               expiry_days: 30,
               notes,
-              document_settings: Object.fromEntries(group.map(e => [e.d.db_id, Object.fromEntries(e.doc.roles.map(role => [role, placed(boxes[e.doc.key]?.[role])]))])),
+              document_settings: Object.fromEntries(group.map(e => [e.d.db_id, boxesFor(e, roles)])),
               ...editBags(group, e => e.d.db_id!),
             });
             return group.length;
@@ -1250,6 +1269,21 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, onPr
             customer: cust ? { name: cust.name, code: cust.code } : null,
             consignee: shipParty ? { name: shipParty.name, code: shipParty.code } : null,
           },
+        });
+
+        const sentDocs = entries.filter(e => e.doc.locked && e.doc.sigId && !e.d.pi_id);
+        if (!sentDocs.length || !leadId) return;
+        const sentOrg = new Map<string, ShipOrg>();
+        await Promise.all(sentDocs.map(async e => {
+          const s = ((await sigRow(e.doc.sigId!))?.signers as { name?: string; email?: string; role?: string }[] | undefined)?.find(x => x.role === ORG);
+          if (s) sentOrg.set(e.doc.key, { id: 0, name: s.name ?? 'Our Organization', email: s.email });
+        }));
+        if (cancelled || !sentOrg.size) return;
+        const first = [...sentOrg.values()][0];
+        setEsign(cur => cur && {
+          ...cur,
+          docs: cur.docs.map(x => (sentOrg.has(x.key) ? { ...x, roles: [ORG, ...x.roles] } : x)),
+          parties: { [ORG]: { name: first.name, email: first.email ?? undefined, kind: 'Our Organization', sourceType: '', isOrg: true }, ...cur.parties },
         });
       } catch {
         if (!cancelled) { toast.error('Cannot send', 'Could not load the documents. Please try again.'); onClose(); }
