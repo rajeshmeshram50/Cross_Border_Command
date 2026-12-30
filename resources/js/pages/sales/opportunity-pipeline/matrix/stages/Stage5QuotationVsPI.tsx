@@ -490,6 +490,8 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
         <MkAction soft={!!editOff} icon={MasterIcon.editAlt(null)} label={editOff || 'Edit PI'} disabled={anyActing} locked={!!editOff} onClick={() => explain(editOff, () => onEdit('pi', r.id))} />
         {mailAction('pi', r)}
         <MkAction soft icon={MasterIcon.eyeWide(null)} label="View Draft" busy={actingId === r.id} disabled={anyActing} onClick={() => void onPdf('view', 'pi', r.id, null, false)} />
+        <MkAction soft icon={MasterIcon.clock(null)} label={sig ? 'Document Tracking Timeline' : 'No timeline yet — send the PI for signature first'} disabled={anyActing} locked={!sig}
+          onClick={() => explain(sig ? '' : 'No timeline yet — send the PI for signature first', () => setTrackerFor({ sigId: sig!.id, code: r.code ?? `PI #${r.id}` }))} />
         {moreAction('pi', r)}
       </MkActions>
     );
@@ -655,6 +657,13 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
         />
       )}
 
+      {trackerFor && (
+        <SigningTrackerModal
+          sigId={trackerFor.sigId}
+          code={trackerFor.code}
+          onClose={() => setTrackerFor(null)}
+        />
+      )}
 
       {sigSendFor && (
         <Suspense fallback={null}>
