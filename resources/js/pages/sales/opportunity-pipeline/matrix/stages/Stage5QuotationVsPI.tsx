@@ -777,6 +777,7 @@ function MoreActionsMenu({ anchorEl, kind, code, signed, onClose, onPick }: {
           {item(download, 'Download Without Signature', 'PDF · unsigned', 'download', false)}
           <i className="so-s5-sep" />
           {item(CERT_ICON, 'Download Certificate', 'Certificate of completion', 'certificate', true, !signed)}
+          {item(download, 'Download Signed PI', 'e-signed copy with audit trail', 'download', true, !signed)}
         </>
       )}
     </div>,
