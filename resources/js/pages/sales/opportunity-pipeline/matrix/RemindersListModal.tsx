@@ -98,7 +98,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
   const start = (pageNo - 1) * PER_PAGE;
   const count = (t: Tab) => (rows ? (t === 'all' ? all.length : all.filter(r => stateOf(r) === t).length) : null);
   const tabs: [Tab, string, ReactNode][] = [
-    ['all', 'All Reminders', MasterIcon.list(null)], 
+    ['all', 'All Reminders', MasterIcon.list(null)], ['Upcoming', 'Upcoming', MasterIcon.clock(null)], 
     
   ];
 
