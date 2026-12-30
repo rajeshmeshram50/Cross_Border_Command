@@ -7,7 +7,7 @@ import { formatDmy } from '../../../../../utils/formatDmy';
 import { resolveFileUrl } from '../../../../../utils/resolveFileUrl';
 import { InfoGrid, InfoItem } from '../../../insights-productivity/meeting-planner/MeetingBits';
 import '../../../insights-productivity/meeting-planner/MeetingPlanner.css';
-import type { StageProps } from './stageTypes';
+import { VIEW_ONLY, type StageProps } from './stageTypes';
 import CreateShipmentOrderModal, { type ShipmentInitialContext } from './CreateShipmentOrderModal';
 import { DealWonPopup, TROPHY, sigLabel, sigTone, type PIRow } from './Stage5QuotationVsPI';
 import RupeeRain from './RupeeRain';
@@ -102,7 +102,7 @@ const LoadingCards = () => <>{[0, 1].map(k => (
   </MasterPopupCard>
 ))}</>;
 
-export default function Stage6VictoryStage({ header, reloadLead, onStage }: StageProps) {
+export default function Stage6VictoryStage({ header, reloadLead, onStage, readOnly = false }: StageProps) {
   const toast = useToast();
   const leadId = header.leadId ?? null;
 
@@ -144,7 +144,7 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage }: Stag
       forced = sessionStorage.getItem('cbc_celebrate_victory') === String(leadId);
       if (forced) sessionStorage.removeItem('cbc_celebrate_victory');
     } catch {  }
-    void fetchAll().then(noShipment => { if (openForm && noShipment) setCreateOpen(true); });
+    void fetchAll().then(noShipment => { if (openForm && noShipment && !readOnly) setCreateOpen(true); });
     if (forced || !celebratedLeads.has(leadId)) { markCelebrated(leadId); setCelebrating(15_000); }
   }, [leadId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -229,7 +229,7 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage }: Stag
         <h4>{step.title}</h4>
         <p>{step.text}</p>
         {won && pi && <div className="so-s6-chips"><span>{MasterIcon.target(11)}<b>{header.oppId}</b></span><span>{MasterIcon.file(11, 2.2)}<b>{pi.code ?? `#${pi.id}`}</b></span></div>}
-        <MasterHeaderButton onClick={step.go}>{step.buttonIcon}{step.button}{MasterIcon.chevronRight(13, 2.6)}</MasterHeaderButton>
+        <MasterHeaderButton disabled={readOnly && !!pi} title={readOnly && pi ? VIEW_ONLY : undefined} onClick={step.go}>{step.buttonIcon}{step.button}{MasterIcon.chevronRight(13, 2.6)}</MasterHeaderButton>
       </div>
     );
   };
