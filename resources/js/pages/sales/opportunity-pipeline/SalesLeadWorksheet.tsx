@@ -551,7 +551,7 @@ export default function SalesLeadWorksheet() {
     },
   ];
 
-  const tabs = ([['all', LIST_ICON], ['qualified', I.checkCircle(15)], ] as [TabKey, ReactNode][])
+  const tabs = ([['all', LIST_ICON], ['qualified', I.checkCircle(15)], ['disqualified', I.xCircle(15)], ] as [TabKey, ReactNode][])
     .map(([key, icon]) => ({ key, icon, label: TAB_LABEL[key], count: counts[key] }));
 
   return (
