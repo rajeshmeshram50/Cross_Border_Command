@@ -542,7 +542,7 @@ export function ServicePicker(props: {
 }
 
 /** A product as the picker draws it: image, name (+ generic name in the list), code · HSN · GST · segment, status. */
-function ProductOptBody({ o, withGeneric, noGst }: { o: ProductMappingOpt; withGeneric?: boolean; noGst?: boolean }) {
+function ProductOptBody({ o, withGeneric, noGst, inBox }: { o: ProductMappingOpt; withGeneric?: boolean; noGst?: boolean; inBox?: boolean }) {
   return (
     <>
       <span className="sup-pick-opt__th">{o.imageUrl ? <img src={o.imageUrl} alt="" loading="lazy" decoding="async" /> : MAP_ROW_ICO.box}</span>
@@ -558,7 +558,7 @@ function ProductOptBody({ o, withGeneric, noGst }: { o: ProductMappingOpt; withG
       </span>
       {noGst
         ? <span className="sup-pick-opt__st is-off"><i />{o.offLabel ?? 'No GST rate'}</span>
-        : o.active !== undefined && <span className={`sup-pick-opt__st${o.active ? '' : ' is-off'}`}><i />{o.active ? 'Active' : 'Inactive'}</span>}
+        : !inBox && o.active !== undefined && <span className={`sup-pick-opt__st${o.active ? '' : ' is-off'}`}><i />{o.active ? 'Active' : 'Inactive'}</span>}
     </>
   );
 }
@@ -594,7 +594,7 @@ export function ProductPicker(props: {
       <button ref={trigRef} type="button" className={`sup-pick${open ? ' is-open' : ''}`} onClick={toggle} disabled={props.disabled}
         aria-haspopup="listbox" aria-expanded={open}>
         {selected
-          ? <span className="sup-pick__val sup-pick__val--rich"><ProductOptBody o={selected} /></span>
+          ? <span className="sup-pick__val sup-pick__val--rich"><ProductOptBody o={selected} inBox /></span>
           : <span className="sup-pick__ph">{props.placeholder}</span>}
         <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
       </button>
