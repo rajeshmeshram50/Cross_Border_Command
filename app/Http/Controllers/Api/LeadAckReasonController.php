@@ -120,6 +120,15 @@ class LeadAckReasonController extends Controller
         $row  = LeadAckReason::where('client_id', $user->client_id)
             ->where(fn ($q) => $branchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $branchId))
             ->findOrFail($id);
+
+        $used = \Illuminate\Support\Facades\DB::table('lead_acknowledgements')->where('lead_ack_reason_id', $row->id)->exists()
+            || \Illuminate\Support\Facades\DB::table('leads')->where('lead_ack_reason_id', $row->id)->exists();
+        if ($used) {
+            return response()->json([
+                'message' => 'This reason is already used on an opportunity, so it cannot be deleted. Mark it Inactive instead.',
+                'errors'  => ['reason' => ['Reason in use. Mark it Inactive instead.']],
+            ], 422);
+        }
         $row->delete();
 
         return response()->json(['message' => 'Deleted']);
