@@ -1,275 +1,209 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SegmentNameBadge } from '../../../../../components/ui/SegmentBadge';
+import { createPortal } from 'react-dom';
 import api from '../../../../../api';
-import { formatProductCode } from '../../../../../utils/formatProductCode';
-import { useToast } from '../../../../../contexts/ToastContext';
-import { MasterSelect } from '../../../../../components/ui/MasterSelect';
+import { VaultCheck } from '../../../../../components/evidence-vault/VaultDealDocs';
+import {
+  MasterHeaderButton, MasterIcon, MasterPicker, MasterPopupCard, MasterPopupEmpty, MasterPopupTableBox, MasterTable, MasterTabs,
+  MkAction, MkCodeChip, MkCount, MkDash, MkPill, MkSr, MkStack, TableFooter,
+  type MasterColumn,
+} from '../../../../../components/master-kit';
+import { LeadTableSkeleton, svg } from '../../leadMeta';
 import Tooltip from '../../../../../components/ui/Tooltip';
-import '../../../../../components/ui/DataTable.css';
-import { SHARED_STAGE_CSS, type StageProps } from './stageTypes';
-import CreateProcurementModal, { type SelectedProduct } from './CreateProcurementModal';
-import ProcurementDetailsModal from './ProcurementDetailsModal';
+import { useToast } from '../../../../../contexts/ToastContext';
+import { isActiveStatus, leadProductColumns, useProductMaster } from '../ProductDirectoryModal';
+import CreateProcurementModal, { type SourcingRow } from './CreateProcurementModal';
+import ProcurementDetailsModal, { rfqCode } from './ProcurementDetailsModal';
+import type { StageProps } from './stageTypes';
 import VendorMappingsModal, { useVendorMappings } from './VendorMappingsModal';
+import '../../salesOpportunities.css';
 
+type Tab = 'all' | 'required' | 'not_required';
+type Decision = 'required' | 'not_required';
 
-const CURRENCY_SYMBOLS: Record<string, string> = {
-  USD: '$', INR: '₹', EUR: '€', GBP: '£', JPY: '¥', CNY: '¥', AUD: 'A$', SGD: 'S$', CAD: 'C$', AED: 'AED ',
-};
-const currencySymbol = (code: string | null | undefined): string => {
-  if (!code) return '';
-  const c = String(code).split(/\s*[-–—]\s*/)[0].trim().toUpperCase();
-  return CURRENCY_SYMBOLS[c] ?? `${c} `;
-};
+const PER_PAGE = 10;
+const FOCUS_GAP_MS = 1500;
+const EMPTY_SET: ReadonlySet<number> = new Set();
 
-type Tab = 'details' | 'required' | 'not_required';
+const searchIcon = (size: number | null = null, sw = 2.2) => svg(<><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>, size, sw);
+const FILE_PLUS_ICON = svg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="18" x2="12" y2="12" /><line x1="9" y1="15" x2="15" y2="15" /></>, 13, 2.4);
+const REPEAT_ICON = svg(<><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></>, 13, 2.4);
 
-type Row = {
-  id:                number;
-  product_id:        number;
-  product_code:      string | null;
-  product_name:      string | null;
-  product_status:    string | null;
-  product_category:  string | null;
-  currency:          string;
-  quantity:          number | string | null;
-  target_price:      number | string | null;
-  notes:             string | null;
-  sourcing_status:   'required' | 'not_required' | null;
-  procurement_done:  boolean;
-  procurement_id:    number | null;
-  vendor_count:      number;
-};
+const ALL_ICON = svg(<><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></>);
 
-const SOURCING_OPTIONS = [
-  { value: 'required',     label: 'Sourcing Required' },
-  { value: 'not_required', label: 'Not Required' },
-];
+const DECISION_LABEL: Record<Decision, string> = { required: 'Sourcing Required', not_required: 'Sourcing Not Required' };
 
-export default function Stage3ProductSourcing({ header, onPrev, onNext, reloadLead, embedded, locked = false, refreshTick, onProductsChanged }: StageProps) {
+const products = (n: number) => `${n} product${n === 1 ? '' : 's'}`;
+const errorText = (e: any, fallback: string) => e?.response?.data?.message ?? fallback;
+
+export default function Stage3ProductSourcing({ header, onNext, reloadLead, embedded, locked = false, readOnly = false, refreshTick, onProductsChanged, footAction }: StageProps) {
   const toast = useToast();
+  const leadId = header.leadId ?? null;
 
-  const [tab, setTab]                       = useState<Tab>('details');
-  const [rows, setRows]                     = useState<Row[]>([]);
-  const [loading, setLoading]               = useState(false);
-  const [updatingId, setUpdatingId]         = useState<number | null>(null);
-  const [markingId, setMarkingId]           = useState<number | null>(null);
-  const [advancing, setAdvancing]           = useState(false);
-  const [selectedIds, setSelectedIds]       = useState<Set<number>>(new Set());
-  const [procModalOpen, setProcModalOpen]   = useState(false);
-  const [procModalRows, setProcModalRows]   = useState<SelectedProduct[]>([]);
-  const [procViewId, setProcViewId]         = useState<number | null>(null);
-  const vendorMaps                          = useVendorMappings();
+  const [tab, setTab] = useState<Tab>('all');
+  const [page, setPage] = useState<Record<Tab, number>>({ all: 1, required: 1, not_required: 1 });
+  const [rows, setRows] = useState<SourcingRow[]>([]);
+  const [loading, setLoading] = useState(!!leadId);
+  const [savingIds, setSavingIds] = useState<ReadonlySet<number>>(EMPTY_SET);
+  const [completing, setCompleting] = useState<number | null>(null);
+  const [advancing, setAdvancing] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<number>>(EMPTY_SET);
+  const [rfqRows, setRfqRows] = useState<SourcingRow[] | null>(null);
+  const [rfqView, setRfqView] = useState<number | null>(null);
+  const suppliers = useVendorMappings();
+  const { info } = useProductMaster(rows.length > 0, rows.map(r => r.product_id));
 
-  const leadId = header.leadId;
+  const frozen = locked ? 'PI is signed — sourcing cannot be changed.' : readOnly ? 'This lead is view-only — sourcing cannot be changed.' : '';
+  const blocked = () => {
+    if (frozen) toast.warning('Read-only opportunity', frozen);
+    return !!frozen || !leadId;
+  };
 
-  const readinessRef = useRef<HTMLDivElement | null>(null);
-  const [readinessFlash, setReadinessFlash] = useState(false);
-
-  const fetchRows = useCallback(async (showSkeleton = true) => {
-    if (!leadId) { setRows([]); return; }
-    if (showSkeleton) setLoading(true);
+  const fetchRows = useCallback(async () => {
+    if (!leadId) return;
     try {
-      const { data } = await api.get<{ status: boolean; data: Row[] }>(`/sales/leads/${leadId}/products`);
-      setRows(data.data ?? []);
+      const { data } = await api.get<{ data?: SourcingRow[] }>(`/sales/leads/${leadId}/products`);
+      setRows([...(data.data ?? [])].reverse());
     } catch {
-      toast.error('Load failed', 'Could not load the lead’s product directory');
+      toast.error('Load failed', 'Could not load the lead’s products');
     } finally {
-      if (showSkeleton) setLoading(false);
+      setLoading(false);
     }
   }, [leadId, toast]);
 
-  useEffect(() => { void fetchRows(true); }, [fetchRows]);
+  useEffect(() => { void fetchRows(); }, [fetchRows]);
 
-  const firstTickRef = useRef(true);
+  const ownChange = useRef(false);
+  const firstTick = useRef(true);
   useEffect(() => {
-    if (firstTickRef.current) { firstTickRef.current = false; return; }
-    void fetchRows(false);
-  }, [refreshTick, fetchRows]);
+    if (firstTick.current) { firstTick.current = false; return; }
+    if (ownChange.current) { ownChange.current = false; return; }
+    void fetchRows();
+  }, [refreshTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const lastFocusFetchRef = useRef(0);
+  const lastFocus = useRef(0);
   useEffect(() => {
-    const revalidate = () => {
-      if (document.visibilityState !== 'visible') return;
-      const now = Date.now();
-      if (now - lastFocusFetchRef.current < 1500) return;
-      lastFocusFetchRef.current = now;
-      void fetchRows(false);
+    const refresh = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastFocus.current < FOCUS_GAP_MS) return;
+      lastFocus.current = Date.now();
+      void fetchRows();
     };
-    window.addEventListener('focus', revalidate);
-    document.addEventListener('visibilitychange', revalidate);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
-      window.removeEventListener('focus', revalidate);
-      document.removeEventListener('visibilitychange', revalidate);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
   }, [fetchRows]);
 
-  const detailsRows     = useMemo(() => rows.filter(r => r.sourcing_status === null),         [rows]);
-  const requiredRows    = useMemo(() => rows.filter(r => r.sourcing_status === 'required'),    [rows]);
-  const notRequiredRows = useMemo(() => rows.filter(r => r.sourcing_status === 'not_required'),[rows]);
-  const inactiveRows    = useMemo(
-    () => rows.filter(r => (r.product_status ?? '').toLowerCase() !== 'active'),
-    [rows],
-  );
-  const procurableRows  = useMemo(
-    () => requiredRows.filter(r => r.procurement_id == null),
-    [requiredRows],
-  );
-  const canGroup = procurableRows.length >= 2;
-
-  const detailsTotal = rows.length;
-  const detailsSet   = rows.filter(r => r.sourcing_status !== null).length;
-  const requiredDone = requiredRows.filter(r => r.procurement_done).length;
-
-  type Check = {
-    key:    string;
-    title:  string;
-    sub:    string;
-    ctaLabel?: string;
-    onCta?:  () => void;
-  };
-  const pendingChecks = useMemo<Check[]>(() => {
-    const out: Check[] = [];
-    if (!leadId) {
-      out.push({
-        key:   'no-lead',
-        title: 'Open this stage from the Lead Worksheet',
-        sub:   'The opportunity context is missing — re-open this lead to save progress.',
-      });
-      return out;
-    }
-    if (rows.length === 0) {
-      out.push({
-        key:   'no-products',
-        title: 'Map at least one product',
-        sub:   'Use the toolbar Product Directory to add products to this opportunity.',
-      });
-      return out;
-    }
-    if (detailsRows.length > 0) {
-      out.push({
-        key:      'unset-sourcing',
-        title:    `${detailsRows.length} product${detailsRows.length === 1 ? '' : 's'} need a sourcing status`,
-        sub:      'Choose “Sourcing Required” or “Not Required” for every product on the Product Details tab.',
-        ctaLabel: 'Go to Product Details',
-        onCta:    () => setTab('details'),
-      });
-    }
-    if (inactiveRows.length > 0) {
-      out.push({
-        key:      'inactive',
-        title:    `${inactiveRows.length} product${inactiveRows.length === 1 ? '' : 's'} not active`,
-        sub:      'Activate them under Masters → Products before advancing this stage.',
-      });
-    }
-    const pendingProc = requiredRows.filter(r => !r.procurement_done);
-    if (pendingProc.length > 0) {
-      out.push({
-        key:      'pending-proc',
-        title:    `${pendingProc.length} sourcing-required product${pendingProc.length === 1 ? '' : 's'} pending`,
-        sub:      pendingProc.some(r => r.procurement_id == null)
-          ? 'Create a procurement and then click “Mark as Done” on each row.'
-          : 'Click “Mark as Done” on each row once procurement is complete.',
-        ctaLabel: 'Go to Sourcing Required',
-        onCta:    () => setTab('required'),
-      });
-    }
-    return out;
-  }, [leadId, rows.length, detailsRows.length, inactiveRows.length, requiredRows]);
-  const isReady = pendingChecks.length === 0;
-
-  const onSourcingChange = async (row: Row, status: 'required' | 'not_required') => {
-    if (!leadId || locked) return;
-    setUpdatingId(row.id);
-    try {
-      const { data } = await api.patch<{ status: boolean; data: Row }>(
-        `/sales/leads/${leadId}/products/${row.id}/sourcing-status`,
-        { sourcing_status: status },
-      );
-      setRows(prev => prev.map(r => r.id === row.id ? {
-        ...r,
-        sourcing_status:  data.data.sourcing_status,
-        procurement_done: data.data.procurement_done,
-      } : r));
-      onProductsChanged?.();
-    } catch (e: any) {
-      toast.error('Update failed', e?.response?.data?.message ?? 'Could not update sourcing status');
-    } finally {
-      setUpdatingId(null);
-    }
+  const changed = () => {
+    if (!onProductsChanged) return;
+    ownChange.current = refreshTick !== undefined;
+    onProductsChanged();
   };
 
-  const toggleSelect = (id: number) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
-  };
+  const required = useMemo(() => {
+    const list = rows.filter(r => r.sourcing_status === 'required');
+    const order = new Map<number, number>();
+    list.forEach(r => { if (r.procurement_id != null && !order.has(r.procurement_id)) order.set(r.procurement_id, order.size); });
+    const rank = (r: SourcingRow) => (r.procurement_id != null ? order.get(r.procurement_id)! : order.size);
+    return [...list].sort((a, b) => rank(a) - rank(b));
+  }, [rows]);
+  const notRequired = useMemo(() => rows.filter(r => r.sourcing_status === 'not_required'), [rows]);
+  const list = tab === 'all' ? rows : tab === 'required' ? required : notRequired;
+  const waiting = required.filter(r => r.procurement_id == null);
+  const tickable = frozen || tab === 'all' ? [] : tab === 'required' ? waiting : notRequired;
+  const ticked = tickable.filter(r => picked.has(r.id));
 
-  const rowToSelected = (r: Row): SelectedProduct => ({
-    id:                   r.id,
-    product_id:           r.product_id,
-    product_code:         r.product_code,
-    product_name:         r.product_name,
-    status:               r.product_status,
-    default_qty:          r.quantity,
-    default_target_price: r.target_price,
-    currency:             r.currency,
+  const tick = (items: SourcingRow[], on: boolean) => setPicked(prev => {
+    const next = new Set(prev);
+    items.forEach(r => (on ? next.add(r.id) : next.delete(r.id)));
+    return next;
   });
 
-  const onCreateOne = (row: Row) => {
-    if (locked) return;
-    if (!leadId) {
-      toast.warning('No lead in context', 'Open this stage from the Lead Worksheet first');
-      return;
+  const setDecision = async (items: SourcingRow[], decision: Decision) => {
+    if (blocked() || savingIds.size) return;
+    setSavingIds(new Set(items.map(r => r.id)));
+    const saved = new Map<number, Partial<SourcingRow>>();
+    let failure = '';
+    for (const r of items) {
+      try {
+        const { data } = await api.patch<{ data: SourcingRow }>(`/sales/leads/${leadId}/products/${r.id}/sourcing-status`, { sourcing_status: decision });
+        saved.set(r.id, { sourcing_status: data.data.sourcing_status, procurement_done: data.data.procurement_done });
+      } catch (e) {
+        failure = errorText(e, 'Could not update the sourcing status');
+        break;
+      }
     }
-    setProcModalRows([rowToSelected(row)]);
-    setProcModalOpen(true);
+    if (saved.size) {
+      setRows(prev => prev.map(r => ({ ...r, ...saved.get(r.id) })));
+      tick(items, false);
+      toast.success(`Marked as ${DECISION_LABEL[decision]}`, products(saved.size));
+      changed();
+    }
+    if (failure) toast.error('Update failed', failure);
+    setSavingIds(EMPTY_SET);
   };
 
-  const onCreateGroup = () => {
-    if (locked) return;
-    if (selectedIds.size === 0) {
-      toast.warning('Pick at least one row', 'Tick the checkboxes for the products to bundle');
-      return;
-    }
-    const picks = procurableRows.filter(r => selectedIds.has(r.id)).map(rowToSelected);
-    setProcModalRows(picks);
-    setProcModalOpen(true);
+  const rfqStop = (rfqId: number): string | undefined => {
+    const items = required.filter(r => r.procurement_id === rfqId);
+    const inactive = items.filter(r => !isActiveStatus(r.product_status)).length;
+    if (inactive) return `${products(inactive)} inactive — activate in the Product Master first`;
+    const noSupplier = items.filter(r => !r.vendor_count).length;
+    if (noSupplier) return `${products(noSupplier)} without a supplier — map a supplier first`;
+    return undefined;
   };
 
-  const onProcurementCreated = async () => {
-    setProcModalRows([]);
-    await fetchRows(false);
-    setSelectedIds(new Set());
-    onProductsChanged?.();
+  const completeRfq = async (rfqId: number) => {
+    if (blocked() || completing !== null || rfqStop(rfqId)) return;
+    setCompleting(rfqId);
+    const done = new Set<number>();
+    let failure = '';
+    for (const r of required.filter(x => x.procurement_id === rfqId && !x.procurement_done)) {
+      try {
+        await api.patch(`/sales/leads/${leadId}/products/${r.id}/mark-sourced`);
+        done.add(r.id);
+      } catch (e: any) {
+        if (e?.response?.status === 409) { done.add(r.id); continue; }
+        failure = errorText(e, 'Could not mark the RFQ as complete');
+        break;
+      }
+    }
+    if (done.size) {
+      setRows(prev => prev.map(r => (done.has(r.id) ? { ...r, procurement_done: true } : r)));
+      changed();
+    }
+    if (failure) {
+      toast.error('Mark failed', failure);
+      void fetchRows();
+    } else {
+      toast.success(`${rfqCode(rfqId)} marked as complete`, products(done.size));
+    }
+    setCompleting(null);
   };
 
-  const onMarkSourced = async (row: Row) => {
-    if (!leadId || locked) return;
-    setMarkingId(row.id);
-    try {
-      const res = await api.patch<{ data?: { procurement_done?: boolean } }>(
-        `/sales/leads/${leadId}/products/${row.id}/mark-sourced`,
-      );
-      const done = res.data?.data?.procurement_done === true;
-      setRows(prev => prev.map(r => r.id === row.id ? { ...r, procurement_done: done } : r));
-      toast.success('Sourced', `"${row.product_name ?? 'Product'}" marked done`);
-      onProductsChanged?.();
-    } catch (e: any) {
-      toast.error('Mark failed', e?.response?.data?.message ?? 'Could not mark as done');
-      void fetchRows(false);
-    } finally {
-      setMarkingId(null);
+  const pending = (): { title: string; sub: string; tab?: Tab } | null => {
+    if (!leadId) return { title: 'Open this stage from the Lead Worksheet', sub: 'The opportunity context is missing — re-open this lead to save progress.' };
+    if (!rows.length) return { title: 'Map at least one product', sub: 'Use the Product Directory to add products to this opportunity.' };
+    const unset = rows.filter(r => !r.sourcing_status).length;
+    if (unset) return { title: `${products(unset)} need a sourcing status`, sub: 'Choose Sourcing Required or Sourcing Not Required for every product.', tab: 'all' };
+    const inactive = rows.filter(r => !isActiveStatus(r.product_status)).length;
+    if (inactive) return { title: `${products(inactive)} not active`, sub: 'Activate them in the Product Master before advancing this stage.' };
+    const open = required.filter(r => !r.procurement_done).length;
+    if (open) {
+      return {
+        title: `${products(open)} still to be sourced`, tab: 'required',
+        sub: waiting.length ? 'Tick the products, create an RFQ and then press Mark as Complete.' : required.some(r => !r.procurement_done && !r.vendor_count)
+          ? 'Map a supplier to every product in the RFQ, then press Mark as Complete.' : 'Press Mark as Complete once each RFQ is finished.',
+      };
     }
+    return null;
   };
 
   const onSaveAndNext = async () => {
-    if (!isReady) {
-      toast.warning(
-        pendingChecks[0]?.title ?? 'Not ready to advance',
-        pendingChecks[0]?.sub ?? 'Finish sourcing for every product before advancing to Stage 4.',
-      );
+    const stop = pending();
+    if (stop) {
+      toast.warning(stop.title, stop.sub);
+      if (stop.tab) setTab(stop.tab);
       return;
     }
     setAdvancing(true);
@@ -278,1163 +212,140 @@ export default function Stage3ProductSourcing({ header, onPrev, onNext, reloadLe
       toast.success('Stage advanced', 'Moving to Price Shared (Stage 4)…');
       reloadLead?.();
       onNext();
-    } catch (e: any) {
-      toast.error('Could not advance', e?.response?.data?.message ?? 'Network or server error — please try again.');
+    } catch (e) {
+      toast.error('Could not advance', errorText(e, 'Network or server error — please try again.'));
     } finally {
       setAdvancing(false);
     }
   };
 
+  const decisionCell = (r: SourcingRow) => {
+    const inactive = !isActiveStatus(r.product_status);
+    const choices: Decision[] = inactive ? ['required'] : ['required', 'not_required'];
+    const lock = frozen || (r.procurement_id != null && r.sourcing_status === 'required' ? `RFQ already created (${rfqCode(r.procurement_id)}) — status can’t be changed` : undefined);
+    return (
+      <MkStack>
+        <Tooltip label={lock} disabled={!lock}>
+          <div className="so-w-210">
+            <MasterPicker single flat hideCount searchable={false} rowIcon={false} noun="status" groupTitle="Sourcing Status" placeholder={r.sourcing_status ? DECISION_LABEL[r.sourcing_status] : 'Select status'}
+              loading={savingIds.has(r.id)} disabled={!!lock || savingIds.size > 0}
+              options={choices.map(value => ({ value, title: DECISION_LABEL[value] }))}
+              selected={r.sourcing_status ? [r.sourcing_status] : []}
+              onChange={v => { if (v[0] && v[0] !== r.sourcing_status) void setDecision([r], v[0] as Decision); }} />
+          </div>
+        </Tooltip>
+        {inactive && <span className="smd-src-off">Inactive product · sourcing required</span>}
+      </MkStack>
+    );
+  };
+
+  const columns = (start: number): MasterColumn<SourcingRow>[] => {
+    const base = leadProductColumns<SourcingRow>(info);
+    const c = { ...base, product: { ...base.product, width: 290 } };
+    const facts = [c.segment, c.status, c.quantity, c.uom, c.target, c.currency];
+    const sr: MasterColumn<SourcingRow> = { key: 'sr', label: 'Sr. No', width: 66, render: (_, i) => <MkSr n={start + i + 1} /> };
+    if (tab === 'all') return [sr, c.product, ...facts, { key: 'decision', label: 'Sourcing Status', width: 230, render: decisionCell }];
+
+    const allTicked = tickable.length > 0 && ticked.length === tickable.length;
+    const check: MasterColumn<SourcingRow> = {
+      key: 'tick', width: 40,
+      label: <VaultCheck checked={allTicked} indeterminate={ticked.length > 0} disabled={!tickable.length} label="Select all products" onChange={() => tick(tickable, !allTicked)} />,
+      render: r => {
+        const made = tab === 'required' && r.procurement_id != null;
+        return <VaultCheck checked={!made && picked.has(r.id)} disabled={made || !!frozen} label={made ? `RFQ already created (${rfqCode(r.procurement_id!)})` : `Select ${r.product_name ?? 'product'}`} onChange={on => tick([r], on)} />;
+      },
+    };
+    const supplierCount: MasterColumn<SourcingRow> = {
+      key: 'suppliers', label: 'Supplier Count', width: 112, render: r => (
+        <MkCount value={r.vendor_count} busy={suppliers.loadingId === r.product_id} onClick={r.vendor_count ? () => void suppliers.openFor(r) : undefined}
+          label={r.vendor_count ? `View ${r.vendor_count} mapped supplier${r.vendor_count === 1 ? '' : 's'} with prices` : 'No mapped suppliers'} />
+      ),
+    };
+    if (tab === 'not_required') return [check, sr, c.product, ...facts, supplierCount];
+
+    const rfq: MasterColumn<SourcingRow> = {
+      key: 'rfq', label: 'RFQ ID', width: 92, merge: true, render: r => (r.procurement_id == null ? <MkDash /> : (
+        <Tooltip label="View RFQ details">
+          <button type="button" className="so-plain-btn" onClick={() => setRfqView(r.procurement_id)}><MkCodeChip>{rfqCode(r.procurement_id)}</MkCodeChip></button>
+        </Tooltip>
+      )),
+    };
+    const state: MasterColumn<SourcingRow> = {
+      key: 'state', label: 'Sourcing Status', width: 156, merge: true, render: r => {
+        if (r.procurement_id == null) return <MkDash />;
+        const open = required.some(x => x.procurement_id === r.procurement_id && !x.procurement_done);
+        const stop = open ? rfqStop(r.procurement_id) : undefined;
+        return (
+          <MkStack>
+            {open ? <MkPill tone="cyan" dot>In Progress</MkPill> : <MkPill tone="green" dot>Completed</MkPill>}
+            {open && (
+              <Tooltip label={stop} disabled={!stop}><span className="smd-done">
+                <MkAction showLabel icon={MasterIcon.checkCircle(null)} label={completing === r.procurement_id ? 'Saving…' : 'Mark as Complete'}
+                  locked={!!frozen} busy={completing === r.procurement_id} disabled={completing !== null || !!stop} onClick={() => void completeRfq(r.procurement_id!)} />
+              </span></Tooltip>
+            )}
+          </MkStack>
+        );
+      },
+    };
+    return [check, sr, c.product, ...facts, rfq, state, supplierCount];
+  };
+
+  const pageNo = Math.min(page[tab], Math.max(1, Math.ceil(list.length / PER_PAGE)));
+  const start = (pageNo - 1) * PER_PAGE;
+  const shown = list.slice(start, start + PER_PAGE);
+  const rfqSpan = (r: SourcingRow) => {
+    if (r.procurement_id == null) return 1;
+    const group = shown.filter(x => x.procurement_id === r.procurement_id);
+    return group[0].id === r.id ? group.length : 0;
+  };
+
+  const empty = !rows.length
+    ? <MasterPopupEmpty className="so-blank" icon={searchIcon(20)} title="No products in the Product Directory">Add products using <strong>Product Directory</strong> above — they appear here automatically.</MasterPopupEmpty>
+    : (
+      <MasterPopupEmpty className="so-blank" icon={searchIcon(20)} title={tab === 'required' ? 'No products marked for sourcing' : 'No products marked as not required'}>
+        Set <strong>{tab === 'required' ? 'Sourcing Required' : 'Sourcing Not Required'}</strong> in the Sourcing Status column of <strong>All Product Details</strong> — those products appear here.
+      </MasterPopupEmpty>
+    );
+
+  const report = (
+    <MasterPopupCard icon={searchIcon(14)} title="Product Sourcing Report" count={rows.length || undefined}
+      sub={ticked.length > 0 ? `${products(ticked.length)} selected` : 'Auto-fetched from the Product Directory · set the sourcing status for each product'}
+      actions={ticked.length > 0 && (tab === 'required'
+        ? null
+        : null)}>
+      <div className="so-tabs-row">
+        <MasterTabs<Tab> ariaLabel="Product sourcing views" value={tab} onChange={setTab} tabs={[
+          { key: 'all', label: 'All Product Details', icon: ALL_ICON, count: loading ? null : rows.length },
+          { key: 'required', label: 'Sourcing Required', icon: searchIcon(), count: loading ? null : required.length },
+          { key: 'not_required', label: 'Sourcing Not Required', icon: MasterIcon.ban(null), count: loading ? null : notRequired.length },
+        ]} />
+      </div>
+      {loading ? (
+        <MasterPopupTableBox><LeadTableSkeleton key={tab} columns={columns(0)} rows={3} /></MasterPopupTableBox>
+      ) : list.length === 0 ? empty : (
+        <>
+          <MasterPopupTableBox>
+            <MasterTable key={tab} columns={columns(start)} rows={shown} rowKey={r => r.id} mergeRows={tab === 'required' ? rfqSpan : undefined} empty="No products" />
+          </MasterPopupTableBox>
+          <TableFooter plain total={list.length} page={pageNo} pageSize={PER_PAGE} onPage={p => setPage(prev => ({ ...prev, [tab]: p }))} unit={list.length === 1 ? 'product' : 'products'} />
+        </>
+      )}
+    </MasterPopupCard>
+  );
+
   return (
     <>
-      <style>{SHARED_STAGE_CSS}{STAGE3_CSS}</style>
+      {embedded ? report : <div className="so-stage-scroll">{report}</div>}
 
-      <div className="smd-stg-head">
-        <div className="smd-stg-head-left">
-          <div className="smd-stg-head-icon">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2">
-              <circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="10" />
-            </svg>
-          </div>
-          <div>
-            <div className="smd-stg-head-title">{embedded ? 'Product Sourcing' : 'Stage 3: Product Sourcing'}</div>
-            <div className="smd-stg-head-sub">
-              <span className="smd-stg-head-dot" />
-              {tab === 'details'
-                ? `${detailsRows.length} ${detailsRows.length === 1 ? 'product' : 'products'} in this opportunity`
-                : tab === 'required'
-                  ? `${requiredRows.length} ${requiredRows.length === 1 ? 'product needs' : 'products need'} sourcing`
-                  : `${notRequiredRows.length} ${notRequiredRows.length === 1 ? 'product' : 'products'} not requiring sourcing`}
-            </div>
-          </div>
-        </div>
-        <span className="smd-stg-head-badge">ACTIVE</span>
-      </div>
+      {rfqView != null && <ProcurementDetailsModal procurementId={rfqView} onClose={() => setRfqView(null)} />}
 
-      <div className="smd-stg-body">
-        <div className="s3-tabs dt-tabrail hr-dt" data-accent="violet">
-          <div className="dt-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'details'}
-            className={`dt-tab ${tab === 'details' ? 'on' : 'off'}`}
-            onClick={() => setTab('details')}
-          >
-            <span className="s3-tab-ico">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="3" y1="9" x2="21" y2="9" />
-              </svg>
-            </span>
-            <span>Product Details</span>
-            <span className="dt-tab-count">{detailsRows.length}</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'required'}
-            className={`dt-tab ${tab === 'required' ? 'on' : 'off'}`}
-            onClick={() => setTab('required')}
-          >
-            <span className="s3-tab-ico">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                <circle cx="12" cy="12" r="10" />
-              </svg>
-            </span>
-            <span>Sourcing Required</span>
-            <span className="dt-tab-count">{requiredRows.length}</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'not_required'}
-            className={`dt-tab ${tab === 'not_required' ? 'on' : 'off'}`}
-            onClick={() => setTab('not_required')}
-          >
-            <span className="s3-tab-ico">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            </span>
-            <span>Sourcing Not Required</span>
-            <span className="dt-tab-count">{notRequiredRows.length}</span>
-          </button>
-          </div>
-        </div>
-
-        {tab === 'details' && (
-          <div className="s3-card s3-card-violet smd-fade-in" key="t-details">
-            <div className="s3-card-head">
-              <div className="s3-card-head-left">
-                <div className="s3-card-icon s3-card-icon-violet">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4">
-                    <rect x="3" y="3" width="18" height="18" rx="2" />
-                  </svg>
-                </div>
-                <div>
-                  <div className="s3-card-title">
-                    All Mapped Products <span className="s3-card-count s3-card-count-violet">{detailsRows.length}</span>
-                  </div>
-                  <div className="s3-card-sub">Assign sourcing status to each product to proceed</div>
-                </div>
-              </div>
-              <div className="s3-legend">
-                <span className="s3-legend-pill s3-legend-on">
-                  <span className="s3-legend-pill-dot" />
-                  Active: either tab
-                </span>
-                <span className="s3-legend-pill s3-legend-off">
-                  <span className="s3-legend-pill-dot" />
-                  Inactive: Required only
-                </span>
-              </div>
-            </div>
-
-            <div className="s3-table-wrap">
-              <table className="s3-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: 50 }}>SR</th>
-                    <th style={{ width: 110 }}>CODE</th>
-                    <th>PRODUCT NAME</th>
-                    <th style={{ width: 100 }}>STATUS</th>
-                    <th style={{ width: 80 }}>QTY</th>
-                    <th style={{ width: 130 }}>TARGET PRICE</th>
-                    <th style={{ width: 80 }}>CURRENCY</th>
-                    <th style={{ width: 170 }}>SOURCING STATUS</th>
-                    <th style={{ width: 130 }}>SET</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading && Array.from({ length: 3 }).map((_, i) => (
-                    <tr key={`skd-${i}`} className="smd-fade-in">
-                      <td><span className="smd-skel smd-skel-num" /></td>
-                      <td><span className="smd-skel smd-skel-chip" /></td>
-                      <td><span className="smd-skel smd-skel-name" /></td>
-                      <td><span className="smd-skel smd-skel-pill" /></td>
-                      <td><span className="smd-skel smd-skel-num" /></td>
-                      <td><span className="smd-skel smd-skel-num" /></td>
-                      <td><span className="smd-skel smd-skel-chip" /></td>
-                      <td><span className="smd-skel smd-skel-input" /></td>
-                      <td><span className="smd-skel smd-skel-pill" /></td>
-                    </tr>
-                  ))}
-                  {!loading && detailsRows.length === 0 && (
-                    <tr>
-                      <td colSpan={9} className="s3-empty">
-                        {rows.length === 0
-                          ? 'No products mapped — use the toolbar Product Directory to add some.'
-                          : 'All mapped products have a sourcing status — check the Sourcing Required / Not Required tabs.'}
-                      </td>
-                    </tr>
-                  )}
-                  {!loading && detailsRows.map((r, idx) => {
-                    const statusLc = (r.product_status ?? '').toLowerCase();
-                    const isInactive = statusLc !== 'active';
-                    return (
-                      <tr key={r.id}>
-                        <td><span className="s3-sr s3-sr-violet">{idx + 1}</span></td>
-                        <td><span className="s3-code s3-code-violet">{formatProductCode(r.product_code) || `P-${String(r.product_id).padStart(3,'0')}`}</span></td>
-                        <td>
-                          <Tooltip label={r.product_name ?? ""} themed maxWidth={420}><div className="s3-prod-name">{r.product_name ?? "—"}</div></Tooltip>
-                          {r.product_category && <Tooltip label={r.product_category.toUpperCase()} themed maxWidth={320}><span className="s3-cat-badge s3-cat-badge-violet" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: '100%' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{r.product_category.toUpperCase()}</span><SegmentNameBadge name={r.product_category} style={{ marginLeft: 0, flexShrink: 0 }} /></span></Tooltip>}
-                        </td>
-                        <td>
-                          <span className={`s3-pill ${statusLc === 'active' ? 's3-pill-active' : 's3-pill-inactive'}`}>
-                            ● {statusLc === 'active' ? 'Active' : statusLc ? 'Inactive' : '—'}
-                          </span>
-                        </td>
-                        <td>{r.quantity != null ? Number(r.quantity).toLocaleString() : '—'}</td>
-                        <td className="s3-price">{r.target_price != null ? `${currencySymbol(r.currency)}${Number(r.target_price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</td>
-                        <td><span className="s3-curr s3-curr-violet">{r.currency}</span></td>
-                        <td>
-                          {updatingId === r.id ? (
-                            <span className="s3-spin">Saving…</span>
-                          ) : (
-                            <MasterSelect
-                              value={r.sourcing_status ?? ''}
-                              disabled={locked}
-                              onChange={(v) => {
-                                if (v === 'required' || v === 'not_required') void onSourcingChange(r, v);
-                              }}
-                              options={isInactive ? SOURCING_OPTIONS.filter(o => o.value === 'required') : SOURCING_OPTIONS}
-                              placeholder="— Select —"
-                            />
-                          )}
-                        </td>
-                        <td>
-                          {r.sourcing_status === 'required' && (
-                            <span className="s3-set s3-set-required">↗ Required</span>
-                          )}
-                          {r.sourcing_status === 'not_required' && (
-                            <span className="s3-set s3-set-notreq">→ Not Required</span>
-                          )}
-                          {r.sourcing_status === null && (
-                            <span className="s3-set s3-set-none">— not set</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="s3-progress">
-              <span className="s3-progress-label">PROGRESS</span>
-              <div className="s3-progress-bar">
-                <div
-                  className="s3-progress-fill s3-progress-fill-violet"
-                  style={{ width: detailsTotal > 0 ? `${(detailsSet / detailsTotal) * 100}%` : '0%' }}
-                />
-              </div>
-              <span className="s3-progress-count">{detailsSet} / {detailsTotal} set</span>
-            </div>
-          </div>
-        )}
-
-        {tab === 'required' && (
-          <div className="smd-fade-in" key="t-required">
-            <div className="s3-warn">
-              <span className="s3-warn-ico">⚠</span>
-              <span>Complete procurement for all required products before proceeding to the next stage.</span>
-            </div>
-
-            <div className="s3-card s3-card-amber">
-              <div className="s3-card-head s3-card-head-amber">
-                <div className="s3-card-head-left">
-                  <div className="s3-card-icon s3-card-icon-amber">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4">
-                      <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2" />
-                    </svg>
-                  </div>
-                  <div>
-                    <div className="s3-card-title">
-                      Sourcing Required <span className="s3-card-count s3-card-count-amber">{requiredRows.length}</span>
-                    </div>
-                    <div className="s3-card-sub s3-card-sub-italic">
-                      {canGroup
-                        ? 'Check rows and click "Create Group Procurement" to bundle multiple products'
-                        : 'Use the "+ Create" action on the row to start procurement'}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="s3-table-wrap">
-                <table className="s3-table s3-table-amber">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 36, textAlign: 'center' }}>
-                        {(() => {
-                          const selectable = requiredRows.filter(r => r.procurement_id == null).map(r => r.id);
-                          if (!canGroup || locked || selectable.length === 0) return null;
-                          const all  = selectable.every(id => selectedIds.has(id));
-                          const some = selectable.some(id => selectedIds.has(id));
-                          return (
-                            <input
-                              type="checkbox"
-                              className="s3-cb"
-                              ref={el => { if (el) el.indeterminate = some && !all; }}
-                              checked={all}
-                              title={all ? 'Deselect all' : 'Select all'}
-                              onChange={() => setSelectedIds(prev => {
-                                const next = new Set(prev);
-                                if (selectable.every(id => next.has(id))) selectable.forEach(id => next.delete(id));
-                                else selectable.forEach(id => next.add(id));
-                                return next;
-                              })}
-                            />
-                          );
-                        })()}
-                      </th>
-                      <th style={{ width: 50 }}>SR</th>
-                      <th style={{ width: 110 }}>CODE</th>
-                      <th>PRODUCT NAME</th>
-                      <th style={{ width: 90 }}>STATUS</th>
-                      <th style={{ width: 70 }}>QTY</th>
-                      <th style={{ width: 120 }}>TARGET PRICE</th>
-                      <th style={{ width: 80 }}>CURRENCY</th>
-                      <th style={{ width: 120 }}>PROCUREMENT ID</th>
-                      <th style={{ width: 150 }}>SOURCING STATUS</th>
-                      <th style={{ width: 100 }}>VENDOR COUNT</th>
-                      <th style={{ width: 110 }}>ACTION</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {loading && Array.from({ length: 3 }).map((_, i) => (
-                      <tr key={`skr-${i}`} className="smd-fade-in">
-                        <td><span className="smd-skel" style={{ width: 16, height: 16, borderRadius: 4 }} /></td>
-                        <td><span className="smd-skel smd-skel-num" /></td>
-                        <td><span className="smd-skel smd-skel-chip" /></td>
-                        <td><span className="smd-skel smd-skel-name" /></td>
-                        <td><span className="smd-skel smd-skel-pill" /></td>
-                        <td><span className="smd-skel smd-skel-num" /></td>
-                        <td><span className="smd-skel smd-skel-num" /></td>
-                        <td><span className="smd-skel smd-skel-chip" /></td>
-                        <td><span className="smd-skel smd-skel-chip" /></td>
-                        <td><span className="smd-skel smd-skel-btn" /></td>
-                        <td><span className="smd-skel smd-skel-num" /></td>
-                        <td><span className="smd-skel smd-skel-btn" /></td>
-                      </tr>
-                    ))}
-                    {!loading && requiredRows.length === 0 && (
-                      <tr><td colSpan={12} className="s3-empty">No products marked Sourcing Required yet.</td></tr>
-                    )}
-                    {!loading && requiredRows.map((r, idx) => {
-                      const statusLc = (r.product_status ?? '').toLowerCase();
-                      const hasProc = r.procurement_id != null;
-                      return (
-                        <tr key={r.id}>
-                          <td>
-                            {canGroup && (
-                              <input
-                                type="checkbox"
-                                className="s3-cb"
-                                checked={!hasProc && selectedIds.has(r.id)}
-                                disabled={locked || hasProc}
-                                onChange={() => { if (!hasProc) toggleSelect(r.id); }}
-                                title={hasProc ? 'Procurement already created for this product' : undefined}
-                              />
-                            )}
-                          </td>
-                          <td><span className="s3-sr s3-sr-amber">{idx + 1}</span></td>
-                          <td><span className="s3-code s3-code-amber">{formatProductCode(r.product_code) || `P-${String(r.product_id).padStart(3,'0')}`}</span></td>
-                          <td>
-                            <Tooltip label={r.product_name ?? ""} themed maxWidth={420}><div className="s3-prod-name">{r.product_name ?? "—"}</div></Tooltip>
-                            {r.product_category && <Tooltip label={r.product_category.toUpperCase()} themed maxWidth={320}><span className="s3-cat-badge s3-cat-badge-amber" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: '100%' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{r.product_category.toUpperCase()}</span><SegmentNameBadge name={r.product_category} style={{ marginLeft: 0, flexShrink: 0 }} /></span></Tooltip>}
-                          </td>
-                          <td>
-                            <span className={`s3-pill ${statusLc === 'active' ? 's3-pill-active' : 's3-pill-inactive'}`}>
-                              ● {statusLc === 'active' ? 'Active' : statusLc ? 'Inactive' : '—'}
-                            </span>
-                          </td>
-                          <td>{r.quantity != null ? Number(r.quantity).toLocaleString() : '—'}</td>
-                          <td className="s3-price">{r.target_price != null ? `${currencySymbol(r.currency)}${Number(r.target_price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</td>
-                          <td><span className="s3-curr s3-curr-amber">{r.currency}</span></td>
-                          <td>
-                            {hasProc ? (
-                              <button
-                                type="button"
-                                className="s3-proc-pill"
-                                onClick={() => setProcViewId(r.procurement_id)}
-                              >
-                                PROC-{String(r.procurement_id).padStart(3,'0')}
-                              </button>
-                            ) : (
-                              <span className="s3-dash">—</span>
-                            )}
-                          </td>
-                          <td>
-                            {!hasProc && (
-                              <span className="s3-pending">— pending</span>
-                            )}
-                            {hasProc && !r.procurement_done && (
-                              <button
-                                type="button"
-                                className="s3-mark-btn"
-                                onClick={() => void onMarkSourced(r)}
-                                disabled={markingId === r.id || locked}
-                                title={locked ? 'PI is signed — read-only' : undefined}
-                              >
-                                {markingId === r.id ? 'Marking…' : '✓ Mark as Done'}
-                              </button>
-                            )}
-                            {hasProc && r.procurement_done && (
-                              <span className="s3-done">✓ Done</span>
-                            )}
-                          </td>
-                          <td>
-                            {r.vendor_count > 0 ? (
-                              <button
-                                type="button"
-                                className="s3-vendor-count s3-vc-amber"
-                                title="View vendor mappings"
-                                onClick={() => void vendorMaps.openFor(r)}
-                                disabled={vendorMaps.loadingId === r.product_id}
-                              >
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-                                </svg>
-                                {r.vendor_count}
-                              </button>
-                            ) : (
-                              <span className="s3-dash">—</span>
-                            )}
-                          </td>
-                          <td>
-                            {!hasProc && (
-                              <button type="button" className="s3-create-btn" onClick={() => onCreateOne(r)} disabled={locked} title={locked ? 'PI is signed — read-only' : undefined}>
-                                + Create
-                              </button>
-                            )}
-                            {hasProc && (
-                              <span className="s3-created">✓ Created</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="s3-progress s3-progress-amber">
-                <span className="s3-progress-label">PROCUREMENT PROGRESS</span>
-                <div className="s3-progress-bar">
-                  <div
-                    className="s3-progress-fill s3-progress-fill-amber"
-                    style={{ width: requiredRows.length > 0 ? `${(requiredDone / requiredRows.length) * 100}%` : '0%' }}
-                  />
-                </div>
-                <span className="s3-progress-count">{requiredDone} / {requiredRows.length} done</span>
-              </div>
-            </div>
-
-            {canGroup && selectedIds.size >= 2 && !locked && (
-              <div className="s3-cta-row">
-                <button type="button" className="s3-group-btn" onClick={onCreateGroup}>
-                  + Create Group Procurement
-                  <span className="s3-group-count">{selectedIds.size}</span>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {tab === 'not_required' && (
-          <div className="s3-card s3-card-mint smd-fade-in" key="t-notreq">
-            <div className="s3-card-head s3-card-head-mint">
-              <div className="s3-card-head-left">
-                <div className="s3-card-icon s3-card-icon-mint">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4">
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                </div>
-                <div>
-                  <div className="s3-card-title">
-                    Sourcing Not Required <span className="s3-card-count s3-card-count-mint">{notRequiredRows.length}</span>
-                  </div>
-                  <div className="s3-card-sub">These products skip procurement — use “Convert to Sourcing Required” to send one back into sourcing.</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="s3-table-wrap">
-              <table className="s3-table s3-table-mint">
-                <thead>
-                  <tr>
-                    <th style={{ width: 50 }}>SR</th>
-                    <th style={{ width: 110 }}>CODE</th>
-                    <th>PRODUCT NAME</th>
-                    <th style={{ width: 100 }}>STATUS</th>
-                    <th style={{ width: 80 }}>QTY</th>
-                    <th style={{ width: 130 }}>TARGET PRICE</th>
-                    <th style={{ width: 80 }}>CURRENCY</th>
-                    <th style={{ width: 100 }}>VENDOR COUNT</th>
-                    <th style={{ width: 120 }}>STATUS</th>
-                    <th style={{ width: 90, textAlign: 'center' }}>ACTION</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading && Array.from({ length: 2 }).map((_, i) => (
-                    <tr key={`skn-${i}`} className="smd-fade-in">
-                      <td><span className="smd-skel smd-skel-num" /></td>
-                      <td><span className="smd-skel smd-skel-chip" /></td>
-                      <td><span className="smd-skel smd-skel-name" /></td>
-                      <td><span className="smd-skel smd-skel-pill" /></td>
-                      <td><span className="smd-skel smd-skel-num" /></td>
-                      <td><span className="smd-skel smd-skel-num" /></td>
-                      <td><span className="smd-skel smd-skel-chip" /></td>
-                      <td><span className="smd-skel smd-skel-num" /></td>
-                      <td><span className="smd-skel smd-skel-pill" /></td>
-                      <td><span className="smd-skel smd-skel-btn" /></td>
-                    </tr>
-                  ))}
-                  {!loading && notRequiredRows.length === 0 && (
-                    <tr><td colSpan={10} className="s3-empty">No products marked Not Required.</td></tr>
-                  )}
-                  {!loading && notRequiredRows.map((r, idx) => {
-                    const statusLc = (r.product_status ?? '').toLowerCase();
-                    return (
-                      <tr key={r.id}>
-                        <td><span className="s3-sr s3-sr-mint">{idx + 1}</span></td>
-                        <td><span className="s3-code s3-code-mint">{formatProductCode(r.product_code) || `P-${String(r.product_id).padStart(3,'0')}`}</span></td>
-                        <td>
-                          <Tooltip label={r.product_name ?? ""} themed maxWidth={420}><div className="s3-prod-name">{r.product_name ?? "—"}</div></Tooltip>
-                          {r.product_category && <Tooltip label={r.product_category.toUpperCase()} themed maxWidth={320}><span className="s3-cat-badge s3-cat-badge-mint" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: '100%' }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{r.product_category.toUpperCase()}</span><SegmentNameBadge name={r.product_category} style={{ marginLeft: 0, flexShrink: 0 }} /></span></Tooltip>}
-                        </td>
-                        <td>
-                          <span className={`s3-pill ${statusLc === 'active' ? 's3-pill-active' : 's3-pill-inactive'}`}>
-                            ● {statusLc === 'active' ? 'Active' : statusLc ? 'Inactive' : '—'}
-                          </span>
-                        </td>
-                        <td>{r.quantity != null ? Number(r.quantity).toLocaleString() : '—'}</td>
-                        <td className="s3-price">{r.target_price != null ? `${currencySymbol(r.currency)}${Number(r.target_price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</td>
-                        <td><span className="s3-curr s3-curr-mint">{r.currency}</span></td>
-                        <td>
-                          {r.vendor_count > 0 ? (
-                            <button
-                              type="button"
-                              className="s3-vendor-count s3-vc-mint"
-                              title="View vendor mappings"
-                              onClick={() => void vendorMaps.openFor(r)}
-                              disabled={vendorMaps.loadingId === r.product_id}
-                            >
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-                              </svg>
-                              {r.vendor_count}
-                            </button>
-                          ) : (
-                            <span className="s3-dash">—</span>
-                          )}
-                        </td>
-                        <td><span className="s3-skip">Ready</span></td>
-                        <td style={{ textAlign: 'center' }}>
-                          <Tooltip label={locked ? 'PI is signed — read-only' : 'Convert to Sourcing Required'}>
-                            <button
-                              type="button"
-                              className="s3-convert-btn"
-                              onClick={() => void onSourcingChange(r, 'required')}
-                              disabled={updatingId === r.id || locked}
-                              aria-label="Convert to Sourcing Required"
-                            >
-                              {updatingId === r.id ? (
-                                <span className="s3-convert-spin" />
-                              ) : (
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                                  <polyline points="9 14 4 9 9 4" /><path d="M20 20v-7a4 4 0 0 0-4-4H4" />
-                                </svg>
-                              )}
-                            </button>
-                          </Tooltip>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {!embedded && (
-      <div className="smd-stg-foot">
-        <div className={`smd-stg-foot-note ${isReady ? 's3-foot-note-ok' : ''}`}>
-          {isReady ? (
-            <>✓ <strong>Ready :</strong> All checks passed — click Save &amp; Next to advance.</>
-          ) : (
-            <>⚠ <strong>{pendingChecks.length} pending :</strong> Complete sourcing for every product to advance.</>
-          )}
-        </div>
-        <div className="smd-stg-btn-row">
-          <button className="smd-stg-btn" onClick={onPrev} type="button">← Previous</button>
-          <button
-            className="smd-stg-btn smd-stg-btn-primary"
-            onClick={() => void onSaveAndNext()}
-            disabled={advancing}
-            type="button"
-            title="Save & Next"
-          >
-            {advancing ? 'Advancing…' : 'Save & Next →'}
-          </button>
-        </div>
-      </div>
+      {footAction && createPortal(
+        <MasterHeaderButton busy={advancing} onClick={() => void onSaveAndNext()}>
+          {advancing && <span className="mk-spin" aria-hidden="true" />}{advancing ? 'Advancing…' : <>Save &amp; Next{MasterIcon.chevronRight(13, 2.6)}</>}
+        </MasterHeaderButton>,
+        footAction,
       )}
-
-      <CreateProcurementModal
-        open={procModalOpen}
-        leadId={leadId ?? null}
-        leadContext={{
-          oppId:        header.oppId,
-          oppDate:      header.oppDate,
-          customer:     header.customerId ? header.customer : '',
-          customerCode: header.customerId ? header.customerCode : '',
-          country:      header.customerId ? header.country : '',
-          assignedTo:   header.salespersonName,
-          status:       header.qualified ? 'Qualified' : header.disqualified ? 'Disqualified' : 'Pending',
-        }}
-        preSelectedProducts={procModalRows}
-        availableProducts={procurableRows.map(rowToSelected)}
-        onClose={() => { setProcModalOpen(false); setProcModalRows([]); }}
-        onCreated={onProcurementCreated}
-      />
-      <ProcurementDetailsModal
-        open={procViewId != null}
-        procurementId={procViewId}
-        onClose={() => setProcViewId(null)}
-      />
-      <VendorMappingsModal
-        open={vendorMaps.target != null}
-        maps={vendorMaps.maps}
-        productId={vendorMaps.target?.product_id ?? null}
-        productCode={formatProductCode(vendorMaps.target?.product_code) || null}
-        productName={vendorMaps.target?.product_name ?? null}
-        productSegment={vendorMaps.target?.product_category ?? null}
-        targetPrice={vendorMaps.target?.target_price ?? null}
-        currency={vendorMaps.target?.currency ?? null}
-        onClose={vendorMaps.close}
-      />
     </>
   );
 }
-
-const STAGE3_CSS = `
-.smd-stg-head-dot {
-  display: inline-block; width: 6px; height: 6px;
-  border-radius: 50%; background: #22c55e;
-  box-shadow: 0 0 0 2px rgba(34,197,94,.22);
-  margin-right: 6px; vertical-align: middle;
-}
-.s3-ready {
-  border-radius: 12px;
-  margin-bottom: 14px;
-  padding: 12px 14px;
-  border: 1.5px solid transparent;
-}
-.s3-ready-warn {
-  background: linear-gradient(135deg, #fffbeb, #fef3c7);
-  border-color: #fcd34d;
-  color: #78350f;
-}
-.s3-ready-ok {
-  background: linear-gradient(135deg, #ecfdf5, #d1fae5);
-  border-color: #6ee7b7;
-  color: #064e3b;
-  padding: 10px 14px;
-}
-@keyframes s3-ready-shake {
-  0%, 100% { transform: translateX(0); }
-  20%      { transform: translateX(-4px); }
-  40%      { transform: translateX(4px); }
-  60%      { transform: translateX(-3px); }
-  80%      { transform: translateX(3px); }
-}
-.s3-ready-flash {
-  animation: s3-ready-shake .6s ease-in-out 0s 2;
-  box-shadow: 0 0 0 4px rgba(251, 191, 36, .25);
-}
-.s3-ready-head {
-  display: flex; align-items: flex-start; gap: 10px;
-}
-.s3-ready-icon {
-  width: 26px; height: 26px; border-radius: 8px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(255,255,255,.55); color: #b45309;
-  flex-shrink: 0;
-}
-.s3-ready-ok .s3-ready-icon { background: rgba(255,255,255,.65); color: #047857; }
-.s3-ready-text { flex: 1; min-width: 0; }
-.s3-ready-title {
-  font-size: 12.5px; font-weight: 800; letter-spacing: -.2px;
-  line-height: 1.25;
-}
-.s3-ready-sub {
-  font-size: 11px; font-weight: 600; margin-top: 2px;
-  opacity: .85; line-height: 1.4;
-}
-.s3-ready-list {
-  list-style: none; margin: 10px 0 0; padding: 0;
-  display: flex; flex-direction: column; gap: 6px;
-}
-.s3-ready-item {
-  display: flex; align-items: center; gap: 10px;
-  padding: 8px 10px; border-radius: 9px;
-  background: rgba(255,255,255,.65);
-  border: 1px solid rgba(252, 191, 36, .50);
-}
-.s3-ready-dot {
-  width: 7px; height: 7px; border-radius: 50%;
-  background: #d97706;
-  flex-shrink: 0;
-  box-shadow: 0 0 0 3px rgba(217, 119, 6, .18);
-}
-.s3-ready-item-body { flex: 1; min-width: 0; }
-.s3-ready-item-title {
-  font-size: 11.5px; font-weight: 800; color: #78350f;
-  line-height: 1.3;
-}
-.s3-ready-item-sub {
-  font-size: 10.5px; font-weight: 600; color: #92400e;
-  margin-top: 2px; line-height: 1.4;
-}
-.s3-ready-cta {
-  flex-shrink: 0;
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 6px 12px; border-radius: 8px; border: none; cursor: pointer;
-  background: linear-gradient(135deg, #d97706, #b45309);
-  color: #fff;
-  font-family: inherit; font-size: 10.5px; font-weight: 800;
-  box-shadow: 0 2px 6px rgba(217,119,6,.30);
-  transition: all .12s;
-}
-.s3-ready-cta:hover { background: linear-gradient(135deg, #b45309, #92400e); transform: translateY(-1px); }
-
-.s3-foot-note-ok {
-  background: linear-gradient(135deg, #ecfdf5, #d1fae5) !important;
-  border-color: #6ee7b7 !important;
-  color: #047857 !important;
-}
-.s3-foot-note-ok strong { color: #064e3b !important; }
-
-.s3-next-blocked {
-  background: linear-gradient(135deg, #94a3b8, #64748b) !important;
-  box-shadow: 0 2px 6px rgba(100, 116, 139, .30) !important;
-  position: relative;
-}
-.s3-next-blocked:hover {
-  background: linear-gradient(135deg, #64748b, #475569) !important;
-}
-
-.s3-tabs { align-self: flex-start; width: fit-content; max-width: 100%; margin-bottom: 16px; }
-.s3-tabs .dt-tab { height: 40px; font-size: 12.5px; }
-.s3-tab-ico { display: inline-flex; align-items: center; justify-content: center; }
-
-.s3-warn {
-  display: flex; align-items: center; gap: 10px;
-  padding: 11px 16px; margin-bottom: 12px;
-  background: linear-gradient(135deg,#faf5ff,#ede9fe);
-  border: 1.5px solid #ddd6fe; border-radius: 12px;
-  color: #5b21b6; font-size: 12.5px; font-weight: 600;
-}
-.s3-warn-ico {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; border-radius: 7px;
-  background: #ede9fe; color: #6d28d9; font-size: 13px; flex-shrink: 0;
-}
-
-.s3-card {
-  background: #fff;
-  border: 1.5px solid; border-radius: 14px;
-  border-top: 3px solid #7c3aed !important;
-  overflow: hidden;
-}
-.s3-card-violet { border-color: #ddd6fe; }
-.s3-card-amber  { border-color: #ddd6fe; background: linear-gradient(180deg,#faf5ff,#fff); }
-.s3-card-mint   { border-color: #ddd6fe; background: linear-gradient(180deg,#faf5ff,#fff); }
-
-.s3-card-head {
-  position: relative;
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 13px 18px;
-  background: linear-gradient(180deg, #faf5ff, #f5f3ff);
-  border-bottom: 1.5px solid #ede9fe;
-  gap: 12px; flex-wrap: wrap;
-}
-.s3-card-head::before {
-  content: ''; position: absolute; left: 0; top: 0; bottom: 0;
-  width: 4px; background: linear-gradient(180deg, #7c3aed, #6d28d9);
-}
-.s3-card-head-amber {
-  background: linear-gradient(180deg, #faf5ff, #f5f3ff);
-  border-bottom-color: #ede9fe;
-}
-.s3-card-head-mint {
-  background: linear-gradient(180deg, #faf5ff, #f5f3ff);
-  border-bottom-color: #ede9fe;
-}
-
-.s3-card-head-left { display: flex; gap: 10px; align-items: center; }
-.s3-card-icon {
-  width: 30px; height: 30px; border-radius: 9px;
-  display: flex; align-items: center; justify-content: center;
-}
-.s3-card-icon-violet { background: linear-gradient(135deg,#7c3aed,#6d28d9); }
-.s3-card-icon-amber  { background: linear-gradient(135deg,#7c3aed,#6d28d9); }
-.s3-card-icon-mint   { background: linear-gradient(135deg,#7c3aed,#6d28d9); }
-
-.s3-card-title { font-size: 13.5px; font-weight: 800; color: #3b0764; display: flex; align-items: center; gap: 8px; }
-.s3-card-head-amber .s3-card-title { color: #3b0764; }
-.s3-card-head-mint  .s3-card-title { color: #3b0764; }
-.s3-card-count {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px;
-  font-size: 10.5px; font-weight: 800; color: #fff;
-}
-.s3-card-count-violet { background: linear-gradient(135deg,#7c3aed,#6d28d9); }
-.s3-card-count-amber  { background: linear-gradient(135deg,#7c3aed,#6d28d9); }
-.s3-card-count-mint   { background: linear-gradient(135deg,#7c3aed,#6d28d9); }
-
-.s3-card-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; }
-.s3-card-sub-italic { font-style: italic; color: #7c3aed; }
-
-.s3-legend { display: flex; gap: 8px; flex-wrap: wrap; }
-.s3-legend-pill {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 4px 10px; border-radius: 999px;
-  font-size: 10.5px; font-weight: 700; letter-spacing: .02em;
-}
-.s3-legend-pill-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.s3-legend-on  { background: #dcfce7; color: #15803d; }
-.s3-legend-off { background: #fee2e2; color: #b91c1c; }
-
-.s3-table-wrap {
-  overflow-x: auto; background: #fff;
-  border-top: 1px solid #ede9fe;
-  scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
-}
-.s3-table-wrap::-webkit-scrollbar { height: 9px; }
-.s3-table-wrap::-webkit-scrollbar-track { background: transparent; }
-.s3-table-wrap::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
-.s3-table-wrap::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
-.s3-table { width: 100%; min-width: 1040px; border-collapse: collapse; table-layout: fixed; }
-.s3-table thead tr { background: transparent; }
-.s3-table thead th {
-  padding: 11px 14px; text-align: left;
-  font-size: 10px; font-weight: 800; letter-spacing: .09em; color: #fff;
-  background: linear-gradient(180deg, #7c3aed, #6d28d9);
-  border-bottom: 1.5px solid #6d28d9;
-  white-space: nowrap;
-}
-.s3-table-amber { min-width: 1200px; }
-.s3-table-amber thead th {
-  background: linear-gradient(180deg, #7c3aed, #6d28d9);
-  color: #fff;
-  border-bottom: 1.5px solid #6d28d9;
-}
-.s3-table-mint thead tr { background: transparent; }
-.s3-table-mint thead th {
-  background: linear-gradient(180deg, #7c3aed, #6d28d9);
-  color: #fff;
-  border-bottom: 1.5px solid #6d28d9;
-}
-.s3-table tbody tr { transition: background .12s; }
-.s3-table tbody tr:hover { background: #faf5ff; }
-.s3-table-amber tbody tr:hover { background: #faf5ff; }
-.s3-table tbody td {
-  padding: 8px 10px; font-size: 11px; color: #1e293b;
-  border-bottom: 1px solid #f1f5f9; vertical-align: middle;
-  white-space: nowrap;
-}
-.s3-empty { text-align: center; padding: 26px 14px; color: #94a3b8; font-style: italic; }
-
-.s3-sr {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; border-radius: 7px;
-  font-size: 10px; font-weight: 800;
-}
-.s3-sr-violet { background: #ede9fe; color: #6d28d9; }
-.s3-sr-amber  { background: #ede9fe; color: #6d28d9; }
-.s3-sr-mint   { background: #ede9fe; color: #6d28d9; }
-
-.s3-code {
-  display: inline-block; white-space: nowrap;
-  font-family: 'Inter',monospace; font-size: 10px; font-weight: 700;
-  padding: 2px 7px; border-radius: 7px; border: 1.5px solid;
-}
-.s3-code-violet { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
-.s3-code-amber  { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
-.s3-code-mint   { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
-
-.s3-prod-name {
-  font-weight: 700; color: #1e293b; font-size: 12.5px;
-  display: block; max-width: 100%; min-width: 0;
-  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-}
-.s3-cat-badge {
-  display: inline-block; margin-top: 3px;
-  padding: 2px 8px; border-radius: 6px;
-  font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
-  max-width: 100%;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  vertical-align: bottom;
-}
-.s3-cat-badge-violet { background: #ede9fe; color: #6d28d9; }
-.s3-cat-badge-amber  { background: #ede9fe; color: #6d28d9; }
-.s3-cat-badge-mint   { background: #ede9fe; color: #6d28d9; }
-[data-bs-theme="dark"] .s3-cat-badge-violet { background: rgba(124,58,237,.22); color: #c4b5fd; }
-[data-bs-theme="dark"] .s3-cat-badge-amber  { background: rgba(124,58,237,.22); color: #c4b5fd; }
-[data-bs-theme="dark"] .s3-cat-badge-mint   { background: rgba(124,58,237,.22); color: #c4b5fd; }
-
-.s3-pill {
-  display: inline-block; white-space: nowrap;
-  padding: 2px 8px; border-radius: 999px;
-  font-size: 9.5px; font-weight: 800;
-}
-.s3-pill-active   { background: #d1fae5; color: #047857; }
-.s3-pill-inactive { background: #fee2e2; color: #dc2626; }
-.s3-pill-draft    { background: #fef3c7; color: #b45309; }
-
-.s3-price { color: #047857; font-weight: 700; }
-.s3-curr {
-  display: inline-block; padding: 3px 9px; border-radius: 6px;
-  border: 1px solid transparent;
-  font-size: 11px; font-weight: 800;
-}
-.s3-curr-violet { background: #ede9fe; color: #6d28d9; border-color: #ddd6fe; }
-.s3-curr-amber  { background: #ede9fe; color: #6d28d9; border-color: #ddd6fe; }
-.s3-curr-mint   { background: #ede9fe; color: #6d28d9; border-color: #ddd6fe; }
-[data-bs-theme="dark"] .s3-curr-violet { background: rgba(124,58,237,.18); color: #c4b5fd; border-color: rgba(167,139,250,.40); }
-[data-bs-theme="dark"] .s3-curr-amber  { background: rgba(124,58,237,.18); color: #c4b5fd; border-color: rgba(167,139,250,.40); }
-[data-bs-theme="dark"] .s3-curr-mint   { background: rgba(124,58,237,.18); color: #c4b5fd; border-color: rgba(167,139,250,.40); }
-
-.s3-spin { color: #6d28d9; font-style: italic; font-size: 11.5px; }
-
-.s3-set { display: inline-block; padding: 4px 11px; border-radius: 999px; font-size: 10.5px; font-weight: 800; }
-.s3-set-required { background: #fef3c7; color: #b45309; border: 1.5px solid #fcd34d; }
-.s3-set-notreq   { background: #d1fae5; color: #047857; border: 1.5px solid #6ee7b7; }
-.s3-set-none     { color: #94a3b8; font-style: italic; font-weight: 600; background: transparent; border: none; }
-
-.s3-cb {
-  width: 17px; height: 17px; cursor: pointer; accent-color: #6d28d9;
-  margin: 0;
-}
-.s3-cb:disabled { cursor: not-allowed; opacity: .4; }
-.s3-dash { color: #cbd5e1; font-weight: 700; font-size: 13px; }
-.s3-proc-pill {
-  display: inline-block; background: transparent; border: none; cursor: pointer;
-  font-family: 'Inter',monospace; font-size: 11px; font-weight: 800;
-  padding: 3px 11px; border-radius: 999px;
-  background: #ede9fe; color: #6d28d9;
-  border: 1.5px solid #ddd6fe;
-  text-decoration: underline; text-decoration-color: #7c3aed;
-}
-.s3-proc-pill:hover { background: #ddd6fe; }
-.s3-vendor-count {
-  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
-  font-family: inherit; font-size: 12px; font-weight: 800;
-  padding: 4px 12px; border-radius: 999px;
-  border: 1.5px solid transparent;
-  transition: background .15s, transform .12s;
-}
-.s3-vendor-count:hover { transform: translateY(-1px); }
-.s3-vc-amber  { background: #ede9fe; color: #6d28d9; border-color: #ddd6fe; }
-.s3-vc-amber:hover  { background: #ddd6fe; }
-.s3-vc-mint   { background: #ede9fe; color: #6d28d9; border-color: #ddd6fe; }
-.s3-vc-mint:hover   { background: #ddd6fe; }
-[data-bs-theme="dark"] .s3-vc-amber { background: rgba(124,58,237,.18); color: #c4b5fd; border-color: rgba(167,139,250,.40); }
-[data-bs-theme="dark"] .s3-vc-amber:hover { background: rgba(124,58,237,.28); }
-[data-bs-theme="dark"] .s3-vc-mint  { background: rgba(124,58,237,.18); color: #c4b5fd; border-color: rgba(167,139,250,.40); }
-[data-bs-theme="dark"] .s3-vc-mint:hover  { background: rgba(124,58,237,.28); }
-.s3-pending { color: #6d28d9; font-style: italic; font-size: 11.5px; font-weight: 600; }
-.s3-mark-btn {
-  display: inline-flex; align-items: center; gap: 4px;
-  box-sizing: border-box; height: 40px;
-  padding: 0 14px; border: none; cursor: pointer;
-  background: linear-gradient(135deg, #7c3aed, #6d28d9);
-  color: #fff;
-  font-family: inherit; font-size: 11.5px; font-weight: 700;
-  border-radius: 10px;
-  box-shadow: 0 2px 6px rgba(124,58,237,.30);
-  transition: all .12s;
-}
-.s3-mark-btn:hover:not(:disabled) { background: linear-gradient(135deg, #6d28d9, #5b21b6); transform: translateY(-1px); }
-.s3-mark-btn:disabled { opacity: .55; cursor: not-allowed; }
-.s3-done {
-  display: inline-block;
-  padding: 4px 11px; border-radius: 999px;
-  background: #d1fae5; color: #047857;
-  font-size: 10.5px; font-weight: 800;
-}
-.s3-create-btn {
-  display: inline-flex; align-items: center;
-  box-sizing: border-box; height: 40px;
-  padding: 0 16px; border: none; cursor: pointer;
-  background: linear-gradient(135deg, #7c3aed, #6d28d9);
-  color: #fff;
-  font-family: inherit; font-size: 11.5px; font-weight: 700;
-  border-radius: 10px;
-  box-shadow: 0 2px 6px rgba(124,58,237,.30);
-  transition: all .12s;
-}
-.s3-create-btn:hover { background: linear-gradient(135deg, #6d28d9, #5b21b6); transform: translateY(-1px); box-shadow: 0 4px 10px rgba(124,58,237,.40); }
-.s3-created {
-  display: inline-block;
-  padding: 4px 11px; border-radius: 999px;
-  background: transparent; color: #6d28d9;
-  border: 1.5px solid #ddd6fe;
-  font-size: 10.5px; font-weight: 800;
-}
-
-.s3-skip {
-  display: inline-block;
-  padding: 4px 11px; border-radius: 999px;
-  background: #d1fae5; color: #047857;
-  font-size: 10.5px; font-weight: 800;
-}
-
-.s3-convert-btn {
-  width: 40px; height: 40px; padding: 0; box-sizing: border-box;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 1.5px solid #ddd6fe; cursor: pointer;
-  background: linear-gradient(135deg, #faf5ff, #ede9fe);
-  color: #6d28d9;
-  border-radius: 10px;
-  transition: all .12s;
-}
-.s3-convert-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, #7c3aed, #6d28d9);
-  border-color: #6d28d9; color: #fff;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(124,58,237,.35);
-}
-.s3-convert-btn:disabled { opacity: .6; cursor: wait; }
-[data-bs-theme="dark"] .s3-convert-btn {
-  background: rgba(124,58,237,.20);
-  border-color: rgba(167,139,250,.42);
-  color: #c4b5fd;
-}
-[data-bs-theme="dark"] .s3-convert-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, #7c3aed, #6d28d9);
-  border-color: #a78bfa; color: #fff;
-}
-.s3-convert-spin {
-  width: 13px; height: 13px; border-radius: 50%;
-  border: 2px solid rgba(180,83,9,.30); border-top-color: #b45309;
-  animation: s3-convert-rotate .6s linear infinite;
-}
-@keyframes s3-convert-rotate { to { transform: rotate(360deg); } }
-
-.s3-progress {
-  display: flex; align-items: center; gap: 14px;
-  padding: 12px 18px;
-  background: #faf5ff;
-  border-top: 1.5px solid #ede9fe;
-  font-size: 10.5px;
-}
-.s3-progress-amber {
-  background: #faf5ff;
-  border-top-color: #ede9fe;
-}
-.s3-progress-label {
-  font-weight: 800; color: #6d28d9; letter-spacing: .1em;
-}
-.s3-progress-amber .s3-progress-label { color: #6d28d9; }
-.s3-progress-bar {
-  flex: 1; height: 7px;
-  background: #ede9fe; border-radius: 999px; overflow: hidden;
-}
-.s3-progress-amber .s3-progress-bar { background: #ede9fe; }
-.s3-progress-fill { height: 100%; border-radius: 999px; transition: width .25s; }
-.s3-progress-fill-violet { background: linear-gradient(90deg,#7c3aed,#6d28d9); }
-.s3-progress-fill-amber  { background: linear-gradient(90deg,#7c3aed,#6d28d9); }
-.s3-progress-count {
-  font-weight: 800; color: #6d28d9;
-  font-variant-numeric: tabular-nums;
-}
-.s3-progress-amber .s3-progress-count { color: #6d28d9; }
-
-.s3-cta-row { display: flex; justify-content: center; padding: 16px 0 4px; }
-.s3-group-btn {
-  display: inline-flex; align-items: center; justify-content: center;
-  box-sizing: border-box; height: 40px;
-  padding: 0 24px; border: none; cursor: pointer;
-  background: linear-gradient(135deg, #7c3aed, #6d28d9);
-  color: #fff;
-  font-family: inherit; font-size: 11.5px; font-weight: 700;
-  border-radius: 10px;
-  display: inline-flex; align-items: center; gap: 10px;
-  box-shadow: 0 4px 12px rgba(124,58,237,.35);
-}
-.s3-group-btn:hover { background: linear-gradient(135deg, #6d28d9, #5b21b6); transform: translateY(-1px); }
-.s3-group-count {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 24px; height: 24px; padding: 0 8px; border-radius: 999px;
-  background: rgba(255,255,255,.28); color: #fff;
-  font-size: 11.5px; font-weight: 800;
-}
-
-[data-bs-theme="dark"] .s3-card { background: #14102a; }
-[data-bs-theme="dark"] .s3-card-violet { border-color: rgba(167,139,250,.30); }
-[data-bs-theme="dark"] .s3-card-amber  { border-color: rgba(167,139,250,.30); background: #1a1538; }
-[data-bs-theme="dark"] .s3-card-mint   { border-color: rgba(167,139,250,.30); background: #1a1538; }
-[data-bs-theme="dark"] .s3-card-head { background: rgba(124,58,237,.10); border-bottom-color: rgba(167,139,250,.25); }
-[data-bs-theme="dark"] .s3-card-head-amber { background: rgba(124,58,237,.10); border-bottom-color: rgba(167,139,250,.25); }
-[data-bs-theme="dark"] .s3-card-head-mint { background: rgba(124,58,237,.10); border-bottom-color: rgba(167,139,250,.25); }
-[data-bs-theme="dark"] .s3-card-title { color: #ede9fe; }
-[data-bs-theme="dark"] .s3-card-head-amber .s3-card-title { color: #ede9fe; }
-[data-bs-theme="dark"] .s3-card-head-mint .s3-card-title { color: #ede9fe; }
-[data-bs-theme="dark"] .s3-card-sub { color: rgba(196,181,253,.55); }
-[data-bs-theme="dark"] .s3-table-wrap { background: #14102a; border-top-color: rgba(167,139,250,.20); scrollbar-color: rgba(148,163,184,.45) transparent; }
-[data-bs-theme="dark"] .s3-table-wrap::-webkit-scrollbar-thumb { background: rgba(148,163,184,.45); }
-[data-bs-theme="dark"] .s3-table-wrap::-webkit-scrollbar-thumb:hover { background: rgba(148,163,184,.65); }
-[data-bs-theme="dark"] .s3-table thead tr { background: transparent; }
-[data-bs-theme="dark"] .s3-table-amber thead th { background: linear-gradient(180deg, #7c3aed, #6d28d9); color: #fff; border-bottom-color: #6d28d9; }
-[data-bs-theme="dark"] .s3-table tbody td { color: #ede9fe; border-bottom-color: rgba(167,139,250,.18); }
-[data-bs-theme="dark"] .s3-table tbody tr:hover { background: rgba(124,58,237,.12); }
-[data-bs-theme="dark"] .s3-table-amber tbody tr:hover { background: rgba(124,58,237,.12); }
-[data-bs-theme="dark"] .s3-sr-violet { background: rgba(124,58,237,.22); color: #c4b5fd; }
-[data-bs-theme="dark"] .s3-sr-amber  { background: rgba(124,58,237,.22); color: #c4b5fd; }
-[data-bs-theme="dark"] .s3-sr-mint   { background: rgba(124,58,237,.22); color: #c4b5fd; }
-[data-bs-theme="dark"] .s3-code-violet { background: rgba(124,58,237,.18); color: #c4b5fd; border-color: rgba(167,139,250,.40); }
-[data-bs-theme="dark"] .s3-code-amber  { background: rgba(124,58,237,.18); color: #c4b5fd; border-color: rgba(167,139,250,.40); }
-[data-bs-theme="dark"] .s3-code-mint   { background: rgba(124,58,237,.18); color: #c4b5fd; border-color: rgba(167,139,250,.40); }
-[data-bs-theme="dark"] .s3-prod-name { color: #ede9fe; }
-[data-bs-theme="dark"] .s3-empty { color: rgba(196,181,253,.55); }
-[data-bs-theme="dark"] .s3-pill-active   { background: rgba(16,185,129,.18); color: #6ee7b7; }
-[data-bs-theme="dark"] .s3-pill-inactive { background: rgba(239,68,68,.18); color: #fca5a5; }
-[data-bs-theme="dark"] .s3-pill-draft    { background: rgba(245,158,11,.18); color: #fde68a; }
-[data-bs-theme="dark"] .s3-legend-on  { background: rgba(34,197,94,.18); color: #86efac; }
-[data-bs-theme="dark"] .s3-legend-off { background: rgba(239,68,68,.18); color: #fca5a5; }
-[data-bs-theme="dark"] .s3-price { color: #6ee7b7; }
-[data-bs-theme="dark"] .s3-set-required { background: rgba(252,191,36,.18); color: #fde68a; border-color: rgba(252,191,36,.40); }
-[data-bs-theme="dark"] .s3-set-notreq   { background: rgba(110,231,183,.18); color: #6ee7b7; border-color: rgba(110,231,183,.40); }
-[data-bs-theme="dark"] .s3-set-none     { color: rgba(196,181,253,.45); }
-[data-bs-theme="dark"] .s3-progress { background: rgba(124,58,237,.12); border-top-color: rgba(167,139,250,.25); }
-[data-bs-theme="dark"] .s3-progress-amber { background: rgba(124,58,237,.12); border-top-color: rgba(167,139,250,.25); }
-[data-bs-theme="dark"] .s3-progress-label { color: #c4b5fd; }
-[data-bs-theme="dark"] .s3-progress-amber .s3-progress-label { color: #c4b5fd; }
-[data-bs-theme="dark"] .s3-progress-bar { background: rgba(167,139,250,.20); }
-[data-bs-theme="dark"] .s3-progress-amber .s3-progress-bar { background: rgba(167,139,250,.20); }
-[data-bs-theme="dark"] .s3-progress-count { color: #c4b5fd; }
-[data-bs-theme="dark"] .s3-progress-amber .s3-progress-count { color: #c4b5fd; }
-[data-bs-theme="dark"] .s3-warn { background: rgba(124,58,237,.14); border-color: rgba(167,139,250,.40); color: #c4b5fd; }
-[data-bs-theme="dark"] .s3-warn-ico { background: rgba(124,58,237,.22); color: #c4b5fd; }
-[data-bs-theme="dark"] .s3-pending { color: #c4b5fd; }
-[data-bs-theme="dark"] .s3-done    { background: rgba(16,185,129,.18); color: #6ee7b7; }
-[data-bs-theme="dark"] .s3-skip    { background: rgba(16,185,129,.18); color: #6ee7b7; }
-[data-bs-theme="dark"] .s3-created { color: #c4b5fd; border-color: rgba(167,139,250,.40); }
-[data-bs-theme="dark"] .s3-dash    { color: rgba(167,139,250,.40); }
-[data-bs-theme="dark"] .s3-proc-pill { background: rgba(124,58,237,.18); color: #c4b5fd; border-color: rgba(167,139,250,.45); }
-[data-bs-theme="dark"] .s3-proc-pill:hover { background: rgba(124,58,237,.28); }
-
-[data-bs-theme="dark"] .s3-ready-warn {
-  background: linear-gradient(135deg, rgba(252,191,36,.10), rgba(252,191,36,.18));
-  border-color: rgba(252,191,36,.40);
-  color: #fbbf24;
-}
-[data-bs-theme="dark"] .s3-ready-ok {
-  background: linear-gradient(135deg, rgba(16,185,129,.10), rgba(16,185,129,.18));
-  border-color: rgba(110,231,183,.40);
-  color: #6ee7b7;
-}
-[data-bs-theme="dark"] .s3-ready-icon {
-  background: rgba(252,191,36,.18); color: #fde68a;
-}
-[data-bs-theme="dark"] .s3-ready-ok .s3-ready-icon {
-  background: rgba(16,185,129,.18); color: #6ee7b7;
-}
-[data-bs-theme="dark"] .s3-ready-item {
-  background: rgba(20,16,42,.55);
-  border-color: rgba(252,191,36,.35);
-}
-[data-bs-theme="dark"] .s3-ready-item-title { color: #fde68a; }
-[data-bs-theme="dark"] .s3-ready-item-sub   { color: #fbbf24; }
-[data-bs-theme="dark"] .s3-ready-dot {
-  background: #fbbf24;
-  box-shadow: 0 0 0 3px rgba(251,191,36,.25);
-}
-[data-bs-theme="dark"] .s3-ready-cta {
-  background: linear-gradient(135deg, #f59e0b, #b45309);
-  box-shadow: 0 2px 8px rgba(245,158,11,.40);
-}
-[data-bs-theme="dark"] .s3-foot-note-ok {
-  background: linear-gradient(135deg, rgba(16,185,129,.12), rgba(16,185,129,.20)) !important;
-  border-color: rgba(110,231,183,.40) !important;
-  color: #6ee7b7 !important;
-}
-[data-bs-theme="dark"] .s3-foot-note-ok strong { color: #a7f3d0 !important; }
-[data-bs-theme="dark"] .s3-next-blocked {
-  background: linear-gradient(135deg, #475569, #334155) !important;
-  box-shadow: 0 2px 6px rgba(15,23,42,.50) !important;
-  color: #cbd5e1 !important;
-}
-[data-bs-theme="dark"] .s3-next-blocked:hover {
-  background: linear-gradient(135deg, #334155, #1e293b) !important;
-}
-`;
