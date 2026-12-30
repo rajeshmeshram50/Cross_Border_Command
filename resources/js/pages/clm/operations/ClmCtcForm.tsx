@@ -49,7 +49,7 @@ import CtcESignRequest from './CtcESignRequest';
 import { sentStamp } from './ctcListKit';
 import { type Clarification } from './clmOpsData';
 import { MasterHeaderButton, MasterFormGrid, MasterField, MasterInput, MasterDateField, MasterPicker, MasterIcon, MkClip, MkPill } from '../../../components/master-kit';
-import CtcFormHeader from './CtcFormHeader';
+import CtcFormHeader, { CtcPanel as Panel, CtcPanelRail as CollapsedBar } from './CtcFormHeader';
 import CtcFormFooter from './CtcFormFooter';
 import ClmDocTypeModal, { nextSeqCode } from '../document-masters/ClmDocTypeModal';
 import CtcApprovalPopup from './CtcApprovalPopup';
@@ -1651,33 +1651,3 @@ function useSignedFiles(signatureRequestId?: number | null, signedUrl?: string) 
   return { viewing: busy === 'view', downloading: busy === 'dl', dlCert: busy === 'cert', viewSigned, downloadSigned, downloadCertificate };
 }
 
-function Panel({ title, sub, children, onCollapse, collapseDir, icon }: { title: string; sub?: string; children: React.ReactNode; onCollapse?: () => void; collapseDir?: 'left' | 'right'; icon?: React.ReactNode }) {
-  return (
-    <div className="cfp">
-      <div className={`cfp-hd${onCollapse ? ' is-click' : ''}`} onClick={onCollapse} title={onCollapse ? `Hide ${title}` : undefined}>
-        <span className="cfp-ico">{icon ?? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></svg>}</span>
-        <span className="cfp-t"><b>{title}</b>{sub && <small>{sub}</small>}</span>
-        {onCollapse && (
-          <span className="cfp-chev" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">{collapseDir === 'right' ? <polyline points="9 18 15 12 9 6" /> : <polyline points="15 18 9 12 15 6" />}</svg>
-          </span>
-        )}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function CollapsedBar({ title, dir, onExpand, icon }: { title: string; dir: 'left' | 'right'; onExpand: () => void; icon?: React.ReactNode }) {
-  return (
-    <Tooltip label={`Show ${title}`}>
-      <div className="cfp cfp-rail" role="button" tabIndex={0} onClick={onExpand} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onExpand(); } }}>
-        <span className="cfp-ico">{icon ?? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></svg>}</span>
-        <span className="cfp-rail__t">{title}</span>
-        <span className="cfp-chev" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">{dir === 'left' ? <polyline points="9 18 15 12 9 6" /> : <polyline points="15 18 9 12 15 6" />}</svg>
-        </span>
-      </div>
-    </Tooltip>
-  );
-}
