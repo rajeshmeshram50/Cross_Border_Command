@@ -555,6 +555,7 @@ html[data-bs-theme="dark"] .so-ldm-owner { --mk-grad-btn: linear-gradient(rgba(3
 html[data-bs-theme="dark"] .so-slw-bar-box { background: linear-gradient(120deg, #0b2530 0%, #0c3340 55%, #0b4152 100%); box-shadow: 0 18px 44px -10px rgba(0, 0, 0, .75); color: #e2f4f8; border: 1px solid rgba(103, 232, 249, .28); }
 html[data-bs-theme="dark"] .so-slw-bar-count { background: rgba(34, 211, 238, .14); color: var(--mk-label); border: 1px solid rgba(103, 232, 249, .35); }
 html[data-bs-theme="dark"] .so-slw-bar-id { border: 1px solid rgba(103, 232, 249, .28); background: rgba(34, 211, 238, .1); color: #a5f3fc; }
+html[data-bs-theme="dark"] .so-ldm-key .mk-badge--solid { color: #fff; box-shadow: none; }
 html[data-bs-theme="dark"] .so-slw-bar-more { color: var(--mk-label); }
 html[data-bs-theme="dark"] .so-slw-bar-line { background: rgba(103, 232, 249, .22); }
 html[data-bs-theme="dark"] .mk-pop-hd__btn.is-on.so-slw-bar-main { border: 1px solid rgba(103, 232, 249, .3); background: linear-gradient(120deg, var(--mk-teal-700), var(--mk-teal-600)); color: #fff; }
