@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import '../../salesOpportunities.css';
 
 /* ─────────────────────────────────────────────────────────────────────────
  * RupeeRain — a self-contained canvas "money rain" celebration overlay.
@@ -227,14 +228,7 @@ export default function RupeeRain() {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      style={{
-        position: 'absolute',
-        inset: 0,
-        width: '100%',
-        height: '100%',
-        pointerEvents: 'none',
-        zIndex: 10,
-      }}
+      className="so-rain"
     />
   );
 }
