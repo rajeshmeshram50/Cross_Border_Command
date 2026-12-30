@@ -1012,8 +1012,10 @@ export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, 
 
 export type ShipSendOwner = { name?: string | null; code?: string | null; email?: string | null; id?: number | null } | null;
 
-export function ShipmentDocSendForSignature({ vault, deal, target, onClose, onSent }: {
+export function ShipmentDocSendForSignature({ vault, context, deal, target, onPreparing, onClose, onSent }: {
   vault: 'Customer' | 'Consignee';
+  context?: string;
+  onPreparing?: (on: boolean) => void;
   deal?: ShipSendDeal | null;
   target: { leadId: number | null; doc: VaultShipmentDoc; docs?: VaultShipmentDoc[]; party: ShipmentSendParty; customer?: ShipSendOwner; consignee?: ShipSendOwner } | null;
   onClose: () => void;
@@ -1257,10 +1259,11 @@ export function ShipmentDocSendForSignature({ vault, deal, target, onClose, onSe
   }, [target]);
 
   const preparing = !!target && !esign;
+  useEffect(() => { onPreparing?.(preparing); }, [preparing, onPreparing]);
 
   return (
     <>
-      {preparing && createPortal(
+      {preparing && !onPreparing && createPortal(
         <div className="evv-prep" role="status">
           <div className="evv-prep__box">
             <i className="ri-loader-4-line" aria-hidden />
@@ -1274,6 +1277,7 @@ export function ShipmentDocSendForSignature({ vault, deal, target, onClose, onSe
           <VaultESignRequest
             zIndex={VAULT_POPUP_Z}
             vault={vault}
+            context={context}
             refs={esign.refs}
             docs={esign.docs}
             parties={esign.parties}

@@ -53,6 +53,7 @@ export type VaultESignBoxes = Record<string, ESignBoxes>;
 
 type Props = {
   vault: string;
+  context?: string;
   refs: VaultESignRefs;
   docs: VaultESignDoc[];
   parties: Record<string, VaultESignParty>;
@@ -276,7 +277,7 @@ export default function VaultESignRequest(p: Props) {
     <ESignRequest
       ariaLabel="e-Signature Request"
       zIndex={p.zIndex}
-      kicker={`${p.vault} Evidence Vault · Case to Case`}
+      kicker={`${p.vault} Evidence Vault · ${p.context ?? 'Case to Case'}`}
       cards={<>
         <ESignCard icon={VAULT_ICON.truck} label="Shipment ID" value={r.shipment || undefined} sub={dmy(r.shipmentDate)} />
         <ESignCard icon={VAULT_ICON.target} label="Opportunity ID" value={r.opportunity || undefined} sub={dmy(r.opportunityDate)} />

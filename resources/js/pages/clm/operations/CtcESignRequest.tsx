@@ -558,7 +558,7 @@ export function ESignRequest(p: ESignRequestProps) {
             {signers.map((s, si) => {
               const list = boxes[s.key] ?? [];
               return (
-                <div key={s.key} className={`esr-party${active?.key === s.key ? ' is-on' : ''}`}>
+                <div key={s.key} className="esr-party">
                   <div className="esr-party__hd">
                     <span className="esr-party__ic">{s.isOrg ? I.org : I.user}</span>
                     <div className="esr-party__t"><small>{s.label ?? s.role}{s.code && <span className="esr-code">{s.code}</span>}</small><b title={s.title || s.name}>{s.name}</b>{s.lines}{s.warn && <em className="is-x">{s.warn}</em>}</div>
@@ -568,7 +568,7 @@ export function ESignRequest(p: ESignRequestProps) {
                     {list.length ? <>
                       <div className="esr-mf__hd"><span>{I.pen}{list.length} signature field{list.length === 1 ? '' : 's'}</span></div>
                       {list.map((b, bi) => (
-                        <div key={bi} className={`esr-mf__row${active?.key === s.key && active.idx === bi ? ' is-on' : ''}`}>
+                        <div key={bi} className="esr-mf__row">
                           <span className="esr-mf__no">{bi + 1}</span>
                           <span className="esr-mf__t"><b>Field {bi + 1}</b><small>Page {b.page + 1} · {Math.round(b.width)}×{Math.round(b.height)}</small></span>
                           <button type="button" className="esr-ib" title="Show on page" onClick={() => locate(s.key, bi)}>{I.loc}</button>
