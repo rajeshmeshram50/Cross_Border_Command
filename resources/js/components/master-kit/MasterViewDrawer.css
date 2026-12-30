@@ -101,7 +101,7 @@
 .mk-vw-hd__cat em { color: rgba(255, 255, 255, .75); font-size: 11px; font-style: normal; font-weight: 500; }
 .mk-vw-hd__sep { width: 1px; height: 16px; background: rgba(255, 255, 255, .4); }
 .mk-vw-hd__chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.mk-vw-st { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 999px; font: 600 10.5px/1 'DM Sans', sans-serif; }
+.mk-vw-st { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 999px; font: 700 10.5px/1 'DM Sans', sans-serif; }
 .mk-vw-st i { width: 6px; height: 6px; border-radius: 50%; }
 .mk-vw-st--ok { border: 1px solid #a7f3d0; background: #d1fae5; color: #047857; }
 .mk-vw-st--ok i { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); }
@@ -166,7 +166,7 @@
   border-radius: 7px;
   background: #ecfeff;
   color: #0e7490;
-  font: 600 10.5px/1 'DM Sans', sans-serif;
+  font: 700 10.5px/1 'DM Sans', sans-serif;
   white-space: nowrap;
 }
 .mk-vw-chip em {
@@ -290,7 +290,7 @@
   height: 40px;
   padding: 0 22px;
   border-radius: 13px;
-  font: 800 13px/1 var(--font-sans);
+  font: 800 11.5px/1 var(--font-sans);
   cursor: pointer;
   transition: transform .15s, box-shadow .15s, background .15s, border-color .15s;
 }
@@ -308,7 +308,7 @@
 
 /* Header chips */
 .mk-vw-hd__chips > :is(.mk-pill, .mk-vw-st) { padding-top: 2px; }
-.mk-vw-hd .mk-pill { font-weight: 600; box-shadow: none; }
+.mk-vw-hd .mk-pill { box-shadow: none; }
 
 /* View tabs: smaller icons and a ringed count pill. */
 .mk-vw-tabs .mk-tab__ico svg { width: 13px; height: 13px; }

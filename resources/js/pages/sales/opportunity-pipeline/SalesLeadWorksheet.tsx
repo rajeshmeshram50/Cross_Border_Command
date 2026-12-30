@@ -631,6 +631,7 @@ export default function SalesLeadWorksheet() {
       render: l => (
         <MkActions>
           {canAssign && !l.readOnly && <MkAction icon={ASSIGN_ICON} label={l.ownerId ? 'Reassign Lead' : 'Assign Lead'} onClick={() => openAssign('single', [l])} />}
+          <MkAction soft icon={I.eyeWide(15)} label="View Lead Details" onClick={() => setPopup({ kind: 'details', lead: l })} />
         </MkActions>
       ),
     },
@@ -742,6 +743,10 @@ export default function SalesLeadWorksheet() {
         {popup?.kind === 'assign' && (
           <AssignLeadsModal mode={popup.mode} leads={popup.leads} accountLabels={accounts} totalLeads={totalLeads} onAccountsOpen={loadAccounts} salespeople={people ?? []} loadingPeople={!people}
             onRemove={dropFromPopup} onClose={() => setPopup(null)} onAssigned={refreshList} />
+        )}
+        {popup?.kind === 'details' && (
+          <LeadDetailsModal lead={popup.lead} ownerRole={popup.lead.ownerId ? roles.get(popup.lead.ownerId) : undefined}
+            onAssign={canAssign && !popup.lead.readOnly ? () => openAssign('single', [popup.lead]) : undefined} onClose={() => setPopup(null)} />
         )}
       </Suspense>
     </MasterPage>
