@@ -587,6 +587,7 @@ export default function SalesLeadWorksheet() {
           <>
             <MasterHeaderButton onClick={() => setPopup({ kind: 'add' })}>{I.plus(13, 2.8)}Add New Lead</MasterHeaderButton>
             {canAssign && <MasterHeaderButton onClick={() => openAssign('filters')}>{ASSIGN_ICON}Assign Lead</MasterHeaderButton>}
+            {canDistribute && <MasterHeaderButton onClick={() => navigate('/sales/lead-distribution')}>{SHARE_ICON}Lead Distribution</MasterHeaderButton>}
           </>
         )}
       />

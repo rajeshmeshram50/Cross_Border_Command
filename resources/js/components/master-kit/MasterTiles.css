@@ -55,7 +55,7 @@ button.mk-kpi:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
 .mk-ban__t > em { display: inline-flex; align-items: center; gap: 5px; width: max-content; margin-top: 4px; padding: 3px 9px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 999px; background: rgba(255, 255, 255, .16); font-size: 10.5px; font-style: normal; font-weight: 800; }
 :is(.mk-ban__btn, .mk-ban__back) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex-shrink: 0; border: 1px solid rgba(255, 255, 255, .32); background: rgba(255, 255, 255, .16); color: #fff; cursor: pointer; transition: background .15s; }
 :is(.mk-ban__btn, .mk-ban__back):hover { background: rgba(255, 255, 255, .3); }
-.mk-ban__btn { height: 26px; padding: 0 10px; border-radius: 999px; font: 800 10.5px/1 var(--mk-font); }
+.mk-ban__btn { height: 26px; padding: 0 10px; border-radius: 999px; font: 800 11.5px/1 var(--mk-font); }
 .mk-ban__back { width: 32px; height: 32px; padding: 0; border-radius: 10px; }
 .mk-ban__stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .mk-ban__stats span { display: flex; flex-direction: column; align-items: center; padding: 7px 4px; border: 1px solid rgba(255, 255, 255, .22); border-radius: 11px; background: rgba(255, 255, 255, .13); color: rgba(255, 255, 255, .8); font-size: 9.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }

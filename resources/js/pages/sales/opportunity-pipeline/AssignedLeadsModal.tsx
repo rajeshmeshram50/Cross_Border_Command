@@ -1,753 +1,234 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import api from '../../../api';
+import { useNavigate } from 'react-router-dom';
+import { VaultStatCard } from '../../../components/evidence-vault/VaultStatCard';
+import { Shimmer } from '../../../components/ui/Shimmer';
+import { LeadTableSkeleton, LINE, initialsOf, keyOf } from './leadMeta';
 import { useToast } from '../../../contexts/ToastContext';
-import { useNavigateContext } from '../../../components/App';
-import LeadsKpiModal, { type KpiFilter } from './LeadsKpiModal';
-import TableFooter from '../../../components/ui/TableFooter';
-
+import {
+  MasterHeader, MasterHeaderButton, MasterIcon, MasterListEmpty, MasterPage, MasterPanel, MasterScrollArea, MasterSearch,
+  MasterTable, MasterToolbar, MasterToolbarTitle, MkAction, MkActions, MkCount, MkDash, MkEntity, MkPill, MkSr, MkSubLine, MkSubLines, MkTag,
+  TableFooter, type MasterColumn,
+} from '../../../components/master-kit';
+import './salesOpportunities.css';
 
 type Row = {
-  salesperson_id:        number;
-  salesperson_name:      string;
-  salesperson_code:      string;
-  department:            string | null;
-  designation:           string | null;
-  primary_role:          string | null;
-  ancillary_role:        string | null;
-  reporting_manager:     string | null;
-  email:                 string | null;
-  total_assigned_leads:  number;
-  platform_counts:       Record<string, number>;
-  is_active?:            boolean;
+  salesperson_id: number;
+  salesperson_name: string;
+  salesperson_code: string;
+  department: string | null;
+  designation: string | null;
+  primary_role: string | null;
+  ancillary_role: string | null;
+  reporting_manager: string | null;
+  total_assigned_leads: number;
+  is_active?: boolean;
 };
-
-type Summary = {
-  total_sales_persons: number;
-  total_leads:         number;
-  assigned_leads:      number;
-  unassigned_leads:    number;
+type Summary = { total_sales_persons: number; total_leads: number; assigned_leads: number; unassigned_leads: number };
+type Person = {
+  name: string;
+  code?: string;
+  role?: string | null;
+  ancillary?: string | null;
+  designation?: string | null;
+  department?: string | null;
+  active?: boolean;
 };
+type Kpi = ComponentProps<typeof VaultStatCard>;
 
-export default function AssignedLeadsModal() {
+const I = MasterIcon;
+const icon = (body: ReactNode, size = 17) => <svg {...LINE} width={size} height={size}>{body}</svg>;
+const SHARE_ICON = icon(<><circle cx="12" cy="5" r="3" /><circle cx="5" cy="19" r="3" /><circle cx="19" cy="19" r="3" /><line x1="12" y1="8" x2="6.5" y2="16.5" /><line x1="12" y1="8" x2="17.5" y2="16.5" /></>);
+const ASSIGNED_ICON = icon(<><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><polyline points="17 11 19 13 23 9" /></>);
+const UNASSIGNED_ICON = icon(<><circle cx="12" cy="8" r="4" /><path d="M4 21v-1a6 6 0 0 1 9-5.2" /><line x1="17" y1="15" x2="22" y2="20" /><line x1="22" y1="15" x2="17" y2="20" /></>);
+const BARS_ICON = icon(<><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /></>);
+const TREND_ICON = icon(<><polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" /></>);
+const CASE_ICON = icon(<><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></>, 11);
+const OFFICE_ICON = icon(<><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01" /></>, 11);
+
+
+const LEADER = /\b(lead|leader|head)\b/i;
+const share = (part: number, whole: number) => (whole > 0 ? Math.round((100 * part) / whole) : 0);
+const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+
+function personCell(p: Person) {
+  return (
+    <div className="so-asd-person">
+      <MkEntity size="lg" icon={initialsOf(p.name)} title={p.name} fit
+        extra={
+          <>
+            {p.code && <MkTag>{p.code}</MkTag>}
+            {p.role && <MkPill tone="cyan" icon={LEADER.test(p.role) ? I.star(11, 2.3) : I.user(11, 2.3)} title={p.ancillary ? `Ancillary role: ${p.ancillary}` : undefined}>{p.role}</MkPill>}
+            {p.active === false && <MkPill tone="red" title="This user is deactivated. Reassign their leads.">Inactive</MkPill>}
+          </>
+        }>
+        {(p.designation || p.department) && (
+          <MkSubLines>
+            {[
+              p.designation && <MkSubLine key="designation" icon={CASE_ICON} title={p.designation}>{p.designation}</MkSubLine>,
+              p.department && <MkSubLine key="department" icon={OFFICE_ICON} title={p.department}>{p.department}</MkSubLine>,
+            ]}
+          </MkSubLines>
+        )}
+      </MkEntity>
+      {p.active !== undefined && <i className={`so-asd-online ${p.active ? 'so-asd-online-on' : 'so-asd-online-off'}`} />}
+    </div>
+  );
+}
+
+const toPerson = (r: Row): Person => ({
+  name: r.salesperson_name, code: r.salesperson_code, role: r.primary_role, ancillary: r.ancillary_role,
+  designation: r.designation, department: r.department, active: r.is_active !== false,
+});
+
+export default function LeadDistribution() {
   const toast = useToast();
-  const { navigate } = useNavigateContext();
+  const navigate = useNavigate();
   const [rows, setRows] = useState<Row[]>([]);
-  const [summary, setSummary] = useState<Summary>({
-    total_sales_persons: 0, total_leads: 0, assigned_leads: 0, unassigned_leads: 0,
-  });
+  const [summary, setSummary] = useState<Summary>({ total_sales_persons: 0, total_leads: 0, assigned_leads: 0, unassigned_leads: 0 });
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  const [kpiModal, setKpiModal] = useState<{ title: string; filter: KpiFilter } | null>(null);
-
-  const onClose = () => navigate('sales.workplace');
-  const onViewLeads = (sp: { id: number; name: string; emp?: string | null; mgr?: string | null }) => {
-    navigate('sales.leads_details', {
-      salespersonId:   sp.id,
-      salespersonName: sp.name,
-      salespersonEmp:  sp.emp ?? undefined,
-      salespersonMgr:  sp.mgr ?? undefined,
-    });
-  };
-
   useEffect(() => {
-    setLoading(true);
-    api.get<{ status: boolean; summary: Summary; platforms: string[]; data: Row[] }>(
-      '/sales/leads/salesperson-summary',
-    )
+    let live = true;
+    api.get<{ summary?: Summary; data?: Row[] }>('/sales/leads/salesperson-summary')
       .then(({ data }) => {
+        if (!live) return;
         setRows(data.data ?? []);
-        if (data.summary && typeof data.summary === 'object') {
-          setSummary(data.summary);
-        }
+        if (data.summary) setSummary(data.summary);
       })
-      .catch(() => toast.error('Load failed', 'Could not load assigned-leads summary'))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!live) return;
+        setFailed(true);
+        toast.error('Load failed', 'Could not load the lead distribution');
+      })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
   }, [toast]);
 
-  const leadRows   = rows;
-  const totalCount = leadRows.length;
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-  const safePage   = Math.min(page, totalPages);
-  const startIdx   = totalCount === 0 ? 0 : (safePage - 1) * pageSize;
-  const endIdx     = Math.min(startIdx + pageSize, totalCount);
-  const pageRows   = leadRows.slice(startIdx, endIdx);
+  const managers = useMemo(() => {
+    const byName = new Map<string, Row | null>();
+    for (const r of rows) {
+      const key = keyOf(r.salesperson_name);
+      byName.set(key, byName.has(key) ? null : r);
+    }
+    const map = new Map<string, Person>();
+    for (const r of rows) {
+      const name = r.reporting_manager;
+      if (!name || map.has(name)) continue;
+      const match = byName.get(keyOf(name));
+      map.set(name, match ? toPerson(match) : { name });
+    }
+    return map;
+  }, [rows]);
 
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+  const found = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(r => {
+      const m = r.reporting_manager ? managers.get(r.reporting_manager) : undefined;
+      return [r.salesperson_name, r.salesperson_code, r.primary_role, r.ancillary_role, r.designation, r.department, m?.name, m?.code, m?.role, m?.designation]
+        .filter(Boolean).join(' ').toLowerCase().includes(q);
+    });
+  }, [rows, managers, search]);
+
+  const pages = Math.max(1, Math.ceil(found.length / pageSize));
+  const current = Math.min(page, pages);
+  const start = (current - 1) * pageSize;
+  const pageRows = found.slice(start, start + pageSize);
+
+  const kpis = useMemo<Kpi[]>(() => {
+    const { total_leads: total, assigned_leads: assigned, unassigned_leads: unassigned } = summary;
+    const people = rows.length;
+    const active = rows.filter(r => r.is_active !== false).length;
+    const loads = rows.map(r => r.total_assigned_leads);
+    const highest = people ? Math.max(...loads) : 0;
+    const lowest = people ? Math.min(...loads) : 0;
+    const top = highest > 0 ? rows.find(r => r.total_assigned_leads === highest) : undefined;
+    const average = people ? loads.reduce((sum, n) => sum + n, 0) / people : 0;
+    const managerCount = new Set(rows.flatMap(r => (r.reporting_manager ? [keyOf(r.reporting_manager)] : []))).size;
+    return [
+      {
+        tone: 'sky', icon: I.users(16, 2.2), label: 'Total Sales Persons', value: people, total: people, pct: share(active, people), caption: `${active} of ${people} active`,
+        split: { done: active, doneLabel: 'active', open: managerCount, openLabel: managerCount === 1 ? 'manager' : 'managers', plain: true },
+      },
+      {
+        tone: 'teal', icon: I.target(16, 2.2), label: 'Total Leads', value: total, total, caption: 'From all sources',
+        split: { done: assigned, doneLabel: 'assigned', open: unassigned, openLabel: 'unassigned', plain: !unassigned },
+      },
+      {
+        tone: 'green', icon: ASSIGNED_ICON, label: 'Assigned Leads', value: assigned, total,
+        status: { text: !total ? 'No leads yet' : assigned >= unassigned ? 'On track' : 'Behind', bad: assigned < unassigned },
+      },
+      {
+        tone: 'rose', icon: UNASSIGNED_ICON, label: 'Unassigned Leads', value: unassigned, total,
+        status: { text: unassigned > 0 ? 'Action needed' : 'None pending', bad: unassigned > 0 },
+      },
+      {
+        tone: 'violet', icon: BARS_ICON, label: 'Avg Leads / Person', value: Math.round(average * 10) / 10, total: highest, caption: `Across ${plural(people, 'salesperson')}`,
+        split: { done: lowest, doneLabel: 'lowest', open: highest, openLabel: 'highest', plain: true },
+      },
+      {
+        tone: 'amber', icon: TREND_ICON, label: 'Highest Load', value: highest, total, caption: top ? `${top.salesperson_name} · ${top.salesperson_code}` : 'No leads assigned yet',
+        split: { done: `${share(highest, total)}%`, doneLabel: 'of all leads', open: top?.department || '—', openLabel: 'department', plain: true },
+      },
+    ];
+  }, [rows, summary]);
+
+  const viewLeads = (r: Row) => navigate(`/sales/leads-details?${new URLSearchParams({
+    sp: String(r.salesperson_id),
+    sp_name: r.salesperson_name ?? '',
+    sp_emp: r.salesperson_code ?? '',
+    sp_mgr: r.reporting_manager ?? '',
+  })}`);
+
+  const columns: MasterColumn<Row>[] = [
+    { key: 'sr', label: 'Sr. No', width: 90, render: (_, i) => <MkSr n={start + i + 1} /> },
+    { key: 'person', label: 'Sales Person', width: 430, grow: true, align: 'left', render: r => personCell(toPerson(r)) },
+    {
+      key: 'manager', label: 'Reporting Manager', width: 430, grow: true, align: 'left',
+      render: r => (r.reporting_manager ? personCell(managers.get(r.reporting_manager) ?? { name: r.reporting_manager }) : <MkDash />),
+    },
+    { key: 'leads', label: 'Total Assigned Leads', width: 200, render: r => <MkCount value={r.total_assigned_leads} label={plural(r.total_assigned_leads, 'lead')} /> },
+    { key: 'action', label: 'Action', width: 120, render: r => <MkActions><MkAction soft icon={I.eye(15, 2.1)} label="View Leads" onClick={() => viewLeads(r)} /></MkActions> },
+  ];
 
   return (
-    <div className="ldp-page">
-      <style>{LDP_CSS}</style>
-
-      <div className="ldp-header-card">
-        <span className="ldp-banner-accent" />
-        <span className="ldp-banner-glow" />
-        <span className="ldp-banner-sheen" />
-        <div className="ldp-header">
-          <div className="ldp-header-left">
-            <div className="ldp-header-icon-wrap">
-              <div className="ldp-header-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                  <circle cx="9" cy="7" r="4" />
-                  <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                </svg>
-              </div>
-              <span className="ldp-header-dot" />
-            </div>
-            <div>
-              <div className="ldp-header-title">Lead Distribution</div>
-              <div className="ldp-header-sub">Track and manage leads assigned to your sales team</div>
-            </div>
-          </div>
-
-          <div className="ldp-header-right">
-            <div className="ldp-hp">
-              <span className="ldp-hp-ico"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
-              <div className="ldp-hp-txt">
-                <div className="ldp-hp-lbl">Sales Members</div>
-                <div className="ldp-hp-val ldp-hp-val--mono">{loading ? <span className="ldp-skel ldp-skel-num" /> : totalCount}</div>
-              </div>
-            </div>
-            <span className="ldp-hp-dots">⋮</span>
-            <div className="ldp-hp">
-              <span className="ldp-hp-ico ldp-hp-ico--alt"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
-              <div className="ldp-hp-txt">
-                <div className="ldp-hp-lbl">Total Leads</div>
-                <div className="ldp-hp-val ldp-hp-val--mono">{loading ? <span className="ldp-skel ldp-skel-num" /> : (summary?.total_leads ?? 0)}</div>
-              </div>
-            </div>
-            <button className="ldp-back-btn" onClick={onClose}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="15 18 9 12 15 6" />
-              </svg>
-              Back to My Workplace
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="ldp-shell">
-        <div className="ldp-stats">
-          <StatCard
-            label="TOTAL SALES PERSONS"
-            value={totalCount}
-            loading={loading}
-            sub="Active members"
-            tone="slate"
-            icon={
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-              </svg>
-            }
-          />
-          <StatCard
-            label="TOTAL LEADS"
-            value={summary?.total_leads ?? 0}
-            loading={loading}
-            sub="All leads"
-            tone="cyan"
-            onClick={() => setKpiModal({ title: 'Total Leads', filter: {} })}
-            icon={
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-              </svg>
-            }
-          />
-          <StatCard
-            label="ASSIGNED LEADS"
-            value={summary?.assigned_leads ?? 0}
-            loading={loading}
-            sub="Salesperson assigned"
-            tone="green"
-            onClick={() => setKpiModal({ title: 'Assigned Leads', filter: { assigned: true } })}
-            icon={
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            }
-          />
-          <StatCard
-            label="UNASSIGNED LEADS"
-            value={summary?.unassigned_leads ?? 0}
-            loading={loading}
-            sub="Needs assignment"
-            tone="red"
-            onClick={() => setKpiModal({ title: 'Unassigned Leads', filter: { assigned: false } })}
-            icon={
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
-            }
-          />
-        </div>
-
-        <div className="ldp-table-wrap">
-          <div className="ldp-table-scroll">
-          <table className="ldp-table">
-            <thead>
-              <tr>
-                <th className="ldp-th-num">SR NO</th>
-                <th>SALES PERSON</th>
-                <th>DEPARTMENT</th>
-                <th>DESIGNATION</th>
-                <th>PRIMARY ROLE</th>
-                <th>ANCILLARY ROLE</th>
-                <th>REPORTING MANAGER</th>
-                <th className="ldp-th-num">TOTAL LEADS</th>
-                <th className="ldp-th-action">ACTION</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && Array.from({ length: pageSize }).map((_, i) => (
-                <tr key={`sk-${i}`} className="ldp-skel-row">
-                  <td className="ldp-td-num"><span className="ldp-skel ldp-skel-sr" /></td>
-                  <td>
-                    <span className="ldp-skel ldp-skel-line" style={{ width: '70%' }} />
-                  </td>
-                  <td><span className="ldp-skel ldp-skel-chip" /></td>
-                  <td><span className="ldp-skel ldp-skel-line" style={{ width: '75%' }} /></td>
-                  <td><span className="ldp-skel ldp-skel-chip" /></td>
-                  <td><span className="ldp-skel ldp-skel-chip" /></td>
-                  <td><span className="ldp-skel ldp-skel-line" style={{ width: '80%' }} /></td>
-                  <td className="ldp-td-num"><span className="ldp-skel ldp-skel-pill" /></td>
-                  <td className="ldp-td-action"><span className="ldp-skel ldp-skel-btn" /></td>
-                </tr>
-              ))}
-              {!loading && totalCount === 0 && (
-                <tr>
-                  <td colSpan={9} className="ldp-status">
-                    No salespeople have leads assigned yet.
-                  </td>
-                </tr>
-              )}
-              {!loading && pageRows.map((r, i) => {
-                return (
-                <tr key={r.salesperson_id}>
-                  <td className="ldp-td-num">
-                    <span className="ldp-sr-badge">{startIdx + i + 1}</span>
-                  </td>
-                  <td>
-                      <div className="ldp-person-name">
-                        {r.salesperson_name}
-                        {r.is_active === false && (
-                          <span
-                            className="ldp-chip ldp-chip-inactive"
-                            title="This user is deactivated — reassign their leads"
-                          >
-                            Inactive
-                          </span>
-                        )}
-                      </div>
-                  </td>
-                  <td>
-                    {r.department
-                      ? <span className="ldp-chip ldp-chip-dept">{r.department}</span>
-                      : <span className="ldp-muted">—</span>}
-                  </td>
-                  <td className="ldp-text">
-                    {r.designation ?? <span className="ldp-muted">—</span>}
-                  </td>
-                  <td>
-                    {r.primary_role
-                      ? <span className="ldp-chip ldp-chip-primary">{r.primary_role}</span>
-                      : <span className="ldp-muted">—</span>}
-                  </td>
-                  <td>
-                    {r.ancillary_role
-                      ? <span className="ldp-chip ldp-chip-ancillary">{r.ancillary_role}</span>
-                      : <span className="ldp-muted">—</span>}
-                  </td>
-                  <td className="ldp-text">
-                    {r.reporting_manager ?? <span className="ldp-muted">—</span>}
-                  </td>
-                  <td className="ldp-td-num">
-                    <span className="ldp-total">{r.total_assigned_leads}</span>
-                  </td>
-                  <td className="ldp-td-action">
-                    <button
-                      className="ldp-view-btn"
-                      onClick={() => onViewLeads({ id: r.salesperson_id, name: r.salesperson_name, emp: r.salesperson_code, mgr: r.reporting_manager })}
-                    >
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                        <circle cx="12" cy="12" r="3" />
-                      </svg>
-                      View Leads
-                    </button>
-                  </td>
-                </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          </div>
-
-          {!loading && totalCount > 0 && (
-            <TableFooter total={totalCount} page={safePage} pageSize={pageSize} onPage={setPage}
-              onPageSize={n => { setPageSize(n); setPage(1); }} pageSizeOptions={[10, 25, 50]} />
-          )}
-        </div>
-      </div>
-
-      <LeadsKpiModal
-        open={kpiModal !== null}
-        onClose={() => setKpiModal(null)}
-        title={kpiModal?.title ?? ''}
-        filter={kpiModal?.filter ?? {}}
+    <MasterPage className="so-page">
+      <MasterHeader icon={SHARE_ICON} title="Lead Distribution"
+        subtitle="Distribute incoming leads to sales teams by source, region and capacity for fast, balanced follow-up."
+        actions={<MasterHeaderButton onClick={() => navigate('/sales/lead-worksheet')}>{I.chevronLeft(13, 2.6)}Back to Sales Opportunities</MasterHeaderButton>}
+        brief={{
+          label: 'Lead Distribution',
+          title: 'Lead Distribution Summary',
+          subtitle: 'Live snapshot of the sales team, lead volume and how evenly leads are distributed.',
+          defaultOpen: true,
+          body: failed ? undefined : kpis.map(k => (loading ? <Shimmer key={k.label} height={168} radius={20} /> : <VaultStatCard key={k.label} {...k} />)),
+        }}
       />
-    </div>
+
+      <MasterPanel>
+        <MasterToolbar tabs={<MasterToolbarTitle icon={I.users(18, 2.2)} title="Sales Person wise Lead Distribution Details" sub="Leads currently assigned to each salesperson, with their reporting manager" count={loading ? null : found.length} />}>
+          <MasterSearch name="lead-distribution-search" value={search} onSearch={v => { setSearch(v); setPage(1); }} placeholder="Search by salesperson, employee code, role or reporting manager..." />
+        </MasterToolbar>
+        <MasterScrollArea followHeader>
+          {loading ? (
+            <LeadTableSkeleton rows={pageSize} columns={columns} />
+          ) : pageRows.length === 0 ? (
+            <MasterListEmpty icon={failed ? I.warning(30) : I.users(30)} title={failed ? 'Lead distribution could not be loaded' : search ? 'No salesperson matches your search' : 'No salespeople yet'}>
+              {failed ? 'Refresh the page to try again.' : search ? 'Try a different name, employee code or reporting manager.' : 'Salespeople appear here once leads are assigned to them.'}
+            </MasterListEmpty>
+          ) : (
+            <MasterTable columns={columns} rows={pageRows} rowKey={r => r.salesperson_id} rowClassName={r => (r.is_active === false ? 'is-off' : undefined)} empty="No salespeople" />
+          )}
+        </MasterScrollArea>
+        <TableFooter unit={found.length === 1 ? 'salesperson' : 'salespersons'} total={found.length} page={current} pageSize={pageSize} pageSizeOptions={[10, 25, 50]}
+          onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading}
+          note={failed ? undefined : <><b>{found.reduce((sum, r) => sum + r.total_assigned_leads, 0).toLocaleString()}</b> leads assigned</>} />
+      </MasterPanel>
+    </MasterPage>
   );
 }
-
-function StatCard(props: {
-  label: string;
-  value: number;
-  sub: string;
-  tone: 'cyan' | 'green' | 'red' | 'slate';
-  icon: React.ReactNode;
-  loading?: boolean;
-  onClick?: () => void;
-}) {
-  const clickable = typeof props.onClick === 'function' && !props.loading;
-  return (
-    <div
-      className={`ldp-stat ldp-stat-${props.tone}${clickable ? ' ldp-stat-clickable' : ''}`}
-      onClick={clickable ? props.onClick : undefined}
-      role={clickable ? 'button' : undefined}
-      tabIndex={clickable ? 0 : undefined}
-      onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); props.onClick!(); } } : undefined}
-    >
-      <div className="ldp-stat-stripe" />
-      <div className="ldp-stat-body">
-        <div className="ldp-stat-text">
-          <div className="ldp-stat-label">{props.label}</div>
-          <div className="ldp-stat-value">
-            {props.loading
-              ? <span className="ldp-skel ldp-skel-kpi" aria-label="Loading" />
-              : props.value.toLocaleString()}
-          </div>
-          <div className="ldp-stat-sub">{props.sub}</div>
-        </div>
-        <div className="ldp-stat-icon">
-          {props.icon}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const LDP_CSS = `
-.ldp-page {
-  animation: ldp-fade .18s ease-out;
-  box-sizing: border-box;
-  margin: -1rem -0.75rem;
-  padding: 12px 14px;
-  height: calc(100vh - 130px);
-  overflow: hidden;
-  display: flex; flex-direction: column;
-  background: linear-gradient(160deg, #f0fdfe 0%, #e8fafb 30%, #f5feff 60%, #ffffff 100%);
-}
-@keyframes ldp-fade { from { opacity: 0; } to { opacity: 1; } }
-
-.ldp-shell {
-  width: 100%;
-  overflow: hidden;
-  display: flex; flex-direction: column; flex: 1; min-height: 0;
-}
-
-.ldp-header-card {
-  position: relative; overflow: hidden;
-  width: 100%; flex-shrink: 0;
-  margin-bottom: 4px;
-  border: 1px solid #cef3f9; border-radius: 16px;
-  background: linear-gradient(110deg, #f0fdff 0%, #e6fafe 25%, #d0f5fb 55%, #bef0f8 85%, #a8eaf5 100%);
-  box-shadow: 0 2px 0 rgba(255,255,255,.9) inset, 0 4px 16px rgba(8,145,178,.1), 0 1px 4px rgba(0,0,0,.04);
-}
-.ldp-banner-accent {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 4px; z-index: 2;
-  background: linear-gradient(180deg, #06b6d4, #0891b2, #0e7490);
-  border-radius: 16px 0 0 16px;
-}
-.ldp-banner-glow {
-  position: absolute; inset: 0; pointer-events: none;
-  background-image:
-    radial-gradient(ellipse at 10% 50%, rgba(190,240,248,.35) 0%, transparent 50%),
-    radial-gradient(ellipse at 90% 50%, rgba(168,234,245,.2) 0%, transparent 55%);
-}
-.ldp-banner-sheen {
-  position: absolute; top: 0; left: 0; right: 0; height: 50%;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(255,255,255,.5), transparent);
-}
-.ldp-header {
-  position: relative; z-index: 1;
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 12px; min-height: 58px; padding: 0 14px 0 18px;
-}
-.ldp-header-left { display: flex; align-items: center; gap: 13px; min-width: 0; }
-.ldp-header-icon-wrap { position: relative; flex-shrink: 0; }
-.ldp-header-icon {
-  width: 38px; height: 38px; border-radius: 12px;
-  display: flex; align-items: center; justify-content: center;
-  background: linear-gradient(135deg, #0891b2 0%, #0e7490 55%, #155e75 100%);
-  color: #fff;
-  box-shadow: 0 0 0 3px rgba(8,145,178,.25), 0 4px 14px rgba(14,116,144,.45);
-}
-.ldp-header-icon svg { width: 17px; height: 17px; }
-.ldp-header-dot {
-  position: absolute; bottom: -1px; right: -1px;
-  width: 10px; height: 10px; border-radius: 50%;
-  background: linear-gradient(135deg, #4ade80, #22c55e);
-  border: 2px solid #cffafe;
-  box-shadow: 0 2px 4px rgba(34,197,94,.4);
-}
-.ldp-header-title { font-size: 14.5px; font-weight: 700; color: #0c4a6e; letter-spacing: -.3px; line-height: 1.2; }
-.ldp-header-sub   { font-size: 10px; font-weight: 500; color: #0e7490; opacity: .85; margin-top: 2px; }
-
-.ldp-header-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.ldp-hp { display: flex; align-items: center; gap: 9px; padding: 0 14px; border-radius: 12px; min-width: 0;
-  box-sizing: border-box; height: 40px; min-height: 40px; max-height: 40px; align-self: center; flex-shrink: 0;
-  background: rgba(255,255,255,.65); border: 1.5px solid rgba(8,145,178,.3);
-  box-shadow: 0 2px 8px rgba(6,182,212,.12), inset 0 1px 0 rgba(255,255,255,.95);
-  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-.ldp-hp-ico { width: 26px; height: 26px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-  background: linear-gradient(135deg,#06b6d4,#0891b2); color: #fff; box-shadow: 0 3px 8px rgba(8,145,178,.45); }
-.ldp-hp-ico--alt { background: linear-gradient(135deg,#0891b2,#0e7490); box-shadow: 0 3px 8px rgba(14,116,144,.4); }
-.ldp-hp-txt { min-width: 0; }
-.ldp-hp-lbl { font-size: 7px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: #22d3ee; line-height: 1; margin-bottom: 2px; }
-.ldp-hp-val { font-size: 12.5px; font-weight: 600; letter-spacing: .05em; color: #0c4a6e; line-height: 1;
-  max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ldp-hp-val--mono { font-family: 'Geist Mono', ui-monospace, monospace; }
-.ldp-hp-dots { align-self: center; color: #0891b2; opacity: .4; font-size: 12px; line-height: 1; letter-spacing: -1px; padding: 0 1px; }
-[data-bs-theme="dark"] .ldp-hp { background: rgba(12,38,48,.55); border-color: rgba(34,211,238,.28); box-shadow: 0 2px 8px rgba(0,0,0,.3), inset 0 1px 0 rgba(34,211,238,.08); }
-[data-bs-theme="dark"] .ldp-hp-val { color: #e8f2f6; }
-[data-bs-theme="dark"] .ldp-hp-lbl { color: #38d6f0; }
-.ldp-back-btn {
-  position: relative; overflow: hidden;
-  display: inline-flex; align-items: center; gap: 7px;
-  box-sizing: border-box; height: 40px; min-height: 40px; max-height: 40px; flex-shrink: 0; align-self: center;
-  padding: 0 18px; border-radius: 12px; border: none; line-height: 1;
-  background: linear-gradient(135deg, #06b6d4 0%, #0891b2 55%, #0e7490 100%);
-  color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: .02em;
-  white-space: nowrap; cursor: pointer;
-  text-shadow: 0 1px 2px rgba(0,0,0,.15);
-  box-shadow: 0 4px 16px rgba(6,182,212,.45), 0 2px 6px rgba(8,145,178,.25), 0 1px 0 rgba(255,255,255,.22) inset;
-  transition: all .22s;
-}
-.ldp-back-btn:hover {
-  background: linear-gradient(135deg, #22d3ee 0%, #06b6d4 55%, #0891b2 100%);
-  transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(6,182,212,.55), 0 3px 8px rgba(8,145,178,.3), 0 1px 0 rgba(255,255,255,.22) inset;
-}
-.ldp-back-btn:active { transform: translateY(0); }
-
-.ldp-stats {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
-  padding: 4px 0 4px;
-  flex-shrink: 0;
-}
-.ldp-stat {
-  position: relative;
-  background: #ffffff;
-  border: 1.5px solid var(--ldp-tone-border, #e9ebec);
-  border-radius: 12px;
-  padding: 12px 14px 10px 16px;
-  box-shadow: 0 2px 14px rgba(0,0,0,0.05);
-  overflow: hidden;
-  height: 100%;
-  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
-}
-.ldp-stat:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 12px 24px -8px rgba(15, 23, 42, 0.16), 0 6px 14px var(--ldp-tone-shadow, rgba(15, 23, 42, 0.08));
-}
-.ldp-stat-clickable { cursor: pointer; }
-.ldp-stat-clickable:focus-visible { outline: 2px solid var(--ldp-tone-accent, #0891b2); outline-offset: 2px; }
-.ldp-stat-slate, .ldp-stat-cyan, .ldp-stat-green, .ldp-stat-red {
-  --ldp-tone-accent: #0891b2; --ldp-tone-border: #a5f3fc; --ldp-tone-icon-bg: #cffafe;
-  --ldp-tone-value: #0c4a6e;  --ldp-tone-sub: #0e7490;    --ldp-tone-shadow: rgba(8,145,178,.16);
-}
-.ldp-stat { box-sizing: border-box; min-height: 80px; display: flex; flex-direction: column; justify-content: center; }
-.ldp-stat-body { align-items: center; }
-.ldp-stat-stripe {
-  position: absolute; top: 0; left: 0; bottom: 0; width: 3px;
-  background: var(--ldp-tone-accent, #6366f1);
-}
-.ldp-stat-body { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.ldp-stat-text { flex: 1; min-width: 0; }
-.ldp-stat-label {
-  font-size: 10px; font-weight: 700;
-  color: var(--vz-secondary-color, #878a99);
-  letter-spacing: 0.06em; text-transform: uppercase;
-  margin: 0 0 6px;
-}
-.ldp-stat-value {
-  font-size: clamp(16px, 1.4vw, 22px);
-  font-weight: 500;
-  color: var(--ldp-tone-value, #1e293b);
-  line-height: 1.1;
-  word-break: break-word;
-  font-variant-numeric: tabular-nums;
-  margin: 0;
-}
-.ldp-stat-sub {
-  margin-top: 6px;
-  font-size: 10px; font-weight: 600;
-  color: var(--ldp-tone-sub, #878a99);
-  display: inline-flex; align-items: center; gap: 4px;
-}
-.ldp-stat-sub::after { content: "›"; font-size: 11px; line-height: 1; opacity: .8; }
-.ldp-stat-icon {
-  width: 34px; height: 34px; border-radius: 10px;
-  display: flex; align-items: center; justify-content: center;
-  flex-shrink: 0;
-  background: var(--ldp-tone-icon-bg, #f1f5f9);
-  color: var(--ldp-tone-accent, #475569);
-  transition: transform .18s ease, box-shadow .18s ease;
-}
-.ldp-stat:hover .ldp-stat-icon { transform: scale(1.06); box-shadow: 0 6px 14px var(--ldp-tone-shadow, rgba(0,0,0,0.12)); }
-.ldp-stat-icon svg { width: 16px; height: 16px; color: inherit; }
-
-.ldp-table-wrap {
-  margin: 8px 0 0;
-  background: #fff; border: 1.5px solid #a5f3fc; border-radius: 14px;
-  box-shadow: 0 4px 20px rgba(8,145,178,.1), 0 1px 4px rgba(0,0,0,.04);
-  overflow: hidden;
-  display: flex; flex-direction: column; flex: 1; min-height: 0;
-}
-.ldp-table-scroll {
-  overflow: auto; flex: 1; min-height: 0;
-  scrollbar-width: thin; scrollbar-color: #a5f3fc transparent;
-}
-.ldp-table { width: 100%; border-collapse: collapse; font-size: 11px; min-width: 1050px; }
-.ldp-table thead { position: sticky; top: 0; z-index: 5; }
-.ldp-table thead tr {
-  background: linear-gradient(90deg, #155e75 0%, #0e7490 25%, #0891b2 55%, #06b6d4 80%, #22d3ee 100%);
-  box-shadow: 0 2px 10px rgba(8,145,178,.3);
-}
-.ldp-table thead th {
-  color: #fff; font-size: 9.5px; font-weight: 700;
-  letter-spacing: .07em; text-transform: uppercase;
-  text-align: left; padding: 10px 13px; white-space: nowrap;
-  text-shadow: 0 1px 3px rgba(0,0,0,.2);
-}
-.ldp-th-num    { text-align: center !important; }
-.ldp-th-action { text-align: center !important; width: 120px; }
-.ldp-table tbody tr { border-bottom: 1px solid #ecfeff; transition: background .12s; }
-.ldp-table tbody tr:nth-child(even) { background: #f7fffe; }
-.ldp-table tbody tr:last-child      { border-bottom: none; }
-.ldp-table tbody tr:hover           { background: #ecfeff; }
-.ldp-table tbody td { padding: 9px 13px; color: #475569; vertical-align: middle; }
-.ldp-td-num    { text-align: center; }
-.ldp-td-action { text-align: center; }
-.ldp-text  { color: #475569; font-size: 11px; }
-.ldp-muted { color: #cbd5e1; font-style: italic; }
-
-.ldp-person-name { font-size: 11.5px; font-weight: 500; color: #475569; }
-
-.ldp-chip {
-  display: inline-block; padding: 3px 12px; border-radius: 999px;
-  font-size: 10.5px; font-weight: 700; border: 1.5px solid;
-  white-space: nowrap;
-}
-.ldp-chip-dept      { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
-.ldp-chip-inactive  { background: #e5e7eb; color: #4b5563; border-color: #d1d5db; margin-left: 6px; vertical-align: middle; }
-.ldp-chip-primary   { background: #e0f2fe; color: #0369a1; border-color: #bae6fd; }
-.ldp-chip-ancillary { background: #ccfbf1; color: #0f766e; border-color: #99f6e4; }
-
-.ldp-total {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 30px; padding: 3px 12px;
-  background: #ffffff; color: #0e7490;
-  border: 1.5px solid #67e8f9;
-  border-radius: 999px;
-  font-size: 11px; font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-.ldp-sr-badge {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px; border-radius: 7px;
-  background: linear-gradient(135deg, #0891b2, #155e75);
-  color: #fff;
-  font-size: 11px; font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  box-shadow: 0 2px 6px rgba(8,145,178,.30);
-}
-.ldp-view-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  height: 30px; padding: 0 12px; border-radius: 9px; box-sizing: border-box;
-  background: linear-gradient(135deg, #06b6d4 0%, #0891b2 55%, #0e7490 100%);
-  border: none; color: #fff;
-  text-shadow: 0 1px 2px rgba(0,0,0,.15);
-  box-shadow: 0 3px 10px rgba(6,182,212,.35), 0 1px 0 rgba(255,255,255,.22) inset;
-  font-family: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer;
-  transition: background .15s, color .15s, border-color .15s, transform .12s, box-shadow .15s;
-  white-space: nowrap;
-}
-.ldp-view-btn:hover {
-  background: linear-gradient(135deg, #22d3ee 0%, #06b6d4 55%, #0891b2 100%);
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(6,182,212,.5), 0 1px 0 rgba(255,255,255,.22) inset;
-}
-.ldp-view-btn:active { transform: translateY(0); }
-
-.ldp-table tbody td,
-.ldp-table tbody td *:not(i):not(svg):not(svg *) { font-size: 11.5px !important; font-weight: 500 !important; }
-.ldp-table tbody td .ldp-sr-badge.ldp-sr-badge { font-size: 11px !important; font-weight: 800 !important; }
-.ldp-table tbody td .ldp-chip.ldp-chip { font-size: 10px !important; font-weight: 600 !important; }
-.ldp-table tbody td .ldp-total.ldp-total { font-size: 11px !important; font-weight: 800 !important; }
-.ldp-table tbody td .ldp-view-btn.ldp-view-btn,
-.ldp-table tbody td .ldp-view-btn.ldp-view-btn * { font-size: 10.5px !important; font-weight: 700 !important; }
-.ldp-status { text-align: center; padding: 24px 14px; color: #94a3b8; font-style: italic; font-size: 11px; }
-
-.ldp-skel-row td { padding: 9px 13px; }
-.ldp-skel {
-  display: inline-block; vertical-align: middle;
-  border-radius: 6px;
-  background: linear-gradient(100deg, #ecfeff 30%, #cffafe 50%, #ecfeff 70%);
-  background-size: 200% 100%;
-  animation: ldp-shimmer 1.2s ease-in-out infinite;
-}
-.ldp-skel-line   { height: 11px; width: 100%; }
-.ldp-skel-sr     { width: 24px; height: 24px; border-radius: 50%; }
-.ldp-skel-chip   { width: 64px; height: 20px; border-radius: 999px; }
-.ldp-skel-kpi    { width: 52px; height: 20px; border-radius: 6px; }
-.ldp-skel-num    { width: 22px; height: 10px; border-radius: 4px; margin-right: 2px; }
-.ldp-skel-pill   { width: 36px; height: 22px; border-radius: 999px; }
-.ldp-skel-btn    { width: 86px; height: 26px; border-radius: 7px; }
-@keyframes ldp-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-
-.ldp-pagination {
-  flex-shrink: 0;
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 8px; padding: 10px 16px;
-  background: linear-gradient(90deg, #ecfeff 0%, #cffafe 40%, #ecfeff 100%);
-  border-top: 2px solid #a5f3fc;
-  flex-wrap: wrap;
-}
-.ldp-pagination-info {
-  display: inline-flex; align-items: center; gap: 5px;
-  font-size: 11.5px; font-weight: 500; color: #0e7490;
-  background: rgba(255,255,255,.8); border: 1.5px solid #a5f3fc;
-  padding: 5px 14px; border-radius: 20px;
-  box-shadow: 0 1px 4px rgba(8,145,178,.1), 0 1px 0 rgba(255,255,255,.9) inset;
-}
-.ldp-pagination-controls { display: flex; align-items: center; gap: 8px; }
-.ldp-rows-per-page {
-  display: inline-flex; align-items: center; gap: 5px;
-  font-size: 11.5px; color: #0e7490; font-weight: 500;
-  background: rgba(255,255,255,.8); border: 1.5px solid #a5f3fc;
-  padding: 4px 12px; border-radius: 20px;
-  box-shadow: 0 1px 4px rgba(8,145,178,.1), 0 1px 0 rgba(255,255,255,.9) inset;
-}
-.ldp-rows-per-page select {
-  border: none; background: transparent; font-family: inherit;
-  font-size: 11.5px; color: #0891b2; font-weight: 700; cursor: pointer; outline: none;
-}
-.ldp-page-indicator {
-  font-size: 11.5px; font-weight: 800; color: #fff;
-  min-width: 36px; text-align: center;
-  background: linear-gradient(135deg, #0891b2 0%, #0e7490 55%, #155e75 100%);
-  border: none; padding: 5px 18px; border-radius: 20px;
-  box-shadow: 0 3px 12px rgba(8,145,178,.4), 0 1px 0 rgba(255,255,255,.2) inset;
-  white-space: nowrap;
-}
-.ldp-page-btn {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 32px; height: 32px; border-radius: 50%;
-  background: rgba(255,255,255,.8); border: 1.5px solid #a5f3fc; color: #0891b2;
-  cursor: pointer;
-  transition: all .18s;
-}
-.ldp-page-btn:hover:not(:disabled) {
-  background: #fff; border-color: #0891b2;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(8,145,178,.25);
-}
-.ldp-page-btn:active:not(:disabled) { transform: translateY(0); }
-.ldp-page-btn:disabled { opacity: .4; cursor: not-allowed; }
-
-[data-bs-theme="dark"] .ldp-page { background: transparent; }
-[data-bs-theme="dark"] .ldp-header-card {
-  background:
-    radial-gradient(ellipse at top right, rgba(34,211,238,0.10), transparent 60%),
-    radial-gradient(ellipse at bottom left, rgba(14,165,233,0.08), transparent 60%),
-    linear-gradient(135deg, #0e2940 0%, #102a3a 50%, #0c1f2e 100%);
-  border-color: rgba(34,211,238,0.18);
-  box-shadow: 0 2px 0 rgba(255,255,255,.04) inset, 0 4px 16px rgba(0,0,0,.35), 0 1px 4px rgba(0,0,0,.25);
-}
-[data-bs-theme="dark"] .ldp-banner-sheen { background: linear-gradient(180deg, rgba(255,255,255,.05), transparent); }
-[data-bs-theme="dark"] .ldp-banner-glow {
-  background-image:
-    radial-gradient(ellipse at 10% 50%, rgba(34,211,238,.10) 0%, transparent 50%),
-    radial-gradient(ellipse at 90% 50%, rgba(14,165,233,.08) 0%, transparent 55%);
-}
-[data-bs-theme="dark"] .ldp-header-title { color: #f0f9ff; }
-[data-bs-theme="dark"] .ldp-header-sub   { color: #67e8f9; }
-[data-bs-theme="dark"] .ldp-stat { background: #0f2233; color: #e0f2fe; }
-[data-bs-theme="dark"] .ldp-stat-label { color: #94a3b8; }
-[data-bs-theme="dark"] .ldp-stat-slate,
-[data-bs-theme="dark"] .ldp-stat-cyan,
-[data-bs-theme="dark"] .ldp-stat-green,
-[data-bs-theme="dark"] .ldp-stat-red {
-  --ldp-tone-accent: #67e8f9; --ldp-tone-border: rgba(34,211,238,.40); --ldp-tone-icon-bg: rgba(34,211,238,.16);
-  --ldp-tone-value: #cffafe;  --ldp-tone-sub: #67e8f9;
-}
-[data-bs-theme="dark"] .ldp-table-wrap { background: #0f2233; border-color: rgba(34,211,238,.25); box-shadow: 0 4px 20px rgba(0,0,0,.35); }
-[data-bs-theme="dark"] .ldp-table tbody tr { border-color: rgba(34,211,238,.10); }
-[data-bs-theme="dark"] .ldp-table tbody tr:nth-child(even) { background: rgba(8,145,178,.06); }
-[data-bs-theme="dark"] .ldp-table tbody tr:hover { background: rgba(8,145,178,.14); }
-[data-bs-theme="dark"] .ldp-table tbody td { color: #cbd5e1; }
-[data-bs-theme="dark"] .ldp-person-name   { color: #cbd5e1; }
-[data-bs-theme="dark"] .ldp-text          { color: #cbd5e1; }
-[data-bs-theme="dark"] .ldp-chip-dept      { background: rgba(8,145,178,.18); color: #67e8f9; border-color: rgba(103,232,249,.35); }
-[data-bs-theme="dark"] .ldp-chip-inactive  { background: rgba(75,85,99,.35); color: #d1d5db; border-color: rgba(209,213,219,.3); }
-[data-bs-theme="dark"] .ldp-chip-primary   { background: rgba(3,105,161,.25); color: #7dd3fc; border-color: rgba(125,211,252,.35); }
-[data-bs-theme="dark"] .ldp-chip-ancillary { background: rgba(15,118,110,.25); color: #5eead4; border-color: rgba(94,234,212,.35); }
-[data-bs-theme="dark"] .ldp-total         { background: transparent; color: #67e8f9; border-color: rgba(103,232,249,.35); }
-[data-bs-theme="dark"] .ldp-sr-badge      { color: #e2e8f0; }
-[data-bs-theme="dark"] .ldp-skel { background: linear-gradient(100deg, #10293a 30%, #15384d 50%, #10293a 70%); background-size: 200% 100%; }
-[data-bs-theme="dark"] .ldp-pagination { background: rgba(8,145,178,.08); border-top-color: rgba(34,211,238,.25); }
-[data-bs-theme="dark"] .ldp-pagination-info,
-[data-bs-theme="dark"] .ldp-rows-per-page { background: rgba(15,34,51,.8); color: #67e8f9; border-color: rgba(103,232,249,.30); box-shadow: none; }
-.ldp-rows-per-page { --tcwl-accent: #0891b2; --tcwl-text: #0e7490; --tcwl-border: #a5f3fc; --tcwl-band: #ecfeff; }
-.ldp-rows-per-page .tc-wl-rows-btn { color: #0891b2; }
-[data-bs-theme="dark"] .ldp-rows-per-page .tc-wl-rows-btn { color: #67e8f9; }
-[data-bs-theme="dark"] .ldp-rows-per-page .tc-wl-rows-menu { background: #0c1f2e; border-color: rgba(34, 211, 238, .35); }
-[data-bs-theme="dark"] .ldp-rows-per-page .tc-wl-rows-menu button { color: #a5f3fc; }
-[data-bs-theme="dark"] .ldp-rows-per-page .tc-wl-rows-menu button:hover { background: rgba(34, 211, 238, .16); color: #fff; }
-[data-bs-theme="dark"] .ldp-rows-per-page .tc-wl-rows-menu button.is-on { background: #0891b2; color: #fff; }
-[data-bs-theme="dark"] .ldp-page-btn { background: rgba(15,34,51,.8); border-color: rgba(103,232,249,.30); color: #67e8f9; }
-
-@media (max-width: 1100px) {
-  .ldp-stats { grid-template-columns: repeat(2, 1fr); }
-  .ldp-header { flex-wrap: wrap; padding-top: 10px; padding-bottom: 10px; }
-  .ldp-header-right { flex-wrap: wrap; justify-content: flex-end; width: 100%; }
-}
-
-@media (max-width: 640px) {
-  .ldp-page { padding: 0; }
-  .ldp-header-card { border-radius: 0; border-left: none; border-right: none; margin-bottom: 6px; }
-  .ldp-header { padding: 14px 16px; gap: 12px; flex-direction: column; align-items: flex-start; }
-  .ldp-header-left { gap: 10px; }
-  .ldp-header-right { flex-wrap: wrap; gap: 8px; }
-  .ldp-header-right .ldp-back-btn { flex: 1; justify-content: center; }
-  .ldp-hp { flex: 1; justify-content: center; }
-  .ldp-stats { grid-template-columns: 1fr; padding: 4px 16px 4px; gap: 10px; }
-  .ldp-stat-value { font-size: 24px; }
-  .ldp-table-wrap { margin: 12px 16px 16px; }
-  .ldp-pagination { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
-  .ldp-pagination-controls { justify-content: space-between; gap: 8px; }
-  .ldp-table thead th, .ldp-table tbody td { padding: 10px 12px; font-size: 11.5px; }
-  .ldp-person-name { font-size: 12px; }
-}
-`;

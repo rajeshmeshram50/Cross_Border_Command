@@ -15,7 +15,7 @@ export function VaultStatCard({ tone, icon, label, value, total, pct: pctOf, cap
   total: number;
   pct?: number;
   caption?: string;
-  split?: { done: number; open: number; doneLabel?: string; openLabel?: string; plain?: boolean };
+  split?: { done: number | string; open: number | string; doneLabel?: string; openLabel?: string; plain?: boolean };
   status?: { text: string; bad?: boolean };
   onClick?: () => void;
 }) {
