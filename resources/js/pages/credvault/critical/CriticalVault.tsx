@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { MasterPanel, MkClip, MkLine, MkPill, MkStack, TableFooter, type MkTone } from '../../../components/master-kit';
+import { MasterPanel, MkClip, MkLine, MkPill, MkStack, TableFooter, type MkTone, MkMeter } from '../../../components/master-kit';
 import type { CredentialDetail, CredentialRow, LockStep, PageMeta } from '../cvApi';
 import { setListSync, takeListSynced } from '../cvApi';
 import { ActBtn, CvPage, CvStrip, CvTabsRow, IC, StripBtn, Svg, errMsg, mmss, useNow } from '../shared';
@@ -56,10 +56,10 @@ function AccessCell({ row, left }: { row: CredentialRow; left: number | null }) 
     const l = Math.max(0, left ?? 0);
     const pct = a.total_seconds ? Math.min(100, (l / a.total_seconds) * 100) : 0;
     return (
-      <div className={`cv-acc cv-acc--open${l < 60 ? ' is-low' : ''}`}>
+      <MkStack>
         {cell(l < 60 ? 'amber' : 'green', 'Unlocked', <><b>{mmss(l)}</b> left</>, IC.unlock)}
-        <span className="cv-acc__bar"><i style={{ width: `${pct}%` }} /></span>
-      </div>
+        <MkMeter variant="bar" value={pct} tone={l < 60 ? 'red' : 'green'} />
+      </MkStack>
     );
   }
   if (a.state === 'pending') return cell('amber', 'Pending', <MkClip text={a.waiting_for ? `${a.waiting_for.role} · ${a.waiting_for.name}` : a.label ?? ''} max={26} />, IC.clock);

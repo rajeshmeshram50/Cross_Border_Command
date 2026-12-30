@@ -4,7 +4,7 @@ import { cvApi, CvApiError, type Attachment, type CredentialDetail, type FieldDe
 import {
   MasterAutoInput, MasterDateField, MasterDropzone, MasterField, MasterFieldNote, MasterFile, MasterFileList, MasterFileRow, MasterFormGrid,
   MasterIconButton, MasterInput, MasterInputAction, MasterInputActions, MasterMonthField, MasterPopupButton, MasterPopupCard, MasterPopupNote,
-  MasterRequiredMark, MasterSwitchRow, MasterTextarea,
+  MasterRequiredMark, MasterSwitchRow, MasterTextarea, MkMeter,
 } from '../../../components/master-kit';
 import { CvPopup, RiskFlag, Svg, bytes, copyText, errMsg } from '../shared';
 import CrdSelect, { type CrdOption } from './CrdSelect';
@@ -89,8 +89,8 @@ const ID_RULES: Record<string, IdRule> = {
 const idRuleFor = (type: string, key: string, idtype?: string): IdRule | null =>
   key !== 'number' ? null : type === 'driver' ? ID_RULES.driver : type === 'govid' && idtype ? ID_RULES[idtype] ?? null : null;
 
-const Err = ({ msg }: { msg?: string }) => (msg ? <span className="cv-ferr">{msg}</span> : null);
-const SPAN = ['', '', 'mk-span-2', 'mk-span-3', 'cv-full'];
+const Err = ({ msg }: { msg?: string }) => (msg ? <MasterFieldNote tone="error">{msg}</MasterFieldNote> : null);
+const SPAN = ['', '', 'mk-span-2', 'mk-span-3', 'mk-span-full'];
 
 type Item = { span: number; render: (cls: string) => ReactNode };
 function Section({ ico, title, sub, items, after }: { ico: string; title: string; sub: string; after?: ReactNode; items: Item[] }) {
@@ -355,10 +355,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
           if (f.kind === 'password') {
             const sc = strengthOf(val);
             meter = (
-              <div className="mv-meter crd-meter" data-s={sc}>
-                <div className="mv-meter__bars"><i /><i /><i /><i /></div>
-                <span className="mv-meter__lbl">{sc ? STR_LBL[sc] : 'Strength'}</span>
-              </div>
+              <MkMeter variant="line" value={sc * 25} tone={sc ? undefined : 'grey'} label={sc ? STR_LBL[sc] : undefined} note={sc ? undefined : 'Strength'} />
             );
           }
         } else if (f.kind === 'date') {
@@ -382,7 +379,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
           ctl = <MasterMonthField id={`crdF_${f.key}`} value={val} placeholder={ph} onChange={onText} onBlur={onLeave} />;
         } else {
           ctl = (
-            <MasterInput id={`crdF_${f.key}`} type={f.kind} className={mono} value={val} placeholder={ph}
+            <MasterInput id={`crdF_${f.key}`} type={f.kind} lowercase={f.kind === 'email'} className={mono} value={val} placeholder={ph}
               maxLength={f.kind === 'tel' ? 16 : f.kind === 'email' ? 191 : fieldMax(f)} autoComplete="off"
               inputMode={f.kind === 'tel' ? 'tel' : f.kind === 'email' ? 'email' : undefined}
               onChange={e => onText(e.target.value)} onBlur={onLeave} />
@@ -454,7 +451,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
     span,
     render: (cls: string) => (
       <MasterField {...ff(k, cls)} label={lbl} hint="Optional">
-        <MasterInput type={type} value={value} placeholder={ph} autoComplete="off"
+        <MasterInput type={type} lowercase={type === 'email'} value={value} placeholder={ph} autoComplete="off"
             maxLength={type === 'tel' ? 16 : 191} inputMode={type === 'tel' ? 'tel' : 'email'}
             onChange={e => {
               let v = type === 'tel' ? PHONE_CHARS(e.target.value) : e.target.value;
@@ -495,7 +492,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
     xtItems.push({
       span: 4,
       render: () => (
-        <MasterField {...ff('attachments', 'cv-full')} label="Attachments" hint={attCount ? `${attCount} of ${maxAtt} files` : `Optional · up to ${maxAtt} files`}>
+        <MasterField {...ff('attachments', 'mk-span-full')} label="Attachments" hint={attCount ? `${attCount} of ${maxAtt} files` : `Optional · up to ${maxAtt} files`}>
           <MasterDropzone title="Drop files or click to attach proof" accept={meta.file_types.attachments} onFiles={addFiles}
             sub={`Screenshots, account letters, invoices or agreements · PDF, image, Word or Excel · up to ${meta.file_types.max_mb} MB each`} />
           <MasterFileList>
@@ -725,14 +722,14 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
       if (!ok) {
         if (!auth.error) setAuth(a => ({ ...a, error: 'Scan the QR code and verify a code to link your authenticator app, or turn 2FA off.' }));
         toast.warning('Link your authenticator app to save');
-        bodyRef.current?.querySelector('.k2-code')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        bodyRef.current?.querySelector('[data-field="totp_code"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
         return;
       }
       if (Date.now() - verifiedAt.current > 25000) {
         setAuth(a => ({ ...a, verified: false, code: '', error: 'That code has expired. Enter the current 6-digit code from your app, then save again.' }));
         toast.warning('Enter a fresh authenticator code to save');
         setTimeout(() => {
-          const box = bodyRef.current?.querySelector('.k2-code');
+          const box = bodyRef.current?.querySelector('[data-field="totp_code"]');
           box?.scrollIntoView({ block: 'center', behavior: 'smooth' });
           box?.querySelector<HTMLInputElement>('input.mk-otp__d')?.focus({ preventScroll: true });
         }, 30);
@@ -831,7 +828,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
         if (mapped.email_otp_code) setGm(g => ({ ...g, verified: false, code: '', error: mapped.email_otp_code }));
         setErrors(mapped);
         const first = firstOf(mapped);
-        if (first === 'totp_code') bodyRef.current?.querySelector('.cp-auth')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        if (first === 'totp_code') bodyRef.current?.querySelector('[data-field="totp_code"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
         else jump(first);
         toast.warning('Please complete the highlighted fields', e.message);
       } else {
@@ -874,10 +871,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
       </>}>
       <div className="cv-pop" ref={bodyRef}>
         {locked && (
-          <div className="cv-form-note">
-            <Svg d={CP_I.lock} size={14} />
-            <span>This credential is locked, so its details are not shown. Anything you leave untouched keeps its saved value — fill in only what you want to change.</span>
-          </div>
+          <MasterFieldNote icon={<Svg d={CP_I.lock} />}>This credential is locked, so its details are not shown. Anything you leave untouched keeps its saved value — fill in only what you want to change.</MasterFieldNote>
         )}
         <Section ico="lock" title="Credential Details" sub={`ID, name and category of this ${l} credential`} items={s1} />
         <Section ico={T.icon} title={`${T.label} Details`} sub={`${T.description || `Only the fields a ${l} needs`} — only what a ${l} needs`}

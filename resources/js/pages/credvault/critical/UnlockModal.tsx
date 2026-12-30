@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import Tooltip from '../../../components/ui/Tooltip';
@@ -6,11 +6,11 @@ import { useToast } from '../../../contexts/ToastContext';
 import { CvApiError, unlockedHandoff, type AccessRequestRow, type CredentialDetail, type LockStep, type UnlockState } from '../cvApi';
 import {
   MasterCodeInput, MasterDetail, MasterDetails, MasterDetailText, MasterField, MasterIconButton, MasterPopupButton, MasterPopupEmpty, MasterStages,
-  MasterStagesSkeleton, MasterTextarea, MasterValueTiles, MkEntity, MkLine, MkTag,
+  MasterStagesSkeleton, MasterTextarea, MasterValueTiles, MasterBanner, MasterCopyBar, MasterFieldNote, MasterFieldSkeleton, MasterPersonLine,
+  MasterPopupCard, MasterPopupInfo, MasterPopupNote, MkMeter, MkPill, MkSpin,
 } from '../../../components/master-kit';
-import { CvPopup, IC, RiskFlag, Svg, copyText, errMsg, fmtTime, initials, mmss, useCvMeta, useNow } from '../shared';
+import { CredLine, CvPopup, IC, Svg, copyText, errMsg, fmtTime, initials, mmss, useCvMeta, useNow } from '../shared';
 import { cvData, type OtpSetup } from './cvData';
-import './unlock.css';
 
 /** An approver name longer than this ends in "…" in the footer button; the full name is in the tooltip. */
 const NAME_MAX = 25;
@@ -60,7 +60,6 @@ const META: Record<LockStep, [string, string, string]> = {
 };
 const FOOT_NAMES: Record<LockStep, string> = { admin: 'Vault Admin access', manager: 'Manager approval', otp: 'Authenticator OTP' };
 const MASK = '••••••••••••';
-const RING = 144.5;
 const blank = () => Array.from({ length: 6 }, () => '');
 
 function durLabel(m: number): [string | number, string] {
@@ -68,12 +67,15 @@ function durLabel(m: number): [string | number, string] {
 }
 
 function Approver({ who, role, note }: { who: string; role: string; note: ReactNode }) {
+  return <MasterPersonLine card avatar={initials(who)} name={who} sub={role} end={<MkPill dot>{note}</MkPill>} />;
+}
+
+/** One stage's card: its heading, what to do, and "Stage 1 · Vault Admin" on the right. */
+function StageCard({ icon, eyebrow, title, sub, children }: { icon: string; eyebrow: string; title: string; sub: ReactNode; children: ReactNode }) {
   return (
-    <div className="rv-to">
-      <span className="cp-av">{initials(who)}</span>
-      <div><b>{who}</b><em>{role}</em></div>
-      <span className="rv-to__n">{note}</span>
-    </div>
+    <MasterPopupCard icon={<Svg d={icon} />} title={title} actions={<MkPill>{eyebrow}</MkPill>}>
+      <div className="cv-pop"><MasterFieldNote>{sub}</MasterFieldNote>{children}</div>
+    </MasterPopupCard>
   );
 }
 
@@ -81,26 +83,11 @@ function Approver({ who, role, note }: { who: string; role: string; note: ReactN
 function UnlockSkeleton() {
   return (
     <>
-      <div className="rv-pane">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 18 }}>
-          <Shimmer width={150} height={24} radius={999} />
-          <Shimmer width="46%" height={18} />
-          <Shimmer width="70%" height={11} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, border: '1px solid var(--shim-border, #e3eff3)', marginTop: 4 }}>
-            <Shimmer width={46} height={46} radius={13} />
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 7 }}><Shimmer width={140} height={13} /><Shimmer width={80} height={10} /></div>
-            <Shimmer width={120} height={26} radius={999} />
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 16, borderRadius: 16, border: '1px solid var(--shim-border, #e3eff3)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}><Shimmer width={130} height={10} /><Shimmer width={46} height={10} /></div>
-            <Shimmer width="100%" height={96} radius={12} />
-            <Shimmer width={190} height={10} />
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
-              {[0, 1, 2, 3].map(i => <Shimmer key={i} height={66} radius={14} />)}
-            </div>
-          </div>
-        </div>
-      </div>
+      <Shimmer height={50} radius={14} />
+      <MasterPopupCard icon={<Svg d={CP_I.lock} />} title={<Shimmer width={180} height={12} />}>
+        <MasterFieldSkeleton height={74} />
+        <MasterFieldSkeleton height={66} />
+      </MasterPopupCard>
     </>
   );
 }
@@ -209,7 +196,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
   useEffect(() => {
     let on = true;
     if (!setup) { setQrSvg(''); return; }
-    QRCode.toString(setup.otpauth_uri, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }).then(s => { if (on) setQrSvg(s); }).catch(() => { if (on) setQrSvg(''); });
+    QRCode.toString(setup.otpauth_uri, { type: 'svg', width: 160, margin: 1, errorCorrectionLevel: 'M' }).then(s => { if (on) setQrSvg(s); }).catch(() => { if (on) setQrSvg(''); });
     return () => { on = false; };
   }, [setup]);
   /* ── Gmail 2FA: POST access-requests/{id}/send-otp mails the code; verify-otp checks it ── */
@@ -495,12 +482,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
   const T = typeOf(d?.type);
 
   function header() {
-    return d && (
-          <div className="mb-cred">
-            <MkEntity icon={<Svg icon={T?.icon ?? 'lock'} />} title={d.name}><MkLine title={`Owner: ${d.owner.name ?? ''}`}><MkTag>{d.critical_code ?? d.code}</MkTag>{d.type_label}</MkLine></MkEntity>
-            <RiskFlag risk={d.risk} />
-          </div>
-    );
+    return d && <CredLine icon={T?.icon} name={d.name} code={d.critical_code ?? d.code} meta={d.type_label} risk={d.risk} />;
   }
 
   /** The kit's stage cards: a finished stage (and the current one) can be reopened. */
@@ -510,12 +492,12 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     const items = steps.map(k => {
       const st = stageStatus(k);
       const sub = st === 'done' ? (k === 'otp' ? 'Verified' : `Approved · ${fmtTime(decidedAt(k))}`)
-        : st === 'pend' ? <span className="is-pend">Awaiting approval</span> : st === 'bad' ? <span className="is-bad">Rejected</span> : k === cur ? metaOf(k)[2] : 'Locked';
+        : st === 'pend' ? 'Awaiting approval' : st === 'bad' ? 'Rejected' : k === cur ? metaOf(k)[2] : 'Locked';
       return { title: metaOf(k)[0], sub, icon: <Svg d={metaOf(k)[1]} /> };
     });
     items.push({ title: 'Reveal', sub: open ? 'Unlocked' : 'Locked', icon: <Svg d={open ? CP_I.unlock : CP_I.lock} /> });
     return (
-      <MasterStages className="rv-stages" steps={items} current={order.indexOf(view) + 1} reached={ci + 1}
+      <MasterStages compact steps={items} current={order.indexOf(view) + 1} reached={ci + 1}
         done={[...steps.map(k => stageStatus(k) === 'done'), open]} onGoto={n => go(order[n - 1])} />
     );
   }
@@ -530,26 +512,20 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     const adminBy = live.admin?.decided_by?.id, managerBy = live.manager?.decided_by?.id;
     if (rows.length === 2 && adminBy != null && adminBy === managerBy) {
       return (
-        <div className="rv-oklist">
-          <div className="rv-ok-row rv-ok-row--same">
-            <Svg d={CP_I.check} size={13} />
-            <span className="rv-ok-same">
-              <span>Step 1 &amp; Step 2 approved by <b>{deciderName('admin', live)}</b> at {fmtTime(decidedAt('admin'))} · {live.duration_minutes} min window</span>
-              <small>{deciderName('admin', live)} is both your Vault Admin and your Reporting Manager, so one approval was enough.</small>
-            </span>
-          </div>
-        </div>
+        <MasterFieldNote tone="ok" icon={<Svg d={CP_I.check} />}>
+          Step 1 &amp; Step 2 approved by {deciderName('admin', live)} at {fmtTime(decidedAt('admin'))} · {live.duration_minutes} min window.
+          {' '}They are both your Vault Admin and your Reporting Manager, so one approval was enough.
+        </MasterFieldNote>
       );
     }
     return (
-      <div className="rv-oklist">
+      <>
         {rows.map(k => (
-          <div className="rv-ok-row" key={k}>
-            <Svg d={CP_I.check} size={13} />
-            <span><b>{k === 'admin' ? 'Vault Admin' : 'Manager'} {deciderName(k, live)}</b> approved at {fmtTime(decidedAt(k))}{k === 'admin' ? ` · ${live.duration_minutes} min window` : ''}</span>
-          </div>
+          <MasterFieldNote key={k} tone="ok" icon={<Svg d={CP_I.check} />}>
+            {k === 'admin' ? 'Vault Admin' : 'Manager'} {deciderName(k, live)} approved at {fmtTime(decidedAt(k))}{k === 'admin' ? ` · ${live.duration_minutes} min window` : ''}
+          </MasterFieldNote>
         ))}
-      </div>
+      </>
     );
   }
 
@@ -559,28 +535,32 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     const role = k === 'admin' ? 'Vault Admin' : k === 'manager' ? 'Manager' : 'Authenticator';
     let body: ReactNode;
     if (k === 'otp') {
-      body = <div className="rv-sum"><div><span>Authenticator</span><b>Code verified</b><em>Verified</em></div><div><span>Method</span><b>Time-based one-time code (6 digits)</b></div></div>;
+      body = (
+        <MasterDetails>
+          <MasterDetail label="Authenticator">Code verified</MasterDetail>
+          <MasterDetail label="Method">Time-based one-time code (6 digits)</MasterDetail>
+        </MasterDetails>
+      );
     } else {
       const who = deciderName(k, live);
       body = (
         <>
           <Approver who={who} role={role} note={`Approved ${fmtTime(decidedAt(k))}`} />
-          <div className="rv-sum">
+          <MasterDetails>
             {k === 'admin' && <>
-              <div className="rv-sum__w"><span>Your reason</span><b>{live?.reason ?? '—'}</b></div>
-              <div><span>Access window</span><b>{live?.duration_minutes} minutes</b></div>
+              <MasterDetail label="Your reason">{live?.reason ?? '—'}</MasterDetail>
+              <MasterDetail label="Access window">{live?.duration_minutes} minutes</MasterDetail>
             </>}
-            <div><span>Request ID</span><b>{live?.code ?? '—'}</b></div>
-            <div><span>{role}</span><b>{who}</b><em>Approved</em></div>
-          </div>
+            <MasterDetail label="Request ID">{live?.code ?? '—'}</MasterDetail>
+            <MasterDetail label={role} actions={<MkPill dot tone="green">Approved</MkPill>}>{who}</MasterDetail>
+          </MasterDetails>
         </>
       );
     }
     return (
-      <>
-        <div className="rv-hd"><span className="rv-eyebrow">{eyebrow(k, role)} · Completed</span><h4>{role} stage complete</h4><p>This stage is already done. Use Next to return to where you left off.</p></div>
+      <StageCard icon={CP_I.check} eyebrow={`${eyebrow(k, role)} · Completed`} title={`${role} stage complete`} sub="This stage is already done. Use Next to return to where you left off.">
         {body}
-      </>
+      </StageCard>
     );
   }
 
@@ -589,16 +569,14 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
       const k = rejectedStage ?? 'admin';
       const note = k === 'admin' ? lastRejected.admin?.note : lastRejected.manager?.note;
       return (
-        <div className="cp-note cp-note--bad"><Svg d={CP_I.x} size={13} />
-          <span><b>{deciderName(k, lastRejected)}</b> rejected the previous request{note ? ` — ${note}` : ''}. You can send a new one.</span>
-        </div>
+        <MasterFieldNote tone="error" icon={<Svg d={CP_I.x} />}>{deciderName(k, lastRejected)} rejected the previous request{note ? ` — ${note}` : ''}. You can send a new one.</MasterFieldNote>
       );
     }
     if (lastReset) {
-      return <div className="cp-note cp-note--bad"><Svg d={CP_I.x} size={13} /><span>Too many wrong authenticator codes on {req?.code} — the approvals were reset. You can send a new request.</span></div>;
+      return <MasterFieldNote tone="error" icon={<Svg d={CP_I.x} />}>Too many wrong authenticator codes on {req?.code} — the approvals were reset. You can send a new request.</MasterFieldNote>;
     }
     if (lastExpired) {
-      return <div className="cp-note"><Svg d={CP_I.clock} size={13} /><span>Your last unlock window{req?.code ? ` (${req.code})` : ''} ended and the credential locked again. You can send a new request.</span></div>;
+      return <MasterFieldNote icon={<Svg d={CP_I.clock} />}>Your last unlock window{req?.code ? ` (${req.code})` : ''} ended and the credential locked again. You can send a new request.</MasterFieldNote>;
     }
     return null;
   }
@@ -614,13 +592,12 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
           : `Your manager must approve before ${steps.includes('otp') ? 'the authenticator step' : 'this credential opens'}. Every request is logged.`;
       const durations = plan?.durations ?? [];
       return (
-        <>
-          <div className="rv-hd"><span className="rv-eyebrow">{eyebrow(k, role)}</span><h4>{h}</h4><p>{sub}</p></div>
+        <StageCard icon={META[k][1]} eyebrow={eyebrow(k, role)} title={h} sub={sub}>
           {previousNote()}
           <Approver who={who} role={role} note="Notified instantly" />
           {k === 'admin' ? (
             /* While the request is being sent (busy) the form is locked: no edits, no duration change. */
-            <div className={`rv-card${busy ? ' is-busy' : ''}`} aria-busy={busy || undefined}>
+            <div className="cv-pop" aria-busy={busy || undefined}>
               <MasterField label="Reason for access" required error={err.reason} count={{ len: reason.length, max: 300 }}>
                 <MasterTextarea id="cpReason" rows={3} maxLength={300} value={reason} autoFocus disabled={busy}
                   onChange={e => { setReason(e.target.value); if (err.reason) setErr(x => ({ ...x, reason: undefined })); }}
@@ -630,43 +607,37 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
                 <MasterValueTiles ariaLabel="Access duration" value={dur} onChange={setDur}
                   options={durations.map(m => { const [big, unit] = durLabel(m); return { value: m, big, unit, disabled: busy }; })} />
               </MasterField>
-              <div className="cp-err" id="cpErr">{err.general ?? ''}</div>
+              {err.general && <MasterFieldNote tone="error">{err.general}</MasterFieldNote>}
             </div>
           ) : (
             <>
               {live?.admin && (
-                <div className="rv-sum">
-                  <div className="rv-sum__w"><span>Your reason</span><b>{live.reason ?? '—'}</b></div>
-                  <div><span>Access window</span><b>{live.duration_minutes} minutes</b></div>
-                  <div><span>Vault Admin</span><b>{deciderName('admin', live)}</b><em>Approved</em></div>
-                </div>
+                <MasterDetails>
+                  <MasterDetail label="Your reason">{live.reason ?? '—'}</MasterDetail>
+                  <MasterDetail label="Access window">{live.duration_minutes} minutes</MasterDetail>
+                  <MasterDetail label="Vault Admin" actions={<MkPill dot tone="green">Approved</MkPill>}>{deciderName('admin', live)}</MasterDetail>
+                </MasterDetails>
               )}
-              {err.general && <div className="cp-err">{err.general}</div>}
+              {err.general && <MasterFieldNote tone="error">{err.general}</MasterFieldNote>}
             </>
           )}
-        </>
+        </StageCard>
       );
     }
     return (
-      <>
-        <div className="rv-hd"><span className="rv-eyebrow">{eyebrow(k, role)}</span><h4>Waiting for {who}</h4><p>Your request is with the {role.toLowerCase()}. You can close this window — progress is saved.</p></div>
+      <StageCard icon={CP_I.clock} eyebrow={eyebrow(k, role)} title={`Waiting for ${who}`} sub={`Your request is with the ${role.toLowerCase()}. You can close this window — progress is saved.`}>
         <Approver who={who} role={role} note="Reviewing…" />
-        <div className="rv-wait">
-          <span className="cp-spin" />
-          <div><b>Request {live?.code ?? ''} sent at {fmtTime(live?.created_at)}</b><em>{role} has been notified</em></div>
-          <MasterPopupButton onClick={cancelReq} disabled={busy}>Cancel request</MasterPopupButton>
-        </div>
+        <MasterPersonLine card avatar={<MkSpin />} name={`Request ${live?.code ?? ''} sent at ${fmtTime(live?.created_at)}`} sub={`${role} has been notified`}
+          end={<MasterPopupButton onClick={cancelReq} disabled={busy}>Cancel request</MasterPopupButton>} />
         {cvData.decide && (
-          <div className="cp-sim">
-            <div className="cp-sim__t">Prototype · Act as {who}</div>
-            <p>In production the {role === 'Manager' ? 'manager' : 'vault admin'} approves from their own inbox. Use these buttons to simulate their decision.</p>
-            <div className="cp-act">
+          <MasterPopupInfo title={`Prototype · Act as ${who}`} note={`In production the ${role === 'Manager' ? 'manager' : 'vault admin'} approves from their own inbox.`}>
+            <div className="d-flex gap-2">
               <MasterPopupButton onClick={() => actAs(false, who)} disabled={busy}>Reject</MasterPopupButton>
               <MasterPopupButton primary onClick={() => actAs(true, who)} disabled={busy}><Svg d={CP_I.check} />Approve</MasterPopupButton>
             </div>
-          </div>
+          </MasterPopupInfo>
         )}
-      </>
+      </StageCard>
     );
   }
 
@@ -674,95 +645,55 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     const left3 = live?.otp?.attempts_left;
     if (otpOk) {
       return (
-        <>
-          <div className="rv-hd">
-            <span className="rv-eyebrow">{eyebrow('otp', isMail ? 'Gmail' : 'Authenticator')}</span>
-            <h4>Code verified</h4>
-            <p>Your code was accepted. Opening the credential…</p>
+        <StageCard icon={CP_I.check} eyebrow={eyebrow('otp', isMail ? 'Gmail' : 'Authenticator')} title="Code verified" sub="Your code was accepted. Opening the credential…">
+          <div className="d-flex flex-column align-items-center gap-2">
+            <MasterCodeInput size="lg" busy value={digits} onChange={() => { }} />
+            <MasterFieldNote tone="ok" icon={<MkSpin />}>Loading the reveal step…</MasterFieldNote>
           </div>
-          <div className="rv-otp is-one">
-            <div className="rv-otp__one">
-              <div className="cp-vcard">
-                <div className="cp-vcard__hd">
-                  <span className="cp-vcard__ico"><Svg d={CP_I.check} size={16} /></span>
-                  <div><b>Verified</b><span>{isMail ? 'Gmail code accepted' : 'Authenticator code accepted'}</span></div>
-                </div>
-                <MasterCodeInput size="lg" busy value={digits} onChange={() => { }} />
-                <div className="cp-vcard__ft"><span className="cp-spin cp-spin--sm" /> Loading the reveal step…</div>
-              </div>
-            </div>
-          </div>
-        </>
+        </StageCard>
       );
     }
     if (isMail) {
       const to = mail.sentTo || live?.otp?.sent_to || plan?.otp_sent_to || 'the Gmail set for this credential';
       const sendLbl = mail.sending ? 'Sending…' : mail.wait > 0 ? `Resend in ${mail.wait}s` : mail.sentTo ? 'Resend code' : 'Send code';
       return (
-        <>
-          <div className="rv-hd">
-            <span className="rv-eyebrow">{eyebrow('otp', 'Gmail')}</span>
-            <h4>Verify with your Gmail</h4>
-            <p>Kryptone emails a 6-digit code to <b>{to}</b>. Open the email from Kryptone and enter the code here.</p>
-          </div>
+        <StageCard icon={CP_I.mail} eyebrow={eyebrow('otp', 'Gmail')} title="Verify with your Gmail" sub={`Kryptone emails a 6-digit code to ${to}. Open the email from Kryptone and enter the code here.`}>
           {!live && previousNote()}
-          <div className="rv-otp is-one">
-            <div className="rv-otp__one">
-              <div className="cp-vcard">
-                <div className="cp-vcard__hd">
-                  <span className="cp-vcard__ico"><Svg d={CP_I.mail} size={16} /></span>
-                  <div><b>Enter the code</b><span>{mail.sentTo ? `Sent to ${mail.sentTo}` : 'Press Send code to get one'}</span></div>
-                </div>
-                <MasterCodeInput size="lg" autoFocus busy={busy} value={digits} invalid={otpBad} onChange={v => { setDigits(v); if (otpErr) setOtpErr(''); }} onEnter={verify} />
-                <div className="cp-err cp-err--c" id="cpFormErr">{otpErr}</div>
-                <MasterPopupButton busy={mail.sending} onClick={sendMailCode} disabled={mail.wait > 0 || busy}>
-                  <Svg d={CP_I.send} />{sendLbl}
-                </MasterPopupButton>
-                <div className="cp-vcard__ft">
-                  <Svg d={CP_I.clock} size={11} />
-                  {mail.expiresIn ? `The code works once and expires in ${Math.round(mail.expiresIn / 60)} min` : 'The code works once'}
-                  {left3 !== undefined && left3 < 3 ? ` · ${left3} attempt${left3 === 1 ? '' : 's'} left` : ''}
-                </div>
-              </div>
-            </div>
+          <div className="d-flex flex-column align-items-center gap-2">
+            <MasterCodeInput size="lg" autoFocus busy={busy} value={digits} invalid={otpBad} onChange={v => { setDigits(v); if (otpErr) setOtpErr(''); }} onEnter={verify} />
+            {otpErr && <MasterFieldNote tone="error">{otpErr}</MasterFieldNote>}
+            <MasterPopupButton busy={mail.sending} onClick={sendMailCode} disabled={mail.wait > 0 || busy}>
+              <Svg d={CP_I.send} />{sendLbl}
+            </MasterPopupButton>
+            <MasterFieldNote icon={<Svg d={CP_I.clock} />}>
+              {mail.sentTo ? `Sent to ${mail.sentTo}. ` : 'Press Send code to get one. '}
+              {mail.expiresIn ? `The code works once and expires in ${Math.round(mail.expiresIn / 60)} min` : 'The code works once'}
+              {left3 !== undefined && left3 < 3 ? ` · ${left3} attempt${left3 === 1 ? '' : 's'} left` : ''}
+            </MasterFieldNote>
           </div>
-        </>
+        </StageCard>
       );
     }
     return (
-      <>
-        <div className="rv-hd">
-          <span className="rv-eyebrow">{eyebrow('otp', 'Authenticator')}</span>
-          <h4>Verify with your authenticator app</h4>
-          <p>{setup
-            ? 'Link your authenticator app once; it will then be used every time you unlock a critical credential.'
-            : 'Open the authenticator app linked to this credential and enter the current code.'}</p>
-        </div>
+      <StageCard icon={CP_I.phone} eyebrow={eyebrow('otp', 'Authenticator')} title="Verify with your authenticator app"
+        sub={setup
+          ? 'Link your authenticator app once; it will then be used every time you unlock a critical credential.'
+          : 'Open the authenticator app linked to this credential and enter the current code.'}>
         {!live && previousNote()}
-        <div className={`rv-otp${setup ? '' : ' is-one'}`}>
-          {setup && (
-            <div className="rv-otp__box rv-setup">
-              <div className="cp-qrframe"><i /><i /><i /><i />
-                <div className="cp-qrframe__in" dangerouslySetInnerHTML={{ __html: qrSvg }} />
-              </div>
-              <b>Set up your authenticator (one time)</b>
-              <span>Scan with Google or Microsoft Authenticator, then enter the code.</span>
-              <code className="rv-setup__key" title="Setup key">{setup.secret_display}</code>
-            </div>
-          )}
-          <div className={setup ? 'rv-otp__box rv-otp__code' : 'rv-otp__one'}>
-            <div className="cp-vcard">
-              <div className="cp-vcard__hd">
-                <span className="cp-vcard__ico"><Svg d={CP_I.phone} size={16} /></span>
-                <div><b>Enter your OTP</b><span>6-digit code from your authenticator app</span></div>
-              </div>
-              <MasterCodeInput size={setup ? 'md' : 'lg'} autoFocus busy={busy} value={digits} invalid={otpBad} onChange={v => { setDigits(v); if (otpErr) setOtpErr(''); }} onEnter={verify} />
-              <div className="cp-err cp-err--c" id="cpFormErr">{otpErr}</div>
-              <div className="cp-vcard__ft"><Svg d={CP_I.clock} size={11} />Codes refresh every 30 seconds{left3 !== undefined && left3 < 3 ? ` · ${left3} attempt${left3 === 1 ? '' : 's'} left` : ''}</div>
-            </div>
+        {setup && (
+          <div className="d-flex flex-column align-items-center gap-2">
+            <div dangerouslySetInnerHTML={{ __html: qrSvg }} />
+            <MasterFieldNote>Scan with Google or Microsoft Authenticator, then enter the code.</MasterFieldNote>
+            <MasterCopyBar icon={<Svg d={IC.key} />} label="Setup key" value={setup.secret_display}
+              onCopy={() => { copyText(setup.secret_display.replace(/\s/g, '')).then(() => toast.success('Setup key copied'), () => toast.warning('Copy failed — allow clipboard access')); }} />
           </div>
+        )}
+        <div className="d-flex flex-column align-items-center gap-2">
+          <MasterCodeInput size={setup ? 'md' : 'lg'} autoFocus busy={busy} value={digits} invalid={otpBad} onChange={v => { setDigits(v); if (otpErr) setOtpErr(''); }} onEnter={verify} />
+          {otpErr && <MasterFieldNote tone="error">{otpErr}</MasterFieldNote>}
+          <MasterFieldNote icon={<Svg d={CP_I.clock} />}>Codes refresh every 30 seconds{left3 !== undefined && left3 < 3 ? ` · ${left3} attempt${left3 === 1 ? '' : 's'} left` : ''}</MasterFieldNote>
         </div>
-      </>
+      </StageCard>
     );
   }
 
@@ -782,16 +713,8 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
     if (live?.otp) by.push('2FA verified');
     return (
       <>
-        <div className="rv-grant">
-          <div className="rv-grant__t"><b>Access granted</b><span>{by.join(' · ')}</span></div>
-          <div className="rv-timer">
-            <svg width="54" height="54" viewBox="0 0 54 54">
-              <circle cx="27" cy="27" r="23" className="rv-timer__bg" />
-              <circle cx="27" cy="27" r="23" className="rv-timer__fg" id="rvRing" strokeDasharray={RING} strokeDashoffset={RING * (1 - left / total)} />
-            </svg>
-            <div><b id="rvTime">{mmss(left)}</b><span>until auto-lock</span></div>
-          </div>
-        </div>
+        <MasterBanner compact icon={<Svg d={CP_I.unlock} size={20} />} label="Access granted" title={`${mmss(left)} until auto-lock`} tone={left < 60 ? 'warn' : undefined}
+          after={<MkMeter variant="line" value={(left / total) * 100} tone={left < 60 ? 'red' : 'green'} />}>{by.join(' · ')}</MasterBanner>
         {rows.length ? (
           <MasterDetails>
             {rows.map(x => {
@@ -834,12 +757,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
   function foot(): [ReactNode, ReactNode] {
     if (open && view === 'done') {
       return [
-        <div className="cvx">
-          <div className="rv-foot__l">
-            <span className="rv-fico rv-fico--ok"><Svg d={CP_I.check} size={15} /></span>
-            <div className="rv-foot__t"><b>All stages complete</b><span>Auto-locks when the timer ends · every view is logged</span></div>
-          </div>
-        </div>,
+        <MasterPopupNote icon={<Svg d={CP_I.check} size={12} />}>Auto-locks when the timer ends · every view is logged</MasterPopupNote>,
         <>
             {nav()}
           <MasterPopupButton onClick={fullDetails}><Svg d={IC.view} />Full details</MasterPopupButton>
@@ -874,7 +792,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
         // A disabled button gets no hover, so the tooltip sits on a wrapper.
         prim = (
           <Tooltip label={`Waiting for ${who}`} disabled={who.length <= NAME_MAX}>
-            <span style={{ display: 'inline-flex' }}>
+            <span className="d-inline-flex">
               <MasterPopupButton primary busy aria-label={`Waiting for ${who}`}>Waiting for {shortName(who)}…</MasterPopupButton>
             </span>
           </Tooltip>
@@ -889,14 +807,7 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
       }
     }
     return [
-      <div className="cvx">
-        <div className="rv-foot__l">
-          <div className="rv-dots">
-            {steps.map((k, i) => <i key={k} className={`${i < idx ? 'is-done' : i === idx ? 'is-cur' : ''}${i === vidx && past ? ' is-view' : ''}`} />)}
-          </div>
-          <div className="rv-foot__t"><b>Stage {vidx + 1} of {n}</b><span>{vk ? (vk === 'otp' && isMail ? 'Gmail code' : FOOT_NAMES[vk]) : ''}{past ? ' · completed' : ''}</span></div>
-        </div>
-      </div>,
+      <MasterPopupNote>Stage {vidx + 1} of {n}{vk ? ` · ${vk === 'otp' && isMail ? 'Gmail code' : FOOT_NAMES[vk]}` : ''}{past ? ' · completed' : ''}</MasterPopupNote>,
       <>{nav()}{prim}</>,
     ];
   }
@@ -905,20 +816,20 @@ export default function UnlockModal({ credentialId, onClose, onChanged, onFullDe
   let body: ReactNode;
   let ft: [ReactNode, ReactNode] = [null, <MasterPopupButton onClick={onClose}>Close</MasterPopupButton>];
   if (loadErr && !d) {
-    body = <div className="cp-note cp-note--bad"><Svg d={CP_I.x} size={13} /><span>{loadErr}</span></div>;
+    body = <MasterFieldNote tone="error" icon={<Svg d={CP_I.x} />}>{loadErr}</MasterFieldNote>;
     ft = [null, <><MasterPopupButton onClick={onClose}>Close</MasterPopupButton><MasterPopupButton primary onClick={() => load()}>Try again</MasterPopupButton></>];
   } else if (!d) {
     body = <UnlockSkeleton />;
   } else if (!steps.length) {
-    body = <div className="cp-note"><Svg d={CP_I.check} size={13} /><span>This credential has no unlock steps — open it directly.</span></div>;
+    body = <MasterFieldNote icon={<Svg d={CP_I.check} />}>This credential has no unlock steps — open it directly.</MasterFieldNote>;
     if (onFullDetails) ft[1] = <><MasterPopupButton onClick={onClose}>Close</MasterPopupButton><MasterPopupButton primary onClick={fullDetails}><Svg d={IC.view} />Full details</MasterPopupButton></>;
   } else {
-    body = <div className="rv-pane">{doneList()}{pane()}</div>;
+    body = <>{doneList()}{pane()}</>;
     ft = foot();
   }
 
   return (
-    <CvPopup size="form" width={780} icon={open ? CP_I.unlock : CP_I.lock} title={open ? 'Credential unlocked' : 'Unlock critical credential'} onClose={onClose} bodyClass="rv-box" stages={stages()}
+    <CvPopup size="form" width={900} icon={open ? CP_I.unlock : CP_I.lock} title={open ? 'Credential unlocked' : 'Unlock critical credential'} onClose={onClose} stages={stages()}
       sub={open ? 'Access is time-limited and every view is recorded.' : 'Complete every stage below to reveal this credential.'}
       footerStart={ft[0]} footer={ft[1]}>
       {header()}

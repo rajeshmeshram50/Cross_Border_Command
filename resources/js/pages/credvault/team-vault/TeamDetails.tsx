@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../../contexts/AuthContext';
+import { Shimmer } from '../../../components/ui/Shimmer';
 import type { Loose } from '../cvApi';
-import { MasterBanner, MasterGroupCard, MasterGroupChip, MasterListEmptyAction, MasterPopupSearch, MasterSegment } from '../../../components/master-kit';
+import {
+  MasterBanner, MasterGroupCard, MasterGroupChip, MasterListEmptyAction, MasterPopupSearch, MasterSegment, MasterMiniLabel, MasterPopupEmpty, MkPill,
+  MkRow, type MkTone,
+} from '../../../components/master-kit';
 import { errMsg, initials, Svg } from '../shared';
 import { TV_DUMMY, tvData } from './tvData';
 import {
@@ -18,6 +22,8 @@ import {
  * sees only themselves and the people reporting to them, down the chain: the
  * cards, counts and tree are cut to that branch here, on the screen.
  */
+
+const LV_TONE: Record<string, MkTone> = { admin: 'aqua', hod: 'teal', tl: 'sky', exec: 'cyan', emp: 'green', intern: 'grey' };
 
 export interface OpenDept { key: 'admin' | number; name: string }
 
@@ -168,17 +174,12 @@ export default function TeamDetails({ dept, onOpenDept, selected, onSelect }: {
   const renderList = () => {
     if (listErr) {
       return (
-        <div className="tvo-none">
-          {listErr}<br />
-          <MasterListEmptyAction onClick={loadList}>Try again</MasterListEmptyAction>
-        </div>
+        <MasterPopupEmpty title={listErr}><MasterListEmptyAction onClick={loadList}>Try again</MasterListEmptyAction></MasterPopupEmpty>
       );
     }
     if (!list) {
       return (
-        <div className="tvo-depts">
-          {[0, 1, 2, 3].map(i => <div key={i} className="cv-shimrow" style={{ display: 'block' }}><i style={{ display: 'block', height: 88, borderRadius: 16 }} /></div>)}
-        </div>
+        <div className="cv-pop">{[0, 1, 2, 3].map(i => <Shimmer key={i} height={88} radius={16} />)}</div>
       );
     }
     const t = q.trim().toLowerCase();
@@ -186,12 +187,12 @@ export default function TeamDetails({ dept, onOpenDept, selected, onSelect }: {
     const showSelf = scoped && (branch?.length ?? 0) > 0 && (!t || 'you my team your'.includes(t) || selfName.toLowerCase().includes(t));
     const adm = list.admin ?? {};
     if (scoped && !branch?.length) {
-      return <div className="tvo-none">You are not in the team hierarchy yet. Your department and reporting manager come from HR.</div>;
+      return <MasterPopupEmpty>You are not in the team hierarchy yet. Your department and reporting manager come from HR.</MasterPopupEmpty>;
     }
     return (
       <>
-        <div className="tvo-meta"><span>{filtered.length} Departments</span><span>{scoped ? branch?.length ?? 0 : adm.members ?? 0} Members</span></div>
-        <div className="tvo-depts">
+        <MkRow><MkPill dot>{filtered.length} Departments</MkPill><MkPill dot>{scoped ? branch?.length ?? 0 : adm.members ?? 0} Members</MkPill></MkRow>
+        <div className="cv-pop">
           {showSelf && (
             <MasterGroupCard hero icon={initials(selfName)} eyebrow="You" title={selfName} sub="Your team · everyone reporting to you" count={branch?.length ?? 0} countLabel="Members" go="View all"
               foot={<MasterGroupChip icon={<Svg d={TV_IC.grid} size={11} sw={2.4} />}>{scopedDeptCount} Departments</MasterGroupChip>}
@@ -209,11 +210,11 @@ export default function TeamDetails({ dept, onOpenDept, selected, onSelect }: {
           {filtered.length ? filtered.map(d => (
             <MasterGroupCard key={d.id} icon={<Svg d={deptIcon(d.name)} size={17} sw={2.1} />} title={d.name} count={d.members ?? 0} countLabel="Members" go="View team"
               sub={d.hod?.name && (!scoped || (d.hod.id != null && branch?.some(m => Number(m.user_id) === Number(d.hod.id))))
-                ? <><span className="tvx-mini">{initials(d.hod.name)}</span>{d.hod.name} · HOD</>
+                ? `${d.hod.name} · HOD`
                 : scoped ? 'Your team' : 'No HOD assigned'}
               foot={<Dist cnt={toCounts(d.levels)} />} onClick={() => onOpenDept({ key: d.id, name: d.name })} />
-          )) : (!showAdm && <div className="tvo-none">No department matches “{q}”</div>)}
-          {!t && !departments.length && <div className="tvo-none">No departments with active members yet. Departments come from HR.</div>}
+          )) : (!showAdm && <MasterPopupEmpty>No department matches “{q}”</MasterPopupEmpty>)}
+          {!t && !departments.length && <MasterPopupEmpty>No departments with active members yet. Departments come from HR.</MasterPopupEmpty>}
         </div>
       </>
     );
@@ -242,24 +243,22 @@ export default function TeamDetails({ dept, onOpenDept, selected, onSelect }: {
             { value: stats?.teams ?? cnt.tl ?? 0, label: 'Teams' },
           ]}
           after={<Dist cnt={cnt} cls="tvx-dist tvx-dist--hero" />} />
-        <div className="tvx-lvls">
-          {lvls.map(l => <div key={l} className={`tvx-lvl tvx-lv--${l}`}><i /><b>{cnt[l]}</b><small>{LV_SHORT[l]}</small></div>)}
-        </div>
-        <div className="tvx-bar">
-          <span><Svg d={TV_IC.tree} size={13} sw={2.2} />Team Hierarchy</span>
+        <div className="d-flex flex-wrap gap-2">{lvls.map(l => <MkPill key={l} dot tone={LV_TONE[l]}>{cnt[l]} {LV_SHORT[l]}</MkPill>)}</div>
+        <div className="d-flex align-items-center justify-content-between gap-2">
+          <MasterMiniLabel>Team Hierarchy</MasterMiniLabel>
           <MasterSegment ariaLabel="Team hierarchy" value={exp === 'col' ? 'col' : 'all'} onChange={k => expandAll(k === 'all')} options={[
             { value: 'all', label: 'Expand', icon: <Svg d={TV_IC.expand} size={12} sw={2.6} /> }, { value: 'col', label: 'Collapse', icon: <Svg d={TV_IC.collapse} size={12} sw={2.6} /> },
           ]} />
         </div>
         <div className="tvx-tree">
           {treeLoading ? (
-            [0, 1, 2, 3, 4].map(i => <div key={i} className="cv-shimrow" style={{ display: 'block', marginBottom: 8, marginLeft: i ? 20 : 0 }}><i style={{ display: 'block', height: 44, borderRadius: 12 }} /></div>)
+            <div className="cv-pop">{[0, 1, 2, 3, 4].map(i => <Shimmer key={i} height={44} radius={12} />)}</div>
           ) : treeErr ? (
-            <div className="tvo-none">{treeErr}</div>
+            <MasterPopupEmpty>{treeErr}</MasterPopupEmpty>
           ) : tree ? (
             <>
               <Node x={tree.root} open={open} sel={selected?.id ?? null} onTog={tog} onSel={x => onSelect(selected?.id === x.id ? null : x)} />
-              {!tree.root.kids.length && <div className="tvo-none">{scoped ? 'Nobody reports to you in this department yet.' : 'No active members in this department yet.'}</div>}
+              {!tree.root.kids.length && <MasterPopupEmpty>{scoped ? 'Nobody reports to you in this department yet.' : 'No active members in this department yet.'}</MasterPopupEmpty>}
             </>
           ) : null}
         </div>

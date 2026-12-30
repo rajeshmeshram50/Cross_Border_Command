@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
-import { MasterChoice, MasterChoices, MasterCodeInput, MasterCopyBar, MasterField, MasterInput, MasterPopupButton, MasterSwitchRow } from '../../../components/master-kit';
+import {
+  MasterChoice, MasterChoices, MasterCodeInput, MasterCopyBar, MasterField, MasterInput, MasterPopupButton, MasterSwitchRow, MasterFieldNote,
+  MasterFormGrid, MasterPersonLine, MasterPopupCard, MkPill, MkSpin,
+} from '../../../components/master-kit';
 import { Svg } from '../shared';
 export const CP_I = {
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
@@ -17,18 +20,17 @@ function StepToggle({ on, onChange, disabled, title }: { on: boolean; onChange: 
   return <MasterSwitchRow on={on} text={on ? 'Required' : 'Off'} title={title} disabled={disabled} onChange={onChange} />;
 }
 
+/** Green "App linked" / amber "Not linked yet" / grey "off" pill. */
+function StateChip({ tone, icon, children }: { tone: 'ok' | 'no' | 'off'; icon?: string; children: ReactNode }) {
+  return <MkPill dot={!icon} tone={tone === 'ok' ? 'green' : tone === 'no' ? 'amber' : 'grey'} icon={icon && <Svg d={icon} />}>{children}</MkPill>;
+}
+
 function Row({ n, ico, t, d, extra, toggle, panel }: { n: number; ico: string; t: string; d: string; extra?: ReactNode; toggle?: ReactNode; panel?: ReactNode }) {
   return (
-    <div className="cp-fcard">
-      <div className="cp-frow">
-        <span className="cp-frow__n">{n}</span>
-        <span className="cp-frow__ico"><Svg d={ico} size={16} /></span>
-        <div className="cp-frow__t"><b>{t}</b><span>{d}</span></div>
-        <div className="cp-frow__x">{extra}</div>
-        <div className="cp-frow__tg">{toggle}</div>
-      </div>
+    <>
+      <MasterPersonLine card avatar={<Svg d={ico} size={14} />} name={`${n}. ${t}`} sub={d} end={<>{extra}{toggle}</>} />
       {panel}
-    </div>
+    </>
   );
 }
 
@@ -43,13 +45,9 @@ export const AUTH_EMPTY: AuthState = { secret: null, display: '', uri: '', loadi
 
 export const authLinked = (a: AuthState) => a.linkedOnServer || a.verified;
 
-export function AuthChip({ a, id }: { a: AuthState; id?: string }) {
+export function AuthChip({ a }: { a: AuthState }) {
   const ok = authLinked(a);
-  return (
-    <span className={`cp-chip ${ok ? 'is-ok' : 'is-no'}`} id={id}>
-      {ok ? <><Svg d={CP_I.check} size={11} />App linked</> : 'Not linked yet'}
-    </span>
-  );
+  return <StateChip tone={ok ? 'ok' : 'no'} icon={ok ? CP_I.check : undefined}>{ok ? 'App linked' : 'Not linked yet'}</StateChip>;
 }
 
 /** The form keeps a code as one text, a space for each empty box. */
@@ -64,15 +62,14 @@ export function CodeRow({ ico, title, label, code, onCode, onSubmit, btn, busy, 
   ico: string; title: string; label: ReactNode; code: string; onCode: (c: string) => void; onSubmit: () => void; btn: string; busy?: boolean; error?: string;
 }) {
   return (
-    <div className={`k2-code${error ? ' has-err' : ''}`}>
-      <div className="k2-code__bar">
-        <span className="k2-code__ico"><Svg d={ico} size={14} /></span>
-        <div className="k2-code__t"><span>{title}</span><small>{label}</small></div>
+    <>
+      <MasterPersonLine avatar={<Svg d={ico} size={14} />} name={title} sub={label} />
+      <div className="d-flex flex-wrap align-items-center gap-2">
         <Digits small code={code} onCode={onCode} onEnter={onSubmit} bad={!!error} />
         <MasterPopupButton primary busy={busy} onClick={onSubmit}><Svg d={CP_I.check} />{busy ? 'Checking…' : btn}</MasterPopupButton>
       </div>
-      {error && <div className="k2-code__err">{error}</div>}
-    </div>
+      {error && <MasterFieldNote tone="error">{error}</MasterFieldNote>}
+    </>
   );
 }
 
@@ -87,84 +84,59 @@ export function AuthBox({ a, onRelink, onRetry, onCopyKey, onCode, onVerify, ver
   useEffect(() => {
     let on = true;
     if (!a.uri) { setSvg(''); return; }
-    QRCode.toString(a.uri, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' }).then(s => { if (on) setSvg(s); }).catch(() => { if (on) setSvg(''); });
+    QRCode.toString(a.uri, { type: 'svg', width: 160, margin: 2, errorCorrectionLevel: 'M' }).then(s => { if (on) setSvg(s); }).catch(() => { if (on) setSvg(''); });
     return () => { on = false; };
   }, [a.uri]);
 
   if (authLinked(a)) {
     return (
-      <div className="cp-auth">
-        <div className="cp-linked cp-auth__full">
-          <span className="cp-linked__ico"><Svg d={CP_I.check} size={16} /></span>
-          <div>
-            <b>Authenticator app linked</b>
-            <span>{a.verified
-              ? 'Code verified — the app is linked to this credential when you save. A 6-digit code will then be required each time it is revealed.'
-              : 'A 6-digit code from your authenticator app will be required each time this credential is revealed.'}</span>
-          </div>
-          <MasterPopupButton onClick={onRelink}>Re-link app</MasterPopupButton>
-        </div>
-      </div>
+      <MasterPersonLine card highlight avatar={<Svg d={CP_I.check} />} name="Authenticator app linked"
+        sub={a.verified
+          ? 'Code verified — the app is linked to this credential when you save. A 6-digit code will then be required each time it is revealed.'
+          : 'A 6-digit code from your authenticator app will be required each time this credential is revealed.'}
+        end={<MasterPopupButton onClick={onRelink}>Re-link app</MasterPopupButton>} />
     );
   }
   if (a.loading || (!a.secret && !a.failed)) {
-    return <div className="cp-auth"><div className="cp-auth__full cv-auth-wait">Preparing a setup key for your authenticator app…</div></div>;
+    return <MasterFieldNote icon={<MkSpin />}>Preparing a setup key for your authenticator app…</MasterFieldNote>;
   }
   if (a.failed) {
     return (
-      <div className="cp-auth">
-        <div className="cp-auth__full cv-auth-wait">
-          <span className="cp-err">{a.failed}</span>
-          <MasterPopupButton onClick={onRetry}>Try again</MasterPopupButton>
-        </div>
-      </div>
+      <MasterPersonLine card avatar={<Svg d={CP_I.phone} />} name="Could not prepare the setup key" sub={a.failed}
+        end={<MasterPopupButton onClick={onRetry}>Try again</MasterPopupButton>} />
     );
   }
 
-  const step = (n: number, h: string, t: ReactNode) => (
-    <li className="cp-stp"><span className="cp-stp__n">{n}</span><div><b>{h}</b><span>{t}</span></div></li>
-  );
+  const step = (n: number, h: string, t: ReactNode) => <MasterPersonLine avatar={n} name={h} sub={t} />;
 
   return (
-    <div className="cp-auth">
-      <div className="cp-auth__qrcol">
-        <div className="cp-qrframe"><i /><i /><i /><i />
-          <div className="cp-qrframe__in" dangerouslySetInnerHTML={{ __html: svg }} />
+    <MasterFormGrid cols={3}>
+      <MasterPopupCard title="Scan with your app" sub="Works with any authenticator app"
+        icon={<Svg d='<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/>' />}>
+        <div className="d-flex flex-column align-items-center gap-2">
+          <div dangerouslySetInnerHTML={{ __html: svg }} />
+          <div className="d-flex flex-wrap justify-content-center gap-1">{AUTH_APPS.map(n => <MkPill key={n} icon={<Svg d={CP_I.check} sw={3} />}>{n}</MkPill>)}</div>
         </div>
-        <span className="cp-auth__cap">
-          <Svg d='<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/>' size={12} />
-          Scan with your app
-        </span>
-      </div>
-      <div className="cp-auth__steps">
-        <div className="cp-auth__title">Link your authenticator app</div>
-        <div className="cp-auth__tag">Works with any authenticator app</div>
-        <div className="k2-apps">
-          {AUTH_APPS.map(n => <span key={n}><Svg d={CP_I.check} size={10} sw={3} />{n}</span>)}
+      </MasterPopupCard>
+      <MasterPopupCard icon={<Svg d={CP_I.phone} />} title="Link your authenticator app" sub="Three steps, once per credential">
+        <div className="cv-pop">
+          {step(1, 'Open your authenticator app', 'Tap + or Add account')}
+          {step(2, 'Scan this QR code', 'Or choose “Enter a setup key” and type the key below')}
+          {step(3, 'Enter the 6-digit code', 'The app shows a new code for Kryptone every 30 seconds — then press Verify & link')}
+          <MasterCopyBar label="Setup key" value={a.display} onCopy={onCopyKey}
+            icon={<Svg d='<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="M17 6l3 3"/>' size={14} />} />
+          <MasterFieldNote icon={<Svg d={CP_I.users} />}>Shared with a team? Scan this QR code on the phone of everyone who should be able to open this credential.</MasterFieldNote>
         </div>
-        <ol className="cp-stps">
-          {step(1, 'Open your authenticator app', <>Tap <b>+</b> or <b>Add account</b></>)}
-          {step(2, 'Scan this QR code', <>Or choose “Enter a setup key” and type the key below</>)}
-          {step(3, 'Enter the 6-digit code', <>The app shows a new code for <b>Kryptone</b> every 30 seconds — then press <b>Verify &amp; link</b></>)}
-        </ol>
-        <MasterCopyBar label="Setup key" value={a.display} onCopy={onCopyKey}
-          icon={<Svg d='<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="M17 6l3 3"/>' size={14} />} />
-        <div className="k2-note">
-          <Svg d={CP_I.users} size={13} />
-          <span><b>Shared with a team?</b> Scan this QR code on the phone of everyone who should be able to open this credential.</span>
+      </MasterPopupCard>
+      <MasterPopupCard icon={<Svg d={CP_I.check} />} title="Verify your app" sub="Enter the code shown in the app" fieldKey="totp_code">
+        <div className="d-flex flex-column align-items-center gap-2">
+          <Digits small code={a.code} onCode={onCode} onEnter={onVerify} bad={!!a.error} />
+          <MasterPopupButton primary busy={verifying} onClick={onVerify}><Svg d={CP_I.check} />{verifying ? 'Checking…' : 'Verify & link'}</MasterPopupButton>
+          {a.error && <MasterFieldNote tone="error">{a.error}</MasterFieldNote>}
+          <MasterFieldNote icon={<Svg d={CP_I.clock} />}>Codes refresh every 30 seconds</MasterFieldNote>
         </div>
-      </div>
-      <div className="cp-vcard" data-field="totp_code">
-        <div className="cp-vcard__hd">
-          <span className="cp-vcard__ico"><Svg d={CP_I.phone} size={16} /></span>
-          <div><b>Verify your app</b><span>Enter the code shown in the app</span></div>
-        </div>
-        <Digits code={a.code} onCode={onCode} onEnter={onVerify} bad={!!a.error} />
-        <MasterPopupButton primary busy={verifying} onClick={onVerify}><Svg d={CP_I.check} />{verifying ? 'Checking…' : 'Verify & link'}</MasterPopupButton>
-        <div className="cp-err cp-err--c">{a.error}</div>
-        <div className="cp-vcard__ft"><Svg d={CP_I.clock} size={11} />Codes refresh every 30 seconds</div>
-      </div>
-    </div>
+      </MasterPopupCard>
+    </MasterFormGrid>
   );
 }
 
@@ -186,61 +158,45 @@ export interface TwofaPickerProps {
 export function TwofaCard({ chip, ...p }: TwofaPickerProps & { chip: { ok: boolean; text: string } }) {
   const { method, readOnly } = p;
   return (
-    <div className="cp-fcard cp-fcard--main" id="cpMainCard">
-      <div className="cp-frow cp-frow--main">
-        <span className="cp-frow__ico"><Svg d={CP_I.admin} size={16} /></span>
-        <div className="cp-frow__t">
-          <b>Two-factor authentication on Kryptone</b>
-          <span>Each time someone opens this credential or copies its password, Kryptone asks for a 6-digit code — from an authenticator app or sent to Gmail.</span>
-        </div>
-        <span className={`cp-chip ${readOnly || chip.ok ? 'is-ok' : 'is-no'}`} id="cpAuthChip">
-          {readOnly
-            ? <><Svg d={CP_I.lock} size={11} />{method === 'email' ? 'Gmail' : 'Authenticator app'} · selected</>
-            : <>{chip.ok && <Svg d={CP_I.check} size={11} />}{chip.text}</>}
-        </span>
-      </div>
+    <>
+      <MasterPersonLine card avatar={<Svg d={CP_I.admin} size={14} />} name="Two-factor authentication on Kryptone"
+        sub="Each time someone opens this credential or copies its password, Kryptone asks for a 6-digit code — from an authenticator app or sent to Gmail."
+        end={readOnly
+          ? <StateChip tone="ok" icon={CP_I.lock}>{method === 'email' ? 'Gmail' : 'Authenticator app'} · selected</StateChip>
+          : <StateChip tone={chip.ok ? 'ok' : 'no'} icon={chip.ok ? CP_I.check : undefined}>{chip.text}</StateChip>} />
       <TwofaPicker {...p} />
-    </div>
+    </>
   );
 }
 
 export function TwofaPicker({ method, readOnly, locked, authBox, onMethod, gmail, gmailOk, gmailErr, onGmail, gm, onSend, onGmCode, onGmVerify }: TwofaPickerProps) {
   const frozen = readOnly || !!locked;
-  const step = (n: number, h: string, t: string) => (
-    <li className="cp-stp"><span className="cp-stp__n">{n}</span><div><b>{h}</b><span>{t}</span></div></li>
-  );
+  const step = (n: number, h: string, t: ReactNode) => <MasterPersonLine avatar={n} name={h} sub={t} />;
   const opts: { m: 'google' | 'email'; t: string; d: string; ro: string; ico: string }[] = [
     { m: 'google', t: 'Authenticator app', d: 'Scan a QR code once — Google / Microsoft Authenticator, Authy …', ro: 'Code from the linked authenticator app', ico: CP_I.phone },
     { m: 'email', t: 'Gmail', d: 'A 6-digit code is emailed to a Gmail address each time', ro: 'Code emailed to a Gmail address', ico: CP_I.mail },
   ];
   return (
-      <div className="cp-auth k2-auth">
-        <div className={`k2-pick${frozen ? ' k2-pick--ro' : ''}`}>
-          {!frozen && <div className="k2-pick__t">How should Kryptone ask for the code? Choose one</div>}
-          <MasterChoices>
-            {opts.map(o => {
-              const on = o.m === method;
-              return (
-                <MasterChoice key={o.m} icon={<Svg d={o.ico} />} tag={frozen && on ? 'Selected' : undefined} title={o.t} desc={frozen ? o.ro : o.d}
-                  selected={on} disabled={frozen && !on} onSelect={() => { if (!on && !frozen) onMethod(o.m); }} />
-              );
-            })}
-          </MasterChoices>
-        </div>
-        {!readOnly && method === 'google' && (
-          <div className="k2-sec">
-            <div className="k2-sec__t"><Svg d={CP_I.phone} size={13} />Authenticator app</div>
-            {authBox}
-          </div>
-        )}
-        {!readOnly && method === 'email' && (
-          <div className="k2-sec">
-            <div className="k2-sec__t"><Svg d={CP_I.mail} size={13} />Gmail</div>
-            <div className="k2-gm">
-            <div className="k2-gm__f">
+    <>
+      <MasterField label={frozen ? 'Code method' : 'How should Kryptone ask for the code?'}>
+        <MasterChoices>
+          {opts.map(o => {
+            const on = o.m === method;
+            return (
+              <MasterChoice key={o.m} icon={<Svg d={o.ico} />} tag={frozen && on ? 'Selected' : undefined} title={o.t} desc={frozen ? o.ro : o.d}
+                selected={on} disabled={frozen && !on} onSelect={() => { if (!on && !frozen) onMethod(o.m); }} />
+            );
+          })}
+        </MasterChoices>
+      </MasterField>
+      {!readOnly && method === 'google' && authBox}
+      {!readOnly && method === 'email' && (
+        <MasterFormGrid cols={2}>
+          <MasterPopupCard icon={<Svg d={CP_I.mail} />} title="Gmail" sub="The inbox that receives the codes">
+            <div className="cv-pop">
               <MasterField label="Gmail address" required error={gmailErr} fieldKey="twofa_email">
-                <div className="k2-gm__row">
-                  <MasterInput id="k2Gmail" type="email" placeholder="name@company.com" autoComplete="off" maxLength={191}
+                <div className="d-flex gap-2">
+                  <MasterInput id="k2Gmail" type="email" lowercase placeholder="name@company.com" autoComplete="off" maxLength={191}
                     value={gmail} onChange={e => onGmail(e.target.value)} />
                   {!gm.verified && (
                     <MasterPopupButton busy={gm.sending} onClick={onSend} disabled={!gmailOk || gm.wait > 0}>
@@ -249,28 +205,27 @@ export function TwofaPicker({ method, readOnly, locked, authBox, onMethod, gmail
                   )}
                 </div>
               </MasterField>
-                {gm.verified ? (
-                  <div className="k2-gm__ok"><Svg d={CP_I.check} size={13} /><span><b>Gmail verified</b> — {gm.sentTo} is linked when you save.</span></div>
-                ) : gm.token && (
-                <div data-field="email_otp_code">
-                    <CodeRow ico={CP_I.mail} title="Verify Gmail" label={<>Code sent to <b>{gm.sentTo}</b></>} code={gm.code} onCode={onGmCode} onSubmit={onGmVerify}
-                      btn="Verify" busy={gm.verifying} error={gm.error} />
-                  </div>
-                )}
-              </div>
-              <ol className="cp-stps">
-                {step(1, 'Someone opens or copies this credential', 'Kryptone sends a 6-digit code to this Gmail inbox')}
-                {step(2, 'They enter the code', 'It works once and expires after 5 minutes')}
-                {step(3, 'The credential opens for 5 minutes', 'Every code sent and used is logged')}
-              </ol>
-              <div className="k2-note">
-                <Svg d={CP_I.users} size={13} />
-                <span><b>Shared with a team?</b> Use a Gmail inbox everyone who opens this credential can read.</span>
-              </div>
+              {gm.verified ? (
+                <MasterFieldNote tone="ok" icon={<Svg d={CP_I.check} />}>Gmail verified — {gm.sentTo} is linked when you save.</MasterFieldNote>
+              ) : gm.token && (
+                <div className="cv-pop" data-field="email_otp_code">
+                  <CodeRow ico={CP_I.mail} title="Verify Gmail" label={`Code sent to ${gm.sentTo}`} code={gm.code} onCode={onGmCode} onSubmit={onGmVerify}
+                    btn="Verify" busy={gm.verifying} error={gm.error} />
+                </div>
+              )}
             </div>
-          </div>
-        )}
-      </div>
+          </MasterPopupCard>
+          <MasterPopupCard icon={<Svg d={CP_I.lock} />} title="How it works" sub="What happens each time it is opened">
+            <div className="cv-pop">
+              {step(1, 'Someone opens or copies this credential', 'Kryptone sends a 6-digit code to this Gmail inbox')}
+              {step(2, 'They enter the code', 'It works once and expires after 5 minutes')}
+              {step(3, 'The credential opens for 5 minutes', 'Every code sent and used is logged')}
+              <MasterFieldNote icon={<Svg d={CP_I.users} />}>Shared with a team? Use a Gmail inbox everyone who opens this credential can read.</MasterFieldNote>
+            </div>
+          </MasterPopupCard>
+        </MasterFormGrid>
+      )}
+    </>
   );
 }
 
@@ -288,17 +243,12 @@ export function ProtectionBody({ v, set, policy, hasMain, twofaOn, mainChip, aut
   errors: Record<string, string>;
 }) {
   const off = 'Turned off by the CredVault policy';
-  const step3Chip = hasMain
-    ? <span className={`cp-chip ${!twofaOn ? 'is-off' : mainChip.ok ? 'is-ok' : 'is-no'}`} id="cpStep3Chip">
-        {!twofaOn ? '2FA field is off' : <>{mainChip.ok && <Svg d={CP_I.check} size={11} />}{mainChip.text}</>}
-      </span>
-    : !v.otp ? null
-      : picker
-        ? <span className={`cp-chip ${mainChip.ok ? 'is-ok' : 'is-no'}`} id="cpAuthChip">{mainChip.ok && <Svg d={CP_I.check} size={11} />}{mainChip.text}</span>
-        : <AuthChip a={auth} id="cpAuthChip" />;
+  const linkChip = <StateChip tone={mainChip.ok ? 'ok' : 'no'} icon={mainChip.ok ? CP_I.check : undefined}>{mainChip.text}</StateChip>;
+  const step3Chip = hasMain ? (twofaOn ? linkChip : <StateChip tone="off">2FA field is off</StateChip>)
+    : !v.otp ? null : picker ? linkChip : <AuthChip a={auth} />;
 
   return (
-    <div className="cp-form cv-full">
+    <div className="cv-pop mk-span-full">
       <div data-field="lock_admin">
         <Row n={1} ico={CP_I.admin} t="Request access to Vault Admin"
           d="The Vault Admin for this credential's branch (the Branch Admin) must approve, with a reason and a time window. Resolved when access is requested."
@@ -323,11 +273,11 @@ export function ProtectionBody({ v, set, policy, hasMain, twofaOn, mainChip, aut
           panel={v.otp && policy.otp ? (picker ?? authBox) : null} />
       )}
       {(errors.lock_admin || errors.lock_admin_user_id || errors.lock_manager_user_id) && (
-        <span className="cv-ferr">{errors.lock_admin || errors.lock_admin_user_id || errors.lock_manager_user_id}</span>
+        <MasterFieldNote tone="error">{errors.lock_admin || errors.lock_admin_user_id || errors.lock_manager_user_id}</MasterFieldNote>
       )}
-      <div className="cp-form__ft">
-        <Svg d={CP_I.lock} size={12} /> Steps run in this order every time someone tries to reveal or copy this credential. Access locks again when the approved window ends.
-      </div>
+      <MasterFieldNote icon={<Svg d={CP_I.lock} />}>
+        Steps run in this order every time someone tries to reveal or copy this credential. Access locks again when the approved window ends.
+      </MasterFieldNote>
     </div>
   );
 }

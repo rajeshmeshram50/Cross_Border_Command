@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   MasterFieldSkeleton, MasterFormGrid, MasterHeader, MasterHeaderButton, MasterListEmpty, MasterPage, MasterPopup, MasterPopupButton,
-  MasterPopupCard, MasterScrollArea, MasterSearch, MasterTable, MasterTabs, MasterToolbar, MkAction, MkBadge, MkClip, MkDash, MkEntity, MkId,
-  MkLine, MkPill, MkStack, MkTag, type MasterColumn, type MasterPopupSize, type MkTone, MasterCheck,
+  MasterPersonLine, MasterPopupCard, MasterScrollArea, MasterSearch, MasterTable, MasterTabs, MasterToolbar, MkAction, MkBadge, MkClip, MkDash, MkEntity, MkId,
+  MkLine, MkMeter, MkPill, MkStack, MkTag, type MasterColumn, type MasterPopupSize, type MkTone, MasterCheck,
 } from '../../components/master-kit';
 import { ClmTableSkeleton } from '../clm/shared/clmKitForm';
 import { Shimmer } from '../../components/ui/Shimmer';
@@ -127,7 +127,7 @@ export function useNow(active = true): number {
 }
 
 export function CvPage({ className, children }: { className?: string; children: ReactNode }) {
-  return <MasterPage className={`cvx ${className ?? ''}`}>{children}</MasterPage>;
+  return <MasterPage className={`cvx mk-std ${className ?? ''}`}>{children}</MasterPage>;
 }
 
 export function CvStrip({ icon, title, sub, actions, brief }: {
@@ -237,9 +237,17 @@ export function CvPopup({ icon, bodyClass, children, ...rest }: {
   stages?: ReactNode; footerStart?: ReactNode; footer?: ReactNode; bodyClass?: string; children: ReactNode;
 }) {
   return (
-    <MasterPopup {...rest} icon={<Svg icon={icon} />}>
+    <MasterPopup {...rest} className="mk-std" icon={<Svg icon={icon} />}>
       <div className="cvx"><div id="crd-host"><div className={`cv-pop ${bodyClass ?? ''}`}>{children}</div></div></div>
     </MasterPopup>
+  );
+}
+
+/** The credential a popup is about: type icon, name, ID and risk. */
+export function CredLine({ icon, name, code, meta, risk }: { icon?: string; name: string; code: string; meta?: ReactNode; risk?: Risk }) {
+  return (
+    <MasterPersonLine card highlight avatar={<Svg icon={icon ?? 'lock'} />} name={<MkClip text={name} max={48} />}
+      sub={<MkLine><MkTag>{code}</MkTag>{meta}</MkLine>} end={risk && <RiskFlag risk={risk} />} />
   );
 }
 
@@ -259,19 +267,8 @@ export function ConfirmModal({ title, sub, icon, cred, points, ackLabel, confirm
           {confirmIcon && <Svg d={confirmIcon} />}{busy ? busyLabel ?? 'Working…' : confirmLabel}
         </MasterPopupButton>
       </>}>
-      {cred && (
-        <div className="mb-cred">
-          <MkEntity icon={<Svg icon={cred.icon ?? 'lock'} />} title={cred.name} maxChars={32}><MkLine><MkTag>{cred.code}</MkTag>{cred.meta}</MkLine></MkEntity>
-          {cred.risk && <RiskFlag risk={cred.risk} />}
-        </div>
-      )}
-      {points && points.length > 0 && (
-        <div className="mb-pts">
-          {points.map((p, i) => (
-            <div className="mb-pt" key={i}><span><Svg d={p.icon} size={13} /></span><div><b>{p.title}</b><small>{p.text}</small></div></div>
-          ))}
-        </div>
-      )}
+      {cred && <CredLine {...cred} />}
+      {points?.map((p, i) => <MasterPersonLine key={i} card avatar={<Svg d={p.icon} size={13} />} name={p.title} sub={p.text} />)}
       {children}
       {ackLabel && (
         <MasterCheck checked={ack} onChange={setAck}>{ackLabel}</MasterCheck>
@@ -303,8 +300,6 @@ export async function copyText(text: string, clearAfter = 0): Promise<void> {
   if (clearAfter > 0) setTimeout(() => clearClipboard(id), clearAfter * 1000);
 }
 
-const STR_LV = ['', 'weak', 'fair', 'good', 'strong'];
-
 const RISK_TONE: Record<string, MkTone> = { low: 'green', medium: 'amber', high: 'red', critical: 'crimson' };
 
 export function RiskFlag({ risk, label }: { risk: string; label?: string }) {
@@ -314,16 +309,7 @@ export function RiskFlag({ risk, label }: { risk: string; label?: string }) {
 export function StrengthCell({ row }: { row: Pick<CredentialRow, 'has_password' | 'strength' | 'strength_level'> }) {
   if (!row.has_password) return <MkPill dot tone="grey">N/A</MkPill>;
   const pct = row.strength_level * 25;
-  const lv = STR_LV[row.strength_level] || 'weak';
-  return (
-    <div className={`mv-sg mv-sg--${lv}`} title={`Password strength: ${row.strength ?? ''} · ${pct}/100`}>
-      <div className="mv-sg__top">
-        <span className="mv-sg__lbl"><i />{row.strength}</span>
-        <span className="mv-sg__sc">{pct}<small>/100</small></span>
-      </div>
-      <div className="mv-sg__track"><span className="mv-sg__fill" style={{ width: `${pct}%` }} /><span className="mv-sg__knob" style={{ left: `${pct}%` }} /></div>
-    </div>
-  );
+  return <MkMeter value={pct} label={row.strength} title={`Password strength: ${row.strength ?? ''} · ${pct}/100`} />;
 }
 
 export const typeHasTwofa = (T?: TypeDef) => !!T && (T.twofa || T.fields.some(f => f.key === 'twofa' && f.kind === 'toggle'));

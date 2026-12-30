@@ -22,6 +22,7 @@
 .mk-secret__t small { font-size: 9.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #45707f; }
 .mk-secret__t b { overflow: hidden; font-size: 17px; font-weight: 800; letter-spacing: .14em; color: #0c2c3a; text-overflow: ellipsis; white-space: nowrap; }
 .mk-secret__t b.is-shown { letter-spacing: .03em; }
+.mk-secret__t b.is-wrap { white-space: normal; overflow-wrap: anywhere; }
 .mk-secret.is-danger { border-color: #fecdd3; background: linear-gradient(120deg, #fff1f2, #fff7f8); }
 .mk-secret.is-danger .mk-secret__ico { background: linear-gradient(135deg, #fb7185, #e11d48); }
 .mk-secret__note { display: flex; align-items: center; gap: 6px; font: 600 11px/1.4 var(--mk-font); color: #be123c; }

@@ -392,3 +392,8 @@ html:not([data-bs-theme="dark"]) .mk-stm .mk-f__plus { background: linear-gradie
 [data-bs-theme="dark"] .mk-price { background: var(--mk-d-field); border-color: var(--mk-d-field-line); }
 [data-bs-theme="dark"] .mk-price > input { color: #e2e8f0; }
 [data-bs-theme="dark"] .mk-price .mk-select .master-select-value-text { color: #67e8f9; }
+
+/* Three section cards side by side are too narrow on a small screen: one per row. */
+@media (max-width: 900px) {
+  .mk-grid-3:has(> .mk-pop-card) { grid-template-columns: minmax(0, 1fr); }
+}

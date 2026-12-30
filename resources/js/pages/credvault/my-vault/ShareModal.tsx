@@ -3,11 +3,11 @@ import { useToast } from '../../../contexts/ToastContext';
 import { useBranchSwitcher } from '../../../contexts/BranchSwitcherContext';
 import { cvApi, CvApiError, type CredentialDetail, type CredentialRow, type Loose, type Perm } from '../cvApi';
 import {
-  MasterChoice, MasterChoices, MasterDateField, MasterField, MasterFieldNote, MasterFieldSkeleton, MasterMiniLabel, MasterPopupButton, MasterPopupCard,
-  MasterPopupInfo, MasterPopupInfoItem, MasterPopupNote, MasterSegment, MasterTextarea, MkEntity, MkLine, MkTag,
+  MasterChoice, MasterChoices, MasterDateField, MasterField, MasterFieldNote, MasterFieldSkeleton, MasterPopupButton, MasterPopupCard,
+  MasterPopupInfo, MasterPopupInfoItem, MasterPopupNote, MasterSegment, MasterTextarea, MasterFormGrid,
 } from '../../../components/master-kit';
 import { Shimmer } from '../../../components/ui/Shimmer';
-import { cap, CvPopup, errMsg, RiskFlag, Svg, useCvMeta } from '../shared';
+import { cap, CredLine, CvPopup, errMsg, RiskFlag, Svg, useCvMeta } from '../shared';
 import CrdSelect from '../form/CrdSelect';
 
 export interface ShareModalProps {
@@ -42,19 +42,19 @@ function endOf(dur: string): Date | null {
   return new Date(Date.now() + +dur * 864e5);
 }
 
-const shimCard = (body: ReactNode, className: string) => (
-  <MasterPopupCard icon={<Svg icon="share" />} title={<Shimmer width={130} height={12} />} sub={<Shimmer width={200} height={9} />} className={className}>{body}</MasterPopupCard>
+const shimCard = (body: ReactNode) => (
+  <MasterPopupCard icon={<Svg icon="share" />} title={<Shimmer width={130} height={12} />} sub={<Shimmer width={200} height={9} />}>{body}</MasterPopupCard>
 );
 function ShareShimmer() {
   return (
     <>
-      <div className="sh-cred"><Shimmer width={240} height={34} radius={10} /></div>
-      {shimCard(<><Shimmer width="100%" height={42} radius={12} /><MasterFieldSkeleton height={42} /></>, 'sh-c--rec')}
+      <Shimmer height={50} radius={14} />
+      {shimCard(<><Shimmer width="100%" height={42} radius={12} /><MasterFieldSkeleton height={42} /></>)}
       {shimCard(<>
-        <div className="sh-perms">{[0, 1, 2, 3].map(i => <Shimmer key={i} width="100%" height={56} radius={13} />)}</div>
+        <MasterChoices>{[0, 1, 2, 3].map(i => <Shimmer key={i} width="100%" height={56} radius={13} />)}</MasterChoices>
         <Shimmer width="100%" height={42} radius={12} /><Shimmer width="100%" height={96} radius={12} />
-      </>, 'sh-c--perm')}
-      {shimCard(<MasterFieldSkeleton height={74} />, 'sh-c--why')}
+      </>)}
+      {shimCard(<MasterFieldSkeleton height={74} />)}
     </>
   );
 }
@@ -165,7 +165,7 @@ export default function ShareModal({ credentialId, previewRow, previewRecipients
   const lv = PERM_LV[perm];
 
   return (
-    <CvPopup size="form" width={1120} icon="share" title="Share Credential" busy={busy} onClose={onClose} bodyClass="sh-box"
+    <CvPopup size="form" width={1120} icon="share" title="Share Credential" busy={busy} onClose={onClose}
       sub="Control who can access this credential, how, and for how long."
       footerStart={<MasterPopupNote icon={<Svg icon="shield" size={12} />}>Every share is audit-logged and can be revoked any time</MasterPopupNote>}
       footer={<>
@@ -174,87 +174,75 @@ export default function ShareModal({ credentialId, previewRow, previewRecipients
           <Svg icon="share" />{busy ? (existing ? 'Updating…' : 'Sharing…') : existing ? 'Update Share' : 'Share Credential'}
         </MasterPopupButton>
       </>}>
-      <div className="sh-body">
+      <>
         {!cred || !meta ? (
           <ShareShimmer />
         ) : (
           <>
-            <div className="sh-cred">
-              <MkEntity icon={<Svg icon={T?.icon ?? 'lock'} />} title={cred.name}><MkLine><MkTag>{cred.code}</MkTag>{cred.type_label}{cred.username ? ` · ${cred.username}` : ''}</MkLine></MkEntity>
-              <RiskFlag risk={cred.risk} />
-            </div>
+            <CredLine icon={T?.icon} name={cred.name} code={cred.code} meta={<>{cred.type_label}{cred.username ? ` · ${cred.username}` : ''}</>} risk={cred.risk} />
 
-            <MasterPopupCard icon={<Svg icon="user" />} title="Recipient" sub="A person or a whole team inside your organisation" className="sh-c--rec">
-              <div className="sh-row">
-                <MasterSegment block ariaLabel="Share with" value={type} onChange={t => { setType(t); setWho(''); }}
-                  options={[{ value: 'user', label: 'Individual', icon: <Svg icon="user" size={12} /> }, { value: 'team', label: 'Team', icon: <Svg icon={TEAM_ICO} size={12} /> }]} />
+            <MasterFormGrid cols={2}>
+              <div className="d-flex flex-column gap-2">
+                <MasterPopupCard icon={<Svg icon="user" />} title="Recipient" sub="A person or a whole team inside your organisation">
+                  <MasterSegment block ariaLabel="Share with" value={type} onChange={t => { setType(t); setWho(''); }}
+                      options={[{ value: 'user', label: 'Individual', icon: <Svg icon="user" size={12} /> }, { value: 'team', label: 'Team', icon: <Svg icon={TEAM_ICO} size={12} /> }]} />
+                  <MasterField label="Share With" required error={errs.who} fieldKey="who">
+                    <CrdSelect id="crdF_shwho" value={who} options={options.map(x => ({ value: x.id, label: x.label }))}
+                      placeholder={`Select ${type === 'team' ? 'a team' : 'a person'}…`} onChange={v => { setWho(v); clr('who'); }} />
+                    {existing && !errs.who && (
+                      <span role="status"><MasterFieldNote tone="ok">
+                        Already shared with {existing.recipient.name ?? 'them'} — {existing.permission_label}
+                        {existing.expires_at ? `, until ${new Date(existing.expires_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : ', no expiry'}.
+                        {' '}Saving updates this share; it does not add a second one.
+                      </MasterFieldNote></span>
+                    )}
+                    {type === 'user' && sharers.length > 0 && !errs.who && (
+                      <MasterFieldNote>{sharers.map(s => s.name).join(', ')} shared this with you, so they are not in the list — it can't be shared back.</MasterFieldNote>
+                    )}
+                    {!options.length && <MasterFieldNote>{type === 'team' ? 'No teams with members yet.' : 'No other active users in your branch.'}</MasterFieldNote>}
+                  </MasterField>
+                  <MasterFieldNote icon={<Svg icon="shield" />}>External sharing is off by policy — use Secure Send or Vendor access for outsiders.</MasterFieldNote>
+                </MasterPopupCard>
+                <MasterPopupCard icon={<Svg icon="note" />} title="Reason for Sharing" sub="The reason is recorded in the audit log">
+                  <MasterField label="Reason for Sharing" required={meta.policy.share_reason} error={errs.reason} fieldKey="reason" count={{ len: reason.length, max: 500 }}>
+                    <MasterTextarea id="shReason" rows={3} maxLength={500} placeholder="Why is this credential being shared?"
+                      value={reason} onChange={e => { setReason(e.target.value); clr('reason'); }} />
+                  </MasterField>
+                </MasterPopupCard>
               </div>
-              <MasterField label="Share With" required error={errs.who} fieldKey="who">
-                <CrdSelect id="crdF_shwho" value={who} options={options.map(x => ({ value: x.id, label: x.label }))}
-                  placeholder={`Select ${type === 'team' ? 'a team' : 'a person'}…`} onChange={v => { setWho(v); clr('who'); }} />
-                {existing && !errs.who && (
-                  <span className="crd-hint sh-existing" role="status">
-                    Already shared with {existing.recipient.name ?? 'them'} — {existing.permission_label}
-                    {existing.expires_at ? `, until ${new Date(existing.expires_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : ', no expiry'}.
-                    {' '}Saving updates this share; it does not add a second one.
-                  </span>
-                )}
-                {type === 'user' && sharers.length > 0 && !errs.who && (
-                  <MasterFieldNote>{sharers.map(s => s.name).join(', ')} shared this with you, so they are not in the list — it can't be shared back.</MasterFieldNote>
-                )}
-                {!options.length && <MasterFieldNote>{type === 'team' ? 'No teams with members yet.' : 'No other active users in your branch.'}</MasterFieldNote>}
-              </MasterField>
-              <div className="sh-note"><Svg icon="shield" size={12} />External sharing is off by policy — use Secure Send or Vendor access for outsiders.</div>
-            </MasterPopupCard>
-
-            <MasterPopupCard icon={<Svg icon="key" />} title="Permission & Duration" sub={crit ? 'Critical credential — Full Access and No expiry are disabled' : 'What the recipient can do, and until when'} className="sh-c--perm">
-              <MasterChoices>
-                {meta.permissions.map(p => {
-                  const dis = crit && p.key === 'full';
-                  return (
-                    <MasterChoice key={p.key} icon={<Svg icon={PERM_ICO[p.key]} />} title={p.label} desc={dis ? 'Not allowed for Critical credentials' : p.description}
-                      selected={perm === p.key} disabled={dis} onSelect={() => { setPerm(p.key); clr('perm'); }} />
-                  );
-                })}
-              </MasterChoices>
-              {errs.perm && <span className="cv-ferr">{errs.perm}</span>}
-              <div className="sh-durrow">
-                <span className="sh-durl"><MasterMiniLabel>Access Duration</MasterMiniLabel></span>
-                <MasterSegment ariaLabel="Access duration" value={dur} onChange={k => { setDur(k); clr('dur'); }}
-                  options={meta.share_durations.map(d => {
-                    const dis = crit && !d.critical_allowed;
-                    return { value: String(d.days ?? 0), label: d.label, disabled: dis, title: dis ? 'Critical credentials must expire' : undefined };
-                  })} />
-                <div className="sh-date">
+              <MasterPopupCard icon={<Svg icon="key" />} title="Permission & Duration" sub={crit ? 'Critical credential — Full Access and No expiry are disabled' : 'What the recipient can do, and until when'}>
+                <MasterChoices>
+                  {meta.permissions.map(p => {
+                    const dis = crit && p.key === 'full';
+                    return (
+                      <MasterChoice key={p.key} icon={<Svg icon={PERM_ICO[p.key]} />} title={p.label} desc={dis ? 'Not allowed for Critical credentials' : p.description}
+                        selected={perm === p.key} disabled={dis} onSelect={() => { setPerm(p.key); clr('perm'); }} />
+                    );
+                  })}
+                </MasterChoices>
+                {errs.perm && <MasterFieldNote tone="error">{errs.perm}</MasterFieldNote>}
+                <MasterField label="Access Duration" error={errs.dur}>
+                  <MasterSegment ariaLabel="Access duration" value={dur} onChange={k => { setDur(k); clr('dur'); }}
+                    options={meta.share_durations.map(d => {
+                      const dis = crit && !d.critical_allowed;
+                      return { value: String(d.days ?? 0), label: d.label, disabled: dis, title: dis ? 'Critical credentials must expire' : undefined };
+                    })} />
                   <MasterDateField popupClassName="crd-cal" value={dur.startsWith('date:') ? dur.slice(5) : ''} minDate={isoDay(new Date(Date.now() + 864e5))}
                     placeholder="Pick an end date" invalid={!!errs.dur} onChange={v => { if (v) { setDur(`date:${v}`); clr('dur'); } }} />
-                </div>
-              </div>
-              {errs.dur && <span className="cv-ferr">{errs.dur}</span>}
-              <MasterPopupInfo title="What the recipient can do">
-                <div className="sh-caps">
-                  {CAPS.map(([l, need]) => <MasterPopupInfoItem key={l} tone={lv >= need ? 'ok' : 'no'} label={lv >= need ? 'Yes' : 'No'}>{l}</MasterPopupInfoItem>)}
-                </div>
-              </MasterPopupInfo>
-              <div className="sh-exp">
-                <Svg icon={CLOCK} size={13} />
-                <span>
-                  <b>{permDef?.label ?? cap(perm)}</b> access {end
-                    ? <>until <b>{longDay(end)}</b>, then revoked automatically</>
-                    : <>with <b>no expiry</b> — revoke it any time from Shared By Me</>}.
-                </span>
-              </div>
-            </MasterPopupCard>
-
-            <MasterPopupCard icon={<Svg icon="note" />} title="Reason for Sharing" sub="The reason is recorded in the audit log" className="sh-c--why">
-              <MasterField label="Reason for Sharing" required={meta.policy.share_reason} error={errs.reason} fieldKey="reason" count={{ len: reason.length, max: 500 }}>
-                <MasterTextarea id="shReason" rows={3} maxLength={500} placeholder="Why is this credential being shared?"
-                  value={reason} onChange={e => { setReason(e.target.value); clr('reason'); }} />
-              </MasterField>
-            </MasterPopupCard>
+                </MasterField>
+                <MasterPopupInfo title="What the recipient can do">
+                  <MasterFormGrid cols={2}>
+                    {CAPS.map(([l, need]) => <MasterPopupInfoItem key={l} tone={lv >= need ? 'ok' : 'no'} label={lv >= need ? 'Yes' : 'No'}>{l}</MasterPopupInfoItem>)}
+                  </MasterFormGrid>
+                </MasterPopupInfo>
+                <MasterFieldNote icon={<Svg icon={CLOCK} />}>
+                  {permDef?.label ?? cap(perm)} access {end ? `until ${longDay(end)}, then revoked automatically` : 'with no expiry — revoke it any time from Shared By Me'}.
+                </MasterFieldNote>
+              </MasterPopupCard>
+            </MasterFormGrid>
           </>
         )}
-      </div>
+      </>
     </CvPopup>
   );
 }

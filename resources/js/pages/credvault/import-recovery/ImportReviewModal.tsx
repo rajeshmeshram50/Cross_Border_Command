@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError } from '../cvApi';
 import {
-  MasterPopupButton, MasterPopupNote, MasterPopupTableBox, MkClip, MkLine, MkPill, MkSr, MkTag, MkTwoLine, type MasterColumn,
+  MasterPopupButton, MasterPopupNote, MasterPopupTableBox, MkClip, MkLine, MkPill, MkSr, MkTag, MkTwoLine, type MasterColumn, MasterFieldNote,
+  MkStack,
 } from '../../../components/master-kit';
 import { CvEmpty, CvPopup, CvTable, CvTabsRow, StrengthCell, Svg, errMsg } from '../shared';
 import { IR_I } from './irShared';
@@ -25,17 +26,17 @@ const ACCEPTED: MasterColumn<Accepted>[] = [
       ? <StrengthCell row={{ has_password: true, strength: r.strength, strength_level: STR_LEVEL[r.strength] ?? 1 }} />
       : <MkPill dot tone="grey" title="This category's main secret is not a password, so it has no strength">No password</MkPill>) },
   { key: 'check', label: 'Check', width: 320, render: r => (
-      <div className="ir-flags">
+      <MkStack>
         {r.weak && <MkPill dot tone="crimson">Weak password</MkPill>}
         {r.notes.map(n => <MkPill dot key={n} tone="amber" title={n}>{n}</MkPill>)}
         {!r.weak && !r.notes.length && <MkPill tone="green" icon={<Svg d={IR_I.tick} />}>Ready</MkPill>}
-      </div>
+      </MkStack>
     ) },
 ];
 const DISCARDED: MasterColumn<Discarded>[] = [
   ...LEAD, nameCol(280),
   { key: 'why', label: 'Why it was discarded', width: 460, align: 'left',
-    render: r => <ul className="ir-why">{r.reasons.map((x, k) => <li key={`${x.field}-${k}`}>{x.label ? <b>{x.label}:</b> : null} {x.message}</li>)}</ul> },
+    render: r => <MkTwoLine>{r.reasons.map((x, k) => <small key={`${x.field}-${k}`}>{x.label ? `${x.label}: ` : ''}{x.message}</small>)}</MkTwoLine> },
 ];
 
 type Tab = 'accepted' | 'discarded';
@@ -82,9 +83,7 @@ export default function ImportReviewModal({ review, onBack, onExpired, onSaved }
       ]} />
 
       {review.ignoredColumns.length > 0 && (
-        <div className="ix-note"><Svg d={IR_I.warn} size={13} />
-          <span>Columns not in the {category.label} layout were ignored: {review.ignoredColumns.join(', ')}.</span>
-          </div>
+        <MasterFieldNote icon={<Svg d={IR_I.warn} />}>Columns not in the {category.label} layout were ignored: {review.ignoredColumns.join(', ')}.</MasterFieldNote>
       )}
 
       <div className="ir-rev-list">

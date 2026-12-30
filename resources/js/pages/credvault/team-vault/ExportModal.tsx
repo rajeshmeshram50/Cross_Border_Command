@@ -30,7 +30,7 @@ function ExportShimmer() {
     <>
       {[4, 2].map(n => (
         <MasterPopupCard key={n} icon={<Svg d={FILE} />} title={<Shimmer width={130} height={12} />} sub={<Shimmer width={200} height={9} />}>
-          <div className="ex-cats">{Array.from({ length: n }, (_, i) => <Shimmer key={i} width={n === 2 ? '100%' : 88 + i * 12} height={n === 2 ? 56 : 34} radius={10} />)}</div>
+          <MasterCheckTiles>{Array.from({ length: n }, (_, i) => <Shimmer key={i} height={n === 2 ? 56 : 34} radius={10} />)}</MasterCheckTiles>
         </MasterPopupCard>
       ))}
     </>
@@ -120,7 +120,7 @@ export default function ExportModal({ selection, teamName, onClose, preview = fa
 
 
   return (
-    <CvPopup size="narrow" width={760} icon={TV_IC.download} title="Export Credentials" busy={busy} onClose={onClose} bodyClass="ex-box"
+    <CvPopup size="narrow" width={760} icon={TV_IC.download} title="Export Credentials" busy={busy} onClose={onClose}
       sub={`Download ${tab === 'mine' ? 'your credentials' : `${teamName ? `${teamName} ` : ''}team credentials`}${q ? ` matching “${q}”` : ''} as a file.`}
       footerStart={<MasterPopupNote icon={<Svg icon="lock" size={12} />}>Every export is recorded in the audit log</MasterPopupNote>}
       footer={<>
@@ -134,43 +134,38 @@ export default function ExportModal({ selection, teamName, onClose, preview = fa
           <MasterPopupAction onClick={() => setAll(!allOn)}>{allOn ? 'Clear all' : 'Select all'}</MasterPopupAction>
         )}</>}>
           {loadErr || !groups ? (
-            <div className="ex-sum"><Svg d={WARN} size={14} sw={2.1} /><span>{loadErr}</span></div>
+            <MasterFieldNote tone="error" icon={<Svg d={WARN} />}>{loadErr}</MasterFieldNote>
           ) : groups.length === 0 ? (
-            <div className="ex-sum"><Svg d={SUM} size={14} sw={2.1} /><span>{q ? `No credentials match “${q}”.` : tab === 'mine' ? 'You have no credentials to export yet.' : 'There are no team credentials to export yet.'}</span></div>
+            <MasterFieldNote icon={<Svg d={SUM} />}>{q ? `No credentials match “${q}”.` : tab === 'mine' ? 'You have no credentials to export yet.' : 'There are no team credentials to export yet.'}</MasterFieldNote>
           ) : (
             <>
               <MasterCheckTiles>
                 {groups.map(g => <MasterCheckTile key={g.group} on={!!cats[g.group]} label={g.group} count={g.count} onToggle={() => setCats(c => ({ ...c, [g.group]: !c[g.group] }))} />)}
               </MasterCheckTiles>
-              <div className="ex-sum"><Svg d={SUM} size={14} sw={2.1} /><span><b>{sel}</b> of {all} credentials selected</span></div>
-              {otherErr && <span className="cv-ferr">{otherErr}</span>}
+              <MasterFieldNote icon={<Svg d={SUM} />}>{sel} of {all} credentials selected</MasterFieldNote>
+              {otherErr && <MasterFieldNote tone="error">{otherErr}</MasterFieldNote>}
             </>
           )}
         </MasterPopupCard>
 
         <MasterPopupCard icon={<Svg d={FILE} size={14} sw={2.1} />} title={<>File format &amp; contents</>} sub="A CSV file · choose what each row contains">
           {/* CSV only (JSON removed on request); the one option spans the row. */}
-          <div className="cv-ch1">
-            <MasterChoices>
-              <MasterChoice icon={<Svg d={CSV} />} tag=".csv" title="CSV" desc="Opens in Excel or Sheets" selected onSelect={() => { }} />
-            </MasterChoices>
-          </div>
+          <MasterChoices cols={1}>
+            <MasterChoice icon={<Svg d={CSV} />} tag=".csv" title="CSV" desc="Opens in Excel or Sheets" selected onSelect={() => { }} />
+          </MasterChoices>
           {/* "Include notes" removed on request: notes stay in the file (include_notes: true, as the
               old default), and Include passwords spans the row on its own. */}
           <MasterSwitchRow on={pw} text="Include passwords" sub="Exported as plain, readable text" onChange={v => { setPw(v); setAck(false); setPassword(''); setErr(null); }} />
           {pw && (
             <>
-              <div className="ex-warn">
-                <span className="ex-warn__ico"><Svg d={WARN} size={15} sw={2.1} /></span>
-                <div><b>Passwords will be readable by anyone with the file</b><span>Store it safely and delete it once you are done.{!preview && ' Protected credentials are written as a placeholder.'}</span></div>
-              </div>
+              <MasterFieldNote tone="error" icon={<Svg d={WARN} />}>Passwords will be readable by anyone with the file. Store it safely and delete it once you are done.{!preview && ' Protected credentials are written as a placeholder.'}</MasterFieldNote>
               <MasterCheck danger checked={ack} onChange={setAck}>I understand the risk and want to export passwords.</MasterCheck>
-              {fieldErr('acknowledge') && <span className="cv-ferr">{fieldErr('acknowledge')}</span>}
+              {fieldErr('acknowledge') && <MasterFieldNote tone="error">{fieldErr('acknowledge')}</MasterFieldNote>}
               {!preview && (
-                <MasterField label="Account password" required error={fieldErr('account_password')} className="ex-pw">
+                <MasterField label="Account password" required error={fieldErr('account_password')}>
                         {/* The browser fills a saved login's username into the nearest text box before a password
                             field; without this hidden one it landed in the Team Details search (as in BackupModal). */}
-                        <input type="text" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" className="ir-ac-trap" />
+                        <input type="text" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" className="visually-hidden" />
                   <MasterInput type="password" autoComplete="current-password" placeholder="Enter your login password to confirm" value={password}
                           onChange={e => setPassword(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') run(); }} />
                   {/* QA #11: say WHICH password. The placeholder vanishes as soon as the browser autofills. */}

@@ -246,9 +246,9 @@ export function MasterPopupTableBox({ dense, children }: {
 
 const ICON_TICK = MasterIcon.check(null);
 
-/** Two (or more) "pick one" option cards. */
-export function MasterChoices({ children }: { children: ReactNode }) {
-  return <div className="mk-choices" role="radiogroup">{children}</div>;
+/** Two (or more) "pick one" option cards; `cols`: cards per row. */
+export function MasterChoices({ cols = 2, children }: { cols?: 1 | 2 | 3; children: ReactNode }) {
+  return <div className={cx('mk-choices', cols !== 2 && `is-c${cols}`)} role="radiogroup">{children}</div>;
 }
 
 /** One option card: icon, tag, radio, title, description and ticked points. */

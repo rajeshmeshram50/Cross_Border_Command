@@ -78,14 +78,25 @@ export function MasterField({ label, required, hint, badge, error, onAdd, addTit
 
 /** Text input. `readOnlyLook`: value filled by the form. `tone`: green ok / red error border.
  *  A read-only (locked / auto) input never takes focus: no tab stop, and a click does not place a cursor. */
-export function MasterInput({ readOnlyLook, tone, prefix, className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'prefix'> & {
+export function MasterInput({ readOnlyLook, tone, prefix, lowercase, className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'prefix'> & {
   readOnlyLook?: boolean; tone?: 'ok' | 'error';
   /** Fixed text before the value. */
   prefix?: ReactNode;
+  /** Turns what is typed or pasted into lowercase (email addresses). */
+  lowercase?: boolean;
 }) {
   const ro = readOnlyLook || rest.readOnly;
+  /* A type="email" box does not report its cursor, so it is a text box with the email keyboard: the cursor then stays put. */
+  const lower = lowercase ? {
+    type: 'text', inputMode: 'email' as const, autoCapitalize: 'none', spellCheck: false,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => {
+      const el = e.target, v = el.value.toLowerCase();
+      if (v !== el.value) { const at = el.selectionStart; el.value = v; el.setSelectionRange(at, at); }
+      rest.onChange?.(e);
+    },
+  } : null;
   const input = (
-    <input {...rest} readOnly={ro}
+    <input {...rest} {...lower} readOnly={ro}
       tabIndex={ro ? -1 : rest.tabIndex}
       onMouseDown={ro ? (e) => { e.preventDefault(); rest.onMouseDown?.(e); } : rest.onMouseDown}
       className={cx('mk-input', readOnlyLook && 'mk-input--ro', tone && `is-${tone}`, className)} />
