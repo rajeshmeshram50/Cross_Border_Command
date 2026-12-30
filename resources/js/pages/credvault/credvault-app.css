@@ -41,19 +41,6 @@
    color: inherit;
 }
 
-.cvx .cv-shimrow td {
-   padding: 14px 10px;
-}
-
-.cvx .cv-shimrow i {
-   display: block;
-   height: 12px;
-   border-radius: 6px;
-   background: linear-gradient(90deg, #eef2f7 0%, #e2e8f0 50%, #eef2f7 100%);
-   background-size: 200% 100%;
-   animation: cv-shim 1.2s linear infinite;
-}
-
 @keyframes cv-shim {
    from {
       background-position: 200% 0;
@@ -64,10 +51,6 @@
    }
 }
 
-[data-bs-theme="dark"] .cvx .cv-shimrow i {
-   background-image: linear-gradient(90deg, rgba(255, 255, 255, .04) 0%, rgba(34, 211, 238, .12) 50%, rgba(255, 255, 255, .04) 100%);
-}
-
 /* Header strip and the "What We Are Doing Here" strip: 8px on all four sides, both 58px high on every page. */
 .cvx :is(.mk-strip, .mk-wdh__header) {
    padding: 8px;
@@ -76,19 +59,6 @@
 .cvx .mk-wdh__header {
    height: auto;
    min-height: 56px;
-}
-
-/* Design sheet: field labels are 10px (the kit has 9.5px). */
-.cvx .mk-f__label {
-   font-size: 10px;
-}
-
-.cvx .cv-ferr {
-   display: block;
-   margin-top: 4px;
-   font-size: 11px;
-   font-weight: 600;
-   color: #be123c;
 }
 
 /* Master-kit pages and popups */
@@ -102,26 +72,9 @@
    gap: 8px;
 }
 
-.cvx .cv-note {
-   font-size: 12px;
-   font-weight: 500;
-   line-height: 1.55;
-   color: #5b7688;
-}
-
-[data-bs-theme="dark"] .cvx .cv-note {
-   color: #94a3b8;
-}
-
 /* Blocks stacked inside one kit card keep the kit's 8px gap. */
 .cvx .cv-pop .mk-pop-card > :not(.mk-pop-card__bar) + * {
    margin-top: 8px;
-}
-
-/* The strength bar is centred in list columns; it starts at the left in left-aligned cells and the drawer. */
-.cvx .is-left .mv-sg,
-.cvx .vd-pane .mv-sg {
-   margin-left: 0;
 }
 
 /* The drawer's actions wrap in one row under the title. */
@@ -140,9 +93,6 @@
 
 /* Form fields inside the kit's MasterField: a secret with its show / copy / generate buttons,
    the expiry picker's calendar button, and the amber "Edited" mark. */
-.cvx .cv-full {
-   grid-column: 1 / -1;
-}
 
 .cvx .mk-f .crd-ta--notes {
    height: 42px;
@@ -182,36 +132,7 @@
    box-shadow: 0 0 0 3px rgba(239, 68, 68, .18) !important;
 }
 
-.cvx .k2-gm__row {
-   position: relative;
-   display: flex;
-   gap: 8px;
-}
-
 /* Share popup: recipient and reason on the left, permission on the right. */
-.cvx .mb-cred,
-.cvx .sh-cred {
-   justify-content: space-between;
-}
-
-.cvx .sh-body {
-   display: grid;
-   grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-   grid-template-areas: "cred cred" "rec perm" "why perm";
-   gap: 8px;
-}
-
-.cvx .sh-body > .sh-cred { grid-area: cred; }
-.cvx .sh-body > .sh-c--rec { grid-area: rec; }
-.cvx .sh-body > .sh-c--perm { grid-area: perm; }
-.cvx .sh-body > .sh-c--why { grid-area: why; }
-
-@media (max-width: 900px) {
-   .cvx .sh-body {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: "cred" "rec" "perm" "why";
-   }
-}
 
 /* Type picker: categories on the left, the types scroll on the right. */
 .cvx .crd-pick {
@@ -256,73 +177,8 @@
 /* Kit switch with its text (CvSwitch). */
 
 /* Kit choice cards in one or three columns (the kit has two). */
-.cvx .cv-ch1 .mk-choices {
-   grid-template-columns: minmax(0, 1fr);
-}
-
-.cvx .cv-ch3 .mk-choices {
-   grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-@media (max-width: 640px) {
-   .cvx .cv-ch3 .mk-choices {
-      grid-template-columns: minmax(0, 1fr);
-   }
-}
-
-.cvx .sh-caps {
-   display: grid;
-   grid-template-columns: repeat(2, minmax(0, 1fr));
-   gap: 6px 12px;
-}
 
 /* KPI tile (UI design sheet D3): rail on the left, icon tile on the right. */
-
-/* Shine sweep on hover. */
-
-[data-bs-theme="dark"] .cvx :is(.cv-kpi__t > small, .cv-kpi__s) {
-   color: #94b4bf;
-}
-
-/* Unlock stages: four kit stage cards; the state is in each card's second line. */
-.rv-stages .mk-stage {
-   min-height: 62px;
-   gap: 10px;
-   padding: 8px 10px;
-}
-
-.rv-stages .mk-stage__name {
-   font-size: 12.5px;
-}
-
-.rv-stages .mk-stage__flag {
-   display: none;
-}
-
-.rv-stages .mk-stage-link {
-   width: 14px;
-}
-
-.rv-stages .is-pend {
-   color: #b45309;
-}
-
-.rv-stages .is-bad {
-   color: #dc2626;
-}
-
-[data-bs-theme="dark"] .rv-stages .is-pend {
-   color: #fbbf24;
-}
-
-[data-bs-theme="dark"] .rv-stages .is-bad {
-   color: #fca5a5;
-}
-
-/* One-time code boxes in the unlock popup (sheet D39: 52 x 56). */
-.cvx .rv-otp.is-one {
-   grid-template-columns: minmax(0, 420px);
-}
 
 /* Audit Logs custom range: kit fields stacked in the popover. */
 .cvx .cva-pop {

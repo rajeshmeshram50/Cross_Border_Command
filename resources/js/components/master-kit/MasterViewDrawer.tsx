@@ -80,7 +80,7 @@ export function MasterViewContact({ label = 'Contact Person', name, designation,
   );
 }
 
-export function MasterViewDrawer<K extends string>({ icon, code, title, subline, chips, panels, tabs, tab, onTab, footerTitle, footerMeta, footerIcon, actions, width, onClose, children }: {
+export function MasterViewDrawer<K extends string>({ icon, code, title, subline, chips, panels, tabs, tab, onTab, footerTitle, footerMeta, footerIcon, actions, width, className, onClose, children }: {
   /** Icon in the header tile. */
   icon: ReactNode;
   code: string;
@@ -103,6 +103,7 @@ export function MasterViewDrawer<K extends string>({ icon, code, title, subline,
   /** Panel width in px for short records; default 85% of the screen. */
   width?: number;
   onClose: () => void;
+  className?: string;
   children?: ReactNode;
 }) {
   // Lock html and body: a body-only lock still lets the page scroll.
@@ -121,7 +122,7 @@ export function MasterViewDrawer<K extends string>({ icon, code, title, subline,
   return createPortal((
     <div className="mk-vw-ov" role="dialog" aria-modal="true" aria-label={`${code} ${title}`}>
       <div className="mk-vw-scrim" />
-      <aside className="mk-vw" style={width ? { width: `min(${width}px, 100vw)` } : undefined}>
+      <aside className={cx('mk-vw', className)} style={width ? { width: `min(${width}px, 100vw)` } : undefined}>
         <header className="mk-vw-hd">
           <div className="mk-vw-hd__top">
             <span className="mk-vw-hd__ico">{icon}</span>

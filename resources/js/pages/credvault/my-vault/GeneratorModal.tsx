@@ -1,8 +1,8 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import {
-  MasterActionGroup, MasterChoice, MasterChoices, MasterInputAction, MasterMiniLabel, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterSegment,
-  MasterSlider, MasterSwitchRow,
+  MasterActionGroup, MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterFormGrid, MasterInputAction, MasterPopupButton, MasterPopupCard,
+  MasterPopupNote, MasterSecretBox, MasterSegment, MasterSlider, MasterSwitchRow, MkMeter,
 } from '../../../components/master-kit';
 import { copyText, CvPopup, errMsg, Svg, useCvMeta } from '../shared';
 import {
@@ -20,27 +20,6 @@ type BoolKey = 'upper' | 'lower' | 'numbers' | 'symbols' | 'avoidAmbiguous' | 'c
 const SLIDERS = 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6';
 const CLIPBOARD_CLEAR_SECONDS = 30;
 const SETS: BoolKey[] = ['upper', 'lower', 'numbers', 'symbols'];
-
-function levelOf(level: number): [string, number] {
-  switch (level) {
-    case 4: return ['strong', 100];
-    case 3: return ['good', 66];
-    case 2: return ['fair', 33];
-    default: return ['weak', 0];
-  }
-}
-
-function Colored({ value, phrase }: { value: string; phrase: boolean }) {
-  return (
-    <>
-      {value.split('').map((c, i) => {
-        if (/[0-9]/.test(c)) return <i key={i} className="gp-n">{c}</i>;
-        if (/[^A-Za-z0-9 ]/.test(c)) return <Fragment key={i}><i className="gp-s">{c}</i>{phrase && <wbr />}</Fragment>;
-        return <Fragment key={i}>{c}</Fragment>;
-      })}
-    </>
-  );
-}
 
 export default function GeneratorModal({ onClose, onUse }: GeneratorModalProps) {
   const toast = useToast();
@@ -70,8 +49,6 @@ export default function GeneratorModal({ onClose, onUse }: GeneratorModalProps) 
   const phrase = o.mode === 'phrase';
   const [min, max] = phrase ? WORDS : LENGTH;
   const v = phrase ? o.words : o.length;
-  const pct = ((v - min) / (max - min)) * 100;
-  const [lvCls, lvPct] = levelOf(res?.level ?? 0);
 
   const blockedOff = (k: BoolKey): string | null => {
     if (phrase) return k === 'addNumber' && digitForced ? `Always on — the policy minimum is ${minLabel}` : null;
@@ -107,7 +84,7 @@ export default function GeneratorModal({ onClose, onUse }: GeneratorModalProps) 
   const meets = !!res && res.level >= minLevel;
 
   return (
-    <CvPopup size="narrow" width={720} icon="key" title="Generate Password" onClose={onClose} bodyClass="gp-box"
+    <CvPopup size="narrow" width={720} icon="key" title="Generate Password" onClose={onClose}
       sub="Cryptographically random, generated on your device — never sent anywhere."
       footerStart={<MasterPopupNote icon={<Svg icon="lock" size={12} />}>Not stored until you save a credential</MasterPopupNote>}
       footer={<>
@@ -120,47 +97,36 @@ export default function GeneratorModal({ onClose, onUse }: GeneratorModalProps) 
           </MasterPopupButton>
         )}
       </>}>
-      <div className="gp-out">
-        <div className={`gp-out__v${phrase ? ' is-phrase' : ''}`} style={!res ? { opacity: .5 } : undefined}>
-          {res ? <Colored value={res.password} phrase={phrase} /> : 'Generating…'}
-        </div>
-        <MasterActionGroup large>
-          <MasterInputAction icon={<Svg icon="copy" size={15} />} label="Copy" disabled={!res} onClick={copy} />
-          <MasterInputAction primary icon={<Svg icon="gen" size={15} sw={2.4} />} label="Regenerate" onClick={() => generate(o)} />
-        </MasterActionGroup>
-      </div>
-      <div className={`gp-meter gp-meter--${lvCls}`}>
-        <div className="gp-meter__track"><span className="gp-meter__fill" style={{ width: `${res ? lvPct : 0}%` }} /></div>
-        <span className="gp-meter__lbl">{res ? LEVEL_LABEL[res.level] : ''}</span>
-        <span className="gp-meter__bits">{res ? `~${res.bits} bits` : ''}</span>
-      </div>
+      <MasterSecretBox wrap shown icon={<Svg icon="key" size={18} />} label={phrase ? 'Passphrase' : 'Password'} value={res?.password ?? 'Generating…'}
+        actions={(
+          <MasterActionGroup large>
+            <MasterInputAction icon={<Svg icon="copy" size={15} />} label="Copy" disabled={!res} onClick={copy} />
+            <MasterInputAction primary icon={<Svg icon="gen" size={15} sw={2.4} />} label="Regenerate" onClick={() => generate(o)} />
+          </MasterActionGroup>
+        )} />
+      <MkMeter variant="line" value={res ? Math.max(1, res.level) * 25 : 0} label={res ? LEVEL_LABEL[res.level] : undefined} note={res ? `~${res.bits} bits` : undefined} />
       {res && !meets && (
-        <span className="crd-err cv-ferr" role="alert">
-          Policy requires a {minLabel} or stronger password — turn on more character sets.
-        </span>
+        <span role="alert"><MasterFieldNote tone="error">Policy requires a {minLabel} or stronger password — turn on more character sets.</MasterFieldNote></span>
       )}
 
-      <div className="gp-grid">
+      <MasterFormGrid cols={2}>
         <MasterPopupCard icon={<Svg icon={SLIDERS} size={14} />} title={<>Type &amp; Length</>} sub="Random characters or an easy-to-type passphrase">
           <MasterChoices>
             <MasterChoice icon={<Svg icon="hash" />} title="Characters" desc="Random mix of characters" selected={!phrase} onSelect={() => setO(p => ({ ...p, mode: 'chars' }))} />
             <MasterChoice icon={<Svg icon="note" />} title="Passphrase" desc="Random words from a 7,776-word list" selected={phrase} onSelect={() => setO(p => ({ ...p, mode: 'phrase' }))} />
           </MasterChoices>
-          <div className="gp-len">
-            <MasterSlider label={phrase ? 'Words' : 'Length'} value={v} min={min} max={max} unit={phrase ? 'words' : 'characters'}
-              onChange={n => setO(p => (phrase ? { ...p, words: n } : { ...p, length: n }))} />
-          </div>
+          <MasterSlider label={phrase ? 'Words' : 'Length'} value={v} min={min} max={max} unit={phrase ? 'words' : 'characters'}
+            onChange={n => setO(p => (phrase ? { ...p, words: n } : { ...p, length: n }))} />
         </MasterPopupCard>
         <MasterPopupCard icon={<Svg icon="shield" size={14} />} title="Options" sub="What the password is made of">
-          <div className="gp-opts">
+          <MasterFormGrid cols={1}>
             {phrase ? (
               <>
                 {tg('capitalize', 'Capitalise words', 'e.g. Amber-Falcon')}
                 {tg('addNumber', 'Add a number', 'one digit on a random word')}
-                <div className="gp-sep">
-                  <MasterMiniLabel>Separator</MasterMiniLabel>
+                <MasterField label="Separator">
                   <MasterSegment ariaLabel="Separator" value={o.separator} options={SEPARATORS.map(([s, l]) => ({ value: s, label: l }))} onChange={s => setO(p => ({ ...p, separator: s }))} />
-                </div>
+                </MasterField>
               </>
             ) : (
               <>
@@ -171,9 +137,9 @@ export default function GeneratorModal({ onClose, onUse }: GeneratorModalProps) 
                 {tg('avoidAmbiguous', 'Avoid ambiguous', 'skip I l O o 0 1')}
               </>
             )}
-            </div>
+          </MasterFormGrid>
         </MasterPopupCard>
-        </div>
+      </MasterFormGrid>
     </CvPopup>
   );
 }

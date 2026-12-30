@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatDmy } from '../../../../../utils/formatDmy';
+import { money2In } from '../../../../../utils/currency';
 import { formatProductCode } from '../../../../../utils/formatProductCode';
 import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
@@ -13,16 +14,16 @@ import { ShimmerTableRows } from '../../../../../components/ui/Shimmer';
 import SalesDocSendForSignatureModal from './SalesDocSendForSignatureModal';
 import { SigningTrackerModal } from '../../SigningTrackerModal';
 import ConvertToPiModal, { ConversionBlockedModal } from '../../ConvertToPiModal';
-import {
-  CreateQuotationModal,
-  CreatePIModal,
-  prewarmQpiMasters,
-  type QpiInitialOpp,
-  type Quotation as QpiQuotation,
-} from '../../SalesQPI';
+import { CreateQuotationModal, CreatePIModal } from '../../QpiCreateModal';
+import { prewarmQpiMasters } from '../../qpiMasters';
+import type { QpiInitialOpp } from '../../qpiFormModel';
+import type { Quotation as QpiQuotation } from '../../qpiConfig';
+import { asPdf, fetchSalesPdf, fetchSignedPdf, openPdf, type SalesDocKind as DocType } from '../../salesDocActions';
+import { useDocEmail, useSignerReminder } from '../../salesDocHooks';
+import { signFileStem } from '../../../../../components/evidence-vault/vaultSignActions';
+import { saveBlob } from '../../../../../utils/downloadFile';
 
 
-type DocType = 'quotation' | 'pi';
 
 type QuotationRow = {
   id:             number;
@@ -94,9 +95,9 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
   const [quotations, setQuotations] = useState<QuotationRow[]>([]);
   const [pis, setPis]           = useState<PIRow[]>([]);
   const [actingId, setActingId] = useState<number | null>(null);
-  const [emailingKeys, setEmailingKeys] = useState<Set<string>>(new Set());
-  const emailingRef = useRef<Set<string>>(new Set());
-  const isEmailing = (kind: DocType, id: number) => emailingKeys.has(`${kind}:${id}`);
+  const email = useDocEmail();
+  const { isEmailing, cooldownLeft } = email;
+  const remindSigner = useSignerReminder();
   const [convertTarget, setConvertTarget] = useState<QuotationRow | null>(null);
   const [convertPreviewCode, setConvertPreviewCode] = useState<string | null>(null);
   const [converting, setConverting] = useState(false);
@@ -184,77 +185,25 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
     return () => clearInterval(t);
   }, [leadId, docType, fetchSignatures]);
 
-  const onRemindSig = async (sigId: number) => {
-    try {
-      await api.post(`/clm/signature-requests/${sigId}/remind`);
-      toast.success('Reminder sent', 'The signer has been reminded.');
-    } catch (e: any) {
-      toast.error('Reminder failed', e?.response?.data?.message ?? 'Could not send the reminder.');
-    }
-  };
-
   useEffect(() => {
     if (quotations.length > 0 || pis.length > 0) onPiChange?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quotations.length, pis.length]);
 
-  const onViewPdf = async (kind: DocType, id: number, signature: boolean) => {
-    if (signature && kind === 'pi') {
-      const sig = sigByRow[`${kind}:${id}`];
-      if (!sig?.id || sig.status !== 'completed') {
-        toast.warning('Not signed yet', 'The signed PDF is available only after the document has been signed via Zoho.');
-        return;
-      }
+  const onPdf = async (mode: 'view' | 'download', kind: DocType, id: number, code: string | null, signature: boolean) => {
+    const sig = sigByRow[`${kind}:${id}`];
+    if (signature && kind === 'pi' && (!sig?.id || sig.status !== 'completed')) {
+      toast.warning('Not signed yet', 'The signed PDF is available only after the document has been signed via Zoho.');
+      return;
     }
     setActingId(id);
     try {
-      const sig = sigByRow[`${kind}:${id}`];
-      let res;
-      if (signature && sig?.id) {
-        res = await api.get(`/clm/signature-requests/${sig.id}/view-file/0`, { responseType: 'blob' });
-      } else {
-        const url = kind === 'quotation' ? `/sales/quotations/${id}/preview-pdf` : `/sales/proforma-invoices/${id}/preview-pdf`;
-        res = await api.post(url, { signature }, { responseType: 'blob' });
-      }
-      const blob = new Blob([res.data as BlobPart], { type: 'application/pdf' });
-      const blobUrl = URL.createObjectURL(blob);
-      window.open(blobUrl, '_blank', 'noopener,noreferrer');
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000);
+      const blob = signature && sig?.id ? await fetchSignedPdf(sig.id, mode) : await fetchSalesPdf(kind, id, signature);
+      if (mode === 'view') openPdf(blob);
+      else saveBlob(blob, `${signFileStem(code ?? `${kind}-${id}`)}${signature ? '_signed' : ''}.pdf`);
     } catch {
-      toast.error('Preview failed', 'Could not open the PDF preview.');
-    } finally {
-      setActingId(null);
-    }
-  };
-
-  const onDownloadPdf = async (kind: DocType, id: number, code: string | null, signature: boolean) => {
-    if (signature && kind === 'pi') {
-      const sig = sigByRow[`${kind}:${id}`];
-      if (!sig?.id || sig.status !== 'completed') {
-        toast.warning('Not signed yet', 'The signed PDF is available only after the document has been signed via Zoho.');
-        return;
-      }
-    }
-    setActingId(id);
-    try {
-      const sig = sigByRow[`${kind}:${id}`];
-      let res;
-      if (signature && sig?.id) {
-        res = await api.get(`/clm/signature-requests/${sig.id}/download-file/0`, { responseType: 'blob' });
-      } else {
-        const url = kind === 'quotation' ? `/sales/quotations/${id}/preview-pdf` : `/sales/proforma-invoices/${id}/preview-pdf`;
-        res = await api.post(url, { signature }, { responseType: 'blob' });
-      }
-      const blob = new Blob([res.data as BlobPart], { type: 'application/pdf' });
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      const suffix = signature ? '_signed' : '';
-      a.download = `${(code ?? `${kind}-${id}`).replace(/[^a-z0-9\-_.]/gi, '_')}${suffix}.pdf`;
-      a.click();
-      URL.revokeObjectURL(blobUrl);
-    } catch {
-      toast.error('Download failed', 'Could not download the PDF.');
+      if (mode === 'view') toast.error('Preview failed', 'Could not open the PDF preview.');
+      else toast.error('Download failed', 'Could not download the PDF.');
     } finally {
       setActingId(null);
     }
@@ -299,33 +248,11 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
     }
   };
 
-  const onEmail = async (kind: DocType, id: number, code: string | null) => {
-    const key = cdKey(kind, id);
-    if (emailingRef.current.has(key)) return;
-    const left = cooldownLeft(kind, id);
-    if (left > 0) {
-      toast.warning('Please wait', `You can email this ${kind === 'pi' ? 'PI' : 'quotation'} again in ${left}s (max 3 per minute).`);
-      return;
-    }
-    emailingRef.current.add(key);
-    setEmailingKeys(s => new Set(s).add(key));
-    try {
-      const url = kind === 'quotation' ? `/sales/quotations/${id}/email` : `/sales/proforma-invoices/${id}/email`;
-      await api.post(url, {});
-      toast.success('Email sent', `${code ?? 'Document'} was emailed to the customer.`);
-    } catch (e: any) {
-      if (e?.response?.status === 429) {
-        const wait = Number(e?.response?.data?.retry_after_seconds) || 60;
-        setEmailCooldowns(m => ({ ...m, [cdKey(kind, id)]: Date.now() + wait * 1000 }));
-        toast.warning('Please wait', e?.response?.data?.message ?? `Too many attempts — try again in ${wait}s.`);
-      } else {
-        toast.error('Email failed', e?.response?.data?.message ?? 'Could not send the email — check the customer contact details.');
-      }
-    } finally {
-      emailingRef.current.delete(key);
-      setEmailingKeys(s => { const n = new Set(s); n.delete(key); return n; });
-    }
-  };
+  const onEmail = (kind: DocType, id: number, code: string | null) => email.send(kind, id, {
+    body: {},
+    success: () => `${code ?? 'Document'} was emailed to the customer.`,
+    failText: 'Could not send the email — check the customer contact details.',
+  });
 
   const onCreate = (kind: DocType) => {
     if (!leadId) {
@@ -395,25 +322,6 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
   const anyActing = actingId !== null;
 
   const rowBusy = anyActing || !sigLoaded;
-
-  const [emailCooldowns, setEmailCooldowns] = useState<Record<string, number>>({});
-  const cdKey = (kind: DocType, id: number) => `${kind}:${id}`;
-  const cooldownLeft = (kind: DocType, id: number): number => {
-    const end = emailCooldowns[cdKey(kind, id)];
-    return end ? Math.max(0, Math.ceil((end - Date.now()) / 1000)) : 0;
-  };
-  useEffect(() => {
-    if (Object.keys(emailCooldowns).length === 0) return;
-    const t = setInterval(() => {
-      setEmailCooldowns(m => {
-        const now = Date.now();
-        const next: Record<string, number> = {};
-        for (const [k, v] of Object.entries(m)) if (v > now) next[k] = v;
-        return Object.keys(next).length === Object.keys(m).length ? m : next;
-      });
-    }, 1000);
-    return () => clearInterval(t);
-  }, [emailCooldowns]);
 
   const quotationCodeById = useMemo(() => {
     const m = new Map<number, string>();
@@ -527,9 +435,8 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
           <div className="s5-create-group">
             <button
               type="button"
-              className="s5-create-btn s5-create-q"
+              className={`s5-create-btn s5-create-q${(loading || anyActing || locked || livePisCount > 0) ? ' is-dim' : ''}${(loading || anyActing) ? ' is-wait' : ''}`}
               disabled={loading || anyActing}
-              style={(loading || anyActing || locked || livePisCount > 0) ? { opacity: 0.5, cursor: (loading || anyActing) ? 'wait' : 'not-allowed' } : undefined}
               title={anyActing ? 'Please wait — an action is in progress…' : loading ? 'Checking the latest quotation / PI status…' : locked ? 'Locked — the Proforma Invoice has been signed' : (livePisCount > 0 ? 'A Proforma Invoice already exists for this opportunity' : undefined)}
               onClick={() => {
                 if (anyActing) { toast.info('Please wait', 'An action is already in progress.'); return; }
@@ -546,9 +453,8 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
             <span className="s5-create-div" />
             <button
               type="button"
-              className="s5-create-btn s5-create-p"
+              className={`s5-create-btn s5-create-p${(loading || anyActing || docsChecking || locked || livePisCount > 0 || docsBlocked) ? ' is-dim' : ''}${(loading || anyActing || docsChecking) ? ' is-wait' : ''}`}
               disabled={loading || anyActing || docsChecking}
-              style={(loading || anyActing || docsChecking || locked || livePisCount > 0 || docsBlocked) ? { opacity: 0.5, cursor: (loading || anyActing || docsChecking) ? 'wait' : 'not-allowed' } : undefined}
               title={anyActing ? 'Please wait — an action is in progress…' : loading ? 'Checking the latest quotation / PI status…' : locked ? 'Locked — the Proforma Invoice has been signed' : livePisCount > 0 ? 'A Proforma Invoice already exists for this opportunity' : docsMsg}
               onClick={() => {
                 if (anyActing) { toast.info('Please wait', 'An action is already in progress.'); return; }
@@ -592,22 +498,22 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
             <table className="s5-tbl">
               <thead>
                 <tr>
-                  <th className="ta-c" style={{ width: 52 }}>Sr No</th>
-                  <th style={{ width: 150 }}>{docType === 'quotation' ? 'Quotation No' : 'PI No'}</th>
-                  <th style={{ width: 120 }}>{docType === 'quotation' ? 'Quotation Date' : 'PI Date'}</th>
-                  {docType === 'pi' && <th style={{ width: 140 }}>Converted From</th>}
-                  <th style={{ width: 130 }}>Document Type</th>
-                  <th style={{ width: 90 }}>Currency</th>
-                  <th className="ta-r" style={{ width: 150 }}>{docType === 'quotation' ? 'Quotation Value' : 'PI Value'}</th>
-                  {docType === 'pi' && <th className="ta-c" style={{ width: 100 }}>Status</th>}
+                  <th className="ta-c s5-w52">Sr No</th>
+                  <th className="s5-w150">{docType === 'quotation' ? 'Quotation No' : 'PI No'}</th>
+                  <th className="s5-w120">{docType === 'quotation' ? 'Quotation Date' : 'PI Date'}</th>
+                  {docType === 'pi' && <th className="s5-w140">Converted From</th>}
+                  <th className="s5-w130">Document Type</th>
+                  <th className="s5-w90">Currency</th>
+                  <th className="ta-r s5-w150">{docType === 'quotation' ? 'Quotation Value' : 'PI Value'}</th>
+                  {docType === 'pi' && <th className="ta-c s5-w100">Status</th>}
                   <th className="ta-c">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {tableBusy && Array.from({ length: 3 }).map((_, i) => (
-                  <tr key={`sk-${i}`} className="smd-fade-in">
+                  <tr key={`sk-${i}`} className="smd-fade-in s5-skel-row">
                     {Array.from({ length: colSpan }).map((__, j) => (
-                      <td key={j}><span className="smd-skel" style={{ maxWidth: j === colSpan - 1 ? 160 : 90 }} /></td>
+                      <td key={j}><span className="smd-skel" /></td>
                     ))}
                   </tr>
                 ))}
@@ -650,7 +556,7 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
                         <td className="ta-c">
                           {(() => {
                             if (!sigLoaded) {
-                              return <span className="s5-st-badge s5-st-notsent" style={{ opacity: .7 }}>Checking…</span>;
+                              return <span className="s5-st-badge s5-st-notsent is-checking">Checking…</span>;
                             }
                             const st = sigByRow[`${docType}:${r.id}`]?.status;
                             if (st === 'completed') {
@@ -683,17 +589,16 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
                         </td>
                       )}
                       <td>
-                        <div className="s5-acts" style={!sigLoaded ? { opacity: .55, cursor: 'wait' } : undefined}>
+                        <div className={`s5-acts${!sigLoaded ? ' is-wait' : ''}`}>
                           {docType === 'quotation' && (
                             terminal ? (
                               <span className="s5-converted-chip">{titleCase(r.status)}</span>
                             ) : (
                               <button
-                                type="button" className="s5-convert2"
+                                type="button" className={`s5-convert2${piLocked ? ' is-locked' : ''}`}
                                 title={piLocked ? 'A Proforma Invoice already exists — only one PI per lead' : 'Convert to PI'}
                                 onClick={() => { if (loading || piLocked) return; openConvert(r as QuotationRow); }}
                                 disabled={rowBusy || piLocked || loading}
-                                style={piLocked ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
                               >
                                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                                   <polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>
@@ -705,8 +610,7 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
                           {docType === 'pi' && (() => {
                             if (!sigLoaded) {
                               return (
-                                <button type="button" className="s5-convert2" disabled
-                                  style={{ background: 'linear-gradient(135deg,#a78bfa,#7c3aed)', opacity: 1, cursor: 'wait' }}>
+                                <button type="button" className="s5-convert2 is-checking" disabled>
                                   <span className="s5-sig-spin" /> Checking…
                                 </button>
                               );
@@ -715,16 +619,16 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
                             const st  = sig?.status;
                             if (st === 'inprogress') {
                               return (
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                <span className="s5-act-pair">
                                   <Tooltip label="View sent document">
-                                    <button type="button" className="s5-icn" onClick={() => void onViewPdf(docType, r.id, false)} disabled={anyActing}>
+                                    <button type="button" className="s5-icn" onClick={() => void onPdf('view', docType, r.id, null, false)} disabled={anyActing}>
                                       {actingId === r.id
                                         ? <span className="s5-icn-spin" role="status" aria-label="Opening document…" />
                                         : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>}
                                     </button>
                                   </Tooltip>
                                   <Tooltip label="Send signing reminder">
-                                    <button type="button" className="s5-icn" onClick={() => void onRemindSig(sig!.id)} disabled={anyActing}>
+                                    <button type="button" className="s5-icn" onClick={() => void remindSigner(sig!.id)} disabled={anyActing}>
                                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
                                     </button>
                                   </Tooltip>
@@ -733,8 +637,7 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
                             }
                             if (st === 'completed') {
                               return (
-                                <button type="button" className="s5-convert2" title="Document already signed — open More Actions to view it" disabled
-                                  style={{ background: 'linear-gradient(135deg,#16a34a,#15803d)', boxShadow: '0 2px 8px rgba(22,163,74,.3)', opacity: 1, cursor: 'not-allowed' }}>
+                                <button type="button" className="s5-convert2 is-signed" title="Document already signed — open More Actions to view it" disabled>
                                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                                   Signed
                                 </button>
@@ -743,11 +646,10 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
                             const declined = st === 'declined' || st === 'recalled';
                             return (
                               <button
-                                type="button" className="s5-convert2"
+                                type="button" className={`s5-convert2 ${declined ? 'is-resend' : 'is-send'}`}
                                 title={declined ? (st === 'recalled' ? 'Recalled — re-send for signature' : 'Declined — re-send for signature') : 'Send for Signature'}
                                 onClick={() => setSigSendFor({ kind: docType, id: r.id, code: r.code, customerName: r.customer?.company_name ?? null })}
                                 disabled={anyActing}
-                                style={{ background: declined ? 'linear-gradient(135deg,#f97316,#dc2626)' : 'linear-gradient(135deg,#0ea5e9,#0284c7)' }}
                               >
                                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
                                 {declined ? 'Resend for Sign' : 'Send for Sign'}
@@ -789,9 +691,8 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
                             return (
                               <Tooltip label={locked ? lockLabel : 'Edit'}>
                                 <button
-                                  type="button" className="s5-icn s5-icn-edit"
+                                  type="button" className={`s5-icn s5-icn-edit${locked ? ' is-locked' : ''}`}
                                   onClick={() => { if (piLocked || !sigLoaded) return; onEdit(docType, r.id); }} disabled={anyActing || piLocked || !sigLoaded}
-                                  style={locked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
                                 >
                                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                                 </button>
@@ -846,8 +747,7 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
             setMenuBusy({ action, signature });
             setMoreMenu(null);
             try {
-              if (action === 'download') await onDownloadPdf(kind, id, code, signature);
-              else                        await onViewPdf(kind, id, signature);
+              await onPdf(action, kind, id, code, signature);
             } finally {
               setMenuBusy(null);
             }
@@ -920,10 +820,17 @@ export default function Stage5QuotationVsPI({ header, onPrev, onNext, reloadLead
 
       <ConvertToPiModal
         open={!!convertTarget}
+        quotationId={convertTarget?.id ?? null}
         fromQuotation={convertTarget?.code ?? ''}
+        quotationDate={convertTarget ? fmtDate(convertTarget.created_at) : undefined}
         newPiCode={convertPreviewCode}
         piDate={formatDmy(new Date())}
-        quotationValue={convertTarget ? `${ccyCode(convertTarget.currency)} ${fmtNum(convertTarget.grand_total)}` : '—'}
+        quotationValue={convertTarget && convertTarget.grand_total != null ? money2In(convertTarget.currency ? ccyCode(convertTarget.currency) : null)(Number(convertTarget.grand_total)) : '—'}
+        opp={convertTarget?.opp_code ? { code: convertTarget.opp_code } : null}
+        customer={convertTarget?.customer?.company_name ? { name: convertTarget.customer.company_name, code: convertTarget.customer.customer_code } : null}
+        consignee={convertTarget?.consignee?.company_name ? { name: convertTarget.consignee.company_name, code: convertTarget.consignee.consignee_code } : null}
+        docType={convertTarget?.doc_type}
+        currency={convertTarget?.currency ? ccyCode(convertTarget.currency) : null}
         converting={converting}
         onCancel={() => { if (actingId === null) setConvertTarget(null); }}
         onConfirm={() => void confirmConvert()}
@@ -1124,16 +1031,9 @@ function PriceSummaryModal({ leadId, onClose }: { leadId: number | null; onClose
     setPdfBusy({ id: entryId, download });
     try {
       const res = await api.get(`/sales/shared-prices/${entryId}/pdf`, { responseType: 'blob' });
-      const blob = new Blob([res.data as BlobPart], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      if (download) {
-        const a = document.createElement('a');
-        a.href = url; a.download = `quoted_price_${String(entryId).padStart(5, '0')}.pdf`; a.click();
-        URL.revokeObjectURL(url);
-      } else {
-        window.open(url, '_blank', 'noopener,noreferrer');
-        setTimeout(() => URL.revokeObjectURL(url), 30_000);
-      }
+      const blob = asPdf(res.data);
+      if (download) saveBlob(blob, `quoted_price_${String(entryId).padStart(5, '0')}.pdf`);
+      else openPdf(blob);
     } catch {
       toast.error(download ? 'Download failed' : 'Open failed', 'Could not open the quoted price PDF.');
     } finally {
@@ -1209,7 +1109,7 @@ function PriceSummaryModal({ leadId, onClose }: { leadId: number | null; onClose
           <div className="s5-ps-head-right">
             <span className="s5-ps-pill"><span className="s5-ps-pill-dot" />{latest.length} Products</span>
             <span className="s5-ps-asof"><span className="s5-ps-asof-lbl">As of Date</span><span className="s5-ps-asof-val">{asOf}</span></span>
-            <button type="button" className="s5-ps-x" onClick={guardedClose} disabled={!!pdfBusy} aria-label="Close" title={pdfBusy ? 'Please wait — the PDF is still opening' : 'Close'} style={pdfBusy ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}>×</button>
+            <button type="button" className="s5-ps-x" onClick={guardedClose} disabled={!!pdfBusy} aria-label="Close" title={pdfBusy ? 'Please wait — the PDF is still opening' : 'Close'}>×</button>
           </div>
         </div>
 
@@ -1228,14 +1128,14 @@ function PriceSummaryModal({ leadId, onClose }: { leadId: number | null; onClose
           <table className="s5-ps-table">
             <thead>
               <tr>
-                <th className="ta-c" style={{ width: 52 }}>Sr No</th>
-                <th style={{ width: 110 }}>Product Code</th>
+                <th className="ta-c s5-w52">Sr No</th>
+                <th className="s5-w110">Product Code</th>
                 <th>Product Name</th>
-                <th style={{ width: 120 }}>Date</th>
-                <th className="ta-r" style={{ width: 90 }}>Quantity</th>
-                <th className="ta-r" style={{ width: 120 }}>Target Price</th>
-                <th className="ta-r" style={{ width: 120 }}>Quoted Price</th>
-                <th className="ta-c" style={{ width: 90 }}>Action</th>
+                <th className="s5-w120">Date</th>
+                <th className="ta-r s5-w90">Quantity</th>
+                <th className="ta-r s5-w120">Target Price</th>
+                <th className="ta-r s5-w120">Quoted Price</th>
+                <th className="ta-c s5-w90">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -1342,6 +1242,8 @@ const STAGE5_CSS = `
   transition: all .2s;
 }
 .s5-create-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(124,58,237,.55), inset 0 1px 0 rgba(255,255,255,.20); }
+.s5-create-btn.is-dim { opacity: .5; cursor: not-allowed; }
+.s5-create-btn.is-dim.is-wait { cursor: wait; }
 
 .s5-tbl-card { border: 1.5px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 12px rgba(0,0,0,.06); background: #fff; }
 .s5-tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -1361,12 +1263,22 @@ const STAGE5_CSS = `
 }
 .s5-tbl thead th.ta-c { text-align: center; }
 .s5-tbl thead th.ta-r { text-align: right; }
+.s5-w52 { width: 52px; }
+.s5-w90 { width: 90px; }
+.s5-w100 { width: 100px; }
+.s5-w110 { width: 110px; }
+.s5-w120 { width: 120px; }
+.s5-w130 { width: 130px; }
+.s5-w140 { width: 140px; }
+.s5-w150 { width: 150px; }
 .s5-tbl tbody td { padding: 10px 13px; font-size: 11.5px; vertical-align: middle; border-bottom: 1px solid #f1f5f9; color: #1e293b; }
 .s5-tbl tbody td.ta-c { text-align: center; }
 .s5-tbl tbody td.ta-r { text-align: right; }
 .s5-tbl tbody tr:nth-child(even) { background: #f8fafc; }
 .s5-tbl tbody tr:hover { background: #f5f3ff; }
-.s5-row-acting { background: #ede9fe !important; }
+.s5-skel-row .smd-skel { max-width: 90px; }
+.s5-skel-row td:last-child .smd-skel { max-width: 160px; }
+.s5-tbl tbody tr.s5-row-acting { background: #ede9fe; }
 .s5-empty { text-align: center; padding: 30px 14px; color: #94a3b8; font-style: italic; }
 .s5-muted { color: #64748b; }
 .s5-nowrap { white-space: nowrap; }
@@ -1394,10 +1306,13 @@ const STAGE5_CSS = `
 .s5-st-signed  { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
 .s5-st-sent    { background: #fef9c3; color: #854d0e; border: 1px solid #fde68a; }
 .s5-st-notsent { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
+.s5-st-badge.is-checking { opacity: .7; }
 .s5-st-declined { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
 .s5-st-recalled { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
 
 .s5-acts { display: flex; align-items: center; justify-content: center; gap: 5px; flex-wrap: nowrap; }
+.s5-acts.is-wait { opacity: .55; cursor: wait; }
+.s5-act-pair { display: inline-flex; align-items: center; gap: 6px; }
 .s5-act-sep { width: 1px; height: 20px; background: #e2e8f0; flex-shrink: 0; }
 .s5-convert2 {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -1409,6 +1324,13 @@ const STAGE5_CSS = `
 }
 .s5-convert2:hover:not(:disabled) { background: linear-gradient(135deg, #6d28d9, #4c1d95); box-shadow: 0 4px 12px rgba(124,58,237,.45); transform: translateY(-1px); }
 .s5-convert2:disabled { opacity: .55; cursor: not-allowed; }
+.s5-convert2.is-locked { opacity: .45; cursor: not-allowed; }
+.s5-convert2.is-checking { background: linear-gradient(135deg,#a78bfa,#7c3aed); opacity: 1; cursor: wait; }
+.s5-convert2.is-signed { background: linear-gradient(135deg,#16a34a,#15803d); box-shadow: 0 2px 8px rgba(22,163,74,.3); opacity: 1; cursor: not-allowed; }
+.s5-convert2.is-send,
+.s5-convert2.is-send:hover:not(:disabled) { background: linear-gradient(135deg,#0ea5e9,#0284c7); }
+.s5-convert2.is-resend,
+.s5-convert2.is-resend:hover:not(:disabled) { background: linear-gradient(135deg,#f97316,#dc2626); }
 .s5-sig-spin {
   display: inline-block; width: 11px; height: 11px;
   border: 2px solid rgba(255,255,255,.45); border-top-color: #fff;
@@ -1428,6 +1350,7 @@ const STAGE5_CSS = `
   transition: all .15s;
 }
 .s5-icn:disabled { opacity: .5; cursor: not-allowed; }
+.s5-icn.is-locked { opacity: .4; cursor: not-allowed; }
 .s5-pagelock { position: fixed; inset: 0; z-index: 13000; background: rgba(30, 18, 60, .18); backdrop-filter: none; cursor: wait; display: flex; align-items: center; justify-content: center; animation: s5PagelockIn .12s ease; }
 @keyframes s5PagelockIn { from { opacity: 0; } to { opacity: 1; } }
 .s5-pagelock-card { display: inline-flex; align-items: center; gap: 12px; padding: 14px 22px; border-radius: 14px; background: #fff; box-shadow: 0 18px 44px rgba(30, 18, 60, .28); font-size: 13px; font-weight: 700; color: #4c1d95; }
@@ -1438,7 +1361,6 @@ const STAGE5_CSS = `
 .s5-summary-btn:disabled { opacity: .55; cursor: not-allowed; pointer-events: none; }
 .s5-icn:hover:not(:disabled):not(.s5-icn-cooling) { background: #475569; color: #fff; border-color: transparent; transform: translateY(-1px); }
 .s5-icn-cooling { opacity: .45; cursor: not-allowed; }
-.s5-icn-cooling:hover { transform: none !important; }
 .s5-icn-mail:hover:not(:disabled):not(.s5-icn-cooling) { background: #3b82f6; color: #fff; border-color: transparent; transform: translateY(-1px); }
 .s5-icn-edit:hover:not(:disabled) { background: #16a34a; color: #fff; border-color: transparent; transform: translateY(-1px); }
 .s5-icn-more:hover:not(:disabled) { background: #475569; color: #fff; border-color: transparent; }
@@ -1494,6 +1416,7 @@ const STAGE5_CSS = `
 .s5-ps-asof-val { font-size: 11px; font-weight: 800; color: #fff; }
 .s5-ps-x { box-sizing: border-box; width: 40px; height: 40px; border-radius: 10px; border: 1.5px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08); color: rgba(255,255,255,.7); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; transition: all .15s; }
 .s5-ps-x:hover { background: rgba(239,68,68,.35); border-color: rgba(239,68,68,.5); color: #fff; }
+.s5-ps-x:disabled { opacity: .5; cursor: not-allowed; }
 
 .s5-ps-stats { display: flex; align-items: stretch; flex-shrink: 0; background: linear-gradient(90deg, #f0f9ff, #ecfeff, #f0f9ff); border-bottom: 1.5px solid #bae6fd; }
 .s5-ps-stat { flex: 1; padding: 10px 14px; border-right: 1px solid #bae6fd; }
@@ -1561,8 +1484,8 @@ const STAGE5_CSS = `
 [data-layout-mode="dark"] .s5-tbl tbody tr:nth-child(even) { background: rgba(124,58,237,.10); }
 [data-bs-theme="dark"] .s5-tbl tbody tr:hover,
 [data-layout-mode="dark"] .s5-tbl tbody tr:hover { background: rgba(124,58,237,.20); }
-[data-bs-theme="dark"] .s5-row-acting,
-[data-layout-mode="dark"] .s5-row-acting { background: rgba(124,58,237,.28) !important; }
+[data-bs-theme="dark"] .s5-tbl tbody tr.s5-row-acting,
+[data-layout-mode="dark"] .s5-tbl tbody tr.s5-row-acting { background: rgba(124,58,237,.28); }
 [data-bs-theme="dark"] .s5-muted { color: #94a3b8; }
 [data-bs-theme="dark"] .s5-cur2 { background: rgba(148,163,184,.18); color: #cbd5e1; border-color: rgba(148,163,184,.30); }
 [data-bs-theme="dark"] .s5-dt2 { background: rgba(59,130,246,.18); color: #93c5fd; border-color: rgba(59,130,246,.35); }

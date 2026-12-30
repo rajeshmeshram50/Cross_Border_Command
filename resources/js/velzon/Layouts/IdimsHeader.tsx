@@ -672,7 +672,7 @@ export default function IdimsHeader() {
       <>
         <div className="p2pj-qa-wrap">
           <div className="idims-mm-head idims-dd-section-label p2pj-qa-label" style={{ color: '#0E7490' }}>
-            <span className="dd-sl-dot" style={{ background: '#0E7490' }} />QUICK ACTIONS
+            <span className="dd-sl-dot" style={{ background: '#0E7490' }} />QUICK LINKS
           </div>
           <div className="p2pj-qa-row">
             {CV_QUICK.map(q => renderQuickBtn({
@@ -1025,7 +1025,7 @@ export default function IdimsHeader() {
                     <span className="dd-chev">{IC.chevSm}</span>
                   </button>
                   {openDD === 'cv' && (
-                    <div className="idims-dropdown">
+                    <div className="idims-dropdown idims-dd-cv">
                       <div className="idims-dd-topbar" />
                       <div className="idims-dd-inner">{renderCvMega()}</div>
                     </div>

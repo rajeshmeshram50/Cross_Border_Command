@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '../../../contexts/ToastContext';
 import {
-  MasterBanner, type MasterColumn, MasterKpi, type MasterKpiTone, MasterListEmptyAction, MasterMore, MasterPanel, MasterScoreRing, MkActions, MkCode, MkCodeChip,
-  MkDash, MkLine, MkPill, MkSr, type MkTone, TableFooter,
+  MasterBanner, type MasterColumn, MasterKpi, type MasterKpiTone, MasterListEmptyAction, MasterMore, MasterPanel, MasterScoreRing, MkActions, MkCode,
+  MkCodeChip, MkDash, MkLine, MkPill, MkSr, type MkTone, TableFooter, MkTwoLine, MkClip,
 } from '../../../components/master-kit';
 import { cvApi, CV_ROUTES, type CredentialDetail, type HealthIssue, type Loose, type PageMeta } from '../cvApi';
 import {
@@ -93,7 +93,7 @@ function RefList({ items, total }: { items: { id: number; code: string; name: st
   const restCount = Math.max(rest.length, (total ?? items.length) - REF_SHOWN);
   const unnamed = restCount - rest.length;
   const ref = (o: { id: number; code: string; name: string }) => (
-    <MkLine strong key={o.id} title={`${o.code} · ${o.name}`}><MkCodeChip>{o.code}</MkCodeChip><span className="ph-ref__n">{o.name}</span></MkLine>
+    <MkLine strong key={o.id} title={`${o.code} · ${o.name}`}><MkCodeChip>{o.code}</MkCodeChip><MkClip text={o.name} max={22} /></MkLine>
   );
   return (
     <>
@@ -118,22 +118,19 @@ function Detail({ x }: { x: HealthIssue }) {
   if (x.type === 'reused') {
     const same = (d.same_as ?? []) as { id: number; code: string; name: string }[];
     return (
-      <div className="ph-dl">
+      <MkTwoLine>
         <small>Same password as</small>
         <RefList items={same} total={num(d.same_as_total) || undefined} />
-      </div>
+      </MkTwoLine>
     );
   }
   if (x.type === 'twofa') {
-    return <div className="ph-dl"><b>2FA is turned off</b><small>Login needs only the password — no phone or app code to confirm it is really you</small></div>;
+    return <MkTwoLine title="2FA is turned off" sub="Login needs only the password — no phone or app code to confirm it is really you" />;
   }
   if (x.type === 'rotation') {
     const age = num(d.age_days), od = num(d.overdue_days);
     return (
-      <div className="ph-dl">
-        <b>{plural(age, 'day')} old</b>
-        <small>Policy {num(d.policy_days)} days · {od > 0 ? <em className="is-bad">overdue by {plural(od, 'day')}</em> : `due ${fmtDay(d.due_at)}`}</small>
-      </div>
+      <MkTwoLine title={`${plural(age, 'day')} old`} sub={`Policy ${num(d.policy_days)} days · ${od > 0 ? `overdue by ${plural(od, 'day')}` : `due ${fmtDay(d.due_at)}`}`} />
     );
   }
   if (x.type === 'shared') {
@@ -142,13 +139,11 @@ function Detail({ x }: { x: HealthIssue }) {
     const had = num(d.exposed_since_reset ?? d.active_shares);
     const live = num(d.active_shares);
     return (
-      <div className="ph-dl">
-        <b>{had} {had === 1 ? 'person' : 'people'} since the last password change</b>
-        <small>{live} active {live === 1 ? 'share' : 'shares'}{parts.length ? ` · ${parts.join(' · ')}` : ''}{d.needs_reset ? ' · revoked access still knows the password' : ''}</small>
-      </div>
+      <MkTwoLine title={`${had} ${had === 1 ? 'person' : 'people'} since the last password change`}
+        sub={`${live} active ${live === 1 ? 'share' : 'shares'}${parts.length ? ` · ${parts.join(' · ')}` : ''}${d.needs_reset ? ' · revoked access still knows the password' : ''}`} />
     );
   }
-  return <div className="ph-dl"><small>{x.detail}</small></div>;
+  return <MkTwoLine sub={x.detail} />;
 }
 
 export default function PasswordHealth() {

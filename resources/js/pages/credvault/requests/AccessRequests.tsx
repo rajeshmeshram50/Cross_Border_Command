@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MasterListEmptyAction, MasterPanel, MkAction, MkActions, MkClip, MkCode, MkLine, MkPill, MkPlace, MkSr, MkStack, TableFooter, type MasterColumn, type MkTone } from '../../../components/master-kit';
+import {
+  MasterListEmptyAction, MasterPanel, MkAction, MkActions, MkClip, MkCode, MkLine, MkPill, MkPlace, MkSr, MkStack, TableFooter, type MasterColumn,
+  type MkTone, MasterFieldNote, MasterPersonLine,
+} from '../../../components/master-kit';
 import { useToast } from '../../../contexts/ToastContext';
 import { CV_ROUTES, type AccessRequestRow, type PageMeta } from '../cvApi';
 import { arData } from './arData';
@@ -279,11 +282,9 @@ export default function AccessRequests() {
           confirmLabel={dialog.kind === 'reject' ? 'Reject Request' : dialog.kind === 'lock' ? 'Lock Now' : 'Cancel Request'}
           busyLabel={dialog.kind === 'reject' ? 'Rejecting…' : dialog.kind === 'lock' ? 'Locking…' : 'Cancelling…'}
           onConfirm={confirmDialog} onClose={() => setDialog(null)}>
-          <div className="mb-cred">
-            <PersonCell name={d.requester.is_me ? 'You' : d.requester.name} initials={d.requester.initials}><MkLine>{roleLine(d)}</MkLine></PersonCell>
-            <MkPill icon={<Svg d={I.clock} />}>{d.duration_label}</MkPill>
-          </div>
-          {dialog.kind === 'reject' && <p className="cv-note">Rejecting as <b>{d.stage === 'admin' ? 'Vault Admin' : 'Reporting Manager'}</b></p>}
+          <MasterPersonLine card avatar={d.requester.initials} name={d.requester.is_me ? 'You' : d.requester.name} sub={roleLine(d)}
+            end={<MkPill icon={<Svg d={I.clock} />}>{d.duration_label}</MkPill>} />
+          {dialog.kind === 'reject' && <MasterFieldNote>Rejecting as {d.stage === 'admin' ? 'Vault Admin' : 'Reporting Manager'}</MasterFieldNote>}
         </ConfirmModal>
       )}
     </CvPage>

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '../../../contexts/ToastContext';
+import { Shimmer } from '../../../components/ui/Shimmer';
 import { cvApi, CvApiError, type AuditEvent, type AuditGroup, type PageMeta } from '../cvApi';
 import {
   MasterDateField, MasterField, MasterFilterChip, MasterFilterChips, MasterListEmptyAction, MasterPanel, MasterPopupButton, MasterScrollArea,
-  MasterSegment, TableFooter,
+  MasterSegment, TableFooter, MkCodeChip, MkPill, type MkTone,
 } from '../../../components/master-kit';
 import { CvEmpty, CvPage, CvStrip, StripBtn, CvTabsRow, Svg, IC, cap, errMsg, useCvMeta } from '../shared';
 import './audit.css';
@@ -42,6 +43,7 @@ const TABS: [string, string, string][] = [
 ];
 const RANGES: [string, string][] = [['24h', '24h'], ['7d', '7 days'], ['30d', '30 days'], ['all', 'All']];
 const SEV_FALLBACK: Record<string, string> = { info: 'Info', warn: 'Warning', critical: 'Critical' };
+const SEV_TONE: Record<string, MkTone> = { info: 'cyan', warn: 'amber', critical: 'crimson' };
 const PER_PAGE = 10;   // same default and 10 / 25 / 50 choices as the other CredVault lists
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -164,7 +166,7 @@ export default function AuditLogs() {
       );
     }
     if (loading) {
-      return <div className="alh cva-shim" role="status" aria-label="Loading audit events">{Array.from({ length: 6 }, (_, i) => <div key={i} className="cva-shim__row"><i /><i /><i /></div>)}</div>;
+      return <div className="alh cv-pop" role="status" aria-label="Loading audit events">{Array.from({ length: 6 }, (_, i) => <Shimmer key={i} height={64} radius={14} />)}</div>;
     }
     if (!rows.length) {
       return (
@@ -179,7 +181,7 @@ export default function AuditLogs() {
             <div className="alh-day__hd">
               <span className="alh-day__ico"><Svg d={CAL} size={13} /></span><b>{g.k}</b>
               <small>{g.sub}</small>
-              <em>{g.n} event{g.n === 1 ? '' : 's'}</em>
+              <MkPill dot>{g.n} event{g.n === 1 ? '' : 's'}</MkPill>
             </div>
             <div className="alh-list">
               {g.L.map(e => {
@@ -208,10 +210,10 @@ export default function AuditLogs() {
                               onClick={() => pickCred(e)} onKeyDown={k => { if (k.key === 'Enter') pickCred(e); }}>{c.name ?? c.code}</b></>}
                           </p>
                           <span className="alh2-role">{e.actor.role}</span>
-                          <span className={`al-sev al-sev--${e.severity}`}><i />{e.severity_label || SEV_FALLBACK[e.severity]}</span>
+                          <MkPill dot tone={SEV_TONE[e.severity]}>{e.severity_label || SEV_FALLBACK[e.severity]}</MkPill>
                         </div>
                         <div className="alh2-l2">
-                          <span className={`alh-tag alh-tag--act alh-tag--${base}`}>{label}</span>
+                          <MkPill dot tone={SEV_TONE[base]}>{label}</MkPill>
                           {hasDet ? (
                             <span className={`alh2-det cva-det${isOpen ? ' is-open' : ''}`} title={isOpen ? 'Collapse' : e.detail ?? ''}
                               role="button" tabIndex={0} aria-expanded={isOpen}
@@ -223,7 +225,7 @@ export default function AuditLogs() {
                               : <span><Svg d={SLIDERS} size={11} />{e.target || 'Vault settings'}</span>}
                             <span><Svg d={GRID} size={11} />{e.module ?? '—'}</span>
                             <span><Svg d={MONITOR} size={11} />{e.ip ?? '—'}</span>
-                            <b className="alh-id">{e.event_id}</b>
+                            <MkCodeChip>{e.event_id}</MkCodeChip>
                           </span>
                         </div>
                       </div>

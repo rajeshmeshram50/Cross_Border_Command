@@ -160,7 +160,7 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
     const row = rowHints.get(credentialId);
     const T0 = typeOf(row?.type);
     return (
-      <MasterViewDrawer icon={T0 ? <Svg icon={T0.icon} size={24} /> : <Svg icon="lock" size={24} />} code={row?.code ?? '…'} title={row?.name ?? 'Opening credential…'}
+      <MasterViewDrawer className="mk-std" icon={T0 ? <Svg icon={T0.icon} size={24} /> : <Svg icon="lock" size={24} />} code={row?.code ?? '…'} title={row?.name ?? 'Opening credential…'}
         footerMeta={null} width={WIDTH} onClose={onClose}>
         <div className="cvx"><div className="vd-pane" role="status" aria-label="Opening credential">
           <Shimmer width="100%" height={64} radius={16} /><Shimmer width="100%" height={360} radius={16} />
@@ -414,7 +414,7 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
 
   return (
     <>
-      <MasterViewDrawer<Tab> icon={<Svg icon={T?.icon ?? 'lock'} size={24} />} code={d.code} title={d.name}
+      <MasterViewDrawer<Tab> className="mk-std" icon={<Svg icon={T?.icon ?? 'lock'} size={24} />} code={d.code} title={d.name}
         subline={url ? <a className="vd-link" href={url} target="_blank" rel="noopener noreferrer" onClick={() => api.event(d.id, 'launch').catch(() => {})}>{d.url}</a> : `${d.type_label} · ${d.category_group}`}
         chips={<>
           <MasterViewStatus tone={d.risk === 'low' ? 'ok' : d.risk === 'medium' ? 'warn' : 'bad'}>{cap(d.risk)} risk</MasterViewStatus>

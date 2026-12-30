@@ -1,485 +1,72 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { segmentLabel } from '../../../components/ui/SegmentBadge';
-import { createPortal } from 'react-dom';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Dropdown, DropdownToggle, DropdownMenu, DropdownItem } from 'reactstrap';
 import '../../../components/ui/DataTable.css';
-import '../../p2p/p2p-master-management/supplier-management/supplier-management.css';
 import api from '../../../api';
 import { formatDmy } from '../../../utils/formatDmy';
-import { formatProductCode } from '../../../utils/formatProductCode';
-import { SigningTrackerModal } from './SigningTrackerModal';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useToast } from '../../../contexts/ToastContext';
-import { useScrollLock } from '../../../hooks/useScrollLock';
-import { useSelectionLock } from '../../../hooks/useSelectionLock';
-import Tooltip from '../../../components/ui/Tooltip';
-import { MasterSelect, OptBadge } from '../../../components/ui/MasterSelect';
 import TableFooter from '../../../components/ui/TableFooter';
-import TableContainer from '../../../velzon/Components/Common/TableContainerReactTable';
+import {
+  MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterSubTabs, MasterSearch,
+  MasterIcon, MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, MkSr, MkCode, MkLine, MkDash, MkStack,
+  MkPill, MkBadge, MkActions, MkAction, type MasterColumn,
+} from '../../../components/master-kit';
+import { sv, P } from '../core-masters/PartyListKit';
+import VaultDeclineReason from '../../../components/evidence-vault/VaultDeclineReason';
+import { VAULT_ICON } from '../../../components/evidence-vault/vaultIcons';
 import DeleteConfirmModal from '../../../components/ui/DeleteConfirmModal';
-import SalesDocSendForSignatureModal from './matrix/stages/SalesDocSendForSignatureModal';
+import VaultTrackTimeline from '../../../components/evidence-vault/VaultTrackTimeline';
+import { isResend } from '../../../components/evidence-vault/VaultDealDocs';
+import type { VaultShipmentDoc } from '../../../components/evidence-vault/vaultTypes';
 import ConvertToPiModal, { ConversionBlockedModal } from './ConvertToPiModal';
+import { money2In } from '../../../utils/currency';
 import { ShimmerTable } from '../../../components/ui/Shimmer';
-import SearchClear from '../../../components/ui/SearchClear';
+import {
+  type QPITab, type QPIScope, type Quotation, type PI, ROWS_PER_PAGE, creatorRole, piPayloadFromQuotation,
+  displayCurrency, piPayloadFromPI, type AnchorRect, QPI_ICO, PI_SIG, PI_SIG_PENDING, type PiSig, piShipDoc,
+  type PiSignTarget, READ_ONLY_HINT, type MenuExtra,
+} from './qpiConfig';
+import { MoreOptionsMenu } from './QpiMoreMenu';
+import { QpiParty, QpiCurrency, QpiCreator, QpiMoreAct } from './QpiCells';
+import { useQpiMasters } from './qpiMasters';
+import { CreateQuotationModal, CreatePIModal } from './QpiCreateModal';
+import { QpiCreateStart } from './QpiCreateStart';
+import type { BasicFormState } from './qpiFormModel';
+import { IconZohoSync } from './qpiIcons';
+import { QPI_CSS } from './qpiStyles';
+import { fetchSignedPdf, openPdf, salesDocUrl, type SalesDocKind } from './salesDocActions';
+import { useDocEmail, useSignerReminder } from './salesDocHooks';
 
+const ShipmentDocSendForSignature = lazy(() => import('../core-masters/customer/CustomerEvidenceVaultModal').then(m => ({ default: m.ShipmentDocSendForSignature })));
 
-type QPITab = 'quotation' | 'pi';
-type PISubTab = 'with' | 'without';
-
-export type Quotation = {
-  id?: number;
-  qtNo: string;
-  qtDate: string;
-  oppId: string;
-  leadId?: number | null;
-  oppDate: string;
-  customer: string;
-  consignee: string;
-  docType: 'International' | 'Domestic';
-  currency: string;
-  grandTotal?: number | null;
-  salesManager: string;
-  status?: string;
-  emailedAt?: string | null;
-  reminderCount?: number;
-  canModify?: boolean;
-  branchName?: string;
-  createdBy?: string;
-  createdById?: number | null;
-  creatorUserType?: string;
-  zoho_status?: string;
-};
-
-type PI = {
-  id?: number;
-  piNo: string;
-  piDate: string;
-  btId: string | null;
-  btDate: string | null;
-  convertFrom: string | null;
-  oppId: string;
-  leadId?: number | null;
-  oppDate: string;
-  customer: string;
-  consignee: string;
-  docType: 'International' | 'Domestic';
-  currency: string;
-  salesManager: string;
-  emailedAt?: string | null;
-  reminderCount?: number;
-  canModify?: boolean;
-  branchName?: string;
-  createdBy?: string;
-  createdById?: number | null;
-  creatorUserType?: string;
-  victoryReached?: boolean;
-  hasShipment?: boolean;
-  zoho_status?: string;
-};
-
-const ROWS_PER_PAGE = 10;
-const QPI_ROWS_OPTIONS = [10, 25, 50, 100];
-function renderCreatorCell(
-  name: string | undefined,
-  creatorId: number | null | undefined,
-  userType: string | undefined,
-  branchName: string | undefined,
-  currentUserId: number | undefined,
-) {
-  if (!name && !creatorId) return <span className="qpi-em">—</span>;
-
-  const isSelf = !!currentUserId && !!creatorId && currentUserId === creatorId;
-
-  const t = String(userType ?? '').toLowerCase();
-  const tone =
-    isSelf
-      ? { bg: '#e0e7ff', fg: '#3730a3', kind: 'self' as const }
-    : t === 'super_admin'
-      ? { bg: '#ede9fe', fg: '#6d28d9', kind: 'super' as const }
-    : t === 'client_admin' || t === 'client_user'
-      ? { bg: '#dbeafe', fg: '#1d4ed8', kind: 'client' as const }
-    : t === 'branch_user' || t === 'employee'
-      ? { bg: '#ccfbf1', fg: '#0d9488', kind: 'branch' as const }
-      : { bg: '#f1f5f9', fg: '#475569', kind: 'other' as const };
-
-  const primary = isSelf ? (name || 'You') : (name || '—');
-
-  const subLabel = (() => {
-    if (isSelf) return '';
-    if (tone.kind === 'super')  return 'Super Admin';
-    if (tone.kind === 'client') return t === 'client_admin' ? 'Client Admin' : 'Client user';
-    if (tone.kind === 'branch') return branchName || 'Branch';
-    return '';
-  })();
-
-  return (
-    <div className="qpi-creator-cell">
-      <span className={`rounded-pill fw-semibold d-inline-flex align-items-center gap-1 qpi-creator-pill qpi-creator-${tone.kind}`}
-            style={{ background: tone.bg, color: tone.fg, fontSize: 11.5, padding: '4px 10px', border: 'none' }}>
-        {primary}
-      </span>
-      {subLabel && <span className="qpi-creator-sub">{subLabel}</span>}
-    </div>
-  );
-}
-
-async function openSalesPdf(
-  kind: 'quotation' | 'pi',
-  payload: Record<string, unknown>,
-  withSignature: boolean,
-  mode: 'view' | 'download',
-  preOpenedWindow: Window | null,
-): Promise<void> {
-  const url = kind === 'quotation'
-    ? `/sales/quotations/${payload.id}/preview-pdf`
-    : `/sales/proforma-invoices/${payload.id}/preview-pdf`;
-  const body = { signature: withSignature };
-  const res = await api.post(url, body, { responseType: 'blob' });
-  const blob = new Blob([res.data as BlobPart], { type: 'application/pdf' });
-  const objectUrl = URL.createObjectURL(blob);
-
-  if (mode === 'view') {
-    const win = preOpenedWindow ?? window.open(objectUrl, '_blank', 'noopener,noreferrer');
-    if (win && preOpenedWindow) win.location.href = objectUrl;
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-    return;
-  }
-
-  const code = (payload.piNo as string | undefined) ?? ((payload.id as number | undefined)?.toString() ?? 'document');
-  const safeCode = code.replace(/[^A-Za-z0-9_-]/g, '_');
-  const label = kind === 'quotation' ? 'Quotation' : 'PI';
-  const a = document.createElement('a');
-  a.href = objectUrl;
-  a.download = `${label}-${safeCode}-${withSignature ? 'signed' : 'unsigned'}.pdf`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(objectUrl), 5_000);
-}
-
-function piPayloadFromQuotation(q: Quotation) {
-  return {
-    id: q.id,
-    piNo: q.qtNo, piDate: q.qtDate,
-    oppId: q.oppId, oppDate: q.oppDate,
-    customer: q.customer, consignee: q.consignee,
-    docType: q.docType, currency: q.currency,
-    salesManager: q.salesManager,
-  };
-}
-
-function currencyCode(v: string | null | undefined): string {
-  if (!v) return '';
-  return String(v).split(/\s*[-–—]\s*/)[0].trim();
-}
-
-function displayCurrency(v: string | null | undefined, docType: string | null | undefined): string {
-  const code = currencyCode(v);
-  if (code) return code;
-  return String(docType ?? '').trim() === 'Domestic' ? 'INR' : '';
-}
-
-function piPayloadFromPI(p: PI) {
-  return {
-    id: p.id,
-    piNo: p.piNo, piDate: p.piDate,
-    btId: p.btId ?? '0', btDate: p.btDate ?? 'NA',
-    oppId: p.oppId, oppDate: p.oppDate,
-    customer: p.customer, consignee: p.consignee,
-    docType: p.docType, currency: p.currency,
-    salesManager: p.salesManager,
-  };
-}
-
-type AnchorRect = { top: number; bottom: number; left: number; right: number };
-function MoreOptionsMenu(props: {
-  rect: AnchorRect;
-  kind: 'quotation' | 'pi';
-  payload: Record<string, unknown>;
-  sigId: number | null;
-  sigStatus?: string | null;
-  docCode: string;
-  onViewSigned?: () => void | Promise<void>;
-  onDownloadSigned?: () => void | Promise<void>;
-  onClose: () => void;
-  onError: (msg: string) => void;
-  onBusyChange?: (busy: boolean) => void;
-}) {
-  const { rect, kind, payload, sigId, sigStatus, docCode, onViewSigned, onDownloadSigned, onClose, onError, onBusyChange } = props;
-  const docLabel = kind === 'quotation' ? 'Quotation' : 'PI';
-  const menuRef = useRef<HTMLDivElement>(null);
-  type BusyKey = 'view-sig' | 'view-nosig' | 'dl-sig' | 'dl-nosig' | 'cert';
-  const [busy, setBusy] = useState<BusyKey | null>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  useEffect(() => { onBusyChange?.(busy !== null); }, [busy, onBusyChange]);
-  useEffect(() => () => { onBusyChange?.(false); }, [onBusyChange]);
-
-  useLayoutEffect(() => {
-    const place = () => {
-      const menuW = menuRef.current?.offsetWidth ?? 200;
-      const menuH = menuRef.current?.offsetHeight ?? 90;
-      let top  = rect.bottom + 6;
-      let left = rect.right - menuW;
-      if (top + menuH > window.innerHeight - 8) top = rect.top - 6 - menuH;
-      if (left < 8) left = 8;
-      if (left + menuW > window.innerWidth - 8) left = window.innerWidth - menuW - 8;
-      setPos({ top, left });
-    };
-    place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [rect]);
-
-  useEffect(() => {
-    const onDoc = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (menuRef.current?.contains(t)) return;
-      onClose();
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    const onScroll = () => onClose();
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', onScroll, true);
-    return () => {
-      document.removeEventListener('mousedown', onDoc);
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', onScroll, true);
-    };
-  }, [onClose]);
-
-  const pick = (mode: 'view' | 'download', withSignature: boolean) => {
-    const key: BusyKey =
-      mode === 'view' ? (withSignature ? 'view-sig' : 'view-nosig')
-                      : (withSignature ? 'dl-sig'   : 'dl-nosig');
-    const win = mode === 'view' ? window.open('', '_blank') : null;
-    setBusy(key);
-    openSalesPdf(kind, payload, withSignature, mode, win)
-      .then(() => onClose())
-      .catch((err: any) => {
-        if (win) win.close();
-        onError(err?.response?.data?.message || 'Could not generate PDF');
-      })
-      .finally(() => setBusy(null));
-  };
-
-  const downloadCertificate = () => {
-    if (sigId == null) return;
-    setBusy('cert');
-    api.get(`/clm/signature-requests/${sigId}/certificate`, { responseType: 'blob' })
-      .then((res) => {
-        const blobUrl = URL.createObjectURL(new Blob([res.data as BlobPart], { type: 'application/pdf' }));
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = `${(docCode || `${kind}-${sigId}`).replace(/[^a-z0-9\-_.]/gi, '_')}_certificate.pdf`;
-        a.click();
-        URL.revokeObjectURL(blobUrl);
-        onClose();
-      })
-      .catch((err: any) => onError(err?.response?.data?.message || 'Could not download the signing certificate'))
-      .finally(() => setBusy(null));
-  };
-
-  return createPortal(
-    <div
-      ref={menuRef}
-      className="qpi-moremenu"
-      role="menu"
-      style={pos ? { top: pos.top, left: pos.left } : { top: -9999, left: -9999 }}
-    >
-      {(sigStatus === 'declined' || sigStatus === 'recalled') && (
-        <div className="qpi-moremenu-notice" role="note">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
-          <span>This {docLabel} was {sigStatus === 'declined' ? 'declined' : 'recalled'} — it was not signed. You can re-send it for signature.</span>
-        </div>
-      )}
-      {kind === 'quotation' ? (
-        <>
-          <button
-            type="button" role="menuitem"
-            className="qpi-moremenu-item"
-            disabled={busy !== null}
-            onClick={() => pick('view', false)}
-          >
-            <IconEyeSm />
-            <span>View {docLabel}</span>
-            {busy === 'view-nosig' && <span className="qpi-moremenu-spinner" />}
-          </button>
-          <div className="qpi-moremenu-sep" />
-          <button
-            type="button" role="menuitem"
-            className="qpi-moremenu-item"
-            disabled={busy !== null}
-            onClick={() => pick('download', false)}
-          >
-            <IconDownloadSm />
-            <span>Download {docLabel}</span>
-            {busy === 'dl-nosig' && <span className="qpi-moremenu-spinner" />}
-          </button>
-        </>
-      ) : sigId != null ? (
-        <>
-          <button
-            type="button" role="menuitem"
-            className="qpi-moremenu-item"
-            disabled={busy !== null}
-            onClick={() => {
-              if (!onViewSigned) return;
-              setBusy('view-sig');
-              Promise.resolve(onViewSigned()).finally(() => { setBusy(null); onClose(); });
-            }}
-          >
-            <IconEyeSm />
-            <span>View Signed {docLabel}</span>
-            {busy === 'view-sig' && <span className="qpi-moremenu-spinner" />}
-          </button>
-          <button
-            type="button" role="menuitem"
-            className="qpi-moremenu-item"
-            disabled={busy !== null}
-            onClick={() => pick('view', false)}
-          >
-            <IconEyeSm />
-            <span>View {docLabel} without Signature</span>
-            {busy === 'view-nosig' && <span className="qpi-moremenu-spinner" />}
-          </button>
-          <div className="qpi-moremenu-sep" />
-          <button
-            type="button" role="menuitem"
-            className="qpi-moremenu-item"
-            disabled={busy !== null}
-            onClick={() => {
-              if (!onDownloadSigned) return;
-              setBusy('dl-sig');
-              Promise.resolve(onDownloadSigned()).finally(() => { setBusy(null); onClose(); });
-            }}
-          >
-            <IconDownloadSm />
-            <span>Download Signed {docLabel}</span>
-            {busy === 'dl-sig' && <span className="qpi-moremenu-spinner" />}
-          </button>
-          <button
-            type="button" role="menuitem"
-            className="qpi-moremenu-item"
-            disabled={busy !== null}
-            onClick={() => pick('download', false)}
-          >
-            <IconDownloadSm />
-            <span>Download {docLabel} without Signature</span>
-            {busy === 'dl-nosig' && <span className="qpi-moremenu-spinner" />}
-          </button>
-          <div className="qpi-moremenu-sep" />
-          <button
-            type="button" role="menuitem"
-            className="qpi-moremenu-item"
-            disabled={busy !== null}
-            onClick={downloadCertificate}
-          >
-            <IconCertificateSm />
-            <span>Download Signed Certificate</span>
-            {busy === 'cert' && <span className="qpi-moremenu-spinner" />}
-          </button>
-        </>
-      ) : (
-        <>
-          <button
-            type="button" role="menuitem"
-            className="qpi-moremenu-item"
-            disabled={busy !== null}
-            onClick={() => {
-              onError(`Not signed yet — sign this ${docLabel} via Zoho to view the signed PDF.`); onClose();
-            }}
-          >
-            <IconEyeSm />
-            <span>View {docLabel} with Signature</span>
-            {busy === 'view-sig' && <span className="qpi-moremenu-spinner" />}
-          </button>
-          <button
-            type="button" role="menuitem"
-            className="qpi-moremenu-item"
-            disabled={busy !== null}
-            onClick={() => pick('view', false)}
-          >
-            <IconEyeSm />
-            <span>View {docLabel} without Signature</span>
-            {busy === 'view-nosig' && <span className="qpi-moremenu-spinner" />}
-          </button>
-          <div className="qpi-moremenu-sep" />
-          <button
-            type="button" role="menuitem"
-            className="qpi-moremenu-item"
-            disabled={busy !== null}
-            onClick={() => {
-              onError(`Not signed yet — sign this ${docLabel} via Zoho to download the signed PDF.`); onClose();
-            }}
-          >
-            <IconDownloadSm />
-            <span>Download {docLabel} with Signature</span>
-            {busy === 'dl-sig' && <span className="qpi-moremenu-spinner" />}
-          </button>
-          <button
-            type="button" role="menuitem"
-            className="qpi-moremenu-item"
-            disabled={busy !== null}
-            onClick={() => pick('download', false)}
-          >
-            <IconDownloadSm />
-            <span>Download {docLabel} without Signature</span>
-            {busy === 'dl-nosig' && <span className="qpi-moremenu-spinner" />}
-          </button>
-        </>
-      )}
-    </div>,
-    document.body
-  );
-}
-
-const IconEyeSm = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>
-);
-const IconCertificateSm = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="8" r="6" />
-    <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
-  </svg>
-);
-const IconDownloadSm = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-    <polyline points="7 10 12 15 17 10" />
-    <line x1="12" y1="15" x2="12" y2="3" />
-  </svg>
-);
-
-const STEPS = [
-  { n:1, title:'Create Quotation',          desc:'Prepare quotation using opportunity, customer, product, pricing, currency, and bank details.', tag:'FOUNDATION STEP', icon:'ri-file-add-line' },
-  { n:2, title:'Share & Track Response',    desc:'Send quotation to customer and track response status.',                                          tag:'SALES TRACKING',  icon:'ri-mail-send-line' },
-  { n:3, title:'Convert to Proforma Invoice', desc:'Convert accepted quotation into PI with shipment, payment, and document details.',        tag:'CONVERSION STEP', icon:'ri-exchange-line' },
-  { n:4, title:'Sales Readiness',           desc:'Prepare quotation and PI records for CLM, order confirmation, and export execution.',        tag:'FINAL EXECUTION', icon:'ri-checkbox-circle-line' },
-];
+const partyId = (v: unknown): number | null => (v != null && Number(v) > 0 ? Number(v) : null);
+type Place = { city?: string | null; state?: string | null; country?: string | null } | null | undefined;
+const placeOf = (a: Place) => [a?.city !== a?.state ? a?.city : '', a?.state, a?.country].filter(Boolean).join(', ');
+const placeById = (rows: { dbId: number; state: string; country: string }[]) =>
+  new Map(rows.map(p => [p.dbId, placeOf(p)]));
 
 export default function SalesQPI() {
   const toast = useToast();
   const { user: currentUser } = useAuth();
-  // ?tab=pi (Sales Matrix "Create PI" quick link) opens the PI tab; also re-applied when the link
-  // is clicked while this page is already open.
+  const myDesignation = currentUser?.employee_designation || currentUser?.designation || '';
+  const creatorSub = (r: { createdById?: number | null; creatorDesignation?: string; creatorUserType?: string; branchName?: string }) =>
+    currentUser?.id != null && r.createdById === currentUser.id
+      ? myDesignation || 'You'
+      : r.creatorDesignation || creatorRole(r.creatorUserType, r.branchName);
   const [searchParams] = useSearchParams();
   const tabParam: QPITab = searchParams.get('tab') === 'pi' ? 'pi' : 'quotation';
   const [tab, setTab] = useState<QPITab>(tabParam);
   useEffect(() => { setTab(tabParam); }, [tabParam]);
-  const [piSub, setPiSub] = useState<PISubTab>('with');
-  const [wdhOpen, setWdhOpen] = useState(false);
+  const [scope, setScope] = useState<QPIScope>('international');
   const [q, setQ] = useState('');
-  const [docTypeFilter, setDocTypeFilter] = useState<'all' | 'International' | 'Domestic'>('all');
   const [page, setPage] = useState(1);
 
   const [createQtOpen, setCreateQtOpen] = useState(false);
+  const [startKind, setStartKind] = useState<SalesDocKind | null>(null);
+  const [qtSeed, setQtSeed] = useState<BasicFormState | null>(null);
   const [createPiOpen, setCreatePiOpen] = useState(false);
   const [piSourceQuotation, setPiSourceQuotation] = useState<Quotation | null>(null);
+  const [piSeed, setPiSeed] = useState<BasicFormState | null>(null);
   const [editingQuotationId, setEditingQuotationId] = useState<number | null>(null);
   const [editingPiId, setEditingPiId] = useState<number | null>(null);
 
@@ -499,7 +86,13 @@ export default function SalesQPI() {
                         ? formatDmy(r.opportunity_date)
                         : '',
           customer:     r.customer_name ?? r.customer?.company_name ?? '',
+          customerCode: r.customer?.customer_code ?? '',
+          customerId:   partyId(r.customer_id ?? r.customer?.id),
+          customerLoc:  placeOf(r.customer?.primary_address),
           consignee:    r.consignee_name ?? r.consignee?.company_name ?? '',
+          consigneeCode: r.consignee?.consignee_code ?? '',
+          consigneeId:  partyId(r.consignee_id ?? r.consignee?.id),
+          consigneeLoc: placeOf(r.consignee?.primary_address),
           docType:      (r.doc_type ?? 'International') as 'International' | 'Domestic',
           currency:     r.currency ?? '',
           grandTotal:   r.grand_total != null ? Number(r.grand_total) : null,
@@ -512,6 +105,7 @@ export default function SalesQPI() {
           createdBy:    r.creator_name ?? r.creator?.name ?? '',
           createdById:  r.created_by ?? r.creator?.id ?? null,
           creatorUserType:     r.creator_user_type ?? r.creator?.user_type ?? '',
+          creatorDesignation:  r.creator?.designation ?? '',
           zoho_status:  r.zoho_status ?? 'Not Sync',
         }));
         setQuotations(rows);
@@ -542,7 +136,15 @@ export default function SalesQPI() {
                        ? formatDmy(r.opportunity_date)
                        : '',
           customer:    r.customer_name ?? r.customer?.company_name ?? '',
+          customerCode: r.customer?.customer_code ?? '',
+          customerId:  partyId(r.customer_id ?? r.customer?.id),
+          customerLoc: placeOf(r.customer?.primary_address),
           consignee:   r.consignee_name ?? r.consignee?.company_name ?? '',
+          consigneeCode: r.consignee?.consignee_code ?? '',
+          consigneeId: partyId(r.consignee_id ?? r.consignee?.id),
+          consigneeLoc: placeOf(r.consignee?.primary_address),
+          sameParty:   r.consignee?.same_as_customer == null ? null
+                       : Boolean(r.consignee.same_as_customer) && (r.consignee.customer_id == null || Number(r.consignee.customer_id) === Number(r.customer_id)),
           docType:     (r.doc_type ?? 'International') as 'International' | 'Domestic',
           currency:    r.currency ?? '',
           salesManager: r.sales_manager_name ?? '—',
@@ -553,6 +155,7 @@ export default function SalesQPI() {
           createdBy:   r.creator_name ?? r.creator?.name ?? '',
           createdById: r.created_by ?? r.creator?.id ?? null,
           creatorUserType:     r.creator_user_type ?? r.creator?.user_type ?? '',
+          creatorDesignation:  r.creator?.designation ?? '',
           victoryReached: Boolean(
             r.victory_reached
             ?? ((Number(r.lead?.lead_stage_id ?? 0) >= 6) || !!r.lead?.won_at)
@@ -567,16 +170,9 @@ export default function SalesQPI() {
       .finally(() => setLoadingPi(false));
   };
   useEffect(() => { reloadPis(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { prewarmQpiMasters(); }, []);
-
-  const piWithShipment = useMemo(
-    () => pis.filter(r => r.hasShipment === true),
-    [pis],
-  );
-  const piWithoutShipment = useMemo(
-    () => pis.filter(r => r.hasShipment !== true),
-    [pis],
-  );
+  const masters = useQpiMasters(true);
+  const customerPlace = useMemo(() => placeById(masters.customersRaw), [masters.customersRaw]);
+  const consigneePlace = useMemo(() => placeById(masters.consigneesRaw), [masters.consigneesRaw]);
 
   useEffect(() => {
     const id = 'sm-qpi-fonts';
@@ -587,102 +183,41 @@ export default function SalesQPI() {
     document.head.appendChild(link);
   }, []);
 
-  const filtered = useMemo(() => {
+  const matched = useMemo<(Quotation | PI)[]>(() => {
     const lo = q.trim().toLowerCase();
-    const byDoc = <T extends { docType: string }>(arr: T[]) =>
-      docTypeFilter === 'all' ? arr : arr.filter(r => r.docType === docTypeFilter);
+    const hit = (vals: (string | null | undefined)[]) => vals.some(v => (v ?? '').toLowerCase().includes(lo));
     if (tab === 'quotation') {
-      const src = byDoc(quotations);
-      if (!lo) return src;
-      return src.filter(r => (
-        r.qtNo.toLowerCase().includes(lo) ||
-        r.oppId.toLowerCase().includes(lo) ||
-        r.customer.toLowerCase().includes(lo) ||
-        r.consignee.toLowerCase().includes(lo) ||
-        r.salesManager.toLowerCase().includes(lo)
-      ));
+      return lo ? quotations.filter(r => hit([r.qtNo, r.oppId || 'direct', r.customer, r.consignee, r.createdBy, r.salesManager])) : quotations;
     }
-    const src = byDoc(piSub === 'with' ? piWithShipment : piWithoutShipment);
-    if (!lo) return src;
-    return src.filter(r => (
-      r.piNo.toLowerCase().includes(lo) ||
-      r.oppId.toLowerCase().includes(lo) ||
-      r.customer.toLowerCase().includes(lo) ||
-      r.consignee.toLowerCase().includes(lo) ||
-      (r.convertFrom ?? '').toLowerCase().includes(lo) ||
-      (r.btId ?? '').toLowerCase().includes(lo)
-    ));
-  }, [tab, piSub, q, quotations, pis, piWithShipment, piWithoutShipment, docTypeFilter]);
+    return lo ? pis.filter(r => hit([r.piNo, r.convertFrom, r.btId, r.oppId || 'direct', r.customer, r.consignee, r.createdBy, r.salesManager])) : pis;
+  }, [tab, q, quotations, pis]);
+  const scopeCounts = useMemo(() => {
+    const dom = matched.filter(r => r.docType === 'Domestic').length;
+    return { international: matched.length - dom, domestic: dom };
+  }, [matched]);
+  const filtered = useMemo(
+    () => matched.filter(r => (r.docType === 'Domestic') === (scope === 'domestic')),
+    [matched, scope],
+  );
 
-  const tableHostRef = useRef<HTMLDivElement>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const [fillH, setFillH] = useState<number | undefined>(undefined);
   const [rpp, setRpp] = useState(ROWS_PER_PAGE);
-  const rppManualRef = useRef(false);
-  useEffect(() => {
-    const host = tableHostRef.current;
-    if (!host) return;
-    const fit = () => {
-      const cardEl = cardRef.current;
-      const scrollEl = (cardEl?.closest('.main-content') as HTMLElement | null) ?? null;
-      const footEl = document.querySelector('footer.footer') as HTMLElement | null;
-      const footIn = footEl && scrollEl?.contains(footEl) ? footEl.offsetHeight : 0;
-      const limit = scrollEl
-        ? scrollEl.getBoundingClientRect().bottom - footIn - 8
-        : window.innerHeight - 16;
-      if (cardEl) {
-        const cardTop = cardEl.getBoundingClientRect().top;
-        const cardH = Math.max(0, Math.floor(limit - cardTop));
-        setFillH(prev => (prev === cardH ? prev : cardH));
-      }
-      if (rppManualRef.current) return;
-      const top      = host.getBoundingClientRect().top;
-      const theadEl  = host.querySelector('thead') as HTMLElement | null;
-      const theadBot = theadEl ? theadEl.getBoundingClientRect().bottom : top + 14 + 44;
-      const rowH     = (host.querySelector('tbody tr') as HTMLElement | null)?.getBoundingClientRect().height || 48;
-      const pagerH   = (cardEl?.querySelector('.wl-pg') as HTMLElement | null)?.offsetHeight ?? 56;
-      const scroller = host.querySelector('.table-responsive') as HTMLElement | null;
-      const sbH      = scroller ? scroller.offsetHeight - scroller.clientHeight : 0;
-      const avail    = limit - theadBot - pagerH - sbH - 2;
-      const rowsFit  = Math.max(4, Math.floor((avail + 2) / rowH));
-      setRpp(prev => (prev === rowsFit ? prev : rowsFit));
-    };
-    fit();
-    const t = window.setTimeout(fit, 130);
-    window.addEventListener('resize', fit);
-    let ro: ResizeObserver | undefined;
-    const banner = document.querySelector('.qpi-bref');
-    if (banner && typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => fit());
-      ro.observe(banner);
-    }
-    return () => {
-      window.clearTimeout(t);
-      window.removeEventListener('resize', fit);
-      ro?.disconnect();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wdhOpen, loadingQt, loadingPi, tab, piSub]);
 
   const totalRows = filtered.length;
   const pageCount = Math.max(1, Math.ceil(totalRows / rpp));
   const safePage  = Math.min(Math.max(1, page), pageCount);
   const pageStart = (safePage - 1) * rpp;
   const pageRows  = filtered.slice(pageStart, pageStart + rpp);
-  useEffect(() => { setPage(1); }, [tab, piSub, q, docTypeFilter]);
+  useEffect(() => { setPage(1); }, [tab, scope, q]);
 
-  const switchTab = (next: QPITab) => { setTab(next); setQ(''); };
-  const switchPiSub = (next: PISubTab) => { setPiSub(next); setQ(''); };
+  const switchTab = (next: QPITab) => { setTab(next); setScope('international'); setQ(''); };
 
   const [convertingId, setConvertingId] = useState<number | null>(null);
   const [convertTarget, setConvertTarget] = useState<Quotation | null>(null);
   const [convertPreviewCode, setConvertPreviewCode] = useState<string | null>(null);
   const [convertBlocked, setConvertBlocked] = useState<{ fromQt: string; pi: PI } | null>(null);
 
-  const [sigSendFor, setSigSendFor] = useState<
-    { kind: 'quotation' | 'pi'; id: number; code: string; customerName: string | null; leadId: number | null } | null
-  >(null);
-  const [sigByRow, setSigByRow] = useState<Record<string, { id: number; status: string }>>({});
+  const [signFor, setSignFor] = useState<PiSignTarget | null>(null);
+  const [sigByRow, setSigByRow] = useState<Record<string, PiSig>>({});
   const [sigTick, setSigTick] = useState(0);
   const [sigLoaded, setSigLoaded] = useState(false);
 
@@ -695,12 +230,12 @@ export default function SalesQPI() {
           api.get('/clm/signature-requests', { params: { document_type: 'proforma_invoice', sync: sync ? 1 : 0 } }),
         ]);
         if (!alive) return;
-        const map: Record<string, { id: number; status: string }> = {};
-        const ingest = (rows: any, kind: 'quotation' | 'pi') => (Array.isArray(rows) ? rows : []).forEach((row: any) => {
+        const map: Record<string, PiSig> = {};
+        const ingest = (rows: any, kind: SalesDocKind) => (Array.isArray(rows) ? rows : []).forEach((row: any) => {
           const did = row.trade_doc_id ?? (Array.isArray(row.trade_doc_ids) ? row.trade_doc_ids[0] : null);
           if (did == null) return;
           const key = `${kind}:${did}`;
-          if (!map[key] || row.id > map[key].id) map[key] = { id: row.id, status: String(row.status ?? '').toLowerCase() };
+          if (!map[key] || row.id > map[key].id) map[key] = { id: row.id, status: String(row.status ?? '').toLowerCase(), reminders: Number(row.reminder_count ?? 0) };
         });
         if (qr.status === 'fulfilled') ingest((qr.value as any).data?.data, 'quotation');
         if (pr.status === 'fulfilled') ingest((pr.value as any).data?.data, 'pi');
@@ -713,110 +248,37 @@ export default function SalesQPI() {
     return () => { alive = false; clearInterval(t); };
   }, [sigTick]);
 
+  const remindSigner = useSignerReminder();
   const onRemindSig = async (sigId: number) => {
-    try {
-      await api.post(`/clm/signature-requests/${sigId}/remind`);
-      toast.success('Reminder sent', 'The signer has been reminded.');
-    } catch (e: any) {
-      toast.error('Reminder failed', e?.response?.data?.message ?? 'Could not send the reminder.');
-    }
+    const n = await remindSigner(sigId);
+    if (n != null) setSigByRow(m => {
+      const k = Object.keys(m).find(x => m[x].id === sigId);
+      return k ? { ...m, [k]: { ...m[k], reminders: n } } : m;
+    });
   };
   const onViewSignedSig = async (sigId: number) => {
     try {
-      const r = await api.get(`/clm/signature-requests/${sigId}/view-file/0`, { responseType: 'blob' });
-      window.open(URL.createObjectURL(r.data as Blob), '_blank');
+      openPdf(await fetchSignedPdf(sigId, 'view'));
     } catch (e: any) {
       toast.error('Open failed', e?.response?.data?.message ?? 'Could not open the signed document.');
     }
   };
-  const onDownloadSignedSig = async (sigId: number, code: string) => {
-    try {
-      const r = await api.get(`/clm/signature-requests/${sigId}/view-file/0`, { responseType: 'blob' });
-      const blobUrl = URL.createObjectURL(new Blob([r.data as BlobPart], { type: 'application/pdf' }));
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = `${(code || `signed-${sigId}`).replace(/[^a-z0-9\-_.]/gi, '_')}_signed.pdf`;
-      a.click();
-      URL.revokeObjectURL(blobUrl);
-    } catch (e: any) {
-      toast.error('Download failed', e?.response?.data?.message ?? 'Could not download the signed document.');
-    }
-  };
-  const onViewSentPdf = async (kind: 'quotation' | 'pi', id: number) => {
-    try {
-      const url = kind === 'quotation' ? `/sales/quotations/${id}/preview-pdf` : `/sales/proforma-invoices/${id}/preview-pdf`;
-      const res = await api.post(url, { signature: true }, { responseType: 'blob' });
-      window.open(URL.createObjectURL(res.data as Blob), '_blank');
-    } catch {
-      toast.error('Preview failed', 'Could not open the document.');
-    }
-  };
 
-  const [emailingKeys, setEmailingKeys] = useState<Set<string>>(new Set());
-  const emailingRef = useRef<Set<string>>(new Set());
-  const isEmailing = (kind: 'quotation' | 'pi', id: number | undefined) => id != null && emailingKeys.has(`${kind}:${id}`);
-
-  const [emailCooldowns, setEmailCooldowns] = useState<Record<string, number>>({});
-  const cdKey = (kind: 'quotation' | 'pi', id: number) => `${kind}:${id}`;
-  const cooldownLeft = (kind: 'quotation' | 'pi', id: number | undefined): number => {
-    if (id == null) return 0;
-    const end = emailCooldowns[cdKey(kind, id)];
-    return end ? Math.max(0, Math.ceil((end - Date.now()) / 1000)) : 0;
-  };
-  const startCooldown = (kind: 'quotation' | 'pi', id: number, seconds: number) => {
-    setEmailCooldowns(m => ({ ...m, [cdKey(kind, id)]: Date.now() + seconds * 1000 }));
-  };
-  useEffect(() => {
-    if (Object.keys(emailCooldowns).length === 0) return;
-    const t = setInterval(() => {
-      setEmailCooldowns(m => {
-        const now = Date.now();
-        const next: Record<string, number> = {};
-        for (const [k, v] of Object.entries(m)) if (v > now) next[k] = v;
-        return Object.keys(next).length === Object.keys(m).length ? m : next;
-      });
-    }, 1000);
-    return () => clearInterval(t);
-  }, [emailCooldowns]);
-
-  const sendDocEmail = async (kind: 'quotation' | 'pi', id: number, code: string) => {
-    if (!id) { toast.error('Cannot email', 'This record has no server id yet.'); return; }
-    const key = `${kind}:${id}`;
-    if (emailingRef.current.has(key)) return;
-    const left = cooldownLeft(kind, id);
-    if (left > 0) {
-      toast.warning('Please wait', `You can email this ${kind === 'pi' ? 'PI' : 'quotation'} again in ${left}s (max 3 per minute).`);
-      return;
-    }
-    emailingRef.current.add(key);
-    setEmailingKeys(s => new Set(s).add(key));
-    const url = kind === 'quotation'
-      ? `/sales/quotations/${id}/email`
-      : `/sales/proforma-invoices/${id}/email`;
-    try {
-      const { data } = await api.post(url, { signature: true });
-      toast.success('Email sent', `${code} → ${data?.to ?? 'customer'}`);
+  const email = useDocEmail();
+  const { isEmailing, cooldownLeft } = email;
+  const sendDocEmail = (kind: SalesDocKind, id: number, code: string) => email.send(kind, id, {
+    body: { signature: true },
+    success: data => `${code} → ${data?.to ?? 'customer'}`,
+    failText: 'Could not send email. Check the customer has a primary email.',
+    onSent: data => {
       const stamp = data?.emailed_at ?? new Date().toISOString();
       const patch = (r: any) => r.id === id ? { ...r, emailedAt: stamp } : r;
       if (kind === 'quotation') setQuotations(rows => rows.map(patch));
       else                       setPis(rows => rows.map(patch));
-    } catch (e: any) {
-      if (e?.response?.status === 429) {
-        const wait = Number(e?.response?.data?.retry_after_seconds) || 60;
-        startCooldown(kind, id, wait);
-        toast.warning('Please wait', e?.response?.data?.message ?? `Too many attempts — try again in ${wait}s.`);
-      } else {
-        const msg = e?.response?.data?.message ?? 'Could not send email. Check the customer has a primary email.';
-        toast.error('Email failed', String(msg));
-      }
-    } finally {
-      emailingRef.current.delete(key);
-      setEmailingKeys(s => { const n = new Set(s); n.delete(key); return n; });
-    }
-  };
+    },
+  });
 
-
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'quotation' | 'pi'; id: number; code: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ kind: SalesDocKind; id: number; code: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const onConfirmDelete = async () => {
@@ -843,14 +305,13 @@ export default function SalesQPI() {
   };
 
   const [syncingKeys, setSyncingKeys] = useState<Set<string>>(new Set());
-  const syncRow = async (kind: 'quotation' | 'pi', id: number | undefined, code: string) => {
+  const syncRow = async (kind: SalesDocKind, id: number | undefined, code: string) => {
     if (!id) { toast.error('Cannot sync', 'This record has no server id yet.'); return; }
     const key = `${kind}:${id}`;
     if (syncingKeys.has(key)) return;
     setSyncingKeys(s => new Set(s).add(key));
     try {
-      const url = kind === 'quotation' ? `/sales/quotations/${id}/sync` : `/sales/proforma-invoices/${id}/sync`;
-      const { data } = await api.post(url);
+      const { data } = await api.post(salesDocUrl(kind, id, 'sync'));
       toast.success(kind === 'quotation' ? 'Quotation synced' : 'PI synced', data?.message ?? `${code} synced to Zoho Books.`);
       if (kind === 'quotation') reloadQuotations(); else reloadPis();
     } catch (e: any) {
@@ -907,659 +368,295 @@ export default function SalesQPI() {
     }
   };
 
-  const [qtMenuFor, setQtMenuFor] = useState<{ id: string; rect: AnchorRect; payload: Record<string, unknown>; sigId: number | null } | null>(null);
+  const [qtMenuFor, setQtMenuFor] = useState<{ id: string; rect: AnchorRect; payload: Record<string, unknown>; extra: MenuExtra[] } | null>(null);
   const [piMenuFor, setPiMenuFor] = useState<{ id: string; rect: AnchorRect; payload: Record<string, unknown>; sigId: number | null } | null>(null);
-  const [pdfBusyRowId, setPdfBusyRowId] = useState<number | null>(null);
-  const [trackerFor, setTrackerFor] = useState<{ sigId: number; code: string } | null>(null);
-
-  const ActionBtn = (p: {
-    title: string;
-    icon: React.ReactNode;
-    color: string;
-    loading?: boolean;
-    onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
-    ariaLabel?: string;
-    disabled?: boolean;
-    cooling?: boolean;
-    badge?: number;
-  }) => (
-    <Tooltip label={p.title}>
-      <button
-        type="button"
-        aria-label={p.ariaLabel ?? p.title}
-        aria-disabled={p.disabled || undefined}
-        className={`qpi-act${p.disabled || p.cooling ? ' qpi-act-disabled' : ''}`}
-        style={{ ['--qpi-act-accent' as any]: p.color, position: 'relative' }}
-        onClick={(e) => { if (p.disabled) { toast.info(p.title); return; } p.onClick(e); }}
-      >
-        {p.loading
-          ? <span aria-label="Working…" role="status" style={{ display: 'inline-block', width: 14, height: 14, border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', animation: 'qpi-moremenu-spin .7s linear infinite' }} />
-          : p.icon}
-        {p.badge !== undefined && p.badge > 0 && (
-          <span style={{
-            position: 'absolute', top: -6, right: -6,
-            minWidth: 16, height: 16, padding: '0 4px',
-            background: p.color, color: '#fff',
-            borderRadius: 8, fontSize: 9, fontWeight: 700,
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            border: '1px solid #fff', lineHeight: 1,
-          }}>{p.badge}</span>
-        )}
-      </button>
-    </Tooltip>
-  );
-
-  const renderSignAction = (
-    kind: 'quotation' | 'pi', id: number | undefined, code: string,
-    customer: string, leadId: number | null | undefined, readOnly: boolean,
-    /** Rendered right after the Send for Sign pill (the PI row's Edit button). */
-    afterPill?: React.ReactNode,
-  ) => {
-    if (!id) return null;
-    const sig = sigByRow[`${kind}:${id}`];
-    const st = sig?.status;
-    const inProgress = st === 'inprogress';
-    const signed     = st === 'completed';
-    const declined   = st === 'declined' || st === 'recalled';
-    const hasSig     = !!sig?.id;
-    const signedHint = 'Document already signed — open the history icon to view it.';
-    return (
-      <>
-        {kind === 'pi' && (
-          !sigLoaded ? (
-            <Tooltip label="Checking signing status…">
-              <button type="button" disabled className="qpi-convert-btn qpi-send-btn qpi-send-btn-loading" aria-label="Checking signing status">
-                <span className="qpi-send-spin" /><span className="qpi-convert-btn-label">Checking…</span>
-              </button>
-            </Tooltip>
-          ) : signed ? (
-            <Tooltip label={signedHint}>
-              <button type="button" disabled className="qpi-convert-btn qpi-send-btn qpi-send-btn-signed" aria-label="Signed">
-                <IconCheck /><span className="qpi-convert-btn-label">Signed</span>
-              </button>
-            </Tooltip>
-          ) : inProgress ? (
-            <Tooltip label="Already sent — awaiting signature">
-              <button type="button" disabled className="qpi-convert-btn qpi-send-btn qpi-send-btn-sent" aria-label="Sent">
-                <IconPaperPlaneSm /><span className="qpi-convert-btn-label">Sent</span>
-              </button>
-            </Tooltip>
-          ) : (
-            <Tooltip label={readOnly ? 'View-only — you don\'t have permission to modify this record.' : declined ? (st === 'recalled' ? 'Recalled — re-send for signature' : 'Declined — re-send for signature') : 'Send for Signature'}>
-              <button
-                type="button"
-                className={`qpi-convert-btn qpi-send-btn${declined ? ' qpi-send-btn-resend' : ''}`}
-                disabled={readOnly}
-                onClick={() => setSigSendFor({ kind, id, code, customerName: customer || null, leadId: leadId ?? null })}
-              >
-                <IconPaperPlaneSm /><span className="qpi-convert-btn-label">{declined ? 'Resend for Sign' : 'Send for Sign'}</span>
-              </button>
-            </Tooltip>
-          )
-        )}
-        {afterPill}
-        <ActionBtn
-          title={inProgress ? 'View sent document' : signed ? signedHint : 'No document sent yet'}
-          color="#0ea5e9" disabled={!inProgress}
-          onClick={() => inProgress && void onViewSentPdf(kind, id)}
-          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>} />
-        {kind === 'pi' && (
-        <ActionBtn
-          title={inProgress ? 'Send signing reminder' : signed ? signedHint : 'Reminders available once the document is sent'}
-          color="#f59e0b" disabled={!inProgress}
-          onClick={() => inProgress && void onRemindSig(sig!.id)}
-          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>} />
-        )}
-        <ActionBtn
-          title={hasSig ? 'Signing tracker' : 'No signing activity yet'}
-          color="#7c3aed" disabled={!hasSig}
-          onClick={() => hasSig && setTrackerFor({ sigId: sig!.id, code })}
-          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>} />
-      </>
-    );
+  const [declineFor, setDeclineFor] = useState<{ sigId: number; row: PI } | null>(null);
+  const piSig = (r: PI) => (r.id ? sigByRow[`pi:${r.id}`] : undefined);
+  const openSign = (r: PI) => setSignFor({
+    leadId: r.leadId ?? null,
+    doc: piShipDoc(r, piSig(r)),
+    party: 'buyer',
+    customer: r.customer ? { name: r.customer, code: r.customerCode } : null,
+    consignee: r.consignee ? { name: r.consignee, code: r.consigneeCode } : null,
+  });
+  const viewDraft = (r: PI) => {
+    const sig = piSig(r);
+    if (sig?.status === 'completed') void onViewSignedSig(sig.id);
+    else openSign(r);
   };
+  const [pdfBusyRowId, setPdfBusyRowId] = useState<number | null>(null);
+  const [trackerFor, setTrackerFor] = useState<{ row: PI; sigId: number; doc: VaultShipmentDoc } | null>(null);
 
-  const oppsWithPi = useMemo(() => {
-    const s = new Set<string>();
+  const piOfOpp = useMemo(() => {
+    const m = new Map<string, string>();
     for (const p of pis) {
-      if (p.oppId) s.add(p.oppId);
-      if (p.leadId != null) s.add(`lead:${p.leadId}`);
+      if (p.oppId) m.set(p.oppId, p.piNo);
+      if (p.leadId != null) m.set(`lead:${p.leadId}`, p.piNo);
     }
-    return s;
+    return m;
   }, [pis]);
-  const oppHasPi = (r: { oppId?: string; leadId?: number | null }): boolean =>
-    !!(r.oppId && oppsWithPi.has(r.oppId)) || (r.leadId != null && oppsWithPi.has(`lead:${r.leadId}`));
+  const piOfQuotation = useMemo(() => new Map(pis.flatMap(p => (p.convertFrom ? [[p.convertFrom, p.piNo] as [string, string]] : []))), [pis]);
+  const oppPi = (r: { oppId?: string; leadId?: number | null }): string =>
+    (r.oppId && piOfOpp.get(r.oppId)) || (r.leadId != null && piOfOpp.get(`lead:${r.leadId}`)) || '';
 
-  const quotationColumns = useMemo<any[]>(() => [
+  const quotationColumns = useMemo<MasterColumn<Quotation>[]>(() => [
+    { key: 'sr', label: 'Sr. No', width: 56, render: (_, i) => <MkSr n={pageStart + i + 1} /> },
+    { key: 'qt', label: 'Quotation No.', width: 150, render: r => <MkCode code={r.qtNo} date={r.qtDate} dateTitle="Quotation date" /> },
+    { key: 'opp', label: 'Opportunity ID', width: 124, render: r => (r.oppId ? <MkCode code={r.oppId} date={r.oppDate} dateTitle="Opportunity date" /> : <MkDash />) },
+    { key: 'cust', label: 'Customer', width: 230, grow: true, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer} code={r.customerCode} place={r.customerLoc || customerPlace.get(r.customerId ?? 0)} /> },
+    { key: 'cons', label: 'Consignee', width: 230, grow: true, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee} code={r.consigneeCode} place={r.consigneeLoc || consigneePlace.get(r.consigneeId ?? 0)} /> },
+    { key: 'cur', label: 'Currency', width: 150, render: r => <QpiCurrency code={displayCurrency(r.currency, r.docType)} /> },
     {
-      header: 'Sr No', id: '__sr', meta: { align: 'center' },
-      cell: (info: any) => <span className="dt-serial">{info.row.index + 1}</span>,
+      key: 'by', label: 'Created By', width: 190, align: 'left', indent: true,
+      render: r => <QpiCreator name={r.createdBy} sub={creatorSub(r)} />,
     },
     {
-      header: 'Quotation No', accessorKey: 'qtNo',
-      cell: (info: any) => <span className="dt-id-chip">{info.getValue()}</span>,
-    },
-    {
-      header: 'Quotation Date', accessorKey: 'qtDate',
-      cell: (info: any) => <span className="qpi-date">{info.getValue() || '—'}</span>,
-    },
-    {
-      header: 'Opp ID', accessorKey: 'oppId',
-      cell: (info: any) => info.getValue() ? <span className="dt-id-chip">{info.getValue()}</span> : <span className="qpi-em">—</span>,
-    },
-    {
-      header: 'Opp Date', accessorKey: 'oppDate',
-      cell: (info: any) => <span className="qpi-date">{info.getValue() || '—'}</span>,
-    },
-    {
-      header: 'Customer', accessorKey: 'customer',
-      cell: (info: any) => <span className="qpi-strong">{info.getValue() || '—'}</span>,
-    },
-    {
-      header: 'Consignee', accessorKey: 'consignee',
-      cell: (info: any) => info.getValue()
-        ? <span className="qpi-cap">{info.getValue()}</span>
-        : <span className="qpi-em">—</span>,
-    },
-    {
-      header: 'Document Type', accessorKey: 'docType',
-    },
-    {
-      header: 'Currency', accessorKey: 'currency',
-      cell: (info: any) => {
-        const code = displayCurrency(info.getValue(), info.row.original?.docType);
-        return code ? <span className="qpi-currency">{code}</span> : <span className="qpi-em">—</span>;
-      },
-    },
-    {
-      header: 'Sales Manager', accessorKey: 'salesManager',
-      cell: (info: any) => <span className="qpi-sm">{info.getValue() || '—'}</span>,
-    },
-    {
-      header: 'Created By', accessorKey: 'createdBy',
-      cell: (info: any) => {
-        const r = info.row.original as Quotation;
-        return renderCreatorCell(
-          r.createdBy, r.createdById, r.creatorUserType, r.branchName,
-          currentUser?.id,
-        );
-      },
-    },
-    {
-      header: () => <div className="text-center">Action</div>,
-      id: '__actions', meta: { align: 'center' },
-      cell: (info: any) => {
-        const r = info.row.original as Quotation;
+      key: 'act', label: 'Action', width: 250,
+      render: r => {
         const readOnly = r.canModify === false;
-        const readOnlyHint = 'View-only — you don\'t have permission to modify this record.';
+        const converted = r.status === 'converted_to_pi';
+        const sig = r.id ? sigByRow[`quotation:${r.id}`] : undefined;
+        const signed = sig?.status === 'completed';
+        const toPi = converted ? (piOfQuotation.get(r.qtNo) || 'a PI') : '';
+        const hasPi = converted ? '' : oppPi(r);
+        const convertTip = readOnly ? READ_ONLY_HINT
+          : converted ? `Converted to ${toPi}`
+          : hasPi ? `${r.oppId || 'This opportunity'} already has ${hasPi} — only one PI per opportunity`
+          : 'Convert to PI';
+        const editTip = readOnly ? READ_ONLY_HINT
+          : converted ? `Converted to ${toPi} — editing is locked`
+          : signed ? 'Quotation signed — editing is locked'
+          : 'Edit Quotation';
+        const cool = r.id ? cooldownLeft('quotation', r.id) : 0;
+        const sending = isEmailing('quotation', r.id);
+        const mailTip = readOnly ? READ_ONLY_HINT : sending ? 'Sending…' : cool > 0 ? `Please wait ${cool}s (max 3 per minute)` : 'Send Quotation via Email';
+        const delTip = readOnly ? READ_ONLY_HINT
+          : converted ? `Converted to ${toPi} — cannot be deleted`
+          : signed ? 'Signed quotation cannot be deleted'
+          : 'Delete Quotation';
+        const extra: MenuExtra[] = [
+          {
+            key: 'zoho', icon: <IconZohoSync />,
+            label: r.zoho_status === 'Sync' ? 'Sync to Zoho Books again' : 'Sync to Zoho Books',
+            sub: r.zoho_status === 'Sync' ? 'Already synced as an estimate' : 'Create the estimate in Zoho Books',
+            disabled: readOnly || syncingKeys.has(`quotation:${r.id}`),
+            onClick: () => syncRow('quotation', r.id, r.qtNo),
+          },
+        ];
         return (
-          <div className="d-inline-flex align-items-center gap-2 justify-content-center">
-            {r.status === 'converted_to_pi' ? (
-              <Tooltip label="This quotation has already been converted to a PI">
-                <button type="button" disabled className="qpi-convert-btn qpi-convert-btn-done" aria-label="Already converted to PI">
-                  <IconCheck /><span className="qpi-convert-btn-label">Converted</span>
-                </button>
-              </Tooltip>
-            ) : (
-              <Tooltip label={readOnly ? readOnlyHint : oppHasPi(r) ? 'This opportunity already has a Proforma Invoice — its quotations can no longer be converted' : (convertingId === r.id ? 'Converting…' : 'Convert this quotation into a PI')}>
-                <button
-                  type="button"
-                  className="qpi-convert-btn"
-                  disabled={readOnly || convertingId === r.id || oppHasPi(r)}
-                  onClick={() => { if (oppHasPi(r)) { toast.error('Locked', 'This opportunity already has a Proforma Invoice. No more PIs can be created from its quotations.'); return; } openConvert(r); }}
-                >
-                  {convertingId === r.id ? <span className="qpi-convert-spinner" aria-hidden /> : <IconRepeatSm />}
-                  <span className="qpi-convert-btn-label">
-                    {convertingId === r.id ? 'Converting' : 'Convert to PI'}
-                  </span>
-                </button>
-              </Tooltip>
-            )}
-            {(() => {
-              const qSigned = r.id ? sigByRow[`quotation:${r.id}`]?.status === 'completed' : false;
-              const qConverted = r.status === 'converted_to_pi';
-              const oppLocked = !qConverted && oppHasPi(r);
-              return (
-            <ActionBtn
-              title={readOnly ? readOnlyHint : qConverted ? 'Converted to PI — editing locked' : oppLocked ? 'This opportunity already has a Proforma Invoice — its quotations are locked' : qSigned ? 'Quotation signed — editing locked' : 'Edit Quotation'}
-              icon={<IconEdit />}
-              color="#16a34a"
-              disabled={readOnly || qSigned || qConverted || oppLocked}
+          <MkActions>
+            <MkAction soft icon={sv(QPI_ICO.convert, 15)} label={convertTip} disabled={readOnly} busy={convertingId === r.id} locked={converted || !!hasPi}
+              onClick={() => { if (converted || hasPi) toast.error('Locked', convertTip); else openConvert(r); }} />
+            <MkAction icon={MasterIcon.edit(15)} label={editTip} disabled={readOnly} locked={converted || signed}
               onClick={() => {
+                if (converted || signed) { toast.error('Locked', editTip); return; }
                 if (!r.id) { toast.error('Cannot edit', 'This quotation has no server id yet.'); return; }
-                if (qConverted) {
-                  toast.error('Locked', 'This quotation has been converted to a PI and cannot be edited. Edit the PI instead.');
-                  return;
-                }
-                if (oppLocked) {
-                  toast.error('Locked', 'This opportunity already has a Proforma Invoice. Its quotations can no longer be edited.');
-                  return;
-                }
                 setEditingQuotationId(r.id);
                 setCreateQtOpen(true);
-              }}
-            />
-              );
-            })()}
-            <ActionBtn
-              title={
-                readOnly
-                  ? readOnlyHint
-                  : isEmailing('quotation', r.id)
-                    ? 'Sending…'
-                    : r.id && cooldownLeft('quotation', r.id) > 0
-                      ? `Please wait ${cooldownLeft('quotation', r.id)}s (max 3 per minute)`
-                      : 'Email Quotation'
-              }
-              icon={<IconMail />}
-              color="#2563eb"
-              disabled={readOnly || (isEmailing('quotation', r.id))}
-              loading={isEmailing('quotation', r.id)}
-              cooling={!!r.id && cooldownLeft('quotation', r.id) > 0}
-              onClick={() => r.id && sendDocEmail('quotation', r.id, r.qtNo)}
-            />
-            <ActionBtn
-              title={(r as any).zoho_status === 'Sync' ? 'Already synced to Zoho Books — sync again' : 'Sync to Zoho Books (Estimate)'}
-              icon={<IconZohoSync />}
-              color={(r as any).zoho_status === 'Sync' ? '#0d9488' : '#0ea5e9'}
-              disabled={readOnly || syncingKeys.has(`quotation:${r.id}`)}
-              onClick={() => syncRow('quotation', r.id, r.qtNo)}
-            />
-            <Tooltip label="More Options">
-              <button
-                type="button"
-                className="qpi-act"
-                style={{ ['--qpi-act-accent' as any]: '#7c3aed' }}
-                aria-haspopup="menu"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const b = e.currentTarget.getBoundingClientRect();
-                  const rect: AnchorRect = { top: b.top, bottom: b.bottom, left: b.left, right: b.right };
-                  const qSig = r.id ? sigByRow[`quotation:${r.id}`] : undefined;
-                  setQtMenuFor(prev => prev?.id === r.qtNo
-                    ? null
-                    : { id: r.qtNo, rect, payload: piPayloadFromQuotation(r), sigId: qSig?.status === 'completed' ? qSig.id : null, sigStatus: qSig?.status ?? null });
-                }}
-              >
-                <IconKebab />
-              </button>
-            </Tooltip>
-            {(() => {
-              const qSigned    = r.id ? sigByRow[`quotation:${r.id}`]?.status === 'completed' : false;
-              const qConverted = r.status === 'converted_to_pi';
-              const delTitle = readOnly ? readOnlyHint
-                : qConverted ? 'Converted to PI — cannot be deleted'
-                : qSigned    ? 'Signed quotation cannot be deleted'
-                : 'Delete Quotation';
-              return (
-                <ActionBtn
-                  title={delTitle}
-                  icon={<IconTrash />}
-                  color="#dc2626"
-                  disabled={readOnly || qSigned || qConverted}
-                  onClick={() => r.id && setDeleteTarget({ kind: 'quotation', id: r.id, code: r.qtNo })}
-                />
-              );
-            })()}
-          </div>
-        );
-      },
-    },
-  ], [convertingId, sigByRow, currentUser?.id, emailingKeys, emailCooldowns, oppsWithPi]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const piColumnsBase = (withShipment: boolean): any[] => [
-    {
-      header: 'Sr No', id: '__sr', meta: { align: 'center' },
-      cell: (info: any) => <span className="dt-serial">{info.row.index + 1}</span>,
-    },
-    { header: 'PI No', accessorKey: 'piNo',  cell: (info: any) => <span className="dt-id-chip">{info.getValue()}</span> },
-    { header: 'PI Date', accessorKey: 'piDate', cell: (info: any) => <span className="qpi-date">{info.getValue() || '—'}</span> },
-    ...(withShipment ? [
-      { header: 'SHP ID', accessorKey: 'btId',   cell: (info: any) => info.getValue() ? <span className="qpi-bt-badge">{info.getValue()}</span> : <span className="qpi-em">—</span> },
-      { header: 'SHP Date', accessorKey: 'btDate', cell: (info: any) => <span className="qpi-date">{info.getValue() || '—'}</span> },
-    ] : []),
-    { header: 'Convert From (Quotation No)', accessorKey: 'convertFrom',
-      cell: (info: any) => info.getValue() ? <span className="qpi-qt-badge">{info.getValue()}</span> : <span className="qpi-em">—</span> },
-    { header: 'Opp ID', accessorKey: 'oppId',
-      cell: (info: any) => info.getValue() ? <span className="dt-id-chip">{info.getValue()}</span> : <span className="qpi-em">—</span> },
-    { header: 'Opp Date', accessorKey: 'oppDate', cell: (info: any) => <span className="qpi-date">{info.getValue() || '—'}</span> },
-    { header: 'Customer',  accessorKey: 'customer',  cell: (info: any) => <span className="qpi-strong">{info.getValue() || '—'}</span> },
-    { header: 'Consignee', accessorKey: 'consignee', cell: (info: any) => info.getValue()
-        ? <span className="qpi-cap">{info.getValue()}</span>
-        : <span className="qpi-em">—</span> },
-    { header: 'Document Type', accessorKey: 'docType' },
-    { header: 'Currency', accessorKey: 'currency',
-      cell: (info: any) => {
-        const code = displayCurrency(info.getValue(), info.row.original?.docType);
-        return code ? <span className="qpi-currency">{code}</span> : <span className="qpi-em">—</span>;
-      } },
-    { header: 'Sales Manager', accessorKey: 'salesManager',
-      cell: (info: any) => <span className="qpi-sm">{info.getValue() || '—'}</span> },
-    {
-      header: 'Created By', accessorKey: 'createdBy',
-      cell: (info: any) => {
-        const r = info.row.original as PI;
-        return renderCreatorCell(
-          r.createdBy, r.createdById, r.creatorUserType, r.branchName,
-          currentUser?.id,
-        );
-      },
-    },
-    {
-      header: () => <div className="text-center">Status</div>,
-      id: '__sigstatus', meta: { align: 'center' },
-      cell: (info: any) => {
-        const r  = info.row.original as PI;
-        const st = r.id ? sigByRow[`pi:${r.id}`]?.status : undefined;
-        if (st === 'completed')  return <span className="qpi-sig-pill qpi-sig-signed">Signed</span>;
-        if (st === 'inprogress') return <span className="qpi-sig-pill qpi-sig-sent">Sent</span>;
-        if (st === 'declined')   return <span className="qpi-sig-pill qpi-sig-declined">Declined</span>;
-        if (st === 'recalled')   return <span className="qpi-sig-pill qpi-sig-recalled">Recalled</span>;
-        return <span className="qpi-sig-pill qpi-sig-none">Not Sent</span>;
-      },
-    },
-    {
-      header: () => <div className="text-center">Action</div>,
-      id: '__actions', meta: { align: 'center' },
-      cell: (info: any) => {
-        const r = info.row.original as PI;
-        const readOnly = r.canModify === false;
-        const readOnlyHint = 'View-only — you don\'t have permission to modify this record.';
-        return (
-          <div className="d-inline-flex align-items-center gap-2 justify-content-center">
-            {/* Edit sits right after the Send for Sign pill, as it does after Convert to PI. */}
-            {renderSignAction('pi', r.id, r.piNo, r.customer, r.leadId, readOnly, (() => {
-              const pStatus = r.id ? sigByRow[`pi:${r.id}`]?.status : undefined;
-              const pSent   = pStatus === 'inprogress';
-              const pSigned = pStatus === 'completed';
-              const pLocked = !sigLoaded || pSent || pSigned;
-              return (
-            <ActionBtn
-              title={readOnly ? readOnlyHint : !sigLoaded ? 'Checking signature status…' : pSigned ? 'PI signed — editing locked' : pSent ? 'PI sent for signature — editing locked' : 'Edit PI'}
-              icon={<IconEdit />}
-              color="#16a34a"
-              disabled={readOnly || pLocked}
+              }} />
+            <MkAction soft icon={MasterIcon.mail(15)} label={mailTip} disabled={readOnly} busy={sending} locked={cool > 0}
+              onClick={() => { if (r.id) sendDocEmail('quotation', r.id, r.qtNo); }} />
+            <MkAction soft icon={MasterIcon.trash(15)} label={delTip} disabled={readOnly} locked={converted || signed}
               onClick={() => {
+                if (converted || signed) { toast.error('Locked', delTip); return; }
+                if (r.id) setDeleteTarget({ kind: 'quotation', id: r.id, code: r.qtNo });
+              }} />
+            <QpiMoreAct onOpen={(rect) => setQtMenuFor(prev => (prev?.id === r.qtNo ? null : { id: r.qtNo, rect, payload: piPayloadFromQuotation(r), extra }))} />
+          </MkActions>
+        );
+      },
+    },
+  ], [pageStart, convertingId, sigByRow, currentUser?.id, email.sending, email.cooldowns, syncingKeys, piOfOpp, piOfQuotation, customerPlace, consigneePlace, myDesignation]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const qtDateOf = useMemo(() => new Map(quotations.map(x => [x.qtNo, x.qtDate] as [string, string])), [quotations]);
+
+  const piColumns = useMemo<MasterColumn<PI>[]>(() => [
+    { key: 'sr', label: 'Sr. No', width: 56, render: (_, i) => <MkSr n={pageStart + i + 1} /> },
+    { key: 'pi', label: 'PI Number', width: 150, render: r => <MkCode code={r.piNo} date={r.piDate} dateTitle="PI date" /> },
+    { key: 'shp', label: 'Shipment ID', width: 130, render: r => (r.btId ? <MkCode code={r.btId} date={r.btDate ?? undefined} dateTitle="Shipment date" /> : <MkDash />) },
+    { key: 'opp', label: 'Opportunity ID', width: 124, render: r => (r.oppId ? <MkCode code={r.oppId} date={r.oppDate} dateTitle="Opportunity date" /> : <MkDash />) },
+    {
+      key: 'qt', label: <>Converted From<span className="qpi-thsub">Quotation ID</span></>, width: 150,
+      render: r => (r.convertFrom ? <MkCode code={r.convertFrom} date={qtDateOf.get(r.convertFrom)} dateTitle="Quotation date" /> : <MkDash />),
+    },
+    { key: 'cust', label: 'Customer', width: 230, grow: true, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer} code={r.customerCode} place={r.customerLoc || customerPlace.get(r.customerId ?? 0)} /> },
+    { key: 'cons', label: 'Consignee', width: 230, grow: true, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee} code={r.consigneeCode} place={r.consigneeLoc || consigneePlace.get(r.consigneeId ?? 0)} /> },
+    {
+      key: 'rel', label: 'Party Relation', width: 150,
+      render: r => (r.sameParty == null || !r.consignee ? <MkDash /> : (
+        <MkStack>
+          <MkPill tone={r.sameParty ? 'green' : 'cyan'} dot>{r.sameParty ? 'Same Party' : 'Different Parties'}</MkPill>
+          <MkLine>{r.sameParty ? 'Customer = Consignee' : 'Customer ≠ Consignee'}</MkLine>
+        </MkStack>
+      )),
+    },
+    { key: 'cur', label: 'Currency', width: 150, render: r => <QpiCurrency code={displayCurrency(r.currency, r.docType)} /> },
+    {
+      key: 'by', label: 'Created By', width: 190, align: 'left', indent: true,
+      render: r => <QpiCreator name={r.createdBy} sub={creatorSub(r)} />,
+    },
+    {
+      key: 'zoho', label: 'Zohobook Status', width: 130,
+      render: r => {
+        const synced = r.zoho_status === 'Sync';
+        const syncing = syncingKeys.has(`pi:${r.id}`);
+        return (
+          <MkStack>
+            <MkPill tone={synced ? 'green' : 'amber'} dot>{synced ? 'Synced' : 'Pending'}</MkPill>
+            {!synced && r.canModify !== false && (
+              <MkBadge title="Sync with Zohobook" onClick={() => syncRow('pi', r.id, r.piNo)}><IconZohoSync />{syncing ? 'Syncing…' : 'Sync'}</MkBadge>
+            )}
+          </MkStack>
+        );
+      },
+    },
+    {
+      key: 'sig', label: 'PI Signing Status', width: 130,
+      render: r => {
+        if (!sigLoaded) return <MkPill tone="grey" dot>Checking…</MkPill>;
+        const s = PI_SIG[(r.id ? sigByRow[`pi:${r.id}`]?.status : '') ?? ''] ?? PI_SIG_PENDING;
+        return <MkPill tone={s.tone} dot>{s.label}</MkPill>;
+      },
+    },
+    {
+      key: 'act', label: 'Action', width: 340,
+      render: r => {
+        const readOnly = r.canModify === false;
+        const sig = r.id ? sigByRow[`pi:${r.id}`] : undefined;
+        const st = sig?.status;
+        const sent = st === 'inprogress';
+        const signed = st === 'completed';
+        const declined = st === 'declined';
+        const sendSig = () => openSign(r);
+        const editLocked = !sigLoaded || sent || signed;
+        const editTip = readOnly ? READ_ONLY_HINT
+          : !sigLoaded ? 'Checking signature status…'
+          : signed ? 'PI is signed — editing is locked'
+          : sent ? 'PI is sent for signature — editing is locked'
+          : 'Edit PI';
+        const cool = r.id ? cooldownLeft('pi', r.id) : 0;
+        const sending = isEmailing('pi', r.id);
+        const mailTip = readOnly ? READ_ONLY_HINT : sending ? 'Sending…' : cool > 0 ? `Please wait ${cool}s (max 3 per minute)` : 'Send PI via Email';
+        const sentCount = sig?.reminders ?? 0;
+        return (
+          <MkActions>
+            {sent && sig ? (
+              <MkAction icon={VAULT_ICON.bell} label={`Send Reminder${sentCount ? ` · ${sentCount} sent` : ''}`} disabled={readOnly} onClick={() => void onRemindSig(sig.id)} />
+            ) : declined && sig ? (
+              <>
+                <MkAction icon={VAULT_ICON.resend} label={readOnly ? READ_ONLY_HINT : 'Resend for Signature'} disabled={readOnly} onClick={sendSig} />
+                <MkAction soft icon={VAULT_ICON.reason} label="View Declined Reason" onClick={() => setDeclineFor({ sigId: sig.id, row: r })} />
+              </>
+            ) : !signed && (
+              <MkAction icon={VAULT_ICON.send} label={readOnly ? READ_ONLY_HINT : !sigLoaded ? 'Checking signature status…' : 'Send for Signature'} disabled={readOnly} busy={!sigLoaded} onClick={sendSig} />
+            )}
+            <MkAction icon={MasterIcon.edit(15)} label={editTip} disabled={readOnly} locked={editLocked}
+              onClick={() => {
+                if (editLocked) { toast.error('Locked', editTip); return; }
                 if (!r.id) { toast.error('Cannot edit', 'This PI has no server id yet.'); return; }
                 setEditingPiId(r.id);
                 setCreatePiOpen(true);
-              }}
-            />
-              );
-            })())}
-            <ActionBtn
-              title={
-                readOnly
-                  ? readOnlyHint
-                  : isEmailing('pi', r.id)
-                    ? 'Sending…'
-                    : r.id && cooldownLeft('pi', r.id) > 0
-                      ? `Please wait ${cooldownLeft('pi', r.id)}s (max 3 per minute)`
-                      : 'Email PI'
-              }
-              icon={<IconMail />}
-              color="#2563eb"
-              disabled={readOnly || (isEmailing('pi', r.id))}
-              loading={isEmailing('pi', r.id)}
-              cooling={!!r.id && cooldownLeft('pi', r.id) > 0}
-              onClick={() => r.id && sendDocEmail('pi', r.id, r.piNo)}
-            />
-            <ActionBtn
-              title={(r as any).zoho_status === 'Sync' ? 'Already synced to Zoho Books — sync again' : 'Sync to Zoho Books (Invoice)'}
-              icon={<IconZohoSync />}
-              color={(r as any).zoho_status === 'Sync' ? '#0d9488' : '#0ea5e9'}
-              disabled={readOnly || syncingKeys.has(`pi:${r.id}`)}
-              onClick={() => syncRow('pi', r.id, r.piNo)}
-            />
-            <Tooltip label="More Options">
-              <button
-                type="button"
-                className="qpi-act"
-                style={{ ['--qpi-act-accent' as any]: '#7c3aed' }}
-                aria-haspopup="menu"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const b = e.currentTarget.getBoundingClientRect();
-                  const rect: AnchorRect = { top: b.top, bottom: b.bottom, left: b.left, right: b.right };
-                  const pSig = r.id ? sigByRow[`pi:${r.id}`] : undefined;
-                  setPiMenuFor(prev => prev?.id === r.piNo
-                    ? null
-                    : { id: r.piNo, rect, payload: piPayloadFromPI(r), sigId: pSig?.status === 'completed' ? pSig.id : null, sigStatus: pSig?.status ?? null });
-                }}
-              >
-                <IconKebab />
-              </button>
-            </Tooltip>
-          </div>
+              }} />
+            <MkAction soft icon={MasterIcon.mail(15)} label={mailTip} disabled={readOnly} busy={sending} locked={cool > 0}
+              onClick={() => { if (r.id) sendDocEmail('pi', r.id, r.piNo); }} />
+            <MkAction soft icon={MasterIcon.eye(15)} label="View Draft" onClick={() => viewDraft(r)} />
+            <MkAction soft icon={VAULT_ICON.clock} label={sig ? 'Document Tracking Timeline' : 'No signing activity yet'} locked={!sig}
+              onClick={() => { if (sig) setTrackerFor({ row: r, sigId: sig.id, doc: piShipDoc(r, sig) }); else toast.info('No signing activity yet', `${r.piNo} has not been sent for signature.`); }} />
+            <QpiMoreAct onOpen={(rect) => setPiMenuFor(prev => (prev?.id === r.piNo ? null : {
+              id: r.piNo, rect, payload: piPayloadFromPI(r), sigId: signed && sig ? sig.id : null,
+            }))} />
+          </MkActions>
         );
       },
     },
-  ];
-  const piWithColumns    = useMemo<any[]>(() => piColumnsBase(true),  [sigByRow, currentUser?.id, emailingKeys, emailCooldowns]); // eslint-disable-line react-hooks/exhaustive-deps
-  const piWithoutColumns = useMemo<any[]>(() => piColumnsBase(false), [sigByRow, currentUser?.id, emailingKeys, emailCooldowns]); // eslint-disable-line react-hooks/exhaustive-deps
+  ], [pageStart, sigLoaded, sigByRow, currentUser?.id, email.sending, email.cooldowns, syncingKeys, qtDateOf, customerPlace, consigneePlace, myDesignation]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="qpi-root">
-      <style>{SCOPED_CSS}</style>
+    <MasterPage className="qpi-root">
+      <style>{QPI_CSS}</style>
 
-      <div className="sup-fig">
-        <div className="cstrip">
-          <span className="cstrip__accent" />
-          <span className="cstrip__glow" />
-          <span className="cstrip__sheen" />
-          <div className="cstrip__left">
-            <div className="cstrip__avatar-wrap">
-              <div className="cstrip__avatar"><i className="ri-file-list-3-line" style={{ fontSize: 17, color: '#fff' }} /></div>
-              <span className="cstrip__online-dot" />
-            </div>
-            <div className="min-w-0">
-              <div className="cstrip__title">Quotations V/S Proforma Invoice</div>
-              <div className="cstrip__sub">Manage quotation creation, customer approval and PI conversion</div>
-            </div>
-          </div>
-          <div className="cstrip__right">
-            <div className="dt-tabrail hr-dt flex-shrink-0" data-accent="violet">
-              <div className="dt-tabs" role="tablist">
-                <button type="button" role="tab" aria-selected={tab === 'quotation'} className={`dt-tab ${tab === 'quotation' ? 'on' : 'off'}`} onClick={() => switchTab('quotation')}>
-                  <i className="ri-file-text-line" /> Quotation <span className="dt-tab-count">{quotations.length}</span>
-                </button>
-                <button type="button" role="tab" aria-selected={tab === 'pi'} className={`dt-tab ${tab === 'pi' ? 'on' : 'off'}`} onClick={() => switchTab('pi')}>
-                  <i className="ri-computer-line" /> Proforma Invoice <span className="dt-tab-count">{pis.length}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className={`bref-box qpi-bref ${wdhOpen ? '' : 'is-collapsed'}`}>
-          <div className="bref-box__header" onClick={() => setWdhOpen(o => !o)} role="button">
-            <div className="bref-box__header-ico"><i className="ri-file-list-3-line" style={{ fontSize: 15 }} /></div>
-            <div className="bref-box__header-mid">
-              <div className="bref-box__header-row">
-                <div className="bref-box__header-label">Quotations V/S Proforma Invoice</div>
-                <div className="bref-box__header-sep" />
-                <div className="bref-box__header-title">What We Are Doing Here</div>
-              </div>
-              <div className="bref-box__header-sub">Creating quotations, tracking customer response, and converting them into proforma invoices.</div>
-            </div>
-            <div className="bref-box__header-right">
-              <div className="bref-box__toggle">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
-              </div>
-            </div>
-          </div>
-          <div className="bref-box__body">
-            {STEPS.map(s => (
-              <div className="bref-item" key={s.n}>
-                <div className="bref-item__top">
-                  <div className="bref-item__ico"><i className={s.icon} style={{ fontSize: 12 }} /></div>
-                  <span className="bref-item__num">Step {String(s.n).padStart(2, '0')}</span>
-                </div>
-                <div className="bref-item__title">{s.title}</div>
-                <div className="bref-item__desc">{s.desc}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      <MasterHeader
+        icon={sv(QPI_ICO.convert, 17)}
+        title="Quotation to PI Conversion History"
+        subtitle="Every quotation shared with customers and the proforma invoices it was converted into — across all opportunities."
+        actions={
+          <>
+            <MasterHeaderButton onClick={() => setStartKind('quotation')}>{sv(QPI_ICO.quotation, 14, 2.4)}Create Quotation</MasterHeaderButton>
+            <MasterHeaderButton onClick={() => setStartKind('pi')}>{sv(QPI_ICO.pi, 14, 2.4)}Create PI</MasterHeaderButton>
+          </>
+        }
+      />
 
-      <div className="qpi-card dt-root hr-dt" data-accent="violet" ref={cardRef} style={fillH ? { minHeight: fillH } : undefined}>
-        <div className="qpi-tablebar">
-          <div className="dt-tabrail hr-dt flex-shrink-0" data-accent="violet">
-            <div className="dt-tabs" role="tablist">
-              {tab === 'pi' ? (
-                <>
-                  <button type="button" role="tab" aria-selected={piSub === 'with'} className={`dt-tab ${piSub === 'with' ? 'on' : 'off'}`} onClick={() => switchPiSub('with')}>
-                    <i className="ri-ship-line" /> With Shipment
-                    <span className="dt-tab-count">{piWithShipment.length}</span>
-                  </button>
-                  <button type="button" role="tab" aria-selected={piSub === 'without'} className={`dt-tab ${piSub === 'without' ? 'on' : 'off'}`} onClick={() => switchPiSub('without')}>
-                    <i className="ri-file-line" /> Without Shipment
-                    <span className="dt-tab-count">{piWithoutShipment.length}</span>
-                  </button>
-                </>
-              ) : (
-                <button type="button" role="tab" aria-selected className="dt-tab on">
-                  <i className="ri-file-text-line" /> Quotation List
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="dt-search">
-            <i className="ri-search-line dt-search-icon" />
-            <input
-              type="text"
-              autoComplete="off"
-              placeholder="Search by name, ID, company, email, segment..."
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
-            {q && (
-              <button type="button" className="dt-search-clear" aria-label="Clear search" onClick={() => setQ('')}>
-                <i className="ri-close-line" />
-              </button>
-            )}
-          </div>
-
-          <div className={`qpi-doctype-filter ${docTypeFilter !== 'all' ? 'active' : ''}`}>
-            <svg className="qpi-doctype-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></svg>
-            <MasterSelect
-              value={docTypeFilter}
-              options={[
-                { value: 'all', label: 'Doc Type: All Types' },
-                { value: 'International', label: 'International' },
-                { value: 'Domestic', label: 'Domestic' },
+      <MasterPanel>
+        <MasterToolbar
+          tabs={(
+            <MasterTabs<QPITab>
+              ariaLabel="Document"
+              value={tab}
+              onChange={switchTab}
+              tabs={[
+                { key: 'quotation', label: 'Quotations', icon: sv(QPI_ICO.quotation, 15, 2.1), count: quotations.length },
+                { key: 'pi', label: 'Proforma Invoices', icon: sv(QPI_ICO.pi, 15, 2.1), count: pis.length },
               ]}
-              onChange={(v) => setDocTypeFilter((v || 'all') as 'all' | 'International' | 'Domestic')}
-              menuClassName="qpi-doctype-menu"
             />
-          </div>
-
-          <span className="sup-fig" style={{ display: 'contents' }}>
-            <button
-              type="button"
-              className="cstrip__action-btn flex-shrink-0"
-              onClick={() => {
-                setPiSourceQuotation(null);
-                if (tab === 'quotation') setCreateQtOpen(true); else setCreatePiOpen(true);
-              }}
-            >
-              <span className="cstrip__action-btn-sheen" />
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-              {tab === 'quotation' ? 'Create Quotation' : 'Create PI'}
-            </button>
-          </span>
-        </div>
-
-        <div
-          className={`qpi-table-host${!(tab === 'quotation' ? loadingQt : loadingPi) && totalRows === 0 ? ' qpi-table-host--empty' : ''}`}
-          ref={tableHostRef}
+          )}
         >
-          {(tab === 'quotation' ? loadingQt : loadingPi) ? (
-            <ShimmerTable rows={rpp} cols={13} />
-          ) : tab === 'quotation' ? (
-            <TableContainer
-              columns={quotationColumns}
-              data={pageRows as Quotation[]}
-              isGlobalFilter={false}
-              customPageSize={rpp}
-              hideFooter
-              tableClass="table align-middle table-nowrap mb-0 dt-table"
-              theadClass="table-light"
-              divClass="table-responsive table-card"
-              SearchPlaceholder="Search quotations..."
-              rowClassName={(row: any) => {
-                const rid = Number(row.original?.id);
-                const busy = (pdfBusyRowId != null && rid === pdfBusyRowId) || isEmailing('quotation', rid);
-                return busy ? 'qpi-row-busy' : '';
-              }}
-            />
-          ) : piSub === 'with' ? (
-            <TableContainer
-              columns={piWithColumns}
-              data={pageRows as PI[]}
-              isGlobalFilter={false}
-              customPageSize={rpp}
-              hideFooter
-              tableClass="table align-middle table-nowrap mb-0 dt-table"
-              theadClass="table-light"
-              divClass="table-responsive table-card"
-              SearchPlaceholder="Search PIs..."
-              rowClassName={(row: any) => {
-                const rid = Number(row.original?.id);
-                const busy = (pdfBusyRowId != null && rid === pdfBusyRowId) || isEmailing('pi', rid);
-                return busy ? 'qpi-row-busy' : '';
-              }}
-            />
-          ) : (
-            <TableContainer
-              columns={piWithoutColumns}
-              data={pageRows as PI[]}
-              isGlobalFilter={false}
-              customPageSize={rpp}
-              hideFooter
-              tableClass="table align-middle table-nowrap mb-0 dt-table"
-              theadClass="table-light"
-              divClass="table-responsive table-card"
-              SearchPlaceholder="Search PIs..."
-              rowClassName={(row: any) => {
-                const rid = Number(row.original?.id);
-                const busy = (pdfBusyRowId != null && rid === pdfBusyRowId) || isEmailing('pi', rid);
-                return busy ? 'qpi-row-busy' : '';
-              }}
-            />
-          )}
-
-          {!(tab === 'quotation' ? loadingQt : loadingPi) && totalRows === 0 && (
-            <div className="qpi-empty">
-              {tab === 'quotation' ? 'No quotations found' : 'No proforma invoices found'}
-            </div>
-          )}
-        </div>
-
-        {!(tab === 'quotation' ? loadingQt : loadingPi) && (
-          <TableFooter
-            total={totalRows}
-            page={safePage}
-            pageSize={rpp}
-            onPage={setPage}
-            onPageSize={(n) => { rppManualRef.current = true; setRpp(n); setPage(1); }}
-            pageSizeOptions={QPI_ROWS_OPTIONS}
+          <MasterSearch
+            key={tab}
+            name={`qpi-${tab}-search`}
+            value={q}
+            onSearch={setQ}
+            placeholder={tab === 'quotation' ? 'Search by quotation no, opportunity ID, customer or consignee...' : 'Search by PI number, quotation no, opportunity ID, customer or consignee...'}
           />
-        )}
+        </MasterToolbar>
+        <MasterSubTabs<QPIScope>
+          list
+          ariaLabel="Document type"
+          value={scope}
+          onChange={setScope}
+          tabs={[
+            { key: 'international', label: tab === 'quotation' ? 'International Quotations' : 'International PI', icon: sv(P.globe, 15), count: scopeCounts.international },
+            { key: 'domestic', label: tab === 'quotation' ? 'Domestic Quotations' : 'Domestic PI', icon: MasterIcon.home(15, 2.2), count: scopeCounts.domestic },
+          ]}
+        />
+
+        <MasterScrollArea>
+          {(tab === 'quotation' ? loadingQt : loadingPi) ? (
+            <ShimmerTable rows={rpp} cols={tab === 'quotation' ? 8 : 13} />
+          ) : totalRows === 0 ? (
+            <MasterListEmpty icon={sv(tab === 'quotation' ? QPI_ICO.quotation : QPI_ICO.pi, 30)}
+              title={q.trim() ? `No ${tab === 'quotation' ? 'quotations' : 'proforma invoices'} match` : `No ${scope} ${tab === 'quotation' ? 'quotations' : 'proforma invoices'} yet`}>
+              {q.trim() ? 'Try another number, opportunity, customer or consignee, or clear the search.' : `Use ${tab === 'quotation' ? 'Create Quotation' : 'Create PI'} to add the first one.`}
+            </MasterListEmpty>
+          ) : tab === 'quotation' ? (
+            <MasterTable columns={quotationColumns} rows={pageRows as Quotation[]} rowKey={(r, i) => r.id ?? `${r.qtNo}-${i}`} empty=""
+              rowClassName={(r) => ((pdfBusyRowId != null && Number(r.id) === pdfBusyRowId) || isEmailing('quotation', r.id) ? 'qpi-row-busy' : undefined)} />
+          ) : (
+            <MasterTable columns={piColumns} rows={pageRows as PI[]} rowKey={(r, i) => r.id ?? `${r.piNo}-${i}`} empty=""
+              rowClassName={(r) => ((pdfBusyRowId != null && Number(r.id) === pdfBusyRowId) || isEmailing('pi', r.id) ? 'qpi-row-busy' : undefined)} />
+          )}
+        </MasterScrollArea>
+        <TableFooter
+          unit={tab === 'quotation' ? (totalRows === 1 ? 'quotation' : 'quotations') : (totalRows === 1 ? 'proforma invoice' : 'proforma invoices')}
+          total={totalRows}
+          page={safePage}
+          pageSize={rpp}
+          onPage={setPage}
+          onPageSize={(n) => { setRpp(n); setPage(1); }}
+          loading={(tab === 'quotation' ? loadingQt : loadingPi)}
+        />
 
         {qtMenuFor && (
           <MoreOptionsMenu
             kind="quotation"
             rect={qtMenuFor.rect}
             payload={qtMenuFor.payload}
-            sigId={qtMenuFor.sigId}
-            sigStatus={(qtMenuFor as any).sigStatus}
+            sigId={null}
+            extra={qtMenuFor.extra}
             docCode={qtMenuFor.id}
-            onViewSigned={qtMenuFor.sigId != null ? () => onViewSignedSig(qtMenuFor.sigId!) : undefined}
-            onDownloadSigned={qtMenuFor.sigId != null ? () => onDownloadSignedSig(qtMenuFor.sigId!, qtMenuFor.id) : undefined}
             onBusyChange={(b) => setPdfBusyRowId(b ? Number(qtMenuFor.payload.id) : null)}
             onClose={() => setQtMenuFor(null)}
-            onError={(msg) => toast.error('Preview failed', msg)}
+            onError={(msg) => toast.error('Could not open the document', msg)}
           />
         )}
         {piMenuFor && (
@@ -1568,17 +665,37 @@ export default function SalesQPI() {
             rect={piMenuFor.rect}
             payload={piMenuFor.payload}
             sigId={piMenuFor.sigId}
-            sigStatus={(piMenuFor as any).sigStatus}
             docCode={piMenuFor.id}
-            onViewSigned={piMenuFor.sigId != null ? () => onViewSignedSig(piMenuFor.sigId!) : undefined}
-            onDownloadSigned={piMenuFor.sigId != null ? () => onDownloadSignedSig(piMenuFor.sigId!, piMenuFor.id) : undefined}
             onBusyChange={(b) => setPdfBusyRowId(b ? Number(piMenuFor.payload.id) : null)}
             onClose={() => setPiMenuFor(null)}
-            onError={(msg) => toast.error('Preview failed', msg)}
+            onError={(msg) => toast.error('Could not open the document', msg)}
+          />
+        )}
+        {declineFor && (
+          <VaultDeclineReason
+            name={declineFor.row.piNo}
+            code={declineFor.row.piNo}
+            sigId={declineFor.sigId}
+            optional={false}
+            agreement={false}
+            context={declineFor.row.customer || null}
+            onClose={() => setDeclineFor(null)}
+            onView={() => { setDeclineFor(null); viewDraft(declineFor.row); }}
+            onResend={() => { setDeclineFor(null); openSign(declineFor.row); }}
           />
         )}
         {trackerFor && (
-          <SigningTrackerModal sigId={trackerFor.sigId} code={trackerFor.code} onClose={() => setTrackerFor(null)} />
+          <VaultTrackTimeline
+            doc={trackerFor.doc}
+            sigId={trackerFor.sigId}
+            optional={false}
+            agreement={false}
+            context={trackerFor.row.customer || null}
+            onClose={() => setTrackerFor(null)}
+            onSettled={() => setSigTick(t => t + 1)}
+            onView={() => { setTrackerFor(null); viewDraft(trackerFor.row); }}
+            onResend={isResend(trackerFor.doc) ? () => { setTrackerFor(null); openSign(trackerFor.row); } : undefined}
+          />
         )}
 
         <DeleteConfirmModal
@@ -1600,12 +717,17 @@ export default function SalesQPI() {
 
         <ConvertToPiModal
           open={!!convertTarget}
+          quotationId={convertTarget?.id ?? null}
           fromQuotation={convertTarget?.qtNo ?? ''}
+          quotationDate={convertTarget?.qtDate}
           newPiCode={convertPreviewCode}
           piDate={formatDmy(new Date())}
-          quotationValue={`${convertTarget?.currency || '$'} ${
-            convertTarget?.grandTotal != null ? convertTarget.grandTotal.toFixed(2) : '—'
-          }`}
+          quotationValue={convertTarget?.grandTotal != null ? money2In(displayCurrency(convertTarget.currency, convertTarget.docType))(convertTarget.grandTotal) : '—'}
+          opp={convertTarget?.oppId ? { code: convertTarget.oppId, date: convertTarget.oppDate } : null}
+          customer={convertTarget?.customer ? { name: convertTarget.customer, code: convertTarget.customerCode } : null}
+          consignee={convertTarget?.consignee ? { name: convertTarget.consignee, code: convertTarget.consigneeCode } : null}
+          docType={convertTarget?.docType}
+          currency={convertTarget ? displayCurrency(convertTarget.currency, convertTarget.docType) : null}
           converting={!!convertTarget?.id && convertingId === convertTarget.id}
           onCancel={() => { if (!convertingId) setConvertTarget(null); }}
           onConfirm={() => void confirmConvert()}
@@ -1620,15 +742,28 @@ export default function SalesQPI() {
           onClose={() => setConvertBlocked(null)}
           onViewExistingPi={() => { setConvertBlocked(null); switchTab('pi'); }}
         />
-      </div>
+      </MasterPanel>
 
+      {startKind && (
+        <QpiCreateStart
+          kind={startKind}
+          onClose={() => setStartKind(null)}
+          onContinue={(seed) => {
+            setStartKind(null);
+            if (startKind === 'pi') { setPiSourceQuotation(null); setPiSeed(seed); setCreatePiOpen(true); }
+            else { setQtSeed(seed); setCreateQtOpen(true); }
+          }}
+        />
+      )}
       {createQtOpen && (
         <CreateQuotationModal
           editId={editingQuotationId}
-          onClose={() => { setCreateQtOpen(false); setEditingQuotationId(null); }}
+          seed={qtSeed ?? undefined}
+          onClose={() => { setCreateQtOpen(false); setEditingQuotationId(null); setQtSeed(null); }}
           onSubmit={() => {
             setCreateQtOpen(false);
             setEditingQuotationId(null);
+            setQtSeed(null);
             reloadQuotations();
           }}
         />
@@ -1637,10 +772,12 @@ export default function SalesQPI() {
         <CreatePIModal
           editId={editingPiId}
           source={piSourceQuotation}
-          onClose={() => { setCreatePiOpen(false); setPiSourceQuotation(null); setEditingPiId(null); }}
+          seed={piSeed ?? undefined}
+          onClose={() => { setCreatePiOpen(false); setPiSourceQuotation(null); setPiSeed(null); setEditingPiId(null); }}
           onSubmit={() => {
             setCreatePiOpen(false);
             setPiSourceQuotation(null);
+            setPiSeed(null);
             setEditingPiId(null);
             reloadPis();
             if (piSourceQuotation) reloadQuotations();
@@ -1648,3800 +785,16 @@ export default function SalesQPI() {
         />
       )}
 
-      {sigSendFor && (
-        <SalesDocSendForSignatureModal
-          open={!!sigSendFor}
-          kind={sigSendFor.kind}
-          docId={sigSendFor.id}
-          docCode={sigSendFor.code}
-          leadId={sigSendFor.leadId}
-          customerName={sigSendFor.customerName}
-          onClose={() => setSigSendFor(null)}
-          onSent={(created) => {
-            if (created && sigSendFor) {
-              const key = `${sigSendFor.kind}:${sigSendFor.id}`;
-              setSigByRow(prev => ({ ...prev, [key]: { id: created.id, status: created.status } }));
-            }
-            setSigTick(t => t + 1);
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-
-
-type BasicFormState = {
-  docType: string; opportunity: string; opportunityDate: string;
-  customer: string; consignee: string; bankName: string;
-  currency: string; exchangeRate: string; incoTerm: string;
-  portOfLoading: string; portOfDischarge: string; finalDestination: string;
-  originCountry: string;
-  stateCode: string;
-  dispatchFrom: string;
-  deliverTo: string;
-  customerGstNo: string;
-
-  oppId: number | null;
-  customerId: number | null;
-  consigneeId: number | null;
-  bankAccountId: number | null;
-};
-
-const EMPTY_BASIC: BasicFormState = {
-  docType:         'International',
-  opportunity:     '',
-  opportunityDate: '',
-  customer:        '',
-  consignee:       '',
-  bankName:        '',
-  currency:        '',
-  exchangeRate:    '',
-  incoTerm:        '',
-  portOfLoading:   '',
-  portOfDischarge: '',
-  finalDestination:'',
-  originCountry:   '',
-  stateCode:       '',
-  dispatchFrom:    '',
-  deliverTo:       '',
-  customerGstNo:   '',
-  oppId:           null,
-  customerId:      null,
-  consigneeId:     null,
-  bankAccountId:   null,
-};
-
-function seedBasicFromOpp(o: QpiInitialOpp): BasicFormState {
-  const custLabel = o.customerCode && o.customerLabel
-    ? `${o.customerCode} – ${o.customerLabel}`
-    : (o.customerLabel ?? '');
-  const consLabel = o.consigneeCode && o.consigneeLabel
-    ? `${o.consigneeCode} – ${o.consigneeLabel}`
-    : (o.consigneeLabel ?? '');
-  return {
-    ...EMPTY_BASIC,
-    opportunity:     o.customerLabel ? `${o.oppCode} – ${o.customerLabel}` : o.oppCode,
-    opportunityDate: o.oppDate ?? '',
-    customer:        custLabel,
-    customerId:      o.customerId ?? null,
-    consignee:       consLabel,
-    consigneeId:     o.consigneeId ?? null,
-    oppId:           o.oppId,
-  };
-}
-
-type ProductRow = {
-  id: number;
-  productId: number | null;
-  hsn: string | null;
-  name: string;
-  qty: number;
-  rate: number;
-  taxPct: number;
-};
-
-function calcRow(p: ProductRow) {
-  const sub = p.qty * p.rate;
-  const taxUnit = p.rate * (p.taxPct / 100);
-  const taxAmt = taxUnit * p.qty;
-  const rateWithTax = p.rate * (1 + p.taxPct / 100);
-  const amount = sub + taxAmt;
-  return { sub, taxUnit, taxAmt, rateWithTax, amount };
-}
-
-
-const stateCodeOf = (label: string): string => {
-  const v = (label || '').trim();
-  if (!v) return '';
-  const head = v.split(' – ')[0]?.trim() ?? '';
-  return /^\d{1,2}$/.test(head) ? head : '';
-};
-const normStateCode = (code: string): string => {
-  const t = (code || '').trim();
-  return /^\d+$/.test(t) ? String(Number(t)) : '';
-};
-const DEFAULT_HOME_STATE_CODE = '27';
-
-const TERMS_MAX_LEN = 8000;
-const TERMS_LIMIT_MSG = `Limit is ${TERMS_MAX_LEN} characters. Add more against the segment in the T&C master.`;
-
-const isIntraState = (stateCodeLabel: string, homeStateCode: string): boolean => {
-  const party = normStateCode(stateCodeOf(stateCodeLabel));
-  const home  = normStateCode(homeStateCode) || DEFAULT_HOME_STATE_CODE;
-  if (!party) return true;
-  return party === home;
-};
-
-type TaxSplit = {
-  cgstP: number; sgstP: number; igstP: number;
-  cgstA: number; sgstA: number; igstA: number;
-  cgstAU: number; sgstAU: number; igstAU: number;
-};
-function splitTax(p: ProductRow, intra: boolean): TaxSplit {
-  const base = p.qty * p.rate;
-  const gst = p.taxPct;
-  const cgstP = intra ? gst / 2 : 0;
-  const sgstP = intra ? gst / 2 : 0;
-  const igstP = intra ? 0 : gst;
-  return {
-    cgstP, sgstP, igstP,
-    cgstA: base * cgstP / 100,
-    sgstA: base * sgstP / 100,
-    igstA: base * igstP / 100,
-    cgstAU: p.rate * cgstP / 100,
-    sgstAU: p.rate * sgstP / 100,
-    igstAU: p.rate * igstP / 100,
-  };
-}
-
-type MasterOpt = {
-  value: string;
-  label: string;
-  id?: number;
-  badge?: { text: string; tone?: 'green' | 'red' | 'gray' | 'violet'; title?: string };
-  disabled?: boolean;
-  disabledReason?: string;
-};
-
-function displayProductLabel(rawLabel: string): string {
-  const [code, ...rest] = rawLabel.split(' – ');
-  return rest.length ? `${formatProductCode(code)} – ${rest.join(' – ')}` : rawLabel;
-}
-
-function splitSegmentNames(raw: string | null | undefined): string[] {
-  return typeof raw === 'string'
-    ? raw.split(',').map(s => s.trim()).filter(Boolean)
-    : [];
-}
-
-function partyScopeBadge(country: string | null | undefined): MasterOpt['badge'] {
-  const c = (country ?? '').trim();
-  if (!c) return undefined;
-  return c === 'India'
-    ? { text: 'Domestic', tone: 'green', title: 'India — use with a Domestic document' }
-    : { text: 'International', tone: 'violet', title: `${c} — use with an International document` };
-}
-type LeadRow = {
-  leadId:          number;
-  opp_code:        string;
-  sender_company:  string;
-  sender_country:  string;
-  date:            string;
-  customerDbId:    number | null;
-  consigneeDbId:   number | null;
-  currency:        string | null;
-};
-type CustomerRow = {
-  dbId:      number;
-  segmentIds?: number[];
-  code:      string;
-  company:   string;
-  country:   string;
-  currency:  string | null;
-  stateCode: string;
-  gstNumber: string;
-  segment:   string | null;
-};
-type ConsigneeRow = {
-  dbId:          number;
-  code:          string;
-  company:       string;
-  customerDbId:  number | null;
-  customerDbIds: number[];
-  country:       string;
-};
-type BankRow = {
-  dbId:   number;
-  label:  string;
-};
-type ProductMasterRow = {
-  dbId:    number;
-  code:    string;
-  name:    string;
-  hsn:     string | null;
-  rate:    number;
-  taxPct:  number;
-  segment: string | null;
-  segmentId?: number | null;
-  segmentReg?: string | null;
-};
-type LoadedMasters = {
-  currencies:       MasterOpt[];
-  incoterms:        MasterOpt[];
-  ports:            MasterOpt[];
-  portsDischarge:   MasterOpt[];
-  countries:        MasterOpt[];
-  customers:        MasterOpt[];
-  consignees:       MasterOpt[];
-  banks:            MasterOpt[];
-  opportunities:    MasterOpt[];
-  products:         MasterOpt[];
-  homeStateCode:    string;
-  opportunitiesRaw: LeadRow[];
-  customersRaw:     CustomerRow[];
-  consigneesRaw:    ConsigneeRow[];
-  banksRaw:         BankRow[];
-  productsRaw:      ProductMasterRow[];
-  loading:          boolean;
-};
-
-const QPI_MASTERS_CACHE_TTL_MS = 5 * 60 * 1000;
-let qpiMastersCache: {
-  data:     LoadedMasters;
-  branchId: string;
-  loadedAt: number;
-} | null = null;
-let qpiMastersInFlight: Promise<LoadedMasters> | null = null;
-
-export function invalidateQpiMastersCache() {
-  qpiMastersCache    = null;
-  qpiMastersInFlight = null;
-}
-
-export function prewarmQpiMasters(): void {
-  const branch = currentBranchKey();
-  if (
-    qpiMastersCache
-    && qpiMastersCache.branchId === branch
-    && Date.now() - qpiMastersCache.loadedAt < QPI_MASTERS_CACHE_TTL_MS
-  ) return;
-  if (qpiMastersInFlight) return;
-  void loadQpiMasters(branch).catch(() => {});
-}
-
-function loadQpiMasters(branch: string): Promise<LoadedMasters> {
-  if (qpiMastersInFlight) return qpiMastersInFlight;
-  const grab = (url: string) => api
-    .get(url)
-    .then(r => (r.data ?? {}) as Record<string, unknown>)
-    .catch(() => ({} as Record<string, unknown>));
-
-  qpiMastersInFlight = Promise
-    .all([grab('/sales/qpi/master-bundle'), grab('/sales/qpi/geo-bundle')])
-    .then(([bundle, geo]): LoadedMasters => {
-      const b = { ...bundle, ...geo };
-      const pick = <T,>(key: string, fallback: T) => ({ data: (b[key] ?? fallback) as T });
-      const list  = <T,>(key: string) => pick<T[]>(key, [] as T[]);
-      const paged = (key: string) => pick<{ data: unknown[] }>(key, { data: [] });
-
-      const next = shapeQpiMasters(
-        list('currencies'),
-        list('incoterms'),
-        list('port_of_loading'),
-        list('port_of_discharge'),
-        list('countries'),
-        paged('customers'),
-        paged('consignees'),
-        list('bank_accounts'),
-        paged('leads'),
-        paged('products'),
-        pick('gst_home_state', {}),
-      );
-      qpiMastersCache    = { data: next, branchId: branch, loadedAt: Date.now() };
-      qpiMastersInFlight = null;
-      return next;
-    })
-    .catch((err): never => {
-      qpiMastersInFlight = null;
-      throw err;
-    });
-  return qpiMastersInFlight;
-}
-
-function shapeQpiMasters(
-  cur: any, inco: any, port: any, portDis: any, ctry: any,
-  cust: any, cons: any, bank: any, lead: any,
-  prod: any, home?: any,
-): LoadedMasters {
-  const arr = (x: any) => Array.isArray(x?.data?.data) ? x.data.data : (Array.isArray(x?.data) ? x.data : []);
-  const optByCode = (rows: any[], codeKey = 'code', nameKey = 'name') =>
-    rows.map((r: any) => {
-      const code = r[codeKey] ?? '';
-      const name = r[nameKey] ?? r.full_name ?? r.title ?? '';
-      const label = code && name ? `${code} – ${name}` : (name || code || '');
-      return { value: label, label };
-    }).filter(o => o.label);
-  const INCO_CODE_MAP: Record<string, string> = { EXW: 'EXW', FOB: 'FOB', CIF: 'CIF', CFR: 'C&F', CNF: 'C&F', 'C&F': 'C&F' };
-  const INCO_ORDER = ['FOB', 'EXW', 'CIF', 'C&F'];
-  const incoSeen = new Set<string>();
-  const incoOpts: MasterOpt[] = arr(inco)
-    .map((r: any) => {
-      const code = INCO_CODE_MAP[String(r.code ?? '').trim().toUpperCase()];
-      if (!code || incoSeen.has(code)) return null;
-      incoSeen.add(code);
-      const name = String(r.full_name ?? r.name ?? '').trim();
-      const label = name ? `${code} – ${name}` : code;
-      return { id: Number(r.id), value: label, label };
-    })
-    .filter(Boolean)
-    .sort((a: any, b: any) =>
-      INCO_ORDER.indexOf(String(a.label).split(/\s|–/)[0]) - INCO_ORDER.indexOf(String(b.label).split(/\s|–/)[0]));
-
-  const customerRows = arr(cust);
-  const consigneeRows = arr(cons);
-  const bankRows = arr(bank);
-  const leadRows = arr(lead);
-  const productRows = arr(prod);
-
-  const productOptList: MasterOpt[] = [];
-  const productRawList: ProductMasterRow[] = [];
-  productRows.forEach((r: any) => {
-    const dbId = Number(r.id ?? 0);
-    if (!dbId) return;
-    const code = String(r.product_code ?? r.code ?? `P-${String(dbId).padStart(2, '0')}`);
-    const name = r.name ?? '';
-    if (!name) return;
-    const label = `${code} – ${name}`;
-    productOptList.push({ value: label, label: displayProductLabel(label) });
-    const gstPct = Number(
-      r.gstPercentage?.percentage
-      ?? r.gst_percentage?.percentage
-      ?? r.gst_percentage
-      ?? (Number(r.base_price) > 0 ? (Number(r.gst_amount) / Number(r.base_price)) * 100 : 0)
-    );
-    productRawList.push({
-      dbId, code, name,
-      hsn:    r.hsn?.code ?? r.hsn_code ?? null,
-      rate:   Number(r.base_price ?? 0),
-      taxPct: isFinite(gstPct) ? Number(gstPct.toFixed(2)) : 0,
-      segment: (r.segment?.name ?? '').trim() || null,
-      segmentId: r.segment_id ?? r.segment?.id ?? null,
-      segmentReg: r.segment?.regulatory_status ?? null,
-    });
-  });
-
-  const bankOptList: MasterOpt[] = [];
-  const bankRawList: BankRow[]   = [];
-  bankRows.forEach((r: any) => {
-    const dbId = Number(r.id ?? 0);
-    if (!dbId) return;
-    const name = r.bank_name ?? r.name ?? '';
-    const holder = r.account_holder ?? '';
-    const label = holder ? `${name} (${holder})` : name;
-    if (!label) return;
-    bankOptList.push({ value: label, label });
-    bankRawList.push({ dbId, label });
-  });
-
-  const customerOpts: MasterOpt[] = [];
-  const customersRaw: CustomerRow[] = [];
-  customerRows.forEach((r: any) => {
-    const dbId = Number(r.db_id ?? r.id ?? 0);
-    if (!dbId) return;
-    const code = String(r.id ?? r.customer_code ?? `C-${String(dbId).padStart(3, '0')}`);
-    const co   = r.company ?? r.company_name ?? r.name ?? '';
-    const label = `${code} – ${co}`;
-    if (!co) return;
-    const country = r.country ?? r.country_iso ?? '';
-    customerOpts.push({ value: label, label, badge: partyScopeBadge(country) });
-    customersRaw.push({
-      dbId, code, company: co,
-      country,
-      currency: r.currency ?? r.default_currency ?? null,
-      stateCode: String(r.stateCode ?? r.state_code ?? ''),
-      gstNumber: String(r.gstNumber ?? r.gst_number ?? ''),
-      segment:   (r.segment ?? '').trim() || null,
-      segmentIds: Array.isArray(r.segment_ids) ? r.segment_ids.map(Number).filter(Boolean) : [],
-    });
-  });
-  const consigneeOpts: MasterOpt[] = [];
-  const consigneesRaw: ConsigneeRow[] = [];
-  consigneeRows.forEach((r: any) => {
-    const dbId = Number(r.db_id ?? r.id ?? 0);
-    if (!dbId) return;
-    const code = String(r.id ?? r.consignee_code ?? `CN-${String(dbId).padStart(3, '0')}`);
-    const co   = r.company ?? r.company_name ?? r.name ?? '';
-    if (!co) return;
-    const label = `${code} – ${co}`;
-    consigneeOpts.push({ value: label, label, badge: partyScopeBadge(r.country) });
-    const mappedIds: number[] = Array.isArray(r.customer_ids)
-      ? r.customer_ids.map((v: any) => Number(v)).filter((n: number) => Number.isFinite(n) && n > 0)
-      : [];
-    const primaryId = r.customer_id != null ? Number(r.customer_id) : null;
-    if (primaryId && !mappedIds.includes(primaryId)) mappedIds.push(primaryId);
-    consigneesRaw.push({
-      dbId, code, company: co,
-      customerDbId: primaryId,
-      customerDbIds: mappedIds,
-      country: r.country ?? '',
-    });
-  });
-  const opportunityOpts: MasterOpt[] = [];
-  const opportunitiesRaw: LeadRow[] = [];
-  leadRows.forEach((r: any) => {
-    const code = r.opp_code ?? r.opp_id ?? (r.id ? `OPP-${String(r.id).padStart(4, '0')}` : '');
-    const who  = (
-      r.customer?.company_name
-      || r.customer_company_name
-      || r.sender_company
-      || r.sender_name
-      || r.company
-      || ''
-    ).toString();
-    const label = code && who ? `${code} – ${who}` : (code || who || '');
-    if (!label) return;
-    opportunityOpts.push({ value: label, label });
-    const dateSrc = r.query_time ?? r.created_at;
-    opportunitiesRaw.push({
-      leadId:         Number(r.id ?? 0),
-      opp_code:       code,
-      sender_company: who,
-      sender_country: r.sender_country_iso ?? r.sender_country ?? '',
-      date:           dateSrc ? formatDmy(dateSrc) : '',
-      customerDbId:   r.customer_id != null ? Number(r.customer_id)
-                      : (r.customer?.id != null ? Number(r.customer.id) : null),
-      consigneeDbId:  r.consignee_id != null ? Number(r.consignee_id)
-                      : (r.consignee?.id != null ? Number(r.consignee.id) : null),
-      currency:       r.currency ?? r.quote_currency ?? null,
-    });
-  });
-  return {
-    currencies: optByCode(arr(cur)),
-    incoterms:  incoOpts,
-    ports:         optByCode(arr(port)),
-    portsDischarge: optByCode(arr(portDis)),
-    countries:  arr(ctry).map((r: any) => ({ value: r.name ?? '', label: r.name ?? '' })).filter((o: MasterOpt) => o.label),
-    customers:  customerOpts,
-    consignees: consigneeOpts,
-    banks:      bankOptList,
-    banksRaw:   bankRawList,
-    products:   productOptList,
-    productsRaw: productRawList,
-    homeStateCode: String(home?.data?.data?.state_code ?? '') || DEFAULT_HOME_STATE_CODE,
-    opportunities:    opportunityOpts,
-    opportunitiesRaw,
-    customersRaw,
-    consigneesRaw,
-    loading: false,
-  };
-}
-
-function currentBranchKey(): string {
-  try {
-    const userRaw = localStorage.getItem('cbc_user');
-    const user    = userRaw ? JSON.parse(userRaw) : null;
-    if (!user?.id) return 'anon';
-    const b = localStorage.getItem(`cbc_selected_branch_id_${user.id}`);
-    return `${user.id}:${b ?? 'all'}`;
-  } catch { return 'anon'; }
-}
-
-export function useQpiMasters(open: boolean): LoadedMasters {
-  const [state, setState] = useState<LoadedMasters>(() => {
-    const branch = currentBranchKey();
-    if (
-      qpiMastersCache
-      && qpiMastersCache.branchId === branch
-      && Date.now() - qpiMastersCache.loadedAt < QPI_MASTERS_CACHE_TTL_MS
-    ) return qpiMastersCache.data;
-    return {
-      currencies: [], incoterms: [], ports: [], portsDischarge: [], countries: [],
-      customers: [], consignees: [], banks: [], opportunities: [],
-      products: [],
-      homeStateCode: DEFAULT_HOME_STATE_CODE,
-      opportunitiesRaw: [], customersRaw: [], consigneesRaw: [],
-      banksRaw: [], productsRaw: [],
-      loading: false,
-    };
-  });
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    const branch = currentBranchKey();
-
-    if (
-      qpiMastersCache
-      && qpiMastersCache.branchId === branch
-      && Date.now() - qpiMastersCache.loadedAt < QPI_MASTERS_CACHE_TTL_MS
-    ) {
-      setState(qpiMastersCache.data);
-      if (!qpiMastersInFlight) {
-        loadQpiMasters(branch).then(d => { if (!cancelled) setState(d); }).catch(() => {});
-      }
-      return () => { cancelled = true; };
-    }
-
-    if (qpiMastersInFlight) {
-      setState(s => ({ ...s, loading: true }));
-      qpiMastersInFlight.then(d => { if (!cancelled) setState(d); }).catch(() => {});
-      return () => { cancelled = true; };
-    }
-
-    setState(s => ({ ...s, loading: true }));
-    loadQpiMasters(branch)
-      .then(d => { if (!cancelled) setState(d); })
-      .catch(() => { if (!cancelled) setState(s => ({ ...s, loading: false })); });
-    return () => { cancelled = true; };
-  }, [open]);
-  return state;
-}
-
-
-export type QpiInitialOpp = {
-  oppId:            number;
-  oppCode:          string;
-  oppDate?:         string;
-  customerLabel?:   string;
-  customerCode?:    string;
-  customerId?:      number | null;
-  consigneeLabel?:  string;
-  consigneeCode?:   string;
-  consigneeId?:     number | null;
-};
-
-function useFrozenConsigneeId(
-  leadConsigneeId: number | null | undefined,
-  initialOpp: QpiInitialOpp | undefined,
-  oppId: number | null,
-  masters: LoadedMasters,
-): number | null {
-  return useMemo(() => {
-    if (leadConsigneeId)          return leadConsigneeId;
-    if (initialOpp?.consigneeId)  return initialOpp.consigneeId;
-    if (!oppId)                   return null;
-    return masters.opportunitiesRaw.find(o => o.leadId === oppId)?.consigneeDbId ?? null;
-  }, [leadConsigneeId, initialOpp?.consigneeId, oppId, masters.opportunitiesRaw]);
-}
-
-export function CreateQuotationModal(props: {
-  editId: number | null;
-  initialOpp?: QpiInitialOpp;
-  leadConsigneeId?: number | null;
-  onClose: () => void;
-  onSubmit: () => void;
-}) {
-  const { editId, initialOpp, leadConsigneeId, onClose, onSubmit } = props;
-  const isEdit = editId != null;
-  const toast = useToast();
-  useScrollLock();
-  useSelectionLock();
-  const [step, setStep] = useState<1 | 2>(1);
-  const seededFromOpp: BasicFormState = initialOpp ? seedBasicFromOpp(initialOpp) : EMPTY_BASIC;
-  const [form, setForm] = useState<BasicFormState>(seededFromOpp);
-  const [step1Errors, setStep1Errors] = useState<Set<string>>(new Set());
-  const onSaveNext = () => {
-    const errs = new Set<string>();
-    const labels: Record<string, string> = {
-      customer: 'Customer', consignee: 'Consignee', bankName: 'Bank Name',
-      incoTerm: 'INCO Term', portOfLoading: 'Port of Loading',
-      portOfDischarge: 'Port of Discharge', finalDestination: 'Final Destination',
-      originCountry: 'Origin Country', stateCode: 'State Code',
-      dispatchFrom: 'Dispatch From', deliverTo: 'Deliver To',
-    };
-    if (!form.customerId)            errs.add('customer');
-    if (!form.consigneeId)           errs.add('consignee');
-    if (!form.bankName)              errs.add('bankName');
-    if (form.docType === 'International') {
-      if (!form.incoTerm)            errs.add('incoTerm');
-      if (!form.portOfLoading)       errs.add('portOfLoading');
-      if (!form.portOfDischarge)     errs.add('portOfDischarge');
-      if (!form.finalDestination)    errs.add('finalDestination');
-      if (!form.originCountry)       errs.add('originCountry');
-    } else {
-      if (form.customerId && !form.stateCode) errs.add('stateCode');
-      if (!form.dispatchFrom.trim())          errs.add('dispatchFrom');
-      if (!form.deliverTo.trim())             errs.add('deliverTo');
-    }
-    setStep1Errors(errs);
-    if (errs.size > 0) {
-      const fillable = Array.from(errs).filter(k => k !== 'stateCode');
-      if (fillable.length === 0) {
-        toast.error(
-          'Customer has no GST state code',
-          "State Code is taken from the customer's address. Open this customer's record, set the State, then reopen this form.",
-        );
-        return;
-      }
-      toast.error('Missing required fields', `Please fill: ${fillable.map(k => labels[k]).join(', ')}`);
-      return;
-    }
-    setStep(2);
-  };
-  const masters = useQpiMasters(true);
-  const frozenConsigneeId = useFrozenConsigneeId(leadConsigneeId, initialOpp, form.oppId, masters);
-  const [products, setProducts] = useState<ProductRow[]>([]);
-  const [terms, setTerms] = useState('');
-  const [shipping, setShipping] = useState<number>(0);
-  const [draft, setDraft] = useState<ProductRow>({ id:0, productId:null, hsn:null, name:'', qty:0, rate:0, taxPct:0 });
-  const [saving, setSaving] = useState(false);
-  const [existingCode, setExistingCode] = useState<string | null>(null);
-  const [existingDate, setExistingDate] = useState<string | null>(null);
-  const [hydrating, setHydrating] = useState(false);
-  const [previewCode, setPreviewCode] = useState<string | null>(null);
-  useEffect(() => {
-    if (isEdit) return;
-    let cancelled = false;
-    api.get('/sales/quotations/preview-code')
-      .then(({ data }) => { if (!cancelled) setPreviewCode(data?.data?.code ?? null); })
-      .catch(() => {  });
-    return () => { cancelled = true; };
-  }, [isEdit]);
-
-  useEffect(() => {
-    if (!isEdit) return;
-    if (masters.loading) return;
-    let cancelled = false;
-    setHydrating(true);
-    api.get(`/sales/quotations/${editId}`)
-      .then(({ data }) => {
-        if (cancelled) return;
-        const r = data?.data;
-        if (!r) return;
-        setExistingCode(r.code ?? null);
-        setExistingDate(r.created_at ? formatDmy(r.created_at) : null);
-
-        const custRow = r.customer_id != null
-          ? masters.customersRaw.find(c => c.dbId === r.customer_id) : null;
-        const consRow = r.consignee_id != null
-          ? masters.consigneesRaw.find(c => c.dbId === r.consignee_id) : null;
-        const oppRow  = r.opp_id != null
-          ? masters.opportunitiesRaw.find(o => o.leadId === r.opp_id) : null;
-        const bankRow = r.bank_account_id != null
-          ? masters.banksRaw.find(b => b.dbId === r.bank_account_id) : null;
-
-        setForm({
-          docType:          r.doc_type ?? 'International',
-          opportunity:      oppRow ? `${oppRow.opp_code} – ${oppRow.sender_company}` : (r.opp_code ?? ''),
-          opportunityDate:  r.opportunity_date ? formatDmy(r.opportunity_date) : '',
-          customer:         custRow ? `${custRow.code} – ${custRow.company}` : (r.customer_name ?? ''),
-          consignee:        consRow ? `${consRow.code} – ${consRow.company}` : (r.consignee_name ?? ''),
-          bankName:         bankRow?.label ?? (r.bank_label ?? ''),
-          currency:         r.currency ?? '',
-          exchangeRate:     r.exchange_rate != null ? String(r.exchange_rate) : '',
-          incoTerm:         r.inco_term ?? '',
-          portOfLoading:    r.port_of_loading ?? '',
-          portOfDischarge:  r.port_of_discharge ?? '',
-          finalDestination: r.final_destination ?? '',
-          originCountry:    r.origin_country ?? '',
-          stateCode:        custRow?.stateCode || (r.state_code ?? ''),
-          dispatchFrom:     r.dispatch_from ?? '',
-          deliverTo:        r.deliver_to ?? '',
-          customerGstNo:    custRow?.gstNumber || (r.customer_gst_no ?? ''),
-          oppId:            r.opp_id ?? null,
-          customerId:       r.customer_id ?? null,
-          consigneeId:      r.consignee_id ?? null,
-          bankAccountId:    r.bank_account_id ?? null,
-        });
-
-        const items = (Array.isArray(r.items) ? r.items : [])
-          .filter((it: any) => it.product_id != null || (it.product_name ?? '').toString().trim() !== '');
-        setProducts(items.map((it: any, i: number) => ({
-          id:        Date.now() + i,
-          productId: it.product_id ?? null,
-          hsn:       it.hsn_code ?? null,
-          name:      it.product_name ?? '',
-          qty:       Number(it.quantity ?? 0),
-          rate:      Number(it.rate ?? 0),
-          taxPct:    Number(it.tax_pct ?? 0),
-        })));
-        setTerms(r.terms ?? '');
-        setShipping(Number(r.shipping ?? 0));
-      })
-      .catch(() => toast.error('Load failed', 'Could not load this quotation for editing.'))
-      .finally(() => { if (!cancelled) setHydrating(false); });
-    return () => { cancelled = true; };
-  }, [editId, isEdit, masters.loading]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const submit = async () => {
-    if (saving) return;
-    if (!form.customerId) { toast.error('Customer required', 'Pick a customer before saving.'); return; }
-    if (!form.consigneeId) { setStep1Errors(prev => new Set(prev).add('consignee')); setStep(1); toast.error('Consignee required', 'Select a consignee before saving.'); return; }
-    if (products.length === 0) { toast.error('No products', 'Add at least one line item.'); return; }
-    if (terms.length > TERMS_MAX_LEN) { toast.error('Character limit reached', TERMS_LIMIT_MSG); return; }
-    setSaving(true);
-    const isDomestic = form.docType === 'Domestic';
-    try {
-      const payload = {
-        doc_type:          form.docType,
-        opp_id:            form.oppId,
-        customer_id:       form.customerId,
-        consignee_id:      form.consigneeId,
-        bank_account_id:   form.bankAccountId,
-        currency:          isDomestic ? 'INR' : (form.currency || null),
-        exchange_rate:     form.exchangeRate ? Number(form.exchangeRate) : null,
-        inco_term:         form.incoTerm        || null,
-        port_of_loading:   form.portOfLoading   || null,
-        port_of_discharge: form.portOfDischarge || null,
-        final_destination: form.finalDestination|| null,
-        origin_country:    form.originCountry   || null,
-        state_code:        form.stateCode       || null,
-        dispatch_from:     isDomestic ? (form.dispatchFrom  || null) : null,
-        deliver_to:        isDomestic ? (form.deliverTo     || null) : null,
-        customer_gst_no:   isDomestic ? (form.customerGstNo || null) : null,
-        shipping:          Number(shipping) || 0,
-        terms:             terms || null,
-        items: products.map(p => ({
-          product_id:   p.productId,
-          product_name: p.name,
-          hsn_code:     p.hsn,
-          quantity:     Number(p.qty),
-          rate:         Number(p.rate),
-          tax_pct:      Number(p.taxPct) || 0,
-        })),
-      };
-      if (isEdit) {
-        await api.put(`/sales/quotations/${editId}`, payload);
-        toast.success('Quotation Updated', `${existingCode ?? 'Quotation'} saved.`);
-      } else {
-        await api.post('/sales/quotations', payload);
-        toast.success('Quotation Created', 'Saved as draft for review');
-      }
-      onSubmit();
-    } catch (e: any) {
-      const data = e?.response?.data;
-      const msg = data?.message
-        ?? (data?.errors ? Object.values(data.errors).flat().join(' ') : 'Could not save the quotation.');
-      toast.error('Save failed', String(msg));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const addProduct = () => {
-    if (!draft.name) {
-      toast.error('Product required', 'Please select a product from the dropdown first.');
-      return;
-    }
-    if (!(draft.qty > 0)) {
-      toast.error('Quantity required', 'Enter a quantity greater than 0.');
-      return;
-    }
-    if (!(draft.rate > 0)) {
-      toast.error('Rate required', 'Enter a product rate greater than 0.');
-      return;
-    }
-    const dup = draft.productId
-      ? products.some(p => p.productId === draft.productId)
-      : products.some(p => p.name === draft.name);
-    if (dup) {
-      toast.error('Already added', `${draft.name} is already in the list. Remove it first to change quantity or rate.`);
-      return;
-    }
-    setProducts(p => [...p, { ...draft, id: Date.now() }]);
-    setDraft({ id:0, productId:null, hsn:null, name:'', qty:0, rate:0, taxPct:0 });
-  };
-  const removeProduct = (id: number) => {
-    const removed = products.find(x => x.id === id);
-    setProducts(p => p.filter(x => x.id !== id));
-    toast.success('Product removed', removed?.name ? `${removed.name} removed from the list.` : 'Removed from the list.');
-  };
-
-  const subTotal = products.reduce((s, p) => s + calcRow(p).sub, 0);
-  const taxTotal = products.reduce((s, p) => s + calcRow(p).taxAmt, 0);
-  const grandTotal = subTotal + taxTotal + (Number(shipping) || 0);
-
-  return createPortal((
-    <div className="qpi-modal-backdrop">
-      <style>{SCOPED_CSS}</style>
-      <div className={`qpi-modal qpi-modal-teal${saving ? ' qpi-modal-busy' : ''}`}>
-        <div className="qpi-modal-head qpi-modal-head-teal">
-          <div className="qpi-modal-head-left">
-            <div className="qpi-modal-head-icon"><IconFile /></div>
-            <div>
-              <div className="qpi-modal-title">
-                {isEdit ? 'Edit Quotation' : 'Create Quotation'}
-                {hydrating && <span style={{ marginLeft: 10, fontSize: 11, opacity: .8 }}>Loading…</span>}
-              </div>
-              <div className="qpi-modal-sub">
-                {isEdit
-                  ? 'Update the quotation details below — saving overwrites the existing record.'
-                  : 'Fill in the details to generate a new quotation'}
-              </div>
-            </div>
-          </div>
-          <div className="qpi-modal-head-right">
-            <div className="qpi-modal-pill">
-              <span className="qpi-modal-pill-label">Quotation ID</span>
-              <span className="qpi-modal-pill-value">{existingCode ?? previewCode ?? 'Auto-assigned'}</span>
-            </div>
-            <div className="qpi-modal-pill">
-              <span className="qpi-modal-pill-label">Quotation Date</span>
-              <span className="qpi-modal-pill-value">{existingDate ?? formatDmy(new Date())}</span>
-            </div>
-            <button className="qpi-modal-close" onClick={onClose} disabled={saving} aria-label="Close"><IconClose /></button>
-          </div>
-        </div>
-
-        <div className="qpi-modal-stepper">
-          <StepBadge n={1} title="Basic Quotation Details" subtitle="Document & party info" state={step >= 1 ? (step === 1 ? 'active' : 'done') : 'idle'} theme="teal" />
-          <div className="qpi-modal-step-divider" />
-          <StepBadge n={2} title="Product Details" subtitle="Items, pricing & totals" state={step === 2 ? 'active' : 'idle'} theme="teal" />
-        </div>
-
-        <div className="qpi-modal-body">
-          {step === 1 && (
-            hydrating ? <BasicFormSkeleton theme="teal" /> : (
-            <BasicForm
-              form={form} setForm={setForm}
-              masters={masters} theme="teal"
-              titleLabel="Basic Quotation Details" partyKind="Quotation"
-              lockParty={!!initialOpp || isEdit}
-              lockConsignee={!!frozenConsigneeId}
-              lockDocType={isEdit}
-              errors={step1Errors}
-              clearError={(k) => setStep1Errors(prev => {
-                if (!prev.has(k)) return prev;
-                const next = new Set(prev); next.delete(k); return next;
-              })}
-            />
-            )
-          )}
-
-          {step === 2 && (
-            <ProductsStep
-              form={form}
-              products={products}
-              setProducts={setProducts}
-              removeProduct={removeProduct}
-              draft={draft}
-              setDraft={setDraft}
-              addProduct={addProduct}
-              terms={terms} setTerms={setTerms}
-              shipping={shipping} setShipping={setShipping}
-              subTotal={subTotal} grandTotal={grandTotal}
-              theme="teal"
-              titleLabel="Quotation"
-              productOptions={masters.products}
-              productsRaw={masters.productsRaw}
-              loadingProducts={masters.loading}
-              homeStateCode={masters.homeStateCode}
-              customerSegments={splitSegmentNames(
-                masters.customersRaw.find(c => c.dbId === form.customerId)?.segment
-              )}
-              customerSegmentIds={masters.customersRaw.find(c => c.dbId === form.customerId)?.segmentIds}
-            />
-          )}
-        </div>
-
-        <div className="qpi-modal-foot">
-          <div className="qpi-modal-foot-actions">
-            {step === 2 && (
-              <button className="qpi-btn-back" onClick={() => setStep(1)} disabled={saving}>
-                ← Back
-              </button>
-            )}
-            {step === 1 ? (
-              <button className="qpi-btn-next qpi-btn-next-teal" onClick={onSaveNext} disabled={hydrating || saving}>
-                Save &amp; Next →
-              </button>
-            ) : (
-              <button className="qpi-btn-submit qpi-btn-submit-teal" onClick={submit} disabled={saving || hydrating}>
-                {saving && <span className="qpi-send-spin" />}
-                {saving
-                  ? (isEdit ? 'Updating…' : 'Saving…')
-                  : (isEdit ? '✓ Update Quotation' : '✓ Submit Quotation')}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  ), document.body);
-}
-
-
-export function CreatePIModal(props: {
-  editId: number | null;
-  source: Quotation | null;
-  initialOpp?: QpiInitialOpp;
-  leadConsigneeId?: number | null;
-  onClose: () => void;
-  onSubmit: () => void;
-}) {
-  const { editId, source, initialOpp, leadConsigneeId, onClose, onSubmit } = props;
-  const isEdit = editId != null;
-  const toast = useToast();
-  useScrollLock();
-  useSelectionLock();
-  const [step, setStep] = useState<1 | 2>(1);
-  const [existingCode, setExistingCode] = useState<string | null>(null);
-  const [existingDate, setExistingDate] = useState<string | null>(null);
-  const [hydrating, setHydrating] = useState(false);
-  const [previewCode, setPreviewCode] = useState<string | null>(null);
-  useEffect(() => {
-    if (isEdit) return;
-    let cancelled = false;
-    api.get('/sales/proforma-invoices/preview-code')
-      .then(({ data }) => { if (!cancelled) setPreviewCode(data?.data?.code ?? null); })
-      .catch(() => {  });
-    return () => { cancelled = true; };
-  }, [isEdit]);
-
-  const seeded: BasicFormState = initialOpp ? seedBasicFromOpp(initialOpp) : source ? {
-    ...EMPTY_BASIC,
-    opportunity:     source.oppId ? `${source.oppId} – ${source.customer}` : '',
-    opportunityDate: source.oppDate ?? '',
-    customer:        source.customer ? `${source.customer}` : '',
-    consignee:       source.consignee ? `${source.consignee}` : '',
-  } : { ...EMPTY_BASIC };
-  const [form, setForm] = useState<BasicFormState>(seeded);
-  const masters = useQpiMasters(true);
-  const frozenConsigneeId = useFrozenConsigneeId(leadConsigneeId, initialOpp, form.oppId, masters);
-
-  const [products, setProducts] = useState<ProductRow[]>([]);
-  const [terms, setTerms] = useState('');
-  const [shipping, setShipping] = useState<number>(0);
-  const [draft, setDraft] = useState<ProductRow>({ id:0, productId:null, hsn:null, name:'', qty:0, rate:0, taxPct:0 });
-  const [saving, setSaving] = useState(false);
-  const [piType, setPiType] = useState<'with_shipment' | 'without_shipment'>('with_shipment');
-
-  const [step1Errors, setStep1Errors] = useState<Set<string>>(new Set());
-  const [docChecking, setDocChecking] = useState(false);
-  const onSaveNext = async () => {
-    if (docChecking) return;
-    const errs = new Set<string>();
-    const labels: Record<string, string> = {
-      customer: 'Customer', consignee: 'Consignee', bankName: 'Bank Name',
-      incoTerm: 'INCO Term', portOfLoading: 'Port of Loading',
-      portOfDischarge: 'Port of Discharge', finalDestination: 'Final Destination',
-      originCountry: 'Origin Country', stateCode: 'State Code',
-      dispatchFrom: 'Dispatch From', deliverTo: 'Deliver To',
-    };
-    if (!form.customerId)            errs.add('customer');
-    if (!form.consigneeId)           errs.add('consignee');
-    if (!form.bankName)              errs.add('bankName');
-    if (form.docType === 'International') {
-      if (!form.incoTerm)            errs.add('incoTerm');
-      if (!form.portOfLoading)       errs.add('portOfLoading');
-      if (!form.portOfDischarge)     errs.add('portOfDischarge');
-      if (!form.finalDestination)    errs.add('finalDestination');
-      if (!form.originCountry)       errs.add('originCountry');
-    } else {
-      if (form.customerId && !form.stateCode) errs.add('stateCode');
-      if (!form.dispatchFrom.trim())          errs.add('dispatchFrom');
-      if (!form.deliverTo.trim())             errs.add('deliverTo');
-    }
-    setStep1Errors(errs);
-    if (errs.size > 0) {
-      const fillable = Array.from(errs).filter(k => k !== 'stateCode');
-      if (fillable.length === 0) {
-        toast.error(
-          'Customer has no GST state code',
-          "State Code is taken from the customer's address. Open this customer's record, set the State, then reopen this form.",
-        );
-        return;
-      }
-      toast.error('Missing required fields', `Please fill: ${fillable.map(k => labels[k]).join(', ')}`);
-      return;
-    }
-
-    if (!isEdit) {
-      setDocChecking(true);
-      try {
-        const { data } = await api.get<{ data?: { ok?: boolean; message?: string | null } }>(
-          '/sales/proforma-invoices/party-docs-check',
-          { params: { customer_id: form.customerId, consignee_id: form.consigneeId } },
-        );
-        if (data?.data?.ok === false) {
-          toast.error(
-            'Documents pending',
-            data.data.message
-              ?? 'Upload the mandatory KYC / Due Diligence / Trade Licence documents for this customer and consignee before creating a PI.',
-          );
-          return;
-        }
-      } catch {
-      } finally {
-        setDocChecking(false);
-      }
-    }
-
-    setStep(2);
-  };
-
-  useEffect(() => {
-    if (!isEdit) return;
-    if (masters.loading) return;
-    let cancelled = false;
-    setHydrating(true);
-    api.get(`/sales/proforma-invoices/${editId}`)
-      .then(({ data }) => {
-        if (cancelled) return;
-        const r = data?.data;
-        if (!r) return;
-        setExistingCode(r.code ?? null);
-        setExistingDate(r.created_at ? formatDmy(r.created_at) : null);
-        setPiType(r.pi_type === 'without_shipment' ? 'without_shipment' : 'with_shipment');
-
-        const custRow = r.customer_id != null
-          ? masters.customersRaw.find(c => c.dbId === r.customer_id) : null;
-        const consRow = r.consignee_id != null
-          ? masters.consigneesRaw.find(c => c.dbId === r.consignee_id) : null;
-        const oppRow  = r.opp_id != null
-          ? masters.opportunitiesRaw.find(o => o.leadId === r.opp_id) : null;
-        const bankRow = r.bank_account_id != null
-          ? masters.banksRaw.find(b => b.dbId === r.bank_account_id) : null;
-
-        setForm({
-          docType:          r.doc_type ?? 'International',
-          opportunity:      oppRow ? `${oppRow.opp_code} – ${oppRow.sender_company}` : (r.opp_code ?? ''),
-          opportunityDate:  r.opportunity_date ? formatDmy(r.opportunity_date) : '',
-          customer:         custRow ? `${custRow.code} – ${custRow.company}` : (r.customer_name ?? ''),
-          consignee:        consRow ? `${consRow.code} – ${consRow.company}` : (r.consignee_name ?? ''),
-          bankName:         bankRow?.label ?? (r.bank_label ?? ''),
-          currency:         r.currency ?? '',
-          exchangeRate:     r.exchange_rate != null ? String(r.exchange_rate) : '',
-          incoTerm:         r.inco_term ?? '',
-          portOfLoading:    r.port_of_loading ?? '',
-          portOfDischarge:  r.port_of_discharge ?? '',
-          finalDestination: r.final_destination ?? '',
-          originCountry:    r.origin_country ?? '',
-          stateCode:        custRow?.stateCode || (r.state_code ?? ''),
-          dispatchFrom:     r.dispatch_from ?? '',
-          deliverTo:        r.deliver_to ?? '',
-          customerGstNo:    custRow?.gstNumber || (r.customer_gst_no ?? ''),
-          oppId:            r.opp_id ?? null,
-          customerId:       r.customer_id ?? null,
-          consigneeId:      r.consignee_id ?? null,
-          bankAccountId:    r.bank_account_id ?? null,
-        });
-
-        const items = (Array.isArray(r.items) ? r.items : [])
-          .filter((it: any) => it.product_id != null || (it.product_name ?? '').toString().trim() !== '');
-        setProducts(items.map((it: any, i: number) => ({
-          id:        Date.now() + i,
-          productId: it.product_id ?? null,
-          hsn:       it.hsn_code ?? null,
-          name:      it.product_name ?? '',
-          qty:       Number(it.quantity ?? 0),
-          rate:      Number(it.rate ?? 0),
-          taxPct:    Number(it.tax_pct ?? 0),
-        })));
-        setTerms(r.terms ?? '');
-        setShipping(Number(r.shipping ?? 0));
-      })
-      .catch(() => toast.error('Load failed', 'Could not load this PI for editing.'))
-      .finally(() => { if (!cancelled) setHydrating(false); });
-    return () => { cancelled = true; };
-  }, [editId, isEdit, masters.loading]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const submitPi = async () => {
-    if (saving) return;
-    if (!form.customerId) { toast.error('Customer required', 'Pick a customer before saving.'); return; }
-    if (!form.consigneeId) { setStep1Errors(prev => new Set(prev).add('consignee')); setStep(1); toast.error('Consignee required', 'Select a consignee before saving.'); return; }
-    if (products.length === 0) { toast.error('No products', 'Add at least one line item.'); return; }
-    if (terms.length > TERMS_MAX_LEN) { toast.error('Character limit reached', TERMS_LIMIT_MSG); return; }
-    setSaving(true);
-    const isDomestic = form.docType === 'Domestic';
-    try {
-      const payload = {
-        pi_type:             piType,
-        source_quotation_id: source?.id ?? null,
-        doc_type:            form.docType,
-        opp_id:              form.oppId,
-        customer_id:         form.customerId,
-        consignee_id:        form.consigneeId,
-        bank_account_id:     form.bankAccountId,
-        currency:            isDomestic ? 'INR' : (form.currency || null),
-        exchange_rate:       form.exchangeRate ? Number(form.exchangeRate) : null,
-        inco_term:           form.incoTerm        || null,
-        port_of_loading:     form.portOfLoading   || null,
-        port_of_discharge:   form.portOfDischarge || null,
-        final_destination:   form.finalDestination|| null,
-        origin_country:      form.originCountry   || null,
-        state_code:          form.stateCode       || null,
-        dispatch_from:       isDomestic ? (form.dispatchFrom  || null) : null,
-        deliver_to:          isDomestic ? (form.deliverTo     || null) : null,
-        customer_gst_no:     isDomestic ? (form.customerGstNo || null) : null,
-        shipping:            Number(shipping) || 0,
-        terms:               terms || null,
-        items: products.map(p => ({
-          product_id:   p.productId,
-          product_name: p.name,
-          hsn_code:     p.hsn,
-          quantity:     Number(p.qty),
-          rate:         Number(p.rate),
-          tax_pct:      Number(p.taxPct) || 0,
-        })),
-      };
-      if (isEdit) {
-        await api.put(`/sales/proforma-invoices/${editId}`, payload);
-        toast.success('PI Updated', `${existingCode ?? 'PI'} saved.`);
-      } else {
-        await api.post('/sales/proforma-invoices', payload);
-        toast.success('PI Created', source
-          ? `Converted ${source.qtNo} → new draft PI`
-          : 'Saved as draft for review');
-      }
-      onSubmit();
-    } catch (e: any) {
-      const data = e?.response?.data;
-      const msg = data?.message
-        ?? (data?.errors ? Object.values(data.errors).flat().join(' ') : 'Could not save the PI.');
-      toast.error('Save failed', String(msg));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const addProduct = () => {
-    if (!draft.name) {
-      toast.error('Product required', 'Please select a product from the dropdown first.');
-      return;
-    }
-    if (!(draft.qty > 0)) {
-      toast.error('Quantity required', 'Enter a quantity greater than 0.');
-      return;
-    }
-    if (!(draft.rate > 0)) {
-      toast.error('Rate required', 'Enter a product rate greater than 0.');
-      return;
-    }
-    const dup = draft.productId
-      ? products.some(p => p.productId === draft.productId)
-      : products.some(p => p.name === draft.name);
-    if (dup) {
-      toast.error('Already added', `${draft.name} is already in the list. Remove it first to change quantity or rate.`);
-      return;
-    }
-    setProducts(p => [...p, { ...draft, id: Date.now() }]);
-    setDraft({ id:0, productId:null, hsn:null, name:'', qty:0, rate:0, taxPct:0 });
-  };
-  const removeProduct = (id: number) => {
-    const removed = products.find(x => x.id === id);
-    setProducts(p => p.filter(x => x.id !== id));
-    toast.success('Product removed', removed?.name ? `${removed.name} removed from the list.` : 'Removed from the list.');
-  };
-
-  const subTotal = products.reduce((s, p) => s + calcRow(p).sub, 0);
-  const taxTotal = products.reduce((s, p) => s + calcRow(p).taxAmt, 0);
-  const grandTotal = subTotal + taxTotal + (Number(shipping) || 0);
-
-  return createPortal((
-    <div className="qpi-modal-backdrop">
-      <style>{SCOPED_CSS}</style>
-      <div className={`qpi-modal qpi-modal-purple${saving || docChecking ? ' qpi-modal-busy' : ''}`}>
-        <div className="qpi-modal-head qpi-modal-head-purple">
-          <div className="qpi-modal-head-left">
-            <div className="qpi-modal-head-icon"><IconFile /></div>
-            <div>
-              <div className="qpi-modal-title">
-                {isEdit ? 'Edit Proforma Invoice (PI)' : 'Create Proforma Invoice (PI)'}
-                {hydrating && <span style={{ marginLeft: 10, fontSize: 11, opacity: .8 }}>Loading…</span>}
-              </div>
-              <div className="qpi-modal-sub">
-                {isEdit
-                  ? 'Update the PI details below — saving overwrites the existing record.'
-                  : 'Fill in the details to generate a new proforma invoice'}
-              </div>
-            </div>
-          </div>
-          <div className="qpi-modal-head-right">
-            <div className="qpi-modal-pill qpi-modal-pill-purple">
-              <span className="qpi-modal-pill-label">PI No</span>
-              <span className="qpi-modal-pill-value">{existingCode ?? previewCode ?? 'Auto-assigned'}</span>
-            </div>
-            <div className="qpi-modal-pill qpi-modal-pill-purple">
-              <span className="qpi-modal-pill-label">PI Date</span>
-              <span className="qpi-modal-pill-value">{existingDate ?? formatDmy(new Date())}</span>
-            </div>
-            <button className="qpi-modal-close" onClick={onClose} disabled={saving || docChecking} aria-label="Close"><IconClose /></button>
-          </div>
-        </div>
-
-        <div className="qpi-modal-stepper">
-          <StepBadge n={1} title="Basic PI Details" subtitle="Document & party info" state={step >= 1 ? (step === 1 ? 'active' : 'done') : 'idle'} theme="purple" />
-          <div className="qpi-modal-step-divider" />
-          <StepBadge n={2} title="Product Details" subtitle="Items, pricing & totals" state={step === 2 ? 'active' : 'idle'} theme="purple" />
-        </div>
-
-        <div className="qpi-modal-body">
-          {step === 1 && (
-            hydrating ? <BasicFormSkeleton theme="purple" /> : (
-            <BasicForm
-              form={form} setForm={setForm}
-              masters={masters} theme="purple"
-              titleLabel="Basic PI Details" partyKind="PI"
-              lockParty={!!initialOpp || isEdit}
-              lockConsignee={isEdit || !!frozenConsigneeId}
-              lockDocType={isEdit}
-              errors={step1Errors}
-              clearError={(k) => setStep1Errors(prev => {
-                if (!prev.has(k)) return prev;
-                const next = new Set(prev); next.delete(k); return next;
-              })}
-            />
-            )
-          )}
-
-          {step === 2 && (
-            <ProductsStep
-              form={form}
-              products={products}
-              setProducts={setProducts}
-              removeProduct={removeProduct}
-              draft={draft}
-              setDraft={setDraft}
-              addProduct={addProduct}
-              terms={terms} setTerms={setTerms}
-              shipping={shipping} setShipping={setShipping}
-              subTotal={subTotal} grandTotal={grandTotal}
-              theme="purple"
-              titleLabel="PI"
-              productOptions={masters.products}
-              productsRaw={masters.productsRaw}
-              loadingProducts={masters.loading}
-              homeStateCode={masters.homeStateCode}
-              customerSegments={splitSegmentNames(
-                masters.customersRaw.find(c => c.dbId === form.customerId)?.segment
-              )}
-              customerSegmentIds={masters.customersRaw.find(c => c.dbId === form.customerId)?.segmentIds}
-            />
-          )}
-        </div>
-
-        <div className="qpi-modal-foot">
-          <div className="qpi-modal-foot-actions">
-            {step === 2 && (
-              <button className="qpi-btn-back" onClick={() => setStep(1)} disabled={saving || docChecking}>
-                ← Back
-              </button>
-            )}
-            {step === 1 ? (
-              <button
-                className="qpi-btn-next qpi-btn-next-purple"
-                onClick={() => void onSaveNext()}
-                disabled={hydrating || docChecking}
-              >
-                {docChecking && <span className="qpi-send-spin" />}
-                {docChecking ? 'Checking documents…' : 'Save & Next →'}
-              </button>
-            ) : (
-              <button className="qpi-btn-submit qpi-btn-submit-purple" onClick={submitPi} disabled={products.length === 0 || saving || hydrating}>
-                {saving && <span className="qpi-send-spin" />}
-                {saving
-                  ? (isEdit ? 'Updating…' : 'Saving…')
-                  : (isEdit ? '✓ Update PI' : '✓ Submit PI')}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  ), document.body);
-}
-
-function StepBadge(props: { n: number; title: string; subtitle: string; state: 'idle' | 'active' | 'done'; theme: 'teal' | 'purple' }) {
-  const { n, title, subtitle, state, theme } = props;
-  const icon = n === 1
-    ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
-    : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>;
-  return (
-    <div className={`qpi-step-badge qpi-step-${state} qpi-step-${theme}`}>
-      <div className="qpi-step-ico-wrap">
-        <div className="qpi-step-ico">{state === 'done' ? <IconCheck /> : icon}</div>
-        <div className="qpi-step-badge-num">{state === 'done' ? <IconCheck /> : n}</div>
-      </div>
-      <div className="qpi-step-text">
-        <div className="qpi-step-badge-title">{title}</div>
-        <div className="qpi-step-badge-sub">{subtitle}</div>
-      </div>
-      {state === 'active' && <span className="qpi-step-pill qpi-step-pill-active">In Progress</span>}
-      {state === 'done' && <span className="qpi-step-pill qpi-step-pill-done">Completed</span>}
-    </div>
-  );
-}
-
-function BasicFormSkeleton({ theme }: { theme: 'teal' | 'purple' }) {
-  return (
-    <>
-      <div className={`qpi-form-heading qpi-form-heading-${theme}`}>BASIC DETAILS</div>
-      <div className="qpi-form-grid">
-        {Array.from({ length: 13 }).map((_, i) => (
-          <div className="qpi-field" key={i}>
-            <span className="qpi-skel qpi-skel-label" />
-            <span className="qpi-skel qpi-skel-input" />
-          </div>
-        ))}
-      </div>
-      <div className="qpi-skel qpi-skel-note" />
-    </>
-  );
-}
-
-type OppOption = { value: string; label: string; row: LeadRow; badge?: MasterOpt['badge'] };
-
-function OpportunitySelect({
-  value, customerId, disabled, excludeWithPi, docType, onPick,
-}: {
-  value: string;
-  customerId: number | null;
-  disabled?: boolean;
-  excludeWithPi?: boolean;
-  docType?: 'International' | 'Domestic';
-  onPick: (oppValue: string, row: LeadRow | null) => void;
-}) {
-  const [open, setOpen]       = useState(false);
-  const [items, setItems]     = useState<Array<OppOption>>([]);
-  const [page, setPage]       = useState(1);
-  const [hasMore, setHasMore] = useState(true);
-  const [loading, setLoading] = useState(false);
-  const [search, setSearch]   = useState('');
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const [menuWidth, setMenuWidth] = useState<number | undefined>(undefined);
-  const [dropDir, setDropDir]     = useState<'up' | 'down'>('down');
-
-  const mapLead = (r: any): OppOption | null => {
-    const code = r.opp_code ?? r.opp_id ?? (r.id ? `OPP-${String(r.id).padStart(4, '0')}` : '');
-    const who  = (
-      r.customer?.company_name
-      || r.customer_company_name
-      || r.sender_company
-      || r.sender_name
-      || r.company
-      || ''
-    ).toString();
-    const label = code && who ? `${code} – ${who}` : (code || who || '');
-    if (!label) return null;
-    const dateSrc = r.query_time ?? r.created_at;
-    const row: LeadRow = {
-      leadId:         Number(r.id ?? 0),
-      opp_code:       code,
-      sender_company: who,
-      sender_country: r.sender_country_iso ?? r.sender_country ?? '',
-      date:           dateSrc ? formatDmy(dateSrc) : '',
-      customerDbId:   r.customer_id != null ? Number(r.customer_id) : (r.customer?.id != null ? Number(r.customer.id) : null),
-      consigneeDbId:  r.consignee_id != null ? Number(r.consignee_id) : (r.consignee?.id != null ? Number(r.consignee.id) : null),
-      currency:       r.currency ?? r.quote_currency ?? null,
-    };
-    const badge = partyScopeBadge(r.customer?.primary_address?.country);
-    return { value: label, label, row, badge };
-  };
-
-  const fetchPage = useCallback(async (pageNum: number, q: string, replace: boolean) => {
-    setLoading(true);
-    try {
-      const res = await api.get<any>('/sales/leads', {
-        params: {
-          page: pageNum, per_page: 50, with_counts: 0,
-          search:      q.trim() || undefined,
-          customer_id: customerId || undefined,
-          lead_ack_complete: 1,
-          exclude_with_pi: excludeWithPi ? 1 : undefined,
-          doc_scope:   docType || undefined,
-        },
-      });
-      const rows   = Array.isArray(res.data?.data) ? res.data.data : [];
-      const mapped = rows.map(mapLead).filter(Boolean) as Array<OppOption>;
-      setItems(prev => (replace ? mapped : [...prev, ...mapped]));
-      const lastPage = res.data?.pagination?.last_page ?? null;
-      setHasMore(lastPage != null ? pageNum < lastPage : mapped.length >= 50);
-      setPage(pageNum);
-    } catch {
-      if (replace) setItems([]);
-      setHasMore(false);
-    } finally {
-      setLoading(false);
-    }
-  }, [customerId, excludeWithPi, docType]);
-
-  useEffect(() => {
-    if (!open) return;
-    const t = setTimeout(() => { void fetchPage(1, search, true); }, search ? 300 : 0);
-    return () => clearTimeout(t);
-  }, [open, search, fetchPage]);
-  useEffect(() => { if (!open) setSearch(''); }, [open]);
-
-  useEffect(() => {
-    if (!open || !wrapRef.current) return;
-    const update = () => {
-      if (!wrapRef.current) return;
-      const rect = wrapRef.current.getBoundingClientRect();
-      setMenuWidth(rect.width);
-      const spaceBelow = window.innerHeight - rect.bottom;
-      setDropDir(spaceBelow < 280 && rect.top > spaceBelow ? 'up' : 'down');
-    };
-    update();
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, [open]);
-
-  const onScroll = () => {
-    const el = listRef.current;
-    if (!el || loading || !hasMore) return;
-    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 48) {
-      void fetchPage(page + 1, search, false);
-    }
-  };
-
-  return (
-    <div ref={wrapRef}>
-      <Dropdown
-        isOpen={open && !disabled}
-        toggle={() => { if (!disabled) setOpen(v => !v); }}
-        direction={dropDir}
-        className={`master-select-wrap${disabled ? ' disabled' : ''}`}
-      >
-        <DropdownToggle tag="button" type="button" disabled={disabled} className="master-select-toggle">
-          {value
-            ? <span className="master-select-value">{value}</span>
-            : <span className="master-select-placeholder">— Select Opportunity —</span>}
-          <i className="ri-arrow-down-s-line master-select-chev" />
-        </DropdownToggle>
-        <DropdownMenu
-          className="master-select-menu"
-          container="body"
-          strategy="fixed"
-          style={menuWidth ? { width: menuWidth, minWidth: menuWidth } : undefined}
-        >
-          <div className="master-select-search ui-search-abs" onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>
-            <i className="ri-search-line master-select-search-icon" />
-            <input
-              type="text"
-              className="master-select-search-input"
-              autoComplete="off"
-              placeholder="Search opportunities…"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              onKeyDown={e => e.stopPropagation()}
-              autoFocus
-            />
-            <SearchClear show={search} onClear={() => { setSearch(''); }} />
-          </div>
-          <div className="master-select-list" ref={listRef} onScroll={onScroll} style={{ maxHeight: 220, overflowY: 'auto' }}>
-            {items.length === 0 && !loading ? (
-              <div className="master-select-empty">
-                {search ? 'No results' : (
-                  docType ? (
-                    <>
-                      <div>No {docType} opportunities</div>
-                      <div style={{ fontSize: 10.5, opacity: 0.7, marginTop: 3, lineHeight: 1.45 }}>
-                        {docType === 'International'
-                          ? 'Every qualified opportunity belongs to an Indian customer. Switch Document Type to Domestic, or qualify a lead for a foreign customer.'
-                          : 'Every qualified opportunity belongs to a foreign customer. Switch Document Type to International, or qualify a lead for an Indian customer.'}
-                      </div>
-                    </>
-                  ) : 'No opportunities'
-                )}
-              </div>
-            ) : (
-              <>
-                {items.map(opt => (
-                  <DropdownItem
-                    key={opt.row.leadId}
-                    active={opt.value === value}
-                    onClick={() => onPick(opt.value, opt.row)}
-                    className="master-select-item"
-                  >
-                    <span className="master-select-value-text">{opt.label}</span>
-                    {opt.badge && <OptBadge b={opt.badge} staticPill />}
-                  </DropdownItem>
-                ))}
-                {loading && <div className="master-select-empty">Loading…</div>}
-                {!loading && !hasMore && items.length > 0 && (
-                  <div className="master-select-empty" style={{ fontSize: 10.5, opacity: 0.55 }}>— End of list —</div>
-                )}
-              </>
-            )}
-          </div>
-        </DropdownMenu>
-      </Dropdown>
-    </div>
-  );
-}
-
-function BasicForm(props: {
-  form: BasicFormState; setForm: Dispatch<SetStateAction<BasicFormState>>;
-  masters: LoadedMasters;
-  theme: 'teal' | 'purple'; titleLabel: string; partyKind: 'Quotation' | 'PI';
-  errors?: Set<string>;
-  clearError?: (k: string) => void;
-  lockParty?: boolean;
-  lockConsignee?: boolean;
-  lockDocType?: boolean;
-}) {
-  const { form, setForm, masters, theme, partyKind, errors, clearError, lockParty, lockConsignee, lockDocType } = props;
-  const hasError = (k: string) => errors?.has(k) ?? false;
-  const set = <K extends keyof BasicFormState>(k: K, v: BasicFormState[K]) => {
-    setForm({ ...form, [k]: v });
-    if (v && clearError) clearError(k as string);
-  };
-
-  const withCurrent = (opts: MasterOpt[], value: string): MasterOpt[] =>
-    value && !opts.find(o => o.value === value) ? [...opts, { value, label: value }] : opts;
-
-  const labelCode = (label: string) => (label || '').split(' – ')[0]?.trim() ?? '';
-
-  const selectedCustomerRow = useMemo<CustomerRow | null>(() => {
-    if (!form.customer) return null;
-    const code = labelCode(form.customer);
-    return masters.customersRaw.find(c => c.code === code) ?? null;
-  }, [form.customer, masters.customersRaw]);
-
-
-  const isIndiaCountry = (c?: string | null): boolean => {
-    const v = (c ?? '').trim().toLowerCase();
-    return v === 'india' || v === 'in' || v === 'ind';
-  };
-  const custCountry = (
-    (form.customerId != null ? masters.customersRaw.find(c => c.dbId === form.customerId) : null)
-      ?? selectedCustomerRow
-  )?.country?.trim() ?? '';
-  const forcedDocType: 'International' | 'Domestic' | null =
-    custCountry === '' ? null : (isIndiaCountry(custCountry) ? 'Domestic' : 'International');
-  useEffect(() => {
-    if (lockDocType || !forcedDocType) return;
-    setForm(f => (f.docType === forcedDocType ? f : { ...f, docType: forcedDocType }));
-  }, [forcedDocType, lockDocType, setForm]);
-
-
-  const consigneesForCustomer = useMemo(() => {
-    if (!selectedCustomerRow) return masters.consignees;
-    const matchValues = new Set(
-      masters.consigneesRaw
-        .filter(c => c.customerDbIds.includes(selectedCustomerRow.dbId))
-        .map(c => `${c.code} – ${c.company}`)
-    );
-    return masters.consignees.filter(opt => matchValues.has(opt.value));
-  }, [selectedCustomerRow, masters.consignees, masters.consigneesRaw]);
-
-  const filteredConsignees = useMemo(
-    () => consigneesForCustomer.filter(o => !o.badge?.text || o.badge.text === form.docType),
-    [consigneesForCustomer, form.docType],
-  );
-
-  const onOpportunityChange = (oppValue: string, providedRow?: LeadRow | null) => {
-    const code = labelCode(oppValue);
-    const row  = providedRow ?? masters.opportunitiesRaw.find(o => o.opp_code === code);
-    if (!row) { setForm({ ...form, opportunity: oppValue, oppId: null }); return; }
-
-    let nextCustomer  = form.customer;
-    let nextConsignee = form.consignee;
-    let nextCurrency  = form.currency;
-    let nextCustomerId: number | null  = form.customerId;
-    let nextConsigneeId: number | null = form.consigneeId;
-    let nextGstNo     = form.customerGstNo;
-    let nextStateCode = form.stateCode;
-
-    const custRow = (row.customerDbId != null
-      ? masters.customersRaw.find(c => c.dbId === row.customerDbId)
-      : null)
-      ?? masters.customersRaw.find(c =>
-        c.company && row.sender_company &&
-        c.company.trim().toLowerCase() === row.sender_company.trim().toLowerCase());
-
-    if (custRow) {
-      nextCustomer    = `${custRow.code} – ${custRow.company}`;
-      nextCustomerId  = custRow.dbId;
-      if (custRow.currency) nextCurrency = custRow.currency;
-      nextGstNo     = custRow.gstNumber;
-      nextStateCode = custRow.stateCode;
-    }
-
-    if (row.currency) nextCurrency = row.currency;
-
-    if (row.consigneeDbId != null) {
-      const conRow = masters.consigneesRaw.find(c => c.dbId === row.consigneeDbId);
-      if (conRow) {
-        nextConsignee   = `${conRow.code} – ${conRow.company}`;
-        nextConsigneeId = conRow.dbId;
-      }
-    } else if (custRow) {
-      const mine = masters.consigneesRaw.filter(c => c.customerDbIds.includes(custRow.dbId));
-      if (mine.length === 1) {
-        nextConsignee   = `${mine[0].code} – ${mine[0].company}`;
-        nextConsigneeId = mine[0].dbId;
-      } else if (mine.length === 0) {
-        nextConsignee   = '';
-        nextConsigneeId = null;
-      }
-    }
-
-    setForm({
-      ...form,
-      opportunity:     oppValue,
-      opportunityDate: row.date || form.opportunityDate,
-      customer:        nextCustomer,
-      customerId:      nextCustomerId,
-      consignee:       nextConsignee,
-      consigneeId:     nextConsigneeId,
-      currency:        nextCurrency,
-      originCountry:   row.sender_country || form.originCountry,
-      oppId:           row.leadId ?? form.oppId,
-      customerGstNo:   nextGstNo,
-      stateCode:       nextStateCode,
-    });
-    if (nextStateCode) clearError?.('stateCode');
-  };
-
-  const onCustomerChange = (custValue: string) => {
-    const cust = masters.customersRaw.find(c => c.code === labelCode(custValue));
-    let nextOpportunity = form.opportunity;
-    let nextConsignee   = form.consignee;
-    let nextCurrency    = form.currency;
-    let nextOppId: number | null       = form.oppId;
-    let nextConsigneeId: number | null = form.consigneeId;
-    let nextGstNo     = '';
-    let nextStateCode = '';
-
-    if (cust) {
-      if (cust.currency) nextCurrency = cust.currency;
-
-      nextGstNo     = cust.gstNumber;
-      nextStateCode = cust.stateCode;
-
-      const oppRow = masters.opportunitiesRaw.find(o => o.opp_code === labelCode(form.opportunity));
-      const oppMatches = oppRow && (
-        oppRow.customerDbId === cust.dbId ||
-        (oppRow.sender_company && oppRow.sender_company.trim().toLowerCase() === cust.company.trim().toLowerCase())
-      );
-      if (oppRow && !oppMatches) { nextOpportunity = ''; nextOppId = null; }
-
-      const mine = masters.consigneesRaw.filter(c => c.customerDbIds.includes(cust.dbId));
-      const stillValid = mine.find(c => `${c.code} – ${c.company}` === form.consignee);
-      if (mine.length === 1) {
-        nextConsignee   = `${mine[0].code} – ${mine[0].company}`;
-        nextConsigneeId = mine[0].dbId;
-      } else if (!stillValid) {
-        nextConsignee   = '';
-        nextConsigneeId = null;
-      } else {
-        nextConsigneeId = stillValid.dbId;
-      }
-    }
-
-    setForm({
-      ...form,
-      customer:      custValue,
-      customerId:    cust?.dbId ?? null,
-      opportunity:   nextOpportunity,
-      oppId:         nextOppId,
-      consignee:     nextConsignee,
-      consigneeId:   nextConsigneeId,
-      currency:      nextCurrency,
-      customerGstNo: nextGstNo,
-      stateCode:     nextStateCode,
-    });
-    if (nextStateCode) clearError?.('stateCode');
-  };
-
-  const onConsigneeChange = (v: string) => {
-    const c = masters.consigneesRaw.find(c => `${c.code} – ${c.company}` === v);
-    setForm({ ...form, consignee: v, consigneeId: c?.dbId ?? null });
-  };
-  const onBankChange = (v: string) => {
-    const b = masters.banksRaw.find(b => b.label === v);
-    setForm({ ...form, bankName: v, bankAccountId: b?.dbId ?? null });
-  };
-
-  useEffect(() => {
-    if (masters.loading || !form.customerId) return;
-    if (form.customerGstNo && form.stateCode) return;
-    const cust = masters.customersRaw.find(c => c.dbId === form.customerId);
-    if (!cust) return;
-    setForm(f => ({
-      ...f,
-      customerGstNo: f.customerGstNo || cust.gstNumber,
-      stateCode:     f.stateCode     || cust.stateCode,
-    }));
-  }, [masters.loading, masters.customersRaw, form.customerId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!form.oppId) return;
-    let cancelled = false;
-    api.get<{ status: boolean; data: Array<any> }>(`/sales/leads/${form.oppId}/products`)
-      .then(({ data }) => {
-        if (cancelled) return;
-        const rows = Array.isArray(data?.data) ? data.data : [];
-        const ccy = rows.map((r: any) => r.currency).find((c: any) => c);
-        if (ccy) setForm((f) => ({ ...f, currency: ccy }));
-      })
-      .catch(() => {  });
-    return () => { cancelled = true; };
-  }, [form.oppId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  return (
-    <>
-      <div className={`qpi-form-heading qpi-form-heading-${theme}`}>BASIC {partyKind === 'PI' ? 'PI' : 'QUOTATION'} DETAILS</div>
-
-      <div className="qpi-form-grid">
-        <Field label="Document Type" required>
-          {lockDocType || forcedDocType ? (
-            <input className="qpi-input qpi-input-readonly" value={form.docType} readOnly
-              title={lockDocType
-                ? "Document Type can't be changed when editing — create a new document to switch International / Domestic."
-                : `Fixed by the customer's country (${custCountry}) — a ${forcedDocType === 'Domestic' ? 'domestic (Indian)' : 'foreign'} customer only gets ${forcedDocType} documents.`} />
-          ) : (
-          <MasterSelect
-            value={form.docType}
-            placeholder="— Select —"
-            options={[{ value: 'International', label: 'International' }, { value: 'Domestic', label: 'Domestic' }]}
-            onChange={(v) => set('docType', v)}
+      {signFor && (
+        <Suspense fallback={null}>
+          <ShipmentDocSendForSignature
+            vault="Customer"
+            target={signFor}
+            onClose={() => setSignFor(null)}
+            onSent={() => { setSignFor(null); setSigTick(t => t + 1); }}
           />
-          )}
-        </Field>
-        <Field label="Opportunity">
-          {lockParty ? (
-            <input className="qpi-input qpi-input-readonly" value={form.opportunity} readOnly title="Fixed by the lead this was opened from" />
-          ) : (
-            <OpportunitySelect
-              value={form.opportunity}
-              customerId={form.customerId}
-              excludeWithPi
-              docType={form.docType === 'International' || form.docType === 'Domestic' ? form.docType : undefined}
-              onPick={(val, row) => onOpportunityChange(val, row)}
-            />
-          )}
-        </Field>
-        <Field label="Opportunity Date">
-          <input className="qpi-input qpi-input-readonly" value={form.opportunityDate} readOnly />
-        </Field>
-
-        <Field label="Customer" required error={hasError('customer')}>
-          {lockParty ? (
-            <input className="qpi-input qpi-input-readonly" value={form.customer} readOnly title="Fixed by the lead this was opened from" />
-          ) : (
-            <MasterSelect
-              key={`cust-${masters.customers.length}-${form.docType}`}
-              value={form.customer}
-              loading={masters.loading}
-              placeholder="— Select Customer —"
-              options={withCurrent(masters.customers.filter(o => !o.badge?.text || o.badge.text === form.docType), form.customer)}
-              onChange={(v) => { onCustomerChange(v); if (v) clearError?.('customer'); }}
-            />
-          )}
-        </Field>
-        <Field label="Consignee" required error={hasError('consignee')}>
-          {lockConsignee ? (
-            <input className="qpi-input qpi-input-readonly" value={form.consignee} readOnly title="Fixed by the lead this was opened from" />
-          ) : (
-            <MasterSelect
-              key={`cons-${filteredConsignees.length}-${form.customer}-${form.docType}`}
-              value={form.consignee}
-              loading={masters.loading}
-              placeholder={form.customer
-                ? (filteredConsignees.length === 0
-                    ? (consigneesForCustomer.length > 0
-                        ? `No ${form.docType} consignee for this customer`
-                        : 'No consignees for this customer')
-                    : '— Select Consignee —')
-                : '— Select Consignee —'}
-              options={withCurrent(filteredConsignees, form.consignee)}
-              onChange={(v) => { onConsigneeChange(v); if (v) clearError?.('consignee'); }}
-            />
-          )}
-        </Field>
-        <Field label="Bank Name" required error={hasError('bankName')}>
-          <MasterSelect
-            key={`bank-${masters.banks.length}`}
-            value={form.bankName}
-            loading={masters.loading}
-            placeholder="— Select Bank —"
-            options={withCurrent(masters.banks, form.bankName)}
-            onChange={(v) => { onBankChange(v); if (v) clearError?.('bankName'); }}
-          />
-        </Field>
-
-        {form.docType === 'Domestic' ? (
-          <>
-            <Field label="State Code" required error={hasError('stateCode')}>
-              <input
-                className="qpi-input qpi-input-readonly"
-                value={form.stateCode}
-                readOnly
-                tabIndex={-1}
-                placeholder={!form.customerId
-                  ? 'Select a customer'
-                  : (masters.loading ? 'Loading…' : 'No state code on this customer')}
-                title={form.customerId && !form.stateCode
-                  ? "This customer's address has no GST state code — set the State on the Customer record."
-                  : 'GST state code — auto-fetched from the customer'}
-              />
-            </Field>
-            <Field label="Customer GST No">
-              <input
-                className="qpi-input qpi-input-readonly"
-                value={form.customerGstNo}
-                readOnly
-                tabIndex={-1}
-                placeholder={form.customerId ? 'No GST number on this customer' : 'Select a customer'}
-                title={form.customerId
-                  ? 'Auto-fetched from the customer master — edit it on the Customer record.'
-                  : undefined}
-              />
-            </Field>
-            <Field label="Dispatch From" required error={hasError('dispatchFrom')}>
-              <input
-                className="qpi-input"
-                value={form.dispatchFrom}
-                maxLength={255}
-                placeholder="Enter dispatch location"
-                onChange={(e) => set('dispatchFrom', e.target.value)}
-              />
-            </Field>
-            <Field label="Deliver To" required error={hasError('deliverTo')}>
-              <input
-                className="qpi-input"
-                value={form.deliverTo}
-                maxLength={255}
-                placeholder="Enter delivery location"
-                onChange={(e) => set('deliverTo', e.target.value)}
-              />
-            </Field>
-          </>
-        ) : (
-          <>
-            <Field label="Currency" required>
-              {form.opportunity ? (
-                <input
-                  className="qpi-input qpi-input-readonly"
-                  value={form.currency || ''}
-                  readOnly
-                  placeholder="Auto — from the opportunity's products"
-                  title="Currency is taken from the opportunity's products and cannot be changed here."
-                  style={{ cursor: 'not-allowed' }}
-                />
-              ) : (
-                <MasterSelect
-                  key={`cur-${masters.currencies.length}`}
-                  value={form.currency}
-                  loading={masters.loading}
-                  placeholder="— Select Currency —"
-                  options={withCurrent(
-                    masters.currencies.filter((o) => currencyCode(o.value) !== 'INR'),
-                    form.currency,
-                  )}
-                  onChange={(v) => set('currency', v)}
-                />
-              )}
-            </Field>
-            <Field label="Exchange Rate">
-              <input
-                className="qpi-input"
-                placeholder="Enter exchange rate"
-                inputMode="decimal"
-                value={form.exchangeRate}
-                onChange={(e) => {
-                  let v = e.target.value.replace(/[^0-9.]/g, '');
-                  const dot = v.indexOf('.');
-                  if (dot !== -1) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, '');
-                  set('exchangeRate', v);
-                }}
-              />
-            </Field>
-            <Field label="INCO Term" required error={hasError('incoTerm')}>
-              <MasterSelect
-                key={`inco-${masters.incoterms.length}`}
-                value={form.incoTerm}
-                loading={masters.loading}
-                placeholder="— Select INCO Term —"
-                options={withCurrent(masters.incoterms, form.incoTerm)}
-                onChange={(v) => set('incoTerm', v)}
-              />
-            </Field>
-
-            <Field label="Port of Loading" required error={hasError('portOfLoading')}>
-              <MasterSelect
-                key={`pol-${masters.ports.length}`}
-                value={form.portOfLoading}
-                loading={masters.loading}
-                placeholder="— Select Port —"
-                options={withCurrent(masters.ports, form.portOfLoading)}
-                onChange={(v) => set('portOfLoading', v)}
-              />
-            </Field>
-            <Field label="Port of Discharge" required error={hasError('portOfDischarge')}>
-              <MasterSelect
-                key={`pod-${masters.portsDischarge.length}`}
-                value={form.portOfDischarge}
-                loading={masters.loading}
-                placeholder="— Select Port —"
-                options={withCurrent(masters.portsDischarge, form.portOfDischarge)}
-                onChange={(v) => set('portOfDischarge', v)}
-              />
-            </Field>
-            <Field label="Final Destination" required error={hasError('finalDestination')}>
-              <input
-                className="qpi-input"
-                placeholder="Enter final destination"
-                maxLength={100}
-                value={form.finalDestination}
-                onChange={(e) => { const v = e.target.value; set('finalDestination', v.charAt(0).toUpperCase() + v.slice(1)); }}
-              />
-            </Field>
-
-            <Field label="Origin Country" required error={hasError('originCountry')}>
-              <MasterSelect
-                key={`oc-${masters.countries.length}`}
-                value={form.originCountry}
-                loading={masters.loading}
-                placeholder="— Select Country —"
-                options={withCurrent(masters.countries, form.originCountry)}
-                onChange={(v) => set('originCountry', v)}
-              />
-            </Field>
-          </>
-        )}
-      </div>
-
-      <div className={`qpi-note qpi-note-${theme}`}>
-        <div className="qpi-note-head">
-          <span className="qpi-note-icon"><IconWarn /></span>
-          <span className="qpi-note-title">Note</span>
-        </div>
-        <div className="qpi-note-body">
-          <div className="qpi-note-line">
-            <strong>Without Opportunity:</strong> You can create a general {partyKind === 'PI' ? 'PI' : 'quotation'} by directly selecting the customer; ensure the customer is fully created in the system. You do not need to select an Opportunity.
-          </div>
-          <div className="qpi-note-line">
-            <strong>With Opportunity:</strong> Customer and Consignee must be mapped to the selected Opportunity (mandatory).
-          </div>
-        </div>
-      </div>
-    </>
-  );
-}
-
-function Field(props: { label: string; required?: boolean; error?: boolean; children: React.ReactNode }) {
-  return (
-    <div className={`qpi-field${props.error ? ' has-error' : ''}`}>
-      <label className="qpi-field-label">
-        {props.label}
-        {props.required && <span className="qpi-req-star"> *</span>}
-      </label>
-      {props.children}
-      {props.error && (
-        <span className="qpi-field-error-msg">This field is required</span>
+        </Suspense>
       )}
-    </div>
+    </MasterPage>
   );
 }
-
-function ProductsStep(props: {
-  form: BasicFormState;
-  products: ProductRow[];
-  setProducts: (p: ProductRow[]) => void;
-  removeProduct: (id: number) => void;
-  draft: ProductRow; setDraft: (d: ProductRow) => void;
-  addProduct: () => void;
-  terms: string; setTerms: (s: string) => void;
-  shipping: number; setShipping: (n: number) => void;
-  subTotal: number; grandTotal: number;
-  theme: 'teal' | 'purple';
-  titleLabel: string;
-  productOptions: MasterOpt[];
-  productsRaw:    ProductMasterRow[];
-  loadingProducts: boolean;
-  homeStateCode: string;
-  customerSegments: string[];
-  customerSegmentIds?: number[];
-}) {
-  const { form, products, removeProduct, draft, setDraft, addProduct, terms, setTerms, shipping, setShipping, subTotal, grandTotal, theme,
-          productOptions, productsRaw, loadingProducts, homeStateCode, customerSegments, customerSegmentIds } = props;
-  const toast = useToast();
-
-  const termsToastAt = useRef(0);
-  const onTermsChange = (next: string) => {
-    if (next.length > TERMS_MAX_LEN) {
-      setTerms(next.slice(0, TERMS_MAX_LEN));
-      const now = performance.now();
-      if (now - termsToastAt.current > 3000) {
-        termsToastAt.current = now;
-        toast.error('Character limit reached', TERMS_LIMIT_MSG);
-      }
-      return;
-    }
-    setTerms(next);
-  };
-
-  const [allowedProductIds, setAllowedProductIds] = useState<Set<number> | null>(null);
-  const [leadPriceMap, setLeadPriceMap] = useState<Map<number, { rate: number; qty: number }>>(new Map());
-  const [latestQuotedMap, setLatestQuotedMap] = useState<Map<number, number>>(new Map());
-  const [loadingLeadProducts, setLoadingLeadProducts] = useState(false);
-  const [resolvedOppId, setResolvedOppId] = useState<unknown>(undefined);
-
-  useEffect(() => {
-    if (!form.oppId) {
-      setAllowedProductIds(null);
-      setLeadPriceMap(new Map());
-      setLatestQuotedMap(new Map());
-      setResolvedOppId(form.oppId);
-      return;
-    }
-    let cancelled = false;
-    setLoadingLeadProducts(true);
-    Promise.all([
-      api.get<{ status: boolean; data: Array<any> }>(`/sales/leads/${form.oppId}/products`),
-      api.get<{ status: boolean; data: Array<any> }>(`/sales/leads/${form.oppId}/shared-prices`)
-        .catch(() => ({ data: { data: [] } })),
-    ])
-      .then(([prodRes, sharedRes]) => {
-        if (cancelled) return;
-        const rows = Array.isArray(prodRes.data?.data) ? prodRes.data.data : [];
-        const ids = new Set<number>();
-        const priceMap = new Map<number, { rate: number; qty: number }>();
-        rows.forEach((r) => {
-          const pid = Number(r.product_id ?? 0);
-          if (!pid) return;
-          ids.add(pid);
-          priceMap.set(pid, {
-            rate: Number(r.target_price ?? 0),
-            qty:  Number(r.quantity     ?? 0),
-          });
-        });
-        const sharedRows = Array.isArray(sharedRes.data?.data) ? sharedRes.data.data : [];
-        const quotedMap = new Map<number, number>();
-        const quotedIds = new Set<number>();
-        sharedRows.forEach((s) => {
-          const pid = Number(s.product_id ?? 0);
-          const price = Number(s.quoted_price ?? 0);
-          if (pid && price > 0 && !quotedMap.has(pid)) quotedMap.set(pid, price);
-          if (pid) quotedIds.add(pid);
-        });
-        setAllowedProductIds(quotedIds.size > 0 ? quotedIds : ids);
-        setLeadPriceMap(priceMap);
-        setLatestQuotedMap(quotedMap);
-      })
-      .catch(() => {
-        if (!cancelled) { setAllowedProductIds(null); setLeadPriceMap(new Map()); setLatestQuotedMap(new Map()); }
-      })
-      .finally(() => { if (!cancelled) { setLoadingLeadProducts(false); setResolvedOppId(form.oppId); } });
-    return () => { cancelled = true; };
-  }, [form.oppId]);
-
-  const leadProductsPending = !!form.oppId && resolvedOppId !== form.oppId;
-
-  const customerSegmentKey = customerSegments.join('|').toLowerCase() + '#' + (customerSegmentIds ?? []).join(',');
-
-  const visibleProductOptions = useMemo(() => {
-    if (leadProductsPending) return [];
-
-    let opts = productOptions;
-
-    if (allowedProductIds) {
-      const allowedLabels = new Set(
-        productsRaw.filter(p => allowedProductIds.has(p.dbId))
-                   .map(p => `${p.code} – ${p.name}`)
-      );
-      opts = opts.filter(o => allowedLabels.has(o.value));
-    }
-
-    const segmentSet = new Set(customerSegments.map(s => s.toLowerCase()));
-    opts = opts.map(o => {
-      const code = (o.value || '').split(' – ')[0]?.trim() ?? '';
-      const prodRow = productsRaw.find(pr => pr.code === code);
-      const seg = prodRow?.segment;
-      if (!seg) return o;
-      const short = seg.length > 24 ? `${seg.slice(0, 24)}…` : seg;
-      const badge = { text: short, tone: 'violet' as const, title: segmentLabel(seg, prodRow?.segmentReg), reg: prodRow?.segmentReg ?? null };
-      const offSegment = customerSegmentIds?.length
-        ? prodRow?.segmentId != null && !customerSegmentIds.includes(Number(prodRow.segmentId))
-        : segmentSet.size > 0 && !segmentSet.has(seg.toLowerCase());
-      const fullLabel = `${o.label} · ${segmentLabel(seg, prodRow?.segmentReg)}`;
-      return offSegment
-        ? { ...o, badge, fullLabel, disabled: true, disabledReason: 'Customer and product segment must match.' }
-        : { ...o, badge, fullLabel };
-    });
-
-    const addedIds = new Set(
-      products.map(p => p.productId).filter((id): id is number => id != null)
-    );
-    if (addedIds.size > 0) {
-      opts = opts.filter(o => {
-        const code = (o.value || '').split(' – ')[0]?.trim() ?? '';
-        const master = productsRaw.find(pr => pr.code === code);
-        return !master || !addedIds.has(master.dbId);
-      });
-    }
-
-    return opts;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [leadProductsPending, allowedProductIds, productOptions, productsRaw, products, customerSegmentKey]);
-
-  const anyProductsLoading = loadingProducts || loadingLeadProducts || leadProductsPending;
-  const showAddProductRow  = !anyProductsLoading && visibleProductOptions.length > 0;
-
-  const isIntl = form.docType === 'International';
-  const intra = isIntraState(form.stateCode, homeStateCode);
-  const taxColCount = isIntl ? 2 : (intra ? 4 : 2);
-  const colWidths = isIntl
-    ? ['29%', '7%', '11%', '7%', '11%', '12%', '12%', '11%']
-    : intra
-      ? ['19%', '7%', '10%', '7%', '7%', '10%', '10%', '11%', '8%', '11%']
-      : ['25%', '8%', '11%', '9%', '12%', '12%', '12%', '11%'];
-  const zeroTaxLines = useMemo(
-    () => (isIntl ? [] : products.filter(p => !(p.taxPct > 0))),
-    [isIntl, products],
-  );
-  const taxTotals = useMemo(() => {
-    let cgst = 0, sgst = 0, igst = 0;
-    products.forEach(p => {
-      const t = splitTax(p, intra);
-      cgst += t.cgstA; sgst += t.sgstA; igst += t.igstA;
-    });
-    return { cgst, sgst, igst };
-  }, [products, intra]);
-  const onProductPick = (label: string) => {
-    const code = (label || '').split(' – ')[0]?.trim() ?? '';
-    const p = productsRaw.find(pr => pr.code === code);
-    if (!p) {
-      setDraft({ ...draft, name: label, productId: null, hsn: null });
-      return;
-    }
-    const leadPrice = leadPriceMap.get(p.dbId);
-    const latestQuoted = latestQuotedMap.get(p.dbId);
-    const samePick = draft.productId === p.dbId;
-    setDraft({
-      ...draft,
-      name:      `${p.code} – ${p.name}`,
-      productId: p.dbId,
-      hsn:       p.hsn,
-      qty:    samePick && draft.qty  > 0 ? draft.qty  : (leadPrice?.qty ?? 0),
-      rate:   samePick && draft.rate > 0 ? draft.rate : (latestQuoted ?? leadPrice?.rate ?? p.rate),
-      taxPct: isIntl ? 0 : p.taxPct,
-    });
-  };
-
-  return (
-    <>
-      <div className={`qpi-form-heading qpi-form-heading-${theme}`}>ORDER SUMMARY</div>
-
-      <div className={`qpi-order-summary qpi-order-summary-${theme}`}>
-
-
-
-        <SummaryItem label="Opportunity ID"    value={(form.opportunity.split(' – ')[0] || form.opportunity)} />
-        <SummaryItem label="Opportunity Date"  value={form.opportunityDate} />
-        <SummaryItem label="Customer ID"       value={form.customer.split(' – ')[0] || ''} />
-        <SummaryItem label="Customer Name"     value={form.customer.split(' – ')[1] || form.customer} />
-        {form.docType !== 'International' && <SummaryItem label="Customer GST No" value={form.customerGstNo} />}
-        <SummaryItem label="Consignee ID"      value={form.consignee.split(' – ')[0] || ''} />
-        <SummaryItem label="Consignee Name"    value={form.consignee.split(' – ')[1] || form.consignee} />
-        <SummaryItem label="Document Type"     value={form.docType} />
-        <SummaryItem label="Bank Name"         value={form.bankName} />
-        {form.docType === 'International' ? (
-          <>
-            <SummaryItem label="Currency"          value={form.currency} />
-            <SummaryItem label="Exchange Rate"     value={form.exchangeRate} />
-            <SummaryItem label="INCO Term"         value={form.incoTerm} />
-            <SummaryItem label="Port of Loading"   value={form.portOfLoading} />
-            <SummaryItem label="Port of Discharge" value={form.portOfDischarge} />
-            <SummaryItem label="Final Destination" value={form.finalDestination} />
-            <SummaryItem label="Origin Country"    value={form.originCountry} />
-          </>
-        ) : (
-          <>
-            <SummaryItem label="State Code"      value={form.stateCode} />
-            <SummaryItem label="Dispatch From"   value={form.dispatchFrom} />
-            <SummaryItem label="Deliver To"      value={form.deliverTo} />
-            <SummaryItem
-              label="Place of Supply"
-              value={intra ? 'Intra-state — CGST + SGST' : 'Inter-state — IGST'}
-            />
-          </>
-        )}
-      </div>
-
-      {products.length === 0 && (
-        <div className="qpi-product-warn">
-          <span className="qpi-product-warn-icon"><IconWarn /></span>
-          At least 1 product is required to proceed
-        </div>
-      )}
-
-      {zeroTaxLines.length > 0 && (
-        <div className="qpi-product-warn">
-          <span className="qpi-product-warn-icon"><IconWarn /></span>
-          No GST % set on {zeroTaxLines.map(p => p.name.split(' – ')[0] || p.name).join(', ')} — {zeroTaxLines.length === 1 ? 'this line is' : 'these lines are'} quoted tax-free.
-          {' '}Tax comes from the product master; set the GST on the product record to change it.
-        </div>
-      )}
-
-      <div className="qpi-products-wrap">
-        <table className={`qpi-products-table qpi-pt-${theme}${!isIntl && intra ? ' qpi-products-table--wide' : ''}`}>
-          <colgroup>
-            {colWidths.map((w, i) => <col key={i} style={{ width: w }} />)}
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Product Name</th>
-              <th>Qty</th>
-              <th>Product Rate</th>
-              {isIntl ? (
-                <><th>Tax %</th><th>Tax Amount</th></>
-              ) : intra ? (
-                <><th>CGST (%)</th><th>SGST (%)</th><th>CGST Amount</th><th>SGST Amount</th></>
-              ) : (
-                <><th>IGST (%)</th><th>IGST Amount</th></>
-              )}
-              <th>Rate with Tax</th>
-              <th>Amount</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {products.map(p => {
-              const c = calcRow(p);
-              const t = splitTax(p, intra);
-              return (
-                <tr key={p.id}>
-                  <td><Tooltip label={displayProductLabel(p.name)} themed maxWidth={420}><div className="qpi-prodname-cell">{displayProductLabel(p.name)}</div></Tooltip></td>
-                  <td>{p.qty}</td>
-                  <td>{p.rate.toFixed(2)}</td>
-                  {isIntl ? (
-                    <><td>{p.taxPct}</td><td>{c.taxUnit.toFixed(2)}</td></>
-                  ) : intra ? (
-                    <>
-                      <td>{t.cgstP}</td>
-                      <td>{t.sgstP}</td>
-                      <td>{t.cgstAU.toFixed(2)}</td>
-                      <td>{t.sgstAU.toFixed(2)}</td>
-                    </>
-                  ) : (
-                    <>
-                      <td>{t.igstP}</td>
-                      <td>{t.igstAU.toFixed(2)}</td>
-                    </>
-                  )}
-                  <td>{c.rateWithTax.toFixed(2)}</td>
-                  <td className="qpi-amt">{c.amount.toFixed(2)}</td>
-                  <td>
-                    <Tooltip label="Remove product">
-                      <button className="qpi-prod-remove" onClick={() => removeProduct(p.id)} aria-label="Remove product"><IconTrash /></button>
-                    </Tooltip>
-                  </td>
-                </tr>
-              );
-            })}
-            {anyProductsLoading && products.length === 0 && Array.from({ length: 3 }).map((_, r) => (
-              <tr key={`sk-${r}`} className="qpi-products-skel-row">
-                {Array.from({ length: taxColCount + 5 }).map((_, c) => (
-                  <td key={c}><span className="qpi-skel" style={{ width: c === 0 ? '78%' : '58%' }} /></td>
-                ))}
-              </tr>
-            ))}
-            {showAddProductRow && (
-            <tr className="qpi-products-input-row">
-              <td>
-                <MasterSelect
-                  key={`prod-${visibleProductOptions.length}-${form.oppId ?? 'all'}`}
-                  value={draft.name}
-                  placeholder={
-                    loadingProducts || loadingLeadProducts || leadProductsPending
-                      ? 'Loading products…'
-                      : (form.oppId && visibleProductOptions.length === 0
-                          ? 'No products mapped to this opportunity'
-                          : '— Select Product —')
-                  }
-                  options={draft.name && !visibleProductOptions.find(o => o.value === draft.name)
-                    ? [...visibleProductOptions, { value: draft.name, label: displayProductLabel(draft.name) }]
-                    : visibleProductOptions}
-                  onChange={onProductPick}
-                  onDisabledClick={() => toast.warning('Segment mismatch', 'Customer and product segment must match to add.')}
-                />
-              </td>
-              <td><input className="qpi-input qpi-input-num" type="number" min="0" value={draft.qty || ''} onChange={(e) => setDraft({ ...draft, qty: Number(e.target.value) })} /></td>
-              <td><input className="qpi-input qpi-input-num" type="number" min="0" value={draft.rate || ''} onChange={(e) => setDraft({ ...draft, rate: Number(e.target.value) })} /></td>
-              {(() => {
-                const dc = calcRow(draft);
-                const dt = splitTax(draft, intra);
-                const has = draft.qty > 0 && draft.rate > 0;
-                const cell = (val: number) => (
-                  <td><input className="qpi-input qpi-input-num qpi-input-readonly" type="text" readOnly tabIndex={-1}
-                    value={has ? val.toFixed(2) : '0.00'} /></td>
-                );
-                const pctCell = (val: number, title?: string) => (
-                  <td><input className="qpi-input qpi-input-num qpi-input-readonly" type="text" readOnly tabIndex={-1}
-                    title={title} value={String(val)} /></td>
-                );
-                const taxCells = isIntl
-                  ? <>{pctCell(0, 'International documents are tax-free — Tax % is locked at 0%.')}{cell(dc.taxUnit)}</>
-                  : intra
-                    ? <>{pctCell(dt.cgstP)}{pctCell(dt.sgstP)}{cell(dt.cgstAU)}{cell(dt.sgstAU)}</>
-                    : <>{pctCell(dt.igstP)}{cell(dt.igstAU)}</>;
-                return <>{taxCells}{cell(dc.rateWithTax)}{cell(dc.amount)}</>;
-              })()}
-              <td>
-                <button className={`qpi-prod-add qpi-prod-add-${theme}`} onClick={addProduct}>
-                  <IconPlus /> Add
-                </button>
-              </td>
-            </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="qpi-totals-row">
-        <div className="qpi-terms">
-          <div className={`qpi-form-heading qpi-form-heading-${theme}`}>TERMS &amp; CONDITIONS</div>
-          <div style={{ position: 'relative', display: 'flex' }}>
-            <textarea
-              className="qpi-textarea"
-              placeholder="Enter terms and conditions..."
-              value={terms}
-              onChange={(e) => onTermsChange(e.target.value)}
-            />
-            <div style={{ position: 'absolute', right: 10, bottom: 8, fontSize: 11, color: terms.length >= TERMS_MAX_LEN ? '#ef4444' : 'var(--vz-secondary-color)', pointerEvents: 'none' }}>
-              {terms.length} / {TERMS_MAX_LEN} characters
-            </div>
-          </div>
-        </div>
-
-        <div className={`qpi-summary qpi-summary-${theme}`}>
-          <div className="qpi-summary-heading">SUMMARY</div>
-          <div className="qpi-summary-line">
-            <span>Sub Total</span>
-            <span className="qpi-summary-val">{subTotal.toFixed(2)}</span>
-          </div>
-          {isIntl && (
-            <div className="qpi-summary-line">
-              <span>Total Tax Amount</span>
-              <span className="qpi-summary-val">
-                {products.reduce((s, p) => s + calcRow(p).taxAmt, 0).toFixed(2)}
-              </span>
-            </div>
-          )}
-          {!isIntl && (intra ? (
-            <>
-              <div className="qpi-summary-line">
-                <span>Total CGST Amount</span>
-                <span className="qpi-summary-val">{taxTotals.cgst.toFixed(2)}</span>
-              </div>
-              <div className="qpi-summary-line">
-                <span>Total SGST Amount</span>
-                <span className="qpi-summary-val">{taxTotals.sgst.toFixed(2)}</span>
-              </div>
-            </>
-          ) : (
-            <div className="qpi-summary-line">
-              <span>Total IGST Amount</span>
-              <span className="qpi-summary-val">{taxTotals.igst.toFixed(2)}</span>
-            </div>
-          ))}
-          <div className="qpi-summary-line">
-            <span>Shipping Cost</span>
-            <input
-              className="qpi-input qpi-summary-input"
-              type="number" min="0"
-              placeholder="0"
-              style={{ textAlign: 'right' }}
-              value={shipping || ''}
-              onChange={(e) => setShipping(Number(e.target.value))}
-            />
-          </div>
-          <div className="qpi-summary-grand">
-            <span>GRAND TOTAL</span>
-            <span className="qpi-summary-val">{grandTotal.toFixed(2)}</span>
-          </div>
-        </div>
-      </div>
-    </>
-  );
-}
-
-function SummaryItem(props: { label: string; value: string }) {
-  const val = props.value || '—';
-  return (
-    <div className="qpi-summary-item">
-      <div className="qpi-summary-item-label">{props.label}</div>
-      <div className="qpi-summary-item-value" title={val}>{val}</div>
-    </div>
-  );
-}
-
-
-const IconFile = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
-  </svg>
-);
-const IconPlus = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
-    <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-  </svg>
-);
-const IconMail = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
-    <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-    <polyline points="22,6 12,13 2,6" />
-  </svg>
-);
-const IconEdit = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
-    <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
-  </svg>
-);
-const IconKebab = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-    <circle cx="12" cy="5" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="12" cy="19" r="1.5" />
-  </svg>
-);
-const IconZohoSync = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M21 12a9 9 0 0 1-9 9 9 9 0 0 1-6.7-3M3 12a9 9 0 0 1 9-9 9 9 0 0 1 6.7 3" />
-    <path d="M21 3v5h-5M3 21v-5h5" />
-  </svg>
-);
-const IconTrash = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
-    <polyline points="3 6 5 6 21 6" />
-    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-    <path d="M10 11v6M14 11v6" />
-    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-  </svg>
-);
-const IconRepeatSm = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-    <polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" />
-    <polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" />
-  </svg>
-);
-const IconClose = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-    <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-  </svg>
-);
-const IconCheck = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-    <polyline points="20 6 9 17 4 12" />
-  </svg>
-);
-const IconPaperPlaneSm = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M22 2 11 13" /><path d="M22 2 15 22l-4-9-9-4 20-7z" />
-  </svg>
-);
-const IconWarn = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-    <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
-  </svg>
-);
-
-
-const SCOPED_CSS = `
-.qpi-root {
-  font-family: var(--font-sans);
-  background: transparent;
-  padding: 0;
-  margin: 0;
-  color: var(--vz-body-color);
-  display: flex; flex-direction: column; gap: 8px;
-}
-.qpi-root *, .qpi-root *::before, .qpi-root *::after { box-sizing: border-box; }
-.qpi-root .dt-tabrail .dt-tab { height: 40px; font-size: 12.5px; }
-.qpi-root .sup-fig .bref-box__header { padding-left: 18px; padding-right: 14px; }
-.qpi-root .sup-fig .cstrip { padding-left: 18px; padding-right: 14px; }
-.qpi-root .sup-fig .cstrip__left { padding-left: 0; }
-.master-select-menu.qpi-doctype-menu { width: 186px !important; min-width: 186px !important; max-width: 186px !important; }
-.qpi-root .qpi-tablebar { align-items: stretch; }
-.qpi-root .qpi-tablebar .dt-search,
-.qpi-root .qpi-tablebar .qpi-doctype-filter { height: auto; min-height: 40px; }
-.qpi-root .qpi-tablebar .qpi-doctype-filter { align-items: stretch; }
-.qpi-root .qpi-tablebar .qpi-doctype-filter > div,
-.qpi-root .qpi-tablebar .qpi-doctype-filter .master-select-wrap { height: 100%; }
-.qpi-root .qpi-tablebar .qpi-doctype-filter .master-select-toggle { height: 100%; min-height: 40px; }
-.qpi-root .qpi-tablebar .cstrip__action-btn { height: auto; min-height: 40px; padding-top: 0; padding-bottom: 0; }
-.qpi-root .qpi-card .qpi-tablebar .dt-search.dt-search {
-  flex: 1 1 auto; min-width: 240px; max-width: none; margin-left: 0;
-}
-.qpi-table-host .table tbody td:not(:last-child),
-.qpi-table-host .table tbody td:not(:last-child) *:not(i):not(svg):not(svg *) {
-  font-size: 11.5px !important;
-  font-weight: 500 !important;
-}
-.qpi-root .qpi-table-host .table tbody td:not(:last-child) .qpi-creator-pill.fw-semibold {
-  font-weight: 600 !important;
-}
-.qpi-root .qpi-table-host .table tbody td:not(:last-child) .dt-serial.dt-serial {
-  font-size: 11px !important;
-  font-weight: 800 !important;
-}
-.qpi-root .qpi-table-host .table tbody td:not(:last-child) .dt-id-chip.dt-id-chip {
-  font-family: 'JetBrains Mono', ui-monospace, monospace !important;
-  font-size: 11px !important;
-  font-weight: 600 !important;
-  letter-spacing: .02em;
-}
-.qpi-sig-pill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 20px; font-size: 10.5px; font-weight: 800; white-space: nowrap; }
-.qpi-sig-none   { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
-.qpi-sig-sent   { background: #fef9c3; color: #854d0e; border: 1px solid #fde68a; }
-.qpi-sig-signed { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
-.qpi-sig-declined { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
-.qpi-sig-recalled { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
-[data-bs-theme="dark"] .qpi-sig-none   { background: rgba(148,163,184,.16); color: #cbd5e1; border-color: rgba(148,163,184,.34); }
-[data-bs-theme="dark"] .qpi-sig-sent   { background: rgba(234,179,8,.16);   color: #fde68a; border-color: rgba(234,179,8,.40); }
-[data-bs-theme="dark"] .qpi-sig-signed { background: rgba(34,197,94,.16);    color: #86efac; border-color: rgba(34,197,94,.40); }
-
-.qpi-card {
-  position: relative;
-  background: var(--vz-card-bg, #fff);
-  border: 1px solid var(--vz-border-color, #e9ecef);
-  border-radius: 16px;
-  overflow: hidden;
-  box-shadow: 0 2px 10px rgba(0,0,0,.04);
-  display: flex;
-  flex-direction: column;
-}
-.qpi-tablebar {
-  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-  padding: 14px;
-  background: linear-gradient(135deg, rgba(124,58,237,0.04), rgba(167,139,250,0.02));
-  border-bottom: 1px solid rgba(124,58,237,0.15);
-  position: relative; z-index: 1;
-}
-
-.qpi-doctype-filter {
-  display: flex; align-items: center;
-  position: relative;
-  height: 48px; align-self: center;
-  flex: 0 0 186px;
-  width: 186px; min-width: 186px; max-width: 186px;
-}
-.qpi-doctype-filter > div { flex: 1 1 auto; width: 100%; min-width: 0; }
-.qpi-doctype-filter .master-select-wrap { width: 100% !important; }
-.qpi-doctype-filter .master-select-toggle { height: 48px; width: 100% !important; padding-left: 34px !important; }
-.qpi-root .qpi-tablebar .qpi-doctype-filter .master-select-toggle {
-  box-sizing: border-box; height: 48px; min-height: 48px; border-radius: 11px;
-  display: flex; align-items: center;
-}
-.qpi-doctype-ico { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: #7c3aed; pointer-events: none; z-index: 2; }
-[data-bs-theme="dark"] .qpi-doctype-ico { color: #c4b5fd; }
-.qpi-doctype-filter .master-select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qpi-doctype-filter.active .master-select-toggle { border-color: #7c3aed; background: rgba(124,58,237,.06); }
-[data-bs-theme="dark"] .qpi-doctype-filter.active .master-select-toggle { background: rgba(124,58,237,.22); }
-
-.qpi-table-host { padding: 14px 14px 1px; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.qpi-table-host > .table-card { margin-bottom: 0 !important; }
-.qpi-card .wl-pager { margin-top: 0; }
-.qpi-table-host:not(.qpi-table-host--empty) > .table-responsive { flex: 1 0 auto; }
-.qpi-table-host .table-responsive {
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  overflow-x: auto;
-  overflow-y: visible;
-  scrollbar-width: thin;
-  scrollbar-color: #d1d5db transparent;
-  will-change: transform;
-  transform: translateZ(0);
-}
-.qpi-table-host .table-responsive::-webkit-scrollbar { height: 8px; }
-.qpi-table-host .table-responsive::-webkit-scrollbar-track { background: transparent; }
-.qpi-table-host .table-responsive::-webkit-scrollbar-thumb {
-  background: #d1d5db; border-radius: 10px;
-  border: 2px solid transparent; background-clip: padding-box;
-}
-.qpi-table-host .table-responsive::-webkit-scrollbar-thumb:hover {
-  background: #9ca3af; background-clip: padding-box;
-}
-.qpi-table-host .table {
-  --bs-table-bg: transparent;
-  font-family: var(--font-sans);
-  font-size: 13px;
-  color: var(--vz-body-color, #212529);
-  margin-bottom: 0 !important;
-}
-.qpi-table-host .table thead.table-light th {
-  --bs-table-bg: transparent !important;
-  --bs-table-accent-bg: transparent !important;
-  padding: 11px 14px !important;
-  border-bottom: 0 !important;
-  white-space: nowrap;
-  vertical-align: middle !important;
-  line-height: 1.3 !important;
-}
-.qpi-table-host .table thead.table-light th > span {
-  display: block !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  gap: 0 !important;
-  line-height: 1.3;
-}
-.qpi-table-host .table thead.table-light th[style*="text-align: center"] > span {
-  text-align: center;
-}
-.qpi-table-host .table thead.table-light th:first-child,
-.qpi-table-host .table tbody td:first-child { padding-left: 18px !important; }
-.qpi-table-host .table thead.table-light th:last-child,
-.qpi-table-host .table tbody td:last-child  { padding-right: 18px !important; }
-
-.qpi-table-host .table tbody tr {
-  background: transparent;
-  transition: background .14s ease;
-}
-.qpi-table-host .table tbody tr:nth-child(even) td { background: #f4f0ff !important; }
-.qpi-table-host .table tbody tr:hover td {
-  background: #ece5fb !important;
-}
-.qpi-table-host .table tbody td {
-  --bs-table-bg: transparent !important;
-  background: transparent !important;
-  padding: 12px 14px !important;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--vz-body-color);
-  border-bottom: 1px solid rgba(124,58,237,0.08) !important;
-  vertical-align: middle;
-  white-space: nowrap;
-  line-height: 1.45;
-}
-.qpi-table-host .table tbody tr:last-child td { border-bottom: 0 !important; }
-
-.qpi-table-host .table thead.table-light th:last-child,
-.qpi-table-host .table tbody td:last-child {
-  position: sticky; right: 0;
-}
-.qpi-table-host .table thead.table-light th:last-child { z-index: 4; }
-.qpi-table-host .table.dt-table tbody td { overflow: visible; text-overflow: clip; }
-.qpi-table-host .table tbody td:last-child {
-  background: #fff !important;
-  z-index: 2;
-  box-shadow: -10px 0 12px -10px rgba(15,23,42,.18);
-}
-.qpi-table-host .table tbody tr:hover td:last-child { background: #ece5fb !important; }
-[data-bs-theme="dark"] .qpi-table-host {
-  --qpi-row-odd:  var(--vz-card-bg, #212529);
-  --qpi-row-even: color-mix(in srgb, #7c3aed 6%, var(--vz-card-bg, #212529));
-}
-[data-bs-theme="dark"] .qpi-table-host .table tbody tr:nth-child(even) td { background: var(--qpi-row-even) !important; }
-[data-bs-theme="dark"] .qpi-table-host .table tbody td:last-child {
-  background: var(--qpi-row-odd) !important;
-}
-[data-bs-theme="dark"] .qpi-table-host .table tbody tr:nth-child(even) td:last-child {
-  background: var(--qpi-row-even) !important;
-}
-[data-bs-theme="dark"] .qpi-table-host .table tbody tr:hover td:last-child {
-  background: color-mix(in srgb, #865ce2 8%, var(--qpi-row-odd)) !important;
-}
-[data-bs-theme="dark"] .qpi-table-host .table tbody tr:nth-child(even):hover td:last-child {
-  background: color-mix(in srgb, #865ce2 8%, var(--qpi-row-even)) !important;
-}
-
-.qpi-empty {
-  text-align: center !important;
-  padding: 56px 12px !important;
-  color: #9ca3af;
-  font-size: 12.5px; font-weight: 600; font-style: normal;
-}
-.qpi-table-host--empty > .qpi-empty {
-  flex: 1 1 auto;
-  display: flex; align-items: center; justify-content: center;
-}
-
-.qpi-strong { color: #0f1729; font-weight: 600; font-size: 11.5px; text-transform: capitalize; }
-.qpi-cap { text-transform: capitalize; }
-
-.qpi-date {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: .01em;
-  color: var(--vz-secondary-color, #878a99);
-  font-weight: 500;
-  font-size: 11.5px;
-}
-
-.qpi-currency {
-  display: inline-flex; align-items: center;
-  padding: 3px 10px; border-radius: 999px;
-  background: #ece6ff; color: #5a3fd1;
-  font-size: 11px; font-weight: 600;
-  letter-spacing: .02em;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  white-space: nowrap;
-}
-
-.qpi-sm { color: var(--vz-body-color, #495057); font-weight: 500; font-size: 11.5px; }
-.qpi-em { color: #cbd5e1; font-weight: 400; }
-
-.qpi-creator-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-}
-.qpi-creator-pill {
-  line-height: 1.3;
-  white-space: nowrap;
-}
-.qpi-creator-sub {
-  font-size: 10.5px;
-  color: var(--vz-secondary-color, #878a99);
-}
-[data-bs-theme="dark"] .qpi-creator-sub { color: rgba(255,255,255,.55); }
-[data-bs-theme="dark"] .qpi-creator-self   { background: rgba(99,102,241,.20) !important;  color: #c7d2fe !important; }
-[data-bs-theme="dark"] .qpi-creator-super  { background: rgba(139,92,246,.20) !important;  color: #ddd6fe !important; }
-[data-bs-theme="dark"] .qpi-creator-client { background: rgba(59,130,246,.20) !important;   color: #bfdbfe !important; }
-[data-bs-theme="dark"] .qpi-creator-branch { background: rgba(20,184,166,.20) !important;   color: #99f6e4 !important; }
-[data-bs-theme="dark"] .qpi-creator-other  { background: rgba(148,163,184,.20) !important;  color: #cbd5e1 !important; }
-
-.qpi-bt-badge {
-  display: inline-flex; align-items: center;
-  padding: 4px 12px; border-radius: 20px;
-  border: 1.5px solid #5eead4; background: #f0fdfa;
-  color: #0f766e; font-size: 11px; font-weight: 800;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-}
-.qpi-qt-badge {
-  display: inline-flex; align-items: center;
-  padding: 4px 10px; border-radius: 20px;
-  border: 1.5px solid #ddd6fe; background: #faf5ff;
-  color: #6d28d9; font-size: 11px; font-weight: 700;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-}
-
-.qpi-convert-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-width: 132px;
-  padding: 0 12px; height: 30px;
-  border: 0; border-radius: 999px;
-  background: linear-gradient(135deg, #7c3aed, #6d28d9);
-  color: #fff;
-  font-family: inherit; font-size: 11.5px; font-weight: 600;
-  cursor: pointer; white-space: nowrap;
-  box-shadow: 0 3px 10px rgba(124,58,237,.30);
-  transition: transform .15s, box-shadow .15s, background .18s;
-}
-.qpi-convert-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 14px rgba(124,58,237,.40);
-}
-.qpi-convert-btn:active:not(:disabled) { transform: translateY(0); }
-.qpi-convert-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(124,58,237,.25), 0 3px 10px rgba(124,58,237,.30);
-}
-.qpi-convert-btn:disabled { opacity: .65; cursor: wait; }
-.qpi-convert-spinner {
-  width: 13px; height: 13px; flex: 0 0 auto; border-radius: 50%;
-  border: 2px solid rgba(255,255,255,.35); border-top-color: #fff;
-  animation: qpi-convert-spin .7s linear infinite;
-}
-@keyframes qpi-convert-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .qpi-convert-spinner { animation-duration: 2s; } }
-.qpi-convert-btn svg { width: 12px; height: 12px; }
-
-.qpi-convert-btn-done,
-.qpi-convert-btn-done:disabled {
-  background: linear-gradient(135deg, #16a34a, #15803d);
-  box-shadow: 0 3px 10px rgba(22,163,74,.25);
-  opacity: 1;
-  cursor: not-allowed;
-}
-.qpi-convert-btn-done:hover { transform: none; }
-
-.qpi-send-btn {
-  background: linear-gradient(135deg, #0ea5e9, #0284c7);
-  box-shadow: 0 3px 10px rgba(14,165,233,.30);
-}
-.qpi-send-btn:hover:not(:disabled) { box-shadow: 0 4px 14px rgba(14,165,233,.40); }
-.qpi-send-btn:disabled { cursor: not-allowed; }
-.qpi-send-btn-sent, .qpi-send-btn-sent:disabled {
-  background: linear-gradient(135deg, #6366f1, #4f46e5);
-  box-shadow: none;
-  opacity: .55; cursor: not-allowed;
-}
-.qpi-send-btn-sent:hover { transform: none; }
-.qpi-send-btn-signed, .qpi-send-btn-signed:disabled {
-  background: linear-gradient(135deg, #16a34a, #15803d);
-  box-shadow: 0 3px 10px rgba(22,163,74,.25);
-  opacity: 1; cursor: not-allowed;
-}
-.qpi-send-btn-signed:hover { transform: none; }
-.qpi-send-btn-resend {
-  background: linear-gradient(135deg, #f97316, #dc2626);
-  box-shadow: 0 3px 10px rgba(220,38,38,.30);
-}
-.qpi-send-btn-resend:hover:not(:disabled) { box-shadow: 0 4px 14px rgba(220,38,38,.42); }
-.qpi-send-btn-loading, .qpi-send-btn-loading:disabled {
-  background: linear-gradient(135deg, #a78bfa, #7c3aed);
-  box-shadow: 0 3px 10px rgba(124,58,237,.28);
-  opacity: 1; cursor: wait;
-}
-.qpi-send-spin {
-  display: inline-block; width: 11px; height: 11px;
-  border: 2px solid rgba(255,255,255,.45); border-top-color: #fff;
-  border-radius: 50%; animation: qpi-send-spin-rot .6s linear infinite;
-}
-@keyframes qpi-send-spin-rot { to { transform: rotate(360deg); } }
-
-.qpi-act {
-  width: 30px; height: 30px; border-radius: 8px;
-  display: inline-flex; align-items: center; justify-content: center;
-  cursor: pointer; flex-shrink: 0; padding: 0;
-  background: #f6f4ff;
-  background: color-mix(in srgb, var(--qpi-act-accent, #7c3aed) 10%, #fff);
-  border: 1px solid #e5e0f5;
-  border: 1px solid color-mix(in srgb, var(--qpi-act-accent, #7c3aed) 38%, #fff);
-  color: var(--qpi-act-accent, #7c3aed);
-  transition: background .15s ease, border-color .15s ease, color .15s ease,
-              transform .15s ease, box-shadow .15s ease;
-}
-.qpi-act:hover {
-  background: var(--qpi-act-accent, #7c3aed);
-  border-color: transparent;
-  color: #fff;
-  transform: scale(1.08);
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--qpi-act-accent, #7c3aed) 45%, transparent);
-}
-.qpi-act:active { transform: translateY(0) scale(1); }
-.qpi-act-disabled,
-.qpi-act:disabled,
-.qpi-act[disabled] {
-  cursor: not-allowed;
-  opacity: 0.5;
-  background: var(--vz-secondary-bg, #f3f3f9) !important;
-  color: var(--vz-secondary-color, #878a99) !important;
-  border-color: var(--vz-border-color, #e9ecef) !important;
-}
-.qpi-act-disabled:hover,
-.qpi-act:disabled:hover,
-.qpi-act[disabled]:hover {
-  transform: none;
-  box-shadow: none;
-  background: var(--vz-secondary-bg, #f3f3f9) !important;
-  color: var(--vz-secondary-color, #878a99) !important;
-}
-.qpi-act:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--qpi-act-accent, #7c3aed) 25%, transparent);
-}
-.qpi-act svg { width: 14px; height: 14px; }
-
-.qpi-moremenu {
-  position: fixed;
-  z-index: 9999;
-  min-width: 200px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  box-shadow: 0 14px 32px rgba(15,23,42,.20), 0 4px 10px rgba(15,23,42,.08);
-  padding: 6px;
-  display: flex; flex-direction: column; gap: 2px;
-  font-family: var(--font-sans);
-  animation: qpi-moremenu-in .12s ease-out;
-}
-@keyframes qpi-moremenu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-.qpi-moremenu-item {
-  display: inline-flex; align-items: center; gap: 10px;
-  padding: 9px 12px; border-radius: 7px;
-  background: transparent; border: none; cursor: pointer;
-  font-family: var(--font-sans); font-size: 12.5px; font-weight: 500;
-  color: #1e293b;
-  text-align: left;
-  transition: background .12s, color .12s;
-}
-.qpi-moremenu-item:hover:not(:disabled) { background: #eff6ff; color: #0369a1; }
-.qpi-moremenu-item:disabled { opacity: .65; cursor: wait; }
-.qpi-moremenu-item svg { flex-shrink: 0; color: #0ea5e9; }
-.qpi-moremenu-item span:not(.qpi-moremenu-spinner) { flex: 1; white-space: nowrap; }
-.qpi-moremenu-item span.qpi-moremenu-spinner { flex: 0 0 auto; }
-.qpi-moremenu-notice {
-  display: flex; align-items: flex-start; gap: 8px;
-  margin: 2px 4px 6px; padding: 9px 11px; border-radius: 8px;
-  font-size: 12px; font-weight: 700; line-height: 1.4;
-  color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca;
-}
-.qpi-moremenu-notice svg { flex-shrink: 0; color: #ef4444; margin-top: 1px; }
-[data-bs-theme="dark"] .qpi-moremenu-notice { color: #fca5a5; background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.34); }
-[data-bs-theme="dark"] .qpi-moremenu-notice svg { color: #f87171; }
-.qpi-moremenu-sep {
-  height: 1px;
-  margin: 4px 8px;
-  background: #e2e8f0;
-}
-[data-bs-theme="dark"] .qpi-moremenu-sep { background: rgba(167,139,250,.25); }
-.qpi-moremenu-spinner {
-  width: 12px; height: 12px; border-radius: 50%;
-  border: 2px solid rgba(14,165,233,.30); border-top-color: #0ea5e9;
-  animation: qpi-moremenu-spin .7s linear infinite;
-}
-@keyframes qpi-moremenu-spin { to { transform: rotate(360deg); } }
-[data-bs-theme="dark"] .qpi-moremenu {
-  background: #2a2342;
-  border-color: rgba(167,139,250,.45);
-  box-shadow: 0 14px 32px rgba(0,0,0,.60), 0 4px 10px rgba(0,0,0,.40);
-}
-[data-bs-theme="dark"] .qpi-moremenu-item { color: #f1f5f9; }
-[data-bs-theme="dark"] .qpi-moremenu-item:hover:not(:disabled) {
-  background: rgba(14,165,233,.20);
-  color: #e0f2fe;
-}
-[data-bs-theme="dark"] .qpi-moremenu-item svg { color: #38bdf8; }
-
-.qpi-modal-backdrop {
-  position: fixed; inset: 0; z-index: 9999;
-  background: rgba(15, 23, 42, .55);
-  backdrop-filter: blur(2px);
-  display: flex; align-items: center; justify-content: center;
-  padding: 16px;
-  overflow-y: auto;
-  font-family: var(--font-sans);
-  -webkit-user-select: text; user-select: text;
-}
-.qpi-modal-backdrop *, .qpi-modal-backdrop *::before, .qpi-modal-backdrop *::after { box-sizing: border-box; }
-.qpi-modal {
-  width: 100%; max-width: 1380px;
-  background: #fff; border-radius: 12px;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, .40), 0 8px 24px rgba(124,58,237,.14);
-  display: flex; flex-direction: column;
-  max-height: calc(100vh - 32px);
-  overflow: hidden;
-}
-.qpi-modal-head {
-  padding: 12px 18px;
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  color: #fff;
-}
-.qpi-modal-head-right { flex-wrap: wrap; }
-.qpi-modal-head-teal   { background: linear-gradient(110deg, #0f4c5c 0%, #0d3b48 60%, #042f36 100%); }
-.qpi-modal-head-purple { background: linear-gradient(110deg, #6d28d9 0%, #5b21b6 60%, #4c1d95 100%); }
-.qpi-modal-head-left { display: flex; align-items: center; gap: 12px; }
-.qpi-modal-head-icon {
-  width: 34px; height: 34px; border-radius: 9px;
-  background: rgba(255,255,255,.15); border: 1.5px solid rgba(255,255,255,.25);
-  display: flex; align-items: center; justify-content: center; color: #fff;
-}
-.qpi-modal-head-icon svg { width: 16px; height: 16px; }
-.qpi-modal-title { font-size: 14.5px; font-weight: 800; letter-spacing: -.2px; line-height: 1.2; }
-.qpi-modal-sub   { font-size: 11px; opacity: .85; margin-top: 1px; line-height: 1.3; }
-
-.qpi-modal-head-right { display: flex; align-items: center; gap: 8px; }
-.qpi-modal-pill {
-  background: rgba(255,255,255,.08);
-  border: 1.5px solid rgba(255,255,255,.2);
-  box-sizing: border-box; height: 40px;
-  border-radius: 10px;
-  padding: 0 12px;
-  display: flex; flex-direction: column; justify-content: center;
-}
-.qpi-modal-pill-label { font-size: 8.5px; opacity: .75; letter-spacing: .05em; text-transform: uppercase; font-weight: 700; line-height: 1.2; }
-.qpi-modal-pill-value { font-size: 11px; font-weight: 800; font-family: 'JetBrains Mono', ui-monospace, monospace; line-height: 1.2; }
-.qpi-modal-pill-purple { background: rgba(255,255,255,.1); }
-.qpi-modal-close {
-  width: 40px; height: 40px; border-radius: 10px;
-  background: rgba(255,255,255,.1); border: 1.5px solid rgba(255,255,255,.2);
-  color: #fff; display: inline-flex; align-items: center; justify-content: center;
-  cursor: pointer; transition: background .15s;
-}
-.qpi-modal-close:hover:not(:disabled) { background: rgba(255,255,255,.2); }
-.qpi-modal-close svg { width: 13px; height: 13px; }
-
-.qpi-modal-stepper {
-  display: flex; align-items: stretch; gap: 0;
-  padding: 12px 18px 10px;
-  background: #f8fafc;
-  border-bottom: 1px solid #e2e8f0;
-}
-.qpi-modal-step-divider {
-  flex: 0 0 34px; display: flex; align-items: center; justify-content: center;
-  background: none; height: auto;
-}
-.qpi-modal-step-divider::before { content: '›'; font-size: 22px; line-height: 1; font-weight: 700; color: #94a3b8; }
-.qpi-step-badge {
-  --st-1: #0891b2; --st-2: #0e7490; --st-3: #155e75; --st-soft: #ecfeff; --st-soft2: #cffafe; --st-bd: #67e8f9; --st-rgb: 8,145,178; --st-ink: #164e63; --st-sub: #0e7490;
-  position: relative; flex: 1 1 0; min-width: 0;
-  display: flex; align-items: center; gap: 13px;
-  padding: 11px 16px; border-radius: 15px;
-  border: 1.5px solid #e2e8f0;
-  background: #fff;
-  transition: border-color .15s, background .15s, box-shadow .15s;
-}
-.qpi-step-purple { --st-1: #8b5cf6; --st-2: #7c3aed; --st-3: #5b21b6; --st-soft: #f6f2ff; --st-soft2: #ece4fb; --st-bd: #a78bfa; --st-rgb: 124,58,237; --st-ink: #1e1b4b; --st-sub: #7c3aed; }
-.qpi-step-ico-wrap { position: relative; flex-shrink: 0; }
-.qpi-step-ico {
-  width: 38px; height: 38px; border-radius: 12px;
-  display: flex; align-items: center; justify-content: center; color: #fff;
-  background: linear-gradient(135deg, #cbd5e1, #94a3b8);
-  transition: all .25s;
-}
-.qpi-step-badge-num {
-  position: absolute; right: -4px; bottom: -4px;
-  width: 17px; height: 17px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  background: #fff; color: #64748b; border: 1.5px solid #fff;
-  box-shadow: 0 0 0 1px #cbd5e1;
-  font-size: 9.5px; font-weight: 800; line-height: 1;
-}
-.qpi-step-badge-num svg { width: 9px; height: 9px; }
-.qpi-step-text { min-width: 0; flex: 1; }
-.qpi-step-badge-title { font-size: 13.5px; font-weight: 600; color: #475569; letter-spacing: -0.01em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qpi-step-badge-sub { font-size: 11px; font-weight: 500; color: #94a3b8; margin-top: 2px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qpi-step-pill { flex-shrink: 0; padding: 4px 11px; border-radius: 99px; font-size: 9.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #fff; }
-.qpi-step-pill-active { background: linear-gradient(135deg, var(--st-1), var(--st-2)); box-shadow: 0 3px 8px rgba(var(--st-rgb), .4); }
-.qpi-step-pill-done { background: linear-gradient(135deg, #22c55e, #16a34a); box-shadow: 0 3px 8px rgba(22,163,74,.35); }
-.qpi-step-active {
-  border-color: var(--st-bd);
-  background: linear-gradient(135deg, var(--st-soft), var(--st-soft2));
-  box-shadow: 0 10px 26px rgba(var(--st-rgb), .2), 0 0 0 1px rgba(var(--st-rgb), .15), 0 1px 0 rgba(255,255,255,.8) inset;
-}
-.qpi-step-active .qpi-step-ico { background: linear-gradient(135deg, var(--st-1), var(--st-2), var(--st-3)); box-shadow: 0 6px 16px rgba(var(--st-rgb), .5), 0 1px 0 rgba(255,255,255,.4) inset; }
-.qpi-step-active .qpi-step-badge-num { color: var(--st-2); box-shadow: 0 0 0 1px rgba(var(--st-rgb), .55), 0 1px 3px rgba(var(--st-rgb), .28); }
-.qpi-step-active .qpi-step-badge-title { color: var(--st-ink); }
-.qpi-step-active .qpi-step-badge-sub { color: var(--st-sub); }
-.qpi-step-done { border-color: #86efac; background: linear-gradient(135deg, #f0fdf4, #d6fadf); box-shadow: 0 8px 22px rgba(34,197,94,.18), 0 1px 0 rgba(255,255,255,.7) inset; }
-.qpi-step-done .qpi-step-ico { background: linear-gradient(135deg, #22c55e, #16a34a); box-shadow: 0 4px 12px rgba(22,163,74,.4); }
-.qpi-step-done .qpi-step-badge-num { background: linear-gradient(135deg, #16a34a, #15803d); color: #fff; box-shadow: 0 1px 3px rgba(22,163,74,.3); }
-.qpi-step-done .qpi-step-badge-title { color: #15803d; }
-.qpi-step-done .qpi-step-badge-sub { color: #4d9e6a; }
-[data-bs-theme="dark"] .qpi-modal-step-divider::before { color: #64748b; }
-[data-bs-theme="dark"] .qpi-step-idle { background: rgba(40,52,70,0.75); border-color: rgba(148,163,184,0.22); }
-[data-bs-theme="dark"] .qpi-step-idle .qpi-step-ico { background: #232c44; color: #94a3b8; }
-[data-bs-theme="dark"] .qpi-step-idle .qpi-step-badge-num { background: #232c44; color: #cbd5e1; border-color: #11182a; box-shadow: none; }
-[data-bs-theme="dark"] .qpi-step-idle .qpi-step-badge-title { color: #cbd5e1; }
-[data-bs-theme="dark"] .qpi-step-idle .qpi-step-badge-sub { color: #94a3b8; }
-[data-bs-theme="dark"] .qpi-step-active { background: linear-gradient(135deg, rgba(var(--st-rgb), .32), rgba(var(--st-rgb), .16)); border-color: var(--st-bd); box-shadow: 0 6px 22px rgba(0,0,0,.4), 0 0 0 1px rgba(var(--st-rgb), .15) inset; }
-[data-bs-theme="dark"] .qpi-step-active .qpi-step-badge-num { background: #0f172a; border-color: #0f172a; }
-[data-bs-theme="dark"] .qpi-step-active .qpi-step-badge-title { color: #f1f5f9; }
-[data-bs-theme="dark"] .qpi-step-active .qpi-step-badge-sub { color: var(--st-bd); }
-[data-bs-theme="dark"] .qpi-step-done { background: linear-gradient(135deg, rgba(6,95,70,0.45) 0%, rgba(16,185,129,0.20) 100%); border-color: #34d399; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
-[data-bs-theme="dark"] .qpi-step-done .qpi-step-badge-title { color: #d1fae5; }
-[data-bs-theme="dark"] .qpi-step-done .qpi-step-badge-sub { color: #6ee7b7; }
-
-.qpi-modal-body {
-  padding: 12px 18px;
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
-  background: #fff;
-  scrollbar-width: thin;
-  scrollbar-color: #94a3b8 #f1f5f9;
-  scrollbar-gutter: stable;
-}
-.qpi-modal-body::-webkit-scrollbar { width: 8px; }
-.qpi-modal-body::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 999px; }
-.qpi-modal-body::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 999px; }
-.qpi-modal-body::-webkit-scrollbar-thumb:hover { background: #64748b; }
-.qpi-modal-teal .qpi-modal-body { scrollbar-color: #0891b2 #ecfeff; }
-.qpi-modal-teal .qpi-modal-body::-webkit-scrollbar-track { background: #ecfeff; }
-.qpi-modal-teal .qpi-modal-body::-webkit-scrollbar-thumb { background: #0891b2; }
-.qpi-modal-teal .qpi-modal-body::-webkit-scrollbar-thumb:hover { background: #0e7490; }
-.qpi-form-heading {
-  font-size: 11px; font-weight: 800; letter-spacing: .05em;
-  margin-bottom: 10px;
-  padding-left: 8px;
-  border-left: 3px solid;
-  text-transform: uppercase;
-}
-.qpi-form-heading-teal   { color: #0e7490; border-color: #0891b2; }
-.qpi-form-heading-purple { color: #6d28d9; border-color: #7c3aed; }
-
-.qpi-form-grid {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px;
-}
-.qpi-field { display: block; min-width: 0; }
-.qpi-field > label { display: block; margin-bottom: 4px; }
-.qpi-field-label {
-  font-size: 10px; font-weight: 700; letter-spacing: .06em;
-  text-transform: uppercase; color: #475569;
-  line-height: 1.2;
-}
-.qpi-req-star { color: #ef4444; margin-left: 2px; }
-.qpi-input {
-  width: 100%; height: 32px; box-sizing: border-box;
-  padding: 0 8px;
-  border: 1px solid #e2e8f0; border-radius: 7px;
-  background: #fff;
-  font-family: inherit; font-size: 12.5px; color: #0f172a;
-  outline: none; transition: border .15s, box-shadow .15s;
-}
-.qpi-input:hover  { border-color: #cbd5e1; }
-.qpi-input:focus  { border-color: #7c3aed; box-shadow: 0 0 0 3px rgba(124,58,237,.14); }
-.qpi-input-readonly { background: #fff; color: #64748b; cursor: not-allowed; }
-.qpi-input-num { text-align: right; }
-
-@keyframes qpi-row-sweep { 0% { background-position: -360px 0; } 100% { background-position: 360px 0; } }
-.qpi-row-busy { pointer-events: none; }
-.qpi-row-busy td {
-  background-image: linear-gradient(90deg, rgba(124,58,237,0) 0%, rgba(124,58,237,.16) 50%, rgba(124,58,237,0) 100%) !important;
-  background-size: 360px 100% !important;
-  background-repeat: no-repeat !important;
-  animation: qpi-row-sweep 1.1s ease-in-out infinite;
-}
-.qpi-row-busy td > * { opacity: .4; }
-[data-bs-theme="dark"] .qpi-row-busy td {
-  background-image: linear-gradient(90deg, rgba(167,139,250,0) 0%, rgba(167,139,250,.20) 50%, rgba(167,139,250,0) 100%) !important;
-}
-
-@keyframes qpi-shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
-.qpi-skel {
-  display: block; border-radius: 7px;
-  background: linear-gradient(90deg, #eef2f7 0%, #f7fafc 50%, #eef2f7 100%);
-  background-size: 800px 100%; animation: qpi-shimmer 1.3s ease-in-out infinite;
-}
-.qpi-skel-label { width: 38%; height: 9px; border-radius: 4px; margin-bottom: 7px; }
-.qpi-skel-input { width: 100%; height: 38px; }
-.qpi-skel-note  { width: 100%; height: 64px; margin-top: 12px; }
-.qpi-products-skel-row td { padding: 10px 12px; }
-.qpi-products-skel-row .qpi-skel { height: 18px; border-radius: 5px; }
-@media (prefers-reduced-motion: reduce) { .qpi-skel { animation: none; } }
-[data-bs-theme="dark"] .qpi-skel {
-  background: linear-gradient(90deg, rgba(148,163,184,.12) 0%, rgba(148,163,184,.24) 50%, rgba(148,163,184,.12) 100%);
-  background-size: 800px 100%;
-}
-
-.qpi-field.has-error .qpi-field-label { color: #dc2626; }
-.qpi-field.has-error .qpi-input {
-  border-color: #ef4444;
-  background: #fef2f2;
-  box-shadow: 0 0 0 3px rgba(239,68,68,.10);
-}
-.qpi-field.has-error .qpi-input:focus {
-  border-color: #ef4444;
-  box-shadow: 0 0 0 3px rgba(239,68,68,.20);
-}
-.qpi-field.has-error .master-select-toggle {
-  border-color: #ef4444 !important;
-  background-color: #fef2f2 !important;
-  box-shadow: 0 0 0 3px rgba(239,68,68,.10) !important;
-}
-.qpi-field.has-error .master-select-wrap.show .master-select-toggle {
-  border-color: #ef4444 !important;
-  box-shadow: 0 0 0 3px rgba(239,68,68,.20) !important;
-}
-.qpi-field-error-msg {
-  font-size: 10.5px; font-weight: 600; color: #dc2626;
-  letter-spacing: .01em;
-  line-height: 1.2;
-}
-[data-bs-theme="dark"] .qpi-field.has-error .qpi-field-label { color: #fca5a5; }
-[data-bs-theme="dark"] .qpi-field.has-error .qpi-input,
-[data-bs-theme="dark"] .qpi-field.has-error .master-select-toggle {
-  background-color: #321d3b !important;
-  border-color: #f87171 !important;
-}
-[data-bs-theme="dark"] .qpi-field-error-msg { color: #fca5a5; }
-
-.qpi-modal-body .master-select-toggle {
-  height: 32px;
-  border-radius: 7px;
-  border-color: #e2e8f0;
-  background-color: #fff;
-  font-size: 12.5px;
-  color: #0f172a;
-}
-.qpi-modal-body .master-select-toggle:hover:not(:disabled) {
-  border-color: #cbd5e1;
-}
-.qpi-modal-body .master-select-wrap.show .master-select-toggle {
-  border-color: #7c3aed !important;
-  box-shadow: 0 0 0 3px rgba(124,58,237,.14) !important;
-}
-.qpi-modal-body .master-select-wrap.show .master-select-chev { color: #7c3aed; }
-.master-select-menu.dropdown-menu { z-index: 11000 !important; }
-
-.qpi-note {
-  margin-top: 12px;
-  padding: 12px 14px;
-  background: linear-gradient(110deg, #fffbeb 0%, #fef3c7 100%);
-  border: 1px solid #fde68a; border-radius: 8px;
-}
-/* Icon and title share one centred row; the lines below are indented by the
-   icon's width + gap so every line starts under the title text. */
-.qpi-note-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.qpi-note-icon { color: #d97706; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
-.qpi-note-icon svg { width: 15px; height: 15px; display: block; }
-.qpi-note-title { font-size: 11.5px; font-weight: 800; color: #92400e; line-height: 16px; letter-spacing: .02em; }
-.qpi-note-body { padding-left: 24px; }
-.qpi-note-line { font-size: 11px; color: #78350f; line-height: 1.45; }
-.qpi-note-line + .qpi-note-line { margin-top: 4px; }
-.qpi-note-teal .qpi-note-title { color: #0c4a6e; }
-.qpi-note-purple .qpi-note-title { color: #4c1d95; }
-.qpi-note-line strong { color: #92400e; font-weight: 800; }
-.qpi-note-teal { background: linear-gradient(110deg, #ecfeff 0%, #cffafe 100%); border-color: #a5f3fc; }
-.qpi-note-teal .qpi-note-icon { color: #0e7490; }
-.qpi-note-teal .qpi-note-line { color: #155e75; }
-.qpi-note-teal .qpi-note-line strong { color: #0c4a6e; }
-.qpi-note-purple { background: linear-gradient(110deg, #f5f3ff 0%, #ede9fe 100%); border-color: #ddd6fe; }
-.qpi-note-purple .qpi-note-icon { color: #7c3aed; }
-.qpi-note-purple .qpi-note-line { color: #5b21b6; }
-.qpi-note-purple .qpi-note-line strong { color: #4c1d95; }
-
-.qpi-order-summary {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px 14px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid;
-  background: #faf5ff;
-  margin-bottom: 12px;
-}
-.qpi-order-summary-purple { background: #faf5ff; border-color: #ddd6fe; }
-.qpi-order-summary-teal   { background: #ecfeff; border-color: #a5f3fc; }
-.qpi-summary-item {}
-.qpi-summary-item-label { font-size: 9px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #6d28d9; line-height: 1.2; }
-.qpi-order-summary-teal .qpi-summary-item-label { color: #0e7490; }
-.qpi-summary-item-value { font-size: 12px; font-weight: 600; color: #475569; margin-top: 1px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.qpi-product-warn {
-  display: flex; align-items: center; gap: 8px;
-  padding: 11px 14px;
-  background: #fef2f2; border: 1.5px solid #fecaca;
-  color: #b91c1c;
-  border-radius: 8px;
-  font-size: 12px; font-weight: 700;
-  margin-bottom: 14px;
-}
-.qpi-product-warn-icon { color: #dc2626; display: inline-flex; }
-
-.qpi-products-wrap {
-  overflow-x: auto;
-  overflow-y: auto;
-  max-height: 320px;
-  margin-bottom: 18px;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-  scrollbar-color: #d1d5db transparent;
-  border: 1px solid #e2e8f0; border-radius: 12px; background: #fff;
-  box-shadow: 0 1px 3px rgba(15,23,42,.05);
-}
-.qpi-products-table tbody tr:nth-child(even):not(.qpi-products-input-row) td { background: #fafbff; }
-.qpi-products-table tbody tr:not(.qpi-products-input-row):hover td { background: #f3f6fd; }
-[data-bs-theme="dark"] .qpi-products-wrap {
-  border-color: rgba(34,211,238,.28); background: rgba(255,255,255,.03);
-  box-shadow: none;
-}
-[data-bs-theme="dark"] .qpi-products-table tbody tr:nth-child(even):not(.qpi-products-input-row) td { background: rgba(255,255,255,.025); }
-[data-bs-theme="dark"] .qpi-products-table tbody tr:not(.qpi-products-input-row):hover td { background: rgba(34,211,238,.06); }
-[data-bs-theme="dark"] .qpi-products-wrap:has(.qpi-pt-purple) { border-color: rgba(167,139,250,.30); }
-[data-bs-theme="dark"] .qpi-products-wrap:has(.qpi-pt-purple) .qpi-products-table tbody tr:not(.qpi-products-input-row):hover td { background: rgba(167,139,250,.08); }
-.qpi-products-wrap::-webkit-scrollbar { width: 8px; height: 8px; }
-.qpi-products-wrap::-webkit-scrollbar-track { background: transparent; }
-.qpi-products-wrap::-webkit-scrollbar-thumb {
-  background: #d1d5db; border-radius: 999px;
-}
-.qpi-products-wrap::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
-.qpi-products-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; table-layout: fixed; min-width: 800px; }
-.qpi-products-table--wide { min-width: 1020px; }
-.qpi-prodname-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.qpi-products-table.qpi-pt-teal   thead tr { background: linear-gradient(90deg, #0f4c5c 0%, #0d3b48 60%, #042f36 100%); }
-.qpi-products-table.qpi-pt-purple thead tr { background: linear-gradient(90deg, #6d28d9 0%, #5b21b6 60%, #4c1d95 100%); }
-.qpi-products-table thead th {
-  background: transparent;
-  color: #fff; font-size: 9.5px; font-weight: 800;
-  padding: 11px 12px;
-  text-transform: uppercase; letter-spacing: .06em; text-align: left;
-}
-.qpi-products-table tbody td { padding: 10px 12px; border-bottom: 1px solid #f1f0fc; vertical-align: middle; color: #475569; }
-.qpi-products-table thead th:last-child,
-.qpi-products-table tbody td:last-child { padding-left: 8px; padding-right: 8px; }
-.qpi-products-table tbody td:last-child > .qpi-prod-add { max-width: 100%; }
-.qpi-products-table tbody tr:last-child td { border-bottom: none; }
-.qpi-products-input-row td {
-  position: sticky;
-  bottom: 0;
-  z-index: 4;
-  background: #faf5ff;
-  box-shadow: inset 0 1px 0 0 #ede9fe;
-}
-.qpi-amt { font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
-.qpi-products-table thead th:not(:first-child),
-.qpi-products-table tbody td:not(:first-child) { text-align: center; }
-.qpi-products-table .qpi-input-num { text-align: center; }
-.qpi-prod-remove {
-  width: 30px; height: 30px; border-radius: 8px;
-  border: 1.5px solid #fecaca; background: #fef2f2;
-  color: #dc2626; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-}
-.qpi-prod-add {
-  display: inline-flex; align-items: center; gap: 4px;
-  box-sizing: border-box; height: 40px;
-  padding: 0 16px; border-radius: 10px; border: none;
-  color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
-  box-shadow: 0 3px 10px rgba(124,58,237,.35);
-  white-space: nowrap;
-}
-.qpi-prod-add-teal   { background: linear-gradient(135deg, #0891b2, #0e7490); box-shadow: 0 3px 10px rgba(14,116,144,.35); }
-.qpi-prod-add-purple { background: linear-gradient(135deg, #8b5cf6, #7c3aed); }
-
-.qpi-totals-row {
-  display: grid; grid-template-columns: 1fr 320px; gap: 18px;
-}
-.qpi-terms { display: flex; flex-direction: column; }
-.qpi-textarea {
-  width: 100%; min-height: 130px;
-  padding: 10px 12px;
-  border: 1.5px solid #e2e8f0; border-radius: 8px;
-  background: #fff;
-  font-family: inherit; font-size: 12px; color: #1e1b4b;
-  resize: vertical;
-  outline: none;
-  scrollbar-width: thin;
-  scrollbar-color: #d1d5db transparent;
-}
-.qpi-textarea::-webkit-scrollbar { width: 8px; height: 8px; }
-.qpi-textarea::-webkit-scrollbar-track { background: transparent; }
-.qpi-textarea::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 999px; }
-.qpi-textarea::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
-.qpi-textarea:focus { border-color: #7c3aed; box-shadow: 0 0 0 3px rgba(124,58,237,.12); }
-
-.qpi-summary {
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid;
-  background: #fff;
-}
-.qpi-summary-teal   { border-color: #a5f3fc; background: #ecfeff; }
-.qpi-summary-purple { border-color: #ddd6fe; background: #faf5ff; }
-.qpi-summary-heading {
-  font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
-  color: #6d28d9; margin-bottom: 6px;
-}
-.qpi-summary-teal .qpi-summary-heading { color: #0e7490; }
-.qpi-summary-line {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 4px 0; font-size: 12px; color: #475569; font-weight: 600;
-}
-.qpi-summary-val { font-weight: 800; color: #1e1b4b; font-variant-numeric: tabular-nums; }
-.qpi-summary-input { width: 96px; height: 28px; padding: 0 10px; font-size: 12px; text-align: right; }
-.qpi-summary-input::-webkit-outer-spin-button,
-.qpi-summary-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.qpi-summary-input { -moz-appearance: textfield; appearance: textfield; }
-.qpi-summary-input::placeholder { text-align: right; }
-.qpi-summary-grand {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-top: 4px; padding-top: 6px;
-  border-top: 1px solid;
-  font-size: 13px; font-weight: 800; color: #1e1b4b;
-}
-.qpi-summary-teal   .qpi-summary-grand { border-top-color: #a5f3fc; color: #0e7490; }
-.qpi-summary-purple .qpi-summary-grand { border-top-color: #ddd6fe; color: #6d28d9; }
-
-.qpi-modal-foot {
-  display: flex; align-items: center; justify-content: flex-end;
-  padding: 10px 18px;
-  background: #fff;
-  border-top: 1px solid #e2e8f0;
-}
-.qpi-modal-foot-actions { display: flex; align-items: center; gap: 8px; }
-.qpi-btn-back {
-  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 40px;
-  padding: 0 18px; border-radius: 10px;
-  border: 1px solid #c4b5fd; background: #fff;
-  color: #6d28d9; font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
-  transition: background .18s ease, border-color .18s ease, color .18s ease,
-              transform .15s ease, box-shadow .18s ease;
-}
-.qpi-btn-back:hover:not(:disabled) {
-  background: linear-gradient(135deg, #ede9fe, #ddd6fe);
-  border-color: #a78bfa;
-  color: #5b21b6;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(124,58,237,.20);
-}
-.qpi-btn-back:active { transform: translateY(0); box-shadow: 0 2px 6px rgba(124,58,237,.18); }
-.qpi-btn-back:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(167,139,250,.30);
-}
-
-.qpi-btn-next, .qpi-btn-submit {
-  box-sizing: border-box; height: 40px;
-  padding: 0 18px; border-radius: 10px;
-  border: none; color: #fff;
-  font-family: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  transition: transform .15s ease, box-shadow .18s ease, filter .18s ease;
-}
-.qpi-btn-next-teal,   .qpi-btn-submit-teal   { background: linear-gradient(135deg, #0891b2, #0e7490); box-shadow: 0 4px 12px rgba(14,116,144,.4); }
-.qpi-btn-next-purple, .qpi-btn-submit-purple { background: linear-gradient(135deg, #8b5cf6, #7c3aed); box-shadow: 0 4px 12px rgba(124,58,237,.4); }
-
-.qpi-btn-next:hover:not(:disabled),
-.qpi-btn-submit:hover:not(:disabled) {
-  transform: translateY(-1px);
-  filter: brightness(1.08);
-}
-.qpi-btn-next-teal:hover:not(:disabled),
-.qpi-btn-submit-teal:hover:not(:disabled) {
-  box-shadow: 0 6px 18px rgba(14,116,144,.55);
-}
-.qpi-btn-next-purple:hover:not(:disabled),
-.qpi-btn-submit-purple:hover:not(:disabled) {
-  box-shadow: 0 6px 18px rgba(124,58,237,.55);
-}
-.qpi-btn-next:active:not(:disabled),
-.qpi-btn-submit:active:not(:disabled) { transform: translateY(0); filter: brightness(1); }
-.qpi-btn-next:focus-visible,
-.qpi-btn-submit:focus-visible {
-  outline: none;
-}
-.qpi-btn-next-teal:focus-visible,
-.qpi-btn-submit-teal:focus-visible   { box-shadow: 0 0 0 3px rgba(8,145,178,.30), 0 4px 12px rgba(14,116,144,.4); }
-.qpi-btn-next-purple:focus-visible,
-.qpi-btn-submit-purple:focus-visible { box-shadow: 0 0 0 3px rgba(124,58,237,.28), 0 4px 12px rgba(124,58,237,.4); }
-.qpi-btn-submit:disabled { opacity: .55; cursor: not-allowed; transform: none; }
-
-.qpi-modal-busy .qpi-modal-body,
-.qpi-modal-busy .qpi-modal-stepper {
-  pointer-events: none;
-  user-select: none;
-  opacity: .55;
-  transition: opacity .15s ease;
-}
-.qpi-btn-back:disabled,
-.qpi-btn-next:disabled {
-  opacity: .55; cursor: not-allowed; transform: none; box-shadow: none;
-}
-.qpi-modal-close:disabled { opacity: .45; cursor: not-allowed; }
-
-[data-bs-theme="dark"] .qpi-root {
-  background: transparent;
-  color: var(--vz-body-color);
-}
-
-[data-bs-theme="dark"] .qpi-card {
-  background: var(--vz-card-bg);
-  border-color: var(--vz-border-color);
-  box-shadow: 0 8px 32px rgba(0,0,0,.45);
-}
-[data-bs-theme="dark"] .qpi-tablebar {
-  background: linear-gradient(135deg, rgba(124,58,237,.10), rgba(167,139,250,.05));
-  border-bottom-color: rgba(167,139,250,.20);
-}
-
-[data-bs-theme="dark"] .qpi-table-host .table-responsive { scrollbar-color: rgba(255,255,255,.12) transparent; }
-[data-bs-theme="dark"] .qpi-table-host .table-responsive::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); }
-[data-bs-theme="dark"] .qpi-table-host .table-responsive::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.20); }
-[data-bs-theme="dark"] .qpi-table-host .table { color: var(--vz-body-color); }
-[data-bs-theme="dark"] .qpi-table-host .table tbody tr:hover td {
-  background: rgba(134,92,226,.08) !important;
-}
-[data-bs-theme="dark"] .qpi-table-host .table tbody td {
-  color: var(--vz-body-color);
-  border-bottom-color: color-mix(in srgb, #ffffff 6%, transparent) !important;
-}
-
-[data-bs-theme="dark"] .qpi-table-host .pagination .page-link,
-[data-layout-mode="dark"] .qpi-table-host .pagination .page-link {
-  background: #2b2640;
-  color: #ddd6fe;
-  border-color: rgba(167,139,250,.28);
-}
-[data-bs-theme="dark"] .qpi-table-host .pagination .page-link:hover,
-[data-layout-mode="dark"] .qpi-table-host .pagination .page-link:hover {
-  background: rgba(167,139,250,.12); border-color: rgba(167,139,250,.45); color: #ede9fe;
-}
-[data-bs-theme="dark"] .qpi-table-host .pagination .page-item.active .page-link,
-[data-layout-mode="dark"] .qpi-table-host .pagination .page-item.active .page-link {
-  background: linear-gradient(135deg, #6d28d9, #4c1d95) !important;
-  border-color: #7c3aed !important; color: #fff !important;
-}
-[data-bs-theme="dark"] .qpi-table-host .pagination .page-item.disabled .page-link,
-[data-layout-mode="dark"] .qpi-table-host .pagination .page-item.disabled .page-link {
-  background: rgba(255,255,255,.03); color: #6b6481;
-  border-color: rgba(167,139,250,.18);
-}
-[data-bs-theme="dark"] .qpi-strong               { color: #ffffff; }
-[data-bs-theme="dark"] .qpi-sm                   { color: rgba(255,255,255,.85); }
-[data-bs-theme="dark"] .qpi-date                 { color: rgba(255,255,255,.78); }
-[data-bs-theme="dark"] .qpi-em            { color: rgba(255,255,255,.35); }
-[data-bs-theme="dark"] .qpi-empty                { color: rgba(255,255,255,.45); }
-[data-bs-theme="dark"] .qpi-currency {
-  background: rgba(124,92,252,.22);
-  color: #c8b8ff;
-}
-[data-bs-theme="dark"] .qpi-bt-badge {
-  background: rgba(13,148,136,.20); color: #5eead4; border-color: rgba(13,148,136,.40);
-}
-[data-bs-theme="dark"] .qpi-qt-badge {
-  background: rgba(124,58,237,.22); color: #c4b5fd; border-color: rgba(167,139,250,.40);
-}
-
-[data-bs-theme="dark"] .qpi-act {
-  background: #1c2531;
-  background: color-mix(in srgb, var(--qpi-act-accent, #7c3aed) 20%, #141a26);
-  border-color: rgba(167,139,250,.30);
-  border-color: color-mix(in srgb, var(--qpi-act-accent, #7c3aed) 45%, transparent);
-  color: #c4b5fd;
-  color: color-mix(in srgb, var(--qpi-act-accent, #7c3aed) 70%, #fff);
-}
-[data-bs-theme="dark"] .qpi-act:hover {
-  background: var(--qpi-act-accent, #7c3aed);
-  border-color: transparent;
-  color: #fff;
-}
-[data-bs-theme="dark"] .qpi-act:focus-visible { box-shadow: 0 0 0 3px rgba(167,139,250,.30); }
-[data-bs-theme="dark"] .qpi-act-disabled,
-[data-bs-theme="dark"] .qpi-act:disabled,
-[data-bs-theme="dark"] .qpi-act[disabled] {
-  background: #1c2531 !important;
-  border-color: rgba(167,139,250,.18) !important;
-  color: rgba(196,181,253,.45) !important;
-  opacity: 0.55;
-}
-
-[data-bs-theme="dark"] .qpi-convert-btn {
-  background: linear-gradient(135deg, #6d28d9, #4c1d95);
-  box-shadow: 0 3px 10px rgba(0,0,0,.45);
-}
-[data-bs-theme="dark"] .qpi-convert-btn:hover:not(:disabled) {
-  box-shadow: 0 4px 14px rgba(0,0,0,.55);
-}
-[data-bs-theme="dark"] .qpi-convert-btn:focus-visible {
-  box-shadow: 0 0 0 3px rgba(167,139,250,.35), 0 3px 10px rgba(0,0,0,.45);
-}
-[data-bs-theme="dark"] .qpi-convert-btn-done,
-[data-bs-theme="dark"] .qpi-convert-btn-done:disabled {
-  background: linear-gradient(135deg, #15803d, #166534);
-  box-shadow: 0 3px 10px rgba(0,0,0,.40);
-}
-
-[data-bs-theme="dark"] .qpi-modal {
-  background: #0b1220;
-  box-shadow: 0 25px 60px rgba(0,0,0,.65);
-}
-[data-bs-theme="dark"] .qpi-modal-stepper {
-  background: #0c1322;
-  border-bottom-color: rgba(148,163,184,.16);
-}
-[data-bs-theme="dark"] .qpi-modal-body { background: #0c1322; color: #e2e8f0; }
-[data-bs-theme="dark"] .qpi-modal-body,
-[data-bs-theme="dark"] .qpi-modal-teal .qpi-modal-body { scrollbar-color: rgba(255,255,255,.22) transparent; }
-[data-bs-theme="dark"] .qpi-modal-body::-webkit-scrollbar-track,
-[data-bs-theme="dark"] .qpi-modal-teal .qpi-modal-body::-webkit-scrollbar-track { background: transparent; }
-[data-bs-theme="dark"] .qpi-modal-body::-webkit-scrollbar-thumb,
-[data-bs-theme="dark"] .qpi-modal-teal .qpi-modal-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); }
-[data-bs-theme="dark"] .qpi-input,
-[data-bs-theme="dark"] .qpi-textarea {
-  background: #0f172a;
-  border-color: rgba(148,163,184,.22);
-  color: #e2e8f0;
-}
-[data-bs-theme="dark"] .qpi-input::placeholder,
-[data-bs-theme="dark"] .qpi-textarea::placeholder { color: #64748b; }
-[data-bs-theme="dark"] .qpi-input:focus,
-[data-bs-theme="dark"] .qpi-textarea:focus {
-  border-color: #a78bfa;
-  box-shadow: 0 0 0 3px rgba(167,139,250,.20);
-}
-[data-bs-theme="dark"] .qpi-input-readonly {
-  background: #0f172a; color: #9aa0b4; cursor: not-allowed;
-}
-[data-bs-theme="dark"] .qpi-field-label { color: #cbd5e1; }
-[data-bs-theme="dark"] .qpi-modal-body .master-select-toggle {
-  background-color: #0f172a; border-color: rgba(148,163,184,.22); color: #e2e8f0;
-}
-[data-bs-theme="dark"] .qpi-modal-body .master-select-toggle:hover:not(:disabled) {
-  border-color: rgba(148,163,184,.40);
-}
-[data-bs-theme="dark"] .qpi-modal-body .master-select-wrap.show .master-select-toggle {
-  border-color: #a78bfa !important;
-  box-shadow: 0 0 0 3px rgba(167,139,250,.20) !important;
-}
-[data-bs-theme="dark"] .qpi-modal-body .master-select-wrap.show .master-select-chev { color: #a78bfa; }
-[data-bs-theme="dark"] .qpi-form-heading-teal   { color: #67e8f9; border-color: #0891b2; }
-[data-bs-theme="dark"] .qpi-form-heading-purple { color: #c4b5fd; border-color: #a78bfa; }
-
-[data-bs-theme="dark"] .qpi-note {
-  background: rgba(180,83,9,.18); border-color: rgba(217,119,6,.45);
-}
-[data-bs-theme="dark"] .qpi-note-line   { color: #fde68a; }
-[data-bs-theme="dark"] .qpi-note-line strong { color: #fcd34d; }
-[data-bs-theme="dark"] .qpi-note-title { color: #fcd34d; }
-[data-bs-theme="dark"] .qpi-note-icon  { color: #fbbf24; }
-
-[data-bs-theme="dark"] .qpi-order-summary-purple { background: rgba(124,58,237,.15); border-color: rgba(167,139,250,.35); }
-[data-bs-theme="dark"] .qpi-order-summary-teal   { background: rgba(14,165,233,.12); border-color: rgba(14,165,233,.35); }
-[data-bs-theme="dark"] .qpi-summary-item-label   { color: #c4b5fd; }
-[data-bs-theme="dark"] .qpi-order-summary-teal .qpi-summary-item-label { color: #67e8f9; }
-[data-bs-theme="dark"] .qpi-summary-item-value   { color: #e9d5ff; }
-
-[data-bs-theme="dark"] .qpi-product-warn {
-  background: rgba(220,38,38,.15); border-color: rgba(239,68,68,.40); color: #fca5a5;
-}
-[data-bs-theme="dark"] .qpi-products-table tbody td {
-  border-bottom-color: rgba(167,139,250,.15); color: #d4d1de;
-}
-[data-bs-theme="dark"] .qpi-products-input-row td {
-  background: #111a2e;
-  box-shadow: inset 0 1px 0 0 rgba(167,139,250,.25);
-}
-[data-bs-theme="dark"] .qpi-products-wrap { scrollbar-color: rgba(255,255,255,.18) transparent; }
-[data-bs-theme="dark"] .qpi-products-wrap::-webkit-scrollbar-thumb {
-  background: rgba(255,255,255,.18);
-}
-[data-bs-theme="dark"] .qpi-products-wrap::-webkit-scrollbar-thumb:hover {
-  background: rgba(255,255,255,.28);
-}
-[data-bs-theme="dark"] .qpi-textarea { scrollbar-color: rgba(255,255,255,.18) transparent; }
-[data-bs-theme="dark"] .qpi-textarea::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); }
-[data-bs-theme="dark"] .qpi-textarea::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.28); }
-[data-bs-theme="dark"] .qpi-amt { color: #f1f5f9; }
-[data-bs-theme="dark"] .qpi-prod-remove {
-  background: rgba(220,38,38,.18); border-color: rgba(239,68,68,.40); color: #fca5a5;
-}
-
-[data-bs-theme="dark"] .qpi-summary-teal   { background: rgba(14,165,233,.12); border-color: rgba(14,165,233,.35); }
-[data-bs-theme="dark"] .qpi-summary-purple { background: rgba(124,58,237,.15); border-color: rgba(167,139,250,.35); }
-[data-bs-theme="dark"] .qpi-summary-heading { color: #c4b5fd; }
-[data-bs-theme="dark"] .qpi-summary-teal .qpi-summary-heading { color: #67e8f9; }
-[data-bs-theme="dark"] .qpi-summary-line { color: #c4b5fd; }
-[data-bs-theme="dark"] .qpi-summary-val  { color: #e9d5ff; }
-[data-bs-theme="dark"] .qpi-summary-grand { color: #e9d5ff; }
-[data-bs-theme="dark"] .qpi-summary-teal   .qpi-summary-grand { border-top-color: rgba(14,165,233,.45); color: #67e8f9; }
-[data-bs-theme="dark"] .qpi-summary-purple .qpi-summary-grand { border-top-color: rgba(167,139,250,.45); color: #c4b5fd; }
-
-[data-bs-theme="dark"] .qpi-modal-foot {
-  background: #0b1220;
-  border-top-color: rgba(148,163,184,.16);
-}
-[data-bs-theme="dark"] .qpi-btn-back {
-  background: rgba(167,139,250,.10);
-  border-color: rgba(167,139,250,.45);
-  color: #c4b5fd;
-}
-[data-bs-theme="dark"] .qpi-btn-back:hover {
-  background: rgba(167,139,250,.25);
-  border-color: rgba(167,139,250,.70);
-  color: #f1ecff;
-  box-shadow: 0 4px 12px rgba(0,0,0,.40);
-}
-[data-bs-theme="dark"] .qpi-btn-back:focus-visible {
-  box-shadow: 0 0 0 3px rgba(167,139,250,.30);
-}
-
-@media (max-width: 1100px) {
-  .qpi-form-grid { grid-template-columns: repeat(2, 1fr); }
-  .qpi-order-summary { grid-template-columns: repeat(2, 1fr); }
-  .qpi-totals-row { grid-template-columns: 1fr; }
-}
-
-@media (max-width: 680px) {
-
-  .qpi-tablebar { padding: 10px 12px; gap: 10px; flex-wrap: wrap; }
-
-  .qpi-table-host { padding: 0; }
-  .qpi-table-host .table-responsive { overflow-x: auto; }
-
-  .qpi-form-grid { grid-template-columns: 1fr; }
-  .qpi-order-summary { grid-template-columns: 1fr; }
-  .qpi-modal-stepper { flex-direction: column; gap: 8px; padding: 14px 16px 10px; }
-  .qpi-modal-step-divider { display: none; }
-  .qpi-modal-head { flex-direction: column; align-items: flex-start; gap: 12px; padding: 14px 16px; }
-  .qpi-modal-head-right { width: 100%; justify-content: space-between; }
-  .qpi-modal-body { padding: 14px 16px; }
-  .qpi-modal-foot { padding: 12px 16px; flex-wrap: wrap; gap: 10px; }
-  .qpi-modal-foot-actions { flex: 1 1 100%; justify-content: flex-end; }
-}
-
-@media (max-width: 520px) {
-
-  .qpi-table-host > .row { padding: 10px 12px; }
-  .qpi-table-host > .row > .col-sm { width: 100%; text-align: center; }
-  .qpi-table-host > .row > .col-sm-auto { width: 100%; }
-  .qpi-table-host .pagination { justify-content: center; flex-wrap: wrap; }
-
-  .qpi-table-host .table thead.table-light th:first-child,
-  .qpi-table-host .table tbody td:first-child { padding-left: 12px !important; }
-  .qpi-table-host .table thead.table-light th:last-child,
-  .qpi-table-host .table tbody td:last-child  { padding-right: 12px !important; }
-
-  .qpi-convert-btn-label { display: none; }
-  .qpi-convert-btn { padding: 0 9px; min-width: 0; }
-
-  .qpi-modal-backdrop { padding: 8px; }
-  .qpi-modal { max-height: calc(100vh - 16px); border-radius: 12px; }
-  .qpi-modal-head { padding: 12px 14px; gap: 10px; }
-  .qpi-modal-pill { padding: 0 10px; }
-  .qpi-modal-pill-value { font-size: 11px; }
-  .qpi-modal-body { padding: 12px 14px; }
-  .qpi-modal-foot { padding: 10px 14px; }
-  .qpi-btn-back, .qpi-btn-next, .qpi-btn-submit {
-    padding: 0 14px; font-size: 11.5px;
-  }
-
-  .qpi-moremenu { min-width: 180px; }
-}
-
-@media (max-width: 400px) {
-  .qpi-root { font-size: 12px; }
-  .qpi-modal-pill { padding: 0 8px; }
-  .qpi-modal-pill-label { font-size: 9px; }
-  .qpi-modal-pill-value { font-size: 10.5px; }
-  .qpi-act { width: 28px; height: 28px; }
-  .qpi-convert-btn { padding: 6px 8px; }
-}
-
-.qpi-root .qpi-card .qpi-tablebar .dt-search.dt-search {
-  position: relative;
-  height: 48px; min-height: 48px;
-  padding: 0 14px 0 38px;
-  border: 0;
-  background: transparent;
-  border-radius: 11px;
-  box-shadow: none;
-}
-.qpi-root .qpi-card .qpi-tablebar .dt-search.dt-search::before {
-  content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none;
-  border-radius: 11px;
-  background: var(--vz-card-bg, #fff);
-  border: 1px solid color-mix(in srgb, var(--dt-a-200) 45%, #fff);
-  transition: border-color .16s, box-shadow .16s;
-}
-.qpi-root .qpi-card .qpi-tablebar .dt-search.dt-search > * { position: relative; z-index: 1; }
-.qpi-root .qpi-card .qpi-tablebar .dt-search.dt-search .dt-search-icon { position: absolute; }
-.qpi-root .qpi-card .qpi-tablebar .dt-search.dt-search:focus-within { border: 0; box-shadow: none; }
-.qpi-root .qpi-card .qpi-tablebar .dt-search.dt-search:focus-within::before { border-color: var(--dt-a-400); box-shadow: 0 0 0 3px rgba(var(--dt-a-rgb), .14); }
-[data-bs-theme="dark"] .qpi-root .qpi-card .qpi-tablebar .dt-search.dt-search { background: transparent; border: 0; }
-[data-bs-theme="dark"] .qpi-root .qpi-card .qpi-tablebar .dt-search.dt-search::before { background: #110c25; border-color: #3b2a6b; }
-/* Doc Type dropdown: the same near-black surface as the search bar beside it
-   (and the Add Customer inputs). The active-filter tint still wins. */
-[data-bs-theme="dark"] .qpi-root .qpi-tablebar .qpi-doctype-filter:not(.active) .master-select-wrap:not(.show) .master-select-toggle {
-  background: #110c25 !important; border-color: #3b2a6b !important;
-}
-[data-bs-theme="dark"] .qpi-root .qpi-tablebar .qpi-doctype-filter:not(.active) .master-select-wrap:not(.show) .master-select-toggle:hover {
-  border-color: #a78bfa !important;
-}
-
-/* List toolbar sizes: the tab rail keeps its 48px (40px tab inside); the search bar, the Doc Type
-   filter and the Create Quotation / Create PI button are 40px, centred on the rail, and all
-   read 12.5px. Before, the bar stretched them to the rail's 48px and Create read 11.5px. */
-.qpi-root .qpi-card .qpi-tablebar { align-items: center; }
-.qpi-root .qpi-card .qpi-tablebar .dt-search.dt-search {
-  box-sizing: border-box; height: 40px; min-height: 40px; align-self: center;
-}
-.qpi-root .qpi-card .qpi-tablebar .dt-search.dt-search input { font-size: 12.5px; }
-.qpi-root .qpi-card .qpi-tablebar .qpi-doctype-filter {
-  height: 40px; min-height: 40px; align-self: center;
-}
-.qpi-root .qpi-card .qpi-tablebar .qpi-doctype-filter .master-select-toggle {
-  height: 40px; min-height: 40px; font-size: 12.5px;
-}
-.qpi-root .qpi-card .qpi-tablebar .qpi-doctype-filter .master-select-value { font-size: 12.5px; }
-.qpi-root .qpi-card .qpi-tablebar .cstrip__action-btn {
-  box-sizing: border-box; height: 40px; min-height: 40px; align-self: center; font-size: 12.5px;
-}
-
-/* Row actions follow the Team Vault table, in this page's violet: Edit is the
-   solid tile with a white icon; every other action is a soft white-to-lavender
-   tile with a violet icon that fills solid violet on hover. Disabled ones keep
-   the same look, faded. */
-.qpi-root .qpi-act.qpi-act {
-  border-radius: 9px; border: 1px solid transparent; color: #6d28d9;
-  background: linear-gradient(150deg, #ffffff 0%, #f1ebfe 100%);
-  box-shadow: 0 2px 6px -2px rgba(124,58,237,.35), inset 0 1px 0 #fff;
-}
-.qpi-root .qpi-act.qpi-act[aria-label^="Edit"] {
-  color: #fff;
-  background: linear-gradient(140deg, #a78bfa 0%, #7c3aed 55%, #6d28d9 100%);
-  box-shadow: 0 6px 12px -6px rgba(124,58,237,.75), inset 0 1px 0 rgba(255,255,255,.3);
-}
-.qpi-root .qpi-act.qpi-act:not(.qpi-act-disabled):not(:disabled):hover {
-  color: #fff; border-color: transparent; transform: translateY(-1px);
-  background: linear-gradient(140deg, #a78bfa 0%, #7c3aed 55%, #6d28d9 100%);
-  box-shadow: 0 8px 16px -6px rgba(124,58,237,.7), inset 0 1px 0 rgba(255,255,255,.3);
-}
-.qpi-root .qpi-act.qpi-act[aria-label^="Edit"]:not(.qpi-act-disabled):not(:disabled):hover {
-  background: linear-gradient(140deg, #7c3aed, #6d28d9 60%, #5b21b6);
-}
-.qpi-root .qpi-act.qpi-act:is(.qpi-act-disabled, :disabled),
-.qpi-root .qpi-act.qpi-act:is(.qpi-act-disabled, :disabled):hover {
-  opacity: .4; transform: none; cursor: not-allowed;
-  color: #6d28d9 !important; border-color: transparent !important;
-  background: linear-gradient(150deg, #ffffff 0%, #f1ebfe 100%) !important;
-}
-[data-bs-theme="dark"] .qpi-root .qpi-act.qpi-act,
-[data-bs-theme="dark"] .qpi-root .qpi-act.qpi-act:is(.qpi-act-disabled, :disabled) {
-  color: #c4b5fd !important; background: rgba(139,92,246,.10) !important;
-  border-color: rgba(167,139,250,.30) !important; box-shadow: none;
-}
-[data-bs-theme="dark"] .qpi-root .qpi-act.qpi-act[aria-label^="Edit"]:not(.qpi-act-disabled):not(:disabled),
-[data-bs-theme="dark"] .qpi-root .qpi-act.qpi-act:not(.qpi-act-disabled):not(:disabled):hover {
-  color: #fff !important; border-color: transparent !important;
-  background: linear-gradient(140deg, #a78bfa 0%, #7c3aed 55%, #6d28d9 100%) !important;
-}
-
-`;

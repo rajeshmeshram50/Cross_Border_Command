@@ -257,6 +257,24 @@ export function MkItem({ icon, name, generic, kind, code, taxLabel = 'HSN', tax,
   );
 }
 
+const METER_TONE = (v: number): MkTone => (v <= 25 ? 'crimson' : v <= 50 ? 'amber' : v <= 75 ? 'cyan' : 'green');
+
+/** A 0-100 bar: `card` (label and score over the bar, for a list cell), `line` (bar, label and note in one row, under a
+ *  field) or `bar` (the bar alone). Without `tone` the colour follows the value. */
+export function MkMeter({ value, label, note, tone, variant = 'card', title }: {
+  value: number; label?: ReactNode; note?: ReactNode; tone?: MkTone; variant?: 'card' | 'line' | 'bar'; title?: string;
+}) {
+  const pct = Math.max(0, Math.min(100, value));
+  const track = <span className="mk-meter__track"><i style={{ width: `${pct}%` }} /></span>;
+  return (
+    <span className={cx('mk-meter', `mk-meter--${variant}`, `is-${tone ?? METER_TONE(pct)}`)} title={title}>
+      {variant === 'card' && <span className="mk-meter__top"><b><i />{label}</b><em>{pct}<small>/100</small></em></span>}
+      {track}
+      {variant === 'line' && <>{label && <b>{label}</b>}{note && <small>{note}</small>}</>}
+    </span>
+  );
+}
+
 /** Small spinner in the text colour, for a busy cell button. */
 export function MkSpin() {
   return <span className="mk-spin" aria-hidden="true" />;

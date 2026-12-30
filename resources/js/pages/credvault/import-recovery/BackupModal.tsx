@@ -3,7 +3,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, type Loose } from '../cvApi';
 import {
   MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterFormGrid, MasterInput, MasterInputAction, MasterInputActions, MasterPopupAction,
-  MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterSwitchRow,
+  MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterSwitchRow, MkMeter,
 } from '../../../components/master-kit';
 import { CvPopup, Svg, errMsg, useCvMeta } from '../shared';
 import { IR_I } from './irShared';
@@ -19,7 +19,6 @@ const SCOPES: [Scope, string, string, string][] = [
   ['team', 'Team Vault', 'Shared with your teams', IR_I.team],
   ['all', 'All vaults', 'Everything you manage', IR_I.db],
 ];
-const LV = ['none', 'weak', 'fair', 'good', 'strong'];
 const LBL = ['', 'Weak', 'Fair', 'Good', 'Strong'];
 
 function pwScore(p: string): number {
@@ -116,29 +115,27 @@ export default function BackupModal({ info, infoError = '', infoLoading = false,
         </MasterPopupButton>
       </>}>
       <form className="cv-pop" autoComplete="off" noValidate onSubmit={e => e.preventDefault()}>
-        <input type="text" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" className="ir-ac-trap" />
+        <input type="text" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" className="visually-hidden" />
         <MasterPopupCard icon={<Svg d={IR_I.file} />} title="Choose a format" sub="The file type you want to download">
           <MasterChoices>
             {FMTS.map(f => (
               <MasterChoice key={f[0]} icon={<Svg d={f[4]} />} tag={f[2]} title={f[1]} desc={f[3]} selected={fmt === f[0]} onSelect={() => { setFmt(f[0]); clearErr(); }} />
             ))}
           </MasterChoices>
-          {ferr('format') && <span className="cv-ferr">{ferr('format')}</span>}
+          {ferr('format') && <MasterFieldNote tone="error">{ferr('format')}</MasterFieldNote>}
         </MasterPopupCard>
         <MasterPopupCard icon={<Svg d={IR_I.db} />} title="Choose what to include" sub="Pick the vault and whether passwords are in the file">
-          <div className="cv-ch3">
-            <MasterChoices>
-              {SCOPES.map(s => {
-                const c = countOf(s[0]);
-                return (
-                  <MasterChoice key={s[0]} icon={<Svg d={s[3]} />} title={s[1]} desc={c === null ? s[2] : `${c} credentials`} selected={scope === s[0]} onSelect={() => { setScope(s[0]); clearErr(); }} />
-                );
-              })}
-            </MasterChoices>
-          </div>
+          <MasterChoices cols={3}>
+            {SCOPES.map(s => {
+              const c = countOf(s[0]);
+              return (
+                <MasterChoice key={s[0]} icon={<Svg d={s[3]} />} title={s[1]} desc={c === null ? s[2] : `${c} credentials`} selected={scope === s[0]} onSelect={() => { setScope(s[0]); clearErr(); }} />
+              );
+            })}
+          </MasterChoices>
           {emptyMsg
-            ? <div className="ix-note is-warn ix-empty-scope" role="alert"><Svg d={IR_I.warn} size={13} /><span>{emptyMsg}</span></div>
-            : ferr('scope') && <span className="cv-ferr">{ferr('scope')}</span>}
+            ? <div role="alert"><MasterFieldNote tone="error" icon={<Svg d={IR_I.warn} />}>{emptyMsg}</MasterFieldNote></div>
+            : ferr('scope') && <MasterFieldNote tone="error">{ferr('scope')}</MasterFieldNote>}
           <MasterSwitchRow on={withPw} text="Include passwords" sub={withPw ? 'Passwords are written into the file' : 'Only names, usernames and links — no passwords'}
             onChange={v => { setWithPw(v); clearErr(); }} />
         </MasterPopupCard>
@@ -146,25 +143,26 @@ export default function BackupModal({ info, infoError = '', infoLoading = false,
           <MasterSwitchRow on={locked} disabled={!canLock} text={locked ? 'Password lock is on' : 'Password lock is off'}
             sub={!canLock ? 'A CSV file can’t hold a password — choose Excel to lock the backup' : locked ? 'The Excel file itself is locked — Excel asks for this password when it opens' : 'The file can be opened by anyone who has it'}
             onChange={v => { setLock(v); clearErr(); }} />
-          {ferr('lock') && <span className="cv-ferr">{ferr('lock')}</span>}
+          {ferr('lock') && <MasterFieldNote tone="error">{ferr('lock')}</MasterFieldNote>}
 
           {locked ? (
             <>
               <MasterFormGrid cols={2}>
                 <MasterField label="Backup password" required error={ferr('password')}>
                   {pwInput('pw', 'At least 8 characters', 'new-password', pw, setPw)}
-                <div className={`ix-meter ix-meter--${LV[score]}`}><div><i /><i /><i /><i /></div><span>{pw ? (meta?.strengths?.[score] ?? LBL[score]) : 'Use 8+ characters with letters, numbers & symbols'}</span></div>
+                  <MkMeter variant="line" value={pw ? Math.max(1, score) * 25 : 0} tone={pw ? undefined : 'grey'}
+                    label={pw ? (meta?.strengths?.[score] ?? LBL[score]) : undefined} note={pw ? undefined : 'Use 8+ characters with letters, numbers & symbols'} />
                 </MasterField>
                 <MasterField label="Confirm password" required error={ferr('password_confirmation')}>
                   {pwInput('pw2', 'Type it again', 'new-password', pw2, setPw2)}
                   {pw2 && <MasterFieldNote tone={pw2 === pw ? 'ok' : 'error'}>{pw2 === pw ? 'Passwords match' : 'Passwords don’t match'}</MasterFieldNote>}
                 </MasterField>
               </MasterFormGrid>
-            <div className="ix-note"><Svg d={IR_I.warn} size={13} /><span>Keep this password safe — CredVault does not store it, so a lost password cannot be recovered.</span></div>
+              <MasterFieldNote icon={<Svg d={IR_I.warn} />}>Keep this password safe — CredVault does not store it, so a lost password cannot be recovered.</MasterFieldNote>
             </>
           ) : (
             <>
-              <div className="ix-note is-warn"><Svg d={IR_I.warn} size={13} /><span>{withPw ? 'Without a lock, the passwords in this file can be read by anyone who gets it.' : 'This file has no passwords, but it still lists your accounts and usernames.'}</span></div>
+              <MasterFieldNote tone="error" icon={<Svg d={IR_I.warn} />}>{withPw ? 'Without a lock, the passwords in this file can be read by anyone who gets it.' : 'This file has no passwords, but it still lists your accounts and usernames.'}</MasterFieldNote>
               {withPw && (
                 <MasterField label="Your account password" required error={ferr('account_password')}>
                   {pwInput('acct', 'Confirm it’s you to download readable passwords', 'current-password', acct, setAcct)}
@@ -173,12 +171,12 @@ export default function BackupModal({ info, infoError = '', infoLoading = false,
             </>
           )}
         </MasterPopupCard>
-        {err && <div className="ir-err">{err.message}</div>}
+        {err && <MasterFieldNote tone="error">{err.message}</MasterFieldNote>}
         {!info && infoError && (
-          <div className="ir-err">
-            Could not load the backup options — {infoError}{' '}
+          <MasterFieldNote tone="error">
+            <span>Could not load the backup options — {infoError}</span>
             {onRetry && <MasterPopupAction busy={infoLoading} onClick={onRetry}>{infoLoading ? 'Retrying…' : 'Retry'}</MasterPopupAction>}
-          </div>
+          </MasterFieldNote>
         )}
       </form>
     </CvPopup>

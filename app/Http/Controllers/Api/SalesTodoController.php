@@ -32,7 +32,8 @@ class SalesTodoController extends Controller
         if (!$user) abort(401);
 
         $q = SalesReminder::query()
-            ->with(['creator:id,name,email']);
+            ->with(['creator:id,name,email', 'reschedules.creator:id,name'])
+            ->withCount('reschedules as times_rescheduled');
 
         $this->applyScope($q, $user, $request->query('scope', 'mine'));
 
@@ -40,6 +41,10 @@ class SalesTodoController extends Controller
             if (in_array($status, SalesReminder::STATUSES, true)) {
                 $q->where('status', $status);
             }
+        }
+        /* Status as the list shows it: Upcoming / Due Today / Live / Overdue / Done. */
+        if ($live = $request->query('live_status')) {
+            $this->applyLiveStatusFilter($q, (string) $live);
         }
         /* Exact opportunity: only this opportunity's reminders (search below also matches subject and remark). */
         if (($opp = trim((string) $request->query('opp_id', ''))) !== '') {
@@ -63,13 +68,14 @@ class SalesTodoController extends Controller
         if (!$user) abort(401);
 
         $data = $this->validateReminderPayload($request);
+        $dueAt = $this->assertReminderInFuture($data['set_date'], $data['due_time'] ?? null);
 
         [$clientId, $branchId] = $this->resolveOwnership($user);
         $employeeId = $user->employee_id;
 
         \App\Support\SalesModuleAccess::authorize($user, 'can_add', \App\Support\SalesModuleAccess::WORKPLACE);
 
-        $row = DB::transaction(function () use ($user, $data, $clientId, $branchId, $employeeId) {
+        $row = DB::transaction(function () use ($user, $data, $clientId, $branchId, $employeeId, $dueAt) {
             return SalesReminder::create([
                 'client_id'           => $clientId,
                 'branch_id'           => $branchId,
@@ -81,11 +87,12 @@ class SalesTodoController extends Controller
                 'subject'             => $data['subject'],
                 'set_date'            => $data['set_date'],
                 'due_time'            => $data['due_time'] ?? null,
-                'early_alert_minutes' => $data['early_alert_minutes'] ?? null,
+                'due_at'              => $dueAt,
+                'early_alert_minutes' => $data['early_alert_minutes'] ?? 0,
                 'tat'                 => $data['tat'] ?? '24 Hours',
                 'remark'              => $data['remark'] ?? null,
                 'notes'               => $data['notes'] ?? null,
-                'status'              => $data['status'] ?? SalesReminder::STATUS_IN_PROGRESS,
+                'status'              => SalesReminder::STATUS_IN_PROGRESS,
             ]);
         });
 
@@ -105,7 +112,9 @@ class SalesTodoController extends Controller
 
         \App\Support\SalesModuleAccess::authorize($user, 'can_edit', \App\Support\SalesModuleAccess::WORKPLACE);
         $row = $this->findReminderOrFail($user, $id);
+        $this->assertReminderOpen($row);
         $data = $this->validateReminderPayload($request, $id);
+        $before = $row->only(['set_date', 'due_time', 'early_alert_minutes']);
 
         $row->fill([
             'opp_id'   => $data['opp_id']   ?? $row->opp_id,
@@ -117,13 +126,13 @@ class SalesTodoController extends Controller
             'tat'      => $data['tat']      ?? $row->tat,
             'remark'   => array_key_exists('remark', $data) ? $data['remark'] : $row->remark,
             'notes'    => array_key_exists('notes', $data) ? $data['notes'] : $row->notes,
-            'status'   => $data['status']   ?? $row->status,
         ]);
         if (!$row->code) $row->code = $this->nextReminderCode($row->client_id, $row->branch_id);
-        /* A new date, time or early alert re-arms the alerts. */
-        if ($row->isDirty(['set_date', 'due_time', 'early_alert_minutes'])) {
-            $row->notified_at = null;
-            $row->early_notified_at = null;
+        $row->edited_at = now();
+        /* A new date, time or early alert is a reschedule: history row, alerts start again. */
+        $scheduleChanged = $this->scheduleChanged($before, $row);
+        if ($scheduleChanged) {
+            $row->due_at = $this->assertReminderInFuture($row->set_date, $row->due_time);
         }
 
         if ($request->hasFile('attachment')) {
@@ -134,9 +143,79 @@ class SalesTodoController extends Controller
             if ($old) Storage::disk('public')->delete($old);
         }
 
-        $row->save();
-        $row->load('creator:id,name,email');
-        return response()->json($row);
+        DB::transaction(function () use ($row, $before, $scheduleChanged, $user, $request) {
+            if ($scheduleChanged) {
+                $this->recordReschedule($row, $before, $user->id, $request->input('reschedule_note'));
+                $row->resetAlerts();
+            }
+            $row->save();
+        });
+        return response()->json($this->reminderResponse($row));
+    }
+
+    /** Reschedule (V3 "Reschedule"): new date, time and early alert, a note; alerts start again. */
+    public function rescheduleReminder(Request $request, int $id)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+
+        \App\Support\SalesModuleAccess::authorize($user, 'can_edit', \App\Support\SalesModuleAccess::WORKPLACE);
+        $row = $this->findReminderOrFail($user, $id);
+        $this->assertReminderOpen($row);
+
+        $data = $request->validate([
+            'set_date'            => ['required', 'date'],
+            'due_time'            => ['required', 'date_format:H:i'],
+            'early_alert_minutes' => ['nullable', 'integer', Rule::in(SalesReminder::EARLY_ALERTS)],
+            'note'                => ['nullable', 'string', 'max:300'],
+        ]);
+        $before = $row->only(['set_date', 'due_time', 'early_alert_minutes']);
+        $row->fill([
+            'set_date' => $data['set_date'],
+            'due_time' => $data['due_time'],
+            'early_alert_minutes' => array_key_exists('early_alert_minutes', $data) ? (int) $data['early_alert_minutes'] : $row->early_alert_minutes,
+        ]);
+        if (!$this->scheduleChanged($before, $row)) {
+            throw ValidationException::withMessages(['set_date' => ['Pick a different date, time or early alert to reschedule.']]);
+        }
+        $row->due_at = $this->assertReminderInFuture($row->set_date, $row->due_time);
+        $row->edited_at = now();
+
+        DB::transaction(function () use ($row, $before, $user, $data) {
+            $this->recordReschedule($row, $before, $user->id, $data['note'] ?? null);
+            $row->resetAlerts();
+            $row->save();
+        });
+        return response()->json($this->reminderResponse($row));
+    }
+
+    /** Mark as Done (V3): optional note; alerts stop and the bell row is marked read. Locked after. */
+    public function markReminderDone(Request $request, int $id)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+
+        \App\Support\SalesModuleAccess::authorize($user, 'can_edit', \App\Support\SalesModuleAccess::WORKPLACE);
+        $row = $this->findReminderOrFail($user, $id);
+        $this->assertReminderOpen($row);
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:500']]);
+
+        $this->completeReminder($row, $data['note'] ?? null);
+        return response()->json($this->reminderResponse($row));
+    }
+
+    /** "Got it" on the alert popup: stops the repeat until the next phase (the due-time ring). */
+    public function acknowledgeReminderAlert(Request $request, int $id)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+
+        $row = $this->findReminderOrFail($user, $id);
+        if (!$row->alert_read_at) {
+            $row->markBellRead();
+            $row->forceFill(['alert_read_at' => now()])->save();
+        }
+        return response()->json($this->reminderResponse($row));
     }
 
     public function setReminderStatus(Request $request, int $id)
@@ -149,9 +228,15 @@ class SalesTodoController extends Controller
 
         $data = $request->validate([
             'status' => ['required', Rule::in(SalesReminder::STATUSES)],
+            'note'   => ['nullable', 'string', 'max:500'],
         ]);
-        $row->update(['status' => $data['status']]);
-        return response()->json($row);
+        if ($data['status'] === $row->status) {
+            return response()->json($this->reminderResponse($row));
+        }
+        /* Done is final (V3 locks a done reminder): no reopening. */
+        $this->assertReminderOpen($row);
+        $this->completeReminder($row, $data['note'] ?? null);
+        return response()->json($this->reminderResponse($row));
     }
 
     public function destroyReminder(Request $request, int $id)
@@ -161,6 +246,7 @@ class SalesTodoController extends Controller
 
         \App\Support\SalesModuleAccess::authorize($user, 'can_delete', \App\Support\SalesModuleAccess::WORKPLACE);
         $row = $this->findReminderOrFail($user, $id);
+        $row->markBellRead();
         if ($row->attachment_path) {
             Storage::disk('public')->delete($row->attachment_path);
         }
@@ -568,16 +654,96 @@ class SalesTodoController extends Controller
         return $request->validate([
             'opp_id'     => 'nullable|string|max:60',
             'opp_date'   => 'nullable|date',
-            'subject'    => ['required','string','max:255', $this->safeTextRule(3, 255)],
+            'subject'    => ['required','string', $this->safeTextRule(3, 120)],
             'set_date'   => ['required','date'],
             'due_time'   => ['nullable','date_format:H:i'],
             'early_alert_minutes' => ['nullable','integer', Rule::in(SalesReminder::EARLY_ALERTS)],
-            'tat'        => 'required|string|max:60',
+            'tat'        => 'nullable|string|max:60',
             'remark'     => 'nullable|string|max:2000',
-            'notes'      => 'nullable|string|max:2000',
-            'status'     => ['nullable', Rule::in(SalesReminder::STATUSES)],
+            'notes'      => 'nullable|string|max:500',
+            'reschedule_note' => 'nullable|string|max:300',
             'attachment' => 'nullable|file|max:' . self::ATTACH_MAX_KB . '|mimes:' . self::ATTACH_MIMES,
+        ], [
+            'notes.max'   => 'Notes cannot exceed 500 characters.',
+            'early_alert_minutes.in' => 'Early alert must be one of: none, 5, 10, 15, 30, 60, 120 minutes or 1 day.',
         ]);
+    }
+
+    /** Date + time (IST) must be later than now; returns the due instant. */
+    private function assertReminderInFuture($date, ?string $time): Carbon
+    {
+        $dueAt = SalesReminder::dueAtFor($date, $time);
+        if ($dueAt->lte(now())) {
+            throw ValidationException::withMessages(['due_time' => ['Reminder date and time must be later than now.']]);
+        }
+        return $dueAt;
+    }
+
+    private function assertReminderOpen(SalesReminder $row): void
+    {
+        if ($row->status === SalesReminder::STATUS_DONE) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'This reminder is Done and locked. It cannot be edited, rescheduled or reopened.',
+            ], 422));
+        }
+    }
+
+    private function scheduleChanged(array $before, SalesReminder $row): bool
+    {
+        $d = fn ($v) => $v ? substr($v instanceof \DateTimeInterface ? $v->format('Y-m-d') : (string) $v, 0, 10) : null;
+        $t = fn ($v) => $v ? substr((string) $v, 0, 5) : null;
+        return $d($before['set_date']) !== $d($row->set_date)
+            || $t($before['due_time']) !== $t($row->due_time)
+            || (int) $before['early_alert_minutes'] !== (int) $row->early_alert_minutes;
+    }
+
+    private function recordReschedule(SalesReminder $row, array $before, int $userId, ?string $note): void
+    {
+        \App\Models\SalesReminderReschedule::create([
+            'sales_reminder_id' => $row->id,
+            'from_date'         => $before['set_date'],
+            'from_time'         => $before['due_time'] ?: SalesReminder::DEFAULT_TIME,
+            'from_early_alert'  => $before['early_alert_minutes'],
+            'to_date'           => $row->set_date,
+            'to_time'           => $row->due_time ?: SalesReminder::DEFAULT_TIME,
+            'to_early_alert'    => $row->early_alert_minutes,
+            'note'              => $note !== null ? trim($note) : null,
+            'created_by'        => $userId,
+        ]);
+    }
+
+    private function completeReminder(SalesReminder $row, ?string $note): void
+    {
+        $row->markBellRead();
+        $row->forceFill([
+            'status'        => SalesReminder::STATUS_DONE,
+            'done_at'       => now(),
+            'done_note'     => $note !== null ? trim($note) : null,
+            'alert_read_at' => $row->alert_read_at ?? now(),
+        ])->save();
+    }
+
+    private function reminderResponse(SalesReminder $row): SalesReminder
+    {
+        return $row->load(['creator:id,name,email', 'reschedules.creator:id,name'])
+                   ->loadCount('reschedules as times_rescheduled');
+    }
+
+    /** The list status in SQL, matching SalesReminder::getLiveStatusAttribute. */
+    private function applyLiveStatusFilter($q, string $live): void
+    {
+        $open = fn ($w) => $w->where('status', SalesReminder::STATUS_IN_PROGRESS);
+        $start = "due_at - (COALESCE(early_alert_minutes, 0) * interval '1 minute')";
+        $todayEnd = now(SalesReminder::TZ)->endOfDay()->utc();
+        match ($live) {
+            SalesReminder::LIVE_DONE      => $q->where('status', SalesReminder::STATUS_DONE),
+            SalesReminder::LIVE_OVERDUE   => $open($q->where('due_at', '<=', now())),
+            SalesReminder::LIVE_LIVE      => $open($q->where('due_at', '>', now())->whereRaw("$start <= ?", [now()])),
+            SalesReminder::LIVE_DUE_TODAY => $open($q->where('due_at', '>', now())->where('due_at', '<=', $todayEnd)->whereRaw("$start > ?", [now()])),
+            SalesReminder::LIVE_UPCOMING  => $open($q->where(fn ($w) => $w->whereNull('due_at')
+                                                ->orWhere(fn ($x) => $x->where('due_at', '>', $todayEnd)->whereRaw("$start > ?", [now()])))),
+            default => null,
+        };
     }
 
     private function validateMeetingPayload(Request $request, ?int $editingId = null): array

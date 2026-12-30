@@ -37,10 +37,12 @@ export function MasterDetailNote({ children }: { children: ReactNode }) {
 }
 
 /** Highlighted box for the record's main secret (password, PIN). `danger`: red, for a critical record. */
-export function MasterSecretBox({ icon, label, value, shown, danger, note, actions }: {
+export function MasterSecretBox({ icon, label, value, shown, wrap, danger, note, actions }: {
   icon: ReactNode; label: string;
   /** The secret, or its dots while hidden. */
   value: string; shown?: boolean; danger?: boolean;
+  /** Show the whole value on several lines instead of cutting it with "…". */
+  wrap?: boolean;
   /** Line under the box. */
   note?: ReactNode;
   /** MasterIconButton size="md". */
@@ -50,7 +52,7 @@ export function MasterSecretBox({ icon, label, value, shown, danger, note, actio
     <>
       <div className={cx('mk-secret', danger && 'is-danger')}>
         <span className="mk-secret__ico">{icon}</span>
-        <span className="mk-secret__t"><small>{label}</small><b className={shown ? 'is-shown' : undefined}>{value}</b></span>
+        <span className="mk-secret__t"><small>{label}</small><b className={cx(shown && 'is-shown', wrap && 'is-wrap')}>{value}</b></span>
         {actions}
       </div>
       {note && <div className="mk-secret__note">{note}</div>}

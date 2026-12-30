@@ -120,6 +120,9 @@
 
 /* The line between two cards; green once the stage before it is done. */
 .mk-stage-link { flex-shrink: 0; align-self: center; width: 36px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, #cbf0f7, #b5f1fd); }
+/* Four or more stages in a narrow pop-up. */
+.mk-stages.is-compact .mk-stage-link { width: 14px; }
+.mk-stages.is-compact .mk-stage__flag { display: none; }
 .mk-stage-link.is-done { background: linear-gradient(90deg, #22c55e, #86efac); }
 
 /* Small screens: the cards stay side by side as one short strip (icon + name), so the fields keep the height. */

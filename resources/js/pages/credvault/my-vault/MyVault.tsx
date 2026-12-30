@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '../../../contexts/ToastContext';
-import { MasterPanel, MkActions, MkBadge, MkClip, MkCode, MkId, MkLine, MkPill, MkSr, MkStack, MkTag, TableFooter, type MasterColumn, type MkTone } from '../../../components/master-kit';
+import {
+  MasterPanel, MkActions, MkBadge, MkClip, MkCode, MkId, MkLine, MkPill, MkSr, MkStack, MkTag, TableFooter, type MasterColumn, type MkTone,
+  MasterFieldNote,
+} from '../../../components/master-kit';
 import { cvApi, CvApiError, setListSync, takeListSynced, type CredentialDetail, type CredentialRow, type PageMeta, type ShareRow } from '../cvApi';
 import UnlockModal from '../critical/UnlockModal';
 import CredentialFormModal from '../form/CredentialFormModal';
@@ -271,9 +274,7 @@ export default function MyVault() {
           sub="They lose access immediately. You can share it again later."
           cred={revoke.credential ? { icon: typeOf(revoke.credential.type)?.icon, name: revoke.credential.name, code: revoke.credential.code, meta: revoke.credential.type_label, risk: revoke.credential.risk } : undefined}
           busy={revoking} confirmLabel="Revoke" confirmIcon={BAN} onConfirm={doRevoke} onClose={() => setRevoke(null)}>
-          <p className="cv-note">
-            <b>{revoke.recipient.name}</b> will immediately lose access to <b>{revoke.credential?.name}</b> ({revoke.credential?.code}). You can share it again later.
-          </p>
+          <MasterFieldNote>{revoke.recipient.name} will immediately lose access to {revoke.credential?.name} ({revoke.credential?.code}). You can share it again later.</MasterFieldNote>
         </ConfirmModal>
       )}
     </CvPage>

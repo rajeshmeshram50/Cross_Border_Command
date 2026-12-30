@@ -1,135 +1,173 @@
-import { useEffect } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import api from '../../../api';
+import { useScrollLock } from '../../../hooks/useScrollLock';
+import { MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterCheck, MasterIcon } from '../../../components/master-kit';
 
-/**
- * Lock the page body scroll while a modal is mounted/open. Shared by both
- * dialogs below so the background can't scroll behind the popup.
- */
-function useBodyScrollLock(open: boolean) {
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = prev; };
-  }, [open]);
+export const CONVERT_ICON = <><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></>;
+const ico = (paths: ReactNode, stroke = 2.2) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths}</svg>
+);
+const ARROW = <><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></>;
+
+function SumCell({ label, value, sub }: { label: string; value: string; sub?: string | null }) {
+  return (
+    <div className="cv2pi-t">
+      <small>{label}</small>
+      <b title={value}>{value}</b>
+      {sub && <span title={sub}>{sub}</span>}
+    </div>
+  );
 }
 
-/**
- * Convert-to-PI confirmation dialog.
- *
- * Shared by the standalone Quotations V/S PI page (SalesQPI) and the
- * Sales Matrix Stage 5 (Stage5QuotationVsPI) so the "Convert to PI"
- * action behaves identically in both places: it opens this popup, shows
- * the conversion details + the one-PI-per-lead warning, and only fires
- * the actual conversion when the user confirms.
- *
- * Stateless / presentational — the parent owns the open flag, the
- * preview PI code fetch, the converting flag, and the confirm handler.
- */
+export type ConvertParty = { name: string; code?: string | null } | null;
+
 export type ConvertToPiModalProps = {
   open: boolean;
-  fromQuotation: string;          // QT/2026-27/3
-  newPiCode: string | null;       // INV/2026-27/14 (preview) | null while loading
-  piDate: string;                 // dd/mm/yyyy
-  quotationValue: string;         // e.g. "$ —"
+  quotationId?: number | null;
+  fromQuotation: string;
+  quotationDate?: string;
+  newPiCode: string | null;
+  piDate: string;
+  quotationValue: string;
+  opp?: { code: string; date?: string } | null;
+  customer?: ConvertParty;
+  consignee?: ConvertParty;
+  docType?: string | null;
+  currency?: string | null;
   converting: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 };
 
-export default function ConvertToPiModal({
-  open,
-  fromQuotation,
-  newPiCode,
-  piDate,
-  quotationValue,
-  converting,
-  onCancel,
-  onConfirm,
+export default function ConvertToPiModal(props: ConvertToPiModalProps) {
+  return props.open ? <ConvertPopup {...props} /> : null;
+}
+
+function ConvertPopup({
+  quotationId, fromQuotation, quotationDate, newPiCode, piDate, quotationValue,
+  opp, customer, consignee, docType, currency, converting, onCancel, onConfirm,
 }: ConvertToPiModalProps) {
-  useBodyScrollLock(open);
-  if (!open) return null;
+  const [ok, setOk] = useState(false);
+  const [lines, setLines] = useState<number | null>(null);
 
-  return createPortal(
-    <div className="cv2pi-backdrop" onClick={() => { if (!converting) onCancel(); }}>
-      <style>{SCOPED_CSS}</style>
-      <div className="cv2pi-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        {/* The wait is the POST plus a full refetch, so it covers the whole
-            dialog rather than sitting on the button — a label that reads
-            "Converting…" with nothing moving looks like a hung page. */}
-        {converting && (
-          <div className="cv2pi-busy" role="status" aria-live="polite">
-            <span className="cv2pi-spin" aria-hidden />
-            <div className="cv2pi-busy-title">Converting to Proforma Invoice</div>
-            <div className="cv2pi-busy-sub">Creating {newPiCode || 'the PI'} and copying items…</div>
-          </div>
-        )}
-        <div className="cv2pi-head">
-          <div className="cv2pi-head-left">
-            <div className="cv2pi-head-icon"><i className="ri-arrow-left-right-line" /></div>
-            <div>
-              <div className="cv2pi-title">Convert to Proforma Invoice</div>
-              <div className="cv2pi-sub">This will create a new PI from the selected quotation</div>
+  useEffect(() => {
+    if (!quotationId) return;
+    let alive = true;
+    api.get(`/sales/quotations/${quotationId}`)
+      .then(({ data }) => { if (alive) setLines(Array.isArray(data?.data?.items) ? data.data.items.length : null); })
+      .catch(() => { if (alive) setLines(null); });
+    return () => { alive = false; };
+  }, [quotationId]);
+
+  const piCode = newPiCode ?? 'Auto-generated';
+  const domestic = String(docType ?? '').trim() === 'Domestic';
+
+  return (
+    <MasterPopup
+      size="narrow"
+      width={900}
+      formHeader
+      busy={converting}
+      icon={ico(CONVERT_ICON)}
+      title={`Convert Quotation to PI · ${fromQuotation || '—'}`}
+      sub={`Create proforma invoice ${piCode} — customer, products, pricing & terms carry over.`}
+      onClose={onCancel}
+      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Converts to <b>{piCode}</b></MasterPopupNote>}
+      footer={(
+        <>
+          <MasterPopupButton onClick={onCancel}>Cancel</MasterPopupButton>
+          <MasterPopupButton primary busy={converting} disabled={!ok} onClick={onConfirm}>
+            {!converting && ico(CONVERT_ICON, 2.3)}Convert to PI
+          </MasterPopupButton>
+        </>
+      )}
+    >
+      <div className="mk-pop-form">
+        <MasterPopupCard icon={ico(CONVERT_ICON)} title="Conversion Summary" sub="Review the details before converting">
+          <div className="cv2pi-sum">
+            <div className="cv2pi-flow">
+              <div className="cv2pi-doc">
+                <small>Quotation</small>
+                <b title={fromQuotation}>{fromQuotation || '—'}</b>
+                {quotationDate && <span>{quotationDate}</span>}
+              </div>
+              <span className="cv2pi-arr">{ico(ARROW, 2.4)}</span>
+              <div className="cv2pi-doc is-pi">
+                <small>Proforma Invoice</small>
+                <b title={piCode}>{piCode}</b>
+                <span>Draft · {piDate}</span>
+              </div>
             </div>
-          </div>
-          <button type="button" className="cv2pi-close" onClick={onCancel} aria-label="Close" disabled={converting}>
-            <i className="ri-close-line" />
-          </button>
-        </div>
-
-        <div className="cv2pi-body">
-          <div className="cv2pi-card">
-            <div className="cv2pi-card-title">Conversion Details</div>
             <div className="cv2pi-grid">
-              <div className="cv2pi-field">
-                <span className="cv2pi-label">From Quotation</span>
-                <span className="cv2pi-value cv2pi-accent">{fromQuotation || '—'}</span>
-              </div>
-              <div className="cv2pi-field">
-                <span className="cv2pi-label">New PI Number</span>
-                <span className="cv2pi-value cv2pi-accent">{newPiCode ?? 'Auto-generated'}</span>
-              </div>
-              <div className="cv2pi-field">
-                <span className="cv2pi-label">PI Date</span>
-                <span className="cv2pi-value">{piDate}</span>
-              </div>
-              <div className="cv2pi-field">
-                <span className="cv2pi-label">Quotation Value</span>
-                <span className="cv2pi-value cv2pi-money">{quotationValue}</span>
-              </div>
+              <SumCell label="Opportunity ID" value={opp?.code || '—'} sub={opp?.code ? opp.date : 'Direct quotation'} />
+              <SumCell label="Customer" value={customer?.name || '—'} sub={customer?.code} />
+              <SumCell label="Consignee" value={consignee?.name || '—'} sub={consignee?.code} />
+              <SumCell label="Document Type" value={domestic ? 'Domestic' : 'International'} sub={currency || (domestic ? 'INR' : null)} />
+              <SumCell label="Products" value={lines == null ? '—' : String(lines)} sub="line items" />
+              <SumCell label="Grand Total" value={quotationValue} sub="carried to PI" />
+            </div>
+            <div className="cv2pi-ok">
+              <MasterCheck checked={ok} disabled={converting} onChange={setOk}>
+                <b>I confirm the conversion</b>
+                <small>A proforma invoice will be created from {fromQuotation || 'this quotation'} with the same customer, consignee, products, pricing and terms. The quotation can be converted only once.</small>
+              </MasterCheck>
             </div>
           </div>
-
-          <div className="cv2pi-note">
-            <i className="ri-error-warning-line" />
-            <span><strong>Note:</strong> Only one Proforma Invoice is allowed per lead. Once converted, you must delete this PI before creating another.</span>
-          </div>
-        </div>
-
-        <div className="cv2pi-foot">
-          <button type="button" className="cv2pi-cancel" onClick={onCancel} disabled={converting}>Cancel</button>
-          <button type="button" className="cv2pi-confirm" onClick={onConfirm} disabled={converting}>
-            <i className="ri-check-line" /> Yes, Convert to PI
-          </button>
-        </div>
+        </MasterPopupCard>
       </div>
-    </div>,
-    document.body,
+      <style>{CONVERT_CSS}</style>
+    </MasterPopup>
   );
 }
 
-/**
- * Conversion-blocked dialog — shown instead of ConvertToPiModal when the
- * lead already has a Proforma Invoice. One PI per lead is the rule, so the
- * user can't convert again; the call to action is to EDIT the existing PI
- * (NOT delete it). "View Existing PI" takes them to the PI tab.
- */
+const CONVERT_CSS = `
+.cv2pi-sum { display: flex; flex-direction: column; gap: 8px; }
+.cv2pi-flow { display: flex; align-items: center; gap: 14px; }
+.cv2pi-doc { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; border: 1px solid #d7eef4; border-radius: 14px; background: #f6fcfe; }
+.cv2pi-doc.is-pi { border-color: transparent; background: linear-gradient(135deg, #0e7490 0, #0891b2 60%, #22d3ee 100%); box-shadow: 0 10px 22px -12px rgba(8,145,178,.6); }
+.cv2pi-doc small { font-size: 9.5px; font-weight: 800; line-height: 1; letter-spacing: .08em; text-transform: uppercase; color: #0e7490; }
+.cv2pi-doc b { overflow: hidden; font-size: 14px; font-weight: 800; line-height: 1.2; white-space: nowrap; text-overflow: ellipsis; color: #0c2c3a; }
+.cv2pi-doc span { font-size: 10.5px; font-weight: 500; line-height: 1.2; color: #6a869c; }
+.cv2pi-doc.is-pi :is(small, span) { color: rgba(255,255,255,.85); }
+.cv2pi-doc.is-pi b { color: #fff; }
+.cv2pi-arr { flex: 0 0 38px; width: 38px; height: 38px; border: 1px solid #bfe9f1; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #0891b2; background: #fff; box-shadow: 0 4px 12px -4px rgba(8,145,178,.4); }
+.cv2pi-arr svg { width: 16px; height: 16px; }
+.cv2pi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: hidden; border: 1px solid #e2eef3; border-radius: 14px; background: #fff; }
+.cv2pi-t { min-width: 0; display: flex; flex-direction: column; gap: 5px; padding: 11px 14px; border-right: 1px solid #eef5f8; border-bottom: 1px solid #eef5f8; }
+.cv2pi-t:nth-child(3n) { border-right: 0; }
+.cv2pi-t:nth-child(n+4) { border-bottom: 0; }
+.cv2pi-t small { font-size: 9.5px; font-weight: 800; line-height: 1; letter-spacing: .08em; text-transform: uppercase; color: #0e7490; }
+.cv2pi-t b { overflow: hidden; font-size: 12.5px; font-weight: 800; line-height: 1.25; white-space: nowrap; text-overflow: ellipsis; color: #0c2c3a; }
+.cv2pi-t span { overflow: hidden; font-size: 10.5px; font-weight: 500; line-height: 1.2; white-space: nowrap; text-overflow: ellipsis; color: #6a869c; }
+.cv2pi-ok .mk-check { align-items: flex-start; padding: 12px 14px; border: 1px dashed #9fe1ee; border-radius: 14px; background: linear-gradient(135deg, #f0fdff, #e3f7fb); }
+.cv2pi-ok .mk-check > span:last-child { display: flex; flex-direction: column; gap: 6px; }
+.cv2pi-ok b { font-size: 12.5px; font-weight: 800; line-height: 1.2; color: #0c2c3a; }
+.cv2pi-ok small { font-size: 11px; font-weight: 500; line-height: 1.4; color: #4a6b7c; }
+[data-bs-theme="dark"] .cv2pi-doc { border-color: rgba(34,211,238,.18); background: rgba(255,255,255,.03); }
+[data-bs-theme="dark"] .cv2pi-doc.is-pi { border-color: transparent; background: linear-gradient(135deg, #0e7490 0, #0891b2 60%, #22d3ee 100%); }
+[data-bs-theme="dark"] .cv2pi-doc small { color: #67e8f9; }
+[data-bs-theme="dark"] .cv2pi-doc b { color: #e2e8f0; }
+[data-bs-theme="dark"] .cv2pi-doc span { color: #94a3b8; }
+[data-bs-theme="dark"] .cv2pi-doc.is-pi :is(small, span) { color: rgba(255,255,255,.85); }
+[data-bs-theme="dark"] .cv2pi-doc.is-pi b { color: #fff; }
+[data-bs-theme="dark"] .cv2pi-arr { border-color: rgba(34,211,238,.3); color: #67e8f9; background: rgba(255,255,255,.04); }
+[data-bs-theme="dark"] .cv2pi-grid { border-color: rgba(34,211,238,.18); background: rgba(255,255,255,.02); }
+[data-bs-theme="dark"] .cv2pi-t { border-color: rgba(34,211,238,.1); }
+[data-bs-theme="dark"] .cv2pi-t small { color: #67e8f9; }
+[data-bs-theme="dark"] .cv2pi-t b { color: #e2e8f0; }
+[data-bs-theme="dark"] .cv2pi-t span { color: #94a3b8; }
+[data-bs-theme="dark"] .cv2pi-ok .mk-check { border-color: rgba(34,211,238,.35); background: rgba(34,211,238,.08); }
+[data-bs-theme="dark"] .cv2pi-ok b { color: #e2e8f0; }
+[data-bs-theme="dark"] .cv2pi-ok small { color: #94a3b8; }
+`;
+
 export type ConversionBlockedModalProps = {
   open: boolean;
-  fromQuotation: string;            // the quotation they tried to convert
-  existingPiCode: string;           // PI already on the lead
-  existingPiDate?: string | null;   // when it was created
-  existingPiFromQuotation?: string | null; // source quotation of that PI
+  fromQuotation: string;
+  existingPiCode: string;
+  existingPiDate?: string | null;
+  existingPiFromQuotation?: string | null;
   onClose: () => void;
   onViewExistingPi: () => void;
 };
@@ -143,13 +181,13 @@ export function ConversionBlockedModal({
   onClose,
   onViewExistingPi,
 }: ConversionBlockedModalProps) {
-  useBodyScrollLock(open);
+  useScrollLock(open, '.cv2pi-backdrop');
   if (!open) return null;
 
   return createPortal(
     <div className="cv2pi-backdrop" onClick={onClose}>
       <style>{SCOPED_CSS}</style>
-      <div className="cv2pi-modal cv2pi-modal-block" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+      <div className="cv2pi-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="cv2pi-head cv2pi-head-danger">
           <div className="cv2pi-head-left">
             <div className="cv2pi-head-icon"><i className="ri-error-warning-line" /></div>
@@ -212,34 +250,6 @@ const SCOPED_CSS = `
   animation: cv2pi-pop .18s ease;
 }
 
-/* Busy overlay — covers the dialog while the PI is created. */
-.cv2pi-busy {
-  position: absolute; inset: 0; z-index: 5;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-  background: rgba(255,255,255,0.86);
-  backdrop-filter: blur(2px);
-  animation: cv2pi-fade .14s ease;
-}
-@keyframes cv2pi-fade { from { opacity: 0; } to { opacity: 1; } }
-.cv2pi-spin {
-  width: 38px; height: 38px; margin-bottom: 6px;
-  border-radius: 50%;
-  border: 3px solid rgba(13,148,136,0.22);
-  border-top-color: #0d9488;
-  animation: cv2pi-rot .7s linear infinite;
-}
-@keyframes cv2pi-rot { to { transform: rotate(360deg); } }
-.cv2pi-busy-title { font-size: 14.5px; font-weight: 800; color: #0f172a; }
-.cv2pi-busy-sub   { font-size: 12.5px; color: #64748b; }
-[data-bs-theme="dark"] .cv2pi-busy,
-[data-layout-mode="dark"] .cv2pi-busy { background: rgba(33,31,46,0.88); }
-[data-bs-theme="dark"] .cv2pi-busy-title,
-[data-layout-mode="dark"] .cv2pi-busy-title { color: #e2e8f0; }
-[data-bs-theme="dark"] .cv2pi-busy-sub,
-[data-layout-mode="dark"] .cv2pi-busy-sub { color: #94a3b8; }
-@media (prefers-reduced-motion: reduce) {
-  .cv2pi-spin { animation-duration: 2s; }
-}
 @keyframes cv2pi-pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
 
 .cv2pi-head {
@@ -269,38 +279,6 @@ const SCOPED_CSS = `
 .cv2pi-close:disabled { opacity: .5; cursor: not-allowed; }
 
 .cv2pi-body { padding: 18px; }
-.cv2pi-card {
-  background: linear-gradient(120deg, #f0fdfa 0%, #ecfdf5 100%);
-  border: 1px solid #99f6e4;
-  border-radius: 12px;
-  padding: 14px 16px;
-}
-.cv2pi-card-title {
-  font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
-  color: #0d9488; margin-bottom: 12px;
-}
-.cv2pi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
-.cv2pi-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.cv2pi-label {
-  font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase;
-  color: var(--vz-secondary-color, #64748b);
-}
-.cv2pi-value { font-size: 14px; font-weight: 700; color: var(--vz-body-color, #1e293b); word-break: break-word; }
-.cv2pi-accent { color: #0f766e; }
-.cv2pi-money { color: #16a34a; }
-
-.cv2pi-note {
-  display: flex; align-items: flex-start; gap: 8px;
-  margin-top: 14px;
-  padding: 11px 13px;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  border-radius: 10px;
-  font-size: 12px; line-height: 1.5;
-  color: #92400e;
-}
-.cv2pi-note i { font-size: 15px; margin-top: 1px; flex-shrink: 0; }
-
 .cv2pi-foot {
   display: flex; align-items: center; justify-content: flex-end; gap: 10px;
   padding: 14px 18px;
@@ -330,9 +308,6 @@ const SCOPED_CSS = `
 .cv2pi-confirm:disabled { opacity: .75; cursor: not-allowed; box-shadow: none; }
 .cv2pi-confirm i { font-size: 15px; }
 
-@media (max-width: 520px) { .cv2pi-grid { grid-template-columns: 1fr; } }
-
-/* ─── Conversion-blocked (danger) variant ─── */
 .cv2pi-head-danger { background: linear-gradient(120deg, #dc2626 0%, #b91c1c 60%, #991b1b 100%); }
 .cv2pi-alert {
   background: #fef2f2;
@@ -360,25 +335,8 @@ const SCOPED_CSS = `
 }
 .cv2pi-confirm-danger:hover:not(:disabled) { box-shadow: 0 9px 22px rgba(220,38,38,0.45); }
 
-/* ── Dark mode — covers BOTH attributes this app toggles dark with
-   (data-bs-theme + data-layout-mode). The body used var(--vz-card-bg)
-   which resolved white, so every surface/text colour is pinned dark. ── */
 [data-bs-theme="dark"] .cv2pi-modal,
 [data-layout-mode="dark"] .cv2pi-modal { background: #211f2e; box-shadow: 0 24px 60px rgba(0,0,0,0.6); }
-[data-bs-theme="dark"] .cv2pi-value,
-[data-layout-mode="dark"] .cv2pi-value { color: #e2e8f0; }
-[data-bs-theme="dark"] .cv2pi-label,
-[data-layout-mode="dark"] .cv2pi-label { color: #94a3b8; }
-[data-bs-theme="dark"] .cv2pi-card,
-[data-layout-mode="dark"] .cv2pi-card { background: rgba(13,148,136,0.12); border-color: rgba(94,234,212,0.28); }
-[data-bs-theme="dark"] .cv2pi-card-title,
-[data-layout-mode="dark"] .cv2pi-card-title { color: #5eead4; }
-[data-bs-theme="dark"] .cv2pi-accent,
-[data-layout-mode="dark"] .cv2pi-accent { color: #5eead4; }
-[data-bs-theme="dark"] .cv2pi-money,
-[data-layout-mode="dark"] .cv2pi-money { color: #4ade80; }
-[data-bs-theme="dark"] .cv2pi-note,
-[data-layout-mode="dark"] .cv2pi-note { background: rgba(251,191,36,0.10); border-color: rgba(251,191,36,0.30); color: #fcd34d; }
 [data-bs-theme="dark"] .cv2pi-foot,
 [data-layout-mode="dark"] .cv2pi-foot { border-top-color: rgba(255,255,255,0.08); }
 [data-bs-theme="dark"] .cv2pi-cancel,

@@ -1,9 +1,0 @@
-/* Both cards end at the footer; each scrolls its own list. */
-.cvx .tv-split > .mk-panel {
-  height: var(--tv-h);
-  min-height: 0;
-}
-.cvx .tv-split > .mk-panel > .mk-scroll {
-  flex: 1 1 auto;
-}
-/* Team Details search: clear (x) button, shown only while text is typed */

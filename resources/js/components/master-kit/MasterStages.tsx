@@ -13,7 +13,7 @@ const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boo
 
 const CHECK = MasterIcon.check(18, 2.6);
 
-export function MasterStages({ steps, current, reached = current, done, onGoto, className }: {
+export function MasterStages({ steps, current, reached = current, done, onGoto, compact, className }: {
   steps: MasterStageItem[];
   /** The stage in progress, from 1. */
   current: number;
@@ -23,10 +23,12 @@ export function MasterStages({ steps, current, reached = current, done, onGoto, 
   done?: boolean[];
   /** Click a stage to go to it. */
   onGoto?: (n: number) => void;
+  /** Four or more stages in a narrow pop-up: short links and no status flag (the tick and colour still show it). */
+  compact?: boolean;
   className?: string;
 }) {
   return (
-    <div className={cx('mk-stages', steps.length === 1 && 'is-solo', className)}>
+    <div className={cx('mk-stages', steps.length === 1 && 'is-solo', compact && 'is-compact', className)}>
       {steps.map((s, i) => {
         const n = i + 1;
         const isCurrent = n === current;

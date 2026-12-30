@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
+import { Shimmer } from '../../../components/ui/Shimmer';
 import {
-  MasterBanner, MasterBannerButton, type MasterColumn, MasterKpi, MasterListEmptyAction, MasterPanel, MasterPopupButton, MasterSubTabs, MasterValueTiles,
-  MkAction, MkActions, MkCode, MkSr, MkTag, TableFooter,
+  MasterBanner, MasterBannerButton, type MasterColumn, MasterKpi, MasterListEmptyAction, MasterPanel, MasterPopupButton, MasterSubTabs,
+  MasterValueTiles, MkAction, MkActions, MkCode, MkSr, MkTag, TableFooter, MasterFieldNote, MasterPopupTable, MkId, MkLine, MkMeter, MkStack,
+  MkTwoLine, type MkTone,
 } from '../../../components/master-kit';
 import { cvApi, type BinCounts, type BinRetention, type RetentionImpact, type BinRow, type BinVault, type Loose, type PageMeta } from '../cvApi';
 import {
@@ -10,6 +12,7 @@ import {
   Svg, IC, errMsg, fmtDay, useCvMeta,
 } from '../shared';
 
+const LEFT_TONE: Record<string, MkTone> = { ok: 'green', warn: 'amber', bad: 'red' };
 const I_ALL = '<path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><line x1="10" y1="12" x2="14" y2="12"/>';
 const I_SOON = '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/>';
 const I_CLOCK = '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>';
@@ -122,11 +125,11 @@ export default function RecycleBin() {
     { key: 'on', label: 'Deleted On', width: 110, render: r => <DateCell iso={r.deleted_at} /> },
     { key: 'left', label: 'Auto-delete In', width: 124,
       render: r => (
-        <div className={`rb-left rb-left--${r.urgency}`} title={`Deleted permanently on ${fmtDay(r.purges_at)}`}>
-          <b className="rb-left__n">{r.days_left} {r.days_left === 1 ? 'day' : 'days'}</b>
-          <span className="rb-left__bar"><i style={{ width: `${Math.max(3, Math.min(100, r.left_pct))}%` }} /></span>
-          <small className="rb-left__on">on {fmtDay(r.purges_at).replace(/ \d{4}$/, '')}</small>
-        </div>
+        <MkStack>
+          <MkId>{r.days_left} {r.days_left === 1 ? 'day' : 'days'}</MkId>
+          <MkMeter variant="bar" value={Math.max(3, r.left_pct)} tone={LEFT_TONE[r.urgency]} title={`Deleted permanently on ${fmtDay(r.purges_at)}`} />
+          <MkLine>on {fmtDay(r.purges_at).replace(/ \d{4}$/, '')}</MkLine>
+        </MkStack>
       ) },
     { key: 'act', label: 'Action', width: 186,
       render: r => (
@@ -302,15 +305,12 @@ function RetentionModal({ vault, current: listDays, options, fixed: listFixed, c
         onConfirm={() => commit(true)}
         onClose={() => { if (!busy) setWarn(null); }}
       >
-        <div className="rb-impact">
-          {rows.map(it => (
-            <div key={it.id} className="rb-impact__row">
-              <MkTag>{it.code}</MkTag>
-              <b title={it.name}>{it.name}{it.in_my_bin === false && it.owner && <em className="rb-impact__who">{it.owner}'s bin</em>}</b>
-              <small>{it.days_in_bin} {it.days_in_bin === 1 ? 'day' : 'days'} in bin</small>
-            </div>
-          ))}
-        </div>
+        <MasterPopupTable head={['Credential ID', 'Credential Name', 'In Bin']} maxRows={5}
+          rows={rows.map(it => [
+            <MkTag>{it.code}</MkTag>,
+            <MkTwoLine title={it.name} sub={it.in_my_bin === false && it.owner ? `${it.owner}'s bin` : undefined} />,
+            `${it.days_in_bin} ${it.days_in_bin === 1 ? 'day' : 'days'}`,
+          ])} />
       </ConfirmModal>
     );
   }
@@ -322,21 +322,18 @@ function RetentionModal({ vault, current: listDays, options, fixed: listFixed, c
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
         <MasterPopupButton primary busy={busy} disabled={locked || loading} onClick={save}>{busy ? 'Saving…' : 'Save'}</MasterPopupButton>
       </>}>
-      {ret && <p className="cv-note">{`One period for My Vault and Critical Vault${ret.scope === 'branch' && ret.branch?.name
-        ? `, for everyone in ${ret.branch.name}.` : ' — the company default, for every branch without its own period.'}`}</p>}
+      {ret && <MasterFieldNote>{`One period for My Vault and Critical Vault${ret.scope === 'branch' && ret.branch?.name
+        ? `, for everyone in ${ret.branch.name}.` : ' — the company default, for every branch without its own period.'}`}</MasterFieldNote>}
       {loading ? (
-        <div className="rb-ret__shim" role="status" aria-label="Loading the retention period">
-          <div className="rb-opts">{opts.map(o => <i key={o} className="rb-ret__shim-opt" />)}</div>
-          <i className="rb-ret__shim-note" />
-        </div>
+        <div role="status" aria-label="Loading the retention period"><Shimmer height={66} radius={14} /></div>
       ) : <>
         <MasterValueTiles ariaLabel="Retention period" cols={opts.length} value={d} onChange={o => { if (!locked) setD(o); }}
           options={opts.map(o => ({ value: o, big: o, unit: 'days', disabled: locked && o !== d }))} />
-        <div className="rb-ret__note"><Svg d={I_INFO} size={12} /><span>{fixed
+        <MasterFieldNote icon={<Svg d={I_INFO} />}>{fixed
           ? `The Critical Vault keeps binned items a fixed ${current} days. This period cannot be changed.`
           : loadErr ? loadErr
             : !canChange ? 'Only a Vault Admin (client admin or Branch Admin) can change the retention period.'
-              : (ret?.note ?? 'Items already older than the new period are deleted right away.')}</span></div>
+              : (ret?.note ?? 'Items already older than the new period are deleted right away.')}</MasterFieldNote>
       </>}
     </CvPopup>
   );

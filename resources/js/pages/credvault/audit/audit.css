@@ -1,8 +1,5 @@
 .cvx .cva-rangewrap{position:relative;}
 .cvx .cva-pop{top:calc(100% + 8px);right:0;}
-.cvx .cva-filters__l{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#5f7d8b;}
-.cvx .cva-filters__n{margin-left:auto;font-size:11px;color:#94a3b8;}
-.cvx .cva-clear{border:0;background:none;font:inherit;font-size:11.5px;font-weight:700;color:#e11d48;cursor:pointer;}
 /* A long credential name never stretches the card or the chip: one line, "…", full name on hover. */
 .cvx.al-page .alh-cr{display:inline-block;max-width:min(420px,40vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;}
 .cvx .cva-link{cursor:pointer;}
@@ -15,35 +12,10 @@
 .cvx.al-page .alh2-det{flex:0 1 auto;max-width:min(640px, 48%);}
 .cvx.al-page .alh2-det.is-open{max-width:none;flex:1 1 auto;}
 .cvx.al-page .alh2-meta{margin-left:auto;}
-.cvx .cva-busy{opacity:.55;transition:opacity .15s;}
-.cvx .cva-shim{display:flex;flex-direction:column;gap:10px;padding:14px;}
-.cvx .cva-shim__row{display:flex;align-items:center;gap:12px;height:56px;padding:0 14px;border-radius:14px;background:#f8fcfd;border:1px solid #e6f4f7;}
-.cvx .cva-shim__row i{display:block;height:12px;border-radius:6px;background:linear-gradient(90deg,#eef6f8 25%,#dff0f4 50%,#eef6f8 75%);background-size:200% 100%;animation:cvaShim 1.2s linear infinite;}
-.cvx .cva-shim__row i:nth-child(1){width:44px;}
-.cvx .cva-shim__row i:nth-child(2){width:28px;height:28px;border-radius:50%;}
-.cvx .cva-shim__row i:nth-child(3){flex:1;max-width:60%;}
 @keyframes cvaShim{to{background-position:-200% 0;}}
-[data-bs-theme="dark"] .cvx .cva-shim__row{background:rgba(255,255,255,.03);border-color:rgba(34,211,238,.14);}
-[data-bs-theme="dark"] .cvx .cva-shim__row i{background-image:linear-gradient(90deg,rgba(255,255,255,.04) 25%,rgba(34,211,238,.12) 50%,rgba(255,255,255,.04) 75%);}
-@media (max-width:640px){.cvx .cva-filters__n{display:none;}}
 
 /* ── Dark mode (Audit Logs only: every rule under .cvx.al-page) ──────────────────────────
    Generated from the light .alh / .al- / .cva- colours with the CredVault dark recipe. */
-[data-bs-theme="dark"] .cvx.al-page .al-sev--info {
-  color: #8fb3c2;
-  background: rgba(71, 140, 209, 0.12);
-  border-color: rgba(121, 148, 185, 0.3);
-}
-[data-bs-theme="dark"] .cvx.al-page .al-sev--warn {
-  color: rgba(248, 175, 119, 1);
-  background: rgba(255, 209, 26, 0.12);
-  border-color: rgba(249, 176, 57, 0.3);
-}
-[data-bs-theme="dark"] .cvx.al-page .al-sev--critical {
-  color: rgba(243, 125, 153, 1);
-  background: rgba(255, 26, 42, 0.12);
-  border-color: rgba(251, 55, 79, 0.3);
-}
 [data-bs-theme="dark"] .cvx.al-page .alh-day__hd {
   background: linear-gradient(100deg, rgba(26, 218, 255, 0.12), rgba(26, 213, 255, 0.12));
   border: 1px solid rgba(85, 197, 221, 0.3);
@@ -82,52 +54,9 @@
   border-color: rgba(251, 55, 79, 0.3);
   background: linear-gradient(100deg, rgba(255, 26, 51, 0.12), rgba(255, 255, 255, 0.05) 45%);
 }
-[data-bs-theme="dark"] .cvx.al-page .alh-tag {
-  color: rgba(162, 194, 205, 1);
-  background: rgba(71, 175, 209, 0.12);
-  border: 1px solid rgba(119, 168, 187, 0.3);
-}
-[data-bs-theme="dark"] .cvx.al-page .alh-tag svg {
-  color: rgba(118, 224, 249, 1);
-}
-[data-bs-theme="dark"] .cvx.al-page .alh-tag--act.alh-tag--info {
-  color: rgba(125, 217, 242, 1);
-  background: rgba(26, 243, 255, 0.12);
-  border-color: rgba(78, 206, 228, 0.3);
-}
-[data-bs-theme="dark"] .cvx.al-page .alh-tag--act.alh-tag--warn {
-  color: rgba(248, 175, 119, 1);
-  background: rgba(255, 209, 26, 0.12);
-  border-color: rgba(249, 176, 57, 0.3);
-}
-[data-bs-theme="dark"] .cvx.al-page .alh-tag--act.alh-tag--critical {
-  color: rgba(243, 125, 153, 1);
-  background: rgba(255, 26, 42, 0.12);
-  border-color: rgba(251, 55, 79, 0.3);
-}
-[data-bs-theme="dark"] .cvx.al-page .alh-id {
-  color: #8fb3c2;
-}
 [data-bs-theme="dark"] .cvx.al-page .alh-it--critical .alh-card {
   border-color: rgba(96, 187, 210, 0.3) !important;
   background: rgba(255, 255, 255, 0.05) !important;
-}
-[data-bs-theme="dark"] .cvx.al-page .alh-tag--act.alh-tag--info,
-[data-bs-theme="dark"] .cvx.al-page .alh-tag--act.alh-tag--warn,
-[data-bs-theme="dark"] .cvx.al-page .alh-tag--act.alh-tag--critical {
-  color: rgba(125, 217, 242, 1) !important;
-  background: rgba(26, 243, 255, 0.12) !important;
-  border-color: rgba(78, 206, 228, 0.3) !important;
-}
-[data-bs-theme="dark"] .cvx.al-page .alh .al-sev--warn {
-  color: rgba(125, 217, 242, 1);
-  background: rgba(26, 224, 255, 0.12);
-  border-color: rgba(75, 209, 231, 0.3);
-}
-[data-bs-theme="dark"] .cvx.al-page .alh .al-sev--info {
-  color: #8fb3c2;
-  background: rgba(71, 140, 209, 0.12);
-  border-color: rgba(121, 148, 185, 0.3);
 }
 [data-bs-theme="dark"] .cvx.al-page .al-pop {
   background: rgba(255, 255, 255, 0.05);
@@ -165,48 +94,10 @@
 [data-bs-theme="dark"] .cvx.al-page .alh2-meta svg {
   color: rgba(118, 224, 249, 1);
 }
-[data-bs-theme="dark"] .cvx.al-page .alh2-meta .alh-id {
-  border-left: 1px solid rgba(112, 173, 194, 0.3);
-  color: #8fb3c2;
-}
-[data-bs-theme="dark"] .cvx.al-page .alh .al-sev--info {
-  color: rgba(125, 217, 242, 1) !important;
-  background: linear-gradient(180deg, rgba(26, 224, 255, 0.12), rgba(29, 219, 252, 0.12)) !important;
-  border-color: rgba(78, 206, 228, 0.3) !important;
-}
-[data-bs-theme="dark"] .cvx.al-page .alh .al-sev--warn {
-  color: rgba(248, 175, 119, 1) !important;
-  background: linear-gradient(180deg, rgba(255, 209, 26, 0.12), rgba(255, 209, 26, 0.12)) !important;
-  border-color: rgba(249, 176, 57, 0.3) !important;
-}
-[data-bs-theme="dark"] .cvx.al-page .alh .al-sev--critical {
-  color: rgba(243, 125, 153, 1) !important;
-  background: linear-gradient(180deg, rgba(255, 26, 42, 0.12), rgba(255, 26, 42, 0.12)) !important;
-  border-color: rgba(251, 55, 79, 0.3) !important;
-}
 [data-bs-theme="dark"] .cvx.al-page .alh2-role {
   color: rgba(162, 194, 205, 1) !important;
   background: linear-gradient(180deg, rgba(71, 175, 209, 0.12), rgba(69, 169, 211, 0.12)) !important;
   border-color: rgba(116, 164, 190, 0.3) !important;
-}
-[data-bs-theme="dark"] .cvx.al-page .cva-filters__l {
-  color: #8fb3c2;
-}
-[data-bs-theme="dark"] .cvx.al-page .cva-filters__n {
-  color: #8fb3c2;
-}
-[data-bs-theme="dark"] .cvx.al-page .cva-clear {
-  color: rgba(239, 129, 153, 1);
-}
-[data-bs-theme="dark"] .cvx.al-page .cva-shim__row {
-  background: rgba(54, 192, 227, 0.12);
-  border: 1px solid rgba(100, 187, 206, 0.3);
-}
-/* The shine needs a brighter middle stop and the 200% size: the old shorthand reset the size and
-   all three stops were the same tint, so the dark shimmer stood still. */
-[data-bs-theme="dark"] .cvx.al-page .cva-shim__row i {
-  background: linear-gradient(90deg, rgba(69, 183, 211, .12) 25%, rgba(125, 217, 242, .28) 50%, rgba(69, 183, 211, .12) 75%);
-  background-size: 200% 100%;
 }
 
 /* Dark mode · polish (hand-tuned, wins over the generated rules above). Same crisp recipe as the
@@ -249,7 +140,6 @@
 [data-bs-theme="dark"] .cvx.al-page .alh2-det { color: var(--al-t2); }
 [data-bs-theme="dark"] .cvx.al-page .alh2-meta,
 [data-bs-theme="dark"] .cvx.al-page .alh2-meta span { color: var(--al-t3); }
-[data-bs-theme="dark"] .cvx.al-page .alh-id { color: var(--al-t2); }
 
 /* Custom date range popup · dark mode: a solid panel (the rows behind no longer show through),
    lifted with a shadow, and Apply is the filled primary button again (the generic dark
