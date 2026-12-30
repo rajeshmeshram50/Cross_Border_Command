@@ -1,7 +1,7 @@
 /** RFQ to Supplier Mapping: every item of the RFQ with all its suppliers and their prices in ₹. */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  MasterIcon, MasterPopup, MasterPopupButton, MasterPopupEmpty, MasterPopupFacts, MasterPopupNote, MasterPopupSearch, MasterPopupTableBox, MasterTable,
+  MasterIcon, MasterListEmptyAction, MasterPopup, MasterPopupButton, MasterPopupEmpty, MasterPopupFacts, MasterPopupNote, MasterPopupSearch, MasterPopupTableBox, MasterTable,
   MkDash, MkEntity, MkId, MkItem, MkLine, MkPill, MkSr, MkTag, MkTotal, type MasterColumn,
 } from '../../../../components/master-kit';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
@@ -29,15 +29,18 @@ export default function RfqSupplierMapping({ rfq, onClose }: { rfq: RfqDetail; o
   const [suppliers, setSuppliers] = useState<ItemSupplier[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [q, setQ] = useState('');
+  /** Goes up on "try again". */
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
+    setFailed(false);
     rfqApi.allSuppliers(rfq.id).then(s => { if (live) setSuppliers(s); }, e => {
       if (!live) return;
       setFailed(true);
       toast.error('Suppliers not loaded', apiErrorMessage(e, 'Please try again.'));
     });
     return () => { live = false; };
-  }, [rfq.id, toast]);
+  }, [rfq.id, toast, attempt]);
 
   const groups = useMemo(() => {
     const byItem = new Map<number, ItemSupplier[]>();
@@ -106,7 +109,9 @@ export default function RfqSupplierMapping({ rfq, onClose }: { rfq: RfqDetail; o
         <MasterPopupButton onClick={onClose}>{MasterIcon.arrowLeft(13, 2.4)}Close</MasterPopupButton>
         <MasterPopupButton primary disabled={!suppliers} onClick={exportCsv}>{MasterIcon.download(14)}Export Report</MasterPopupButton>
       </>}>
-      {failed ? <MasterPopupEmpty icon={MasterIcon.users(null)} title="Suppliers could not be loaded">Close this view and open it again.</MasterPopupEmpty>
+      {failed ? <MasterPopupEmpty icon={MasterIcon.users(null)} title="Suppliers could not be loaded">
+        Check your connection and <MasterListEmptyAction onClick={() => setAttempt(n => n + 1)}>try again</MasterListEmptyAction>.
+      </MasterPopupEmpty>
         : !suppliers ? <MasterPopupTableBox><ShimmerTable rows={5} cols={columns.length} /></MasterPopupTableBox>
           : !rows.length ? <MasterPopupEmpty icon={MasterIcon.users(null)} title={`No matches for “${q}”`} />
             : <MasterPopupTableBox><MasterTable columns={columns} rows={rows} rowKey={r => `${r.item.id}-${r.s?.id ?? 0}`} mergeRows={r => r.span} rowClassName={r => r.cls} empty="" /></MasterPopupTableBox>}

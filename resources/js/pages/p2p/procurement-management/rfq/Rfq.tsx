@@ -178,7 +178,7 @@ export default function Rfq() {
       opp: { label: 'Opportunity ID', render: r => doc(r.opportunity) },
       by: { label: 'Created By', align: 'left', render: r => <PersonCell name={r.createdBy} role="RFQ Creator" /> },
       to: { label: 'Assigned To', align: 'left', render: r => <PersonCell name={r.assignedTo} role="RFQ Executive" none="Unassigned" /> },
-      svc: { label: 'Service Type', render: r => <MkPill tone="cyan" icon={MasterIcon.briefcase(11)}>{r.itemCategory || TYPES[r.type].name}</MkPill> },
+      svc: { label: 'Service Type', render: r => { const name = r.itemCategory || TYPES[r.type].name; return <MkPill tone="cyan" icon={MasterIcon.briefcase(11)} title={name}><span>{name}</span></MkPill>; } },
       items: { label: `Total ${words.One}s`, align: 'left', render: r => (r.totalItems
         ? <MkEntity title={r.firstItem || '—'} fit
             extra={r.totalItems > 1 && <MkBadge tone="teal" title={`View all ${words.one}s`} onClick={() => report(r)}>+{r.totalItems - 1}</MkBadge>} />

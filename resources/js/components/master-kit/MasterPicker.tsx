@@ -87,6 +87,9 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
+/** "shipment" → "shipments", "category" → "categories"; a word already plural stays. */
+const pluralOf = (noun: string) => (/s$/.test(noun) ? noun : /[^aeiou]y$/.test(noun) ? `${noun.slice(0, -1)}ies` : `${noun}s`);
+
 export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, onMore, menuMinWidth, chipIcon, chipOwnIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, showEnd, tick, groupHint, chipCode, locked, record, codeFirst, view }: {
   /** Single pick: what the box shows for the picked option, e.g. the table's own MkItem; the box then has no frame. */
   view?: ReactNode;
@@ -351,7 +354,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
           ) : (
             <>
               <div className="mk-pick__sel-hd">
-                <b>{picked.length} {noun}{picked.length === 1 ? '' : 's'} selected</b>
+                <b>{picked.length} {picked.length === 1 ? noun : pluralOf(noun)} selected</b>
                 {locked
                   ? <span className="mk-pick__lock">{LOCK}{locked}</span>
                   : <button type="button" className="mk-pick__clr" onClick={() => onChange([])}>Clear all</button>}
@@ -376,7 +379,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
           {searchable && (searchCount ? (
             <div className="mk-pick__hd">
               {searchBox}
-              {!hideCount && <span className="mk-pick__hd-n">{list.length} {noun}{list.length === 1 ? '' : 's'}</span>}
+              {!hideCount && <span className="mk-pick__hd-n">{list.length} {list.length === 1 ? noun : pluralOf(noun)}</span>}
             </div>
           ) : searchBox)}
           <div className="mk-pick__list" style={{ maxHeight: listH }}
@@ -426,14 +429,14 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                 {onSearch && total != null && total > list.length && (
                   serverMore
                     ? <button type="button" className="mk-pick__loadmore" disabled={loading} onClick={() => onMore?.()} aria-live="polite">
-                        {loading ? `Loading more ${noun}s…` : `Showing ${list.length} of ${total} · scroll for more`}
+                        {loading ? `Loading more ${pluralOf(noun)}…` : `Showing ${list.length} of ${total} · scroll for more`}
                       </button>
                     : <div className="mk-pick__none">Showing {list.length} of {total} · type to narrow the list</div>
                 )}
               </>
             ) : (
               <div className="mk-pick__none" aria-busy={loading || undefined}>
-                {loading ? `Loading ${noun}s…` : options.length || (onSearch && needle) ? `Nothing matches “${q.trim()}”` : 'Nothing left to pick'}
+                {loading ? `Loading ${pluralOf(noun)}…` : options.length || (onSearch && needle) ? `Nothing matches “${q.trim()}”` : `No ${pluralOf(noun)} available`}
               </div>
             )}
           </div>

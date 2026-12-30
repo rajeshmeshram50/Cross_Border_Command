@@ -15,6 +15,7 @@ import { toInfo, todayIso } from '../sourcing-tracker/data';
 import { initials, limitNum } from '../sourcing-tracker/format';
 import { AttachmentField } from '../sourcing-tracker/StmBits';
 import type { Lookups } from '../sourcing-tracker/useLookups';
+import { useSaveGuard } from '../sourcing-tracker/useSaveGuard';
 import { CURRENCIES, TYPES, categoryOf, count, isLinked, itemIcon, itemProps, subOf, tatOf, wordsOf, type Deal, type Line, type RfqDetail, type RfqPath, type RfqRow } from './data';
 import { rfqApi } from './rfqApi';
 import { useServiceItems, type PickItem } from './useServiceItems';
@@ -54,7 +55,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const [fixed, setFixed] = useState(false);
   const [loading, setLoading] = useState(isEdit || (!!deal && type === 'material'));
   const [page, setPage] = useState(1);
-  const [saving, setSaving] = useState(false);
+  const { saving, run } = useSaveGuard();
   const [err, setErr] = useState<{ due?: string; assignee?: string }>({});
   /** After a failed submit, rows without a quantity are marked. */
   const [tried, setTried] = useState(false);
@@ -200,7 +201,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   ];
 
   /* ── Save ── */
-  const submit = async () => {
+  const submit = () => {
     const e: typeof err = {};
     if (!due) e.due = 'Pick the RFQ TAT date';
     else if (!isEdit && due < todayIso()) e.due = 'The TAT cannot be in the past';
@@ -215,8 +216,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
     if (!lines.length) { toast.warning(`Add a ${words.one}`, `Add at least one ${words.one} to this RFQ.`); return; }
     const noQty = lines.findIndex(l => !l.takenBy && !(Number(l.qty) > 0));
     if (noQty >= 0) { setPage(Math.floor(noQty / PER_PAGE) + 1); toast.warning('Enter the quantity', lines[noQty].name); return; }
-    setSaving(true);
-    try {
+    void run(async () => { try {
       const path = { category, sub, type };
       const dealId = row ? (sub === 'opportunity' ? row.opportunity : row.shipment)?.id : deal?.id;
       const r = await rfqApi.save({ path, dealId: dealId ?? null, dueDate: due, assigneeId: assignee, lines: own }, row?.id);
@@ -225,8 +225,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
       const f = apiFieldErrors(x);
       if (f.due_date || f.assignee_id) setErr({ due: f.due_date, assignee: f.assignee_id });
       toast.error(isEdit ? 'RFQ not updated' : 'RFQ not submitted', apiErrorMessage(x, 'Please try again.'));
-      setSaving(false);
-    }
+    } });
   };
 
   /* ── Header: what the RFQ is for ── */
@@ -253,7 +252,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
       footer={<>
         {onBack && <MasterPopupButton onClick={onBack}>{MasterIcon.chevronLeft(14, 2.4)}Back</MasterPopupButton>}
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary busy={saving} disabled={loading} onClick={() => void submit()}>
+        <MasterPopupButton primary busy={saving} disabled={loading} onClick={submit}>
           {!saving && (isEdit ? MasterIcon.save(14) : MasterIcon.send(14))}{saving ? 'Saving…' : isEdit ? 'Update RFQ' : 'Submit RFQ'}
         </MasterPopupButton>
       </>}>

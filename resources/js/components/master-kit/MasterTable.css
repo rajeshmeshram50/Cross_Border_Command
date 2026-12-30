@@ -550,6 +550,7 @@ span.mk-count:hover { transform: none; filter: none; }
 /* Lists and popups: a plain dot in the pills, row buttons as wide as their text */
 .mk-tight.mk-tight .mk-pill.mk-pill > i { background: currentColor; box-shadow: none; }
 .mk-tight .mk-tbl .mk-act.has-label { min-width: 0; }
+.mk-tight .mk-tbl .mk-line:has(> .mk-line--teal) { flex-wrap: wrap; }   /* a long category moves the kind of service to the next line whole */
 .mk-stm-list.mk-tight .mk-stm-pg { max-width: 216px; }
 .mk-stm-list.mk-tight .mk-stm-pg__b { gap: 5px; }
 html:not([data-bs-theme="dark"]) .mk-stm-list.mk-tight .mk-pill.is-green { background: #ecfdf5; }
@@ -589,6 +590,7 @@ html:not([data-bs-theme="dark"]) .mk-stm-list.mk-tight .mk-stm-pg__ring b { colo
 [data-bs-theme="dark"] :is(.mk-stm-calc b.is-below, .mk-stm-two.is-total > small.is-below) { color: #6ee7b7; }
 [data-bs-theme="dark"] :is(.mk-stm-calc b.is-above, .mk-stm-two.is-total > small.is-above) { color: #fcd34d; }
 .mk-tight .mk-stm-gst { padding: 4px 7px; border: 1px solid #bfe9f1; background: #ecfeff; color: var(--mk-teal-700); }
+[data-bs-theme="dark"] .mk-tight .mk-stm-gst { border-color: rgba(34, 211, 238, .35); background: rgba(34, 211, 238, .12); color: #67e8f9; }
 [data-bs-theme="dark"] .mk-stm-gst { color: #fcd34d; background: rgba(245, 158, 11, .16); }
 
 /* Merged rows (a table's `mergeRows`): one flat colour, so a cell over several rows never shows two stripes */
