@@ -2,12 +2,11 @@
 import { useState } from 'react';
 import {
   MasterPopup, MasterPopupCard, MasterPopupButton, MasterPopupNote, MasterFormGrid, MasterField,
-  MasterTextarea, MasterSelectField, MasterIcon,
+  MasterTextarea, MasterSelectField, MasterDateField, MasterIcon,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import { meetingsApi } from '../salesTodoApi';
 import { SummaryCard, TimeField } from './MeetingBits';
-import { MeetingDateField } from './MeetingDateField';
 import { OPTIONS_FAILED, useMeetingOptions } from './meetingOptions';
 import {
   DAY_END, DAY_START, OUTCOME_MAX, REMARKS_MAX, START_MAX, TIME_STEP,
@@ -136,7 +135,7 @@ export function PostponePopup({ m, toDate, onClose, onDone }: { m: Meeting; toDa
   };
 
   return (
-    <MasterPopup size="medium" formHeader width={760} className="mk-mt-pop mk-mt-act" icon={MasterIcon.postpone(null)} title={`Postpone Meeting ${m.code}`}
+    <MasterPopup size="form" width={760} className="mk-mt-fade" icon={MasterIcon.postpone(null)} title={`Postpone Meeting ${m.code}`}
       sub={times ? `Postponed ${times} time${times > 1 ? 's' : ''} already — pick the new slot` : 'Pick a new date and time for this meeting'}
       busy={busy} onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>The change is recorded against the meeting</MasterPopupNote>}
@@ -148,7 +147,7 @@ export function PostponePopup({ m, toDate, onClose, onDone }: { m: Meeting; toDa
       <MasterPopupCard icon={MasterIcon.postpone(null)} title="New Schedule" sub="Pick the new slot and the reason for postponing">
         <MasterFormGrid cols={3}>
           <MasterField label="New Meeting Date" required fieldKey="date" error={err.date}>
-            <MeetingDateField value={date} minDate={today} invalid={!!err.date} onChange={v => { setDate(v); setErr(p => ({ ...p, date: '', start: '' })); }} />
+            <MasterDateField placeholder="Select date" value={date} minDate={today} invalid={!!err.date} onChange={v => { setDate(v); setErr(p => ({ ...p, date: '', start: '' })); }} />
           </MasterField>
           <MasterField label="New Start Time" required fieldKey="start" error={err.start}>
             <TimeField value={start} onChange={onStart} minTime={startMin} maxTime={START_MAX} invalid={!!err.start} placeholder="Select start time" />
