@@ -307,6 +307,7 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage }: Stag
           <InfoItem label="Currency">{currency}</InfoItem>
           <InfoItem label="PI Amount">{money(pi?.grand_total, currency)}</InfoItem>
           <InfoItem label="PI Signing Status">{!pi ? '' : signing === undefined ? 'Checking…' : signing === null ? 'Could not check' : <MkPill dot tone={sigTone(signing)}>{sigLabel(signing)}</MkPill>}</InfoItem>
+          <InfoItem label="Zohobook Status">{pi && <MkPill dot tone={pi.zoho_status === 'Sync' ? 'green' : 'amber'}>{pi.zoho_status === 'Sync' ? 'Synced' : 'Pending'}</MkPill>}</InfoItem>
           <InfoItem label="Bank" span={2}>{pi?.bank_label}</InfoItem>
           <InfoItem label={domestic ? 'Dispatch From' : 'INCO Term'} span={2}>{domestic ? pi?.dispatch_from : pi?.inco_term}</InfoItem>
         </>))}

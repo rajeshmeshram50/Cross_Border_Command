@@ -395,6 +395,20 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
   const anyActing = actingId !== null;
   const tableBusy = loading || !sigLoaded;
 
+  const onSync = async (pi: PIRow) => {
+    if (syncingId !== null) return;
+    if (pi.can_modify === false) { toast.warning('View-only', 'You don’t have permission to modify this proforma invoice.'); return; }
+    setSyncingId(pi.id);
+    try {
+      const { data } = await api.post(`/sales/proforma-invoices/${pi.id}/sync`);
+      toast.success('PI synced', data?.message ?? `${pi.code ?? 'The PI'} synced to Zoho Books.`);
+      await fetchAll(true);
+    } catch (e: any) {
+      toast.error('Zoho sync failed', e?.response?.data?.message ?? 'Could not sync to Zoho Books.');
+    } finally {
+      setSyncingId(null);
+    }
+  };
 
   const createOff = (kind: DocType): string => {
     if (anyActing) return 'Please wait — an action is in progress…';
@@ -543,6 +557,9 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
         ? <MkStack><MkPill dot tone="green">Same Party</MkPill><MkLine>Customer = Consignee</MkLine></MkStack>
         : <MkStack><MkPill dot tone="cyan">Different Parties</MkPill><MkLine>Customer ≠ Consignee</MkLine></MkStack>) },
       c.currency, c.creator,
+      { key: 'zoho', label: 'Zohobook Status', width: 134, render: r => (r.zoho_status === 'Sync'
+        ? <MkPill dot tone="green">Synced</MkPill>
+        : <MkStack><MkPill dot tone="amber">Pending</MkPill><span className="so-s5-sync"><MkAction showLabel icon={SYNC_ICON} label="Sync" busy={syncingId === r.id} disabled={anyActing || syncingId !== null} onClick={() => void onSync(r)} /></span></MkStack>) },
       { key: 'signing', label: 'PI Signing Status', width: 142, render: r => {
         const st = sigByRow[`pi:${r.id}`]?.status;
         return <MkPill dot tone={sigTone(st)} title={st && !SIG_TONE[st] ? `Signature request state reported by Zoho: ${st}` : undefined}>{sigLabel(st)}</MkPill>;
