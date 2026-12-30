@@ -32,7 +32,7 @@ export function VaultDocSection({ icon, title, sub, pills, count, unit, children
   title: string;
   sub: string;
   pills: VaultDocSectionPill[];
-  count: number;
+  count?: number;
   unit?: readonly [string, string];
   children: ReactNode;
 }) {

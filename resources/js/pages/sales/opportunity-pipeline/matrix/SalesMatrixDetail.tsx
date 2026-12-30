@@ -810,6 +810,17 @@ export default function SalesMatrixDetail() {
             {clmCollapsed ? <CtcPanelRail title="CLM Details" dir="left" onExpand={() => setClmCollapsed(false)} /> : (
               <CtcPanel title="CLM Details" sub="Customer KYC, trade docs & agreements" onCollapse={() => setClmCollapsed(true)} collapseDir="left">
                 <div className="ctc-mid-scroll ctc-noshrink ctf-scroll">
+                  <DocBox icon={IconDoc} title="Standard Documents" sub="KYC, Due Diligence & Trade Licenses">
+                    {serverHeader.customerId ? <>
+                      <DocCard icon={IconUser} title="Customer Documents" sub={[customerCode, customerName].filter(Boolean).join(' · ')} tally={custTally}
+                        onOpen={() => { if (!customerAddOpen && !manageConsigneesTarget) openCustomerVault(); }} onRetry={() => setCustRefreshTick(t => t + 1)} />
+                      {consTally && !consTally.loading && !consTally.error && !serverHeader.consigneeId && !consTally.mapped
+                        ? <DocNone icon={IconTruck} title="Consignee Documents" sub={`No consignee mapped to ${customerName || 'this customer'} yet`} />
+                        : <DocCard green icon={IconTruck} title="Consignee Documents" tag={relation} tally={consTally}
+                            sub={serverHeader.consigneeId ? [consigneeRow?.consignee_code as string | undefined, consigneeName].filter(Boolean).join(' · ') : consTally?.mapped ? `${consTally.mapped} mapped consignee${consTally.mapped === 1 ? '' : 's'}` : 'Mapped consignees'}
+                            onOpen={openConsigneeVault} onRetry={() => setConsRefreshTick(t => t + 1)} />}
+                    </> : <DocsEmpty icon={IconDoc} title="No standard documents yet" />}
+                  </DocBox>
                 </div>
               </CtcPanel>
             )}
@@ -1042,7 +1053,35 @@ export default function SalesMatrixDetail() {
       {meetingsOpen && <MeetingsListModal opp={meetingOpp} onClose={() => { setMeetingsOpen(false); void reloadLead(); }} />}
 
 
+      <CustomerConsigneesModal
+        emptyClassName="so-blank"
+        open={!!consigneeDocs && !leadVaultTarget}
+        customer={consigneeDocs}
+        title={`Consignee Standard Documents · ${header.oppId}`}
+        docs={{
+          headerActions: consigneeDocs && docRefs(vaultRefs()),
+          mappedId: serverHeader.consigneeId,
+          mappedTag: hasPi ? ['In PI', agreementApplicable?.pi?.code].filter(Boolean).join(' · ') : 'Selected in this lead',
+          onOpen: c => setLeadVaultTarget({ ownerType: 'consignee', ...c }),
+        }}
+        onClose={closeVaults}
+      />
 
+      {leadVaultTarget && (
+        <LeadEvidenceVaultModal
+          key={`${leadVaultTarget.ownerType}:${leadVaultTarget.db_id}`}
+          target={leadVaultTarget}
+          oppId={header.oppId}
+          refs={vaultRefs(leadVaultTarget.ownerType === 'consignee' ? leadVaultTarget : null)}
+          scopeCustomerId={serverHeader.customerId}
+          onOpenCustomer={() => openCustomerVault(leadVaultTarget)}
+          onBack={leadVaultBackTo
+            ? () => { setLeadVaultTarget(leadVaultBackTo); setLeadVaultBackTo(null); }
+            : leadVaultTarget.ownerType === 'consignee' ? () => setLeadVaultTarget(null) : undefined}
+          backLabel={leadVaultBackTo ? `Back to ${leadVaultBackTo.id}` : 'Back to Consignees'}
+          onClose={closeVaults}
+        />
+      )}
     </div>
   );
 }

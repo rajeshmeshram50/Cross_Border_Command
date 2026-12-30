@@ -79,11 +79,14 @@ function ExpiryCell({ date }: { date?: string | null }) {
   return <Tooltip label={note}><span className="evv-date">{date}</span></Tooltip>;
 }
 
-export function VaultDocTable({ rows, authorityLabel, renderActions, empty = <VaultEmpty title="No documents yet" /> }: {
+export function VaultDocTable({ rows, authorityLabel, renderActions, onDownload, empty = <VaultEmpty title="No documents yet" />, alwaysFooter, skeleton }: {
   rows: VaultDoc[];
   authorityLabel: string;
   renderActions: (doc: VaultDoc) => ReactNode;
+  onDownload?: (doc: VaultDoc) => void;
   empty?: ReactNode;
+  alwaysFooter?: boolean;
+  skeleton?: (columns: MasterColumn<VaultDoc>[]) => ReactNode;
 }) {
   const [page, setPage] = useState(1);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
@@ -99,10 +102,14 @@ export function VaultDocTable({ rows, authorityLabel, renderActions, empty = <Va
     { key: 'issue', label: 'Issue Date', width: 84, render: d => (d.issue_date ? <span className="evv-date">{d.issue_date}</span> : <span className="evv-na">N/A</span>) },
     { key: 'expiry', label: 'Expiry', width: 84, render: d => <ExpiryCell date={d.expiry_date} /> },
     { key: 'req', label: 'Required Status', width: 128, render: d => <VaultReqPill doc={d} /> },
-    { key: 'file', label: 'Attachment', width: 200, render: d => <MkFile name={vaultFileName(d)} url={d.attachment_url} none="Not uploaded" /> },
+    { key: 'file', label: 'Attachment', width: 200, render: d => (onDownload && d.attachment_url
+      ? <MkFile name={vaultFileName(d)} onView={() => window.open(d.attachment_url!, '_blank', 'noopener')} onDownload={() => onDownload(d)} />
+      : <MkFile name={vaultFileName(d)} url={d.attachment_url} none="Not uploaded" />) },
     { key: 'status', label: 'Status', width: 90, render: d => <VaultStatusPill doc={d} /> },
     { key: 'acts', label: 'Actions', width: 112, render: renderActions },
   ];
+
+  if (skeleton) return <>{skeleton(columns)}</>;
 
   return (
     <>
@@ -113,8 +120,8 @@ export function VaultDocTable({ rows, authorityLabel, renderActions, empty = <Va
         rowKey={(d, i) => `${d.doc_code ?? d.db_id ?? 'doc'}-${start + i}`}
         empty={empty}
       />
-      {rows.length > PAGE_SIZE && (
-        <TableFooter plain total={rows.length} page={cur} pageSize={PAGE_SIZE} onPage={setPage} unit="documents" />
+      {(rows.length > PAGE_SIZE || (alwaysFooter && rows.length > 0)) && (
+        <TableFooter plain total={rows.length} page={cur} pageSize={PAGE_SIZE} onPage={setPage} unit={rows.length === 1 ? 'document' : 'documents'} />
       )}
     </>
   );
