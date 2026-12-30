@@ -10,7 +10,7 @@ import VaultDeclineReason from '../../../../../components/evidence-vault/VaultDe
 import { useToast } from '../../../../../contexts/ToastContext';
 import { InfoGrid, InfoItem } from '../../../insights-productivity/meeting-planner/MeetingBits';
 import '../../../insights-productivity/meeting-planner/MeetingPlanner.css';
-import type { StageProps } from './stageTypes';
+import { VIEW_ONLY, type StageProps } from './stageTypes';
 import { SendForSignature, piDoc } from '../LeadAgreementSendModal';
 import { SigningTrackerModal } from '../../SigningTrackerModal';
 import { CreateQuotationModal, CreatePIModal } from '../../QpiCreateModal';
@@ -130,8 +130,9 @@ const ccyCode = (c: string | null): string => {
   return code || '—';
 };
 
-export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiChange, piDocGate = 'ok', locked = false, footAction }: StageProps) {
+export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiChange, piDocGate = 'ok', locked = false, readOnly = false, footAction }: StageProps) {
   const toast = useToast();
+  const viewOnly = readOnly ? VIEW_ONLY : '';
   const leadId = header.leadId ?? null;
 
   const [docType, setDocType]   = useState<DocType>('quotation');
@@ -373,6 +374,11 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
   };
 
   const onSaveAndNext = async () => {
+    if (readOnly) {
+      if ((header.leadStageId ?? 1) > 5) onNext();
+      else toast.warning('View only', 'This opportunity cannot be changed or moved to the next stage.');
+      return;
+    }
     if (!leadId) {
       toast.warning('Open from worksheet', 'Re-enter this stage from the Lead Worksheet to save your progress.');
       return;
@@ -413,6 +419,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
   const createOff = (kind: DocType): string => {
     if (anyActing) return 'Please wait — an action is in progress…';
     if (loading) return 'Checking the latest quotation / PI status…';
+    if (viewOnly) return viewOnly;
     if (locked) return 'Locked — the Proforma Invoice has been signed';
     if (livePi) return `${livePi.code ?? 'A Proforma Invoice'} already created — ${kind === 'quotation' ? 'no new quotation after the PI' : 'one PI per opportunity'}`;
     if (kind === 'quotation') return '';
@@ -425,6 +432,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
   const onCreateClick = (kind: DocType) => {
     if (anyActing) { toast.info('Please wait', 'An action is already in progress.'); return; }
     if (loading) { toast.info('Please wait', 'Still loading this opportunity’s latest status…'); return; }
+    if (viewOnly) { toast.warning('Not available', `${viewOnly}.`); return; }
     if (locked) { toast.warning('Deal locked', 'The Proforma Invoice is signed — this opportunity is read-only.'); return; }
     if (livePi) {
       if (kind === 'quotation') toast.warning('PI already created', 'A Proforma Invoice already exists for this opportunity — you cannot create a new quotation against it.');
@@ -455,8 +463,8 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
   const mailAction = (kind: DocType, r: DocRow) => {
     const wait = cooldownLeft(kind, r.id);
     return (
-      <MkAction soft icon={MAIL_ICON} label={wait > 0 ? `Please wait ${wait}s (max 3 per minute)` : `Send ${kind === 'pi' ? 'PI' : 'Quotation'} via Email`}
-        locked={wait > 0} busy={isEmailing(kind, r.id)} disabled={anyActing} onClick={() => void onEmail(kind, r.id, r.code)} />
+      <MkAction soft icon={MAIL_ICON} label={viewOnly || (wait > 0 ? `Please wait ${wait}s (max 3 per minute)` : `Send ${kind === 'pi' ? 'PI' : 'Quotation'} via Email`)}
+        locked={!!viewOnly || wait > 0} busy={isEmailing(kind, r.id)} disabled={anyActing} onClick={() => explain(viewOnly, () => void onEmail(kind, r.id, r.code))} />
     );
   };
   const moreAction = (kind: DocType, r: DocRow) => (
@@ -472,8 +480,8 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
     const cancelled = (q.status ?? '').toLowerCase() === 'cancelled';
     const child = pis.find(p => p.source_quotation_id === q.id);
     const signed = sigByRow[`quotation:${q.id}`]?.status === 'completed';
-    const convertOff = cancelled ? 'Quotation cancelled' : terminal ? `Converted to ${child?.code ?? 'PI'}` : livePi ? `${header.oppId} already has ${livePi.code ?? 'a PI'} — only one PI per opportunity` : '';
-    const editOff = cancelled ? 'Quotation cancelled — editing locked' : terminal ? 'Quotation converted to PI — editing locked'
+    const convertOff = viewOnly ? viewOnly : cancelled ? 'Quotation cancelled' : terminal ? `Converted to ${child?.code ?? 'PI'}` : livePi ? `${header.oppId} already has ${livePi.code ?? 'a PI'} — only one PI per opportunity` : '';
+    const editOff = viewOnly ? viewOnly : cancelled ? 'Quotation cancelled — editing locked' : terminal ? 'Quotation converted to PI — editing locked'
       : livePi ? 'A Proforma Invoice already exists — quotations are locked' : signed ? 'Quotation signed — editing locked' : '';
     return (
       <MkActions>
@@ -504,12 +512,12 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
     const sig = sigByRow[`pi:${r.id}`];
     const st = sig?.status;
     const resend = st === 'declined' || st === 'recalled' || st === 'expired';
-    const editOff = st === 'completed' ? 'PI signed — editing locked' : st === 'inprogress' ? 'PI sent for signature — editing locked' : '';
+    const editOff = viewOnly ? viewOnly : st === 'completed' ? 'PI signed — editing locked' : st === 'inprogress' ? 'PI sent for signature — editing locked' : '';
     return (
       <MkActions>
         {st === 'inprogress'
-          ? <MkAction icon={BELL_ICON} label="Send Reminder" busy={remindingId === sig?.id} disabled={anyActing} onClick={() => void onRemindSig(sig!.id)} />
-          : st !== 'completed' && <MkAction icon={resend ? RESEND_ICON : MasterIcon.send(null)} label={resend ? 'Resend for Signature' : 'Send for Signature'} disabled={anyActing} onClick={() => sendForSignature(r)} />}
+          ? <MkAction icon={BELL_ICON} label={viewOnly || 'Send Reminder'} busy={remindingId === sig?.id} disabled={anyActing} locked={readOnly} onClick={() => explain(viewOnly, () => void onRemindSig(sig!.id))} />
+          : st !== 'completed' && <MkAction icon={resend ? RESEND_ICON : MasterIcon.send(null)} label={viewOnly || (resend ? 'Resend for Signature' : 'Send for Signature')} disabled={anyActing} locked={readOnly} onClick={() => explain(viewOnly, () => sendForSignature(r))} />}
         {st === 'declined' && <MkAction soft icon={REASON_ICON} label="View Declined Reason" disabled={anyActing} onClick={() => setReasonFor(r)} />}
         <MkAction soft={!!editOff} icon={MasterIcon.editAlt(null)} label={editOff || 'Edit PI'} disabled={anyActing} locked={!!editOff} onClick={() => explain(editOff, () => onEdit('pi', r.id))} />
         {mailAction('pi', r)}
@@ -559,7 +567,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
       c.currency, c.creator,
       { key: 'zoho', label: 'Zohobook Status', width: 134, render: r => (r.zoho_status === 'Sync'
         ? <MkPill dot tone="green">Synced</MkPill>
-        : <MkStack><MkPill dot tone="amber">Pending</MkPill><span className="so-s5-sync"><MkAction showLabel icon={SYNC_ICON} label="Sync" busy={syncingId === r.id} disabled={anyActing || syncingId !== null} onClick={() => void onSync(r)} /></span></MkStack>) },
+        : <MkStack><MkPill dot tone="amber">Pending</MkPill><span className="so-s5-sync"><MkAction showLabel icon={SYNC_ICON} label="Sync" busy={syncingId === r.id} disabled={anyActing || syncingId !== null} locked={readOnly} onClick={() => explain(viewOnly, () => void onSync(r))} /></span></MkStack>) },
       { key: 'signing', label: 'PI Signing Status', width: 142, render: r => {
         const st = sigByRow[`pi:${r.id}`]?.status;
         return <MkPill dot tone={sigTone(st)} title={st && !SIG_TONE[st] ? `Signature request state reported by Zoho: ${st}` : undefined}>{sigLabel(st)}</MkPill>;
@@ -649,7 +657,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
         <VaultDeclineReason name="Proforma Invoice" code={reasonFor.code} sigId={sigByRow[`pi:${reasonFor.id}`]?.id ?? null} optional={false} agreement={false} context={header.oppId}
           onClose={() => setReasonFor(null)}
           onView={() => { const r = reasonFor; setReasonFor(null); void onPdf('view', 'pi', r.id, null, false); }}
-          onResend={() => { const r = reasonFor; setReasonFor(null); sendForSignature(r); }} />
+          onResend={readOnly ? undefined : () => { const r = reasonFor; setReasonFor(null); sendForSignature(r); }} />
       )}
 
 
