@@ -491,6 +491,26 @@ export default function SalesLeadWorksheet() {
     refreshList();
   };
 
+  const refresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      const enabled = canDistribute && (await api.get<{ enabled: boolean }>('/sales/leads/sync/config')).data.enabled;
+      if (enabled) {
+        const { data } = await api.post<{ created: number; updated: number; disqualified: number; errors?: string[] }>('/sales/leads/sync');
+        const summary = `${data.created} new · ${data.updated} updated · ${data.disqualified} disqualified`;
+        if (data.errors?.length) toast.warning('Leads refreshed with warnings', `${summary} · ${plural(data.errors.length, 'error')}`);
+        else toast.success('Leads refreshed', summary);
+      } else {
+        toast.success('Leads refreshed', 'The list is up to date');
+      }
+    } catch (e: any) {
+      toast.error('Refresh failed', e?.response?.data?.message ?? 'Could not refresh leads');
+    } finally {
+      setRefreshing(false);
+      setReload(n => n + 1);
+    }
+  };
 
 
   if (!canView) {
@@ -588,6 +608,7 @@ export default function SalesLeadWorksheet() {
             <MasterHeaderButton onClick={() => setPopup({ kind: 'add' })}>{I.plus(13, 2.8)}Add New Lead</MasterHeaderButton>
             {canAssign && <MasterHeaderButton onClick={() => openAssign('filters')}>{ASSIGN_ICON}Assign Lead</MasterHeaderButton>}
             {canDistribute && <MasterHeaderButton onClick={() => navigate('/sales/lead-distribution')}>{SHARE_ICON}Lead Distribution</MasterHeaderButton>}
+            <MasterHeaderButton busy={refreshing} onClick={() => void refresh()}>{refreshing ? <MkSpin /> : REFRESH_ICON}{refreshing ? 'Refreshing…' : 'Refresh Leads'}</MasterHeaderButton>
           </>
         )}
       />
