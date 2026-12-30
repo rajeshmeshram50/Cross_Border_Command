@@ -797,6 +797,7 @@ export default function SalesMatrixDetail() {
             <ActionBtn icon={IconDollar} label="Price Shared" off={writeLocked} onOff={onWriteLocked} onClick={() => setPriceSharedOpen(true)} />
             <ActionBtn icon={IconOwner} label="Change Owner" off={ownerLocked} onOff={onOwnerLocked} onClick={openChangeOwner} />
             <ActionBtn icon={IconStar} label="Key Opportunity" on={isKeyOpportunity} off={isReadOnlyLead} onOff={onReadOnlyClick} onClick={() => void toggleKey()} />
+            <ActionBtn icon={IconBell} label="Reminders" onClick={() => setRemindersOpen(true)} />
           </>}
         />
 
@@ -1031,6 +1032,7 @@ export default function SalesMatrixDetail() {
         onSaved={() => { setWhatsappOpen(false); void reloadLead(); }}
       />
 
+      {remindersOpen && <RemindersListModal oppId={header.oppId} oppDate={header.oppDate} leadType={leadRow?.type} customer={header.customer} onClose={() => { setRemindersOpen(false); void reloadLead(); }} />}
 
 
 
