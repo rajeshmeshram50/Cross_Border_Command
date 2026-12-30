@@ -344,6 +344,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
           onCreated={() => { setPicked(EMPTY_SET); void fetchRows(); changed(); }} />
       )}
       {rfqView != null && <ProcurementDetailsModal procurementId={rfqView} onClose={() => setRfqView(null)} />}
+      {suppliers.target && <VendorMappingsModal target={suppliers.target} maps={suppliers.maps} onClose={suppliers.close} />}
 
       {footAction && createPortal(
         <MasterHeaderButton busy={advancing} onClick={() => void onSaveAndNext()}>
