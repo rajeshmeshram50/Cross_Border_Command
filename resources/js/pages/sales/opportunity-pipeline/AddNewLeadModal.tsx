@@ -223,7 +223,48 @@ export default function AddNewLeadModal({ onClose, onSave }: {
     mobileNumber: isIndia(country) ? values.mobileNumber.slice(0, 10) : values.mobileNumber,
   });
 
+  const toggleExisting = () => {
+    setUseExisting(on => !on);
+    setValues(EMPTY_LEAD);
+    setPickedId('');
+    setLocked(new Set());
+    setErrors({});
+  };
 
+  const pickCustomer = async (id: string) => {
+    setPickedId(id);
+    setValues(EMPTY_LEAD);
+    setLocked(new Set());
+    setErrors({});
+    const picked = customers?.find(c => c.id === id);
+    if (!picked) return;
+    setFetching(true);
+    try {
+      const res = await api.get<Raw>(`/customers/${picked.dbId}`);
+      const raw: Raw = res.data.data ?? res.data;
+      const pa: Raw = raw.primary_address ?? {};
+      const country = String(pa.country ?? raw.country ?? '');
+      const next: LeadFormValues = {
+        customerName: String(raw.company || picked.company),
+        mobileNumber: savedMobile(String(pa.cp_contact ?? raw.phone ?? ''), country),
+        customerEmail: String(pa.cp_email ?? raw.email ?? '').toLowerCase(),
+        companyName: String(raw.legalName || picked.legalName || raw.company || picked.company),
+        customerAddress: String(pa.address_line ?? raw.addr ?? ''),
+        customerCity: String(pa.city ?? raw.city ?? ''),
+        pincode: String(pa.pin ?? raw.pin ?? ''),
+        country,
+        state: String(pa.state ?? raw.state ?? ''),
+      };
+      const bad = check(next);
+      setValues(next);
+      setLocked(new Set((Object.keys(next) as Key[]).filter(k => next[k].trim() && !bad[k])));
+    } catch {
+      toast.error('Load failed', `Could not load the details of ${picked.company}`);
+      setPickedId('');
+    } finally {
+      setFetching(false);
+    }
+  };
 
   const save = async () => {
     if (saving) return;
@@ -265,10 +306,26 @@ export default function AddNewLeadModal({ onClose, onSave }: {
       )}
     >
       <MasterPopupCard icon={MasterIcon.user(13)} title="Customer Information" sub="Who the lead is from and how to reach them"
-        >
+        actions={(
+          <div className="so-anl-action">
+            <MasterPopupAction aria-pressed={useExisting} className={useExisting ? 'so-anl-action-on' : 'so-anl-action-off'} onClick={toggleExisting}>
+              {ICON.existing}{useExisting ? 'Fill Customer Details Manually' : 'Use Existing Customer'}
+            </MasterPopupAction>
+          </div>
+        )}>
         <MasterFormGrid cols={4}>
           <MasterField label="Customer Name" required error={errors.customerName}>
-            {input('customerName', ICON.user, 'e.g. GreenHarvest Global', undefined, { autoFocus: true })}
+            {useExisting ? (
+              <div ref={customerBox}>
+                {boxed(ICON.user, (
+                  <MasterPicker
+                    single cards options={customerOptions} selected={pickedId ? [pickedId] : []} onChange={v => void pickCustomer(v[0] ?? '')}
+                    loading={!customers} disabled={fetching} placeholder="Select existing customer"
+                    groupTitle="Customers" noun="customer" searchPlaceholder="Search by name, code, category, country or contact…" menuStart menuMinWidth={720} pageSize={50}
+                  />
+                ), errors.customerName, fetching)}
+              </div>
+            ) : input('customerName', ICON.user, 'e.g. GreenHarvest Global', undefined, { autoFocus: true })}
           </MasterField>
           <MasterField label="Company Name">{input('companyName', ICON.bag, 'Enter company name')}</MasterField>
           <MasterField label="Mobile Number" required error={errors.mobileNumber}>
