@@ -454,6 +454,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
     return (
       <MkActions>
         <MkAction soft icon={SWAP(null)} label={convertOff || 'Convert to PI'} disabled={anyActing} locked={!!convertOff} onClick={() => explain(convertOff, () => openConvert(q))} />
+        <MkAction soft={!!editOff} icon={MasterIcon.editAlt(null)} label={editOff || 'Edit Quotation'} disabled={anyActing} locked={!!editOff} onClick={() => explain(editOff, () => onEdit('quotation', q.id))} />
         {moreAction('quotation', q)}
       </MkActions>
     );
