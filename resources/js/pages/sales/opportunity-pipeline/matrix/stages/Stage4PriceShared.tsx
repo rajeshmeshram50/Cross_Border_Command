@@ -128,6 +128,10 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
     }
   };
 
+  const fetchPdfBlob = async (entryId: number): Promise<Blob> => {
+    const res = await api.get(`/sales/shared-prices/${entryId}/pdf`, { responseType: 'blob' });
+    return new Blob([res.data as BlobPart], { type: 'application/pdf' });
+  };
 
 
 
@@ -176,6 +180,12 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
   const quotedCell = (r: SharedRow) => <span className="so-s4-quoted">{leadProductColumns<SharedRow>(info).priceCell(r.quoted_price, r)}</span>;
   const versionChip = (r: SharedRow) => <span className="so-s4-ver"><MkCodeChip>V{versions.no.get(r.id)}</MkCodeChip></span>;
 
+  const pdfCell = (r: SharedRow) => (
+    <span className="so-s4-pdf">
+      <MkFile name={`V${versions.no.get(r.id)} PDF`} busy={pdfBusy?.id === r.id ? pdfBusy.action : null} disabled={pdfBusy !== null}
+         />
+    </span>
+  );
 
   const currentColumns = (start: number): MasterColumn<LeadProductRow>[] => {
     const c = leadProductColumns<LeadProductRow>(info);
@@ -221,6 +231,7 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
       { key: 'version', label: 'Price Version', width: 92, render: versionChip },
       c.product, c.segment, c.status, c.quantity, c.uom, c.currency, c.target,
       { key: 'quoted', label: 'Quoted Price', width: 104, render: quotedCell },
+      { key: 'pdf', label: 'Product Quotation PDF', width: 224, render: pdfCell },
     ];
   };
 
@@ -238,6 +249,7 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
       { ...c.quantity, width: 110, render: r => <MkActions>{c.quantity.render(r, 0)}{c.uom.render(r, 0)}</MkActions> },
       { ...c.target, width: 130, render: r => <MkId>{moneyText(r.target_price, r.currency) || '—'}</MkId> },
       { key: 'quoted', label: 'Quoted Price', width: 130, render: r => <span className="so-s4-quoted"><MkId>{moneyText(r.quoted_price, r.currency) || '—'}</MkId></span> },
+      { key: 'pdf', label: 'Product Quotation PDF', width: 220, render: pdfCell },
     ];
   };
 
