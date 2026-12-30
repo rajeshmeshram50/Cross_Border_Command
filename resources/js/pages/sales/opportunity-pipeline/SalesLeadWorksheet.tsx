@@ -661,6 +661,7 @@ export default function SalesLeadWorksheet() {
       <MasterPanel>
         <MasterToolbar className="is-fit" tabs={<MasterTabs<TabKey> ariaLabel="Lead status" value={tab} onChange={t => show(() => { setTab(t); setDeal('in_progress'); })} tabs={tabs} />}>
           <MasterFilterButton count={filterCount} title="Filter leads" onClick={() => { loadOptions(); setFilterOpen(true); }} />
+          <MasterSearch name="lead-list-search" value={search} onSearch={v => show(() => setSearch(v))} placeholder="Search leads by lead ID, customer, product or owner..." />
         </MasterToolbar>
         {person && (
           <MasterFilterChips>
