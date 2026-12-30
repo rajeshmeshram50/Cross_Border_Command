@@ -112,6 +112,11 @@ class RfqController extends Controller
 
         $rfq = DB::transaction(function () use ($user, $data, $prep, $branch) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
+            if ($prep['opportunity_id']) {
+                // Lock the lead so two RFQs on one opportunity cannot both take the same product.
+                DB::table('leads')->where('id', $prep['opportunity_id'])->lockForUpdate()->first();
+                $this->assertProductsFree((int) $user->client_id, (int) $prep['opportunity_id'], array_column($prep['items'], 'product_id'), null);
+            }
 
             $rfq = Rfq::create([
                 'client_id' => $user->client_id,
@@ -175,7 +180,11 @@ class RfqController extends Controller
         $prep = $this->prepare($data, (int) $user->client_id, $this->branchFilter($request), $rfq);
         $oldAssignee = $rfq->assignee_id;
 
-        DB::transaction(function () use ($rfq, $data, $prep) {
+        DB::transaction(function () use ($rfq, $data, $prep, $user) {
+            if ($rfq->opportunity_id) {
+                DB::table('leads')->where('id', $rfq->opportunity_id)->lockForUpdate()->first();
+                $this->assertProductsFree((int) $user->client_id, (int) $rfq->opportunity_id, array_column($prep['items'], 'product_id'), (int) $rfq->id);
+            }
             $rfq->update([
                 'due_date' => $data['due_date'],
                 'assignee_id' => $data['assignee_id'],

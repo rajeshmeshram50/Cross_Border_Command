@@ -59,6 +59,7 @@ class SalesTodoController extends Controller
         }
 
         $rows = $q->orderByDesc('set_date')->orderByDesc('id')->get();
+        $this->withLeadNames($rows);
         return response()->json($rows);
     }
 
@@ -101,8 +102,7 @@ class SalesTodoController extends Controller
             $row->update(['attachment_path' => $path, 'attachment_original_name' => $orig]);
         }
 
-        $row->load('creator:id,name,email');
-        return response()->json($row, 201);
+        return response()->json($this->reminderResponse($row), 201);
     }
 
     public function updateReminder(Request $request, int $id)
@@ -278,6 +278,10 @@ class SalesTodoController extends Controller
             if (in_array($status, SalesMeeting::STATUSES, true)) {
                 $q->where('status', $status);
             }
+        }
+        /* Exact opportunity: only this opportunity's meetings (search also matches it, as part of the text). */
+        if (($opp = trim((string) $request->query('opp_id', ''))) !== '') {
+            $q->where('opp_id', $opp);
         }
         if ($search = trim((string) $request->query('search', ''))) {
             // A typed % or _ is a character to find, not a wildcard.
@@ -725,8 +729,41 @@ class SalesTodoController extends Controller
 
     private function reminderResponse(SalesReminder $row): SalesReminder
     {
-        return $row->load(['creator:id,name,email', 'reschedules.creator:id,name'])
-                   ->loadCount('reschedules as times_rescheduled');
+        $row->load(['creator:id,name,email', 'reschedules.creator:id,name'])
+            ->loadCount('reschedules as times_rescheduled');
+        $this->withLeadNames(collect([$row]));
+        return $row;
+    }
+
+    /**
+     * The opportunity each reminder is for (opp_id = the lead's opp_code). Codes are numbered per
+     * branch, so the lead of the reminder's branch wins; otherwise the code must be unique in the company:
+     * lead {id, opp_code, customer_name, lead_name, sender_company} and display_name — the mapped
+     * customer, else the sender's company, else the sender's name. Null when there is no such lead.
+     */
+    private function withLeadNames($rows): void
+    {
+        $codes = $rows->pluck('opp_id')->filter()->unique()->values();
+        $leads = $codes->isEmpty() ? collect() : \App\Models\Lead::query()
+            ->whereIn('opp_code', $codes)
+            ->whereIn('client_id', $rows->pluck('client_id')->filter()->unique()->values())
+            ->with(['customer' => fn ($r) => $r->select('id', 'company_name')->withTrashed()])
+            ->get(['id', 'client_id', 'branch_id', 'opp_code', 'customer_id', 'sender_name', 'sender_company'])
+            ->groupBy(fn ($l) => $l->client_id . '|' . $l->opp_code);
+
+        foreach ($rows as $r) {
+            $same = $r->opp_id ? $leads->get($r->client_id . '|' . $r->opp_id, collect()) : collect();
+            $l = $same->firstWhere('branch_id', $r->branch_id) ?? ($same->count() === 1 ? $same->first() : null);
+            $customer = $l?->customer?->company_name;
+            $r->setAttribute('lead', $l ? [
+                'id'             => $l->id,
+                'opp_code'       => $l->opp_code,
+                'customer_name'  => $customer,
+                'lead_name'      => $l->sender_name,
+                'sender_company' => $l->sender_company,
+            ] : null);
+            $r->setAttribute('display_name', $l ? ($customer ?: ($l->sender_company ?: $l->sender_name)) : null);
+        }
     }
 
     /** The list status in SQL, matching SalesReminder::getLiveStatusAttribute. */

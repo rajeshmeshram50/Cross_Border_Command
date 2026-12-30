@@ -1,0 +1,2028 @@
+{
+  "info": {
+    "name": "Sales Reminders (alerts)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Sales reminders as in Kryptone Provisional V3: add, list and filter, edit, reschedule with history, live / due / overdue alerts that repeat until read, the bell, Done and lock, delete.\n\nBEFORE YOU START\nFill baseUrl, email and password (a client admin, or a sales user with sales.workplace add / edit / delete). Run 00 first. Then run the folders in order.\n\nAdd / edit / reschedule / done / status need sales.workplace can_add or can_edit, delete needs can_delete (403 without). A user can change only their own reminders unless they are a client admin or client user.\n\nOn the dev server one login signs the same user out elsewhere — use a test account."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Dates in IST, so the examples are always in the future.",
+          "const ist = new Date(Date.now() + 330 * 60000);",
+          "const day = n => new Date(ist.getTime() + n * 86400000).toISOString().slice(0, 10);",
+          "pm.collectionVariables.set('remDate', day(1));",
+          "pm.collectionVariables.set('remDate2', day(2));",
+          "pm.collectionVariables.set('remDate3', day(3));",
+          "if (!pm.collectionVariables.get('quickTime') || pm.info.requestName.startsWith('Add — quick')) {",
+          "  const q = new Date(ist.getTime() + 2 * 60000);",
+          "  pm.collectionVariables.set('quickDate', q.toISOString().slice(0, 10));",
+          "  pm.collectionVariables.set('quickTime', q.toISOString().slice(11, 16));",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000/api"
+    },
+    {
+      "key": "email",
+      "value": ""
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "oppCode",
+      "value": ""
+    },
+    {
+      "key": "remDate",
+      "value": ""
+    },
+    {
+      "key": "remDate2",
+      "value": ""
+    },
+    {
+      "key": "remDate3",
+      "value": ""
+    },
+    {
+      "key": "quickDate",
+      "value": ""
+    },
+    {
+      "key": "quickTime",
+      "value": ""
+    },
+    {
+      "key": "reminderId",
+      "value": ""
+    },
+    {
+      "key": "reminderId2",
+      "value": ""
+    },
+    {
+      "key": "reminderQuickId",
+      "value": ""
+    },
+    {
+      "key": "notificationId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 · Setup",
+      "description": "Sign in, then pick a lead: its opportunity code (oppCode) is the opp_id the reminders are added to.",
+      "item": [
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "login"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "if (b.token) pm.collectionVariables.set('token', b.token);",
+                  "pm.test('token stored', () => pm.expect(pm.collectionVariables.get('token')).to.not.eql(''));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pick a lead (its opportunity code)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads?status=all&per_page=1&with_counts=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "all"
+                },
+                {
+                  "key": "per_page",
+                  "value": "1"
+                },
+                {
+                  "key": "with_counts",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const l = (pm.response.json().data || [])[0];",
+                  "if (l) pm.collectionVariables.set('oppCode', l.opp_code);",
+                  "pm.test('oppCode set', () => pm.expect(pm.collectionVariables.get('oppCode')).to.not.eql(''));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 · Add reminder",
+      "description": "POST /sales/reminders — JSON, or multipart when an attachment is sent.\n\nFIELDS\n- subject (required, 3–120, must contain letters) — the title\n- set_date (required, Y-m-d) + due_time (HH:MM, IST; no time = 09:00) — together later than now\n- early_alert_minutes: 0 (none), 5, 10, 15, 30, 60, 120, 1440 (1 day)\n- notes (max 500), remark (max 2000), opp_id (opportunity code), opp_date\n- attachment: png, jpg, jpeg, webp, pdf up to 20 MB\n- tat optional (default \"24 Hours\")\n\nThe server sets code (REM-001…), due_at, status In Progress. {{remDate}}, {{remDate2}}, {{remDate3}} = tomorrow, +2 and +3 days, and {{quickDate}} / {{quickTime}} = 2 minutes from now — set by the collection pre-request script.",
+      "item": [
+        {
+          "name": "Add — full (multipart)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "Due {{remDate}} 12:00 IST with a 15-minute early alert: alerts start 11:45.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "opp_id",
+                  "value": "{{oppCode}}",
+                  "type": "text"
+                },
+                {
+                  "key": "subject",
+                  "value": "Call buyer for sample feedback",
+                  "type": "text"
+                },
+                {
+                  "key": "set_date",
+                  "value": "{{remDate}}",
+                  "type": "text"
+                },
+                {
+                  "key": "due_time",
+                  "value": "12:00",
+                  "type": "text"
+                },
+                {
+                  "key": "early_alert_minutes",
+                  "value": "15",
+                  "type": "text"
+                },
+                {
+                  "key": "notes",
+                  "value": "Ask about samples and the price",
+                  "type": "text"
+                },
+                {
+                  "key": "remark",
+                  "value": "",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "attachment",
+                  "type": "file",
+                  "src": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json(); if (b.id) pm.collectionVariables.set('reminderId', b.id);",
+                  "pm.test('code REM-', () => pm.expect(b.code).to.match(/^REM-\\d+/));",
+                  "pm.test('In Progress, Upcoming', () => { pm.expect(b.status).to.eql('In Progress'); pm.expect(b.live_status).to.eql('Upcoming'); });",
+                  "pm.test('due_at + alert start', () => { pm.expect(b.due_at).to.be.a('string'); pm.expect(b.alert.starts_at).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — JSON, no early alert",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opp_id\": \"{{oppCode}}\",\n  \"subject\": \"Send the revised quotation\",\n  \"set_date\": \"{{remDate2}}\",\n  \"due_time\": \"10:30\",\n  \"early_alert_minutes\": 0\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json(); if (b.id) pm.collectionVariables.set('reminderId2', b.id);",
+                  "pm.test('early 0', () => pm.expect(b.early_alert_minutes).to.eql(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — quick alert test (due in 2 min)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "Due 2 minutes from now with a 5-minute early alert, so it is Live at once. Within a minute the scheduler rings it (LIVE), then DUE NOW at the due time — see folder 04.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opp_id\": \"{{oppCode}}\",\n  \"subject\": \"Quick alert test\",\n  \"set_date\": \"{{quickDate}}\",\n  \"due_time\": \"{{quickTime}}\",\n  \"early_alert_minutes\": 5\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json(); if (b.id) pm.collectionVariables.set('reminderQuickId', b.id);",
+                  "pm.test('Live already', () => pm.expect(b.live_status).to.eql('Live'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — title too short (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"ab\",\n  \"set_date\": \"{{remDate}}\",\n  \"due_time\": \"12:00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('error on subject', () => pm.expect(pm.response.json().errors).to.have.property('subject'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — title over 120 (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Call aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"set_date\": \"{{remDate}}\",\n  \"due_time\": \"12:00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('error on subject', () => pm.expect(pm.response.json().errors).to.have.property('subject'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — notes over 500 (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Call the buyer\",\n  \"set_date\": \"{{remDate}}\",\n  \"due_time\": \"12:00\",\n  \"notes\": \"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('error on notes', () => pm.expect(pm.response.json().errors).to.have.property('notes'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — early alert not allowed (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Call the buyer\",\n  \"set_date\": \"{{remDate}}\",\n  \"due_time\": \"12:00\",\n  \"early_alert_minutes\": 7\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('error on early_alert_minutes', () => pm.expect(pm.response.json().errors).to.have.property('early_alert_minutes'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — time already passed (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Call the buyer\",\n  \"set_date\": \"2024-01-01\",\n  \"due_time\": \"12:00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('error on due_time', () => pm.expect(pm.response.json().errors).to.have.property('due_time'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — bad time format (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Call the buyer\",\n  \"set_date\": \"{{remDate}}\",\n  \"due_time\": \"12.00 PM\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('error on due_time', () => pm.expect(pm.response.json().errors).to.have.property('due_time'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — no date (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Call the buyer\",\n  \"due_time\": \"12:00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('error on set_date', () => pm.expect(pm.response.json().errors).to.have.property('set_date'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 · List & filters",
+      "description": "GET /sales/reminders — a plain array, newest date first.\n\nQUERY\n- scope: mine (default) | all (client admin / client user see everyone in the company)\n- opp_id: exact opportunity code\n- status: In Progress | Done\n- live_status: Upcoming | Due Today | Live | Overdue | Done\n- search: subject, opp_id or remark contains\n\nEACH ROW: code, subject, set_date, due_time, due_at, early_alert_minutes, notes, status, live_status, done_at, done_note, edited_at, alert {starts_at, phase, count, last_alert_at, read_at, ringing}, times_rescheduled, reschedules[] (newest first), creator, attachment_url.",
+      "item": [
+        {
+          "name": "List — mine",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?scope=mine",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "scope",
+                  "value": "mine"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json();",
+                  "pm.test('array with live_status + alert', () => { pm.expect(rows).to.be.an('array'); if (rows[0]) { pm.expect(rows[0]).to.have.property('live_status'); pm.expect(rows[0]).to.have.property('alert'); } });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — all (company)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?scope=all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "scope",
+                  "value": "all"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — this opportunity only",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?opp_id={{oppCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "opp_id",
+                  "value": "{{oppCode}}"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.response.json().forEach(r => pm.test(r.code + ' is this opportunity', () => pm.expect(r.opp_id).to.eql(pm.collectionVariables.get('oppCode'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — In Progress",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?status=In Progress",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "In Progress"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.response.json().forEach(r => pm.test(r.code + ' in progress', () => pm.expect(r.status).to.eql('In Progress')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — Upcoming",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?live_status=Upcoming",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "live_status",
+                  "value": "Upcoming"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.response.json().forEach(r => pm.test(r.code + ' is Upcoming', () => pm.expect(r.live_status).to.eql('Upcoming')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — Due Today",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?live_status=Due Today",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "live_status",
+                  "value": "Due Today"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.response.json().forEach(r => pm.test(r.code + ' is Due Today', () => pm.expect(r.live_status).to.eql('Due Today')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — Live",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?live_status=Live",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "live_status",
+                  "value": "Live"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.response.json().forEach(r => pm.test(r.code + ' is Live', () => pm.expect(r.live_status).to.eql('Live')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — Overdue",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?live_status=Overdue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "live_status",
+                  "value": "Overdue"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.response.json().forEach(r => pm.test(r.code + ' is Overdue', () => pm.expect(r.live_status).to.eql('Overdue')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — Done",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?live_status=Done",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "live_status",
+                  "value": "Done"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.response.json().forEach(r => pm.test(r.code + ' is Done', () => pm.expect(r.live_status).to.eql('Done')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — search",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?search=sample",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "sample"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 · Edit & reschedule",
+      "description": "Edit: POST or PUT /sales/reminders/{id} with the same fields as Add (multipart when an attachment is sent). If set_date, due_time or early_alert_minutes changes it counts as a reschedule: the new time must be later than now, a history row is saved (reschedule_note, max 300) and the alerts start again.\n\nReschedule: POST /sales/reminders/{id}/reschedule {set_date, due_time, early_alert_minutes?, note?} — must differ from the current schedule.",
+      "item": [
+        {
+          "name": "Edit — text only (no reschedule)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Call buyer: sample feedback\",\n  \"set_date\": \"{{remDate}}\",\n  \"due_time\": \"12:00\",\n  \"early_alert_minutes\": 15,\n  \"notes\": \"Ask about samples, price and delivery\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json(); pm.test('no history row', () => pm.expect(b.times_rescheduled).to.eql(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Edit — new time (history row)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Call buyer: sample feedback\",\n  \"set_date\": \"{{remDate}}\",\n  \"due_time\": \"15:00\",\n  \"early_alert_minutes\": 30,\n  \"reschedule_note\": \"Buyer free after 3\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json(); pm.test('history row', () => { pm.expect(b.times_rescheduled).to.eql(1); pm.expect(b.reschedules[0].note).to.eql('Buyer free after 3'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reschedule",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/reschedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "reschedule"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"set_date\": \"{{remDate3}}\",\n  \"due_time\": \"16:00\",\n  \"early_alert_minutes\": 60,\n  \"note\": \"Buyer travelling, call on Friday\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('rescheduled', () => { pm.expect(b.times_rescheduled).to.eql(2); pm.expect(b.reschedules[0].to_time).to.match(/^16:00/); pm.expect(b.reschedules[0].from_time).to.match(/^15:00/); });",
+                  "pm.test('alerts reset', () => { pm.expect(b.alert.count).to.eql(0); pm.expect(b.alert.ringing).to.eql(false); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reschedule — same time (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/reschedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "reschedule"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"set_date\": \"{{remDate3}}\",\n  \"due_time\": \"16:00\",\n  \"early_alert_minutes\": 60\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('error on set_date', () => pm.expect(pm.response.json().errors).to.have.property('set_date'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reschedule — time passed (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/reschedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "reschedule"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"set_date\": \"2024-01-01\",\n  \"due_time\": \"10:00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('error on due_time', () => pm.expect(pm.response.json().errors).to.have.property('due_time'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reschedule — no time (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/reschedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "reschedule"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"set_date\": \"{{remDate3}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('error on due_time', () => pm.expect(pm.response.json().errors).to.have.property('due_time'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 · Alerts & bell",
+      "description": "The scheduler runs sales:reminder-alerts every minute (server cron: php artisan schedule:run). Locally run it by hand: php artisan sales:reminder-alerts.\n\nFor a reminder due 12:00 with early alert 15: 11:45 LIVE rings and repeats every 5 min while unread; 12:00 DUE NOW rings once even if read; then OVERDUE every 5 min while unread, only 07:00–21:00 IST, stopping 24 h after due. Done or reschedule stops it.\n\nEach reminder has ONE bell row, rewritten on every ring (unread again, top of the list): data.kind = sales_reminder_alert, data.phase = live | due | overdue, data.reminder_id, data.message (\"LIVE · due in 15 min (12:00 PM)\"), data.popup = true.\n\nRun \"Add — quick alert test\" (folder 01), wait a minute (or run the command), then this folder.",
+      "item": [
+        {
+          "name": "Bell — list (find the quick reminder's alert)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications?limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json().data || [];",
+                  "const id = Number(pm.collectionVariables.get('reminderQuickId'));",
+                  "const n = rows.find(r => r.data && r.data.kind === 'sales_reminder_alert' && Number(r.data.reminder_id) === id);",
+                  "if (n) pm.collectionVariables.set('notificationId', n.id);",
+                  "pm.test('alert row found (run the scheduler first)', () => pm.expect(n, 'no alert yet — wait a minute or run php artisan sales:reminder-alerts').to.be.an('object'));",
+                  "if (n) pm.test('phase + popup', () => { pm.expect(['live','due','overdue']).to.include(n.data.phase); pm.expect(n.data.popup).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bell — unread count",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/unread-count",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                "unread-count"
+              ]
+            },
+            "description": "data.count = unread, data.total. Every API response also carries the X-Unread-Count header."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('count', () => pm.expect(pm.response.json().data).to.have.property('count'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reminder — ringing state",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?live_status=Live",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "live_status",
+                  "value": "Live"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().find(x => x.id == pm.collectionVariables.get('reminderQuickId'));",
+                  "if (r) pm.test('ringing', () => { pm.expect(r.alert.count).to.be.above(0); pm.expect(r.alert.ringing).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Alert \"Got it\" (stop repeating)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderQuickId}}/alert-read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderQuickId}}",
+                "alert-read"
+              ]
+            },
+            "description": "The popup's \"Got it\": marks the alert and its bell row read. The repeat stops until the next phase (the due-time ring)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json(); pm.test('read, not ringing', () => { pm.expect(b.alert.read_at).to.be.a('string'); pm.expect(b.alert.ringing).to.eql(false); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bell — mark this alert read",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/{{notificationId}}/read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                "{{notificationId}}",
+                "read"
+              ]
+            },
+            "description": "Reading the bell row has the same effect as \"Got it\": the scheduler sees read_at and stops the repeat."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bell — mark all read",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/read-all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                "read-all"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 · Done & lock",
+      "description": "PATCH /sales/reminders/{id}/done {note?} (or PATCH /status {status: Done, note?}). Alerts stop and the bell row is marked read. A Done reminder is locked: edit, reschedule and reopen return 422.",
+      "item": [
+        {
+          "name": "Mark done (with note)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/done",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "done"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Buyer confirmed the sample is fine\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('Done', () => { pm.expect(b.status).to.eql('Done'); pm.expect(b.live_status).to.eql('Done'); pm.expect(b.done_at).to.be.a('string'); pm.expect(b.done_note).to.eql('Buyer confirmed the sample is fine'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mark done via status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId2}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId2}}",
+                "status"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Done\",\n  \"note\": \"Quotation sent\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Done', () => pm.expect(pm.response.json().status).to.eql('Done'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Edit after done (422)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Try to edit\",\n  \"set_date\": \"{{remDate3}}\",\n  \"due_time\": \"18:00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('locked message', () => pm.expect(pm.response.json().message).to.include('Done and locked'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reschedule after done (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/reschedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "reschedule"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"set_date\": \"{{remDate3}}\",\n  \"due_time\": \"18:00\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('locked message', () => pm.expect(pm.response.json().message).to.include('Done and locked'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reopen after done (422)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "status"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"In Progress\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('locked message', () => pm.expect(pm.response.json().message).to.include('Done and locked'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Done again (422)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/done",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "done"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"again\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('locked message', () => pm.expect(pm.response.json().message).to.include('Done and locked'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 · Delete",
+      "description": "DELETE /sales/reminders/{id} — soft delete; its bell row is marked read.",
+      "item": [
+        {
+          "name": "Delete reminder",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete — JSON one",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId2}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId2}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete — quick alert one",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderQuickId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderQuickId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete again (404)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -56,7 +56,7 @@ class SalesLeadController extends Controller
     ];
 
     private const BUYING_PLAN_CUSTOM  = 'custom_date';
-    private const BUYING_PLAN_OPTIONS = ['within_1_month', '1_3_months', '3_6_months', 'more_than_6_months', 'not_decided', self::BUYING_PLAN_CUSTOM];
+    private const BUYING_PLAN_OPTIONS = ['within_7_days', 'within_1_month', '1_3_months', '3_6_months', 'more_than_6_months', 'not_decided', self::BUYING_PLAN_CUSTOM];
 
     public function index(Request $request)
     {
@@ -193,8 +193,9 @@ class SalesLeadController extends Controller
             $lead->setAttribute('salesperson_primary_role', $emp?->primaryRole?->name);
         }
 
+        $manualCountry = fn ($l) => $l->query_type === 'Manual' ? $l->customer?->primaryAddress?->country : null;
         $addrCountries = collect($paginator->items())
-            ->map(fn ($l) => $l->customer?->primaryAddress?->country)
+            ->map($manualCountry)
             ->filter(fn ($c) => is_string($c) && trim($c) !== '')
             ->map(fn ($c) => mb_strtolower(trim($c)))
             ->unique()->values();
@@ -207,7 +208,7 @@ class SalesLeadController extends Controller
                 ->mapWithKeys(fn ($r) => [mb_strtolower(trim($r->name)) => $r->iso_code]);
 
         foreach ($paginator->items() as $lead) {
-            $c   = $lead->customer?->primaryAddress?->country;
+            $c   = $manualCountry($lead);
             $key = is_string($c) && trim($c) !== '' ? mb_strtolower(trim($c)) : null;
             $lead->setAttribute(
                 'effective_country_iso',
@@ -256,13 +257,16 @@ class SalesLeadController extends Controller
         return response()->json($response);
     }
 
-    /** ISO code of the country the list shows for a lead. */
-    private const EFFECTIVE_COUNTRY_SQL = "UPPER(COALESCE((
+    /**
+     * ISO code of the country the list shows for a lead: a Manual lead uses its mapped customer's
+     * country (sender country when none); IndiaMart and other synced leads use the sender's country.
+     */
+    private const EFFECTIVE_COUNTRY_SQL = "UPPER(COALESCE(CASE WHEN leads.query_type = 'Manual' THEN (
             SELECT mc.iso_code FROM customer_addresses ca
               JOIN master_countries mc ON LOWER(mc.name) = LOWER(TRIM(ca.country))
              WHERE ca.customer_id = leads.customer_id AND ca.is_primary = true AND TRIM(COALESCE(ca.country, '')) <> ''
              LIMIT 1
-        ), leads.sender_country_iso))";
+        ) END, leads.sender_country_iso))";
 
     private function applyListFilters($q, Request $request): void
     {
@@ -990,8 +994,48 @@ class SalesLeadController extends Controller
                 'key_opportunity'  => (bool) $lead->key_opportunity,
                 'won_at'           => $lead->won_at ? \Illuminate\Support\Carbon::parse($lead->won_at)->toIso8601String() : null,
             ],
-            'data'     => LeadActivity::feed((int) $lead->id),
+            'data'     => $this->activityWithMilestones($lead),
         ]);
+    }
+
+    /**
+     * The activity feed plus the deal milestones kept outside it: PI sent for signature, PI signed
+     * (from the PI's signature requests) and Deal won (won_at). Newest first, like the feed.
+     */
+    private function activityWithMilestones(Lead $lead): array
+    {
+        $feed = LeadActivity::feed((int) $lead->id);
+        $extra = [];
+        $item = fn (string $key, string $action, string $text, $at, ?int $actorId = null, ?string $actor = null) => [
+            'id' => $key, 'action' => $action, 'description' => $text, 'actor' => $actor, 'actor_id' => $actorId,
+            'platform' => $lead->platform, 'source' => 'milestone', 'old' => null,
+            'new' => ['salesperson_id' => null, 'salesperson_name' => null, 'opp_code' => $lead->opp_code],
+            'at' => $at ? \Illuminate\Support\Carbon::parse($at)->toIso8601String() : null,
+        ];
+
+        $sigs = \App\Models\ClmSignatureRequest::query()
+            ->where('lead_id', $lead->id)
+            ->where('document_type', \App\Models\ClmSignatureRequest::DOC_PROFORMA_INVOICE)
+            ->with('creator:id,name')
+            ->orderBy('created_at')
+            ->get(['id', 'request_name', 'document_names', 'status', 'created_at', 'completed_at', 'created_by']);
+        foreach ($sigs as $s) {
+            $doc = $s->request_name ?: 'Proforma Invoice';
+            $extra[] = $item("pi_sent_{$s->id}", LeadActivity::ACTION_PI_SENT_FOR_SIGNATURE, "PI sent for signature ({$doc})",
+                $s->created_at, $s->created_by ? (int) $s->created_by : null, $s->creator?->name);
+            if ($s->status === 'completed' && $s->completed_at) {
+                $extra[] = $item("pi_signed_{$s->id}", LeadActivity::ACTION_PI_SIGNED, "PI signed ({$doc})", $s->completed_at);
+            }
+        }
+        if ($lead->won_at) {
+            $extra[] = $item("deal_won_{$lead->id}", LeadActivity::ACTION_DEAL_WON, 'Deal won (Victory)', $lead->won_at,
+                $lead->salesperson?->id, $lead->salesperson?->name);
+        }
+        if (!$extra) return $feed;
+
+        $all = array_merge($feed, $extra);
+        usort($all, fn ($a, $b) => strcmp((string) $b['at'], (string) $a['at']));
+        return $all;
     }
 
     public function convertToQualified(Request $request)
@@ -1939,8 +1983,8 @@ class SalesLeadController extends Controller
 
         $emps = \App\Models\Employee::query()
             ->whereNotNull('user_id')
-            ->with(['designation:id,name', 'department:id,name'])
-            ->get(['id', 'user_id', 'emp_code', 'designation_id', 'department_id'])
+            ->with(['designation:id,name', 'department:id,name', 'primaryRole:id,name'])
+            ->get(['id', 'user_id', 'emp_code', 'designation_id', 'department_id', 'primary_role_id'])
             ->keyBy('user_id');
 
         $branchId = (int) ($request->query('branch_id') ?: $user->branch_id ?: 0);
@@ -1979,7 +2023,7 @@ class SalesLeadController extends Controller
             $q->whereNotIn('id', $blockedUserIds);
         }
 
-        $rows = $q->select(['id', 'name', 'user_type', 'email'])
+        $rows = $q->select(['id', 'name', 'user_type', 'email', 'designation'])
                   ->orderBy('name')
                   ->get();
 
@@ -1987,12 +2031,15 @@ class SalesLeadController extends Controller
             'status' => true,
             'data'   => $rows->map(function ($u) use ($emps) {
                 $emp  = $emps->get($u->id);
-                $desg = $emp?->designation?->name;
+                $desg = $emp?->designation?->name ?: ($u->designation ?: null);
                 $dept = $emp?->department?->name;
                 return [
                     'id'        => $u->id,
                     'name'      => $u->name,
                     'code'      => $emp?->emp_code ?: ('EMP-' . str_pad((string) $u->id, 3, '0', STR_PAD_LEFT)),
+                    'department'   => $dept,
+                    'designation'  => $desg,
+                    'primary_role' => $emp?->primaryRole?->name,
                     'role'      => $desg ?: $u->user_type,
                     'subtitle'  => trim(implode(' · ', array_filter([$desg, $dept]))) ?: ucfirst(str_replace('_', ' ', (string) $u->user_type)),
                 ];
