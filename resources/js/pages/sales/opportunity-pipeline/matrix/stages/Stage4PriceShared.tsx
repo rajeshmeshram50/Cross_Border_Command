@@ -204,6 +204,8 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
             <MkActions>
               <span className="so-s4-submit"><MkAction showLabel icon={SEND_ICON} label={submittingId === r.id ? 'Submitting…' : 'Submit Price'} locked={blocked} busy={submittingId === r.id}
                 disabled={!blocked && (submittingId !== null || !(Number(quotedDraft[r.id] ?? '') > 0))} onClick={() => void submitPrice(r)} /></span>
+              <span className="so-s4-hist"><MkAction soft icon={<>{historyIcon()}{count > 0 && <b className="so-s4-count">{count}</b>}</>}
+                label={count ? `View quoted price history (${count})` : 'No price shared yet'} disabled={!count} onClick={() => setHistoryOf(r)} /></span>
             </MkActions>
           );
         },
@@ -223,6 +225,21 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
   };
 
   const versionRows = historyOf ? sharedRows.filter(s => s.lead_product_id === historyOf.id).sort((a, b) => (versions.no.get(b.id) ?? 0) - (versions.no.get(a.id) ?? 0)) : [];
+  const versionColumns = (): MasterColumn<SharedRow>[] => {
+    const c = leadProductColumns<SharedRow>(info);
+    return [
+      { key: 'sr', label: 'Sr. No', width: 70, render: (_, i) => <MkSr n={versionRows.length - i} /> },
+      {
+        key: 'version', label: 'Price Version', width: 110, render: (r, i) => (
+          <MkStack>{versionChip(r)}{i === 0 && <MkPill tone="green" dot>Latest</MkPill>}</MkStack>
+        ),
+      },
+      { key: 'at', label: 'Date & Time', width: 110, align: 'left', render: r => <DateCell at={r.shared_at} left /> },
+      { ...c.quantity, width: 110, render: r => <MkActions>{c.quantity.render(r, 0)}{c.uom.render(r, 0)}</MkActions> },
+      { ...c.target, width: 130, render: r => <MkId>{moneyText(r.target_price, r.currency) || '—'}</MkId> },
+      { key: 'quoted', label: 'Quoted Price', width: 130, render: r => <span className="so-s4-quoted"><MkId>{moneyText(r.quoted_price, r.currency) || '—'}</MkId></span> },
+    ];
+  };
 
   const isCurrent = tab === 'current';
   const total = isCurrent ? products.length : sharedRows.length;
@@ -263,6 +280,19 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
     <>
       {embedded ? report : <div className="so-stage-scroll">{report}</div>}
 
+      {historyOf && (
+        <MasterPopup formHeader width={1180} icon={historyIcon(22, 2)} title={`Quoted Price History · ${formatProductCode(historyOf.product_code) || '—'}`}
+          sub={[historyOf.product_name, header.oppId, `${versionRows.length} version${versionRows.length === 1 ? '' : 's'} shared`].filter(Boolean).join(' · ')}
+          onClose={() => setHistoryOf(null)}
+          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Quote a new price from the list to add the next version</MasterPopupNote>}
+          footer={<MasterPopupButton primary onClick={() => setHistoryOf(null)}>{MasterIcon.check(14, 2.6)}Done</MasterPopupButton>}>
+          <MasterPopupCard icon={historyIcon(14)} title="Price Versions" count={versionRows.length} sub="Latest version on top · each version has its quotation PDF">
+            <MasterPopupTableBox>
+              <MasterTable columns={versionColumns()} rows={versionRows} rowKey={r => r.id} rowClassName={r => (r === versionRows[0] ? 'so-s4-latest' : undefined)} empty="No price history for this product yet." maxRows={6} />
+            </MasterPopupTableBox>
+          </MasterPopupCard>
+        </MasterPopup>
+      )}
 
 
       {footAction && createPortal(
