@@ -160,7 +160,8 @@
 .mk-stab__ico svg { width: 12px; height: 12px; }
 .mk-stab:hover .mk-stab__ico { background: #e0f7fb; color: #0891b2; }
 .mk-stab.is-on .mk-stab__ico { color: #fff; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5); }
-.mk-stab__n { padding: 3px 9px; border: 1px solid #dde6ea; border-radius: 999px; background: #eef3f5; font-size: 9px; font-weight: 600; letter-spacing: .06em; color: #84a0ab; }
+.mk-stab__n { padding: 3px 9px; border: 1px solid #dde6ea; border-radius: 999px; background: #eef3f5; font-size: 10px; font-weight: 700; letter-spacing: .06em; color: #84a0ab; }
+.mk-stab__n--txt { font-size: 10.5px; }
 .mk-stab.is-on .mk-stab__n { border: 1.5px solid #67e8f9; background: linear-gradient(135deg, #d0fbff, #a8f1fa); color: #0e7490; box-shadow: 0 2px 6px -1px rgba(8, 145, 178, .32); }
 [data-bs-theme="dark"] .mk-stabs { box-shadow: inset 0 -1px 0 rgba(34, 211, 238, .14); }
 [data-bs-theme="dark"] .mk-stab { color: #6b86a0; }

@@ -82,7 +82,7 @@ export function MasterTabs<K extends string>({ tabs, value, onChange, ariaLabel 
 /** Underlined tab strip for forms and popups; MasterTabs is the list-page tray. */
 export function MasterSubTabs<K extends string>({ tabs, value, onChange, ariaLabel, list, flush }: {
   /** disabled: shown but not clickable (e.g. while the form saves). */
-  tabs: { key: K; label: ReactNode; icon?: ReactNode; count?: number; disabled?: boolean }[];
+  tabs: { key: K; label: ReactNode; icon?: ReactNode; count?: number; note?: string; disabled?: boolean }[];
   value: K;
   onChange: (key: K) => void;
   ariaLabel?: string;
@@ -100,6 +100,7 @@ export function MasterSubTabs<K extends string>({ tabs, value, onChange, ariaLab
             {t.icon && <span className="mk-stab__ico">{t.icon}</span>}
             {t.label}
             {t.count != null && <span className="mk-stab__n">{t.count}</span>}
+            {t.note && <span className="mk-stab__n mk-stab__n--txt">{t.note}</span>}
           </button>
         );
       })}

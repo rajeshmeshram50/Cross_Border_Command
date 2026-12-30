@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Api\P2p\Concerns;
 
 use App\Models\P2p\Rfq;
+use App\Models\Product;
 use App\Models\ProformaInvoice;
 use App\Models\ProformaInvoiceItem;
 use App\Models\User;
 use App\Support\RfqRules;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 trait RfqConcerns
 {
@@ -75,6 +77,52 @@ trait RfqConcerns
     {
         return ProformaInvoiceItem::where('proforma_invoice_id', $pi->id)
             ->whereNotNull('product_id')->orderBy('line_no')->orderBy('id')->get();
+    }
+
+    /**
+     * One product can be in one RFQ per opportunity. Returns [product_id => [rfq_id, code]] for the
+     * products that already have a live RFQ on this lead, ignoring $exceptRfqId (the RFQ being edited).
+     */
+    protected function productsInOtherRfqs(int $clientId, int $leadId, array $productIds, ?int $exceptRfqId = null): array
+    {
+        if (! $productIds) {
+            return [];
+        }
+        $q = DB::table('p2p_rfq_items as i')
+            ->join('p2p_rfqs as r', 'r.id', '=', 'i.rfq_id')
+            ->where('r.client_id', $clientId)
+            ->where('r.opportunity_id', $leadId)
+            ->whereNull('r.deleted_at')
+            ->whereNull('i.deleted_at')
+            ->whereIn('i.product_id', $productIds);
+        if ($exceptRfqId) {
+            $q->where('r.id', '!=', $exceptRfqId);
+        }
+
+        $out = [];
+        foreach ($q->orderBy('r.id')->get(['i.product_id', 'r.id as rfq_id', 'r.code']) as $row) {
+            $out[(int) $row->product_id] ??= ['rfq_id' => (int) $row->rfq_id, 'code' => $row->code];
+        }
+
+        return $out;
+    }
+
+    /** 422 when any of these products already has an RFQ on the same opportunity. */
+    protected function assertProductsFree(int $clientId, ?int $leadId, array $productIds, ?int $exceptRfqId = null): void
+    {
+        if (! $leadId) {
+            return;
+        }
+        $taken = $this->productsInOtherRfqs($clientId, $leadId, array_values(array_unique(array_map('intval', $productIds))), $exceptRfqId);
+        if (! $taken) {
+            return;
+        }
+        $names = Product::whereIn('id', array_keys($taken))->pluck('product_code', 'id');
+        $parts = [];
+        foreach ($taken as $pid => $rfq) {
+            $parts[] = ($names[$pid] ?? "product {$pid}")." is already in {$rfq['code']} for this opportunity";
+        }
+        throw \Illuminate\Validation\ValidationException::withMessages(['items' => [implode('; ', $parts).'. One product can be in one RFQ per opportunity.']]);
     }
 
     /** Product fields shared by RFQ detail and deal items. */
