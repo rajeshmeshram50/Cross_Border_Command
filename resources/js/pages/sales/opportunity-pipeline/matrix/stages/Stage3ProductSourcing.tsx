@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../../../api';
 import { VaultCheck } from '../../../../../components/evidence-vault/VaultDealDocs';
@@ -10,12 +10,28 @@ import {
 import { LeadTableSkeleton, svg } from '../../leadMeta';
 import Tooltip from '../../../../../components/ui/Tooltip';
 import { useToast } from '../../../../../contexts/ToastContext';
-import { isActiveStatus, leadProductColumns, useProductMaster } from '../ProductDirectoryModal';
-import CreateProcurementModal, { type SourcingRow } from './CreateProcurementModal';
-import ProcurementDetailsModal, { rfqCode } from './ProcurementDetailsModal';
+import type { Deal, RfqPath, RfqRow } from '../../../../p2p/procurement-management/rfq/data';
+import { rfqApi } from '../../../../p2p/procurement-management/rfq/rfqApi';
+import { useLookups } from '../../../../p2p/procurement-management/sourcing-tracker/useLookups';
+import { isActiveStatus, leadProductColumns, useProductMaster, type LeadProductBase } from '../ProductDirectoryModal';
 import type { StageProps } from './stageTypes';
 import VendorMappingsModal, { useVendorMappings } from './VendorMappingsModal';
 import '../../salesOpportunities.css';
+
+const RfqForm = lazy(() => import('../../../../p2p/procurement-management/rfq/RfqForm'));
+const RfqReport = lazy(() => import('../../../../p2p/procurement-management/rfq/RfqReport'));
+
+type SourcingRow = LeadProductBase & {
+  id: number;
+  product_id: number;
+  sourcing_status: 'required' | 'not_required' | null;
+  procurement_done: boolean;
+  procurement_id: number | null;
+  rfq: { id: number; code: string } | null;
+  vendor_count: number;
+};
+type RfqRef = { key: string; id: number | null; code: string };
+type NewRfq = { path: RfqPath; deal: Deal; picks: { itemId: number; qty: string }[] };
 
 type Tab = 'all' | 'required' | 'not_required';
 type Decision = 'required' | 'not_required';
@@ -32,23 +48,27 @@ const ALL_ICON = svg(<><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12"
 
 const DECISION_LABEL: Record<Decision, string> = { required: 'Sourcing Required', not_required: 'Sourcing Not Required' };
 
+const rfqOf = (r: SourcingRow): RfqRef | null => (r.rfq ? { key: `rfq-${r.rfq.id}`, id: r.rfq.id, code: r.rfq.code }
+  : r.procurement_id != null ? { key: `proc-${r.procurement_id}`, id: null, code: `PROC-${String(r.procurement_id).padStart(3, '0')}` } : null);
 const products = (n: number) => `${n} product${n === 1 ? '' : 's'}`;
 const errorText = (e: any, fallback: string) => e?.response?.data?.message ?? fallback;
 
 export default function Stage3ProductSourcing({ header, onNext, reloadLead, embedded, locked = false, readOnly = false, refreshTick, onProductsChanged, footAction }: StageProps) {
   const toast = useToast();
   const leadId = header.leadId ?? null;
+  const customerCountry = String((header.customerRow?.primary_address as { country?: string | null } | null | undefined)?.country ?? '');
 
   const [tab, setTab] = useState<Tab>('all');
   const [page, setPage] = useState<Record<Tab, number>>({ all: 1, required: 1, not_required: 1 });
   const [rows, setRows] = useState<SourcingRow[]>([]);
   const [loading, setLoading] = useState(!!leadId);
   const [savingIds, setSavingIds] = useState<ReadonlySet<number>>(EMPTY_SET);
-  const [completing, setCompleting] = useState<number | null>(null);
+  const [completing, setCompleting] = useState<string | null>(null);
   const [advancing, setAdvancing] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<number>>(EMPTY_SET);
-  const [rfqRows, setRfqRows] = useState<SourcingRow[] | null>(null);
-  const [rfqView, setRfqView] = useState<number | null>(null);
+  const [newRfq, setNewRfq] = useState<NewRfq | null>(null);
+  const [report, setReport] = useState<RfqRow | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
   const suppliers = useVendorMappings();
   const { info } = useProductMaster(rows.length > 0, rows.map(r => r.product_id));
 
@@ -61,8 +81,11 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
   const fetchRows = useCallback(async () => {
     if (!leadId) return;
     try {
-      const { data } = await api.get<{ data?: SourcingRow[] }>(`/sales/leads/${leadId}/products`);
-      setRows([...(data.data ?? [])].reverse());
+      const [{ data }, rfqs] = await Promise.all([
+        api.get<{ data?: SourcingRow[] }>(`/sales/leads/${leadId}/products`),
+        rfqApi.opportunityRfqs(leadId),
+      ]);
+      setRows((data.data ?? []).map(r => ({ ...r, rfq: rfqs.get(r.product_id) ?? null })).reverse());
     } catch {
       toast.error('Load failed', 'Could not load the lead’s products');
     } finally {
@@ -103,14 +126,20 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
 
   const required = useMemo(() => {
     const list = rows.filter(r => r.sourcing_status === 'required');
-    const order = new Map<number, number>();
-    list.forEach(r => { if (r.procurement_id != null && !order.has(r.procurement_id)) order.set(r.procurement_id, order.size); });
-    const rank = (r: SourcingRow) => (r.procurement_id != null ? order.get(r.procurement_id)! : order.size);
+    const order = new Map<string, number>();
+    list.forEach(r => { const key = rfqOf(r)?.key; if (key && !order.has(key)) order.set(key, order.size); });
+    const rank = (r: SourcingRow) => order.get(rfqOf(r)?.key ?? '') ?? order.size;
     return [...list].sort((a, b) => rank(a) - rank(b));
   }, [rows]);
   const notRequired = useMemo(() => rows.filter(r => r.sourcing_status === 'not_required'), [rows]);
   const list = tab === 'all' ? rows : tab === 'required' ? required : notRequired;
-  const waiting = required.filter(r => r.procurement_id == null);
+  const waiting = required.filter(r => !rfqOf(r));
+  const lookups = useLookups(false);
+  const rfqLookups = useMemo(() => {
+    const free = new Set(required.filter(r => !rfqOf(r)).map(r => r.product_id));
+    return { ...lookups, products: lookups.products && lookups.products.filter(p => free.has(p.id)) };
+  }, [lookups, required]);
+  const closeRfq = useCallback(() => setNewRfq(null), []);
   const tickable = frozen || tab === 'all' ? [] : tab === 'required' ? waiting : notRequired;
   const ticked = tickable.filter(r => picked.has(r.id));
 
@@ -119,6 +148,28 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     items.forEach(r => (on ? next.add(r.id) : next.delete(r.id)));
     return next;
   });
+
+  const createRfq = () => {
+    if (blocked() || !leadId) return;
+    const domestic = customerCountry.trim().toLowerCase() === 'india';
+    setNewRfq({
+      path: { category: domestic ? 'domestic' : 'international', sub: 'opportunity', type: 'material' },
+      deal: { id: leadId, code: header.oppId, opportunityCode: header.oppId, customer: header.customerId ? header.customer : '', country: customerCountry, currency: domestic ? 'INR' : 'USD', date: '', piNumber: '' },
+      picks: ticked.map(r => ({ itemId: r.product_id, qty: Number(r.quantity) > 0 ? String(Number(r.quantity)) : '' })),
+    });
+  };
+
+  const openReport = async (rfq: RfqRef) => {
+    if (rfq.id == null || opening) return;
+    setOpening(rfq.key);
+    try {
+      setReport(await rfqApi.get(rfq.id));
+    } catch (e) {
+      toast.error('Load failed', errorText(e, 'Could not open the RFQ'));
+    } finally {
+      setOpening(null);
+    }
+  };
 
   const setDecision = async (items: SourcingRow[], decision: Decision) => {
     if (blocked() || savingIds.size) return;
@@ -144,21 +195,21 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     setSavingIds(EMPTY_SET);
   };
 
-  const rfqStop = (rfqId: number): string | undefined => {
-    const items = required.filter(r => r.procurement_id === rfqId);
+  const rfqStop = (rfq: RfqRef): string | undefined => {
+    const items = required.filter(r => rfqOf(r)?.key === rfq.key);
     const inactive = items.filter(r => !isActiveStatus(r.product_status)).length;
     if (inactive) return `${products(inactive)} inactive — activate in the Product Master first`;
     const noSupplier = items.filter(r => !r.vendor_count).length;
-    if (noSupplier) return `${products(noSupplier)} without a supplier — map a supplier first`;
+    if (noSupplier) return `${products(noSupplier)} without a supplier — map one in the Product Master first`;
     return undefined;
   };
 
-  const completeRfq = async (rfqId: number) => {
-    if (blocked() || completing !== null || rfqStop(rfqId)) return;
-    setCompleting(rfqId);
+  const completeRfq = async (rfq: RfqRef) => {
+    if (blocked() || completing !== null || rfqStop(rfq)) return;
+    setCompleting(rfq.key);
     const done = new Set<number>();
     let failure = '';
-    for (const r of required.filter(x => x.procurement_id === rfqId && !x.procurement_done)) {
+    for (const r of required.filter(x => rfqOf(x)?.key === rfq.key && !x.procurement_done)) {
       try {
         await api.patch(`/sales/leads/${leadId}/products/${r.id}/mark-sourced`);
         done.add(r.id);
@@ -176,7 +227,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
       toast.error('Mark failed', failure);
       void fetchRows();
     } else {
-      toast.success(`${rfqCode(rfqId)} marked as complete`, products(done.size));
+      toast.success(`${rfq.code} marked as complete`, products(done.size));
     }
     setCompleting(null);
   };
@@ -193,7 +244,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
       return {
         title: `${products(open)} still to be sourced`, tab: 'required',
         sub: waiting.length ? 'Tick the products, create an RFQ and then press Mark as Complete.' : required.some(r => !r.procurement_done && !r.vendor_count)
-          ? 'Map a supplier to every product in the RFQ, then press Mark as Complete.' : 'Press Mark as Complete once each RFQ is finished.',
+          ? 'Map a supplier to every product in the Product Master, then press Mark as Complete.' : 'Press Mark as Complete once each RFQ is finished.',
       };
     }
     return null;
@@ -222,7 +273,8 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
   const decisionCell = (r: SourcingRow) => {
     const inactive = !isActiveStatus(r.product_status);
     const choices: Decision[] = inactive ? ['required'] : ['required', 'not_required'];
-    const lock = frozen || (r.procurement_id != null && r.sourcing_status === 'required' ? `RFQ already created (${rfqCode(r.procurement_id)}) — status can’t be changed` : undefined);
+    const rfq = rfqOf(r);
+    const lock = frozen || (rfq && r.sourcing_status === 'required' ? `RFQ already created (${rfq.code}) — status can’t be changed` : undefined);
     return (
       <MkStack>
         <Tooltip label={lock} disabled={!lock}>
@@ -251,8 +303,8 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
       key: 'tick', width: 40,
       label: <VaultCheck checked={allTicked} indeterminate={ticked.length > 0} disabled={!tickable.length} label="Select all products" onChange={() => tick(tickable, !allTicked)} />,
       render: r => {
-        const made = tab === 'required' && r.procurement_id != null;
-        return <VaultCheck checked={!made && picked.has(r.id)} disabled={made || !!frozen} label={made ? `RFQ already created (${rfqCode(r.procurement_id!)})` : `Select ${r.product_name ?? 'product'}`} onChange={on => tick([r], on)} />;
+        const made = tab === 'required' ? rfqOf(r) : null;
+        return <VaultCheck checked={!made && picked.has(r.id)} disabled={!!made || !!frozen} label={made ? `RFQ already created (${made.code})` : `Select ${r.product_name ?? 'product'}`} onChange={on => tick([r], on)} />;
       },
     };
     const supplierCount: MasterColumn<SourcingRow> = {
@@ -264,24 +316,29 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     if (tab === 'not_required') return [check, sr, c.product, ...facts, supplierCount];
 
     const rfq: MasterColumn<SourcingRow> = {
-      key: 'rfq', label: 'RFQ ID', width: 92, merge: true, render: r => (r.procurement_id == null ? <MkDash /> : (
-        <Tooltip label="View RFQ details">
-          <button type="button" className="so-plain-btn" onClick={() => setRfqView(r.procurement_id)}><MkCodeChip>{rfqCode(r.procurement_id)}</MkCodeChip></button>
-        </Tooltip>
-      )),
+      key: 'rfq', label: 'RFQ ID', width: 92, merge: true, render: r => {
+        const made = rfqOf(r);
+        if (!made) return <MkDash />;
+        return made.id == null ? <MkCodeChip>{made.code}</MkCodeChip> : (
+          <Tooltip label="View RFQ report">
+            <button type="button" className="so-plain-btn" disabled={opening !== null} aria-busy={opening === made.key} onClick={() => void openReport(made)}><MkCodeChip>{made.code}</MkCodeChip></button>
+          </Tooltip>
+        );
+      },
     };
     const state: MasterColumn<SourcingRow> = {
       key: 'state', label: 'Sourcing Status', width: 156, merge: true, render: r => {
-        if (r.procurement_id == null) return <MkDash />;
-        const open = required.some(x => x.procurement_id === r.procurement_id && !x.procurement_done);
-        const stop = open ? rfqStop(r.procurement_id) : undefined;
+        const made = rfqOf(r);
+        if (!made) return <MkDash />;
+        const open = required.some(x => rfqOf(x)?.key === made.key && !x.procurement_done);
+        const stop = open ? rfqStop(made) : undefined;
         return (
           <MkStack>
             {open ? <MkPill tone="cyan" dot>In Progress</MkPill> : <MkPill tone="green" dot>Completed</MkPill>}
             {open && (
               <Tooltip label={stop} disabled={!stop}><span className="smd-done">
-                <MkAction showLabel icon={MasterIcon.checkCircle(null)} label={completing === r.procurement_id ? 'Saving…' : 'Mark as Complete'}
-                  locked={!!frozen} busy={completing === r.procurement_id} disabled={completing !== null || !!stop} onClick={() => void completeRfq(r.procurement_id!)} />
+                <MkAction showLabel icon={MasterIcon.checkCircle(null)} label={completing === made.key ? 'Saving…' : 'Mark as Complete'}
+                  locked={!!frozen} busy={completing === made.key} disabled={completing !== null || !!stop} onClick={() => void completeRfq(made)} />
               </span></Tooltip>
             )}
           </MkStack>
@@ -295,8 +352,9 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
   const start = (pageNo - 1) * PER_PAGE;
   const shown = list.slice(start, start + PER_PAGE);
   const rfqSpan = (r: SourcingRow) => {
-    if (r.procurement_id == null) return 1;
-    const group = shown.filter(x => x.procurement_id === r.procurement_id);
+    const made = rfqOf(r);
+    if (!made) return 1;
+    const group = shown.filter(x => rfqOf(x)?.key === made.key);
     return group[0].id === r.id ? group.length : 0;
   };
 
@@ -308,11 +366,11 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
       </MasterPopupEmpty>
     );
 
-  const report = (
+  const card = (
     <MasterPopupCard icon={searchIcon(14)} title="Product Sourcing Report" count={rows.length || undefined}
       sub={ticked.length > 0 ? `${products(ticked.length)} selected` : 'Auto-fetched from the Product Directory · set the sourcing status for each product'}
       actions={ticked.length > 0 && (tab === 'required'
-        ? <MasterHeaderButton className="cfh-bb" disabled={savingIds.size > 0} onClick={() => { if (!blocked()) setRfqRows(ticked); }}><span>{FILE_PLUS_ICON}</span><span>Create RFQ</span><span className="smd-cnt">{ticked.length}</span></MasterHeaderButton>
+        ? <MasterHeaderButton className="cfh-bb" disabled={savingIds.size > 0} onClick={createRfq}><span>{FILE_PLUS_ICON}</span><span>Create RFQ</span><span className="smd-cnt">{ticked.length}</span></MasterHeaderButton>
         : <MasterHeaderButton className="cfh-bb" busy={savingIds.size > 0} onClick={() => void setDecision(ticked, 'required')}><span>{savingIds.size > 0 ? <i className="mk-spin" aria-hidden="true" /> : REPEAT_ICON}</span><span>Convert to Sourcing Required</span><span className="smd-cnt">{ticked.length}</span></MasterHeaderButton>)}>
       <div className="so-tabs-row">
         <MasterTabs<Tab> ariaLabel="Product sourcing views" value={tab} onChange={setTab} tabs={[
@@ -336,14 +394,21 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
 
   return (
     <>
-      {embedded ? report : <div className="so-stage-scroll">{report}</div>}
+      {embedded ? card : <div className="so-stage-scroll">{card}</div>}
 
-      {rfqRows && leadId && (
-        <CreateProcurementModal leadId={leadId} oppId={header.oppId} customer={header.customerId ? header.customer : ''} rows={rfqRows} pool={waiting} info={info}
-          onClose={() => setRfqRows(null)}
-          onCreated={() => { setPicked(EMPTY_SET); void fetchRows(); changed(); }} />
-      )}
-      {rfqView != null && <ProcurementDetailsModal procurementId={rfqView} onClose={() => setRfqView(null)} />}
+      <Suspense fallback={null}>
+        {newRfq && (
+          <RfqForm {...newRfq} lookups={rfqLookups} onClose={closeRfq}
+            onSaved={r => {
+              toast.success(`${r.code} created`, `${products(r.count)} added`);
+              setNewRfq(null);
+              setPicked(EMPTY_SET);
+              void fetchRows();
+              changed();
+            }} />
+        )}
+        {report && <RfqReport row={report} onClose={dirty => { setReport(null); if (dirty) void fetchRows(); }} />}
+      </Suspense>
       {suppliers.target && <VendorMappingsModal target={suppliers.target} maps={suppliers.maps} onClose={suppliers.close} />}
 
       {footAction && createPortal(
