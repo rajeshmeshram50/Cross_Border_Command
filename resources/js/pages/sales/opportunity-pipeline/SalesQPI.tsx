@@ -9,7 +9,7 @@ import TableFooter from '../../../components/ui/TableFooter';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterToolbar, MasterTabs, MasterSubTabs, MasterSearch,
   MasterIcon, MasterPanel, MasterScrollArea, MasterTable, MasterListEmpty, MkSr, MkCode, MkLine, MkDash, MkStack,
-  MkPill, MkBadge, MkActions, MkAction, type MasterColumn,
+  MkPill, MkActions, MkAction, type MasterColumn,
 } from '../../../components/master-kit';
 import { sv, P } from '../core-masters/PartyListKit';
 import VaultDeclineReason from '../../../components/evidence-vault/VaultDeclineReason';
@@ -509,7 +509,7 @@ export default function SalesQPI() {
           <MkStack>
             <MkPill tone={synced ? 'green' : 'amber'} dot>{synced ? 'Synced' : 'Pending'}</MkPill>
             {!synced && r.canModify !== false && (
-              <MkBadge title="Sync with Zohobook" onClick={() => syncRow('pi', r.id, r.piNo)}><IconZohoSync />{syncing ? 'Syncing…' : 'Sync'}</MkBadge>
+              <MkAction showLabel icon={<IconZohoSync />} label={syncing ? 'Syncing…' : 'Sync'} busy={syncing} onClick={() => syncRow('pi', r.id, r.piNo)} />
             )}
           </MkStack>
         );
