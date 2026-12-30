@@ -1010,10 +1010,12 @@ export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, 
   );
 }
 
+export type ShipSendOwner = { name?: string | null; code?: string | null; email?: string | null; id?: number | null } | null;
+
 export function ShipmentDocSendForSignature({ vault, deal, target, onClose, onSent }: {
   vault: 'Customer' | 'Consignee';
   deal?: ShipSendDeal | null;
-  target: { leadId: number; doc: VaultShipmentDoc; docs?: VaultShipmentDoc[]; party: ShipmentSendParty } | null;
+  target: { leadId: number | null; doc: VaultShipmentDoc; docs?: VaultShipmentDoc[]; party: ShipmentSendParty; customer?: ShipSendOwner; consignee?: ShipSendOwner } | null;
   onClose: () => void;
   onSent: () => void;
 }) {
@@ -1025,11 +1027,11 @@ export function ShipmentDocSendForSignature({ vault, deal, target, onClose, onSe
     let cancelled = false;
     (async () => {
       try {
-        const res = await api.get(`/clm/leads/${target.leadId}/agreement-applicable`);
+        const res = target.leadId ? await api.get(`/clm/leads/${target.leadId}/agreement-applicable`) : null;
         if (cancelled) return;
-        const data = res.data?.data;
-        const cust = data?.lead?.customer;
-        const cons = data?.lead?.consignee;
+        const data = res?.data?.data;
+        const cust = data?.lead?.customer ?? target.customer;
+        const cons = data?.lead?.consignee ?? target.consignee;
         const leadId = target.leadId;
         const notes = 'Please review and sign these documents.';
         const blob = (url: string, body: Record<string, unknown>) => () => api.post(url, body, { responseType: 'blob' }).then(r => r.data as Blob);
