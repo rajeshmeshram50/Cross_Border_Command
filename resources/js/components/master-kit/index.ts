@@ -10,7 +10,7 @@ export { MasterPanel, MasterTable, MasterScrollArea, MasterListEmpty, MasterList
 export type { MasterColumn } from './MasterTable';
 export {
   MkSr, MkCode, MkCodeChip, MkTwoLine, MkTotal, MkTag, MkStars, MkSubLine, MkSubLines, MkStack, MkId, MkRow, MkPill, MkBadge,
-  MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkSpin, MkMeter, MkSwitch, MkActions, MkAction, MkFile, MkItem,
+  MkEntity, MkPlace, MkPerson, MkClip, MkLoc, MkDash, MkLine, MkLineSep, MkCount, MkSpin, MkMeter, MkSwitch, MkActions, MkAction, MkTextButton, MkFile, MkFileAction, MkItem,
 } from './MasterCells';
 export type { MkTone } from './MasterCells';
 export { default as TableFooter } from '../ui/TableFooter';

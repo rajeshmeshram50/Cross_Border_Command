@@ -374,7 +374,6 @@ export const P2P_GROUPS: MenuGroup[] = [
     label: 'Procurement Management',
     icon: 'Activity',
     children: [
-      // { id: 'p2p.bulk_sourcing', icon: 'Activity', label: 'Bulk Sourcing Management' },
       // Sourcing Target Management: its own permission module (p2p.sourcing_tracker).
       { id: 'p2p.sourcing_tracker', icon: 'Search', label: 'Sourcing Target Management' },
       // Uses the p2p.sourcing_tracker permission until it has a module of its own.

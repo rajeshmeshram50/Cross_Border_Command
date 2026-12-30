@@ -4,8 +4,8 @@
  */
 import { useMemo, useState } from 'react';
 import {
-  MasterChoice, MasterChoices, MasterField, MasterFormGrid, MasterIcon, MasterInput, MasterPicker, MasterPopup, MasterPopupButton,
-  MasterPopupCard, MasterPopupNote, MasterSelectField, MkCodeChip, MkPill, type MasterPickOption,
+  MasterChoice, MasterChoices, MasterField, MasterFormGrid, MasterIcon, MasterIconButton, MasterInput, MasterPicker, MasterPopup, MasterPopupButton,
+  MasterPopupCard, MasterPopupNote, MasterSelectField, MkCodeChip, MkPill, MkTextButton, type MasterPickOption,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import { toInfo, type DraftProduct, type SourceType } from './data';
@@ -132,7 +132,7 @@ export default function AddProductPopup({ mode, code, lookups: { products: catal
                 <div>
                   {!edit && (
                     <div className="mk-pick__sel-hd"><b>{items.length} product{items.length === 1 ? '' : 's'} selected</b>
-                      <button type="button" className="mk-pick__clr" onClick={() => setItems([])}>Clear all</button></div>
+                      <MkTextButton tone="red" onClick={() => setItems([])}>Clear all</MkTextButton></div>
                   )}
                   <div className="mk-stm-sel">
                     {items.map(p => (
@@ -142,7 +142,7 @@ export default function AddProductPopup({ mode, code, lookups: { products: catal
                         {priceInput(p, 'Target price', price => patch(p.key, { price }))}
                         <AttachmentField c={p.clarity} name={p.name} onChange={clarity => patch(p.key, { clarity })} />
                         {!edit && (
-                          <button type="button" className="mk-stm-file-rm is-sm" aria-label={`Remove ${p.name}`} title="Remove" onClick={() => setItems(l => l.filter(x => x.key !== p.key))}>{MasterIcon.x(12)}</button>
+                          <MasterIconButton red icon={MasterIcon.x(12)} label={`Remove ${p.name}`} onClick={() => setItems(l => l.filter(x => x.key !== p.key))} />
                         )}
                       </div>
                     ))}

@@ -567,6 +567,228 @@
   }
 }
 
+/* ── "Reason For Decline" popup: overlay, box, header, body and footer. bsm-pulse: the box beats once when the backdrop is clicked (useModalGuard). ── */
+[data-bs-theme="dark"] .srpt-box,
+[data-bs-theme="dark"] .srpt-body {
+  background: #0e1b24;
+}
+
+.srpt-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.srpt-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.srpt-bdot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+#srpt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1080;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8,20,40,.44);
+  backdrop-filter: blur(3px);
+  padding: 20px;
+  box-sizing: border-box;
+  font-family: var(--font-sans);
+}
+
+.srpt-box {
+  background: #fff;
+  border-radius: 20px;
+  width: min(1280px,calc(100vw - 24px));
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 32px 80px -12px rgba(0,30,60,.4),0 0 0 1px rgba(8,145,178,.15);
+  overflow: hidden;
+}
+
+.srpt-header {
+  background: linear-gradient(150deg,#062d3d 0%,#0a4d66 45%,#0e7490 100%);
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.srpt-hrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 24px 14px;
+}
+
+.srpt-hicon {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: rgba(255,255,255,.14);
+  border: 1.5px solid rgba(255,255,255,.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 14px rgba(0,0,0,.2),0 1px 0 rgba(255,255,255,.18) inset;
+}
+
+.srpt-title-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.srpt-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff;
+  margin: 0;
+  letter-spacing: -.3px;
+  text-shadow: 0 1px 6px rgba(0,0,0,.3);
+}
+
+.srpt-id-pill {
+  font-family: ui-monospace,Menlo,monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: #67e8f9;
+  background: rgba(103,232,249,.14);
+  border: 1px solid rgba(103,232,249,.35);
+  border-radius: 7px;
+  padding: 3px 9px;
+}
+
+.srpt-sub {
+  font-size: 11px;
+  color: rgba(180,230,255,.7);
+  margin: 0;
+  font-weight: 500;
+}
+
+.srpt-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.srpt-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(255,255,255,.25);
+  background: rgba(255,255,255,.12);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  transition: background .15s;
+  flex-shrink: 0;
+}
+
+.srpt-close:hover {
+  background: rgba(239,68,68,.7);
+}
+
+.srpt-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(8,145,178,.3) transparent;
+}
+
+.srpt-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.srpt-body::-webkit-scrollbar-thumb {
+  background: rgba(8,145,178,.3);
+  border-radius: 999px;
+}
+
+.pl-foot {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 24px;
+  background: #f0fdff;
+  border-top: 1px solid #cdeef5;
+  flex-shrink: 0;
+}
+
+[data-bs-theme="dark"] .pl-foot {
+  background: #0c1922;
+  border-top-color: rgba(34,211,238,.18);
+}
+
+@keyframes bsm-heartbeat {
+  0%   { transform: scale(1); }
+  14%  { transform: scale(1.018); }
+  28%  { transform: scale(1); }
+  42%  { transform: scale(1.018); }
+  70%  { transform: scale(1); }
+}
+
+.bsm-pulse {
+  animation: bsm-heartbeat .6s ease-in-out;
+}
+
+@media (max-width: 768px) {
+  .srpt-body {
+    overflow-x: auto;
+  }
+
+  .srpt-hrow {
+    padding: 16px 18px 12px;
+  }
+
+  .pl-foot {
+    padding: 12px 18px;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .srpt-title {
+    font-size: 15px;
+  }
+
+  .srpt-box {
+    border-radius: 16px;
+  }
+}
+
+@media (max-width: 600px) {
+  #srpt-overlay {
+    padding: 8px !important;
+  }
+
+  .srpt-box {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 94vh !important;
+    border-radius: 14px !important;
+  }
+}
+
 .prm-dc-box {
   width: min(1460px, calc(100vw - 24px));
 }

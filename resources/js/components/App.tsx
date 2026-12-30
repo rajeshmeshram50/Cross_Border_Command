@@ -126,7 +126,6 @@ const WarehouseMaster = lazyPage(() => import('../pages/inventory-management/war
 const ZoneMaster = lazyPage(() => import('../pages/inventory-management/zone/ZoneMaster'));
 const RackMaster = lazyPage(() => import('../pages/inventory-management/rack/RackMaster'));
 const ProductFlagMaster = lazyPage(() => import('../pages/inventory-management/product-flag/ProductFlagMaster'));
-const P2pBulkSourcing = lazyPage(() => import('../pages/p2p/procurement-management/bulk-sourcing/P2pBulkSourcing'));
 const SourcingTracker = lazyPage(() => import('../pages/p2p/procurement-management/sourcing-tracker/SourcingTracker'));
 const Rfq = lazyPage(() => import('../pages/p2p/procurement-management/rfq/Rfq'));
 const ServiceManagement = lazyPage(() => import('../pages/p2p/p2p-master-management/service-management/ServiceManagement'));
@@ -767,7 +766,6 @@ function DashboardRoutesInner({ user }: { user: any }) {
               <Route path="/inventory/handheld-guide" element={<InventoryHandheldGuide />} />
               <Route path="/p2p/analytics" element={<ModuleStubPage />} />
               <Route path="/p2p/diagnosis" element={<ModuleStubPage />} />
-              <Route path="/p2p/bulk-sourcing" element={<P2pBulkSourcing />} />
               <Route path="/p2p/sourcing-tracker" element={<SourcingTracker />} />
               <Route path="/p2p/rfq" element={<Rfq />} />
               <Route path="/p2p/service-management" element={<ServiceManagement />} />

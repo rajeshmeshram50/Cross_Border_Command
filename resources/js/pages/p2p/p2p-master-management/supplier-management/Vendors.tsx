@@ -498,7 +498,7 @@ export default function Vendors() {
   const [editingId, setEditingId] = useState<number | null>(null);
   /* Opens the wizard directly on this step (e.g. Map Products). */
   const [editingStep, setEditingStep] = useState<1 | 2 | 3 | null>(null);
-  /* Deep-link: /suppliers?edit=<id> opens that supplier's edit wizard once (used by Bulk Sourcing). */
+  /* Deep-link: /suppliers?edit=<id> opens that supplier's edit wizard once. */
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   /* From ?return=<path>; used only after a real save, cleared on cancel. */

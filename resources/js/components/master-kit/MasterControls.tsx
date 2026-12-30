@@ -168,20 +168,22 @@ export function MasterCodeInput({ value, onChange, onEnter, length = 6, size = '
 
 /* ── Icon buttons ── */
 /** Small icon-only button (show, copy, download, remove). `size`: sm 28px, md 34px. */
-export function MasterIconButton({ icon, label, on, danger, size = 'sm', busy, disabled, href, className, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
+export function MasterIconButton({ icon, label, on, danger, red, size = 'sm', busy, disabled, href, className, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
   icon: ReactNode;
   /** Tooltip and accessible name. */
   label: string;
   on?: boolean;
   /** Red on hover. */
   danger?: boolean;
+  /** Always red: Remove beside a chosen item. */
+  red?: boolean;
   size?: 'sm' | 'md';
   /** Spinner in place of the icon. */
   busy?: boolean;
   /** Opens this address in a new tab. */
   href?: string;
 }) {
-  const cls = cx('mk-ib', size === 'md' && 'mk-ib--md', on && 'is-on', danger && 'is-danger', className);
+  const cls = cx('mk-ib', size === 'md' && 'mk-ib--md', on && 'is-on', danger && 'is-danger', red && 'is-red', className);
   if (href) return <a className={cls} href={href} target="_blank" rel="noopener noreferrer" title={label} aria-label={label}>{icon}</a>;
   return (
     <button type="button" {...rest} className={cls} title={label} aria-label={label} disabled={disabled || busy} aria-busy={busy || undefined}>

@@ -107,10 +107,11 @@ export default function SourcingTargetReport({ row, canMap, onClose, onChanged, 
     { key: 'price', label: 'Target Price', width: 126, render: p => <PriceCell p={p} /> },
     { key: 'clarity', label: 'Product Clarity', width: 101, render: p => <AttachmentCell c={p.clarity} name={p.name} brief /> },
     { key: 'status', label: 'Sourcing Status', width: 126, render: p => {
-      const pill = <MkPill tone={p.done ? 'green' : 'cyan'} dot>{statusOf(p)}</MkPill>;
-      return canMap
-        ? <button type="button" className="mk-stm-pillbtn" title="Click to update sourcing status" aria-label={`${p.name}: ${statusOf(p)}. Mark as ${p.done ? 'In Progress' : 'Completed'}`} disabled={saving.has(p.id)} onClick={() => void toggle(p)}>{pill}</button>
-        : pill;
+      const change = canMap ? {
+        title: 'Click to update sourcing status', label: `${p.name}: ${statusOf(p)}. Mark as ${p.done ? 'In Progress' : 'Completed'}`,
+        disabled: saving.has(p.id), onClick: () => void toggle(p),
+      } : {};
+      return <MkPill tone={p.done ? 'green' : 'cyan'} dot {...change}>{statusOf(p)}</MkPill>;
     } },
     { key: 'count', label: 'Supplier Count', width: 113, render: p => <MkCount value={p.suppliers} label="View mapped suppliers" onClick={() => setViewing(p.id)} /> },
     { key: 'act', label: 'Action', width: 239, render: p => (

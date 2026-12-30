@@ -738,9 +738,8 @@ body.mk-stm-wizard-on .mk-pop-ov:has(> .mk-stm) { z-index: 1080; }
 /* A list a form needs did not load */
 .mk-stm-fail { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid #fde68a; border-radius: 11px; background: #fffbeb; font: 600 11.5px/1.4 var(--mk-font); color: #92400e; }
 .mk-stm-fail > svg { flex-shrink: 0; }
-.mk-stm-fail > button { margin-left: auto; padding: 0; border: 0; background: none; font: 700 11.5px/1.4 var(--mk-font); color: #0e7490; white-space: nowrap; cursor: pointer; text-decoration: underline; }
+.mk-stm-fail > .mk-txtbtn { margin-left: auto; }
 [data-bs-theme="dark"] .mk-stm-fail { border-color: rgba(245, 158, 11, .35); background: rgba(245, 158, 11, .12); color: #fcd34d; }
-[data-bs-theme="dark"] .mk-stm-fail > button { color: #67e8f9; }
 
 /* ── Choice cards ── */
 .mk-stm .mk-choice {
@@ -769,8 +768,7 @@ body.mk-stm-wizard-on .mk-pop-ov:has(> .mk-stm) { z-index: 1080; }
 .mk-stm-sel { display: flex; flex-direction: column; gap: 8px; }
 .mk-stm-sel__row { display: grid; grid-template-columns: minmax(0, 1fr) 150px 250px 276px 28px; align-items: center; column-gap: 8px; padding: 7px 12px; border: 1px solid var(--mk-stm-line); border-radius: 14px; background: linear-gradient(100deg, #f5fdfe, #fff); }
 .mk-stm-sel__row.is-fixed { grid-template-columns: minmax(0, 1fr) 150px 250px 276px; }
-.mk-stm-sel__row .mk-stm-file-rm.is-sm { width: 28px; height: 28px; border-radius: 8px; }
-@media (max-width: 1000px) { .mk-stm-sel__row, .mk-stm-sel__row.is-fixed { grid-template-columns: minmax(0, 1fr) 140px 28px; } .mk-stm-sel__row > :is(.mk-stm-tp, .mk-stm-up) { grid-column: 1 / -1; } .mk-stm-sel__row > .mk-stm-file-rm { grid-row: 1; grid-column: 3; } }
+@media (max-width: 1000px) { .mk-stm-sel__row, .mk-stm-sel__row.is-fixed { grid-template-columns: minmax(0, 1fr) 140px 28px; } .mk-stm-sel__row > :is(.mk-stm-tp, .mk-stm-up) { grid-column: 1 / -1; } .mk-stm-sel__row > .mk-ib { grid-row: 1; grid-column: 3; } }
 
 /* ── Mapped Suppliers ── */
 .mk-stm-mapped .mk-pop-search { flex: 0 1 450px; }

@@ -5,7 +5,7 @@
  * is scoped under the '.s360m' root wrapper so the shared class names
  * ('cstrip', 'bref-box', 'rvtbl-*') never collide with the other
  * ported P2P pages (purchase-order, supplier-management, product-management,
- * bulk-sourcing), which follow the same wrapper-scoping convention.
+ * payment-request), which follow the same wrapper-scoping convention.
  *
  * Teal is this page's accent (source uses 'cstrip--teal' / 'bref-box--teal').
  * The prototype themed its table via '#s360Panel'; here that becomes the

@@ -5,7 +5,7 @@
  * (LayoutMenuData) MUST use this so they never drift apart again.
  *
  * Rule: a module shows if the user holds the PARENT slug grant
- * (e.g. perms['p2p']) OR any child-leaf grant (e.g. perms['p2p.bulk_sourcing']).
+ * (e.g. perms['p2p']) OR any child-leaf grant (e.g. perms['p2p.sourcing_tracker']).
  * This covers both grant styles — admins usually grant the parent module, while
  * per-leaf grants are also honoured. (super_admin always sees it; a blocked /
  * expired plan hides everything.)

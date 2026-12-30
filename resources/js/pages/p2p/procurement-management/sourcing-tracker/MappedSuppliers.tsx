@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   MasterIcon, MasterListEmptyAction, MasterMapCard, MasterPopup, MasterPopupAction, MasterPopupButton, MasterPopupEmpty, MasterPopupNote,
-  MkAction, MkActions, MkDash, MkPill, MkSr, type MasterColumn,
+  MkAction, MkActions, MkDash, MkPill, MkSr, MkTextButton, type MasterColumn,
 } from '../../../../components/master-kit';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -141,7 +141,7 @@ export default function MappedSuppliers({ targetCode, product, noun = 'product',
     { key: 'sr', label: 'Sr. No', width: 55, render: (_s, i) => <MkSr n={start + i + 1} /> },
     { key: 'name', label: 'Supplier', width: 155, grow: true, align: 'left', render: s => (
       <div className="mk-stm-two">
-        {canMap ? <button type="button" title={isNew(s) ? 'Edit supplier & price' : 'Edit price'} onClick={() => onMap(editOf(s))}>{s.name || '—'}</button> : <b title={s.name}>{s.name || '—'}</b>}
+        {canMap ? <MkTextButton tone="ink" title={isNew(s) ? 'Edit supplier & price' : 'Edit price'} onClick={() => onMap(editOf(s))}>{s.name || '—'}</MkTextButton> : <b title={s.name}>{s.name || '—'}</b>}
         <small className="is-teal">{[isNew(s) ? 'S-NEW' : s.code, isNew(s) ? 'New Supplier' : 'Supplier Master'].filter(Boolean).join(' · ')}</small>
       </div>
     ) },

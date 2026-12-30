@@ -3,10 +3,9 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import AttachPicker from '../../../../components/attach-picker/AttachPicker';
 import {
-  MasterDropzone, MasterIcon, MasterPopup, MasterPopupButton, MkBadge, MkClip, MkCodeChip, MkDash, MkEntity, MkId, MkLine,
-  MkLineSep, MkPill, MkTag, type MkTone,
+  MasterDropzone, MasterIcon, MasterIconButton, MasterPopup, MasterPopupButton, MkBadge, MkClip, MkCodeChip, MkDash, MkEntity, MkFile, MkFileAction, MkId,
+  MkLine, MkLineSep, MkPill, MkTag, MkTextButton, type MkTone,
 } from '../../../../components/master-kit';
-import Tooltip from '../../../../components/ui/Tooltip';
 import { useToast } from '../../../../contexts/ToastContext';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { tatLabel, type Clarity, type DraftProduct, type ProductInfo, type SourceType, type TatState } from './data';
@@ -57,7 +56,7 @@ export const PriceCell = ({ p }: { p: Pick<DraftProduct, 'price' | 'uom'> }) =>
 
 /** A list a form needs did not load. */
 export const LoadFailed = ({ what, onRetry }: { what: string; onRetry: () => void }) => (
-  <div className="mk-stm-fail" role="alert">{MasterIcon.warning(14)}<span>{what} could not be loaded. Check your connection.</span><button type="button" onClick={onRetry}>Try again</button></div>
+  <div className="mk-stm-fail" role="alert">{MasterIcon.warning(14)}<span>{what} could not be loaded. Check your connection.</span><MkTextButton onClick={onRetry}>Try again</MkTextButton></div>
 );
 
 /* ── Attachments ── */
@@ -94,31 +93,9 @@ function ReuploadButton({ name, rule }: { name: string; rule: UploadRule }) {
   const { button, menu } = useUploadMenu(rule);
   return (
     <>
-      <Tooltip label={`Re-upload ${name}`}><button type="button" ref={button.ref} className="mk-filecell__b is-swap" aria-label={`Re-upload ${name}`} aria-haspopup="menu" aria-expanded={button.open}
-        onClick={button.onToggle}>{MasterIcon.revert(null)}</button></Tooltip>
+      <MkFileAction ref={button.ref} icon={MasterIcon.revert(null)} label={`Re-upload ${name}`} tone="swap" menuOpen={button.open} onClick={button.onToggle} />
       {menu}
     </>
-  );
-}
-
-/** File box: name with View, Download, Re-upload and Delete (those that are given). `note`: small line under the name. */
-function FileCell({ name, note, onView, onDownload, replace, onRemove }: {
-  name: string; note?: string; onView?: () => void; onDownload?: () => void; replace?: UploadRule; onRemove?: () => void;
-}) {
-  const act = (label: string, icon: ReactNode, fn: () => void, cls: string) => (
-    <Tooltip label={`${label} ${name}`}><button type="button" className={cls} aria-label={`${label} ${name}`} onClick={fn}>{icon}</button></Tooltip>
-  );
-  return (
-    <span className="mk-filecell">
-      <span className="mk-filecell__ico">{replace ? MasterIcon.fileCheck(null) : MasterIcon.file(null)}</span>
-      <Tooltip label={name}><span className="mk-filecell__n">{name}{note && <small>{note}</small>}</span></Tooltip>
-      <span className="mk-filecell__acts">
-        {onView && act('View', MasterIcon.eye(null), onView, 'mk-filecell__b')}
-        {onDownload && act('Download', MasterIcon.download(null), onDownload, 'mk-filecell__b is-dark')}
-        {replace && <ReuploadButton name={name} rule={replace} />}
-        {onRemove && act('Delete', MasterIcon.trash(null), onRemove, 'mk-filecell__b is-del')}
-      </span>
-    </span>
   );
 }
 
@@ -149,16 +126,11 @@ export function AttachmentCell({ c, name, note, brief, replace, onRemove }: { c?
   }
   const file = attachmentName(c);
   const run = (fn: (x: Clarity) => Promise<void>, what: string) => () => { fn(c).catch(() => toast.error(`Couldn’t ${what} the file`, 'Please try again.')); };
-  if (brief) {
-    return (
-      <Tooltip label={`View ${file}`}>
-        <button type="button" className="mk-filecell mk-stm-filebtn" onClick={run(openAttachment, 'open')}>
-          <span className="mk-filecell__ico">{MasterIcon.file(null)}</span><span className="mk-filecell__n">{file}</span>
-        </button>
-      </Tooltip>
-    );
-  }
-  return <FileCell name={file} note={note} onView={run(openAttachment, 'open')} onDownload={run(downloadAttachment, 'download')} replace={replace} onRemove={onRemove} />;
+  if (brief) return <MkFile name={file} icon={MasterIcon.file(null)} onOpen={run(openAttachment, 'open')} />;
+  return (
+    <MkFile name={file} note={note} icon={replace ? MasterIcon.fileCheck(null) : MasterIcon.file(null)} onView={run(openAttachment, 'open')} onDownload={run(downloadAttachment, 'download')}
+      actions={replace && <ReuploadButton name={file} rule={replace} />} onDelete={onRemove} />
+  );
 }
 
 /** Dashed "Click to upload" box: a click offers Upload file or Take photo, and a file can be dropped on it. `look`: in a product row, a small button, across a form, or a document card. */
@@ -175,7 +147,7 @@ export function AttachmentField({ c, name, wide, button, onChange }: { c?: Clari
   if (c) {
     return (
       <span className="mk-row"><AttachmentCell c={c} name={name} />
-        <button type="button" className="mk-stm-file-rm" aria-label="Remove attachment" title="Remove attachment" onClick={remove}>{MasterIcon.x(12)}</button>
+        <MasterIconButton red icon={MasterIcon.x(12)} label="Remove attachment" onClick={remove} />
       </span>
     );
   }

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MasterIcon } from './MasterIcon';
-import { MkPill } from './MasterCells';
+import { MkPill, MkTextButton } from './MasterCells';
 import { MasterHeaderButton } from './MasterHeader';
 import './tokens.css';
 import './MasterPicker.css';
@@ -312,7 +312,7 @@ export function MasterPicker({ options, chipOwnIcon, selected, onChange, placeho
                 <b>{picked.length} {picked.length === 1 ? noun : pluralOf(noun)} selected</b>
                 {locked
                   ? <span className="mk-pick__lock">{LOCK}{locked}</span>
-                  : <button type="button" className="mk-pick__clr" onClick={() => onChange([])}>Clear all</button>}
+                  : <MkTextButton tone="red" onClick={() => onChange([])}>Clear all</MkTextButton>}
               </div>
               <div className="mk-pick__sel">
                 {picked.map(o => (

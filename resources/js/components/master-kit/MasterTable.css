@@ -208,6 +208,8 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
   border: 1px solid #d8eef4; border-radius: 12px; background: #fff;
   box-shadow: 0 2px 8px -4px rgba(var(--mk-teal-rgb), .3);
 }
+button.mk-filecell { font: inherit; cursor: pointer; }
+button.mk-filecell:hover { border-color: #67e8f9; }
 .mk-filecell__ico {
   flex: 0 0 30px; width: 30px; height: 30px; border-radius: 9px;
   display: flex; align-items: center; justify-content: center;
@@ -292,6 +294,16 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-loc__none { font-size: 10px; color: #94a3b8; }
 /* Empty cell */
 .mk-dash { font-weight: 700; color: #94a3b8; }
+
+/* ── A pill that is a button, and text-only buttons ── */
+.mk-pill-btn { padding: 0; border: 0; border-radius: 999px; background: none; line-height: 0; cursor: pointer; transition: transform .15s, box-shadow .15s; }
+.mk-pill-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 14px -8px rgba(8, 145, 178, .7); }
+.mk-pill-btn:disabled { cursor: progress; opacity: .6; }
+.mk-txtbtn { padding: 0; border: 0; background: none; font: 700 11.5px/1.4 var(--mk-font); color: #0e7490; white-space: nowrap; cursor: pointer; text-decoration: underline; }
+.mk-txtbtn.is-red { font-size: 10.5px; line-height: 1; color: #dc2626; text-decoration: none; }
+.mk-txtbtn.is-ink { max-width: 100%; overflow: hidden; line-height: 1.35; color: #0f2b3d; text-align: left; text-overflow: ellipsis; text-decoration: none; }
+.mk-txtbtn.is-ink:hover { color: #0e7490; text-decoration: underline; }
+[data-bs-theme="dark"] .mk-txtbtn.is-teal { color: #67e8f9; }
 
 /* ── Count button ── */
 .mk-count {
@@ -485,9 +497,6 @@ span.mk-count:hover { transform: none; filter: none; }
 .mk-stm .mk-pill.is-amber { color: #b45309; background: #fffbeb; border-color: #fde68a; }
 .mk-stm.mk-stm .mk-pill.is-grey.is-grey > i { background: #94a3b8; }
 .mk-stm-pg.is-zero .mk-pill { color: #94a3b8; }
-.mk-stm-pillbtn { padding: 0; border: 0; border-radius: 999px; background: none; line-height: 0; cursor: pointer; transition: transform .15s, box-shadow .15s; }
-.mk-stm-pillbtn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 14px -8px rgba(8, 145, 178, .7); }
-.mk-stm-pillbtn:disabled { cursor: progress; opacity: .6; }
 
 /* ── Cells ── */
 .mk-stm-cell { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; max-width: 100%; white-space: nowrap; }
@@ -499,8 +508,6 @@ span.mk-count:hover { transform: none; filter: none; }
 .mk-stm-price b { font: 800 13.5px/1.3 var(--mk-font); color: var(--mk-stm-ink); }
 .mk-stm-price small { font: 500 11px/1.3 var(--mk-font); color: var(--mk-stm-sub); }
 .mk-stm-nofile { display: inline-flex; align-items: center; gap: 5px; height: 23px; box-sizing: border-box; padding: 3px 9px; border: 1px solid #e2e8f0; border-radius: 999px; background: #f8fafc; font: 700 10px/15px var(--mk-font); color: #94a3b8; white-space: nowrap; }
-.mk-stm-filebtn { font: inherit; cursor: pointer; }
-.mk-stm-filebtn:hover { border-color: #67e8f9; }
 .mk-stm .mk-act.has-label { min-width: 177px; }
 /* Filled buttons and number tiles: the Meeting Planner's button gradient, dark teal on the left to light on the right */
 .mk-stm .mk-act:not(.mk-act--soft) { background: var(--mk-stm-solid); }
@@ -559,9 +566,8 @@ html:not([data-bs-theme="dark"]) .mk-stm-list.mk-tight .mk-stm-pg__ring b { colo
 
 /* Mapped Suppliers cells */
 .mk-stm-two { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
-.mk-stm-two > :is(b, button) { max-width: 100%; padding: 0; overflow: hidden; border: 0; background: none; font: 700 11.5px/1.35 var(--mk-font); color: var(--mk-stm-ink); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.mk-stm-two > button { cursor: pointer; }
-.mk-stm-two > button:hover { color: #0e7490; text-decoration: underline; }
+.mk-stm-two > b { max-width: 100%; overflow: hidden; font: 700 11.5px/1.35 var(--mk-font); color: var(--mk-stm-ink); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.mk-stm-two > .mk-txtbtn.is-ink:not(:hover) { color: var(--mk-stm-ink); }
 .mk-stm-two > small { max-width: 100%; overflow: hidden; font: 600 10px/1.35 var(--mk-font); color: var(--mk-stm-sub); text-overflow: ellipsis; white-space: nowrap; }
 .mk-stm-two > small.is-teal { font-size: 10.5px; color: #0e7490; }
 .mk-stm-two.is-total > b { font: 800 12.5px/1.3 var(--mk-font); color: #0e7490; }

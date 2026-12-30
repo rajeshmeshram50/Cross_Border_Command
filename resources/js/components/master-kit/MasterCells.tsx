@@ -2,7 +2,7 @@
  * Cell pieces for MasterTable, so pages compose cells instead of copying classes.
  * Icons are sized by the CSS; pass any 24x24 viewBox svg.
  */
-import { Fragment, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type Ref } from 'react';
 import Tooltip from '../ui/Tooltip';
 import { MasterIcon } from './MasterIcon';
 import './tokens.css';
@@ -78,7 +78,7 @@ export function MkStars({ value, max = 5, title, children }: { value: number; ma
   return children ? <span className="mk-stars-cell" title={title}>{children}{stars}</span> : stars;
 }
 
-export function MkPill({ tone = 'teal', dot, type, icon, title, className, children }: {
+export function MkPill({ tone = 'teal', dot, type, icon, title, className, onClick, label, disabled, children }: {
   className?: string;
   tone?: MkTone;
   /** Coloured dot before the text (risk / status pills). */
@@ -87,15 +87,28 @@ export function MkPill({ tone = 'teal', dot, type, icon, title, className, child
   type?: boolean;
   icon?: ReactNode;
   title?: string;
+  /** Makes the pill a button, e.g. a status that a click changes. */
+  onClick?: () => void;
+  /** With onClick: the accessible name, when the pill's text does not say what a click does. */
+  label?: string;
+  disabled?: boolean;
   children: ReactNode;
 }) {
-  return (
-    <span className={cx('mk-pill', `is-${tone}`, dot && 'has-dot', type && 'is-type', className)} title={title}>
+  const pill = (
+    <span className={cx('mk-pill', `is-${tone}`, dot && 'has-dot', type && 'is-type', className)} title={onClick ? undefined : title}>
       {dot && <i />}
       {icon}
       {children}
     </span>
   );
+  return onClick
+    ? <button type="button" className="mk-pill-btn" title={title} aria-label={label} disabled={disabled} onClick={own(onClick)}>{pill}</button>
+    : pill;
+}
+
+/** Text-only button. `teal`: underlined link ("Try again"); `red`: small, "Clear all"; `ink`: a name in a cell that opens its record. */
+export function MkTextButton({ tone = 'teal', title, onClick, children }: { tone?: 'teal' | 'red' | 'ink'; title?: string; onClick: () => void; children: ReactNode }) {
+  return <button type="button" className={cx('mk-txtbtn', `is-${tone}`)} title={title} onClick={own(onClick)}>{children}</button>;
 }
 
 /** Small badge; renders as a button when onClick is given. */
@@ -173,42 +186,67 @@ const FILE_I = {
   doc: MasterIcon.file(null, 2.2),
   eye: MasterIcon.eye(null),
   dl: MasterIcon.download(null),
+  del: MasterIcon.trash(null),
   mail: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></svg>,
 };
 
-/** Attached file in a cell with View and Download; shows `none` when there is no file. */
-export function MkFile({ name, url, none = 'Not attached', onView, onDownload, onMail, busy, disabled }: {
-  name?: string | null; url?: string | null; none?: string;
-  onView?: () => void; onDownload?: () => void; onMail?: () => void; busy?: 'view' | 'download' | null; disabled?: boolean;
+/** One button of an MkFile. `tone`: dark (download), swap (replace), mail (email), del (delete). */
+export function MkFileAction({ icon, label, tone, menuOpen, busy, disabled, ref, onClick }: {
+  icon: ReactNode; label: string; tone?: 'dark' | 'swap' | 'del' | 'mail';
+  /** The button opens a menu: whether it is open now. */
+  menuOpen?: boolean;
+  /** Spinner in place of the icon. */
+  busy?: boolean;
+  disabled?: boolean;
+  ref?: Ref<HTMLButtonElement>; onClick: () => void;
+}) {
+  return (
+    <Tooltip label={label}>
+      <button type="button" ref={ref} className={cx('mk-filecell__b', tone && `is-${tone}`)} aria-label={label}
+        aria-haspopup={menuOpen === undefined ? undefined : 'menu'} aria-expanded={menuOpen} aria-busy={busy || undefined} disabled={disabled} onClick={own(onClick)}>{busy ? <MkSpin /> : icon}</button>
+    </Tooltip>
+  );
+}
+
+/** An attached file in a cell or form: icon, name and its buttons. With `url` the View and Download buttons work by themselves;
+ *  a file that needs a request uses onView / onDownload. `onOpen`: no buttons, the whole box opens the file. */
+export function MkFile({ name, url, none = 'Not attached', icon = FILE_I.doc, note, onOpen, onView, onDownload, onMail, onDelete, actions, busy, disabled }: {
+  name?: string | null; url?: string | null; none?: string; icon?: ReactNode;
+  /** Small line under the name. */
+  note?: string;
+  onOpen?: () => void; onView?: () => void; onDownload?: () => void; onMail?: () => void; onDelete?: () => void;
+  /** The button that shows a spinner. */
+  busy?: 'view' | 'download' | null;
+  /** Locks the buttons. */
+  disabled?: boolean;
+  /** More buttons (MkFileAction), before Delete. */
+  actions?: ReactNode;
 }) {
   if (!name) return <span className="mk-file-none">{none}</span>;
+  const ico = <span className="mk-filecell__ico">{icon}</span>;
+  if (onOpen) {
+    return (
+      <Tooltip label={`View ${name}`}>
+        <button type="button" className="mk-filecell is-btn" onClick={own(onOpen)}>{ico}<span className="mk-filecell__n">{name}</span></button>
+      </Tooltip>
+    );
+  }
+  const view = onView ?? (url ? () => { window.open(url, '_blank', 'noopener'); } : undefined);
   return (
     <span className="mk-filecell">
-      <span className="mk-filecell__ico">{FILE_I.doc}</span>
-      <Tooltip label={name}><span className="mk-filecell__n">{name}</span></Tooltip>
-      {url && (
+      {ico}
+      <Tooltip label={name}><span className="mk-filecell__n">{name}{note && <small>{note}</small>}</span></Tooltip>
+      {(view || onDownload || onMail || actions || onDelete) && (
         <span className="mk-filecell__acts">
-          <Tooltip label={`View ${name}`}>
-            <button type="button" className="mk-filecell__b" aria-label={`View ${name}`} onClick={own(() => window.open(url, '_blank', 'noopener'))}>{FILE_I.eye}</button>
-          </Tooltip>
-          <Tooltip label={`Download ${name}`}>
-            <a className="mk-filecell__b is-dark" aria-label={`Download ${name}`} href={url} download={name} onClick={e => e.stopPropagation()}>{FILE_I.dl}</a>
-          </Tooltip>
-        </span>
-      )}
-      {!url && onView && onDownload && (
-        <span className="mk-filecell__acts">
-          <Tooltip label={`View ${name}`}>
-            <button type="button" className="mk-filecell__b" aria-label={`View ${name}`} aria-busy={busy === 'view' || undefined} disabled={disabled} onClick={own(onView)}>{busy === 'view' ? <MkSpin /> : FILE_I.eye}</button>
-          </Tooltip>
-          <Tooltip label={`Download ${name}`}>
-            <button type="button" className="mk-filecell__b is-dark" aria-label={`Download ${name}`} aria-busy={busy === 'download' || undefined} disabled={disabled} onClick={own(onDownload)}>{busy === 'download' ? <MkSpin /> : FILE_I.dl}</button>
-          </Tooltip>
-          {onMail && (
-            <Tooltip label={`Email ${name}`}>
-              <button type="button" className="mk-filecell__b is-mail" aria-label={`Email ${name}`} disabled={disabled} onClick={own(onMail)}>{FILE_I.mail}</button>
+          {view && <MkFileAction icon={FILE_I.eye} label={`View ${name}`} busy={busy === 'view'} disabled={disabled} onClick={view} />}
+          {onDownload ? <MkFileAction icon={FILE_I.dl} label={`Download ${name}`} tone="dark" busy={busy === 'download'} disabled={disabled} onClick={onDownload} /> : url && (
+            <Tooltip label={`Download ${name}`}>
+              <a className="mk-filecell__b is-dark" aria-label={`Download ${name}`} href={url} download={name} onClick={e => e.stopPropagation()}>{FILE_I.dl}</a>
             </Tooltip>
           )}
+          {onMail && <MkFileAction icon={FILE_I.mail} label={`Email ${name}`} tone="mail" disabled={disabled} onClick={onMail} />}
+          {actions}
+          {onDelete && <MkFileAction icon={FILE_I.del} label={`Delete ${name}`} tone="del" onClick={onDelete} />}
         </span>
       )}
     </span>

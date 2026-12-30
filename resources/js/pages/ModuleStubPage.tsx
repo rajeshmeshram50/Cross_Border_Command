@@ -46,10 +46,6 @@ const STUB_META: Record<string, { title: string; group: string; blurb: string; s
     title: 'P2P Diagnosis & Resolution Summary', group: 'Procure to Pay (P2P)', slug: 'p2p.diagnosis',
     blurb: 'Identify and resolve procurement issues across the purchase-to-pay cycle.',
   },
-  'p2p/bulk-sourcing': {
-    title: 'Bulk Sourcing Management', group: 'Procure to Pay (P2P)', slug: 'p2p.bulk_sourcing',
-    blurb: 'Raise and track bulk sourcing requests across products and suppliers.',
-  },
   'p2p/case-to-case': {
     title: 'Case to Case Procurement Management', group: 'Procure to Pay (P2P)', slug: 'p2p.case_to_case',
     blurb: 'Manage request-based, one-off procurement sourcing.',

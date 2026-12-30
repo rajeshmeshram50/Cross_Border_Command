@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 
 /*
- * useModalGuard — keep a Bulk Sourcing modal open when the user clicks the
+ * useModalGuard — keep a modal open when the user clicks the
  * backdrop, and give a quick "heartbeat" pulse on the modal box so the click is
  * visibly acknowledged (instead of silently closing).
  *

@@ -65,8 +65,7 @@ button.mk-drop { width: 100%; text-align: left; }
 .mk-stm-up:is(.is-wide, .is-card) .mk-filecell__n { font-size: 12.5px; }
 .mk-stm-up:is(.is-wide, .is-card) .mk-filecell__acts { gap: 6px; }
 .mk-stm-up:is(.is-wide, .is-card) .mk-filecell__b { width: 34px; height: 34px; border-radius: 10px; }
-.mk-stm-file-rm { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #fecaca; border-radius: 9px; background: #fef2f2; color: #dc2626; cursor: pointer; }
-.mk-stm-file-rm:hover { background: #fee2e2; }
+.mk-stm .mk-row > .mk-ib.is-red { width: 32px; height: 32px; border-radius: 9px; }
 
 /* Dark mode */
 [data-bs-theme="dark"] .mk-stm-up :is(.mk-drop, .mk-filecell) { background: var(--mk-d-field); border-color: rgba(34, 211, 238, .35); }
@@ -76,4 +75,3 @@ button.mk-drop { width: 100%; text-align: left; }
 [data-bs-theme="dark"] .mk-stm-up .mk-filecell__n small { color: #67e8f9; }
 [data-bs-theme="dark"] .mk-stm-up .mk-drop__t b { color: #67e8f9; }
 [data-bs-theme="dark"] .mk-stm-up .mk-drop__t :is(small, b > span) { color: #94a3b8; }
-[data-bs-theme="dark"] .mk-stm-file-rm { color: #fda4af; background: rgba(244, 63, 94, .14); border-color: rgba(244, 63, 94, .35); }

@@ -88,7 +88,6 @@ const ROUTES: Record<string, () => Promise<unknown>> = {
   '/p2p':                                   () => import('../pages/sales/opportunity-pipeline/SalesP2PSummary'),
   '/p2p/advance-refund-adjustment':         () => import('../pages/p2p/payment-management/advance-refund/AdvanceRefundAdjustment'),
   '/p2p/analytics':                         () => import('../pages/ModuleStubPage'),
-  '/p2p/bulk-sourcing':                     () => import('../pages/p2p/procurement-management/bulk-sourcing/P2pBulkSourcing'),
   '/p2p/service-management':                () => import('../pages/p2p/p2p-master-management/service-management/ServiceManagement'),
   '/p2p/case-to-case':                      () => import('../pages/ModuleStubPage'),
   '/p2p/sourcing-tracker':                  () => import('../pages/p2p/procurement-management/sourcing-tracker/SourcingTracker'),
