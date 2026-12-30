@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { LFM_CSS } from '../../pages/sales/opportunity-pipeline/LeadFilterModal';
+import LFM_CSS from './MasterFilterModal.css?inline';
 import SearchClear from './SearchClear';
 
 /* ═══════════════════════════════════════════════════════════════════════════

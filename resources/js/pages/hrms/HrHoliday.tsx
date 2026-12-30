@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { LFM_CSS } from '../sales/opportunity-pipeline/LeadFilterModal';
+import LFM_CSS from '../../components/ui/MasterFilterModal.css?inline';
 import { Col, Row, Modal, ModalBody } from 'reactstrap';
 import FullPageLoader from '../../components/ui/FullPageLoader';
 import BusyLabel from '../../components/ui/BusyLabel';

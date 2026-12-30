@@ -1,4 +1,3 @@
-export const LFM_CSS = `
 .lfm-backdrop {
   /* Accent ramp. Every accent in this sheet reads from these, so a host can
      re-theme the whole modal by overriding them on the backdrop — see
@@ -386,4 +385,3 @@ export const LFM_CSS = `
   .lfm-head { padding: 14px 16px; }
   .lfm-head-title { font-size: 15px; }
 }
-`;

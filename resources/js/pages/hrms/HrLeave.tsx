@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { LFM_CSS } from '../sales/opportunity-pipeline/LeadFilterModal';
+import LFM_CSS from '../../components/ui/MasterFilterModal.css?inline';
 import { Card, CardBody, Col, Row, Input, Modal, ModalBody, Spinner } from 'reactstrap';
 import { MasterFormStyles, MasterSelect, MasterDatePicker } from '../master/masterFormKit';
 import { HolidayFilterModal, type HolidayFilterValues } from './HrHoliday';
