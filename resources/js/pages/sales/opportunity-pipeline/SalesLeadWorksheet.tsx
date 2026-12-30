@@ -461,6 +461,21 @@ export default function SalesLeadWorksheet() {
     setPopup({ kind: 'assign', mode, leads });
   };
 
+  const openConvert = (leads: Lead[]) => { setAgreed(false); setPopup({ kind: 'convert', leads }); };
+  const convert = async (leads: Lead[]) => {
+    if (converting) return;
+    setConverting(true);
+    try {
+      const { data } = await api.post<{ converted: number }>('/sales/leads/convert-to-qualified', { lead_ids: leads.map(l => l.id) });
+      if (data.converted > 0) toast.success('Converted', `${leads.length === 1 ? leads[0].oppId : plural(data.converted)} moved to Qualified Leads`);
+      else toast.warning('Nothing converted', 'These leads are view-only for you or no longer exist.');
+      refreshList();
+    } catch (e: any) {
+      toast.error('Convert failed', e?.response?.data?.message ?? 'Could not convert to Qualified');
+    } finally {
+      setConverting(false);
+    }
+  };
 
   const openJourney = (l: Lead) => navigate(`/sales/matrix/${encodeOppId(l.oppId)}/stage/${encodeStage(l.stageId)}`, {
     state: { row: { id: l.id, oppId: l.oppId, customer: l.customer || '—', customerCode: `C-${l.oppId.replace(/^OPP-/, '')}`, date: l.date, country: l.iso || '—', ownerRole: l.ownerId ? roles.get(l.ownerId) : '' } },
@@ -630,6 +645,7 @@ export default function SalesLeadWorksheet() {
       key: 'act', label: 'Action', width: tab === 'disqualified' ? 252 : 208,
       render: l => (
         <MkActions>
+          {tab === 'disqualified' && !l.readOnly && <Tooltip label="Convert to Qualified"><span className="so-slw-ctq"><MkAction soft showLabel icon={null} label="CTQ" onClick={() => openConvert([l])} /></span></Tooltip>}
           {canAssign && !l.readOnly && <MkAction icon={ASSIGN_ICON} label={l.ownerId ? 'Reassign Lead' : 'Assign Lead'} onClick={() => openAssign('single', [l])} />}
           <MkAction soft icon={I.eyeWide(15)} label="View Lead Details" onClick={() => setPopup({ kind: 'details', lead: l })} />
           <span className={l.whatsapp === 'connected' ? 'so-slw-wa-done' : 'so-slw-ctq'}>
@@ -718,6 +734,7 @@ export default function SalesLeadWorksheet() {
           </div>
           <span className="so-slw-bar-line" />
           <MasterPopupHeadButton onClick={() => setSelected(new Map())}>{I.x(13)}Clear</MasterPopupHeadButton>
+          {tab === 'disqualified' && <MasterPopupHeadButton on className="so-slw-bar-main" onClick={() => openConvert(picked)}>{convertIcon(14)}Convert to Qualified</MasterPopupHeadButton>}
           {canAssign && <MasterPopupHeadButton on className="so-slw-bar-main" onClick={() => openAssign('selection', picked)}>{ASSIGN_ICON}Assign Sales Person</MasterPopupHeadButton>}
         </div>, document.body)}
 
@@ -742,6 +759,45 @@ export default function SalesLeadWorksheet() {
           })}
         </div>, document.body)}
 
+      {popup?.kind === 'convert' && (
+        <MasterPopup size="form" width={760} busy={converting} onClose={() => setPopup(null)} icon={convertIcon(22)} title={`Convert to Qualified${popup.leads.length > 1 ? '' : ` · ${popup.leads[0].oppId}`}`}
+          sub={`Move ${popup.leads.length > 1 ? `${popup.leads.length} disqualified leads` : 'this disqualified lead'} back to the Qualified Leads list`}
+          footerStart={<MasterPopupNote icon={I.info(13)}>Tick the consent box to continue</MasterPopupNote>}
+          footer={(
+            <>
+              <MasterPopupButton onClick={() => setPopup(null)}>Cancel</MasterPopupButton>
+              <MasterPopupButton primary disabled={!agreed} busy={converting} onClick={() => void convert(popup.leads)}>
+                {!converting && convertIcon(14)}{converting ? 'Converting…' : `Convert${popup.leads.length > 1 ? ` ${popup.leads.length} Leads` : ''} to Qualified`}
+              </MasterPopupButton>
+            </>
+          )}>
+          <MasterPopupCard icon={convertIcon(13)} title={popup.leads.length > 1 ? 'Selected Leads' : 'Lead to Convert'} count={popup.leads.length > 1 ? popup.leads.length : undefined}
+            sub={`Status changes from Disqualified to Qualified${popup.leads.length > 1 ? ' · remove any lead you want to keep disqualified' : ''}`}>
+            <div className="mk-scrollbar so-asg-list">
+              {popup.leads.map(l => (
+                <div key={l.id} className="so-asg-row">
+                  <MkPill tone="cyan">{l.oppId}</MkPill>
+                  <div className="so-asg-who">
+                    <MkTwoLine title={<MkClip text={l.customer || '—'} max={40} />} sub={<MkClip text={[l.company, l.product].filter(Boolean).join(' · ') || l.country || '—'} max={56} />} />
+                  </div>
+                  <MkPill tone="red">Disqualified</MkPill>
+                  <span className="so-slw-convert-arrow">{ARROW_ICON}</span>
+                  <MkPill tone="green">Qualified</MkPill>
+                  {popup.leads.length > 1 && <MasterIconButton danger className="so-asg-remove" icon={I.x(11)} label={`Remove ${l.oppId} from selection`} onClick={() => dropFromPopup(l)} />}
+                </div>
+              ))}
+            </div>
+          </MasterPopupCard>
+          <MasterPopupCard icon={icon(BUBBLE, 14)} title="Consent" sub="Confirm to move the lead back to Qualified">
+            <div className="so-slw-convert-consent">
+              <MasterCheck checked={agreed} onChange={setAgreed}>
+                <MkTwoLine title={`Yes, convert ${popup.leads.length > 1 ? `these ${popup.leads.length} leads` : popup.leads[0].oppId} to Qualified`}
+                  sub={`${popup.leads.length > 1 ? 'They' : 'It'} will leave the Disqualified list and appear under Qualified Leads. The change is recorded in the lead activity.`} />
+              </MasterCheck>
+            </div>
+          </MasterPopupCard>
+        </MasterPopup>
+      )}
 
       <Suspense fallback={null}>
         {popup?.kind === 'add' && <AddNewLeadModal onClose={() => setPopup(null)} onSave={saveNewLead} />}
