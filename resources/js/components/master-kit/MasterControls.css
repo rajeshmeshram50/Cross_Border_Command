@@ -79,9 +79,9 @@
 
 /* ── Checkbox row and tick tiles ── */
 .mk-check {
-  --mk-ck: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); --mk-ck-line: #a5e6f1;
+  --mk-ck: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-check-fill, var(--mk-grad-btn)); --mk-ck-line: #a5e6f1;
   position: relative; display: flex; align-items: center; gap: 10px; margin: 0; padding: 11px 12px;
-  border: 1.5px solid #dfeaf0; border-radius: 12px; background: #fff; color: #334155;
+  border: 1.5px var(--mk-check-style, solid) var(--mk-check-line, #dfeaf0); border-radius: 12px; background: var(--mk-check-bg, #fff); color: #334155;
   font: 600 12.5px/1.4 var(--mk-font); cursor: pointer; transition: border-color .15s, background .15s;
 }
 .mk-check input { position: absolute; opacity: 0; pointer-events: none; }
@@ -90,8 +90,8 @@
   border: 1.5px solid var(--mk-ck-line, #a5e6f1); border-radius: 6px; background: #fff; color: transparent;
 }
 .is-on > .mk-check__box { border-color: transparent; background: var(--mk-ck, linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn)) border-box; color: #fff; }
-.mk-check:focus-within { box-shadow: 0 0 0 3px rgba(34, 211, 238, .16); }
-.mk-check.is-on { border-color: #67d8eb; background: #ecfeff; color: #0c3a4a; }
+.mk-check:focus-within { box-shadow: 0 0 0 3px var(--mk-check-ring, rgba(34, 211, 238, .16)); }
+.mk-check.is-on { border-color: var(--mk-check-on-line, #67d8eb); background: var(--mk-check-on-bg, #ecfeff); color: #0c3a4a; }
 .mk-check.is-danger { --mk-ck: linear-gradient(135deg, #f43f5e, #e11d48); --mk-ck-line: #fda4af; }
 .mk-check.is-danger.is-on { border-color: #fecdd3; background: #fff1f2; color: #881337; }
 .mk-check.is-off { opacity: .55; cursor: not-allowed; }
@@ -108,7 +108,7 @@
 .mk-ctile.is-on b { color: #0c2c3a; }
 [data-bs-theme="dark"] .mk-check { border-color: rgba(34, 211, 238, .2); background: rgba(255, 255, 255, .03); color: #e2f4f8; }
 [data-bs-theme="dark"] .mk-check:not(.is-on) .mk-check__box, [data-bs-theme="dark"] .mk-ctile:not(.is-on) .mk-check__box { border-color: rgba(34, 211, 238, .45); background: transparent; }
-[data-bs-theme="dark"] .mk-check.is-on { border-color: rgba(34, 211, 238, .45); background: rgba(34, 211, 238, .1); }
+[data-bs-theme="dark"] .mk-check.is-on { border-color: var(--mk-check-on-line, rgba(34, 211, 238, .45)); background: var(--mk-check-on-bg, rgba(34, 211, 238, .1)); }
 [data-bs-theme="dark"] .mk-check.is-danger:not(.is-on) .mk-check__box { border-color: rgba(251, 113, 133, .6); }
 [data-bs-theme="dark"] .mk-check.is-danger.is-on { border-color: rgba(244, 63, 94, .32); background: rgba(244, 63, 94, .1); color: #fecdd3; }
 [data-bs-theme="dark"] .mk-ctile { border-color: rgba(34, 211, 238, .2); background: rgba(255, 255, 255, .03); }

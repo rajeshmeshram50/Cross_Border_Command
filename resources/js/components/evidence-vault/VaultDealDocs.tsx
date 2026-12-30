@@ -107,9 +107,21 @@ export function VaultCheck({ checked, indeterminate, disabled, label, onChange }
   );
 }
 
-function ReqToggle({ optional, locked }: { optional: boolean; locked: boolean }) {
+function ReqToggle({ optional, locked, note, busy, onSet }: { optional: boolean; locked: boolean; note?: string; busy?: boolean; onSet?: (required: boolean) => void }) {
+  if (onSet && !locked) {
+    return (
+      <span className="evv-seg is-edit" role="group" aria-label="Required status">
+        {[true, false].map(req => (
+          <button key={String(req)} type="button" disabled={busy} aria-pressed={req !== optional} className={req !== optional ? 'evv-seg__b is-on' : 'evv-seg__b'}
+            onClick={() => { if (req === optional) onSet(req); }}>
+            {req !== optional && VAULT_ICON.tick}{req ? 'Necessary' : 'Not Necessary'}
+          </button>
+        ))}
+      </span>
+    );
+  }
   return (
-    <Tooltip label={locked ? 'Locked after signing' : "Set by the segment's document rules"}>
+    <Tooltip label={note ?? (locked ? 'Locked after signing' : "Set by the segment's document rules")}>
       <span className={locked ? 'evv-seg is-lock' : 'evv-seg'} role="group" aria-label={optional ? 'Not Necessary' : 'Necessary'}>
         <span className={optional ? 'evv-seg__b' : 'evv-seg__b is-on'}>{!optional && VAULT_ICON.tick}Necessary</span>
         <span className={optional ? 'evv-seg__b is-on' : 'evv-seg__b'}>{optional && VAULT_ICON.tick}Not Necessary</span>
@@ -138,7 +150,17 @@ const tabDocs = (p: VaultDealDocsSource, tab: PartyTab): VaultShipmentDoc[] => {
 const tabParty = (p: VaultDealDocsSource, tab: PartyTab): ShipmentSendParty =>
   p.buyerIsConsignee ? (p.primaryParty === 'consignee' ? 'consignee' : 'buyer') : tab;
 
+export interface VaultDealCase {
+  codes: Map<string, string>;
+  busy: string[];
+  lockNote: (doc: VaultShipmentDoc) => string | undefined;
+  statusText: (doc: VaultShipmentDoc) => string;
+  onRequired: (doc: VaultShipmentDoc, required: boolean) => void;
+  onPreview: (doc: VaultShipmentDoc, party: ShipmentSendParty) => void;
+}
+
 export interface VaultDealDocsProps {
+  skeleton?: (columns: MasterColumn<VaultShipmentDoc>[]) => ReactNode;
   buyer: VaultShipmentDoc[];
   consignee: VaultShipmentDoc[];
   buyerIsConsignee?: boolean;
@@ -154,11 +176,13 @@ export interface VaultDealDocsProps {
   onSelection?: (sel: VaultDealSelection | null) => void;
   pageSize?: number;
   leadId?: number;
+  dealCase?: VaultDealCase;
 }
 
 export function VaultDealDocs(props: VaultDealDocsProps) {
-  const { buyer, buyerIsConsignee, onSend, pendingSend, onSigSettled, context, selection = null, onSelection, pageSize, leadId } = props;
-  const codes = useLeadDocCodes(leadId);
+  const { buyer, buyerIsConsignee, onSend, pendingSend, onSigSettled, context, selection = null, onSelection, pageSize, leadId, dealCase } = props;
+  const leadCodesMap = useLeadDocCodes(leadId);
+  const codes = dealCase?.codes ?? leadCodesMap;
   const toast = useToast();
   const [party, setParty] = useState<PartyTab>(() => startTab(props, selection));
   const [busy, setBusy] = useState<string | null>(null);
@@ -171,9 +195,10 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
   const docs = tabDocs(props, party);
 
   const bulkOn = !!onSelection;
-  const selectable = selectableDoc;
+  const selectable = dealCase ? (d: VaultShipmentDoc) => sendableDoc(d) && !isOptional(d) : selectableDoc;
   const lockReason = (d: VaultShipmentDoc) =>
-    d.pi_id ? 'The Proforma Invoice is sent from its own action'
+    dealCase && isOptional(d) ? 'Mark this document Necessary to send it'
+      : d.pi_id && !dealCase ? 'The Proforma Invoice is sent from its own action'
       : d.status === 'Signed' ? 'Already signed'
         : d.status === 'Pending' ? 'Sent and awaiting signature'
           : d.status === 'Expired' ? 'The signing request has expired'
@@ -248,6 +273,7 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
       return <MkAction icon={VAULT_ICON.bell} label={busy === `r${d.sig_req_id}` ? 'Sending reminder…' : `Send Reminder${sentN ? ` (${sentN} sent)` : ''}`} busy={busy === `r${d.sig_req_id}`} onClick={() => void remind(d)} />;
     }
     if (!onSend || !sendableDoc(d)) return null;
+    if (dealCase && isOptional(d)) return <MkAction icon={VAULT_ICON.send} label="Mark this document Necessary to send it" disabled onClick={() => {}} />;
     if (isResend(d)) {
       return <MkAction icon={VAULT_ICON.resend} label={sending ? 'Sending…' : `Resend for Signature (${d.status.toLowerCase()})`} busy={sending} onClick={() => onSend(d, sendParty(d))} />;
     }
@@ -265,7 +291,7 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
             <MkAction soft icon={VAULT_ICON.award} label="Download Certificate" disabled={!id} busy={busy === `c${docKey(d)}`} onClick={() => save(d, 'certificate')} />
           </>
         )}
-        {onSend && d.status !== 'Signed' && <MkAction soft icon={MasterIcon.eye()} label="View Draft" onClick={() => onSend(d, sendParty(d))} />}
+        {onSend && d.status !== 'Signed' && <MkAction soft icon={MasterIcon.eye()} label="View Draft" busy={!!dealCase?.busy.includes(`draft:${docKey(d)}`)} onClick={() => (dealCase && isOptional(d) ? dealCase.onPreview(d, sendParty(d)) : onSend(d, sendParty(d)))} />}
         {d.status === 'Declined' && id && <MkAction soft icon={VAULT_ICON.reason} label="View Declined Reason" onClick={() => setReason(d)} />}
         <MkAction soft icon={VAULT_ICON.clock} label="Document Tracking Timeline" onClick={() => setTrack(d)} />
       </MkActions>
@@ -300,17 +326,20 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
           <span className="evv-dd__doc">
             <MkEntity title={(d.pi_id ? 'Proforma Invoice' : d.name) || '—'} fit>
               {code ? <MkTag title={code}>{code}</MkTag> : !codes && d.db_id ? <span className="evv-sk evv-dd__codesk" aria-hidden="true" /> : null}
+              {dealCase && !single && <MkPill className="evv-dd__party" tone="cyan">{party === 'both' ? 'Customer & Consignee' : party === 'buyer' ? 'Customer document' : 'Consignee document'}</MkPill>}
             </MkEntity>
           </span>
         );
       },
     },
     { key: 'type', label: 'Document Type', width: 128, render: d => <MkPill type tone={isAgreement(d) ? 'sky' : 'cyan'}>{isAgreement(d) ? 'Agreement' : 'Trade Document'}</MkPill> },
-    { key: 'req', label: 'Required Status', width: 236, render: d => <ReqToggle optional={isOptional(d)} locked={d.status === 'Signed'} /> },
+    { key: 'req', label: 'Required Status', width: 236, render: d => { const note = dealCase?.lockNote(d); return <ReqToggle optional={isOptional(d)} locked={!!note || d.status === 'Signed'} note={note} busy={dealCase?.busy.includes(docKey(d))} onSet={dealCase && (req => dealCase.onRequired(d, req))} />; } },
     { key: 'gen', label: 'Generated Date', width: 122, render: d => { const g = vaultDay(d.generated_at); return g ? <span className="evv-date">{g}</span> : <span className="evv-na">—</span>; } },
-    { key: 'status', label: 'Document Status', width: 126, render: d => <MkPill dot tone={STATUS_TONE[d.status] ?? 'red'}>{d.status}</MkPill> },
+    { key: 'status', label: 'Document Status', width: 126, render: d => <MkPill dot tone={STATUS_TONE[d.status] ?? 'red'}>{dealCase ? dealCase.statusText(d) : d.status}</MkPill> },
     { key: 'acts', label: 'Action', width: 198, render: actions },
   ];
+
+  if (props.skeleton) return <div className="evv-dd">{props.skeleton(columns)}</div>;
 
   const tabs: { key: PartyTab; icon: ReactNode; label: string; count: number }[] = [
     { key: 'buyer', icon: VAULT_ICON.user, label: 'Customer Documents', count: tabDocs(props, 'buyer').length },
@@ -341,8 +370,8 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
           context={context}
           onClose={() => setTrack(null)}
           onSettled={() => onSigSettled?.()}
-          onView={onSend ? () => { setTrack(null); onSend(track, sendParty(track)); } : track.status === 'Signed' ? () => { setTrack(null); viewSigned(track); } : undefined}
-          onResend={onSend && isResend(track) && sendableDoc(track) ? () => { setTrack(null); onSend(track, sendParty(track)); } : undefined}
+          onView={onSend && !(dealCase && isOptional(track)) ? () => { setTrack(null); onSend(track, sendParty(track)); } : track.status === 'Signed' ? () => { setTrack(null); viewSigned(track); } : undefined}
+          onResend={onSend && isResend(track) && sendableDoc(track) && !(dealCase && isOptional(track)) ? () => { setTrack(null); onSend(track, sendParty(track)); } : undefined}
         />
       )}
       {reason && (
@@ -354,8 +383,8 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
           agreement={isAgreement(reason)}
           context={context}
           onClose={() => setReason(null)}
-          onView={onSend ? () => { setReason(null); onSend(reason, sendParty(reason)); } : undefined}
-          onResend={onSend && sendableDoc(reason) ? () => { setReason(null); onSend(reason, sendParty(reason)); } : undefined}
+          onView={onSend && !(dealCase && isOptional(reason)) ? () => { setReason(null); onSend(reason, sendParty(reason)); } : undefined}
+          onResend={onSend && sendableDoc(reason) && !(dealCase && isOptional(reason)) ? () => { setReason(null); onSend(reason, sendParty(reason)); } : undefined}
         />
       )}
     </div>

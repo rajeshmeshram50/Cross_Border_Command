@@ -62,8 +62,8 @@ export function MkRow({ children }: { children: ReactNode }) {
 }
 
 /** One teal icon + text line under an MkEntity title (the T&C "Domestic" line): one line, cut with "…". */
-export function MkSubLine({ icon, title, children }: { icon?: ReactNode; title?: string; children: ReactNode }) {
-  return <span className="mk-subline" title={title}>{icon}<span>{children}</span></span>;
+export function MkSubLine({ icon, title, grey, children }: { icon?: ReactNode; title?: string; grey?: boolean; children: ReactNode }) {
+  return <span className={cx('mk-subline', grey && 'mk-subline--grey')} title={title}>{icon}<span>{children}</span></span>;
 }
 
 /** Several MkSubLine parts on one row, a small dot between them (T&C segment: "High Regulatory • C≠C Allowed"). */
@@ -78,7 +78,8 @@ export function MkStars({ value, max = 5, title, children }: { value: number; ma
   return children ? <span className="mk-stars-cell" title={title}>{children}{stars}</span> : stars;
 }
 
-export function MkPill({ tone = 'teal', dot, type, icon, title, children }: {
+export function MkPill({ tone = 'teal', dot, type, icon, title, className, children }: {
+  className?: string;
   tone?: MkTone;
   /** Coloured dot before the text (risk / status pills). */
   dot?: boolean;
@@ -89,7 +90,7 @@ export function MkPill({ tone = 'teal', dot, type, icon, title, children }: {
   children: ReactNode;
 }) {
   return (
-    <span className={cx('mk-pill', `is-${tone}`, dot && 'has-dot', type && 'is-type')} title={title}>
+    <span className={cx('mk-pill', `is-${tone}`, dot && 'has-dot', type && 'is-type', className)} title={title}>
       {dot && <i />}
       {icon}
       {children}
@@ -172,10 +173,14 @@ const FILE_I = {
   doc: MasterIcon.file(null, 2.2),
   eye: MasterIcon.eye(null),
   dl: MasterIcon.download(null),
+  mail: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></svg>,
 };
 
 /** Attached file in a cell with View and Download; shows `none` when there is no file. */
-export function MkFile({ name, url, none = 'Not attached' }: { name?: string | null; url?: string | null; none?: string }) {
+export function MkFile({ name, url, none = 'Not attached', onView, onDownload, onMail, busy, disabled }: {
+  name?: string | null; url?: string | null; none?: string;
+  onView?: () => void; onDownload?: () => void; onMail?: () => void; busy?: 'view' | 'download' | null; disabled?: boolean;
+}) {
   if (!name) return <span className="mk-file-none">{none}</span>;
   return (
     <span className="mk-filecell">
@@ -189,6 +194,21 @@ export function MkFile({ name, url, none = 'Not attached' }: { name?: string | n
           <Tooltip label={`Download ${name}`}>
             <a className="mk-filecell__b is-dark" aria-label={`Download ${name}`} href={url} download={name} onClick={e => e.stopPropagation()}>{FILE_I.dl}</a>
           </Tooltip>
+        </span>
+      )}
+      {!url && onView && onDownload && (
+        <span className="mk-filecell__acts">
+          <Tooltip label={`View ${name}`}>
+            <button type="button" className="mk-filecell__b" aria-label={`View ${name}`} aria-busy={busy === 'view' || undefined} disabled={disabled} onClick={own(onView)}>{busy === 'view' ? <MkSpin /> : FILE_I.eye}</button>
+          </Tooltip>
+          <Tooltip label={`Download ${name}`}>
+            <button type="button" className="mk-filecell__b is-dark" aria-label={`Download ${name}`} aria-busy={busy === 'download' || undefined} disabled={disabled} onClick={own(onDownload)}>{busy === 'download' ? <MkSpin /> : FILE_I.dl}</button>
+          </Tooltip>
+          {onMail && (
+            <Tooltip label={`Email ${name}`}>
+              <button type="button" className="mk-filecell__b is-mail" aria-label={`Email ${name}`} disabled={disabled} onClick={own(onMail)}>{FILE_I.mail}</button>
+            </Tooltip>
+          )}
         </span>
       )}
     </span>

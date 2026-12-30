@@ -71,8 +71,8 @@
 .mk-strip__btn svg { flex-shrink: 0; width: 14px; height: 14px; }
 .mk-strip__btn--icon { width: var(--mk-btn-h); padding: 0; }
 .mk-strip__btn--icon svg { width: 15px; height: 15px; }
-/* "Back to Master List" (components/ui/MasterBackButton) in the strip: 12px, one step above the other strip buttons. */
-.mk-strip__right .mc-back-btn { font-size: 12px; }
+/* "Back to Master List" (components/ui/MasterBackButton) in the strip: the same 11.5px as the other strip buttons. */
+.mk-strip__right .mc-back-btn { font-size: 11.5px; }
 
 /* ── "What We Are Doing Here" box ── */
 .mk-wdh {
@@ -121,6 +121,11 @@
   background: var(--mk-grad-panel);
   transition: max-height .3s cubic-bezier(.22, 1, .36, 1), opacity .22s;
 }
+.mk-wdh__body.is-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); max-height: 700px; }
+.mk-wdh__body.is-cards > .evv-stat { grid-template-rows: auto auto auto 1fr; }
+.mk-wdh__body.is-cards .evv-stat__status { align-self: end; }
+@media (max-width: 1300px) { .mk-wdh__body.is-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .mk-wdh__body.is-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .mk-wdh.is-collapsed .mk-wdh__body { max-height: 0; padding-top: 0; padding-bottom: 0; opacity: 0; }
 
 .mk-step {

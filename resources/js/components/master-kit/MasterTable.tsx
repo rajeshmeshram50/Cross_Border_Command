@@ -1,7 +1,3 @@
-/**
- * MasterPanel + MasterTable: the list card and its table (toolbar, table, pager inside the panel).
- * Column widths are px; the table never shrinks below their sum, so small screens scroll sideways.
- */
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import ScrollShield from '../ScrollShield';
 import './tokens.css';
@@ -13,9 +9,6 @@ export function MasterPanel({ children, className }: { children: ReactNode; clas
   return <div className={cx('mk-panel', className)}>{children}</div>;
 }
 
-/* What must still fit under `el` inside `stop`: each ancestor's bottom padding + border, positive
-   bottom margins and the in-flow blocks after it. Read from the boxes' own styles, not from where the
-   page ends, so filler under a short page and negative margins never skew it. */
 function spaceBelow(el: HTMLElement, stop: HTMLElement): number {
   let sum = 0;
   for (let node: HTMLElement | null = el; node && node !== stop; node = node.parentElement) {
@@ -34,21 +27,12 @@ function spaceBelow(el: HTMLElement, stop: HTMLElement): number {
   return sum;
 }
 
-/** Shortest the list box may get (column header + about two rows). */
 const MIN_LIST_H = 130;
 
-/**
- * The list's table + pager area. The page never scrolls: this box is capped at the screen height left,
- * the rows and the pager scroll inside it, and with few rows it is only as tall as they are.
- * `scrollRef`: pass one when the page also needs the box (e.g. to hold its height while a tab swaps).
- */
-export function MasterScrollArea({ scrollRef, children }: { scrollRef?: RefObject<HTMLDivElement | null>; children: ReactNode }) {
+export function MasterScrollArea({ scrollRef, followHeader, children }: { scrollRef?: RefObject<HTMLDivElement | null>; followHeader?: boolean; children: ReactNode }) {
   const ownRef = useRef<HTMLDivElement | null>(null);
   const ref = scrollRef ?? ownRef;
 
-  // Cap the height at what is left on screen; re-fit when the window or the page's blocks resize.
-  /* The floor is only the column header and about two rows: a higher one (it was 240) outgrew a short
-     screen and scrolled the whole page; the table scrolls inside itself instead. */
   useEffect(() => {
     const wrap = ref.current;
     const main = wrap?.closest<HTMLElement>('.main-content');
@@ -61,15 +45,13 @@ export function MasterScrollArea({ scrollRef, children }: { scrollRef?: RefObjec
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(main);
-    // The page's blocks (header, steps, list card): the page box itself may keep its size.
     for (const el of Array.from(page.children)) ro.observe(el);
     return () => { ro.disconnect(); wrap.style.maxHeight = ''; };
   }, [ref]);
 
-  // The scrollbar starts under the column header: its height as --mk-scroll-hd whenever a table is shown.
   useEffect(() => {
     const wrap = ref.current;
-    if (!wrap) return;
+    if (!wrap || followHeader) return;
     const set = () => {
       const head = wrap.querySelector('thead');
       if (head) wrap.style.setProperty('--mk-scroll-hd', `${head.offsetHeight}px`);
@@ -78,7 +60,27 @@ export function MasterScrollArea({ scrollRef, children }: { scrollRef?: RefObjec
     const mo = new MutationObserver(set);
     mo.observe(wrap, { childList: true });
     return () => mo.disconnect();
-  }, [ref]);
+  }, [ref, followHeader]);
+
+  useEffect(() => {
+    const wrap = ref.current;
+    if (!wrap || !followHeader) return;
+    let seen: Element | null = null;
+    const ro = new ResizeObserver(() => {
+      if (seen?.isConnected) wrap.style.setProperty('--mk-scroll-hd', getComputedStyle(seen).height);
+    });
+    const watch = () => {
+      const head = wrap.querySelector('thead');
+      if (!head || head === seen) return;
+      if (seen) ro.unobserve(seen);
+      seen = head;
+      ro.observe(head);
+    };
+    watch();
+    const mo = new MutationObserver(watch);
+    mo.observe(wrap, { childList: true });
+    return () => { mo.disconnect(); ro.disconnect(); };
+  }, [ref, followHeader]);
 
   return (
     <div ref={ref} className="mk-scroll mk-scrollbar">
@@ -91,14 +93,10 @@ export function MasterScrollArea({ scrollRef, children }: { scrollRef?: RefObjec
 export type MasterColumn<R> = {
   key: string;
   label: ReactNode;
-  /** Column width in px. */
   width: number;
-  /** Takes all the spare width (at least `width`); the other columns keep their px. */
   grow?: boolean;
   share?: number;
-  /** Default 'center'. */
   align?: 'left' | 'center';
-  /** Indent the header to line up with text after an entity icon. */
   indent?: boolean;
   /** One cell over the rows that belong together (see MasterTable's mergeRows). */
   merge?: boolean;
@@ -109,24 +107,18 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
   columns: MasterColumn<R>[];
   rows: R[];
   rowKey: (row: R, index: number) => string | number;
-  /** Extra class on a row, e.g. "is-off" for an inactive record. */
   rowClassName?: (row: R) => string | undefined;
-  /** Content of the single row shown when `rows` is empty. */
   empty: ReactNode;
-  /** Dims the table while a new page or filter is loading. */
   refetching?: boolean;
   onRowClick?: (row: R) => void;
   className?: string;
-  /** Rows beyond this scroll inside the table under a sticky header. */
   maxRows?: number;
-  /** The parent sizes the box and its rows scroll: same sticky header and under-header scrollbar as maxRows, no row cap. */
   scrolls?: boolean;
   /** How many rows a row's `merge` cells cover: the group's size on its first row, 0 on the rest. */
   mergeRows?: (row: R) => number;
 }) {
   const minWidth = columns.reduce((sum, c) => sum + c.width, 0);
 
-  // Header height as --mk-hd so a scrolling table's scrollbar can start below the header.
   const wrapRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const wrap = wrapRef.current, head = wrap?.querySelector('thead');
@@ -138,7 +130,6 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
     return () => ro.disconnect();
   }, []);
 
-  // Cap the box at the top of row maxRows + 1 (measured, since row heights vary).
   const capped = !!maxRows && rows.length > maxRows;
   useLayoutEffect(() => {
     const wrap = wrapRef.current, body = wrap?.querySelector('tbody');
@@ -185,7 +176,6 @@ export function MasterTable<R>({ columns, rows, rowKey, rowClassName, empty, ref
   );
 }
 
-/** Empty-list card shown in place of the table. */
 export function MasterListEmpty({ icon, title, children, className }: { icon: ReactNode; title: ReactNode; children?: ReactNode; className?: string }) {
   return (
     <div className={className ? `mk-lempty ${className}` : 'mk-lempty'}>
@@ -196,7 +186,6 @@ export function MasterListEmpty({ icon, title, children, className }: { icon: Re
   );
 }
 
-/** Clickable link inside MasterListEmpty's help line. */
 export function MasterListEmptyAction({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return <button type="button" className="mk-lempty__act" onClick={onClick}>{children}</button>;
 }

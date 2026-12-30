@@ -17,7 +17,8 @@ export type MasterBrief = {
   subtitle: string;
   /** Defaults to the header strip's icon. */
   icon?: ReactNode;
-  steps: MasterStep[];
+  steps?: MasterStep[];
+  body?: ReactNode;
   /** Open on first render (default false). */
   defaultOpen?: boolean;
 };
@@ -93,8 +94,9 @@ function MasterBriefBox({ brief, fallbackIcon }: { brief: MasterBrief; fallbackI
         </span>
         <span className="mk-wdh__toggle">{CHEVRON}</span>
       </button>
-      <div id={bodyId} className="mk-wdh__body" aria-hidden={!open}>
-        {brief.steps.map((s, i) => (
+      <div id={bodyId} className={cx('mk-wdh__body', !!brief.body && 'is-cards')} aria-hidden={!open} inert={(!!brief.body && !open) || undefined}>
+        {brief.body}
+        {brief.steps?.map((s, i) => (
           <div key={s.title} className="mk-step">
             <div className="mk-step__top">
               <span className="mk-step__ico">{s.icon}</span>
