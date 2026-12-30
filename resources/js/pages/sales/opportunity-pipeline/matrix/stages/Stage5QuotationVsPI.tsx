@@ -702,6 +702,19 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
         />
       )}
 
+      {wonPi && (
+        <DealWonPopup
+          header={header}
+          pi={wonPi}
+          onClose={() => setWonPi(null)}
+          onConfirm={advance}
+          onFinish={createShipment => {
+            if (createShipment) try { sessionStorage.setItem('cbc_open_shipment', String(leadId)); } catch {  }
+            setWonPi(null);
+            onNext();
+          }}
+        />
+      )}
     </>
   );
 }
@@ -862,3 +875,72 @@ const SIG_TONE: Record<string, 'green' | 'amber' | 'crimson'> = { completed: 'gr
 export const sigTone = (st?: string) => (st ? SIG_TONE[st] ?? 'grey' : 'red');
 export const sigLabel = (st?: string) => (!st ? 'Pending' : st === 'completed' ? 'Signed' : st === 'inprogress' ? 'Sent' : titleCase(st));
 
+export function DealWonPopup({ header, pi, onClose, onConfirm, onFinish }: {
+  header: StageProps['header'];
+  pi: PIRow;
+  onClose: () => void;
+  onConfirm: () => Promise<boolean>;
+  onFinish: (createShipment: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [sig, setSig] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    let live = true;
+    api.get<{ data: { id: number; status: string | null; trade_doc_id?: number | null; trade_doc_ids?: number[] }[] }>('/clm/signature-requests', { params: { lead_id: header.leadId, document_type: 'proforma_invoice', sync: 0 } })
+      .then(({ data }) => {
+        const mine = (data.data ?? []).filter(r => Number(r.trade_doc_id ?? r.trade_doc_ids?.[0]) === pi.id).sort((a, b) => b.id - a.id)[0];
+        if (live) setSig(String(mine?.status ?? '').toLowerCase());
+      })
+      .catch(() => { if (live) setSig(null); });
+    return () => { live = false; };
+  }, [header.leadId, pi.id]);
+
+  const run = async () => {
+    setBusy(true);
+    const ok = await onConfirm();
+    setBusy(false);
+    if (ok) setDone(true);
+  };
+  const amount = `${ccyCode(pi.currency)} ${fmtNum(pi.grand_total)}`;
+  const code = pi.code ?? `#${pi.id}`;
+
+  if (done) {
+    return (
+      <MasterPopup size="medium" formHeader width={600} onClose={() => onFinish(false)} icon={TROPHY(22)} title={`${header.oppId} marked as Deal Won`} sub="Next: create the shipment ID to hand the order over to logistics."
+        footerStart={<MasterPopupNote icon={MasterIcon.check(13)}>Deal won on {formatDmy(new Date())}</MasterPopupNote>}
+        footer={<>
+          <MasterPopupButton onClick={() => onFinish(false)}>Later</MasterPopupButton>
+          <MasterPopupButton primary onClick={() => onFinish(true)}>{MasterIcon.plus(14, 2.6)}Create Shipment ID</MasterPopupButton>
+        </>}>
+        <MasterPopupEmpty className="so-blank" icon={TROPHY(24)} title="Congratulations — the deal is won!">
+          {header.oppId} · {code} · {amount}<br />Create the shipment ID now, or later from the Victory Stage.
+        </MasterPopupEmpty>
+      </MasterPopup>
+    );
+  }
+
+  return (
+    <MasterPopup size="medium" formHeader width={820} busy={busy} onClose={onClose} icon={TROPHY(22)} title={`Mark ${header.oppId} as Deal Won?`} sub="Stage 5 is complete — close this lead as won and hand it over for shipment."
+      footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Marking won completes Stage 5 for {header.oppId}</MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Not Yet</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} onClick={() => void run()}>{!busy && TROPHY(14)}{busy ? 'Saving…' : 'Yes, Mark as Deal Won'}</MasterPopupButton>
+      </>}>
+      <MasterPopupCard icon={MasterIcon.file(13)} title="Deal Summary" sub="Review the deal before marking it as won">
+        <InfoGrid>
+          <InfoItem label="Opportunity"><MkTwoLine title={header.oppId} sub={header.oppDate} /></InfoItem>
+          <InfoItem label="Customer"><MkTwoLine title={<MkClip text={pi.customer?.company_name ?? header.customer} max={30} />} sub={pi.customer?.customer_code ?? undefined} /></InfoItem>
+          <InfoItem label="Assigned To">{header.salespersonName || 'Unassigned'}</InfoItem>
+          <InfoItem label="Proforma Invoice"><MkTwoLine title={code} sub={fmtDate(pi.created_at)} /></InfoItem>
+          <InfoItem label="PI Amount"><MkTwoLine title={amount} sub={titleCase(pi.doc_type)} /></InfoItem>
+          <InfoItem label="PI Signing Status">{sig === undefined ? 'Checking…' : sig === null ? 'Could not check' : <MkPill dot tone={sigTone(sig)}>{sigLabel(sig)}</MkPill>}</InfoItem>
+        </InfoGrid>
+      </MasterPopupCard>
+      {typeof sig === 'string' && sig !== 'completed' && (
+        <MasterPopupInfo icon={MasterIcon.info(13)} title="Note"><span className="mk-pop-info__i"><span>{code} is <b>{sigLabel(sig).toLowerCase()}</b> for signature. You can still mark the deal as won — the signing status stays on the PI.</span></span></MasterPopupInfo>
+      )}
+    </MasterPopup>
+  );
+}
