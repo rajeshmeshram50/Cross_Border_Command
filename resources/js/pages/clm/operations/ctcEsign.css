@@ -291,6 +291,9 @@
 .esp-f > label { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 9.5px/1.2 var(--esp-f); letter-spacing: .08em; text-transform: uppercase; color: #0e7490; }
 .esp-f > label > i { font-style: normal; color: #dc2626; }
 .esp-err { font: 700 10.5px/1.2 var(--esp-f); color: #dc2626; }
+.esp-lock { display: inline-flex; align-items: center; gap: 5px; font: 600 10.5px/1.2 var(--esp-f); color: #5b7a88; }
+.esp-lock svg { flex: none; width: 11px; height: 11px; }
+[data-bs-theme="dark"] .esp-lock { color: #8fb1bf; }
 .esp-av { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); font: 800 10.5px/1 var(--esp-f); color: #fff; }
 .esp-prev__hd { margin-bottom: 8px; font: 800 9.5px/1 var(--esp-f); letter-spacing: .08em; text-transform: uppercase; color: #0e7490; }
 .esp-sel { display: flex; flex-direction: column; gap: 8px; }

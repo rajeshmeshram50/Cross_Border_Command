@@ -1037,6 +1037,10 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, pick
       try {
         const orgSigns = (d: VaultShipmentDoc) => !d.pi_id && sendableDoc(d);
         const needsOrg = [...(deal?.buyer ?? []), ...(deal?.consignee ?? []), ...(target.docs ?? []), target.doc].some(orgSigns);
+        let leadSigs: Promise<SigReqRow[]> | undefined;
+        const sigList = () => (leadSigs ??= api.get('/clm/signature-requests', { params: { lead_id: target.leadId } })
+          .then(r => (Array.isArray(r.data?.data) ? (r.data.data as SigReqRow[]) : []), () => [] as SigReqRow[]));
+        if (pickContact && target.leadId) void sigList();
         const [res, orgRes] = await Promise.all([
           target.leadId ? api.get(`/clm/leads/${target.leadId}/agreement-applicable`) : null,
           needsOrg ? api.get('/clm/ctc-organisations') : null,
@@ -1094,10 +1098,13 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, pick
           : undefined;
         if (cancelled) return;
 
-        let leadSigs: Promise<SigReqRow[]> | undefined;
-        const sigRow = (id: number) => (leadSigs ??= api.get('/clm/signature-requests', { params: { lead_id: target.leadId } })
-          .then(r => (Array.isArray(r.data?.data) ? (r.data.data as SigReqRow[]) : []), () => [] as SigReqRow[]))
-          .then(list => list.find(r => Number(r.id) === id));
+        const sigRow = (id: number) => sigList().then(list => list.find(r => Number(r.id) === id));
+        const sentRows = pickContact && target.leadId ? (await sigList()).filter(r => !['draft', 'recalled'].includes(r.status)) : [];
+        if (cancelled) return;
+        const sentTo = (role: ShipRole): VaultESignSigner | undefined => {
+          const s = sentRows.flatMap(r => (r.signers ?? []) as { name?: string; email?: string; role?: string }[]).find(x => x.role === role && x.email);
+          return s ? { name: s.name ?? '', email: s.email! } : undefined;
+        };
         const entries: ShipEntry[] = rows.map(({ d, side }) => {
           const ok = sendableDoc(d);
           const sigId = sigIdOf(d);
@@ -1162,8 +1169,8 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, pick
         const usesConsignee = entries.some(e => e.doc.roles.includes('consignee'));
         const parties: Record<string, VaultESignParty> = {
           ...(org ? { [ORG]: { name: org.name, email: org.email ?? undefined, kind: 'Our Organization', sourceType: '', sourceId: org.code ?? undefined, isOrg: true } } : {}),
-          buyer: { name: cust?.name ?? '⚠ Customer not mapped', email: piSigner?.email ?? cust?.email ?? undefined, kind: 'Customer', sourceType: 'customer', sourceId: cust?.code ?? undefined },
-          ...(usesConsignee ? { consignee: { name: cons?.name ?? '⚠ Consignee not mapped', email: cons?.email ?? undefined, kind: 'Consignee', sourceType: 'consignee', sourceId: cons?.code ?? undefined } } : {}),
+          buyer: { name: cust?.name ?? '⚠ Customer not mapped', email: piSigner?.email ?? cust?.email ?? undefined, kind: 'Customer', sourceType: 'customer', sourceId: cust?.code ?? undefined, sentTo: sentTo('buyer') },
+          ...(usesConsignee ? { consignee: { name: cons?.name ?? '⚠ Consignee not mapped', email: cons?.email ?? undefined, kind: 'Consignee', sourceType: 'consignee', sourceId: cons?.code ?? undefined, sentTo: sentTo('consignee') } } : {}),
         };
 
         const send: ShipESign['send'] = async (docs, signers, boxes, edits) => {

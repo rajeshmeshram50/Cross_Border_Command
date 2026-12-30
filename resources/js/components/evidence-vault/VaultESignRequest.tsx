@@ -41,7 +41,7 @@ export type VaultESignDoc = {
   word?: (body?: VaultDocBody) => Promise<Blob>;
 };
 export type VaultESignEdits = Record<string, VaultDocBody>;
-export type VaultESignParty = { name: string; email?: string; kind: string; sourceType: string; sourceId?: string | number; isOrg?: boolean };
+export type VaultESignParty = { name: string; email?: string; kind: string; sourceType: string; sourceId?: string | number; isOrg?: boolean; sentTo?: VaultESignSigner };
 export type VaultESignSigner = { name: string; email: string };
 export type VaultESignRefs = {
   shipment?: string | null;
@@ -189,15 +189,24 @@ export default function VaultESignRequest(p: Props) {
       : s.email ? [{ name: s.name, email: s.email, primary: true }] : [];
     return { key: k, name: s.name, role: s.kind, code: s.sourceId !== undefined && s.sourceId !== null ? String(s.sourceId) : undefined, contacts };
   });
+  const mailOf = (v?: string) => String(v || '').trim().toLowerCase();
+  const ownKey = targets.flatMap(d => d.roles).find(k => p.parties[k]?.isOrg);
+  const ownMail = ownKey ? mailOf(emails[ownKey]) : '';
+  const pickLocked = Object.fromEntries(pickParties.flatMap(x => {
+    const to = p.parties[x.key].sentTo;
+    if (!to?.email || mailOf(to.email) === ownMail) return [];
+    const exact = x.contacts.findIndex(c => mailOf(c.email) === mailOf(to.email) && mailOf(c.name) === mailOf(to.name));
+    const at = exact >= 0 ? exact : x.contacts.findIndex(c => mailOf(c.email) === mailOf(to.email));
+    return at >= 0 ? [[x.key, at]] : [];
+  }));
   const pickInitial = Object.fromEntries(pickParties.flatMap(x => {
+    if (pickLocked[x.key] !== undefined) return [[x.key, pickLocked[x.key]]];
     const main = x.contacts.findIndex(c => c.primary && c.email);
     const at = main >= 0 ? main : x.contacts.findIndex(c => c.email);
     return at >= 0 ? [[x.key, at]] : [];
   }));
   const sendPicked = (picked: Record<string, CtcSignContact>) => {
-    const own = targets.flatMap(d => d.roles).find(k => p.parties[k]?.isOrg);
-    const mail = own ? String(emails[own] || '').trim().toLowerCase() : '';
-    const twin = mail ? pickParties.find(x => String(picked[x.key]?.email || '').trim().toLowerCase() === mail) : undefined;
+    const twin = ownMail ? pickParties.find(x => mailOf(picked[x.key]?.email) === ownMail) : undefined;
     if (twin) { toast.error('Select another contact', `Our Organization and ${twin.name} have the same email — each signer needs a different email.`); return; }
     void send(picked);
   };
@@ -491,7 +500,7 @@ export default function VaultESignRequest(p: Props) {
           onResend={ready ? () => { setReasonOpen(false); startSend(); } : undefined} />
       )}
       {pickOpen && (
-        <CtcSignatoryPicker code={r.opportunity || r.shipment || ''} title={targets.length === 1 ? targets[0].title : `${targets.length} documents`} parties={pickParties} initial={pickInitial}
+        <CtcSignatoryPicker code={r.opportunity || r.shipment || ''} title={targets.length === 1 ? targets[0].title : `${targets.length} documents`} parties={pickParties} initial={pickInitial} locked={Object.keys(pickLocked)}
           busy={sending} zIndex={(p.zIndex ?? 9080) + 40} onClose={() => { if (!sending) setPickOpen(false); }} onSend={sendPicked} />
       )}
     </ESignRequest>
