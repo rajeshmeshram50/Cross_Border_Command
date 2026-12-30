@@ -1,6 +1,6 @@
 /**
  * MasterPopup: shared popup frame (header / body / footer) plus the pieces used inside it.
- * Sizes: list 1240 (default), form 860, wide 1040, medium 784, narrow 560. Escape closes the top popup.
+ * Sizes: list 1240 (default), form 860, wide 1040, medium 784, narrow 560, full (the whole window). Escape closes the top popup.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,27 +9,30 @@ import { usePopupSwap } from './usePopupSwap';
 import './tokens.css';
 import './MasterPopup.css';
 
-export type MasterPopupSize = 'list' | 'form' | 'wide' | 'medium' | 'narrow';
+export type MasterPopupSize = 'list' | 'form' | 'wide' | 'medium' | 'narrow' | 'full';
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
 
 const ICON_X = MasterIcon.x(null);
+const ICON_BACK = MasterIcon.arrowLeft(null, 2.6);
 
 /** 40px popup footer button. Default = white Cancel style; `primary` = teal.
  *  `busy`: its request is running, so it is locked and a spinner takes the icon's place. */
-export function MasterPopupButton({ primary, busy, disabled, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; busy?: boolean }) {
+export function MasterPopupButton({ primary, soft, busy, disabled, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; /** Light teal instead of grey, e.g. Export. */ soft?: boolean; busy?: boolean }) {
   return (
     <button type="button" {...rest} disabled={disabled || busy} aria-busy={busy || undefined}
-      className={cx('mk-pop-btn', primary ? 'mk-pop-btn--primary' : 'mk-pop-btn--ghost', busy && 'is-busy', className)}>
+      className={cx('mk-pop-btn', primary ? 'mk-pop-btn--primary' : 'mk-pop-btn--ghost', soft && 'is-soft', busy && 'is-busy', className)}>
       {busy && <span className="mk-spin" aria-hidden="true" />}
       {children}
     </button>
   );
 }
 
-export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHeader, width, zIndex, busy, onClose, stages, headerActions, footerStart, footer, className, children }: {
+export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHeader, width, zIndex, busy, onClose, stages, headerActions, headerBelow, footerStart, footer, className, children }: {
   /** Before the close button in the header. */
   headerActions?: ReactNode;
+  /** Second row of the header, e.g. MasterPopupFacts. */
+  headerBelow?: ReactNode;
   /** Use the taller form header on a list-size popup. */
   formHeader?: boolean;
   /** Stacking order of the overlay, for a popup opened over another full-screen layer. */
@@ -79,9 +82,9 @@ export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHea
   }, [busy, onClose]);
 
   return createPortal(
-    <div ref={setOv} className={cx('mk-pop-ov', isForm && 'is-form')} style={zIndex ? { zIndex } : undefined}>
+    <div ref={setOv} className={cx('mk-pop-ov', isForm && 'is-form', size === 'full' && 'is-full')} style={zIndex ? { zIndex } : undefined}>
       <div className={cx('mk-pop', size !== 'list' && `mk-pop--${size}`, !!stages && 'has-stages', className)} style={width ? { maxWidth: `min(${width}px, calc(100vw - 32px))` } : undefined} role="dialog" aria-modal="true" aria-label={title}>
-        <MasterPopupHeader form={isForm || formHeader} icon={icon} title={titleTag ? <span className="mk-pop-hd__tline">{title}{titleTag}</span> : title} sub={sub} onClose={onClose} busy={busy} actions={headerActions} />
+        <MasterPopupHeader form={isForm || formHeader || size === 'full'} icon={icon} title={titleTag ? <span className="mk-pop-hd__tline">{title}{titleTag}</span> : title} sub={sub} onClose={onClose} busy={busy} actions={headerActions} below={headerBelow} back={size === 'full'} />
         {stages && <div className="mk-pop-stages" inert={busy || undefined}>{stages}</div>}
         {/* inert: while saving, nothing in the body takes a click, focus or key (not even a scrolled-down row). */}
         <div className="mk-pop-bd" inert={busy || undefined}>
@@ -95,8 +98,12 @@ export function MasterPopup({ title, titleTag, sub, icon, size = 'list', formHea
 }
 
 /** Popup header on its own, for a page-built frame. `actions`: buttons before the close button. */
-export function MasterPopupHeader({ icon, title, sub, onClose, busy, form, actions }: {
+export function MasterPopupHeader({ icon, title, sub, onClose, busy, form, actions, below, back }: {
   icon: ReactNode; title: ReactNode; sub?: ReactNode; onClose: () => void; busy?: boolean; form?: boolean; actions?: ReactNode;
+  /** A second row inside the header. */
+  below?: ReactNode;
+  /** Back arrow instead of the cross. */
+  back?: boolean;
 }) {
   return (
     <div className={cx('mk-pop-hd', form && 'is-form')}>
@@ -106,7 +113,43 @@ export function MasterPopupHeader({ icon, title, sub, onClose, busy, form, actio
         {sub && <div className="mk-pop-hd__sub">{sub}</div>}
       </div>
       {actions && <div className="mk-pop-hd__acts">{actions}</div>}
-      <button type="button" className="mk-pop-hd__x" onClick={onClose} disabled={busy} aria-label="Close">{ICON_X}</button>
+      <button type="button" className="mk-pop-hd__x" onClick={onClose} disabled={busy} aria-label={back ? 'Back' : 'Close'}>{back ? ICON_BACK : ICON_X}</button>
+      {below}
+    </div>
+  );
+}
+
+type FactTone = 'cyan' | 'amber' | 'green';
+/** Header row of a full-screen popup (pass as `headerBelow`): a box per detail, then one box with the totals and the overall progress. */
+export function MasterPopupFacts({ items, stats, progress }: {
+  items: { icon: ReactNode; label: string; value?: string; tone?: FactTone }[];
+  stats: { label: string; value: number; tone?: FactTone }[];
+  /** 0-100 */
+  progress: number;
+}) {
+  return (
+    <div className="mk-pop-facts">
+      {items.map(i => (
+        <div key={i.label} className="mk-pop-fact"><small>{i.icon}<span>{i.label}</span></small><b className={i.tone && `is-${i.tone}`} title={i.value}>{i.value || '—'}</b></div>
+      ))}
+      <div className="mk-pop-fact mk-pop-facts__sum">
+        {stats.map(s => <span key={s.label}><small>{s.label}</small><b className={s.tone && `is-${s.tone}`}>{s.value}</b></span>)}
+        <span className="mk-pop-facts__prog"><span><small>Overall Progress</small><b className="is-green">{progress}%</b></span><i><i style={{ width: `${progress}%` }} /></i></span>
+      </div>
+    </div>
+  );
+}
+
+/** What the record belongs to, in the popup header (pass as `headerActions`); entries without a value are left out. */
+export function MasterPopupRefs({ title = 'Business Reference', items }: { title?: string; items: { icon: ReactNode; label: string; value?: string }[] }) {
+  return (
+    <div className="mk-pop-refs">
+      <small>{title}</small>
+      <div className="mk-pop-refs__row">
+        {items.filter(i => i.value).map(i => (
+          <div key={i.label} className="mk-pop-refs__it"><i>{i.icon}</i><span><small>{i.label}</small><b title={i.value}>{i.value}</b></span></div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -127,9 +170,17 @@ export function MasterPopupFooter({ start, busy, children }: { start?: ReactNode
   );
 }
 
-/** Footer note; shows a teal dot when no icon is given. */
-export function MasterPopupNote({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
-  return <span className="mk-pop-note">{icon ?? <i className="mk-pop-note__dot" />}{children}</span>;
+/** Footer note; shows a teal dot when no icon is given. `steps`: progress dots instead, [reached, all]. */
+export function MasterPopupNote({ icon, steps, plain, children }: { icon?: ReactNode; steps?: [number, number]; /** Text only: no pill, no icon. */ plain?: boolean; children: ReactNode }) {
+  if (plain) return <span className="mk-pop-ftxt">{children}</span>;
+  return (
+    <span className="mk-pop-note">
+      {steps
+        ? <span className="mk-pop-note__steps" aria-hidden="true">{Array.from({ length: steps[1] }, (_, i) => <i key={i} className={i < steps[0] ? 'is-on' : undefined} />)}</span>
+        : icon ?? <i className="mk-pop-note__dot" />}
+      {children}
+    </span>
+  );
 }
 
 /** Red required-field asterisk for use inside a note. */
@@ -139,7 +190,9 @@ export function MasterRequiredMark() {
 
 /** A card inside a popup: icon, uppercase title and an optional count. */
 export function MasterPopupCard({ icon, title, count, sub, subInline, actions, invalid, fieldKey, className, children }: {
-  icon: ReactNode; title: ReactNode; count?: number;
+  icon: ReactNode; title: ReactNode;
+  /** A number, or words ("2 products") in a light pill. */
+  count?: number | string;
   /** Small grey line under the title. */
   sub?: ReactNode;
   /** Show the sub on the title line, after a "|". */
@@ -159,7 +212,7 @@ export function MasterPopupCard({ icon, title, count, sub, subInline, actions, i
       <div className="mk-pop-card__bar">
         <span className="mk-pop-card__ico">{icon}</span>
         <span className={cx('mk-pop-card__tw', subInline && 'is-inline')}>
-          <span className="mk-pop-card__title">{title}{count != null && <span className="mk-pop-card__count">{count}</span>}</span>
+          <span className="mk-pop-card__title">{title}{count != null && <span className={cx('mk-pop-card__count', typeof count === 'string' && 'is-text')}>{count}</span>}</span>
           {sub && <span className="mk-pop-card__sub">{sub}</span>}
         </span>
         {actions && <span className="mk-pop-card__acts">{actions}</span>}
@@ -273,6 +326,63 @@ export function MasterChoice({ icon, tag, title, desc, points, selected, disable
   );
 }
 
+const GO = { next: MasterIcon.chevronRight(null, 2.4), open: MasterIcon.chevronDown(null, 2.4) };
+
+/** Row of MasterGateCard. `pointer`: the picked card points at the panel right under the row. */
+export function MasterGateCards({ cols, pointer, children }: { cols: 2 | 3 | 4; pointer?: boolean; children: ReactNode }) {
+  return <div className={cx('mk-gates', `is-c${cols}`, pointer && 'has-pointer')}>{children}</div>;
+}
+
+/** Large card of a "choose first, then the form" popup. Its last line is `includes` (what the choice covers) or `cta`;
+ *  `children` (e.g. a picker) take that line's place, outside the card's own button. */
+export function MasterGateCard({ icon, title, desc, no, radio, includes, more, cta, selected, disabled, onSelect, children }: {
+  icon: ReactNode; title: string; desc: ReactNode;
+  /** Number in the corner. */
+  no?: number;
+  /** Shows a radio in the corner. */
+  radio?: boolean;
+  includes?: string[];
+  /** "+N" after `includes`. */
+  more?: number;
+  cta?: string;
+  selected?: boolean; disabled?: boolean; onSelect?: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div className={cx('mk-gate', selected && 'is-on', disabled && 'is-off')}>
+      <span className="mk-gate__wm" aria-hidden="true">{icon}</span>
+      <button type="button" className="mk-gate__btn" disabled={disabled} aria-pressed={selected} onClick={onSelect}>
+        <span className="mk-gate__top">
+          <span className="mk-gate__ico">{icon}</span>
+          <span className="mk-gate__t">{title}</span>
+          {no != null && <span className="mk-gate__no" aria-hidden="true">{String(no).padStart(2, '0')}</span>}
+          {radio && <span className="mk-gate__radio">{selected && ICON_TICK}</span>}
+        </span>
+        <span className="mk-gate__d">{desc}</span>
+        {includes && (
+          <span className="mk-gate__inc">
+            <small>Includes</small>
+            <span>{includes.join(' · ')}{!!more && <> · <b>+{more}</b></>}</span>
+            <i>{selected ? GO.open : GO.next}</i>
+          </span>
+        )}
+        {cta && !children && <span className="mk-gate__cta">{cta}{!disabled && (selected ? GO.open : GO.next)}</span>}
+      </button>
+      {children && <div className="mk-gate__in">{children}</div>}
+    </div>
+  );
+}
+
+/** Numbered heading of one step inside a popup card; a tick once it is `done`. */
+export function MasterGateStep({ no, done, title, hint }: { no: number; done?: boolean; title: string; hint?: ReactNode }) {
+  return (
+    <div className={cx('mk-gstep', done && 'is-done')}>
+      <span className="mk-gstep__n">{done ? ICON_TICK : no}</span>
+      <span className="mk-gstep__t"><b>{title}</b>{hint && <small>{hint}</small>}</span>
+    </div>
+  );
+}
+
 /** Dashed help box in a popup card. `note`: small italic line at the end. */
 export function MasterPopupInfo({ title, icon, note, children }: { title: string; icon?: ReactNode; note?: ReactNode; children: ReactNode }) {
   return (
@@ -294,10 +404,10 @@ export function MasterPopupInfoItem({ tone, label, children }: { tone: 'ok' | 'n
   );
 }
 
-/** Empty state inside a popup card; without icon/title it is a small "no match" line. */
-export function MasterPopupEmpty({ icon, title, children }: { icon?: ReactNode; title?: ReactNode; children?: ReactNode }) {
+/** Empty state inside a popup card; without icon/title it is a small "no match" line. `line`: one row, under a table's entry row. */
+export function MasterPopupEmpty({ icon, title, line, children }: { icon?: ReactNode; title?: ReactNode; line?: boolean; children?: ReactNode }) {
   return (
-    <div className="mk-pop-empty">
+    <div className={cx('mk-pop-empty', line && 'is-line')}>
       {icon && <span className="mk-pop-empty__ico">{icon}</span>}
       {title && <b>{title}</b>}
       {children && <small>{children}</small>}

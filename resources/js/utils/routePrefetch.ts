@@ -92,6 +92,7 @@ const ROUTES: Record<string, () => Promise<unknown>> = {
   '/p2p/service-management':                () => import('../pages/p2p/p2p-master-management/service-management/ServiceManagement'),
   '/p2p/case-to-case':                      () => import('../pages/ModuleStubPage'),
   '/p2p/sourcing-tracker':                  () => import('../pages/p2p/procurement-management/sourcing-tracker/SourcingTracker'),
+  '/p2p/rfq':                               () => import('../pages/p2p/procurement-management/rfq/Rfq'),
   '/p2p/diagnosis':                         () => import('../pages/ModuleStubPage'),
   '/p2p/order':                             () => import('../pages/p2p/purchase-management/order/po-list/Order'),
   '/p2p/payment-request':                   () => import('../pages/p2p/payment-management/payment-request/PaymentRequestManagement'),

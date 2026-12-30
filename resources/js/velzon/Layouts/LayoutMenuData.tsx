@@ -127,7 +127,8 @@ const LEAF_DESC: Record<string, string> = {
   "p2p.supplier": "Manage supplier onboarding & compliance.",
   "p2p.service": "Manage services & service catalogue.",
   "p2p.bulk_sourcing": "Manage bulk sourcing requests.",
-  "p2p.sourcing_tracker": "Assign sourcing targets and manage Requests for Quotation (RFQs).",
+  "p2p.sourcing_tracker": "Assign sourcing targets and track product-wise sourcing progress.",
+  "p2p.rfq": "Create RFQs, map suppliers and compare quotations.",
   "p2p.case_to_case": "Manage request-based sourcing.",
   "p2p.order": "Create & track purchase orders.",
   "p2p.invoice": "Capture supplier invoices, match against POs, and track payment.",
@@ -214,6 +215,7 @@ const p2pLeafLink = (leafId: string): string => {
     case "p2p.diagnosis":     return "/p2p/diagnosis";
     case "p2p.bulk_sourcing": return "/p2p/bulk-sourcing";
     case "p2p.sourcing_tracker": return "/p2p/sourcing-tracker";
+    case "p2p.rfq":           return "/p2p/rfq";
     case "p2p.case_to_case":  return "/p2p/case-to-case";
     case "p2p.invoice":       return "/p2p/supplier-purchase-invoice";
     case "p2p.order":         return "/p2p/order";

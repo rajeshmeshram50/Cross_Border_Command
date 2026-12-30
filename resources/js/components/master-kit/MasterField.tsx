@@ -115,16 +115,18 @@ export function MasterFieldSkeleton({ label = 60, height = 38 }: { label?: numbe
 }
 
 /** Small status line under a box. */
-export function MasterAutoInput({ value, tag = 'AUTO', label, placeholder }: {
+export function MasterAutoInput({ value, tag = 'AUTO', dot, label, placeholder }: {
   value: string; tag?: string; label?: string;
+  /** A status: a coloured dot before the value, instead of the tag. */
+  dot?: 'teal' | 'green' | 'red';
   /** Shown greyed (with a grey tag) until there is a value. */
   placeholder?: string;
 }) {
   return (
-    <div className={cx('mk-auto', placeholder != null && !value && 'is-empty')}>
+    <div className={cx('mk-auto', dot && `is-dot is-${dot}`, placeholder != null && !value && 'is-empty')}>
       <input className="mk-auto__in" value={value} placeholder={placeholder} readOnly tabIndex={-1} aria-label={label ? `${label} (generated automatically)` : undefined}
         onMouseDown={e => e.preventDefault()} />
-      <span className="mk-auto__tag" aria-hidden="true">{tag}</span>
+      {!dot && <span className="mk-auto__tag" aria-hidden="true">{tag}</span>}
     </div>
   );
 }
@@ -158,8 +160,9 @@ export function MasterPriceInput({ currency, currencies, onCurrency, ...rest }: 
   );
 }
 
-export function MasterDateField(props: ComponentProps<typeof MasterDatePicker>) {
-  return <div className="mk-date"><MasterDatePicker {...props} /></div>;
+/** `iconStart`: the calendar icon before the date, and no clear button (for a required date). */
+export function MasterDateField({ iconStart, ...props }: ComponentProps<typeof MasterDatePicker> & { iconStart?: boolean }) {
+  return <div className={cx('mk-date', iconStart && 'is-start')}><MasterDatePicker {...props} /></div>;
 }
 
 /* ── File chooser ── */

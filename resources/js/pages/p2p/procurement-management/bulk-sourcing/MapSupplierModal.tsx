@@ -7,6 +7,7 @@ import { MasterSelect } from '../../../../components/ui/MasterSelect';
 import { MasterMultiSelect } from '../../../../components/ui/MasterMultiSelect';
 import { SegmentTags } from './SegmentTags';
 import { useModalGuard } from './useModalGuard';
+import { loadSuppliers } from '../sourcing-tracker/useLookups';
 import SupplierPriceFields, { emptyPrice, priceErrors, pricePayload, rateOf, type PriceDraft, type PriceMasters } from './SupplierPriceFields';
 import Tooltip from '../../../../components/ui/Tooltip';
 import './bulk-sourcing.css';
@@ -170,7 +171,7 @@ export default function MapSupplierModal({ product, targetId, productId, editSup
   const [price, setPrice] = useState<PriceDraft>(emptyPrice());
   const [priceTried, setPriceTried] = useState(false);
 
-  useEffect(() => { api.get<{ data: SupplierMaster[] }>('/p2p/suppliers').then(r => setSuppliers(r.data?.data ?? [])).catch(() => {}); }, []);
+  useEffect(() => { loadSuppliers<SupplierMaster>().then(setSuppliers).catch(() => {}); }, []);
   useEffect(() => {
     setMastersLoading(true);
     api.get<{ data: FormMasters }>('/p2p/form-masters').then(r => {

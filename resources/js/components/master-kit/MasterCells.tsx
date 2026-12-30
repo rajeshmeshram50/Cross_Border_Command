@@ -51,6 +51,11 @@ export function MkTwoLine({ title, sub, center, children }: { title?: ReactNode;
   return <div className={cx('mk-2l', center && 'is-center')}>{title != null && <b>{title}</b>}{children}{sub != null && <small>{sub}</small>}</div>;
 }
 
+/** Grand total of a row in a filled teal box. */
+export function MkTotal({ label = 'Total', children }: { label?: string; children: ReactNode }) {
+  return <span className="mk-total"><small>{label}</small><b>{children}</b></span>;
+}
+
 /** Small pieces side by side. */
 export function MkRow({ children }: { children: ReactNode }) {
   return <span className="mk-row">{children}</span>;
@@ -95,7 +100,7 @@ export function MkPill({ tone = 'teal', dot, type, icon, title, children }: {
 /** Small badge; renders as a button when onClick is given. */
 export function MkBadge({ tone = 'solid', dot, title, onClick, children }: {
   /** 'solid' = filled teal gradient; the others are outlined tints. */
-  tone?: 'solid' | 'teal' | 'green' | 'red' | 'crimson';
+  tone?: 'solid' | 'teal' | 'green' | 'red' | 'crimson' | 'amber';
   dot?: boolean;
   title?: string;
   onClick?: () => void;
@@ -240,15 +245,17 @@ export function MkLineSep() {
 }
 
 /** A product or service: generic name and kind, then code, HSN / SAC and GST. */
-export function MkItem({ icon, name, generic, kind, code, taxLabel = 'HSN', tax, gst }: {
-  icon: ReactNode; name: string; generic?: string;
+export function MkItem({ icon, name, generic, genericIcon, genericMax = 30, kind, code, taxLabel = 'HSN', tax, gst }: {
+  icon: ReactNode; name: string; generic?: string; genericIcon?: ReactNode;
+  /** Letters of the generic name shown before it is cut. */
+  genericMax?: number;
   /** Kind of service, e.g. "Facility Services". */
   kind?: string;
   code?: string; taxLabel?: 'HSN' | 'SAC'; tax?: string; gst?: number | null;
 }) {
   return (
     <MkEntity icon={icon} title={name} fit>
-      {(generic || kind) && <MkLine>{generic && <MkLine teal><MkClip text={generic} max={30} /></MkLine>}{generic && kind && <MkLineSep />}{kind}</MkLine>}
+      {(generic || kind) && <MkLine>{generic && <MkLine teal icon={genericIcon}><MkClip text={generic} max={genericMax} /></MkLine>}{generic && kind && <MkLineSep />}{kind}</MkLine>}
       <MkLine kv>
         {code && <MkCodeChip>{code}</MkCodeChip>}<em>{taxLabel}</em>{tax || '—'}
         {gst != null && <><MkLineSep /><em>GST</em>{gst}%</>}

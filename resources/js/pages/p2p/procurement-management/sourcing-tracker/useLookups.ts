@@ -13,6 +13,14 @@ export type Lookups = {
   reload: () => void;
 };
 
+/** Every Supplier Master supplier. The server sends them in pages (at most 200 a page). */
+export async function loadSuppliers<T>(signal?: AbortSignal): Promise<T[]> {
+  const read = (page: number) => api.get<{ data: T[]; pagination: { last_page: number } }>('/p2p/suppliers', { signal, params: { per_page: 200, page } }).then(r => r.data);
+  const first = await read(1);
+  const rest = await Promise.all(Array.from({ length: first.pagination.last_page - 1 }, (_, i) => read(i + 2)));
+  return [first, ...rest].flatMap(p => p.data);
+}
+
 const FRESH_MS = 60_000;
 
 /** The Product Master and team lists of the Assign popup. `warm`: load them now, ahead of the popup. */

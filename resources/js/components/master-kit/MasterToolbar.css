@@ -52,6 +52,9 @@
 }
 .mk-tab.is-on .mk-tab__ico { transform: none; background: rgba(255, 255, 255, .24); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
 .mk-tab.is-on .mk-tab__cnt { color: #fff; background: rgba(255, 255, 255, .25); border-color: rgba(255, 255, 255, .4); }
+.mk-tab__note { padding: 4px 7px; border: 1px solid #e2e8f0; border-radius: 999px; background: #f1f5f9; font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #64748b; }
+.mk-tab:disabled { color: #5f7d8b; background: transparent; opacity: .55; cursor: not-allowed; }
+.mk-tab:disabled .mk-tab__ico { transform: none; background: linear-gradient(135deg, #94a3b8, #cbd5e1); box-shadow: none; }
 
 /* ── Filters button ── */
 .mk-fbtn {
@@ -119,7 +122,7 @@
   .mk-tabs { flex: 1 1 100%; overflow-x: auto; }
   /* Tabs share the tray: no icon tile, labels truncated. */
   .mk-tab { flex: 1 1 0; min-width: 0; justify-content: center; gap: 6px; padding: 0 8px; }
-  .mk-tab__ico, .mk-tab__sub { display: none; }
+  .mk-tab__ico, .mk-tab__sub, .mk-tab__note { display: none; }
   .mk-tab__lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .mk-fbtn__lbl { display: none; }
 }
@@ -162,6 +165,7 @@
 .mk-stab.is-on .mk-stab__ico { color: #fff; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 3px 8px -2px rgba(8, 145, 178, .5); }
 .mk-stab__n { padding: 3px 9px; border: 1px solid #dde6ea; border-radius: 999px; background: #eef3f5; font-size: 10px; font-weight: 700; letter-spacing: .06em; color: #84a0ab; }
 .mk-stab__n--txt { font-size: 10.5px; }
+.mk-tight .mk-stab__n--txt { font-size: 8.5px; }
 .mk-stab.is-on .mk-stab__n { border: 1.5px solid #67e8f9; background: linear-gradient(135deg, #d0fbff, #a8f1fa); color: #0e7490; box-shadow: 0 2px 6px -1px rgba(8, 145, 178, .32); }
 [data-bs-theme="dark"] .mk-stabs { box-shadow: inset 0 -1px 0 rgba(34, 211, 238, .14); }
 [data-bs-theme="dark"] .mk-stab { color: #6b86a0; }
@@ -185,6 +189,9 @@
 
 [data-bs-theme="dark"] .mk-tab.is-on { background: linear-gradient(120deg, #0b4f63, var(--mk-teal-700) 55%, var(--mk-teal-600)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 8px 18px -10px rgba(0, 0, 0, .6); }
 [data-bs-theme="dark"] .mk-tab:not(.is-on) .mk-tab__ico { color: #67e8f9; background: rgba(34, 211, 238, .12); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-tab__note { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .06); color: #94a8bb; }
+[data-bs-theme="dark"] .mk-tab:disabled:not(.is-on) { color: #9cc3cf; background: transparent; }
+[data-bs-theme="dark"] .mk-tab:disabled:not(.is-on) .mk-tab__ico { color: #94a8bb; background: rgba(255, 255, 255, .06); box-shadow: none; }
 
 .mk-tbtitle { flex: 0 1 auto; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 8px 0 4px; }
 .mk-toolbar:has(> .mk-tbtitle) .mk-toolbar__tools { justify-content: flex-end; }

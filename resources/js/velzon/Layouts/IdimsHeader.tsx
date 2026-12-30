@@ -28,6 +28,7 @@ const PERM_ALIAS: Record<string, string> = {
   'hr.devices': 'hr.attendance',
   'p2p.advance_refund': 'p2p.order',
   'p2p.invoice': 'p2p.order',
+  'p2p.rfq': 'p2p.sourcing_tracker',
   'master.product_flags': 'master.warehouse_master',
   ...Object.fromEntries(CREDVAULT_GROUPS.flatMap(g => g.children.map(l => [l.id, 'credentials-vault']))),
 };
@@ -98,7 +99,8 @@ const LEAF_DESC: Record<string, string> = {
   'p2p.supplier': 'Manage supplier onboarding & compliance.',
   'p2p.service': 'Manage services & service catalogue.',
   'p2p.bulk_sourcing': 'Manage bulk sourcing requests.',
-  'p2p.sourcing_tracker': 'Assign sourcing targets and manage Requests for Quotation (RFQs).',
+  'p2p.sourcing_tracker': 'Assign sourcing targets and track product-wise sourcing progress.',
+  'p2p.rfq': 'Create RFQs, map suppliers and compare quotations.',
   'p2p.case_to_case': 'Manage request-based sourcing.',
   'p2p.order': 'Create & track purchase orders.',
   'p2p.invoice': 'Capture supplier invoices, match against POs, and track payment.',
@@ -222,6 +224,7 @@ function p2pLeafPath(id: string): string {
     case 'p2p.diagnosis':     return '/p2p/diagnosis';
     case 'p2p.bulk_sourcing': return '/p2p/bulk-sourcing';
     case 'p2p.sourcing_tracker': return '/p2p/sourcing-tracker';
+    case 'p2p.rfq':           return '/p2p/rfq';
     case 'p2p.case_to_case':  return '/p2p/case-to-case';
     case 'p2p.invoice':       return '/p2p/supplier-purchase-invoice';
     case 'p2p.order':         return '/p2p/order';
@@ -1393,7 +1396,7 @@ const P2P_QUICK: P2pEntry[] = [
   { label: 'Product Vs Supplier Tracker', desc: 'Product Vs Supplier Tracker — opens Product Management', leaf: 'p2p.product', d: '<polyline points="17 3 21 7 17 11"/><line x1="21" y1="7" x2="9" y2="7"/><polyline points="7 13 3 17 7 21"/><line x1="3" y1="17" x2="15" y2="17"/>' },
   { label: 'Procurement to Inventory Tracker', desc: 'Manage and track all inventory records through a single tracker.', sw: 2.2, d: P2P_D.pkg },
   { label: 'Create New Procurement', sw: 2.6, d: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>' },
-  { label: 'Create RFQ', desc: 'Create a Request for Quotation (RFQ)', leaf: 'p2p.sourcing_tracker', sw: 2.2, d: P2P_D.doc + '<line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/>' },
+  { label: 'Create RFQ', desc: 'Create a Request for Quotation (RFQ)', leaf: 'p2p.rfq', path: '/p2p/rfq?create=1', sw: 2.2, d: P2P_D.doc + '<line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/>' },
   { label: 'Create PO', leaf: 'p2p.order', sw: 2.1, d: P2P_D.doc + '<line x1="12" y1="13" x2="12" y2="17"/><line x1="10" y1="15" x2="14" y2="15"/>' },
   { label: 'Physical Inspection', d: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>' },
   { label: 'Create SPI', leaf: 'p2p.invoice', d: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>' },
@@ -1409,7 +1412,8 @@ const P2P_MASTER: P2pEntry[] = [
 const P2P_STAGES: { key: string; label: string; c: string; bg: string; items: P2pEntry[] }[] = [
   { key: 'amber', label: 'Procurement Management', c: P2P_C.amber, bg: P2P_C.amberBg, items: [
     { label: 'Unified Procurements Tracker', desc: 'All procurements in one place', d: '<polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/>' },
-    { label: 'Sourcing Management', desc: 'Assign sourcing and manage RFQs', leaf: 'p2p.sourcing_tracker', d: '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><polyline points="8 11 10 13 14 9"/>' },
+    { label: 'Sourcing Target Management', desc: 'Assign and track sourcing targets', leaf: 'p2p.sourcing_tracker', d: '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><polyline points="8 11 10 13 14 9"/>' },
+    { label: 'Request for Quotations (RFQ)', desc: 'Create RFQs and compare quotations', leaf: 'p2p.rfq', d: P2P_D.doc + '<line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>' },
     { label: 'Journey: Procure to Pay (P2P)', desc: 'Follow each procurement to payment', leaf: 'p2p.case_to_case', d: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>' },
   ] },
   { key: 'teal', label: 'Purchase Management', c: P2P_C.teal, bg: P2P_C.tealBg, items: [

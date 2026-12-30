@@ -53,7 +53,9 @@ export type MasterTab<K extends string = string> = {
   icon: ReactNode;
   /** Shown in the pill after the label; hidden when undefined or null. */
   count?: number | null;
-  /** Shown but not clickable (e.g. a tab that is coming soon). */
+  /** Small capitals pill after the label, e.g. "Coming soon"; hidden on phones. */
+  note?: string;
+  /** Greyed out and not clickable (e.g. a tab that is coming soon). */
   disabled?: boolean;
 };
 
@@ -71,6 +73,7 @@ export function MasterTabs<K extends string>({ tabs, value, onChange, ariaLabel 
           <button key={t.key} type="button" role="tab" aria-selected={on} className={cx('mk-tab', on && 'is-on')} disabled={t.disabled} onClick={() => { if (!on) onChange(t.key); }}>
             <span className="mk-tab__ico">{t.icon}</span>
             <span className="mk-tab__lbl">{t.label}{t.sub && <span className="mk-tab__sub">{t.sub}</span>}</span>
+            {t.note && <span className="mk-tab__note">{t.note}</span>}
             {t.count != null && <span className="mk-tab__cnt">{t.count}</span>}
           </button>
         );

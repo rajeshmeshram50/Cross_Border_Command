@@ -161,14 +161,14 @@ export function AttachmentCell({ c, name, note, brief, replace, onRemove }: { c?
   return <FileCell name={file} note={note} onView={run(openAttachment, 'open')} onDownload={run(downloadAttachment, 'download')} replace={replace} onRemove={onRemove} />;
 }
 
-/** Dashed "Click to upload" box: a click offers Upload file or Take photo, and a file can be dropped on it. `look`: in a product row, across a form, or a document card. */
-export function UploadBox({ look, title, sub, ...rule }: UploadRule & { look: 'row' | 'wide' | 'card'; title: ReactNode; sub: string }) {
+/** Dashed "Click to upload" box: a click offers Upload file or Take photo, and a file can be dropped on it. `look`: in a product row, a small button, across a form, or a document card. */
+export function UploadBox({ look, title, sub, ...rule }: UploadRule & { look: 'row' | 'button' | 'wide' | 'card'; title: ReactNode; sub?: string }) {
   const { take, button, menu } = useUploadMenu(rule);
   return <div className={`mk-stm-up is-${look}`}><MasterDropzone title={title} sub={sub} menu={button} onFiles={files => take(files[0])} />{menu}</div>;
 }
 
-/** The attachment field of a product. */
-export function AttachmentField({ c, name, wide, onChange }: { c?: Clarity; name: string; wide?: boolean; onChange: (c?: Clarity) => void }) {
+/** The attachment field of a product. `button`: a small button with this text instead of the box. */
+export function AttachmentField({ c, name, wide, button, onChange }: { c?: Clarity; name: string; wide?: boolean; button?: string; onChange: (c?: Clarity) => void }) {
   const rule: UploadRule = { ...ATTACHMENT, subject: 'Attachment', onPick: file => onChange({ type: 'pdf', value: '', file }) };
   const remove = () => onChange(undefined);
   if (c && c.type === 'pdf') return <div className={`mk-stm-up is-${wide ? 'wide' : 'row'}`}><AttachmentCell c={c} name={name} note={wide ? 'Uploaded' : undefined} replace={rule} onRemove={remove} /></div>;
@@ -179,6 +179,7 @@ export function AttachmentField({ c, name, wide, onChange }: { c?: Clarity; name
       </span>
     );
   }
+  if (button) return <UploadBox look="button" {...rule} title={button} />;
   return (
     <UploadBox look={wide ? 'wide' : 'row'} {...rule}
       title={wide ? <>Click to upload <span>specification, drawing or reference</span></> : 'Click to upload'}

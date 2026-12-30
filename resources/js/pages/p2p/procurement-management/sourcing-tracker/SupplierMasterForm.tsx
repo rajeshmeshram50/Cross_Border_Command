@@ -43,7 +43,7 @@ type Props = {
   noun?: string;
   /** Popup title before "· Domestic"; default "Supplier Master". */
   heading?: string;
-  /** Every gap 8px (the kit's mk-tight). */
+  /** The RFQ look: every gap 8px (the kit's mk-tight), and Edit without the price's last date. */
   tight?: boolean;
   pool: MasterSupplier[] | null;
   reloadPool: () => Promise<MasterSupplier[]>;
@@ -134,7 +134,7 @@ export default function SupplierMasterForm({ scope, product, loadMapped, noun = 
     const quote = intl ? { origin: scope, price: amount, currency: cur, exchange_rate: toNum(fx) } : { origin: scope, price: amount, gst_percentage: Number(gst) };
     onSave({
       supplierName: sup.name ?? '',
-      body: edit ? { ...quote, valid_till: validTill || null } : { supplier_id: sup.id, ...quote },
+      body: edit ? { ...quote, ...(!tight && { valid_till: validTill || null }) } : { supplier_id: sup.id, ...quote },
     });
   };
 
@@ -146,7 +146,7 @@ export default function SupplierMasterForm({ scope, product, loadMapped, noun = 
   );
 
   // The date already saved may have passed; it can stay, or a new one is picked here.
-  const validField = edit && (
+  const validField = edit && !tight && (
     <MasterField label="Price Valid Till" error={serverErrors.valid_till} hint={validTill && validTill < todayIso() ? '(expired)' : undefined}>
       <span className="mk-stm-ctl is-tile">{MasterIcon.calendar(14)}<MasterDateField value={validTill} minDate={todayIso()} invalid={!!serverErrors.valid_till} placeholder="dd-mm-yyyy" onChange={setValidTill} /></span>
     </MasterField>
@@ -156,13 +156,13 @@ export default function SupplierMasterForm({ scope, product, loadMapped, noun = 
     <>
       {/* Escape closes the top popup: not this one while the wizard covers it. */}
       <MasterPopup formHeader width={1120} className={`mk-mt-pop mk-stm${tight ? ' mk-tight' : ''}`} icon={MasterIcon.userPlus(null)} busy={saving} onClose={() => { if (!adding) onClose(); }}
-        title={`${edit ? 'Edit Supplier Price' : heading} · ${intl ? 'International' : 'Domestic'}`}
+        title={`${edit ? (tight ? 'Edit Supplier' : 'Edit Supplier Price') : heading} · ${intl ? 'International' : 'Domestic'}`}
         sub={`${edit ? 'Update the price of this supplier' : intl ? 'Link an overseas supplier with its price in foreign currency' : 'Link an Indian supplier with price & GST'} for ${product.name}`}
         footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are fetched and locked</MasterPopupNote>}
         footer={<>
           {!edit && <MasterPopupButton onClick={onBack}>{MasterIcon.chevronLeft(14, 2.4)}Back</MasterPopupButton>}
           <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-          <MasterPopupButton primary busy={saving} onClick={save}>{!saving && MasterIcon.check(14, 2.6)}{saving ? 'Saving…' : edit ? 'Update Price' : 'Save'}</MasterPopupButton>
+          <MasterPopupButton primary busy={saving} onClick={save}>{!saving && MasterIcon.check(14, 2.6)}{saving ? 'Saving…' : edit && !tight ? 'Update Price' : 'Save'}</MasterPopupButton>
         </>}>
         <div className="mk-mt-form">
           {mastersFailed && <LoadFailed what={intl ? 'The currencies' : 'The GST rates'} onRetry={retryMasters} />}

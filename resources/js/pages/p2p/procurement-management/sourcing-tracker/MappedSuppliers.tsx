@@ -174,7 +174,7 @@ export default function MappedSuppliers({ targetCode, product, noun = 'product',
   const mapButton = canMap && <MasterPopupAction onClick={() => onMap()}>{MasterIcon.plus(13, 2.6)}Map Supplier</MasterPopupAction>;
 
   return (
-    <MasterPopup formHeader width={rowEdit ? 1160 : 1100} className={`mk-mt-pop mk-stm mk-stm-mapped${rowEdit ? ' mk-tight' : ''}`} icon={MasterIcon.userPlus(null)} title={`Mapped Suppliers · ${product.code || targetCode}`}
+    <MasterPopup formHeader width={1100} className={`mk-mt-pop mk-stm mk-stm-mapped${rowEdit ? ' mk-tight' : ''}`} icon={MasterIcon.userPlus(null)} title={`Mapped Suppliers · ${product.code || targetCode}`}
       sub={`${product.name} — ${rowEdit ? 'domestic & international suppliers mapped with price.' : 'suppliers mapped with price & GST.'}`}
       onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Changes apply to <b>{product.code || targetCode}</b></MasterPopupNote>}
@@ -186,7 +186,7 @@ export default function MappedSuppliers({ targetCode, product, noun = 'product',
           </MasterPopupEmpty>
         ) : (
           <MasterMapCard icon={MasterIcon.userPlus(null)} cardTitle="Mapped Suppliers" cardSub={rowEdit && rows?.length ? `${rows.length - intlCount} domestic · ${intlCount} international — suppliers who can supply this ${noun}` : `Suppliers who can supply this ${noun}, with price & GST`} action={mapButton}
-            rows={rows ?? []} rowKey={s => s.id} columns={columns} loading={!rows} unit="suppliers" hideNavWhenSinglePage match={match} searchPlaceholder={`Search supplier, code, state${rowEdit ? ', country' : ''} or contact…`}
+            rows={rows ?? []} rowKey={s => s.id} columns={columns} loading={!rows} unit="suppliers" hideNavWhenSinglePage={!rowEdit} match={match} searchPlaceholder={`Search supplier, code, state${rowEdit ? ', country' : ''} or contact…`}
             emptyTitle="No suppliers mapped yet" emptyText={canMap ? 'Use Map Supplier to link one from the Supplier Master or add a new one.' : 'The creator or the assignee maps suppliers here.'} />
         )}
       </div>

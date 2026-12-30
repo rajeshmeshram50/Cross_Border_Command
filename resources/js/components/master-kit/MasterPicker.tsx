@@ -21,6 +21,8 @@ export type MasterPickOption = {
   group?: string;
   groupIcon?: ReactNode;
   code?: string;
+  /** Second, softer ID after the code. */
+  code2?: string;
   /** Second line under the title in a single-select field once this option is picked. */
   sub?: string | null;
   /** Own line between the title and the detail line in the dropdown list. */
@@ -58,6 +60,7 @@ function Title({ o, softCode, children }: { o: MasterPickOption; softCode?: bool
     <span className="mk-pick__t">
       <b title={o.title}>{o.title}</b>
       {o.code && <span className={cx('mk-pick__code', softCode && 'is-soft')}>{o.code}</span>}
+      {o.code2 && <span className="mk-pick__code is-soft">{o.code2}</span>}
       {/* Same badge as the tables (MkPill): a dot, or the tag's own icon. */}
       {o.tag && <MkPill tone={o.tag.tone ?? 'teal'} dot={!o.tag.icon} icon={o.tag.icon} title={o.tag.title}>{o.tag.label}</MkPill>}
       {children}
@@ -84,7 +87,13 @@ function Status({ o }: { o: MasterPickOption }) {
   return o.status ? <span className={cx('mk-pick__st', !o.status.ok && 'is-no')}><i />{o.status.label}</span> : null;
 }
 
-export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, onMore, menuMinWidth, chipIcon, chipOwnIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, showEnd, tick, groupHint, chipCode, locked }: {
+export function MasterPicker({ options, selected, onChange, placeholder, groupTitle, searchPlaceholder, loading, disabled, emptyHint, emptyIcon, noun = 'item', onSearch, total, onMore, menuMinWidth, chipIcon, chipOwnIcon, showCount, single, softCode, flat, footer, snug, hideCount, groupIcon, rowStatus, keys, rows, menuClassName, pageSize, showIcon, searchCount, menuStart, searchable = true, rowIcon = true, showEnd, tick, groupHint, chipCode, locked, record, codeFirst, view }: {
+  /** Single pick: what the box shows for the picked option, e.g. the table's own MkItem; the box then has no frame. */
+  view?: ReactNode;
+  /** Single pick: the code comes before the name in the box. */
+  codeFirst?: boolean;
+  /** Single pick of a record: rows start with a radio and the IDs; the picked one is a chip with its `sub` beside it. */
+  record?: boolean;
   /** Multi-select: show each option's code after its name in the selected chips (e.g. the employee code). */
   chipCode?: boolean;
   /** Small grey note at the right of the list heading, e.g. what the row details are ("Department · Designation · Role"). */
@@ -295,13 +304,20 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
     <>
       {!locked && <>
       {/* Opens while loading too: the menu says so, instead of a dead box that ignores the click. */}
-      <button type="button" ref={trigRef} className={cx('mk-pick__trig', open && 'is-open')} disabled={disabled}
+      <button type="button" ref={trigRef} className={cx('mk-pick__trig', open && 'is-open', single && view != null && picked.length > 0 && 'has-view')} disabled={disabled}
         aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         <span className="mk-pick__val">
           {!picked.length
             ? <span className="mk-pick__ph">{loading && !options.length ? 'Loading…' : placeholder}</span>
+            : single && view ? view
+            : single && record ? (
+              <span className="mk-pick__rec" title={[picked[0].title, picked[0].code, picked[0].code2, picked[0].sub].filter(Boolean).join(' · ')}>
+                <span className="mk-pick__rec-c"><i>{initialsOf(picked[0])}</i><Title o={picked[0]} /></span>
+                {picked[0].sub && <small>{picked[0].sub}</small>}
+              </span>
+            )
             : single ? (
-              <span className={cx('mk-pick__one', !!picked[0].sub && 'has-sub')} title={picked[0].title}>
+              <span className={cx('mk-pick__one', !!picked[0].sub && 'has-sub', codeFirst && 'is-code1')} title={picked[0].title}>
                 {showIcon && (picked[0].icon ?? chipIcon) && <span className="mk-pick__one-ic">{picked[0].icon ?? chipIcon}</span>}
                 {picked[0].sub
                   ? <span className="mk-pick__one-t"><b>{picked[0].title}</b><small>{picked[0].sub}</small></span>
@@ -356,7 +372,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
       )}
 
       {open && !locked && createPortal(
-        <div ref={menuRef} className={cx('mk-pick__menu', flat && 'is-flat', menuClassName)} style={pos} role="listbox" aria-multiselectable={!single}>
+        <div ref={menuRef} className={cx('mk-pick__menu', flat && 'is-flat', record && 'is-record', menuClassName)} style={pos} role="listbox" aria-multiselectable={!single}>
           {searchable && (searchCount ? (
             <div className="mk-pick__hd">
               {searchBox}
@@ -392,6 +408,7 @@ export function MasterPicker({ options, selected, onChange, placeholder, groupTi
                       className={cx('mk-pick__opt', on && 'is-on', o.off && 'is-off', keys && i === act && 'is-act')}
                       onClick={() => toggle(o.value)} onMouseMove={keys ? () => setAct(i) : undefined}>
                       {!single && !tick && <span className="mk-pick__box">{CHECK}</span>}
+                      {record && <span className="mk-radio__dot"><i /></span>}
                       {rowIcon && <span className={cx('mk-pick__av mk-pick__av--lg', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>}
                       <span className="mk-pick__b"><Title o={o} softCode={softCode} />{o.desc && <span className="mk-pick__d" title={o.desc}>{o.desc}</span>}<Meta o={o} /></span>
                       {rowStatus && <Status o={o} />}

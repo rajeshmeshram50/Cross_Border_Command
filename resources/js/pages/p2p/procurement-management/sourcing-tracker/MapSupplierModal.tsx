@@ -17,6 +17,7 @@ import NewSupplierForm, { type NewSupplierValues } from './NewSupplierForm';
 import SupplierMasterForm, { type MasterSupplier } from './SupplierMasterForm';
 import { uploadP2pFile } from './upload';
 import { useAbort } from './useAbort';
+import { loadSuppliers } from './useLookups';
 import { useSaveGuard } from './useSaveGuard';
 
 /** A Supplier Master mapping's saved quote; its Edit changes only the price. */
@@ -57,7 +58,7 @@ export default function MapSupplierModal({ targetCode, product, edit, onClose, o
   const loadPool = useCallback(async () => {
     const signal = next();
     try {
-      const list = (await api.get<{ data: MasterSupplier[] }>('/p2p/suppliers', { signal })).data.data ?? [];
+      const list = await loadSuppliers<MasterSupplier>(signal);
       setPool(list);
       return list;
     } catch {
