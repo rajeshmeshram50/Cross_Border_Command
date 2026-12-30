@@ -13,6 +13,50 @@ class LeadActivity
     public const ACTION_ASSIGNED   = LeadAssignmentHistory::ACTION_ASSIGNED;
     public const ACTION_REASSIGNED = LeadAssignmentHistory::ACTION_REASSIGNED;
 
+    public const ACTION_KEY_MARKED          = 'key_opportunity_marked';
+    public const ACTION_KEY_REMOVED         = 'key_opportunity_removed';
+    public const ACTION_CONVERTED_QUALIFIED = 'converted_qualified';
+    public const ACTION_ACK_QUALIFIED       = 'ack_qualified';
+    public const ACTION_ACK_DISQUALIFIED    = 'ack_disqualified';
+    public const ACTION_ACK_CLARITY_PENDING = 'ack_clarity_pending';
+    public const ACTION_CUSTOMER_MAPPED     = 'customer_mapped';
+    public const ACTION_CUSTOMER_CHANGED    = 'customer_changed';
+    public const ACTION_CUSTOMER_REMOVED    = 'customer_removed';
+    public const ACTION_CONSIGNEE_MAPPED    = 'consignee_mapped';
+    public const ACTION_CONSIGNEE_CHANGED   = 'consignee_changed';
+    public const ACTION_CONSIGNEE_REMOVED   = 'consignee_removed';
+    public const ACTION_STAGE_COMPLETED     = 'stage_completed';
+    public const ACTION_REMARK_ADDED        = 'remark_added';
+    public const ACTION_WHATSAPP_CHANGED    = 'whatsapp_status_changed';
+
+    /** The same row for many leads in one insert (bulk actions such as convert to qualified). */
+    public static function logMany(User $actor, iterable $leads, string $action, callable $describe): void
+    {
+        $rows = [];
+        $now  = now();
+        foreach ($leads as $lead) {
+            $rows[] = [
+                'client_id'           => $lead->client_id,
+                'branch_id'           => $lead->branch_id,
+                'lead_id'             => (int) $lead->id,
+                'opp_code'            => $lead->opp_code,
+                'action'              => $action,
+                'assigned_by_user_id' => $actor->id,
+                'assigned_by_name'    => $actor->name,
+                'platform'            => $lead->platform,
+                'source'              => $lead->query_type,
+                'description'         => $describe($lead),
+                'created_at'          => $now,
+            ];
+        }
+        if (!$rows) return;
+        try {
+            foreach (array_chunk($rows, 500) as $chunk) LeadAssignmentHistory::insert($chunk);
+        } catch (\Throwable $e) {
+            Log::warning('LeadActivity bulk log failed: ' . $e->getMessage());
+        }
+    }
+
     public static function log(
         User $actor,
         Lead|int $lead,
@@ -62,6 +106,7 @@ class LeadActivity
                 'action'      => $r->action,
                 'description' => $r->description,
                 'actor'       => $r->assigned_by_name,
+                'actor_id'    => $r->assigned_by_user_id,
                 'platform'    => $r->platform,
                 'source'      => $r->source,
                 'old'         => $r->previous_user_id || $r->previous_name

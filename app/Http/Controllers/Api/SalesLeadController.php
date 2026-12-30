@@ -11,12 +11,15 @@ use App\Models\LeadAckReason;
 use App\Models\LeadAcknowledgement;
 use App\Models\LeadProduct;
 use App\Models\LeadProductSharedPrice;
+use App\Models\LeadRemark;
 use App\Models\LeadTaskManager;
 use App\Models\ProcurementProduct;
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Models\User;
 use App\Services\IndiaMartLeadSyncService;
+use App\Support\LeadActivity;
 use App\Support\PostalCode;
+use App\Support\SalesModuleAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -42,6 +45,18 @@ class SalesLeadController extends Controller
         'JO' => 'Jordan',        'LB' => 'Lebanon',       'IQ' => 'Iraq',
         'IR' => 'Iran',          'AF' => 'Afghanistan',   'NZ' => 'New Zealand',
     ];
+
+    public const STAGE_LABELS = [
+        1 => 'Inquiry Received',
+        2 => 'Lead Acknowledgement',
+        3 => 'Product Sourcing',
+        4 => 'Price Shared',
+        5 => 'Quotation vs PI',
+        6 => 'Victory',
+    ];
+
+    private const BUYING_PLAN_CUSTOM  = 'custom_date';
+    private const BUYING_PLAN_OPTIONS = ['within_1_month', '1_3_months', '3_6_months', 'more_than_6_months', 'not_decided', self::BUYING_PLAN_CUSTOM];
 
     public function index(Request $request)
     {
@@ -160,11 +175,22 @@ class SalesLeadController extends Controller
 
         $paginator = $q->paginate($perPage, ['*'], 'page', $page);
 
+        $spIds = collect($paginator->items())->pluck('salesperson_id')->filter()->unique()->values();
+        $spEmps = $spIds->isEmpty() ? collect() : Employee::query()
+            ->whereIn('user_id', $spIds)
+            ->with(['designation:id,name', 'primaryRole:id,name'])
+            ->get(['id', 'user_id', 'designation_id', 'primary_role_id'])
+            ->keyBy('user_id');
+        $spUserDesig = $spIds->isEmpty() ? collect() : User::withTrashed()->whereIn('id', $spIds)->pluck('designation', 'id');
+
         foreach ($paginator->items() as $lead) {
             $lead->setAttribute('read_only', \App\Support\SalesVisibility::isReadOnlyLead(
                 $user,
                 $lead->salesperson_id ? (int) $lead->salesperson_id : null,
             ));
+            $emp = $lead->salesperson_id ? $spEmps->get($lead->salesperson_id) : null;
+            $lead->setAttribute('salesperson_designation', $emp?->designation?->name ?: ($spUserDesig[$lead->salesperson_id] ?? null ?: null));
+            $lead->setAttribute('salesperson_primary_role', $emp?->primaryRole?->name);
         }
 
         $addrCountries = collect($paginator->items())
@@ -230,6 +256,14 @@ class SalesLeadController extends Controller
         return response()->json($response);
     }
 
+    /** ISO code of the country the list shows for a lead. */
+    private const EFFECTIVE_COUNTRY_SQL = "UPPER(COALESCE((
+            SELECT mc.iso_code FROM customer_addresses ca
+              JOIN master_countries mc ON LOWER(mc.name) = LOWER(TRIM(ca.country))
+             WHERE ca.customer_id = leads.customer_id AND ca.is_primary = true AND TRIM(COALESCE(ca.country, '')) <> ''
+             LIMIT 1
+        ), leads.sender_country_iso))";
+
     private function applyListFilters($q, Request $request): void
     {
         $applyFacet = function (string $column, string $param) use ($q, $request) {
@@ -250,48 +284,25 @@ class SalesLeadController extends Controller
             if ($assigned) $q->whereNotNull('salesperson_id');
             else           $q->whereNull('salesperson_id');
         }
+        /* Same stage the list shows: lead_stage_id held to 1..6 (no stage = 1). A legacy 8 means Victory (6). */
         $stageParam = $request->query('lead_stage_id');
         $stageVals  = is_array($stageParam)
             ? array_values(array_filter($stageParam, fn ($x) => $x !== null && $x !== ''))
             : (($stageParam !== null && $stageParam !== '') ? [(string) $stageParam] : []);
+        $stageVals = array_values(array_unique(array_filter(
+            array_map(fn ($v) => (int) $v === 8 ? 6 : (int) $v, $stageVals),
+            fn ($v) => $v >= 1 && $v <= 6,
+        )));
         if (count($stageVals)) {
-            $stageVals    = array_map('strval', $stageVals);
-            $plain        = array_values(array_diff($stageVals, ['6', '8']));
-            $wantPiSent   = in_array('6', $stageVals, true);
-            $wantShipment = in_array('8', $stageVals, true);
-            $q->where(function ($outer) use ($plain, $wantPiSent, $wantShipment) {
-                if (count($plain)) {
-                    $outer->orWhereIn('lead_stage_id', $plain);
-                }
-                if ($wantPiSent) {
-                    $outer->orWhere(function ($w) {
-                        $w->where(function ($p) {
-                            $p->whereExists(function ($s) {
-                                $s->selectRaw('1')->from('clm_signature_requests')
-                                  ->whereColumn('clm_signature_requests.lead_id', 'leads.id')
-                                  ->where('clm_signature_requests.document_type', \App\Models\ClmSignatureRequest::DOC_PROFORMA_INVOICE);
-                            })->orWhereExists(function ($s) {
-                                $s->selectRaw('1')->from('proforma_invoices')
-                                  ->whereColumn('proforma_invoices.opp_id', 'leads.id')
-                                  ->where('proforma_invoices.status', '!=', \App\Models\ProformaInvoice::STATUS_CANCELLED)
-                                  ->whereNotNull('proforma_invoices.emailed_at');
-                            });
-                        })
-                        ->whereNotExists(function ($s) {
-                            $s->selectRaw('1')->from('shipment_orders')
-                              ->whereColumn('shipment_orders.lead_id', 'leads.id');
-                        });
-                    });
-                }
-                if ($wantShipment) {
-                    $outer->orWhereExists(function ($s) {
-                        $s->selectRaw('1')->from('shipment_orders')
-                          ->whereColumn('shipment_orders.lead_id', 'leads.id');
-                    });
-                }
-            });
+            $q->whereIn(DB::raw('LEAST(GREATEST(COALESCE(leads.lead_stage_id, 1), 1), 6)'), $stageVals);
         }
-        $applyFacet('sender_country_iso', 'sender_country_iso');
+
+        /* Country: the mapped customer's country when it has one, else the enquiry country (what the list shows). */
+        $countryParam = $request->query('sender_country_iso');
+        $countryVals  = array_values(array_filter((array) $countryParam, fn ($x) => is_string($x) && $x !== ''));
+        if (count($countryVals)) {
+            $q->whereIn(DB::raw(self::EFFECTIVE_COUNTRY_SQL), array_map('strtoupper', $countryVals));
+        }
         $applyFacet('customer_id',        'customer_id');
 
         if ($request->filled('start_date') && $request->filled('end_date')) {
@@ -362,6 +373,7 @@ class SalesLeadController extends Controller
         if (!$user->client_id) {
             return response()->json(['status' => false, 'message' => 'No client tenant on user'], 422);
         }
+        SalesModuleAccess::authorize($user, 'can_add', SalesModuleAccess::WORKPLACE);
 
         $data = $request->validate([
             'sender_name'         => 'required|string|max:255',
@@ -384,6 +396,7 @@ class SalesLeadController extends Controller
             'query_product_name'  => 'nullable|string|max:255',
         ]);
         if (!empty($data['sender_email'])) $data['sender_email'] = mb_strtolower(trim($data['sender_email']));
+        $this->assertPartiesInClient((int) $user->client_id, $data);
 
         if (empty($data['sender_country_iso']) && !empty($data['sender_country_name'])) {
             $iso = \App\Models\Masters\Countries::query()
@@ -508,6 +521,8 @@ class SalesLeadController extends Controller
             ->whereNotNull('currency')
             ->value('currency'));
 
+        $lead->setAttribute('badge_counts', $this->badgeCounts($lead, $user));
+
         return response()->json(['status' => true, 'data' => $lead]);
     }
 
@@ -541,6 +556,7 @@ class SalesLeadController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
+        SalesModuleAccess::authorize($user, 'can_edit', SalesModuleAccess::WORKPLACE);
         $lead = $this->findLeadForWrite($user, $id, 'edit it');
 
         $data = $request->validate([
@@ -577,6 +593,39 @@ class SalesLeadController extends Controller
                 'status'  => false,
                 'message' => 'A lead cannot be both Qualified and Disqualified at the same time.',
             ], 422);
+        }
+
+        $before = $lead->only(['customer_id', 'consignee_id', 'key_opportunity', 'lead_stage_id', 'remark', 'whatsapp_status']);
+        $oldCustomerId = $lead->customer_id ? (int) $lead->customer_id : null;
+
+        /* Customer removed or changed: only while no quotation / PI exists and the PI is not out for signature. */
+        $customerChanging = array_key_exists('customer_id', $data)
+            && (($data['customer_id'] ? (int) $data['customer_id'] : null) !== $oldCustomerId);
+        if ($customerChanging && $oldCustomerId) {
+            if ($block = $this->customerLockedResponse($lead)) return $block;
+        }
+        if ($customerChanging && (!array_key_exists('consignee_id', $data)
+            || (int) ($data['consignee_id'] ?? 0) === (int) ($lead->consignee_id ?? 0))) {
+            $data['consignee_id'] = null;
+        }
+
+        $partyCheck = $data;
+        if (!$customerChanging && array_key_exists('consignee_id', $partyCheck)
+            && (int) ($partyCheck['consignee_id'] ?? 0) === (int) ($lead->consignee_id ?? 0)) {
+            unset($partyCheck['consignee_id']);
+        }
+        if (!$customerChanging) unset($partyCheck['customer_id']);
+        if (array_key_exists('salesperson_id', $partyCheck) && (int) ($partyCheck['salesperson_id'] ?? 0) === (int) ($lead->salesperson_id ?? 0)) {
+            unset($partyCheck['salesperson_id']);
+        }
+        $this->assertPartiesInClient((int) $lead->client_id, $partyCheck, $customerChanging ? null : $oldCustomerId);
+
+        /* Save & Next only moves forward: re-saving an earlier stage keeps the lead where it is. */
+        if (isset($data['lead_stage_id'])) {
+            $currentStage = min(6, max(1, (int) ($lead->lead_stage_id ?? 1)));
+            if ((int) $data['lead_stage_id'] < $currentStage) {
+                unset($data['lead_stage_id']);
+            }
         }
 
         $losesQualification = (array_key_exists('disqualified', $data) && !empty($data['disqualified']) && !$lead->disqualified)
@@ -675,10 +724,14 @@ class SalesLeadController extends Controller
                         'errors'  => ['salesperson_id' => ['Owner is fixed once the PI is sent for signature.']],
                     ], 422);
                 }
+                if ($incomingSalesId !== null && ($block = $this->salespersonNotAllowedResponse($user, $incomingSalesId))) {
+                    return $block;
+                }
             }
         }
 
         $lead->update($data);
+        $this->logLeadChanges($user, $lead, $before, $data);
 
         if (!empty($data['customer_id'])) {
             \App\Models\Customer::markMappedToLead((int) $data['customer_id']);
@@ -712,6 +765,7 @@ class SalesLeadController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
+        SalesModuleAccess::authorize($user, 'can_delete', SalesModuleAccess::WORKPLACE);
         $lead = $this->findLeadForWrite($user, $id, 'delete it');
         $lead->delete();
 
@@ -759,50 +813,44 @@ class SalesLeadController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        SalesModuleAccess::authorize($user, 'can_edit', SalesModuleAccess::WORKPLACE, SalesModuleAccess::DISTRIBUTION);
 
         $data = $request->validate([
-            'lead_ids'        => 'required|array|min:1',
+            'lead_ids'        => 'required_without:start_date|array|min:1',
             'lead_ids.*'      => 'integer',
+            'account'         => 'nullable|string|max:128',
+            'start_date'      => 'required_without:lead_ids|nullable|date_format:Y-m-d',
+            'end_date'        => 'required_with:start_date|nullable|date_format:Y-m-d|after_or_equal:start_date',
             'salesperson_id'  => 'required|integer|exists:users,id',
         ]);
 
-        $assignable = \App\Support\SalesVisibility::assignableUserIds($user);
-        if ($assignable !== null && !in_array((int) $data['salesperson_id'], $assignable, true)) {
-            return response()->json([
-                'status'  => false,
-                'message' => 'You can only assign leads to your reporting manager or your own team members.',
-            ], 403);
+        if ($block = $this->salespersonNotAllowedResponse($user, (int) $data['salesperson_id'])) {
+            return $block;
         }
 
-        if (!empty(\App\Support\SalesVisibility::salesDepartmentIds())) {
-            $salesUserIds = \App\Support\SalesVisibility::salesDepartmentUserIds($user, $user->branch_id ?: null);
-            if (!in_array((int) $data['salesperson_id'], $salesUserIds, true)) {
-                return response()->json([
-                    'status'  => false,
-                    'message' => 'You can only assign leads to Sales-department members in this branch.',
-                ], 403);
-            }
-        }
-
-        $q = Lead::query()->whereIn('id', $data['lead_ids']);
+        /* Leads the user can see: the picked ids, or every lead of the account in the date range. */
+        $q = Lead::query();
         $this->applyScope($q, $user, null, true);
-        $leads = $q->get(['id', 'client_id', 'branch_id', 'salesperson_id']);
+        if (!empty($data['lead_ids'])) {
+            $q->whereIn('id', $data['lead_ids']);
+        } else {
+            $q->whereBetween('query_time', [$data['start_date'] . ' 00:00:00', $data['end_date'] . ' 23:59:59']);
+            if (!empty($data['account'])) $q->where('platform', $data['account']);
+        }
+        $leads = $q->get(['id', 'client_id', 'branch_id', 'salesperson_id', 'opp_code', 'platform', 'query_type']);
+
+        $writable = Lead::query()->whereIn('id', $leads->pluck('id'));
+        $this->applyScope($writable, $user);
+        $writableIds = $writable->pluck('id')->map(fn ($v) => (int) $v)->flip();
 
         $shipped = \App\Models\ShipmentOrder::query()
             ->whereIn('lead_id', $leads->pluck('id'))
-            ->pluck('lead_id')
-            ->map(fn ($v) => (int) $v)
-            ->unique();
-        if ($shipped->isNotEmpty()) {
-            $codes = Lead::query()->whereIn('id', $shipped)->pluck('opp_code', 'id')
-                ->map(fn ($c, $id) => $c ?: ('OPP-' . $id))->values()->all();
-            return response()->json([
-                'status'  => false,
-                'message' => count($codes) === 1
-                    ? "{$codes[0]} already has a shipment - the owner can no longer be changed."
-                    : 'These already have a shipment and can no longer be reassigned: ' . implode(', ', $codes),
-            ], 422);
-        }
+            ->pluck('lead_id')->map(fn ($v) => (int) $v)->flip();
+        $piOut = \App\Models\ClmSignatureRequest::query()
+            ->whereIn('lead_id', $leads->pluck('id'))
+            ->where('document_type', \App\Models\ClmSignatureRequest::DOC_PROFORMA_INVOICE)
+            ->whereIn('status', ['inprogress', 'completed'])
+            ->pluck('lead_id')->map(fn ($v) => (int) $v)->flip();
 
         $targetId   = (int) $data['salesperson_id'];
         $targetName = \App\Models\User::query()->whereKey($targetId)->value('name') ?: ('User #' . $targetId);
@@ -812,57 +860,87 @@ class SalesLeadController extends Controller
             ? \App\Models\User::query()->whereIn('id', $prevIds)->pluck('name', 'id')->all()
             : [];
 
-        $newCount       = 0;
-        $reassignCount  = 0;
-        $skippedCount   = count($data['lead_ids']) - $leads->count();
-        $touchedIds     = [];
-        $activity       = [];
+        $newCount      = 0;
+        $reassignCount = 0;
+        $touchedIds    = [];
+        $activity      = [];
+        $skipped       = [];
+
+        if (!empty($data['lead_ids'])) {
+            $found = $leads->pluck('id')->map(fn ($v) => (int) $v)->flip();
+            foreach (array_unique(array_map('intval', $data['lead_ids'])) as $lid) {
+                if (!$found->has($lid)) {
+                    $skipped[] = ['lead_id' => $lid, 'opp_code' => null, 'reason' => 'Not found, or outside your access.'];
+                }
+            }
+        }
 
         foreach ($leads as $lead) {
+            $lid    = (int) $lead->id;
+            $code   = $lead->opp_code ?: ('OPP-' . $lid);
             $prevId = $lead->salesperson_id ? (int) $lead->salesperson_id : null;
 
-            if ($prevId === $targetId) {
+            if ($prevId === $targetId) continue;
+            $reason = match (true) {
+                !$writableIds->has($lid) => 'View-only for you: it is assigned to another user.',
+                $shipped->has($lid)      => 'It already has a shipment, so the owner can no longer change.',
+                $piOut->has($lid)        => 'Its Proforma Invoice is sent for signature, so the owner is fixed.',
+                default                  => null,
+            };
+            if ($reason) {
+                $skipped[] = ['lead_id' => $lid, 'opp_code' => $code, 'reason' => $reason];
                 continue;
             }
 
             if ($prevId) {
                 $reassignCount++;
-                $activity[] = [$lead, \App\Support\LeadActivity::ACTION_REASSIGNED, $prevId];
+                $activity[] = [$lead, LeadActivity::ACTION_REASSIGNED, $prevId];
             } else {
                 $newCount++;
-                $activity[] = [$lead, \App\Support\LeadActivity::ACTION_ASSIGNED, null];
+                $activity[] = [$lead, LeadActivity::ACTION_ASSIGNED, null];
             }
-            $touchedIds[] = $lead->id;
+            $touchedIds[] = $lid;
         }
 
         if (!empty($touchedIds)) {
-            Lead::whereIn('id', $touchedIds)->update([
-                'salesperson_id' => $targetId,
-            ]);
+            DB::transaction(function () use ($touchedIds, $targetId) {
+                foreach (array_chunk($touchedIds, 1000) as $chunk) {
+                    Lead::whereIn('id', $chunk)->update(['salesperson_id' => $targetId]);
+                }
+            });
 
             foreach ($activity as [$lead, $action, $prevId]) {
                 $prevName = $prevId ? ($prevNames[$prevId] ?? ('User #' . $prevId)) : null;
-                $desc = $prevId
-                    ? "Reassigned from {$prevName} to {$targetName}"
-                    : "Assigned to {$targetName}";
-
-                \App\Support\LeadActivity::log(
+                LeadActivity::log(
                     $user,
                     $lead,
                     $action,
-                    $desc,
+                    $prevId ? "Reassigned from {$prevName} to {$targetName}" : "Assigned to {$targetName}",
                     $prevId ? ['salesperson_id' => $prevId, 'salesperson_name' => $prevName] : null,
                     ['salesperson_id' => $targetId, 'salesperson_name' => $targetName],
                 );
             }
         }
 
+        $assigned = $newCount + $reassignCount;
+        $blocked  = array_values(array_filter($skipped, fn ($r) => $r['opp_code'] !== null));
+        if ($assigned === 0 && $blocked) {
+            return response()->json([
+                'status'  => false,
+                'message' => count($blocked) === 1
+                    ? "{$blocked[0]['opp_code']}: {$blocked[0]['reason']}"
+                    : 'None of the selected leads could be assigned. See the skipped list.',
+                'skipped' => $skipped,
+            ], 422);
+        }
+
         return response()->json([
             'status'           => true,
-            'message'          => 'Leads assigned',
+            'message'          => $skipped ? "{$assigned} lead(s) assigned, " . count($skipped) . ' skipped' : 'Leads assigned',
             'new_assigned'     => $newCount,
             'reassigned'       => $reassignCount,
-            'skipped_no_scope' => $skippedCount,
+            'skipped_no_scope' => count(array_filter($skipped, fn ($r) => $r['opp_code'] === null)),
+            'skipped'          => $skipped,
         ]);
     }
 
@@ -871,9 +949,13 @@ class SalesLeadController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
-        $q = Lead::query()->whereKey($id);
+        $q = Lead::query()->whereKey($id)->with([
+            'salesperson' => fn ($r) => $r->select('id', 'name')->withTrashed(),
+            'customer'    => fn ($r) => $r->select('id', 'company_name', 'customer_code')->withTrashed(),
+            'consignee'   => fn ($r) => $r->select('id', 'company_name')->withTrashed(),
+        ]);
         $this->applyScope($q, $user, null, true);
-        $lead = $q->first(['id', 'opp_code']);
+        $lead = $q->first();
 
         if (!$lead) {
             return response()->json([
@@ -882,10 +964,33 @@ class SalesLeadController extends Controller
             ], 404);
         }
 
+        $stage = min(6, max(1, (int) ($lead->lead_stage_id ?? 1)));
+        $oppDate = $lead->query_time ?? $lead->created_at;
         return response()->json([
             'status'   => true,
             'opp_code' => $lead->opp_code,
-            'data'     => \App\Support\LeadActivity::feed((int) $lead->id),
+            'lead'     => [
+                'id'               => $lead->id,
+                'opp_code'         => $lead->opp_code,
+                'unique_query_id'  => $lead->unique_query_id,
+                'opportunity_date' => $oppDate ? \Illuminate\Support\Carbon::parse($oppDate)->toIso8601String() : null,
+                'platform'         => $lead->platform,
+                'query_type'       => $lead->query_type,
+                'sender_name'      => $lead->sender_name,
+                'sender_company'   => $lead->sender_company,
+                'sender_email'     => $lead->sender_email,
+                'sender_mobile'    => $lead->sender_mobile,
+                'customer'         => $lead->customer ? ['id' => $lead->customer->id, 'name' => $lead->customer->company_name, 'code' => $lead->customer->customer_code] : null,
+                'consignee'        => $lead->consignee ? ['id' => $lead->consignee->id, 'name' => $lead->consignee->company_name] : null,
+                'salesperson'      => $lead->salesperson ? ['id' => $lead->salesperson->id, 'name' => $lead->salesperson->name] : null,
+                'stage'            => $stage,
+                'stage_label'      => self::STAGE_LABELS[$stage],
+                'qualified'        => (bool) $lead->qualified,
+                'disqualified'     => (bool) $lead->disqualified,
+                'key_opportunity'  => (bool) $lead->key_opportunity,
+                'won_at'           => $lead->won_at ? \Illuminate\Support\Carbon::parse($lead->won_at)->toIso8601String() : null,
+            ],
+            'data'     => LeadActivity::feed((int) $lead->id),
         ]);
     }
 
@@ -899,14 +1004,19 @@ class SalesLeadController extends Controller
             'lead_ids.*' => 'integer',
         ]);
 
+        SalesModuleAccess::authorize($user, 'can_edit', SalesModuleAccess::WORKPLACE);
+
         $q = Lead::query()->whereIn('id', $data['lead_ids']);
         $this->applyScope($q, $user);
+        $leads = (clone $q)->where(fn ($w) => $w->where('qualified', false)->orWhere('disqualified', true))
+            ->get(['id', 'client_id', 'branch_id', 'opp_code', 'platform', 'query_type']);
 
         $touched = $q->update([
             'qualified'    => true,
             'disqualified' => false,
             'lead_ack_reason_id' => null,
         ]);
+        LeadActivity::logMany($user, $leads, LeadActivity::ACTION_CONVERTED_QUALIFIED, fn () => 'Converted to Qualified');
 
         return response()->json([
             'status'    => true,
@@ -923,22 +1033,29 @@ class SalesLeadController extends Controller
             return response()->json(['status' => false, 'message' => 'No client tenant on user'], 422);
         }
 
+        SalesModuleAccess::authorize($user, 'can_edit', SalesModuleAccess::WORKPLACE);
         $lead = $this->findLeadForWrite($user, $leadId, 'add tasks to it');
 
         $data = $request->validate([
             'name'        => ['required', 'string', 'max:150', "regex:/^[A-Za-z][A-Za-z .'\-]*$/"],
-            'mobile_no'   => ['required', 'string', 'regex:/^\d{6,15}$/'],
+            'mobile_no'   => ['nullable', 'string', 'regex:/^\d{6,15}$/'],
             'email'       => [
-                'required',
+                'nullable',
                 'email:rfc',
                 'max:191',
                 'regex:/^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/',
                 'not_regex:/\.\./',
             ],
             'order_value' => 'nullable|numeric|min:0',
-            'buying_plan' => 'nullable|date_format:Y-m-d',
-            'attachment'  => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
+            'order_value_currency' => ['nullable', 'string', 'size:3', 'alpha'],
+            'buying_plan_option'   => ['nullable', 'string', \Illuminate\Validation\Rule::in(self::BUYING_PLAN_OPTIONS)],
+            'buying_plan' => ['nullable', 'date_format:Y-m-d', 'required_if:buying_plan_option,' . self::BUYING_PLAN_CUSTOM],
+            'attachment'  => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx|max:10240',
+            'remove_attachment' => 'nullable|boolean',
         ], [
+            'attachment.max'   => 'Attachment cannot be larger than 10 MB',
+            'attachment.mimes' => 'Attachment must be an image, PDF, Word or Excel file',
+            'buying_plan.required_if' => 'Pick the date for a custom buying plan',
             'mobile_no.regex' => 'Mobile number must be 6–15 digits',
             'name.regex'      => 'Name can contain only letters, spaces, dots, hyphens and apostrophes',
             'email.regex'     => 'Please enter a valid email address',
@@ -951,28 +1068,42 @@ class SalesLeadController extends Controller
 
         $attachmentPath = $existing?->attachment;
         $attachmentName = $existing?->attachment_original;
-        if ($request->hasFile('attachment')) {
-            if ($existing?->attachment && Storage::disk('public')->exists($existing->attachment)) {
+        $attachmentSize = $existing?->attachment_size;
+        $dropOld = $request->hasFile('attachment') || !empty($data['remove_attachment']);
+        if ($dropOld && $existing?->attachment) {
+            if (Storage::disk('public')->exists($existing->attachment)) {
                 Storage::disk('public')->delete($existing->attachment);
             }
+            $attachmentPath = $attachmentName = $attachmentSize = null;
+        }
+        if ($request->hasFile('attachment')) {
             $file           = $request->file('attachment');
             $attachmentName = $file->getClientOriginalName();
+            $attachmentSize = (int) $file->getSize();
             $attachmentPath = $file->store(
                 "leads/task-manager/{$user->client_id}",
                 'public',
             );
         }
 
+        /* A preset buying plan ("More than 6 months", "Not decided yet") has no date; Custom Date keeps one. */
+        $planOption = $data['buying_plan_option'] ?? null;
+        if ($planOption === null && !empty($data['buying_plan'])) $planOption = self::BUYING_PLAN_CUSTOM;
+        $planDate = $planOption === self::BUYING_PLAN_CUSTOM ? ($data['buying_plan'] ?? null) : null;
+
         $payload = [
             'client_id'           => $user->client_id,
             'lead_id'             => $lead->id,
             'name'                => $data['name'],
-            'mobile_no'           => $data['mobile_no'],
-            'email'               => $data['email'],
+            'mobile_no'           => $data['mobile_no'] ?? null,
+            'email'               => isset($data['email']) ? mb_strtolower(trim($data['email'])) : null,
             'order_value'         => $data['order_value'] ?? null,
-            'buying_plan'         => $data['buying_plan'] ?? null,
+            'order_value_currency'=> isset($data['order_value_currency']) ? strtoupper($data['order_value_currency']) : null,
+            'buying_plan'         => $planDate,
+            'buying_plan_option'  => $planOption,
             'attachment'          => $attachmentPath,
             'attachment_original' => $attachmentName,
+            'attachment_size'     => $attachmentSize,
             'updated_by'          => $user->id,
         ];
 
@@ -998,7 +1129,9 @@ class SalesLeadController extends Controller
             return response()->json(['status' => false, 'message' => 'No client tenant on user'], 422);
         }
 
+        SalesModuleAccess::authorize($user, 'can_edit', SalesModuleAccess::WORKPLACE);
         $lead = $this->findLeadForWrite($user, $leadId, 'change its WhatsApp details');
+        $oldWhatsApp = $lead->whatsapp_status;
 
         $data = $request->validate([
             'whatsapp_status' => 'required|string|in:connected,pending,not_connected,opted_out',
@@ -1023,6 +1156,11 @@ class SalesLeadController extends Controller
             'whatsapp_screenshot' => $screenshotPath,
             'has_whatsapp'        => $data['whatsapp_status'] === 'connected',
         ]);
+        if ($oldWhatsApp !== $data['whatsapp_status']) {
+            LeadActivity::log($user, $lead, LeadActivity::ACTION_WHATSAPP_CHANGED,
+                'WhatsApp status changed from ' . self::whatsAppLabel($oldWhatsApp) . ' to ' . self::whatsAppLabel($data['whatsapp_status'])
+                . (!empty($data['whatsapp_reason']) ? ' · ' . $data['whatsapp_reason'] : ''));
+        }
 
         $fresh = $lead->fresh();
         return response()->json([
@@ -1598,6 +1736,7 @@ class SalesLeadController extends Controller
             return response()->json(['status' => false, 'message' => 'No client tenant on user'], 422);
         }
 
+        SalesModuleAccess::authorize($user, 'can_edit', SalesModuleAccess::WORKPLACE);
         $lead = $this->findLeadForWrite($user, $leadId, 'record an acknowledgement on it');
 
         $data = $request->validate([
@@ -1655,6 +1794,14 @@ class SalesLeadController extends Controller
 
             return $rows;
         });
+
+        [$ackAction, $ackLabel] = match ($type) {
+            LeadAckReason::TYPE_QUALIFIED    => [LeadActivity::ACTION_ACK_QUALIFIED, 'Qualified'],
+            LeadAckReason::TYPE_DISQUALIFIED => [LeadActivity::ACTION_ACK_DISQUALIFIED, 'Disqualified'],
+            default                          => [LeadActivity::ACTION_ACK_CLARITY_PENDING, 'Clarity Pending'],
+        };
+        LeadActivity::log($user, $lead, $ackAction,
+            "Acknowledged as {$ackLabel}: " . $reasons->pluck('reason')->map(fn ($r) => trim((string) $r))->implode('; '));
 
         return response()->json([
             'status'        => true,
@@ -1870,11 +2017,13 @@ class SalesLeadController extends Controller
             ->distinct()->orderBy('query_type')->pluck('query_type')->values();
 
         $isoCodes = (clone $base)
-            ->select('sender_country_iso')
-            ->whereNotNull('sender_country_iso')
-            ->groupBy('sender_country_iso')
-            ->orderBy('sender_country_iso')
-            ->pluck('sender_country_iso');
+            ->selectRaw(self::EFFECTIVE_COUNTRY_SQL . ' AS iso')
+            ->whereRaw(self::EFFECTIVE_COUNTRY_SQL . ' IS NOT NULL')
+            ->distinct()
+            ->pluck('iso')
+            ->sort()->values();
+        $masterNames = DB::table('master_countries')->whereIn(DB::raw('UPPER(iso_code)'), $isoCodes->all())
+            ->pluck('name', 'iso_code')->mapWithKeys(fn ($n, $iso) => [strtoupper($iso) => $n])->all();
 
         $nameByIso = (clone $base)
             ->whereIn('sender_country_iso', $isoCodes)
@@ -1885,22 +2034,35 @@ class SalesLeadController extends Controller
             ->all();
 
         $countries = $isoCodes
-            ->map(function ($iso) use ($nameByIso) {
-                $name = $nameByIso[$iso] ?? self::ISO_COUNTRY_NAMES[$iso] ?? $iso;
+            ->map(function ($iso) use ($nameByIso, $masterNames) {
+                $name = $masterNames[$iso] ?? $nameByIso[$iso] ?? self::ISO_COUNTRY_NAMES[$iso] ?? $iso;
                 return ['value' => $iso, 'label' => $name];
             })
             ->sortBy('label')
             ->values();
 
-        $cq = Customer::query()->forUser($user, $request->integer('branch_id') ?: null);
-        $customers = $cq->select(['id', 'company_name', 'customer_code'])
-                        ->orderBy('company_name')
-                        ->limit(500)
+        /* Every customer (no 500 cap); customer_search narrows the list for a type-ahead. */
+        $cq = Customer::query()->forUser($user, $request->integer('branch_id') ?: null)
+            ->leftJoin('customer_addresses as pa', function ($j) {
+                $j->on('pa.customer_id', '=', 'customers.id')->where('pa.is_primary', true);
+            });
+        if ($cs = trim((string) $request->query('customer_search', ''))) {
+            $like = '%' . mb_strtolower($cs) . '%';
+            $cq->where(fn ($w) => $w->whereRaw('LOWER(customers.company_name) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(customers.legal_name) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(customers.customer_code) LIKE ?', [$like]));
+        }
+        $customers = $cq->select(['customers.id', 'customers.company_name', 'customers.legal_name', 'customers.customer_code', 'pa.city', 'pa.country'])
+                        ->orderBy('customers.company_name')
                         ->get()
+                        ->unique('id')
                         ->map(fn ($c) => [
-                            'value' => (string) $c->id,
-                            'label' => $c->company_name ?: ('Customer #' . $c->id),
-                            'code'  => $c->customer_code,
+                            'value'      => (string) $c->id,
+                            'label'      => $c->company_name ?: ('Customer #' . $c->id),
+                            'code'       => $c->customer_code,
+                            'legal_name' => $c->legal_name,
+                            'city'       => $c->city,
+                            'country'    => $c->country,
                         ])
                         ->values();
 
@@ -1910,15 +2072,241 @@ class SalesLeadController extends Controller
             'query_types' => $queryTypes,
             'countries'   => $countries,
             'customers'   => $customers,
-            'stages'      => [
-                ['value' => '1', 'label' => 'Inquiry Required'],
-                ['value' => '2', 'label' => 'Lead Acknowledgement'],
-                ['value' => '3', 'label' => 'Product Sourcing'],
-                ['value' => '4', 'label' => 'Price Shared'],
-                ['value' => '6', 'label' => 'Quotation vs PI'],
-                ['value' => '8', 'label' => 'Victory'],
-            ],
+            'stages'      => collect(self::STAGE_LABELS)
+                ->map(fn ($label, $n) => ['value' => (string) $n, 'label' => $label])->values(),
         ]);
+    }
+
+    public function listRemarks(Request $request, int $leadId)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+
+        $leadQ = Lead::query();
+        $this->applyScope($leadQ, $user, null, true);
+        $lead = $leadQ->findOrFail($leadId);
+
+        $rows = LeadRemark::query()
+            ->where('lead_id', $lead->id)
+            ->with(['creator' => fn ($r) => $r->select('id', 'name')->withTrashed()])
+            ->orderByDesc('created_at')->orderByDesc('id')
+            ->get()
+            ->map(fn (LeadRemark $r) => [
+                'id'          => $r->id,
+                'remark'      => $r->remark,
+                'stage'       => $r->stage,
+                'stage_label' => $r->stage ? (self::STAGE_LABELS[$r->stage] ?? null) : null,
+                'user_id'     => $r->created_by,
+                'user_name'   => $r->creator?->name,
+                'created_at'  => optional($r->created_at)->toIso8601String(),
+            ]);
+
+        return response()->json(['status' => true, 'data' => $rows]);
+    }
+
+    public function storeRemark(Request $request, int $leadId)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        SalesModuleAccess::authorize($user, 'can_edit', SalesModuleAccess::WORKPLACE);
+
+        $lead = $this->findLeadForWrite($user, $leadId, 'add a remark to it');
+        $data = $request->validate(['remark' => 'required|string|max:5000']);
+        $text = trim($data['remark']);
+        if ($text === '') {
+            return response()->json(['message' => 'Remark is required.', 'errors' => ['remark' => ['Remark is required.']]], 422);
+        }
+
+        $row = DB::transaction(function () use ($lead, $user, $text) {
+            $lead->update(['remark' => $text]);
+            return $this->addRemark($user, $lead, $text);
+        });
+
+        return response()->json(['status' => true, 'data' => [
+            'id'          => $row->id,
+            'remark'      => $row->remark,
+            'stage'       => $row->stage,
+            'stage_label' => self::STAGE_LABELS[$row->stage] ?? null,
+            'user_id'     => $user->id,
+            'user_name'   => $user->name,
+            'created_at'  => optional($row->created_at)->toIso8601String(),
+        ]], 201);
+    }
+
+    /** One row in the remarks history plus its activity entry. leads.remark keeps the latest text. */
+    private function addRemark($user, Lead $lead, string $text): LeadRemark
+    {
+        $stage = min(6, max(1, (int) ($lead->lead_stage_id ?? 1)));
+        $row = LeadRemark::create([
+            'client_id'  => $lead->client_id,
+            'branch_id'  => $lead->branch_id,
+            'lead_id'    => $lead->id,
+            'remark'     => $text,
+            'stage'      => $stage,
+            'created_by' => $user->id,
+        ]);
+        LeadActivity::log($user, $lead, LeadActivity::ACTION_REMARK_ADDED,
+            'Remark added at Stage ' . $stage . ': ' . mb_strimwidth($text, 0, 200, '…'));
+        return $row;
+    }
+
+    /** Toolbar badges on the lead: remarks, open reminders (the user's own, as the reminder list shows) and upcoming meetings. */
+    private function badgeCounts(Lead $lead, $user): array
+    {
+        $code = $lead->opp_code;
+        $today = now('Asia/Kolkata')->toDateString();
+        return [
+            'remarks'           => LeadRemark::where('lead_id', $lead->id)->count(),
+            'open_reminders'    => $code ? \App\Models\SalesReminder::query()
+                ->where('client_id', $lead->client_id)->where('opp_id', $code)
+                ->where('created_by_user_id', $user->id)
+                ->where('status', \App\Models\SalesReminder::STATUS_IN_PROGRESS)->count() : 0,
+            'upcoming_meetings' => $code ? \App\Models\SalesMeeting::query()
+                ->where('client_id', $lead->client_id)->where('opp_id', $code)
+                ->whereIn('status', [\App\Models\SalesMeeting::STATUS_IN_PROGRESS, \App\Models\SalesMeeting::STATUS_POSTPONED])
+                ->whereDate('date', '>=', $today)->count() : 0,
+        ];
+    }
+
+    /**
+     * customer_id, consignee_id and salesperson_id must belong to the lead's client, and the consignee
+     * must be mapped to the customer ($data's, or the lead's current one passed as $currentCustomerId).
+     */
+    private function assertPartiesInClient(int $clientId, array $data, ?int $currentCustomerId = null): void
+    {
+        $errors = [];
+        $customerId = !empty($data['customer_id']) ? (int) $data['customer_id'] : null;
+        if ($customerId && !Customer::where('client_id', $clientId)->whereKey($customerId)->exists()) {
+            $errors['customer_id'] = ['This customer does not belong to your company.'];
+        }
+        if (!empty($data['consignee_id'])) {
+            $consigneeId = (int) $data['consignee_id'];
+            if (!\App\Models\Consignee::where('client_id', $clientId)->whereKey($consigneeId)->exists()) {
+                $errors['consignee_id'] = ['This consignee does not belong to your company.'];
+            } else {
+                $forCustomer = array_key_exists('customer_id', $data) ? $customerId : $currentCustomerId;
+                if (!$forCustomer) {
+                    $errors['consignee_id'] = ['Map a customer before mapping a consignee.'];
+                } elseif (!isset($errors['customer_id'])) {
+                    $linked = DB::table('consignee_customer')->where('consignee_id', $consigneeId)->where('customer_id', $forCustomer)->exists()
+                        || \App\Models\Consignee::whereKey($consigneeId)->where('customer_id', $forCustomer)->exists();
+                    if (!$linked) $errors['consignee_id'] = ['This consignee is not mapped to the selected customer.'];
+                }
+            }
+        }
+        if (!empty($data['salesperson_id'])
+            && !User::where('client_id', $clientId)->whereKey((int) $data['salesperson_id'])->exists()) {
+            $errors['salesperson_id'] = ['This salesperson does not belong to your company.'];
+        }
+        if ($errors) throw \Illuminate\Validation\ValidationException::withMessages($errors);
+    }
+
+    /** The customer is fixed once a quotation or PI exists, or the PI is out for signature. */
+    private function customerLockedResponse(Lead $lead): ?\Illuminate\Http\JsonResponse
+    {
+        $why = null;
+        if (\App\Models\ClmSignatureRequest::query()
+            ->where('lead_id', $lead->id)
+            ->where('document_type', \App\Models\ClmSignatureRequest::DOC_PROFORMA_INVOICE)
+            ->whereIn('status', ['inprogress', 'completed'])->exists()) {
+            $why = 'its Proforma Invoice is sent for signature';
+        } elseif ($pi = \App\Models\ProformaInvoice::where('opp_id', $lead->id)
+            ->where('status', '!=', \App\Models\ProformaInvoice::STATUS_CANCELLED)->value('code')) {
+            $why = "Proforma Invoice {$pi} exists";
+        } elseif ($qt = \App\Models\Quotation::where('opp_id', $lead->id)
+            ->where('status', '!=', \App\Models\Quotation::STATUS_CANCELLED)->value('code')) {
+            $why = "Quotation {$qt} exists";
+        }
+        if (!$why) return null;
+        return response()->json([
+            'status'  => false,
+            'message' => "The customer cannot be removed or changed because {$why}. Cancel it first.",
+            'errors'  => ['customer_id' => ['Customer is locked once a quotation or PI exists.']],
+        ], 422);
+    }
+
+    /** Same "allowed salesperson" rule as the assign API. */
+    private function salespersonNotAllowedResponse($user, int $salespersonId): ?\Illuminate\Http\JsonResponse
+    {
+        $assignable = \App\Support\SalesVisibility::assignableUserIds($user);
+        if ($assignable !== null && !in_array($salespersonId, $assignable, true)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'You can only assign leads to your reporting manager or your own team members.',
+                'errors'  => ['salesperson_id' => ['This salesperson is not one you can assign to.']],
+            ], 403);
+        }
+        if (!empty(\App\Support\SalesVisibility::salesDepartmentIds())) {
+            $salesUserIds = \App\Support\SalesVisibility::salesDepartmentUserIds($user, $user->branch_id ?: null);
+            if (!in_array($salespersonId, $salesUserIds, true)) {
+                return response()->json([
+                    'status'  => false,
+                    'message' => 'You can only assign leads to Sales-department members in this branch.',
+                    'errors'  => ['salesperson_id' => ['This salesperson is not in the Sales department of this branch.']],
+                ], 403);
+            }
+        }
+        return null;
+    }
+
+    /** Activity rows for what one PUT /sales/leads/{id} changed. */
+    private function logLeadChanges($user, Lead $lead, array $before, array $data): void
+    {
+        if (array_key_exists('key_opportunity', $data) && (bool) $data['key_opportunity'] !== (bool) $before['key_opportunity']) {
+            $data['key_opportunity']
+                ? LeadActivity::log($user, $lead, LeadActivity::ACTION_KEY_MARKED, 'Marked as Key Opportunity')
+                : LeadActivity::log($user, $lead, LeadActivity::ACTION_KEY_REMOVED, 'Removed from Key Opportunity');
+        }
+
+        foreach ([
+            'customer_id'  => [Customer::class, 'Customer', LeadActivity::ACTION_CUSTOMER_MAPPED, LeadActivity::ACTION_CUSTOMER_CHANGED, LeadActivity::ACTION_CUSTOMER_REMOVED],
+            'consignee_id' => [\App\Models\Consignee::class, 'Consignee', LeadActivity::ACTION_CONSIGNEE_MAPPED, LeadActivity::ACTION_CONSIGNEE_CHANGED, LeadActivity::ACTION_CONSIGNEE_REMOVED],
+        ] as $col => [$model, $label, $mapped, $changed, $removed]) {
+            if (!array_key_exists($col, $data)) continue;
+            $old = $before[$col] ? (int) $before[$col] : null;
+            $new = $data[$col] ? (int) $data[$col] : null;
+            if ($old === $new) continue;
+            $names = $model::withTrashed()->whereIn('id', array_filter([$old, $new]))->pluck('company_name', 'id');
+            $oldName = $old ? ($names[$old] ?? "#{$old}") : null;
+            $newName = $new ? ($names[$new] ?? "#{$new}") : null;
+            if (!$old)      LeadActivity::log($user, $lead, $mapped,  "{$label} mapped: {$newName}");
+            elseif (!$new)  LeadActivity::log($user, $lead, $removed, "{$label} removed: {$oldName}");
+            else            LeadActivity::log($user, $lead, $changed, "{$label} changed from {$oldName} to {$newName}");
+        }
+
+        if (isset($data['lead_stage_id'])) {
+            $from = min(6, max(1, (int) ($before['lead_stage_id'] ?? 1)));
+            $to   = (int) $data['lead_stage_id'];
+            if ($to > $from) {
+                LeadActivity::log($user, $lead, LeadActivity::ACTION_STAGE_COMPLETED,
+                    "Stage {$from} (" . self::STAGE_LABELS[$from] . ") completed, moved to Stage {$to} (" . (self::STAGE_LABELS[$to] ?? $to) . ')');
+            }
+        }
+
+        if (array_key_exists('remark', $data)) {
+            $text = trim((string) $data['remark']);
+            if ($text !== '' && $text !== trim((string) $before['remark'])) {
+                $this->addRemark($user, $lead, $text);
+            }
+        }
+
+        if (array_key_exists('whatsapp_status', $data) && $data['whatsapp_status'] !== null
+            && $data['whatsapp_status'] !== $before['whatsapp_status']) {
+            LeadActivity::log($user, $lead, LeadActivity::ACTION_WHATSAPP_CHANGED,
+                'WhatsApp status changed from ' . self::whatsAppLabel($before['whatsapp_status']) . ' to ' . self::whatsAppLabel($data['whatsapp_status']));
+        }
+    }
+
+    private static function whatsAppLabel(?string $status): string
+    {
+        return match ($status) {
+            'connected'     => 'Connected',
+            'pending'       => 'Pending',
+            'not_connected' => 'Not Connected',
+            'opted_out'     => 'Opted Out',
+            null, ''        => 'not set',
+            default         => ucfirst(str_replace('_', ' ', $status)),
+        };
     }
 
     private function downstreamWork(Lead $lead): array

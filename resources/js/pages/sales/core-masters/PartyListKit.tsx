@@ -95,7 +95,7 @@ export function PartyExportButton({ base, noun, total, getParams }: {
 }
 
 export const WA_GLYPH = (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 1.8a8.2 8.2 0 1 1-4.2 15.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 0 1 12 3.8zm-3.1 4.1c-.2 0-.5 0-.7.3-.3.3-1 1-1 2.4s1 2.8 1.2 3c.1.2 2 3.1 4.9 4.3 2.4 1 2.9.8 3.4.7.5-.1 1.7-.7 1.9-1.4.2-.7.2-1.2.2-1.4l-.5-.3-1.9-.9c-.3-.1-.4-.1-.6.1l-.8 1c-.2.2-.3.2-.6.1a6.8 6.8 0 0 1-3.4-3c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.5l-.9-2c-.2-.5-.4-.5-.6-.5z" /></svg>
+  <svg width="12" height="12" viewBox="-0.4 0.8 24 24" fill="currentColor" aria-hidden><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 1.8a8.2 8.2 0 1 1-4.2 15.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 0 1 12 3.8zm-3.1 4.1c-.2 0-.5 0-.7.3-.3.3-1 1-1 2.4s1 2.8 1.2 3c.1.2 2 3.1 4.9 4.3 2.4 1 2.9.8 3.4.7.5-.1 1.7-.7 1.9-1.4.2-.7.2-1.2.2-1.4l-.5-.3-1.9-.9c-.3-.1-.4-.1-.6.1l-.8 1c-.2.2-.3.2-.6.1a6.8 6.8 0 0 1-3.4-3c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.5l-.9-2c-.2-.5-.4-.5-.6-.5z" /></svg>
 );
 
 /* ── Classification flags ── */
@@ -194,6 +194,23 @@ export const riskOf = (r?: string | null) => {
   return v.charAt(0).toUpperCase() + v.slice(1).toLowerCase();
 };
 export const isHighReg = (s?: string | null) => String(s ?? '').toLowerCase().startsWith('high');
+
+export type PartySeg = { name: string; code: string; reg: 'hi' | 'lo' | null };
+export const partySeg = (s: { name: string; code?: string | null; regulatory_status?: string | null }): PartySeg =>
+  ({ name: s.name, code: s.code ?? '', reg: s.regulatory_status ? (isHighReg(s.regulatory_status) ? 'hi' : 'lo') : null });
+
+export function PartySegCell({ segs, onMore }: { segs: PartySeg[]; onMore: () => void }) {
+  const seg = segs[0];
+  if (!seg) return <MkDash />;
+  return (
+    <MkStack>
+      <MkTag title={seg.name}>{seg.name}</MkTag>
+      {seg.code && <MkId>{seg.code}</MkId>}
+      {seg.reg && <PartyRegPill reg={seg.reg} />}
+      {segs.length > 1 && <span className="pty-seg-more"><MkBadge title={`View all ${segs.length} segments`} onClick={onMore}>+{segs.length - 1} more</MkBadge></span>}
+    </MkStack>
+  );
+}
 export const dmon = (d: Date | null) => d ? formatDmy(d) : '';
 export const parseDate = (s?: string | null): Date | null => {
   if (!s) return null;
@@ -424,18 +441,7 @@ export function partyColumns<R extends PartyListRow>(o: {
     },
     seg: {
       key: 'seg', label: `${o.noun} Segment`, width: o.widths.seg,
-      render: r => {
-        const seg = r.segs[0];
-        if (!seg) return <MkDash />;
-        return (
-          <MkStack>
-            <MkTag title={seg.name}>{seg.name}</MkTag>
-            {seg.code && <MkId>{seg.code}</MkId>}
-            {seg.reg && <PartyRegPill reg={seg.reg} />}
-            {r.segs.length > 1 && <MkBadge title={`View all ${r.segs.length} segments`} onClick={() => o.onMore(r, 'seg')}>+{r.segs.length - 1} more</MkBadge>}
-          </MkStack>
-        );
-      },
+      render: r => <PartySegCell segs={r.segs} onMore={() => o.onMore(r, 'seg')} />,
     },
     flag: { key: 'flag', label: 'Classification & Flags', width: o.widths.flag, render: r => <PartyFlagPill flag={r.flag} /> },
     loc: {

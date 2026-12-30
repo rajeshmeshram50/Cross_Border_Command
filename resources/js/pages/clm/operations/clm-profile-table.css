@@ -37,8 +37,8 @@
 
 .ccp-cov { display: inline-flex; }
 .ccp-act { display: inline-flex; vertical-align: middle; }
-.ccp-cov .mk-pill { min-width: 48px; justify-content: center; }
-.ccp-cov small { font: inherit; opacity: .65; }
+.ccp-cov .mk-pill { min-width: 48px; justify-content: center; font-size: 12px; font-weight: 800; letter-spacing: normal; }
+.ccp-cov small { font: inherit; font-weight: 700; opacity: .65; }
 
 .ccp-tx.is-side-cust .mk-tbl td:nth-child(5),
 .ccp-tx.is-side-csg .mk-tbl td:nth-child(4) { opacity: .42; filter: grayscale(1); pointer-events: none; user-select: none; }

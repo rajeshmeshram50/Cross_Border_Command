@@ -18,17 +18,25 @@ class SalesReminder extends Model
 
     protected $fillable = [
         'client_id', 'branch_id',
-        'created_by_user_id', 'employee_id',
+        'created_by_user_id', 'employee_id', 'code',
         'opp_id', 'opp_date',
-        'subject', 'set_date', 'tat',
-        'remark', 'attachment_path', 'attachment_original_name',
-        'status',
+        'subject', 'set_date', 'due_time', 'early_alert_minutes', 'tat',
+        'remark', 'notes', 'attachment_path', 'attachment_original_name',
+        'status', 'early_notified_at', 'notified_at',
     ];
+
+    /** Minutes before the due time that an early alert may be set to. */
+    public const EARLY_ALERTS = [5, 10, 15, 30, 60, 120, 1440];
 
     protected $casts = [
         'opp_date' => 'date',
         'set_date' => 'date',
+        'early_alert_minutes' => 'integer',
+        'early_notified_at'   => 'datetime',
+        'notified_at'         => 'datetime',
     ];
+
+    protected $hidden = ['early_notified_at', 'notified_at'];
 
     protected $appends = ['attachment_url'];
 
