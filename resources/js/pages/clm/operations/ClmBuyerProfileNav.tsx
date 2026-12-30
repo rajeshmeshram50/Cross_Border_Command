@@ -19,8 +19,6 @@ const ICO = {
   neq: ico(<><line x1="5" y1="9" x2="19" y2="9" /><line x1="5" y1="15" x2="19" y2="15" /><line x1="16" y1="4" x2="8" y2="20" /></>),
 };
 
-const note = (label: string, text: string) => <>{label}<span className="mk-stab__n">{text}</span></>;
-
 export default function ClmBuyerProfileNav({
   view, onView, partyCount,
   party, onParty, partyCounts,
@@ -89,8 +87,8 @@ export default function ClmBuyerProfileNav({
               value={txnScope}
               onChange={onTxnScope}
               tabs={[
-                { key: 'international', label: note('International Transactions', 'EXPORT'), icon: ICO.intl },
-                { key: 'domestic', label: note('Domestic Transactions', 'INDIA'), icon: ICO.dom },
+                { key: 'international', label: 'International Transactions', note: 'EXPORT', icon: ICO.intl },
+                { key: 'domestic', label: 'Domestic Transactions', note: 'INDIA', icon: ICO.dom },
               ]}
             />
           </div>
@@ -114,8 +112,8 @@ export default function ClmBuyerProfileNav({
                 value={side}
                 onChange={onSide}
                 tabs={[
-                  { key: 'buyer', label: note('Customer Transactions', 'BUYER SIDE'), icon: ICO.customer },
-                  { key: 'consignee', label: note('Consignee Transactions', 'DELIVERY SIDE'), icon: ICO.consignee },
+                  { key: 'buyer', label: 'Customer Transactions', note: 'BUYER SIDE', icon: ICO.customer },
+                  { key: 'consignee', label: 'Consignee Transactions', note: 'DELIVERY SIDE', icon: ICO.consignee },
                 ]}
               />
             </div>
