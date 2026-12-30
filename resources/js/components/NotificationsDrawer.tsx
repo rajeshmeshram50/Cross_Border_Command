@@ -15,6 +15,8 @@ export interface InAppNotification {
   created_at: string;
 }
 
+export const OPEN_MY_REMINDERS = 'cbc:open-my-reminders';
+
 const BELL_SAFETY_NET_MS = 5 * 60_000;
 
 const NOTIF_FRESH_MS = 15_000;
@@ -157,6 +159,7 @@ export default function NotificationsDrawer({ open, onClose, onCountChange }: {
     return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const hasReminders = !!user && user.user_type !== 'super_admin' && canAccessPath('/sales/lead-worksheet', user);
   const unread = items.filter((i) => !i.read_at).length;
   const visible = tab === 'unread' ? items.filter((i) => !i.read_at) : items;
 
@@ -270,7 +273,7 @@ export default function NotificationsDrawer({ open, onClose, onCountChange }: {
           )}
         </div>
 
-        <div className="border-t border-border px-3 py-2">
+        <div className="border-t border-border px-3 py-2 flex items-center justify-between gap-4">
           <button
             type="button"
             onClick={() => { onClose(); navigate('/inbox'); }}
@@ -278,6 +281,15 @@ export default function NotificationsDrawer({ open, onClose, onCountChange }: {
           >
             Show all in Inbox
           </button>
+          {hasReminders && (
+            <button
+              type="button"
+              onClick={() => { onClose(); window.dispatchEvent(new Event(OPEN_MY_REMINDERS)); }}
+              className="text-[12px] font-semibold text-primary hover:underline cursor-pointer"
+            >
+              View all my reminders
+            </button>
+          )}
         </div>
       </aside>
     </>,

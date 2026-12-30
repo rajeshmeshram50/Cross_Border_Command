@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import api from '../../../../api';
 import { MasterHeaderButton, MasterIcon, MkCode, MkPill } from '../../../../components/master-kit';
 import { ALERT_DAY as DAY, alertKey, dayText, dueOf, readSeen, REMINDERS_CHANGED, timeText, writeSeen, type AlertKind as Kind, type Reminder } from './reminderModel';
+import { OPEN_MY_REMINDERS } from '../../../../components/NotificationsDrawer';
 import './ReminderAlerts.css';
 
 const RemindersListModal = lazy(() => import('./RemindersListModal'));
@@ -55,6 +56,7 @@ const lateText = (r: Reminder) => {
 export default function ReminderAlerts({ userId }: { userId: number }) {
   const [cards, setCards] = useState<Card[]>([]);
   const [open, setOpen] = useState<{ kind: 'view' | 'done'; r: Reminder } | null>(null);
+  const [all, setAll] = useState(false);
   const rows = useRef<Reminder[]>([]);
   const loadedAt = useRef(0);
   const closed = useRef(new Set<string>());
@@ -102,6 +104,12 @@ export default function ReminderAlerts({ userId }: { userId: number }) {
     };
   }, [load, tick]);
 
+  useEffect(() => {
+    const show = () => setAll(true);
+    window.addEventListener(OPEN_MY_REMINDERS, show);
+    return () => window.removeEventListener(OPEN_MY_REMINDERS, show);
+  }, []);
+
   const hide = useCallback((key: string) => setCards(p => p.filter(c => c.key !== key)), []);
   const dismiss = useCallback((c: Card) => {
     markSeen(c.key, true);
@@ -119,6 +127,7 @@ export default function ReminderAlerts({ userId }: { userId: number }) {
         <div className="rem-al" role="region" aria-label="Reminder alerts">
           {cards.map(c => <AlertCard key={c.key} card={c} onHide={hide} onClose={dismiss} onAct={act} />)}
         </div>, document.body)}
+      {all && <Suspense fallback={null}><RemindersListModal onClose={() => setAll(false)} /></Suspense>}
       {open && (
         <Suspense fallback={null}>
           <RemindersListModal key={`${open.kind}${open.r.id}`} start={open} oppId={open.r.opp_id ?? ''} customer={open.r.display_name ?? undefined} onClose={() => setOpen(null)} />

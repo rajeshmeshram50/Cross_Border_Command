@@ -189,7 +189,7 @@ function Activity({ r }: { r: Reminder }) {
 export default function RemindersListModal({ oppId, oppDate, leadType, customer, start: first, onClose }: {
   customer?: string;
   start?: { kind: 'view' | 'done'; r: Reminder };
-  oppId: string;
+  oppId?: string;
   oppDate?: string;
   leadType?: string;
   onClose: () => void;
@@ -198,6 +198,8 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
   const { user } = useAuth();
   const perm = user?.permissions?.['sales.workplace'];
   const all4 = user?.user_type === 'super_admin';
+  const everyLead = !first && !oppId;
+  const oppOf = (r: Reminder) => oppId || r.opp_id || '';
   const canAdd = all4 || !!perm?.can_add, canEdit = all4 || !!perm?.can_edit;
   const [rows, setRows] = useState<Reminder[] | null>(null);
   const [tab, setTab] = useState<Tab>('all');
@@ -208,7 +210,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
   const load = async () => {
     const mine = ++req.current;
     try {
-      const { data } = await api.get<Reminder[]>('/sales/reminders', { params: { scope: 'mine', opp_id: oppId } });
+      const { data } = await api.get<Reminder[]>('/sales/reminders', { params: { scope: 'mine', opp_id: oppId || undefined } });
       if (req.current === mine) setRows(data ?? []);
     } catch {
       if (req.current !== mine) return;
@@ -234,7 +236,11 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
   const columns: MasterColumn<Reminder>[] = [
     { key: 'sr', label: 'Sr. No', width: 64, render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Reminder ID', width: 120, render: r => (r.code ? <MkCode code={r.code} date={dmy(r.created_at)} /> : <MkDash />) },
-    { key: 'title', label: 'Reminder Title', width: 260, grow: true, align: 'left', render: r => (
+    ...(everyLead ? [
+      { key: 'opp', label: 'Opportunity ID', width: 120, render: r => (r.opp_id ? <MkCode code={r.opp_id} /> : <MkDash />) },
+      { key: 'customer', label: 'Customer', width: 170, align: 'left', render: r => (r.display_name ? <MkTwoLine title={<MkClip text={r.display_name} max={26} />} /> : <MkDash />) },
+    ] as MasterColumn<Reminder>[] : []),
+    { key: 'title', label: 'Reminder Title', width: everyLead ? 190 : 260, grow: true, align: 'left', render: r => (
       <MkTwoLine title={<MkClip text={r.subject} max={60} />} sub={notesOf(r) ? <MkClip text={notesOf(r)} max={70} /> : undefined} />
     ) },
     { key: 'date', label: 'Reminder Date & Time', width: 150, render: r => (
@@ -258,11 +264,13 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
 
   return (
     <>
-      {!first && <MasterPopup formHeader width={1180} onClose={onClose} icon={BELL(22, 2)} title={`Reminders · ${oppId}`} sub={`${leadType || 'Lead'} — reminders saved to this opportunity with early alerts.`}
-        footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Changes apply to <b>{oppId}</b></MasterPopupNote>}
+      {!first && <MasterPopup formHeader width={everyLead ? 1320 : 1180} onClose={onClose} icon={BELL(22, 2)} title={everyLead ? 'My Reminders' : `Reminders · ${oppId}`}
+        sub={everyLead ? 'All reminders you have set across your sales opportunities.' : `${leadType || 'Lead'} — reminders saved to this opportunity with early alerts.`}
+        footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>{everyLead ? <>Showing reminders across <b>all your leads</b></> : <>Changes apply to <b>{oppId}</b></>}</MasterPopupNote>}
         footer={<MasterPopupButton primary onClick={onClose}>{MasterIcon.check(14, 2.6)}Done</MasterPopupButton>}>
-        <MasterPopupCard icon={BELL(13)} title="Lead Reminders" count={all.length || undefined} sub="Reminders saved to this lead — you are notified in the system when each one is due"
-          actions={<MasterPopupAction disabled={!canAdd} title={canAdd ? undefined : 'You do not have permission to add reminders'} onClick={() => setDialog({ kind: 'add' })}>{MasterIcon.plus(13, 2.6)}Add Reminder</MasterPopupAction>}>
+        <MasterPopupCard icon={BELL(13)} title={everyLead ? 'My Reminders' : 'Lead Reminders'} count={all.length || undefined}
+          sub={everyLead ? 'Every reminder you have set, with due status and early alerts' : 'Reminders saved to this lead — you are notified in the system when each one is due'}
+          actions={everyLead ? undefined : <MasterPopupAction disabled={!canAdd} title={canAdd ? undefined : 'You do not have permission to add reminders'} onClick={() => setDialog({ kind: 'add' })}>{MasterIcon.plus(13, 2.6)}Add Reminder</MasterPopupAction>}>
           <div className="so-tabs-row">
             <MasterTabs<Tab> ariaLabel="Reminder status" value={tab} onChange={t => { setTab(t); setPage(1); }}
               tabs={tabs.map(([key, label, icon]) => ({ key, label, icon, count: count(key) }))} />
@@ -271,7 +279,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
             <MasterPopupTableBox><LeadTableSkeleton columns={columns} rows={3} /></MasterPopupTableBox>
           ) : !list.length ? (
             <MasterPopupEmpty className="so-blank" icon={BELL(20, 2)} title={all.length ? `No ${tab === 'Done' ? 'completed' : tab.toLowerCase()} reminders` : 'No reminders set yet'}>
-              {all.length ? 'Reminders in this status will appear here.' : <>Use <strong>Add Reminder</strong> to set a follow-up date and time for this opportunity.</>}
+              {all.length ? 'Reminders in this status will appear here.' : everyLead ? <>Open a lead and use <strong>Reminders</strong> to set one.</> : <>Use <strong>Add Reminder</strong> to set a follow-up date and time for this opportunity.</>}
             </MasterPopupEmpty>
           ) : (
             <>
@@ -283,12 +291,12 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
       </MasterPopup>}
 
       {(dialog?.kind === 'add' || dialog?.kind === 'edit') && (
-        <RemindersForLeadModal oppId={oppId} oppDate={oppDate} editing={dialog.kind === 'edit' ? dialog.r : null} onClose={close} onSaved={saved} />
+        <RemindersForLeadModal oppId={dialog.kind === 'edit' ? oppOf(dialog.r) : oppId ?? ''} oppDate={oppDate} editing={dialog.kind === 'edit' ? dialog.r : null} onClose={close} onSaved={saved} />
       )}
-      {dialog?.kind === 'move' && <ReschedulePopup r={dialog.r} oppId={oppId} onClose={close} onSaved={saved} />}
-      {dialog?.kind === 'done' && <DonePopup r={dialog.r} oppId={oppId} onClose={close} onSaved={saved} />}
+      {dialog?.kind === 'move' && <ReschedulePopup r={dialog.r} oppId={oppOf(dialog.r)} onClose={close} onSaved={saved} />}
+      {dialog?.kind === 'done' && <DonePopup r={dialog.r} oppId={oppOf(dialog.r)} onClose={close} onSaved={saved} />}
       {dialog?.kind === 'view' && (
-        <MasterPopup size="form" width={900} onClose={close} icon={BELL(22, 2)} title={`Reminder Details${dialog.r.code ? ` · ${dialog.r.code}` : ''}`} sub={`Reminder${oppId ? ` for ${oppId}` : ''}${customer ? ` · ${customer}` : ''}`}
+        <MasterPopup size="form" width={900} onClose={close} icon={BELL(22, 2)} title={`Reminder Details${dialog.r.code ? ` · ${dialog.r.code}` : ''}`} sub={[`Reminder${oppOf(dialog.r) ? ` for ${oppOf(dialog.r)}` : ''}`, customer ?? dialog.r.display_name].filter(Boolean).join(' · ')}
           footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Read-only view of the reminder</MasterPopupNote>}
           footer={<>
             <MasterPopupButton onClick={close}>{first ? 'Close' : 'Back'}</MasterPopupButton>
@@ -301,8 +309,8 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
           <MasterPopupCard icon={BELL(13)} title="Reminder Details" sub="What this reminder is about">
             <InfoGrid>
               <InfoItem label="Reminder ID">{dialog.r.code && <MkCode code={dialog.r.code} />}</InfoItem>
-              <InfoItem label="Opportunity ID">{oppId && <MkCode code={oppId} />}</InfoItem>
-              <InfoItem label="Customer">{customer}</InfoItem>
+              <InfoItem label="Opportunity ID">{oppOf(dialog.r) && <MkCode code={oppOf(dialog.r)} />}</InfoItem>
+              <InfoItem label="Customer">{customer ?? dialog.r.display_name}</InfoItem>
               <InfoItem label="Reminder Title" span="full">{dialog.r.subject}</InfoItem>
               <InfoItem label="Notes" span="full">{notesOf(dialog.r) && <span className="mk-mt-pre">{notesOf(dialog.r)}</span>}</InfoItem>
             </InfoGrid>
