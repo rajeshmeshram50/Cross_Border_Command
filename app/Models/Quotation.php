@@ -42,7 +42,7 @@ class Quotation extends Model
         'inco_term', 'port_of_loading', 'port_of_discharge', 'final_destination', 'origin_country',
         'state_code', 'dispatch_from', 'deliver_to', 'customer_gst_no',
         'sales_manager_id', 'sales_manager_name',
-        'sub_total', 'shipping', 'grand_total',
+        'sub_total', 'shipping', 'packaging', 'other_charges', 'grand_total',
         'status',
         'emailed_at', 'last_reminded_at', 'reminder_count',
         'terms',
@@ -58,6 +58,8 @@ class Quotation extends Model
         'last_reminded_at' => 'datetime',
         'reminder_count'   => 'integer',
         'shipping'         => 'decimal:2',
+        'packaging'        => 'decimal:2',
+        'other_charges'    => 'decimal:2',
         'grand_total'      => 'decimal:2',
     ];
 

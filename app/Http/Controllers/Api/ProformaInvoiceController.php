@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use Illuminate\Validation\ValidationException;
 use App\Support\FxRate;
 use App\Http\Controllers\Concerns\EnforcesSegmentBuyerConsignee;
 use App\Http\Controllers\Controller;
@@ -161,7 +162,7 @@ class ProformaInvoiceController extends Controller
         }
 
         $items = $this->prepareItems($data['items']);
-        $totals = $this->aggregateTotals($items, (float) ($data['shipping'] ?? 0));
+        $totals = $this->aggregateTotals($items, (float) ($data['shipping'] ?? 0), (float) ($data['packaging'] ?? 0), (float) ($data['other_charges'] ?? 0));
 
         $row = DB::transaction(function () use ($user, $data, $items, $totals) {
             DB::table('clients')->where('id', $user->client_id)->lockForUpdate()->first();
@@ -225,6 +226,8 @@ class ProformaInvoiceController extends Controller
                 'sales_manager_name'  => $smName,
                 'sub_total'           => $totals['sub_total'],
                 'shipping'            => $totals['shipping'],
+                'packaging'         => $totals['packaging'],
+                'other_charges'     => $totals['other_charges'],
                 'grand_total'         => $totals['grand_total'],
                 'status'              => $data['status']              ?? ProformaInvoice::STATUS_DRAFT,
                 'terms'               => $data['terms']               ?? null,
@@ -408,7 +411,7 @@ class ProformaInvoiceController extends Controller
             ], 422);
         }
         $items = $this->prepareItems($data['items']);
-        $totals = $this->aggregateTotals($items, (float) ($data['shipping'] ?? 0));
+        $totals = $this->aggregateTotals($items, (float) ($data['shipping'] ?? 0), (float) ($data['packaging'] ?? 0), (float) ($data['other_charges'] ?? 0));
 
         DB::transaction(function () use ($user, $row, $data, $items, $totals) {
             [$customerName, $consigneeName, $oppCode, $oppDate, $bankLabel, $smName, $convertFromCode] =
@@ -447,6 +450,8 @@ class ProformaInvoiceController extends Controller
                 'sales_manager_name'  => $smName ?: $row->sales_manager_name,
                 'sub_total'           => $totals['sub_total'],
                 'shipping'            => $totals['shipping'],
+                'packaging'         => $totals['packaging'],
+                'other_charges'     => $totals['other_charges'],
                 'grand_total'         => $totals['grand_total'],
                 'status'              => $data['status']            ?? $row->status,
                 'terms'               => $data['terms']             ?? $row->terms,
@@ -639,6 +644,8 @@ class ProformaInvoiceController extends Controller
                 'sales_manager_name'  => $qt->sales_manager_name,
                 'sub_total'           => $qt->sub_total,
                 'shipping'            => $qt->shipping,
+                'packaging'           => $qt->packaging,
+                'other_charges'       => $qt->other_charges,
                 'grand_total'         => $qt->grand_total,
                 'status'              => ProformaInvoice::STATUS_DRAFT,
                 'terms'               => $qt->terms,
@@ -696,17 +703,19 @@ class ProformaInvoiceController extends Controller
             'currency'           => 'nullable|string',
             'exchange_rate'      => FxRate::rules(),
             'sales_manager_id'   => 'nullable|integer|exists:users,id',
-            'shipping'           => 'nullable|numeric|min:0',
+            'shipping'           => 'nullable|numeric|min:0|max:999999999999.99',
+            'packaging'           => 'nullable|numeric|min:0|max:999999999999.99',
+            'other_charges'       => 'nullable|numeric|min:0|max:999999999999.99',
             'terms'              => 'nullable|string|max:8000',
             'status'             => ['nullable', Rule::in(ProformaInvoice::STATUSES)],
             'items'              => 'required|array|min:1',
             'items.*.product_id'   => 'nullable|integer',
             'items.*.product_name' => 'required|string|max:255',
             'items.*.hsn_code'     => 'nullable|string|max:16',
-            'items.*.quantity'     => 'required|numeric|min:0.0001',
+            'items.*.quantity'     => 'required|numeric|min:0.0001|max:9999999999.9999',
             'items.*.unit'         => 'nullable|string|max:16',
-            'items.*.rate'         => 'required|numeric|min:0',
-            'items.*.tax_pct'      => 'nullable|numeric|min:0',
+            'items.*.rate'         => 'required|numeric|min:0|max:9999999999.9999',
+            'items.*.tax_pct'      => 'nullable|numeric|min:0|max:100',
 
             'customer_gst_no'      => 'nullable|string|max:20',
         ];
@@ -753,20 +762,31 @@ class ProformaInvoiceController extends Controller
         }, $items);
     }
 
-    private function aggregateTotals(array $items, float $shipping): array
+    private function aggregateTotals(array $items, float $shipping, float $packaging = 0, float $otherCharges = 0): array
     {
+        $max = 999999999999.99;
         $rawSub = 0.0;
         foreach ($items as $it) {
             $qty  = (float) ($it['quantity'] ?? 0);
             $rate = (float) ($it['rate']     ?? 0);
             $tax  = (float) ($it['tax_pct']  ?? 0);
-            $rawSub += $qty * $rate * (1 + ($tax / 100));
+            $line = $qty * $rate * (1 + ($tax / 100));
+            if ($line > $max) {
+                throw ValidationException::withMessages(['items' => ['A line amount is too large (max ' . number_format($max, 2, '.', '') . ').']]);
+            }
+            $rawSub += $line;
         }
-        $rawGrand = $rawSub + $shipping;
+        $rawGrand = $rawSub + $shipping + $packaging + $otherCharges;
+        if ($rawGrand > $max) {
+            throw ValidationException::withMessages(['grand_total' => ['The grand total is too large (max ' . number_format($max, 2, '.', '') . ').']]);
+        }
+
         return [
-            'sub_total'   => round($rawSub, 2),
-            'shipping'    => round($shipping, 2),
-            'grand_total' => round($rawGrand, 2),
+            'sub_total'     => round($rawSub, 2),
+            'shipping'      => round($shipping, 2),
+            'packaging'     => round($packaging, 2),
+            'other_charges' => round($otherCharges, 2),
+            'grand_total'   => round($rawGrand, 2),
         ];
     }
 
