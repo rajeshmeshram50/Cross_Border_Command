@@ -56,6 +56,43 @@ function Summary({ r, oppId }: { r: Reminder; oppId: string }) {
 
 
 
+function Activity({ r }: { r: Reminder }) {
+  const moves = [...(r.reschedules ?? [])].reverse();
+  const { user } = useAuth();
+  const alerts = user ? alertsSent(r, user.id) : [];
+  if (!moves.length && !alerts.length && r.status !== 'Done') return null;
+  return (
+    <MasterPopupCard icon={MasterIcon.postpone(13)} title="Activity" sub="Reschedules, alerts and completion">
+      <div className="mk-mt-hist so-hist">
+        {alerts.map(a => (
+          <div key={a.kind} className="mk-mt-hist__it">
+            <span className="mk-mt-hist__ic so-rem-ic">{a.kind === 'early' ? ALARM : BELL(13)}</span>
+            <div className="mk-mt-hist__b"><b>{a.kind === 'early' ? 'Early alert sent' : 'Due notification sent'}</b></div>
+            <span className="mk-mt-hist__at">{dmy(a.at)}</span>
+          </div>
+        ))}
+        {moves.map((m, i) => (
+          <div key={m.id} className="mk-mt-hist__it">
+            <span className="mk-mt-hist__ic">{MasterIcon.postpone(13)}</span>
+            <div className="mk-mt-hist__b">
+              <b>Rescheduled{moves.length > 1 ? ` #${i + 1}` : ''}</b>
+              <small>{dmy(m.from_date)} {hm12(m.from_time.slice(0, 5))} → {dmy(m.to_date)} {hm12(m.to_time.slice(0, 5))}</small>
+              {m.note && <p>{m.note}</p>}
+            </div>
+            <span className="mk-mt-hist__at">{dmy(m.created_at)}{m.creator?.name && <><br />{m.creator.name}</>}</span>
+          </div>
+        ))}
+        {r.status === 'Done' && (
+          <div className="mk-mt-hist__it">
+            <span className="mk-mt-hist__ic is-ok">{MasterIcon.check(13, 2.6)}</span>
+            <div className="mk-mt-hist__b"><b>Marked as Done</b>{r.done_note ? <p>{r.done_note}</p> : <small>No completion note added</small>}</div>
+            <span className="mk-mt-hist__at">{dmy(r.done_at)}</span>
+          </div>
+        )}
+      </div>
+    </MasterPopupCard>
+  );
+}
 
 export default function RemindersListModal({ oppId, oppDate, leadType, customer, start: first, onClose }: {
   customer?: string;
@@ -119,6 +156,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
       return (
         <MkActions>
           <MkAction icon={MasterIcon.edit(null)} label={say('Edit Reminder')} disabled={stop} onClick={() => setDialog({ kind: 'edit', r })} />
+          <MkAction soft icon={MasterIcon.eyeWide(null)} label="View Reminder Details" onClick={() => setDialog({ kind: 'view', r })} />
         </MkActions>
       );
     } },
@@ -152,6 +190,38 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
 
       {(dialog?.kind === 'add' || dialog?.kind === 'edit') && (
         <RemindersForLeadModal oppId={oppId} oppDate={oppDate} editing={dialog.kind === 'edit' ? dialog.r : null} onClose={close} onSaved={saved} />
+      )}
+      {dialog?.kind === 'view' && (
+        <MasterPopup size="form" width={900} onClose={close} icon={BELL(22, 2)} title={`Reminder Details${dialog.r.code ? ` · ${dialog.r.code}` : ''}`} sub={`Reminder${oppId ? ` for ${oppId}` : ''}${customer ? ` · ${customer}` : ''}`}
+          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Read-only view of the reminder</MasterPopupNote>}
+          footer={<>
+            <MasterPopupButton onClick={close}>{first ? 'Close' : 'Back'}</MasterPopupButton>
+            {dialog.r.status !== 'Done' && canEdit && <>
+              <MasterPopupButton onClick={() => setDialog({ kind: 'edit', r: dialog.r })}>{MasterIcon.edit(14)}Edit</MasterPopupButton>
+            </>}
+          </>}>
+          <MasterPopupCard icon={BELL(13)} title="Reminder Details" sub="What this reminder is about">
+            <InfoGrid>
+              <InfoItem label="Reminder ID">{dialog.r.code && <MkCode code={dialog.r.code} />}</InfoItem>
+              <InfoItem label="Opportunity ID">{oppId && <MkCode code={oppId} />}</InfoItem>
+              <InfoItem label="Customer">{customer}</InfoItem>
+              <InfoItem label="Reminder Title" span="full">{dialog.r.subject}</InfoItem>
+              <InfoItem label="Notes" span="full">{notesOf(dialog.r) && <span className="mk-mt-pre">{notesOf(dialog.r)}</span>}</InfoItem>
+            </InfoGrid>
+          </MasterPopupCard>
+          <MasterPopupCard icon={MasterIcon.clock(13)} title="Schedule & Alert" sub="When it is due and how you are alerted">
+            <InfoGrid>
+              <InfoItem label="Reminder Date">{dayText(dialog.r)}</InfoItem>
+              <InfoItem label="Reminder Time">{timeText(dialog.r)}</InfoItem>
+              <InfoItem label="Status"><StatePill r={dialog.r} /></InfoItem>
+              <InfoItem label="Early Alert">{earlyText(dialog.r.early_alert_minutes)}</InfoItem>
+              <InfoItem label="Created On">{[dmy(dialog.r.created_at), dialog.r.creator?.name].filter(Boolean).join(' · ')}</InfoItem>
+              {dialog.r.attachment_url && <InfoItem label="Attachment"><a className="mk-mt-a" href={dialog.r.attachment_url} target="_blank" rel="noopener noreferrer">{dialog.r.attachment_original_name || 'Open attachment'}</a></InfoItem>}
+              <InfoItem label="Times Rescheduled">{String(movesOf(dialog.r))}</InfoItem>
+            </InfoGrid>
+          </MasterPopupCard>
+          <Activity r={dialog.r} />
+        </MasterPopup>
       )}
     </>
   );
