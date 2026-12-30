@@ -27,10 +27,7 @@
 .mk-mt-tbl :is(th, td).is-left { padding-left: 10px; }
 .mk-mt-tbl .mk-entity__ico { background: var(--mt-grad-2); box-shadow: 0 4px 10px -4px rgba(var(--mk-teal-rgb), .6); }
 .mk-mt-tbl .mk-stack { align-items: flex-start; }
-/* Prototype .whm-idpill / .whm-iddate: same kit weight and size, 1.5 line height (27px pill) */
-.mk-mt-tbl :is(.mk-codepill, .mk-code__date) { line-height: 1.5; }
-/* Popup tiles: the same code pill as the list (prototype .whm-idpill in .mtv, 24px tall) */
-.mk-mt-info .mk-codepill { line-height: 1.3; }
+.mk-mt-tbl .mk-code__date { line-height: 1.5; }
 /* Row actions: prototype radius 12 and 15px icons (list, calendar agenda, peek) */
 .mk-mt-acts { display: contents; }
 .mk-mt-tbl .mk-stack .mk-line { color: var(--mt-body); }
@@ -106,16 +103,12 @@
 [data-bs-theme="dark"] .mk-mt-hist__it { background: var(--mk-d-field); border-color: var(--mk-d-line); }
 [data-bs-theme="dark"] .mk-mt-a:hover { color: var(--mt-d-accent); }
 
-/* ── Action popups (Complete / Postpone / Cancel): cards stacked with the kit's 8px gap ── */
-.mk-pop.mk-mt-act .mk-pop-bd { display: flex; flex-direction: column; gap: var(--mk-gap); }
-.mk-pop.mk-mt-act .mk-pop-bd > * { flex-shrink: 0; }
-
 /* ── Cancel popup: red theme (prototype .mtf-red) ── */
-.mk-pop.mk-mt-red { border-radius: 22px; box-shadow: 0 40px 90px -30px rgba(136, 19, 55, .55), 0 0 0 6px rgba(255, 255, 255, .14); }
-.mk-pop.mk-mt-red .mk-pop-hd { padding: 16px 20px; background: linear-gradient(120deg, var(--mt-red-deep) 0%, var(--mt-red) 55%, var(--mt-red-focus) 100%); }
+.mk-pop.mk-mt-red { box-shadow: 0 40px 90px -30px rgba(136, 19, 55, .55), 0 0 0 6px rgba(255, 255, 255, .14); }
+.mk-pop.mk-mt-red .mk-pop-hd { background: linear-gradient(120deg, var(--mt-red-deep) 0%, var(--mt-red) 55%, var(--mt-red-focus) 100%); }
 /* Prototype: a soft ring with a lighter inside, half off the right edge of the header. */
 .mk-pop.mk-mt-red .mk-pop-hd::after { top: -70px; right: -50px; width: 240px; height: 240px; background: radial-gradient(circle, rgba(255, 255, 255, .14), rgba(255, 255, 255, .06) 70%); border: 26px solid rgba(255, 255, 255, .1); }
-.mk-pop.mk-mt-red .mk-pop-hd__ico { width: 48px; height: 48px; border-radius: 14px; color: var(--mt-red); background: #fff; box-shadow: 0 8px 18px -8px rgba(127, 29, 29, .6); }
+.mk-pop.mk-mt-red .mk-pop-hd__ico { color: var(--mt-red); background: #fff; box-shadow: 0 8px 18px -8px rgba(127, 29, 29, .6); }
 .mk-pop.mk-mt-red .mk-pop-hd__x { color: #fff; background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .4); }
 .mk-pop.mk-mt-red .mk-pop-hd__x:hover { background: rgba(255, 255, 255, .28); }
 .mk-pop.mk-mt-red .mk-pop-bd { background: #fff8f8; }
@@ -189,42 +182,11 @@ div.master-select-menu.mk-select-menu.mk-mt-red-menu.dropdown-menu { border-colo
 [data-bs-theme="dark"] .mk-mt-ch__t small { color: var(--mt-nil); }
 [data-bs-theme="dark"] .mk-mt-ch__ck { border-color: rgba(34, 211, 238, .4); }
 
-/* ── Planner date field (prototype .mtf-trig + .sh-cal): dd/mm/yyyy button, month grid, Today / Tomorrow / +7 days ── */
-.mk-mt-dt { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; text-align: left; }
-.mk-mt-dt > svg { flex: 0 0 auto; color: var(--mk-teal-600); }
-.mk-mt-dt__v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mk-mt-dt.is-ph .mk-mt-dt__v { color: #9fb0bf; font-weight: 500; }
-.mk-mt-dt.is-open { border-color: var(--mk-field-focus); background: #fff; box-shadow: var(--mk-field-focus-ring); }
-.mk-mt-cal {
-  position: fixed; z-index: 2000; width: 300px; padding: 12px; border-radius: 16px;
-  background: #fff; border: 1px solid #cfe9f0; font-family: var(--mk-font);
-  box-shadow: 0 26px 54px -18px rgba(8, 40, 60, .5); animation: mkMtCalIn .14s ease both;
-}
-/* Prototype sdxPopIn: a plain .14s fade, no slide */
-@keyframes mkMtCalIn { from { opacity: 0; } to { opacity: 1; } }
-.mk-mt-cal__hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.mk-mt-cal__hd b { font-size: 13.5px; font-weight: 800; color: #0c2c3a; }
-.mk-mt-cal__nav { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 10px; border: 1px solid #c9eef5; background: #ecfeff; color: #0891b2; cursor: pointer; transition: background .12s, color .12s; }
-.mk-mt-cal__nav:hover:not(:disabled) { color: #fff; background: var(--mt-grad); border-color: transparent; }
-.mk-mt-cal__nav:disabled { opacity: .35; cursor: not-allowed; }
-.mk-mt-cal__wk, .mk-mt-cal__g { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
-.mk-mt-cal__wk span { padding: 4px 0; text-align: center; font-size: 9.5px; font-weight: 800; letter-spacing: .05em; color: #7b97a6; }
-.mk-mt-cal__g button { height: 40px; padding: 0; border: 0; border-radius: 10px; background: transparent; cursor: pointer; font: 700 12px/1 var(--mk-font); color: #24485a; transition: background .12s; }
-.mk-mt-cal__g button:hover:not(:disabled) { background: #ecfeff; color: #0e7490; }
-.mk-mt-cal__g button.is-today { box-shadow: inset 0 0 0 1.5px #67e8f9; color: #0e7490; }
-.mk-mt-cal__g button.is-sel { color: #fff; background: var(--mt-grad); box-shadow: 0 6px 12px -6px rgba(8, 145, 178, .8); }
-.mk-mt-cal__g button:disabled { opacity: .35; cursor: not-allowed; }
-.mk-mt-cal__ft { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf5f8; }
-.mk-mt-cal__ft button { height: 40px; border-radius: 9px; border: 1px solid #c9eef5; background: #f5fdff; color: #0e7490; font: 700 11.5px/1 var(--mk-font); cursor: pointer; transition: background .12s, color .12s; }
-.mk-mt-cal__ft button:hover:not(:disabled) { color: #fff; background: var(--mt-grad); border-color: transparent; }
-.mk-mt-cal__ft button:disabled { opacity: .45; cursor: not-allowed; }
-[data-bs-theme="dark"] .mk-mt-dt.is-open { border-color: #22d3ee; background: var(--mk-d-field); box-shadow: 0 0 0 4px rgba(34, 211, 238, .16); }
-[data-bs-theme="dark"] .mk-mt-dt > svg { color: var(--mt-d-accent); }
-[data-bs-theme="dark"] .mk-mt-cal { background: var(--mk-d-base); border-color: var(--mk-d-line); box-shadow: 0 26px 54px -18px rgba(0, 0, 0, .8); }
-[data-bs-theme="dark"] .mk-mt-cal__hd b { color: var(--mt-d-text); }
-[data-bs-theme="dark"] :is(.mk-mt-cal__nav, .mk-mt-cal__ft button) { color: var(--mt-d-accent); background: var(--mt-d-soft); border-color: rgba(34, 211, 238, .28); }
-[data-bs-theme="dark"] .mk-mt-cal__ft { border-top-color: var(--mk-d-line); }
-[data-bs-theme="dark"] .mk-mt-cal__g button { color: var(--mt-d-body); }
+html .mk-mt-oppf .mk-pick__one.has-sub > .mk-pick__code { margin-left: 0; }
+.mk-mt-opp { display: flex; align-items: center; gap: 8px; padding: 0 8px; cursor: default; }
+.mk-mt-opp .mk-code { flex: 0 0 auto; }
+.mk-mt-opp .mk-2l { flex: 1; min-width: 0; text-align: left; }
+.mk-mt-opp .mk-2l > :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── List OPP ID: read only; a click on it does not open the meeting details ── */
 .mk-mt-oppc { display: inline-flex; cursor: default; }
@@ -243,4 +205,4 @@ div.master-select-menu.mk-select-menu.mk-mt-red-menu.dropdown-menu { border-colo
 /* Popup backdrop fades in with the box instead of snapping the page dark and blurred in one frame (read as a blink).
    A popup replacing another (data-swap: skeleton -> popup, View -> Edit) keeps the backdrop as it is. */
 @keyframes mkMtOvIn { from { opacity: 0; } }
-.mk-pop-ov:has(> .mk-mt-pop):not([data-swap]) { animation: mkMtOvIn .2s ease-out; }
+.mk-pop-ov:has(> :is(.mk-mt-pop, .mk-mt-fade)):not([data-swap]) { animation: mkMtOvIn .2s ease-out; }

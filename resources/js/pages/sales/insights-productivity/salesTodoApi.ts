@@ -133,6 +133,7 @@ export interface MeetingQuery {
   scope?: 'mine' | 'all';
   type?: MeetingType;
   status?: MeetingStatus;
+  opp_id?: string;
   search?: string;
   date_from?: string;                  // YYYY-MM-DD
   date_to?: string;                    // YYYY-MM-DD
