@@ -1540,9 +1540,16 @@ class SegmentDocUploadController extends Controller
             }
         }
 
+        // A Same-as-Customer consignee keeps its documents on its source customer (as ownerFrom() does),
+        // so read the uploads from there. The required list above stays as it is.
+        $uploadOwner = $owner;
+        if ($owner instanceof Consignee && $owner->same_as_customer && $owner->customer_id) {
+            $uploadOwner = Customer::query()->where('client_id', $cid)->find($owner->customer_id) ?? $owner;
+        }
+
         $uploads = SegmentDocUpload::query()
-            ->where('uploadable_type', get_class($owner))
-            ->where('uploadable_id', $owner->id)
+            ->where('uploadable_type', get_class($uploadOwner))
+            ->where('uploadable_id', $uploadOwner->id)
             ->get()
             ->keyBy(fn($u) => $u->category . '::' . $u->doc_code);
 
