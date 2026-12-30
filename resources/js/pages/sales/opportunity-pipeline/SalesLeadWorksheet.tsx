@@ -576,6 +576,7 @@ export default function SalesLeadWorksheet() {
           <MasterSubTabs<DealState> list ariaLabel="Deal state" value={deal} onChange={d => show(() => setDeal(d))}
             tabs={[
               { key: 'in_progress', label: 'In Progress Leads', icon: I.clock(13), count: counts.key_in_progress },
+              { key: 'won', label: 'Deal Won Leads (Closed)', icon: TROPHY_ICON, count: counts.key_won },
             ]} />
         )}
 
