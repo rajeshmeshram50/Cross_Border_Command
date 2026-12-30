@@ -59,14 +59,7 @@ function PartyPicker({ noun, value, options, loading, disabled, placeholder, onP
 export const isSameParty = (c: ConsigneeRow | undefined, customer: CustomerRow | null) =>
   !!c && !!customer && c.sameAsCustomer && c.customerDbId === customer.dbId;
 
-export function QpiRelChip({ same }: { same: boolean }) {
-  return (
-    <span className={`qpi-rel${same ? ' is-eq' : ''}`}
-      title={same ? 'The consignee was created Same as this customer — treated as one party' : 'The consignee is a separate party from the customer'}>
-      {same ? 'Customer = Consignee' : 'Customer ≠ Consignee'}<i>{same ? 'Same Party' : 'Different Parties'}</i>
-    </span>
-  );
-}
+export const partyRelLabel = (same: boolean) => (same ? 'Customer = Consignee · Same Party' : 'Customer ≠ Consignee · Different Parties');
 
 export function QpiCustomerPicker({ value, masters, docType, onPick }: {
   value: string;

@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import api from '../../../api';
 import { segmentLabel } from '../../../components/ui/SegmentBadge';
+import { ShimmerTableRows } from '../../../components/ui/Shimmer';
 import { ProductPicker, type ProductMappingOpt } from '../../p2p/p2p-master-management/supplier-management/supplier-map-kit';
-import { type BasicFormState, type ProductRow, type Charges, CHARGE_FIELDS, chargesTotal, calcRow, isIntraState, splitTax } from './qpiFormModel';
+import { type BasicFormState, type ProductRow, type Charges, CHARGE_FIELDS, chargesTotal, calcRow, isIntraState, splitTax, QTY_RATE_MAX, AMOUNT_MAX, TAX_PCT_MAX } from './qpiFormModel';
 import { type MasterOpt, displayProductLabel, type ProductMasterRow } from './qpiMasters';
-import { IconWarn } from './qpiIcons';
-import { MasterIcon, MkTag, MasterPopupEmpty } from '../../../components/master-kit';
+import { MasterIcon, MkTag, MkPill, MkClip, MkEntity, MkLine, MkLineSep, MasterPopupEmpty, MasterFormGrid, MasterField, MasterInput } from '../../../components/master-kit';
 import { labelCode } from './QpiBasicForm';
 import { money2In, ccySymbol } from '../../../utils/currency';
 import { formatProductCode } from '../../../utils/formatProductCode';
@@ -15,8 +15,8 @@ type TaxMode = 'intra' | 'inter' | 'intl';
 
 const COL_W: Record<TaxMode, (number | null)[]> = {
   intra: [48, null, 80, 60, 104, 60, 60, 100, 100, 108, 104, 128, 60],
-  inter: [60, null, 92, 68, 120, 80, 116, 120, 144, 72],
-  intl:  [60, null, 92, 68, 120, 80, 120, 120, 144, 72],
+  inter: [60, null, 104, 80, 136, 100, 140, 140, 160, 72],
+  intl:  [60, null, 104, 80, 136, 100, 140, 140, 160, 72],
 };
 const PCT_HEAD: Record<TaxMode, string[]> = { intra: ['CGST (%)', 'SGST (%)'], inter: ['IGST (%)'], intl: ['Tax (%)'] };
 const AMT_HEAD: Record<TaxMode, string[]> = { intra: ['CGST Amount', 'SGST Amount', 'Total GST Amount'], inter: ['IGST Amount'], intl: ['Tax Amount'] };
@@ -32,39 +32,42 @@ function ProductCell({ label, hsn, gst, segment }: { label: string; hsn: string 
   const [code, ...rest] = label.split(' – ');
   const name = rest.length ? rest.join(' – ') : label;
   return (
-    <div className="qpi-pc">
-      <b title={name}>{name}</b>
-      <div className="qpi-pc__meta">
+    <MkEntity title={name} fit>
+      <MkLine kv>
         {rest.length > 0 && <MkTag>{formatProductCode(code)}</MkTag>}
-        <span className="qpi-pc__kv">HSN <b>{hsn || '—'}</b></span>
-        {gst != null && <><i /><span className="qpi-pc__kv">GST <b>{gst}%</b></span></>}
-        {segment && <span className="qpi-seg" title={segment}>{MasterIcon.grid(10, 2.4)}<span>{segment}</span></span>}
-      </div>
-    </div>
+        <em>HSN</em>{hsn || '—'}
+        {gst != null && <><MkLineSep /><em>GST</em>{gst}%</>}
+        {segment && <MkPill tone="green" icon={MasterIcon.grid(10, 2.4)}><span><MkClip text={segment} max={30} /></span></MkPill>}
+      </MkLine>
+    </MkEntity>
   );
 }
 
-function NumCell({ value, placeholder, disabled, onChange }: { value: number; placeholder: string; disabled?: boolean; onChange: (n: number) => void }) {
+function NumCell({ value, placeholder, disabled, max = QTY_RATE_MAX, onChange }: { value: number; placeholder: string; disabled?: boolean; max?: number; onChange: (n: number) => void }) {
   return (
     <td className="qpi-ed">
-      <input className="qpi-cin" type="number" min="0" inputMode="decimal" placeholder={placeholder} disabled={disabled}
-        value={value || ''} onChange={(e) => onChange(Number(e.target.value))} />
+      <input className="qpi-cin" type="number" min="0" max={max} inputMode="decimal" placeholder={placeholder} disabled={disabled}
+        value={value || ''} onChange={(e) => { const n = Number(e.target.value); if (n <= max) onChange(n); }} />
     </td>
   );
 }
 
+function AmtCell({ text, className }: { text: string; className?: string }) {
+  return <td className={className} title={text}>{text}</td>;
+}
+
+function TotRow({ label, value, grand }: { label: string; value: string; grand?: boolean }) {
+  return <div className={grand ? 'qpi-tot__row is-grand' : 'qpi-tot__row'}><span>{label}</span><b title={value}>{value}</b></div>;
+}
+
 const NA = <span className="qpi-na">—</span>;
 
-function ChargeInput({ label, sign, value, onChange }: { label: string; sign: string; value: number; onChange: (n: number) => void }) {
+function ProductWarn({ children }: { children: ReactNode }) {
   return (
-    <label className="qpi-chg">
-      <span className="qpi-chg__lbl">{label}</span>
-      <span className="qpi-chg__box">
-        <span className="qpi-chg__cur">{sign.trim()}</span>
-        <input type="number" min="0" inputMode="decimal" placeholder="0.00" value={value || ''}
-          onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))} />
-      </span>
-    </label>
+    <div className="qpi-warn" role="alert">
+      <span className="qpi-warn__ic">{MasterIcon.warning(14, 2.2)}</span>
+      <span>{children}</span>
+    </div>
   );
 }
 
@@ -246,10 +249,6 @@ export function ProductsStep(props: {
   const picked = !!draft.name;
   const draftTax = lineTax(draft, mode);
   const lastLocked = !!form.oppId && products.length === 1;
-  const zeroTaxLines = useMemo(
-    () => (isIntl ? [] : products.filter(p => !(p.taxPct > 0))),
-    [isIntl, products],
-  );
   const taxTotal = totals.amt[totals.amt.length - 1] ?? 0;
   const fxRate = Number(form.exchangeRate) || 0;
   const partyStateCode = form.stateCode.split(' – ')[0]?.trim() || '—';
@@ -296,18 +295,7 @@ export function ProductsStep(props: {
   return (
     <>
       {products.length === 0 && !anyProductsLoading && (
-        <div className="qpi-product-warn">
-          <span className="qpi-product-warn-icon"><IconWarn /></span>
-          At least 1 product is required to proceed
-        </div>
-      )}
-
-      {zeroTaxLines.length > 0 && (
-        <div className="qpi-product-warn">
-          <span className="qpi-product-warn-icon"><IconWarn /></span>
-          No GST % set on {zeroTaxLines.map(p => p.name.split(' – ')[0] || p.name).join(', ')} — {zeroTaxLines.length === 1 ? 'this line is' : 'these lines are'} quoted tax-free.
-          {' '}Tax comes from the product master; set the GST on the product record to change it.
-        </div>
+        <ProductWarn>At least 1 product is required to proceed</ProductWarn>
       )}
 
       <div className="qpi-legend">
@@ -332,17 +320,17 @@ export function ProductsStep(props: {
             <tr>
               <th className="is-ed">Quantity</th>
               <th>UOM</th>
-              <th className="is-ed">Product Rate<span className="qpi-pt__sub">Without {taxWord}</span></th>
+              <th className="is-ed">Product Rate<MkPill>Without {taxWord}</MkPill></th>
               {PCT_HEAD[mode].map(h => <th key={h} className={isIntl ? 'is-ed' : undefined}>{h}</th>)}
               {AMT_HEAD[mode].map(h => <th key={h}>{h}</th>)}
-              <th>Product Rate<span className="qpi-pt__sub is-w">With {taxWord}</span></th>
-              <th className="is-final">Total Product Amount<span className="qpi-pt__sub is-w">With {taxWord}</span></th>
+              <th>Product Rate<MkPill>With {taxWord}</MkPill></th>
+              <th className="is-final">Total Product Amount<MkPill>With {taxWord}</MkPill></th>
             </tr>
           </thead>
           <tbody>
             {showAddProductRow && (
               <tr className="qpi-pt__add">
-                <td className="is-st1"><span className="qpi-new">New</span></td>
+                <td className="is-st1"><MkPill tone="cyan">New</MkPill></td>
                 <td className="is-st2 is-left">
                   <ProductPicker
                     value={draft.name}
@@ -356,11 +344,11 @@ export function ProductsStep(props: {
                 <td>{picked ? draftMaster?.uom || '—' : '—'}</td>
                 <NumCell value={draft.rate} placeholder="0.00" disabled={!picked} onChange={(rate) => setDraft({ ...draft, rate })} />
                 {isIntl
-                  ? <NumCell value={draft.taxPct} placeholder="0" disabled={!picked} onChange={(taxPct) => setDraft({ ...draft, taxPct })} />
+                  ? <NumCell value={draft.taxPct} placeholder="0" disabled={!picked} max={TAX_PCT_MAX} onChange={(taxPct) => setDraft({ ...draft, taxPct })} />
                   : draftTax.pct.map((v, i) => <td key={`p${i}`}>{picked ? `${v}%` : '—'}</td>)}
-                {draftTax.amt.map((v, i) => <td key={`a${i}`}>{picked ? money(v) : NA}</td>)}
-                <td>{picked ? money(calcRow(draft).rateWithTax) : NA}</td>
-                <td className="is-cost">{picked ? money(calcRow(draft).amount) : NA}</td>
+                {draftTax.amt.map((v, i) => (picked ? <AmtCell key={`a${i}`} text={money(v)} /> : <td key={`a${i}`}>{NA}</td>))}
+                {picked ? <AmtCell text={money(calcRow(draft).rateWithTax)} /> : <td>{NA}</td>}
+                {picked ? <AmtCell className="is-cost" text={money(calcRow(draft).amount)} /> : <td className="is-cost">{NA}</td>}
                 <td><button type="button" className="qpi-nl-add" title="Add product" aria-label="Add product" onClick={addProduct}>{MasterIcon.plus(16, 2.6)}</button></td>
               </tr>
             )}
@@ -371,16 +359,16 @@ export function ProductsStep(props: {
               return (
                 <tr key={p.id}>
                   <td className="is-st1">{i + 1}</td>
-                  <td className="is-st2 is-left"><ProductCell label={p.name} hsn={p.hsn} gst={isIntl ? null : p.taxPct} segment={m?.segment} /></td>
+                  <td className="is-st2 is-left"><ProductCell label={p.name} hsn={p.hsn || m?.hsn || null} gst={isIntl ? null : p.taxPct} segment={m?.segment} /></td>
                   <NumCell value={p.qty} placeholder="0" onChange={(qty) => setLine(p.id, { qty })} />
                   <td>{m?.uom || '—'}</td>
                   <NumCell value={p.rate} placeholder="0.00" onChange={(rate) => setLine(p.id, { rate })} />
                   {isIntl
-                    ? <NumCell value={p.taxPct} placeholder="0" onChange={(taxPct) => setLine(p.id, { taxPct })} />
+                    ? <NumCell value={p.taxPct} placeholder="0" max={TAX_PCT_MAX} onChange={(taxPct) => setLine(p.id, { taxPct })} />
                     : t.pct.map((v, k) => <td key={`p${k}`}>{v}%</td>)}
-                  {t.amt.map((v, k) => <td key={`a${k}`}>{money(v)}</td>)}
-                  <td>{money(c.rateWithTax)}</td>
-                  <td className="is-cost">{money(c.amount)}</td>
+                  {t.amt.map((v, k) => <AmtCell key={`a${k}`} text={money(v)} />)}
+                  <AmtCell text={money(c.rateWithTax)} />
+                  <AmtCell className="is-cost" text={money(c.amount)} />
                   <td>
                     <button type="button" className="qpi-rowdel" disabled={lastLocked}
                       title={lastLocked ? 'At least one product is required' : 'Remove this product'} aria-label="Remove product"
@@ -389,21 +377,17 @@ export function ProductsStep(props: {
                 </tr>
               );
             })}
-            {anyProductsLoading && products.length === 0 && Array.from({ length: 3 }).map((_, r) => (
-              <tr key={`sk-${r}`} className="qpi-products-skel-row">
-                {COL_W[mode].map((_, c) => <td key={c}><span className="qpi-skel" /></td>)}
-              </tr>
-            ))}
+            {anyProductsLoading && products.length === 0 && <ShimmerTableRows rows={3} cols={COL_W[mode].length} cellClassName="" keyPrefix="qpi-sk" />}
           </tbody>
           {products.length > 0 && (
             <tfoot>
               <tr>
                 <td colSpan={2} className="is-st1 is-left is-lbl">Totals</td>
-                <td>{totals.qty.toLocaleString('en-IN')}</td>
+                <AmtCell text={totals.qty.toLocaleString('en-IN')} />
                 <td colSpan={2 + PCT_HEAD[mode].length} />
-                {AMT_HEAD[mode].map((h, k) => <td key={h}>{money(totals.amt[k] ?? 0)}</td>)}
+                {AMT_HEAD[mode].map((h, k) => <AmtCell key={h} text={money(totals.amt[k] ?? 0)} />)}
                 <td />
-                <td className="is-final">{money(totals.total)}</td>
+                <AmtCell className="is-final" text={money(totals.total)} />
                 <td />
               </tr>
             </tfoot>
@@ -414,25 +398,25 @@ export function ProductsStep(props: {
       <div className="qpi-sum">
         <div className="qpi-sum__chg">
           <div className="qpi-sum__hd">Additional Charges</div>
-          <div className="qpi-sum__grid">
+          <MasterFormGrid cols={3}>
             {CHARGE_FIELDS.map(f => (
-              <ChargeInput key={f.key} label={f.label} sign={ccySign} value={charges[f.key]}
-                onChange={(n) => setCharges({ ...charges, [f.key]: n })} />
+              <MasterField key={f.key} label={f.label}>
+                <MasterInput prefix={ccySign.trim()} type="number" min="0" inputMode="decimal" placeholder="0.00" value={charges[f.key] || ''}
+                  onChange={(e) => { const n = Math.max(0, Number(e.target.value) || 0); if (n <= AMOUNT_MAX) setCharges({ ...charges, [f.key]: n }); }} />
+              </MasterField>
             ))}
-          </div>
+          </MasterFormGrid>
           <div className="qpi-sum__note">
             {supplyNote}
             {form.oppId ? ' · rates are pre-filled from the latest price shared in Stage 4.' : ' · rates default to the Product Master price — edit as needed.'}
           </div>
         </div>
         <div className="qpi-tot">
-          <div className="qpi-tot__row"><span>Product Amount (Without {taxWord})</span><b>{money(subTotal)}</b></div>
-          <div className="qpi-tot__row"><span>Total {taxWord} Amount</span><b>{money(taxTotal)}</b></div>
-          <div className="qpi-tot__row"><span>Total Charges</span><b>{money(chargesTotal(charges))}</b></div>
-          {isIntl && fxRate > 0 && (
-            <div className="qpi-tot__row"><span>Equivalent in INR</span><b>{money2In('INR')(grandTotal * fxRate)}</b></div>
-          )}
-          <div className="qpi-tot__row is-grand"><span>Grand Total</span><b>{money(grandTotal)}</b></div>
+          <TotRow label={`Product Amount (Without ${taxWord})`} value={money(subTotal)} />
+          <TotRow label={`Total ${taxWord} Amount`} value={money(taxTotal)} />
+          <TotRow label="Total Charges" value={money(chargesTotal(charges))} />
+          {isIntl && fxRate > 0 && <TotRow label="Equivalent in INR" value={money2In('INR')(grandTotal * fxRate)} />}
+          <TotRow grand label="Grand Total" value={money(grandTotal)} />
         </div>
       </div>
     </>

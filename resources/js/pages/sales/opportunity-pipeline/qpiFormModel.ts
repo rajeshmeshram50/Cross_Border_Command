@@ -100,6 +100,9 @@ const normStateCode = (code: string): string => {
 export const DEFAULT_HOME_STATE_CODE = '27';
 
 export const TERMS_MAX_LEN = 8000;
+export const QTY_RATE_MAX = 9999999999.9999;
+export const AMOUNT_MAX = 999999999999.99;
+export const TAX_PCT_MAX = 100;
 export const TERMS_LIMIT_MSG = `Limit is ${TERMS_MAX_LEN} characters. Add more against the segment in the T&C master.`;
 
 export const isIntraState = (stateCodeLabel: string, homeStateCode: string): boolean => {

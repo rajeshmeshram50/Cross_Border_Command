@@ -6,13 +6,13 @@ import { useScrollLock } from '../../../hooks/useScrollLock';
 import { useSelectionLock } from '../../../hooks/useSelectionLock';
 import {
   type BasicFormState, EMPTY_BASIC, seedBasicFromOpp, type ProductRow, calcRow, isIntraState, TERMS_MAX_LEN, type Charges, NO_CHARGES, chargesTotal, TERMS_LIMIT_MSG,
-  type QpiInitialOpp,
+  type QpiInitialOpp, AMOUNT_MAX
 } from './qpiFormModel';
 import { splitSegmentNames, useQpiMasters, useFrozenConsigneeId, type LoadedMasters } from './qpiMasters';
-import { QpiSection, QpiTerms, QpiHeadRef, QpiGstRef, BasicFormSkeleton } from './QpiCreateParts';
+import { QpiSection, QpiTerms, QpiHeadRef, QpiGstRef, BasicFormSkeleton, QpiProductsSkeleton } from './QpiCreateParts';
 import { BasicForm, labelCode } from './QpiBasicForm';
 import { ProductsStep } from './QpiProductsStep';
-import { MasterViewDrawer, MasterViewButton, MasterIcon } from '../../../components/master-kit';
+import { MasterViewDrawer, MasterViewButton, MasterIcon, MkPill, MasterFieldSkeleton } from '../../../components/master-kit';
 import { sv } from '../core-masters/PartyListKit';
 import { QPI_ICO, type Quotation } from './qpiConfig';
 import { QPI_CSS } from './qpiStyles';
@@ -292,10 +292,15 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
     if (products.length === 0) { toast.error('No products', 'Add at least one line item.'); return; }
     if (products.some(p => !(p.qty > 0 && p.rate > 0))) { toast.error('Quantity and rate required', 'Every product needs a quantity and rate above 0.'); return; }
     if (terms.length > TERMS_MAX_LEN) { toast.error('Character limit reached', TERMS_LIMIT_MSG); return; }
+    if (grandTotal > AMOUNT_MAX || products.some(p => calcRow(p).amount > AMOUNT_MAX)) {
+      toast.error('Amount too large', `A line amount or the grand total is above ${AMOUNT_MAX.toLocaleString('en-IN', { minimumFractionDigits: 2 })}. Lower the quantity, rate or charges.`);
+      return;
+    }
     if (!(await partyDocsReady())) return;
     setSaving(true);
     try {
-      const payload = docPayload(form, products, charges, terms);
+      const withHsn = products.map(p => p.hsn || p.productId == null ? p : { ...p, hsn: masters.productsRaw.find(m => m.dbId === p.productId)?.hsn ?? null });
+      const payload = docPayload(form, withHsn, charges, terms);
       const body = kind === 'pi' ? { pi_type: piType, source_quotation_id: source?.id ?? null, ...payload } : payload;
       if (isEdit) {
         await api.put(`${base}/${editId}`, body);
@@ -359,6 +364,7 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
   const close = () => { if (!busy) onClose(); };
   const isIntl = form.docType === 'International';
   const oppCode = labelCode(form.opportunity);
+  const loading = hydrating || masters.loading;
   const section = (k: SectionKey) => ({ open: !shut[k], onToggle: () => setShut(prev => ({ ...prev, [k]: !prev[k] })) });
 
   return (
@@ -366,25 +372,25 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
       icon={docIcon(24)}
       code={docCode}
       title={`${isEdit ? 'Edit' : 'Create'} ${cfg.title}`}
-      subline={hydrating ? 'Loading…' : isEdit
+      subline={loading ? 'Loading…' : isEdit
         ? `Update the ${cfg.lower} details below — saving overwrites the existing record.`
         : oppCode ? `${cfg.noun} details, product pricing & terms` : `Direct ${cfg.lower} · products, pricing & terms`}
       panels={
         <div className="qpi-hd-refs">
-          <QpiHeadRef icon={refIco('doc')} label={`${cfg.noun} No`} value={docCode}
+          <QpiHeadRef loading={loading} icon={refIco('doc')} label={`${cfg.noun} No`} value={docCode}
             sub={isEdit ? (existingDate ? `Editing · created ${existingDate}` : 'Editing') : `Draft · ${formatDmy(new Date())}`} />
           {oppCode
-            ? <QpiHeadRef icon={refIco('opp')} label="Opportunity" value={oppCode} sub={form.opportunityDate} />
-            : <QpiHeadRef icon={refIco('direct')} label={`${cfg.noun} Type`} value="Direct" sub="No opportunity" />}
-          <QpiHeadRef icon={refIco('user')} label="Customer" value={customerRow?.company || (oppCode ? '—' : 'Not selected')} sub={customerRow?.code} />
-          <QpiHeadRef icon={refIco(isIntl ? 'intl' : 'domestic')} label="Document Type" value={form.docType || '—'} sub={currency} />
+            ? <QpiHeadRef loading={loading} icon={refIco('opp')} label="Opportunity" value={oppCode} sub={form.opportunityDate} />
+            : <QpiHeadRef loading={loading} icon={refIco('direct')} label={`${cfg.noun} Type`} value="Direct" sub="No opportunity" />}
+          <QpiHeadRef loading={loading} icon={refIco('user')} label="Customer" value={customerRow?.company || (oppCode ? '—' : 'Not selected')} sub={customerRow?.code} />
+          <QpiHeadRef loading={loading} icon={refIco(isIntl ? 'intl' : 'domestic')} label="Document Type" value={form.docType || '—'} sub={currency} />
         </div>
       }
       footerIcon={docIcon(14)}
       footerTitle={docCode}
       footerMeta={`${products.length} product${products.length === 1 ? '' : 's'} · ${currency}`}
       actions={
-        <MasterViewButton primary onClick={() => void submit()} disabled={(cfg.emptySubmitLocked && products.length === 0) || busy || hydrating}>
+        <MasterViewButton primary onClick={() => void submit()} disabled={(cfg.emptySubmitLocked && products.length === 0) || busy || loading}>
           {busy ? <span className="qpi-send-spin" /> : MasterIcon.send(13)}
           {docChecking ? 'Checking documents…' : saving ? (isEdit ? 'Updating…' : 'Saving…') : `${isEdit ? 'Update' : 'Submit'} ${cfg.noun}`}
         </MasterViewButton>
@@ -395,8 +401,8 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
       <div className={`qpi-drawer${busy ? ' is-busy' : ''}`}>
         <QpiSection id="qpi-basic" icon={docIcon(17)} kicker={cfg.noun} title={cfg.stepTitle}
           sub={isIntl ? `Export ${cfg.lower} · currency, INCO term and shipping route` : `Domestic ${cfg.lower} · GST and delivery details`}
-          end={form.docType && <span className="qpi-hpill">{form.docType}</span>} {...section('basic')}>
-          {hydrating ? <BasicFormSkeleton /> : (
+          end={!loading && form.docType ? <MkPill tone="teal">{form.docType}</MkPill> : undefined} {...section('basic')}>
+          {loading ? <BasicFormSkeleton /> : (
             <BasicForm
               form={form} setForm={setForm}
               masters={masters}
@@ -412,8 +418,9 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
 
         <QpiSection id="qpi-products" icon={sv(SECTION_ICO.products, 17, 2.2)} kicker="Products" title="Product Details"
           sub={`${cfg.noun} product pricing with live ${isIntl ? 'tax' : 'GST'} & amount computation`}
-          end={isIntl ? undefined : <QpiGstRef code={customerRow?.stateCode || undefined} intra={isIntraState(form.stateCode, masters.homeStateCode)} />}
+          end={isIntl || loading ? undefined : <QpiGstRef code={customerRow?.stateCode || undefined} intra={isIntraState(form.stateCode, masters.homeStateCode)} />}
           {...section('products')}>
+          {loading ? <QpiProductsSkeleton /> : (
           <ProductsStep
             form={form}
             products={products}
@@ -431,11 +438,12 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
             customerSegments={splitSegmentNames(customerRow?.segment)}
             customerSegmentIds={customerRow?.segmentIds}
           />
+          )}
         </QpiSection>
 
         <QpiSection id="qpi-terms" icon={sv(SECTION_ICO.terms, 17, 2.2)} kicker="Terms" title={`${cfg.noun} Terms & Conditions`}
           sub={`Define the terms & conditions for this ${cfg.lower}.`} {...section('terms')}>
-          <QpiTerms noun={cfg.lower} terms={terms} setTerms={setTerms} />
+          {loading ? <MasterFieldSkeleton height={196} /> : <QpiTerms noun={cfg.lower} terms={terms} setTerms={setTerms} />}
         </QpiSection>
       </div>
     </MasterViewDrawer>

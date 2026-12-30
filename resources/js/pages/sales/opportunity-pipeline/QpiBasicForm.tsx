@@ -1,17 +1,46 @@
 import { useEffect, useMemo, type Dispatch, type SetStateAction } from 'react';
 import api from '../../../api';
-import { MasterFormGrid, MasterField, MasterInput, MasterSelectField } from '../../../components/master-kit';
+import { MasterFormGrid, MasterField, MasterInput, MasterPicker, MasterAutoInput } from '../../../components/master-kit';
 import { currencyCode } from './qpiConfig';
 import type { BasicFormState } from './qpiFormModel';
 import { type MasterOpt, type LeadRow, type CustomerRow, type LoadedMasters } from './qpiMasters';
 import { QpiOpportunityPicker } from './QpiOpportunityPicker';
-import { QpiConsigneePicker, QpiCustomerPicker, QpiRelChip, isSameParty } from './QpiPartyPicker';
-import { QpiAutoField } from './QpiCreateParts';
+import { QpiConsigneePicker, QpiCustomerPicker, partyRelLabel, isSameParty } from './QpiPartyPicker';
 import { CCY_SYMBOL } from '../../../utils/currency';
 
 const REQUIRED = 'This field is required';
 
 export const labelCode = (label: string) => (label || '').split(' – ')[0]?.trim() ?? '';
+const withSub = (value?: string, sub?: string) => (value ? [value, sub].filter(Boolean).join(' · ') : '');
+const DOC_TYPE_OPTS: MasterOpt[] = [{ value: 'International', label: 'International' }, { value: 'Domestic', label: 'Domestic' }];
+
+function QpiSelect({ value, options, onChange, placeholder, groupTitle, noun, loading, searchable = true }: {
+  value: string;
+  options: MasterOpt[];
+  onChange: (v: string) => void;
+  placeholder: string;
+  groupTitle: string;
+  noun: string;
+  loading?: boolean;
+  searchable?: boolean;
+}) {
+  return (
+    <MasterPicker
+      options={options.map(o => ({ value: o.value, title: o.label }))}
+      selected={value ? [value] : []}
+      onChange={(v) => onChange(v[0] ?? '')}
+      single
+      flat
+      hideCount
+      rowIcon={false}
+      searchable={searchable}
+      loading={loading}
+      placeholder={placeholder}
+      groupTitle={groupTitle}
+      noun={noun}
+    />
+  );
+}
 
 export function formWithOpportunity(form: BasicFormState, oppValue: string, providedRow: LeadRow | null | undefined, masters: LoadedMasters): BasicFormState {
   const code = labelCode(oppValue);
@@ -236,7 +265,7 @@ export function BasicForm(props: {
       {!direct && (
         <MasterField label="Opportunity ID & Date">
           {lockParty ? (
-            <QpiAutoField value={oppCode} sub={form.opportunityDate} placeholder="No opportunity" />
+            <MasterAutoInput label="Opportunity" value={withSub(oppCode, form.opportunityDate)} placeholder="No opportunity" />
           ) : (
             <QpiOpportunityPicker
               value={form.opportunity}
@@ -251,12 +280,15 @@ export function BasicForm(props: {
 
       <MasterField label="Document Type" required={!docTypeAuto}>
         {docTypeAuto ? (
-          <QpiAutoField value={form.docType} />
+          <MasterAutoInput label="Document Type" value={form.docType} />
         ) : (
-          <MasterSelectField
+          <QpiSelect
             value={form.docType}
-            placeholder="— Select Document Type —"
-            options={[{ value: 'International', label: 'International' }, { value: 'Domestic', label: 'Domestic' }]}
+            searchable={false}
+            placeholder="Select document type"
+            groupTitle="Document types"
+            noun="document type"
+            options={DOC_TYPE_OPTS}
             onChange={onDocTypeChange}
           />
         )}
@@ -264,7 +296,7 @@ export function BasicForm(props: {
 
       <MasterField label="Customer" required={!customerAuto} error={errorOf('customer')}>
         {customerAuto ? (
-          <QpiAutoField value={selectedCustomerRow?.company ?? form.customer} sub={selectedCustomerRow?.code} />
+          <MasterAutoInput label="Customer" value={withSub(selectedCustomerRow?.company ?? form.customer, selectedCustomerRow?.code)} />
         ) : (
           <QpiCustomerPicker
             value={form.customer}
@@ -277,13 +309,15 @@ export function BasicForm(props: {
 
       <MasterField label="Currency" required={!currencyAuto}>
         {currencyAuto ? (
-          <QpiAutoField value={ccy} sub={ccySign} placeholder={direct ? 'Auto from customer' : 'Auto from the opportunity'} />
+          <MasterAutoInput label="Currency" value={withSub(ccy, ccySign)} placeholder={direct ? 'Auto from customer' : 'Auto from the opportunity'} />
         ) : (
-          <MasterSelectField
+          <QpiSelect
             key={`cur-${masters.currencies.length}`}
             value={form.currency}
             loading={masters.loading}
             placeholder="Select currency"
+            groupTitle="Currencies"
+            noun="currency"
             options={withCurrent(masters.currencies.filter((o) => currencyCode(o.value) !== 'INR'), form.currency)}
             onChange={(v) => set('currency', v)}
           />
@@ -291,9 +325,9 @@ export function BasicForm(props: {
       </MasterField>
 
       <MasterField label="Consignee" required={!lockConsignee} error={errorOf('consignee')}
-        extra={pickedConsignee && selectedCustomerRow ? <QpiRelChip same={isSameParty(pickedConsignee, selectedCustomerRow)} /> : undefined}>
+        badge={pickedConsignee && selectedCustomerRow ? partyRelLabel(isSameParty(pickedConsignee, selectedCustomerRow)) : undefined}>
         {lockConsignee ? (
-          <QpiAutoField value={consigneeName} sub={consigneeName ? labelCode(form.consignee) : undefined} />
+          <MasterAutoInput label="Consignee" value={withSub(consigneeName, labelCode(form.consignee))} />
         ) : (
           <QpiConsigneePicker
             value={form.consignee}
@@ -306,11 +340,13 @@ export function BasicForm(props: {
       </MasterField>
 
       <MasterField label="Bank" required error={errorOf('bankName')}>
-        <MasterSelectField
+        <QpiSelect
           key={`bank-${masters.banks.length}`}
           value={form.bankName}
           loading={masters.loading}
-          placeholder="— Select Bank —"
+          placeholder="Select bank"
+          groupTitle="Bank accounts"
+          noun="bank"
           options={withCurrent(masters.banks, form.bankName)}
           onChange={(v) => { onBankChange(v); if (v) clearError?.('bankName'); }}
         />
@@ -319,7 +355,7 @@ export function BasicForm(props: {
       {isDomestic ? (
         <>
           <MasterField label="Customer GST Number">
-            <QpiAutoField value={form.customerGstNo.toUpperCase()}
+            <MasterAutoInput label="Customer GST Number" value={form.customerGstNo.toUpperCase()}
               placeholder={form.customerId ? 'No GST number on this customer' : 'Auto from customer'} />
           </MasterField>
           <MasterField label="Dispatch From" required error={errorOf('dispatchFrom')}>
@@ -343,31 +379,37 @@ export function BasicForm(props: {
               }} />
           </MasterField>
           <MasterField label="INCO Term" required error={errorOf('incoTerm')}>
-            <MasterSelectField
+            <QpiSelect
               key={`inco-${masters.incoterms.length}`}
               value={form.incoTerm}
               loading={masters.loading}
-              placeholder="— Select INCO Term —"
+              placeholder="Select INCO term"
+              groupTitle="INCO terms"
+              noun="INCO term"
               options={withCurrent(masters.incoterms, form.incoTerm)}
               onChange={(v) => set('incoTerm', v)}
             />
           </MasterField>
           <MasterField label="Port of Loading" required error={errorOf('portOfLoading')}>
-            <MasterSelectField
+            <QpiSelect
               key={`pol-${masters.ports.length}`}
               value={form.portOfLoading}
               loading={masters.loading}
               placeholder="Select port"
+              groupTitle="Ports of loading"
+              noun="port"
               options={withCurrent(masters.ports, form.portOfLoading)}
               onChange={(v) => set('portOfLoading', v)}
             />
           </MasterField>
           <MasterField label="Port of Discharge" required error={errorOf('portOfDischarge')}>
-            <MasterSelectField
+            <QpiSelect
               key={`pod-${masters.portsDischarge.length}`}
               value={form.portOfDischarge}
               loading={masters.loading}
               placeholder="Select port"
+              groupTitle="Ports of discharge"
+              noun="port"
               options={withCurrent(masters.portsDischarge, form.portOfDischarge)}
               onChange={(v) => set('portOfDischarge', v)}
             />
@@ -377,11 +419,13 @@ export function BasicForm(props: {
               onChange={(e) => { const v = e.target.value; set('finalDestination', v.charAt(0).toUpperCase() + v.slice(1)); }} />
           </MasterField>
           <MasterField label="Country of Origin" required error={errorOf('originCountry')}>
-            <MasterSelectField
+            <QpiSelect
               key={`oc-${masters.countries.length}`}
               value={form.originCountry}
               loading={masters.loading}
               placeholder="Select country"
+              groupTitle="Countries"
+              noun="country"
               options={withCurrent(masters.countries, form.originCountry)}
               onChange={(v) => set('originCountry', v)}
             />

@@ -217,7 +217,7 @@ function shapeQpiMasters(
     );
     productRawList.push({
       dbId, code, name,
-      hsn:    r.hsn?.code ?? r.hsn_code ?? null,
+      hsn:    r.hsn?.hsn_code ?? null,
       rate:   Number(r.base_price ?? 0),
       taxPct: isFinite(gstPct) ? Number(gstPct.toFixed(2)) : 0,
       segment: (r.segment?.name ?? '').trim() || null,
