@@ -759,6 +759,7 @@ function MoreActionsMenu({ anchorEl, kind, code, signed, onClose, onPick }: {
         </>
       ) : (
         <>
+          {item(eye, 'View With Signature', 'Signed & stamped copy', 'view', true, !signed)}
           <i className="so-s5-sep" />
           <i className="so-s5-sep" />
         </>
