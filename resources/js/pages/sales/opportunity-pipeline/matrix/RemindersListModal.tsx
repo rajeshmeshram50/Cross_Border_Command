@@ -113,6 +113,40 @@ function ReschedulePopup({ r, oppId, onClose, onSaved }: { r: Reminder; oppId: s
   );
 }
 
+function DonePopup({ r, oppId, onClose, onSaved }: { r: Reminder; oppId: string; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.patch(`/sales/reminders/${r.id}/done`, { note: note.trim() || null });
+      toast.success(`Reminder ${r.code ? `${r.code} ` : ''}marked as done`, r.subject);
+      remindersChanged();
+      onSaved();
+    } catch (e) {
+      toast.error('Update failed', apiMessage(e, 'Could not mark the reminder as done'));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <MasterPopup size="form" width={720} busy={busy} onClose={onClose} icon={BELL(22, 2)} title={`Mark ${r.code || 'Reminder'} as Done?`} sub="The reminder will be closed and no further alerts will be sent."
+      footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Done reminders stop alerting and are locked</MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} onClick={() => void save()}>{!busy && MasterIcon.check(14, 2.6)}{busy ? 'Saving…' : 'Mark as Done'}</MasterPopupButton>
+      </>}>
+      <MasterPopupCard icon={BELL(13)} title="Reminder Summary" sub="The reminder you are closing"><Summary r={r} oppId={oppId} /></MasterPopupCard>
+      <MasterPopupCard icon={MasterIcon.checkCircle(13)} title="Completion" sub="Add an optional note about what was done">
+        <MasterField label="Completion Note" count={{ len: note.length, max: DONE_NOTE_MAX }}>
+          <MasterTextarea rows={3} maxLength={DONE_NOTE_MAX} placeholder="e.g. Called the customer — they confirmed the order (optional)" value={note} onChange={e => setNote(e.target.value)} />
+        </MasterField>
+      </MasterPopupCard>
+    </MasterPopup>
+  );
+}
 
 function Activity({ r }: { r: Reminder }) {
   const moves = [...(r.reschedules ?? [])].reverse();
@@ -216,6 +250,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
           <MkAction icon={MasterIcon.edit(null)} label={say('Edit Reminder')} disabled={stop} onClick={() => setDialog({ kind: 'edit', r })} />
           <MkAction soft icon={MasterIcon.eyeWide(null)} label="View Reminder Details" onClick={() => setDialog({ kind: 'view', r })} />
           <MkAction soft icon={MasterIcon.postpone(null)} label={say('Reschedule Reminder')} disabled={stop} onClick={() => setDialog({ kind: 'move', r })} />
+          <MkAction soft icon={MasterIcon.checkCircle(null)} label={say('Mark as Done')} disabled={stop} onClick={() => setDialog({ kind: 'done', r })} />
         </MkActions>
       );
     } },
@@ -251,6 +286,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
         <RemindersForLeadModal oppId={oppId} oppDate={oppDate} editing={dialog.kind === 'edit' ? dialog.r : null} onClose={close} onSaved={saved} />
       )}
       {dialog?.kind === 'move' && <ReschedulePopup r={dialog.r} oppId={oppId} onClose={close} onSaved={saved} />}
+      {dialog?.kind === 'done' && <DonePopup r={dialog.r} oppId={oppId} onClose={close} onSaved={saved} />}
       {dialog?.kind === 'view' && (
         <MasterPopup size="form" width={900} onClose={close} icon={BELL(22, 2)} title={`Reminder Details${dialog.r.code ? ` · ${dialog.r.code}` : ''}`} sub={`Reminder${oppId ? ` for ${oppId}` : ''}${customer ? ` · ${customer}` : ''}`}
           footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Read-only view of the reminder</MasterPopupNote>}
@@ -258,6 +294,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
             <MasterPopupButton onClick={close}>{first ? 'Close' : 'Back'}</MasterPopupButton>
             {dialog.r.status !== 'Done' && canEdit && <>
               <MasterPopupButton onClick={() => setDialog({ kind: 'edit', r: dialog.r })}>{MasterIcon.edit(14)}Edit</MasterPopupButton>
+              <MasterPopupButton onClick={() => setDialog({ kind: 'done', r: dialog.r })}>{MasterIcon.checkCircle(14)}Mark as Done</MasterPopupButton>
               <MasterPopupButton primary onClick={() => setDialog({ kind: 'move', r: dialog.r })}>{MasterIcon.postpone(14)}Reschedule</MasterPopupButton>
             </>}
           </>}>
