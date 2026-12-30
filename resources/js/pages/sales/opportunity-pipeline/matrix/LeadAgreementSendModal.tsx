@@ -329,6 +329,7 @@ export default function LeadAgreementSendModal({ leadId, oppId, oppDate, data, s
         <Suspense fallback={null}>
           <SendForSignature
             vault="Customer"
+            pickContact
             target={send.target}
             deal={{
               opportunity: oppId,

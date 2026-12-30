@@ -6,6 +6,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { saveApiBlob } from '../../utils/downloadFile';
 import { formatDmy } from '../../utils/formatDmy';
 import { ESignRequest, ESignCard, ESignBulk, ESignDocCard, ESignVersions, ESignVersionRow, useSignerContacts, type ESignBox, type ESignBoxes } from '../../pages/clm/operations/CtcESignRequest';
+import CtcSignatoryPicker, { type CtcSignContact, type CtcSignatoryParty } from '../../pages/clm/operations/CtcSignatoryPicker';
 import '../../pages/clm/document-masters/clm-library.css';
 import { VAULT_ICON } from './vaultIcons';
 import { remindSignature, saveSignatureFile, type VaultSignFile } from './vaultSignActions';
@@ -59,6 +60,7 @@ type Props = {
   parties: Record<string, VaultESignParty>;
   active?: string;
   selected?: string[];
+  pickContact?: boolean;
   zIndex?: number;
   onSend: (docs: VaultESignDoc[], signers: Record<string, VaultESignSigner>, boxes: VaultESignBoxes, edits: VaultESignEdits) => Promise<string>;
   onClose: () => void;
@@ -93,6 +95,7 @@ export default function VaultESignRequest(p: Props) {
   const [bulk, setBulk] = useState<string[]>(() => (p.selected ?? []).filter(k => eligible.some(d => d.key === k)));
   const [allBoxes, setAllBoxes] = useState<VaultESignBoxes>({});
   const [sending, setSending] = useState(false);
+  const [pickOpen, setPickOpen] = useState(false);
   const [acting, setActing] = useState<'remind' | VaultSignFile | null>(null);
   const [reminded, setReminded] = useState<Record<string, number>>({});
   const [vhOpen, setVhOpen] = useState(false);
@@ -162,7 +165,7 @@ export default function VaultESignRequest(p: Props) {
   const targets = bulk.length ? p.docs.filter(d => bulk.includes(d.key)) : (doc && editable ? [doc] : []);
   const readyCount = targets.filter(d => !reasonOf(d)).length;
   const ready = contactsReady && targets.length > 0 && readyCount === targets.length && !(!bulk.length && old);
-  const startSend = () => { if (ready) void send(); };
+  const startSend = () => { if (!ready) return; if (pickParties.length) setPickOpen(true); else void send(); };
   const placedCount = doc ? placedOn(doc) : 0;
   const locked = doc?.locked;
   const remindCount = doc ? (reminded[doc.key] ?? doc.reminders ?? 0) : 0;
@@ -176,17 +179,40 @@ export default function VaultESignRequest(p: Props) {
   const toggleBulk = (k: string, on: boolean) => setBulk(prev => (on ? [...prev.filter(x => x !== k), k] : prev.filter(x => x !== k)));
   const contactOf = (k: string) => { const list = contactLists[k] ?? []; return list.find(c => c.is_primary && c.email) ?? list.find(c => c.email); };
 
-  const send = async () => {
+  const pickRoles = p.pickContact ? Array.from(new Set(targets.filter(d => d.needsEmail).flatMap(d => d.roles))).filter(k => p.parties[k] && !p.parties[k].isOrg) : [];
+  const pickParties: CtcSignatoryParty[] = pickRoles.map(k => {
+    const s = p.parties[k];
+    const list = (contactLists[k] ?? []).filter(c => c.name || c.email);
+    const contacts: CtcSignContact[] = list.length
+      ? list.map(c => ({ name: String(c.name || c.email || ''), title: c.designation || undefined, email: c.email ? String(c.email) : undefined, phone: c.phone ? String(c.phone) : undefined, primary: !!c.is_primary }))
+      : s.email ? [{ name: s.name, email: s.email, primary: true }] : [];
+    return { key: k, name: s.name, role: s.kind, code: s.sourceId !== undefined && s.sourceId !== null ? String(s.sourceId) : undefined, contacts };
+  });
+  const pickInitial = Object.fromEntries(pickParties.flatMap(x => {
+    const main = x.contacts.findIndex(c => c.primary && c.email);
+    const at = main >= 0 ? main : x.contacts.findIndex(c => c.email);
+    return at >= 0 ? [[x.key, at]] : [];
+  }));
+  const sendPicked = (picked: Record<string, CtcSignContact>) => {
+    const own = Object.keys(p.parties).find(k => p.parties[k].isOrg);
+    const mail = own ? String(emails[own] || '').trim().toLowerCase() : '';
+    const twin = mail ? pickParties.find(x => String(picked[x.key]?.email || '').trim().toLowerCase() === mail) : undefined;
+    if (twin) { toast.error('Select another contact', `Our Organization and ${twin.name} have the same email — each signer needs a different email.`); return; }
+    void send(picked);
+  };
+
+  const send = async (picked: Record<string, CtcSignContact> = {}) => {
     if (sending || !ready) return;
     setSending(true);
     try {
-      const signerMap = Object.fromEntries(roleKeys.map(k => [k, { name: contactOf(k)?.name || p.parties[k].name, email: String(emails[k] || '') }]));
+      const signerMap = Object.fromEntries(roleKeys.map(k => [k, { name: picked[k]?.name || contactOf(k)?.name || p.parties[k].name, email: String(picked[k]?.email || emails[k] || '') }]));
       const edits: VaultESignEdits = Object.fromEntries(targets.flatMap(d => {
         const last = versOf(d).filter(x => !x.draft).pop();
         return last ? [[d.key, last.body]] : [];
       }));
       const msg = await p.onSend(targets, signerMap, allBoxes, edits);
       toast.success('Sent for signing', msg);
+      setPickOpen(false);
       p.onSent();
     } catch (e) {
       toast.error('Could not send', errText(e) || 'Failed to send for signature.');
@@ -428,7 +454,7 @@ export default function VaultESignRequest(p: Props) {
       </>)}
       sending={sending}
       busy={!!acting}
-      escapeOff={!!editing || opening}
+      escapeOff={!!editing || opening || pickOpen}
       onEscape={() => { if (dlMenu) { setDlMenu(null); return true; } if (vhOpen) { setVhOpen(false); return true; } return false; }}
       onClose={p.onClose}>
       {editing && doc && editing.key === doc.key && (
@@ -462,6 +488,10 @@ export default function VaultESignRequest(p: Props) {
         <VaultDeclineReason name={doc.title} code={doc.code} sigId={doc.sigId ?? null} optional={doc.required === false} agreement={doc.kind === 'Agreements'}
           context={r.shipment || r.opportunity} onClose={() => setReasonOpen(false)} onView={() => setReasonOpen(false)}
           onResend={ready ? () => { setReasonOpen(false); startSend(); } : undefined} />
+      )}
+      {pickOpen && (
+        <CtcSignatoryPicker code={r.opportunity || r.shipment || ''} title={targets.length === 1 ? targets[0].title : `${targets.length} documents`} parties={pickParties} initial={pickInitial}
+          busy={sending} zIndex={(p.zIndex ?? 9080) + 40} onClose={() => { if (!sending) setPickOpen(false); }} onSend={sendPicked} />
       )}
     </ESignRequest>
   );

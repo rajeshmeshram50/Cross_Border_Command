@@ -1016,9 +1016,10 @@ export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, 
 
 export type ShipSendOwner = { name?: string | null; code?: string | null; email?: string | null; id?: number | null } | null;
 
-export function ShipmentDocSendForSignature({ vault, context, deal, target, onPreparing, onClose, onSent }: {
+export function ShipmentDocSendForSignature({ vault, context, deal, target, pickContact, onPreparing, onClose, onSent }: {
   vault: 'Customer' | 'Consignee';
   context?: string;
+  pickContact?: boolean;
   onPreparing?: (on: boolean) => void;
   deal?: ShipSendDeal | null;
   target: { leadId: number | null; doc: VaultShipmentDoc; docs?: VaultShipmentDoc[]; party: ShipmentSendParty; customer?: ShipSendOwner; consignee?: ShipSendOwner } | null;
@@ -1312,6 +1313,7 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, onPr
             zIndex={VAULT_POPUP_Z}
             vault={vault}
             context={context}
+            pickContact={pickContact}
             refs={esign.refs}
             docs={esign.docs}
             parties={esign.parties}
