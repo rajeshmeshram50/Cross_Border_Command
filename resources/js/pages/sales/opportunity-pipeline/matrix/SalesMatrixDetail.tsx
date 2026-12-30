@@ -774,6 +774,7 @@ export default function SalesMatrixDetail() {
             <ActionBtn icon={IconUser} label="Customer" onClick={() => setCustomerPickerOpen(true)} />
             <ActionBtn icon={IconHouse} label="Consignee" off={!serverHeader.customerId} offTitle="Map a customer first" onClick={onConsigneeClick} />
             <ActionBtn icon={IconPlus} label="Add New Product" off={writeLocked} onOff={onWriteLocked} onClick={() => setProductAddOpen(true)} />
+            <ActionBtn icon={IconBox} label="Product Directory" off={isSigned} onOff={onLockedClick} onClick={() => setProductDirectoryOpen(true)} />
           </>}
         />
 
@@ -939,6 +940,19 @@ export default function SalesMatrixDetail() {
         />
       )}
 
+      <ProductDirectoryModal
+        open={productDirectoryOpen}
+        oppId={header.oppId}
+        leadType={leadRow?.type}
+        leadId={resolvedLeadId ?? null}
+        leadStage={furthestStage}
+        customerSegments={customerSegments}
+        customerSegmentIds={customerSegmentIds}
+        customerCountry={customerCountry}
+        readOnly={isReadOnlyLead}
+        onClose={() => setProductDirectoryOpen(false)}
+        onChanged={() => setProductsTick(t => t + 1)}
+      />
 
 
 
