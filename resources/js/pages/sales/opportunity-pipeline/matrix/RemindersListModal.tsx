@@ -54,6 +54,64 @@ function Summary({ r, oppId }: { r: Reminder; oppId: string }) {
   );
 }
 
+function ReschedulePopup({ r, oppId, onClose, onSaved }: { r: Reminder; oppId: string; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const today = istNow().date;
+  const early0 = String(r.early_alert_minutes || '');
+  const [at] = useState(() => (dueOf(r) > Date.now() ? { date: toIsoDate(r.set_date), time: timeOf(r) } : newSchedule()));
+  const [date, setDate] = useState(at.date);
+  const [time, setTime] = useState(at.time);
+  const [early, setEarly] = useState(early0);
+  const [note, setNote] = useState('');
+  const [errors, setErrors] = useState<{ date?: string; time?: string }>({});
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    const next = scheduleErrors(date, time);
+    if (!next.date && !next.time && date === toIsoDate(r.set_date) && time === timeOf(r) && early === early0) next.time = 'Pick a different date or time';
+    setErrors(next);
+    if (next.date || next.time) return;
+    setBusy(true);
+    try {
+      await api.post(`/sales/reminders/${r.id}/reschedule`, { set_date: date, due_time: time, early_alert_minutes: Number(early), note: note.trim() || null });
+      toast.success(`Reminder ${r.code ? `${r.code} ` : ''}rescheduled`, `${dmy(date)} · ${hm12(time)}`);
+      remindersChanged();
+      onSaved();
+    } catch (e) {
+      const bad = apiErrors(e) as { set_date?: string; due_time?: string };
+      if (bad.set_date || bad.due_time) setErrors({ date: bad.set_date, time: bad.due_time });
+      else toast.error('Could not reschedule', apiMessage(e, 'Please try again.'));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <MasterPopup size="form" width={820} busy={busy} onClose={onClose} icon={BELL(22, 2)} title={`Reschedule Reminder · ${r.code || oppId}`} sub="Change the date and time — alerts are re-armed for the new schedule."
+      footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Fields marked * are required</MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} onClick={() => void save()}>{!busy && MasterIcon.check(14, 2.6)}{busy ? 'Saving…' : 'Reschedule'}</MasterPopupButton>
+      </>}>
+      <MasterPopupCard icon={BELL(13)} title="Current Reminder" sub={movesOf(r) ? `Rescheduled ${movesOf(r)} time${movesOf(r) > 1 ? 's' : ''} already` : 'Reminder as it is scheduled now'}><Summary r={r} oppId={oppId} /></MasterPopupCard>
+      <MasterPopupCard icon={MasterIcon.postpone(13)} title="New Schedule" sub="Pick the new date and time for this reminder">
+        <MasterFormGrid cols={3}>
+          <MasterField label="New Reminder Date" required error={errors.date}>
+            <MasterDateField value={date} minDate={today} placeholder="Select date" invalid={!!errors.date} onChange={v => { setDate(v); setErrors(p => ({ ...p, date: undefined })); }} />
+          </MasterField>
+          <MasterField label="New Reminder Time" required error={errors.time}>
+            <MasterSelectField searchable={false} value={time} options={timeOptions(date, time)} placeholder="Select time" invalid={!!errors.time} onChange={v => { setTime(v); setErrors(p => ({ ...p, time: undefined })); }} />
+          </MasterField>
+          <MasterField label="Early Alert">
+            <MasterSelectField searchable={false} value={early} options={EARLY_OPTIONS} placeholder="No early alert" onChange={setEarly} />
+          </MasterField>
+          <MasterField label="Reschedule Note" className="mk-span-full" count={{ len: note.length, max: MOVE_NOTE_MAX }}>
+            <MasterTextarea rows={3} maxLength={MOVE_NOTE_MAX} placeholder="Why is this reminder being moved? (optional)" value={note} onChange={e => setNote(e.target.value)} />
+          </MasterField>
+        </MasterFormGrid>
+      </MasterPopupCard>
+    </MasterPopup>
+  );
+}
 
 
 function Activity({ r }: { r: Reminder }) {
@@ -157,6 +215,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
         <MkActions>
           <MkAction icon={MasterIcon.edit(null)} label={say('Edit Reminder')} disabled={stop} onClick={() => setDialog({ kind: 'edit', r })} />
           <MkAction soft icon={MasterIcon.eyeWide(null)} label="View Reminder Details" onClick={() => setDialog({ kind: 'view', r })} />
+          <MkAction soft icon={MasterIcon.postpone(null)} label={say('Reschedule Reminder')} disabled={stop} onClick={() => setDialog({ kind: 'move', r })} />
         </MkActions>
       );
     } },
@@ -191,6 +250,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
       {(dialog?.kind === 'add' || dialog?.kind === 'edit') && (
         <RemindersForLeadModal oppId={oppId} oppDate={oppDate} editing={dialog.kind === 'edit' ? dialog.r : null} onClose={close} onSaved={saved} />
       )}
+      {dialog?.kind === 'move' && <ReschedulePopup r={dialog.r} oppId={oppId} onClose={close} onSaved={saved} />}
       {dialog?.kind === 'view' && (
         <MasterPopup size="form" width={900} onClose={close} icon={BELL(22, 2)} title={`Reminder Details${dialog.r.code ? ` · ${dialog.r.code}` : ''}`} sub={`Reminder${oppId ? ` for ${oppId}` : ''}${customer ? ` · ${customer}` : ''}`}
           footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Read-only view of the reminder</MasterPopupNote>}
@@ -198,6 +258,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
             <MasterPopupButton onClick={close}>{first ? 'Close' : 'Back'}</MasterPopupButton>
             {dialog.r.status !== 'Done' && canEdit && <>
               <MasterPopupButton onClick={() => setDialog({ kind: 'edit', r: dialog.r })}>{MasterIcon.edit(14)}Edit</MasterPopupButton>
+              <MasterPopupButton primary onClick={() => setDialog({ kind: 'move', r: dialog.r })}>{MasterIcon.postpone(14)}Reschedule</MasterPopupButton>
             </>}
           </>}>
           <MasterPopupCard icon={BELL(13)} title="Reminder Details" sub="What this reminder is about">
