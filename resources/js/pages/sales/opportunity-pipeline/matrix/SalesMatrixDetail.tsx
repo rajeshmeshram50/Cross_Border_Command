@@ -771,6 +771,7 @@ export default function SalesMatrixDetail() {
             <Tooltip label="View Lead Details"><MasterHeaderButton icon aria-label="View Lead Details" disabled={!leadRow} onClick={() => openLeadPopup('details')}>{MasterIcon.eyeWide(15)}</MasterHeaderButton></Tooltip>
           </>}
           bar={loading ? BAR_SHIMMER : <>
+            <ActionBtn icon={IconUser} label="Customer" onClick={() => setCustomerPickerOpen(true)} />
           </>}
         />
 
@@ -869,6 +870,49 @@ export default function SalesMatrixDetail() {
         </Suspense>
       )}
 
+      {customerPickerOpen && (
+        <EntityPickerModal
+          oppId={header.oppId}
+          note={!serverHeader.lockedCurrency ? undefined
+            : serverHeader.lockedCurrency.toUpperCase() === 'INR'
+              ? 'This opportunity is in INR — Indian customers only'
+              : `This opportunity is in ${serverHeader.lockedCurrency} — customers outside India only`}
+          leadType={leadKind}
+          linkedId={serverHeader.customerId ?? null}
+          lock={isReadOnlyLead ? 'View only — this opportunity is assigned to another user.' : isSigned ? 'The PI is signed — the customer can no longer be changed.' : undefined}
+          keepReason={customerWork ? `This opportunity already carries ${customerWork} for this customer.` : undefined}
+          options={customerOpts}
+          rowOf={value => customerRows[value] as CustomerRow | undefined}
+          loading={customerLoading}
+          onNeedOptions={() => { if (!Object.keys(customerRows).length) void fetchCustomers(); }}
+          onClose={() => setCustomerPickerOpen(false)}
+          onAdd={() => {
+            setCustomerPickerOpen(false);
+            setCustomerAddOpen(true);
+          }}
+          onSave={async id => { if (await mapCustomer(id)) setCustomerPickerOpen(false); }}
+        />
+      )}
+      <AddCustomerModal
+        open={customerAddOpen}
+        customer={null}
+        initialStage={clmInitialStage}
+        leadCurrency={serverHeader.lockedCurrency}
+        onClose={() => { setCustomerAddOpen(false); setClmInitialStage(undefined); }}
+        onSaved={(savedId) => {
+          setCustomerRows({});
+          setCustomerAddOpen(false); setClmInitialStage(undefined);
+          setCustRefreshTick(t => t + 1);
+          setConsRefreshTick(t => t + 1);
+          void (async () => {
+            if (savedId && resolvedLeadId && savedId !== serverHeader.customerId) {
+              await mapCustomer(savedId);
+              return;
+            }
+            await reloadLead();
+          })();
+        }}
+      />
 
 
 
