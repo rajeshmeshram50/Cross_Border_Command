@@ -367,6 +367,13 @@ html:root :is(.so-std-bar, .so-s5-flow) { display: flex; align-items: center; ga
 html:root .so-std-bar .mk-tabs { flex: 0 0 auto; }
 html:root .so-std-bar .mk-pop-search { flex: 1 1 auto; min-width: 200px; height: 54px; border-radius: 16px; }
 html:root :is(.mk-entity__ico, .mk-pick__av.is-ico):has(> img.so-photo) { background: #fff; }
+html[data-bs-theme="dark"] .so-refs .mk-stm-ref { border-color: rgba(165, 243, 252, .25); background: rgba(4, 30, 42, .35); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+html[data-bs-theme="dark"] .so-refs .mk-stm-ref small { color: var(--mk-label); }
+html[data-bs-theme="dark"] .so-refs .mk-stm-ref em { border: 1px solid rgba(34, 211, 238, .35); background: rgba(4, 30, 42, .55); color: #a5f3fc; }
+html[data-bs-theme="dark"] .so-refs .so-ref-rel.is-same { border-color: rgba(16, 185, 129, .4); color: #6ee7b7; }
+html:root .so-casepop .evv-ptog__n { display: flex; align-items: center; justify-content: center; min-width: 18px; height: 17px; padding: 0 6px; border: 1px solid #bdf0f7; border-radius: 999px; background: #e0fbff; font-size: 10px; font-weight: 600; line-height: 1; color: var(--mk-teal-700); }
+html:root .so-casepop .evv-ptog__b.is-on .evv-ptog__n { color: #fff; background: rgba(255, 255, 255, .25); border-color: rgba(255, 255, 255, .4); }
+html[data-bs-theme="dark"] .so-casepop .evv-ptog__b:not(.is-on) .evv-ptog__n { color: var(--mk-label); background: rgba(34, 211, 238, .14); border-color: rgba(103, 232, 249, .55); }
 html:root img.so-photo-whole { object-fit: contain; background: #fff; }
 @supports (-moz-appearance: none) { html:root .mk-input.so-step { appearance: textfield; } }
 html:root .mk-input.so-step::-webkit-inner-spin-button { appearance: none; width: 16px; height: 24px; margin: 0 0 0 6px; border: 1px solid #c4ecf4; border-radius: 5px; background: #e0f7fb url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 24'%3E%3Cpath d='M4.5 10 8 6.5 11.5 10' fill='none' stroke='%230891b2' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M4.5 14 8 17.5 11.5 14' fill='none' stroke='%230891b2' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px 24px no-repeat; opacity: 1; cursor: pointer; }

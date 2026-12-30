@@ -62,7 +62,7 @@ const sameOrigin = (url: string) => {
 };
 
 export const docRefs = (refs: Ref[]) => (
-  <div className="mk-stm-refs">
+  <div className="mk-stm-refs so-refs">
     {refs.map(r => (
       <div key={r.label} className="mk-stm-ref">
         <small>{r.label}</small>

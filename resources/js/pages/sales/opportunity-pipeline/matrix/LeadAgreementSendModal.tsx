@@ -284,7 +284,7 @@ export default function LeadAgreementSendModal({ leadId, oppId, oppDate, data, s
 
   return (
     <>
-      <MasterPopup formHeader width={1500} icon={LIST} title={`Trade Documents & Agreements · ${oppId}`} onClose={onClose}
+      <MasterPopup formHeader width={1500} className="so-casepop" icon={LIST} title={`Trade Documents & Agreements · ${oppId}`} onClose={onClose}
         sub={[docs.single ? 'Same Party' : 'Different Parties', payload?.pi?.code].filter(Boolean).join(' · ')}
         headerActions={payload && docRefs(refs)}
         footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>
