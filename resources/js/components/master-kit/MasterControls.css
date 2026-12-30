@@ -231,7 +231,6 @@
       Field text 700; every text button, tab and segment 40px / 11.5px; fills run dark (left) to light (right). ── */
 .mk-std { --mk-grad-btn-hover: linear-gradient(135deg, #155e75 0%, #0e7490 50%, #0891b2 100%); }
 
-.mk-std .mk-f__label { font-size: 9.5px; }
 .mk-std :is(input.mk-input, textarea.mk-input) { font-weight: 700; }
 .mk-std .mk-select .master-select-wrap .master-select-toggle { font-size: 11.5px; font-weight: 700; }
 .mk-std .mk-select .master-select-wrap .master-select-value-text,
