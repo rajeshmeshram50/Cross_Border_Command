@@ -28,6 +28,10 @@ class LeadActivity
     public const ACTION_STAGE_COMPLETED     = 'stage_completed';
     public const ACTION_REMARK_ADDED        = 'remark_added';
     public const ACTION_WHATSAPP_CHANGED    = 'whatsapp_status_changed';
+    /* Deal milestones added to the activity response (not stored in the feed table). */
+    public const ACTION_PI_SENT_FOR_SIGNATURE = 'pi_sent_for_signature';
+    public const ACTION_PI_SIGNED             = 'pi_signed';
+    public const ACTION_DEAL_WON              = 'deal_won';
 
     /** The same row for many leads in one insert (bulk actions such as convert to qualified). */
     public static function logMany(User $actor, iterable $leads, string $action, callable $describe): void
