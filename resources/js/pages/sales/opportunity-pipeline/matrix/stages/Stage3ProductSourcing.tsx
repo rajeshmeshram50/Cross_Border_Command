@@ -83,9 +83,10 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     try {
       const [{ data }, rfqs] = await Promise.all([
         api.get<{ data?: SourcingRow[] }>(`/sales/leads/${leadId}/products`),
-        rfqApi.opportunityRfqs(leadId),
+        rfqApi.opportunityRfqs(leadId).catch(() => null),
       ]);
-      setRows((data.data ?? []).map(r => ({ ...r, rfq: rfqs.get(r.product_id) ?? null })).reverse());
+      setRows(prev => (data.data ?? []).map(r => ({ ...r, rfq: (rfqs ? rfqs.get(r.product_id) : prev.find(p => p.id === r.id)?.rfq) ?? null })).reverse());
+      if (!rfqs) toast.error('RFQ details not loaded', 'The products are shown, but their RFQ IDs could not be read.');
     } catch {
       toast.error('Load failed', 'Could not load the lead’s products');
     } finally {
@@ -251,6 +252,11 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
   };
 
   const onSaveAndNext = async () => {
+    if (readOnly) {
+      if ((header.leadStageId ?? 1) > 3) onNext();
+      else toast.warning('View only', 'This opportunity cannot be changed or moved to the next stage.');
+      return;
+    }
     const stop = pending();
     if (stop) {
       toast.warning(stop.title, stop.sub);
