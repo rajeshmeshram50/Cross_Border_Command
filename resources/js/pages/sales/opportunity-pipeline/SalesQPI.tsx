@@ -217,6 +217,7 @@ export default function SalesQPI() {
   const [convertBlocked, setConvertBlocked] = useState<{ fromQt: string; pi: PI } | null>(null);
 
   const [signFor, setSignFor] = useState<PiSignTarget | null>(null);
+  const [signPrep, setSignPrep] = useState<'send' | 'view' | null>(null);
   const [sigByRow, setSigByRow] = useState<Record<string, PiSig>>({});
   const [sigTick, setSigTick] = useState(0);
   const [sigLoaded, setSigLoaded] = useState(false);
@@ -372,17 +373,21 @@ export default function SalesQPI() {
   const [piMenuFor, setPiMenuFor] = useState<{ id: string; rect: AnchorRect; payload: Record<string, unknown>; sigId: number | null } | null>(null);
   const [declineFor, setDeclineFor] = useState<{ sigId: number; row: PI } | null>(null);
   const piSig = (r: PI) => (r.id ? sigByRow[`pi:${r.id}`] : undefined);
-  const openSign = (r: PI) => setSignFor({
+  const openSign = (r: PI, via: 'send' | 'view' = 'send') => {
+    setSignPrep(via);
+    setSignFor({
     leadId: r.leadId ?? null,
     doc: piShipDoc(r, piSig(r)),
     party: 'buyer',
     customer: r.customer ? { name: r.customer, code: r.customerCode } : null,
     consignee: r.consignee ? { name: r.consignee, code: r.consigneeCode } : null,
-  });
+    deal: { shipment: r.btId, shipmentDate: r.btDate, opportunity: r.oppId || 'Direct', opportunityDate: r.oppDate || null },
+    });
+  };
   const viewDraft = (r: PI) => {
     const sig = piSig(r);
     if (sig?.status === 'completed') void onViewSignedSig(sig.id);
-    else openSign(r);
+    else openSign(r, 'view');
   };
   const [pdfBusyRowId, setPdfBusyRowId] = useState<number | null>(null);
   const [trackerFor, setTrackerFor] = useState<{ row: PI; sigId: number; doc: VaultShipmentDoc } | null>(null);
@@ -403,8 +408,8 @@ export default function SalesQPI() {
     { key: 'sr', label: 'Sr. No', width: 56, render: (_, i) => <MkSr n={pageStart + i + 1} /> },
     { key: 'qt', label: 'Quotation No.', width: 150, render: r => <MkCode code={r.qtNo} date={r.qtDate} dateTitle="Quotation date" /> },
     { key: 'opp', label: 'Opportunity ID', width: 124, render: r => (r.oppId ? <MkCode code={r.oppId} date={r.oppDate} dateTitle="Opportunity date" /> : <MkDash />) },
-    { key: 'cust', label: 'Customer', width: 230, grow: true, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer} code={r.customerCode} place={r.customerLoc || customerPlace.get(r.customerId ?? 0)} /> },
-    { key: 'cons', label: 'Consignee', width: 230, grow: true, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee} code={r.consigneeCode} place={r.consigneeLoc || consigneePlace.get(r.consigneeId ?? 0)} /> },
+    { key: 'cust', label: 'Customer', width: 230, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer} code={r.customerCode} place={r.customerLoc || customerPlace.get(r.customerId ?? 0)} /> },
+    { key: 'cons', label: 'Consignee', width: 230, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee} code={r.consigneeCode} place={r.consigneeLoc || consigneePlace.get(r.consigneeId ?? 0)} /> },
     { key: 'cur', label: 'Currency', width: 150, render: r => <QpiCurrency code={displayCurrency(r.currency, r.docType)} /> },
     {
       key: 'by', label: 'Created By', width: 190, align: 'left', indent: true,
@@ -479,15 +484,15 @@ export default function SalesQPI() {
       key: 'qt', label: <>Converted From<span className="qpi-thsub">Quotation ID</span></>, width: 150,
       render: r => (r.convertFrom ? <MkCode code={r.convertFrom} date={qtDateOf.get(r.convertFrom)} dateTitle="Quotation date" /> : <MkDash />),
     },
-    { key: 'cust', label: 'Customer', width: 230, grow: true, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer} code={r.customerCode} place={r.customerLoc || customerPlace.get(r.customerId ?? 0)} /> },
-    { key: 'cons', label: 'Consignee', width: 230, grow: true, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee} code={r.consigneeCode} place={r.consigneeLoc || consigneePlace.get(r.consigneeId ?? 0)} /> },
+    { key: 'cust', label: 'Customer', width: 230, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer} code={r.customerCode} place={r.customerLoc || customerPlace.get(r.customerId ?? 0)} /> },
+    { key: 'cons', label: 'Consignee', width: 230, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee} code={r.consigneeCode} place={r.consigneeLoc || consigneePlace.get(r.consigneeId ?? 0)} /> },
     {
       key: 'rel', label: 'Party Relation', width: 150,
       render: r => (r.sameParty == null || !r.consignee ? <MkDash /> : (
-        <MkStack>
+        <span className="qpi-rel"><MkStack>
           <MkPill tone={r.sameParty ? 'green' : 'cyan'} dot>{r.sameParty ? 'Same Party' : 'Different Parties'}</MkPill>
           <MkLine>{r.sameParty ? 'Customer = Consignee' : 'Customer ≠ Consignee'}</MkLine>
-        </MkStack>
+        </MkStack></span>
       )),
     },
     { key: 'cur', label: 'Currency', width: 150, render: r => <QpiCurrency code={displayCurrency(r.currency, r.docType)} /> },
@@ -528,6 +533,7 @@ export default function SalesQPI() {
         const signed = st === 'completed';
         const declined = st === 'declined';
         const sendSig = () => openSign(r);
+        const prep = signFor && signFor.doc.pi_id === r.id ? signPrep : null;
         const editLocked = !sigLoaded || sent || signed;
         const editTip = readOnly ? READ_ONLY_HINT
           : !sigLoaded ? 'Checking signature status…'
@@ -544,11 +550,11 @@ export default function SalesQPI() {
               <MkAction icon={VAULT_ICON.bell} label={`Send Reminder${sentCount ? ` · ${sentCount} sent` : ''}`} disabled={readOnly} onClick={() => void onRemindSig(sig.id)} />
             ) : declined && sig ? (
               <>
-                <MkAction icon={VAULT_ICON.resend} label={readOnly ? READ_ONLY_HINT : 'Resend for Signature'} disabled={readOnly} onClick={sendSig} />
+                <MkAction icon={VAULT_ICON.resend} label={readOnly ? READ_ONLY_HINT : 'Resend for Signature'} disabled={readOnly} busy={prep === 'send'} onClick={sendSig} />
                 <MkAction soft icon={VAULT_ICON.reason} label="View Declined Reason" onClick={() => setDeclineFor({ sigId: sig.id, row: r })} />
               </>
             ) : !signed && (
-              <MkAction icon={VAULT_ICON.send} label={readOnly ? READ_ONLY_HINT : !sigLoaded ? 'Checking signature status…' : 'Send for Signature'} disabled={readOnly} busy={!sigLoaded} onClick={sendSig} />
+              <MkAction icon={VAULT_ICON.send} label={readOnly ? READ_ONLY_HINT : !sigLoaded ? 'Checking signature status…' : 'Send for Signature'} disabled={readOnly} busy={!sigLoaded || prep === 'send'} onClick={sendSig} />
             )}
             <MkAction icon={MasterIcon.edit(15)} label={editTip} disabled={readOnly} locked={editLocked}
               onClick={() => {
@@ -559,7 +565,7 @@ export default function SalesQPI() {
               }} />
             <MkAction soft icon={MasterIcon.mail(15)} label={mailTip} disabled={readOnly} busy={sending} locked={cool > 0}
               onClick={() => { if (r.id) sendDocEmail('pi', r.id, r.piNo); }} />
-            <MkAction soft icon={MasterIcon.eye(15)} label="View Draft" onClick={() => viewDraft(r)} />
+            <MkAction soft icon={MasterIcon.eye(15)} label="View Draft" busy={prep === 'view'} onClick={() => viewDraft(r)} />
             <MkAction soft icon={VAULT_ICON.clock} label={sig ? 'Document Tracking Timeline' : 'No signing activity yet'} locked={!sig}
               onClick={() => { if (sig) setTrackerFor({ row: r, sigId: sig.id, doc: piShipDoc(r, sig) }); else toast.info('No signing activity yet', `${r.piNo} has not been sent for signature.`); }} />
             <QpiMoreAct onOpen={(rect) => setPiMenuFor(prev => (prev?.id === r.piNo ? null : {
@@ -569,10 +575,10 @@ export default function SalesQPI() {
         );
       },
     },
-  ], [pageStart, sigLoaded, sigByRow, currentUser?.id, email.sending, email.cooldowns, syncingKeys, qtDateOf, customerPlace, consigneePlace, myDesignation]); // eslint-disable-line react-hooks/exhaustive-deps
+  ], [pageStart, sigLoaded, sigByRow, signFor, signPrep, currentUser?.id, email.sending, email.cooldowns, syncingKeys, qtDateOf, customerPlace, consigneePlace, myDesignation]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <MasterPage className="qpi-root">
+    <MasterPage className="qpi-root pty-grad">
       <style>{QPI_CSS}</style>
 
       <MasterHeader
@@ -789,7 +795,10 @@ export default function SalesQPI() {
         <Suspense fallback={null}>
           <ShipmentDocSendForSignature
             vault="Customer"
+            context="Proforma Invoice"
+            deal={signFor.deal}
             target={signFor}
+            onPreparing={on => { if (!on) setSignPrep(null); }}
             onClose={() => setSignFor(null)}
             onSent={() => { setSignFor(null); setSigTick(t => t + 1); }}
           />

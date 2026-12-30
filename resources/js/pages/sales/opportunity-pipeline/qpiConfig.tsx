@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import { type MkTone } from '../../../components/master-kit';
 import type { VaultShipmentDoc } from '../../../components/evidence-vault/vaultTypes';
-import type { ShipSendOwner } from '../core-masters/customer/CustomerEvidenceVaultModal';
+import type { ShipSendDeal, ShipSendOwner } from '../core-masters/customer/CustomerEvidenceVaultModal';
 import { CONVERT_ICON } from './ConvertToPiModal';
 
 export type QPITab = 'quotation' | 'pi';
@@ -141,12 +141,13 @@ export const piShipDoc = (r: PI, sig?: PiSig): VaultShipmentDoc => ({
   required: 'M',
   status: (sig && SIG_DOC_STATUS[sig.status]) || 'Draft',
   uploaded_on: r.piDate,
+  generated_at: r.piDate || null,
   valid_upto: '',
   pi_id: r.id ?? null,
   pi_code: r.piNo,
   reminder_count: sig?.reminders ?? 0,
 });
-export type PiSignTarget = { leadId: number | null; doc: VaultShipmentDoc; party: 'buyer'; customer: ShipSendOwner; consignee: ShipSendOwner };
+export type PiSignTarget = { leadId: number | null; doc: VaultShipmentDoc; party: 'buyer'; customer: ShipSendOwner; consignee: ShipSendOwner; deal: ShipSendDeal };
 
 export const READ_ONLY_HINT = 'View-only — you don\'t have permission to modify this record.';
 

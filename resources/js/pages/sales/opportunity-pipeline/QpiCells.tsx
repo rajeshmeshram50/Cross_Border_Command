@@ -22,7 +22,7 @@ export function QpiParty({ icon, name, code, place }: { icon: ReactNode; name: s
       {(code || place) && (
         <MkRow>
           {code && <MkTag>{code}</MkTag>}
-          {place && <MkLine icon={PIN_ICO} title={place}><span className="qpi-loc">{place}</span></MkLine>}
+          {place && <MkLine teal icon={PIN_ICO} title={place}><span className="qpi-loc">{place}</span></MkLine>}
         </MkRow>
       )}
     </MkEntity>
