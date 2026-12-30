@@ -777,6 +777,7 @@ export default function SalesMatrixDetail() {
             <ActionBtn icon={IconBox} label="Product Directory" off={isSigned} onOff={onLockedClick} onClick={() => setProductDirectoryOpen(true)} />
             <ActionBtn icon={IconSearch} label="Product Sourcing" off={writeLocked} onOff={onWriteLocked} onClick={() => setProductSourcingOpen(true)} />
             <ActionBtn icon={IconDollar} label="Price Shared" off={writeLocked} onOff={onWriteLocked} onClick={() => setPriceSharedOpen(true)} />
+            <ActionBtn icon={IconOwner} label="Change Owner" off={ownerLocked} onOff={onOwnerLocked} onClick={openChangeOwner} />
           </>}
         />
 
@@ -992,6 +993,11 @@ export default function SalesMatrixDetail() {
         </MasterPopup>
       )}
 
+      {changeOwnerOpen && leadRow && (
+        <AssignLeadsModal mode="single" leads={[leadRow]} accountLabels={[]} totalLeads={0} salespeople={salespeople ?? []} loadingPeople={!salespeople}
+          onSave={async id => { await api.put(`/sales/leads/${resolvedLeadId}`, { salesperson_id: id }); await reloadLead(); }}
+          onClose={() => setChangeOwnerOpen(false)} onAssigned={() => setChangeOwnerOpen(false)} />
+      )}
 
 
       <WhatsAppStatusModal
