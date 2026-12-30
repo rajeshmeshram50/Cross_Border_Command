@@ -16,7 +16,7 @@ import { ICON_ADD_PARTY } from './AddCustomerModalShimmer';
 import {
   type LinkCust, type Origin, type MasterLists, type MasterOpt, type LocationRow, type ContactRow,
   DEFAULT_ADDRESS_TYPE, DOMESTIC_COUNTRY, pinError, pinMaxLen, pinSanitize, countryHasStates, optsWith, INACTIVE_REASON, usePartyWords,
-  DropBox, PartyPick, type PartyFormState, type SetPartyField,
+  DropBox, PartyPick, TIN_RE, type PartyFormState, type SetPartyField,
 } from './partyFormKit';
 import { GSTIN_RE, gstNumberError } from './PartyGstBankPanels';
 import { SegmentPicker } from '../../../p2p/p2p-master-management/supplier-management/supplier-map-kit';
@@ -26,7 +26,7 @@ import './PartyStage1.css';
 /** The master a Stage 1 "+" quick-adds. */
 export type PartyQuickAdd = 'segment' | 'category' | 'classification';
 
-export function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, clearErr, validateField, guardSegmentRemove, currentCustomerId, mirror = false, unruledSegments = [], segTypesById, onGstGate, onQuickAdd, quickAddLoading }:
+export function Stage1Identification({ domestic, isEdit, form, setF, masters, errors, clearErr, validateField, guardSegmentRemove, currentCustomerId, mirror = false, unruledSegments = [], segTypesById, onTaxIdGate, onQuickAdd, quickAddLoading }:
   { domestic: boolean; isEdit: boolean;
     form: PartyFormState; setF: SetPartyField; masters: MasterLists; errors: Record<string, string>; clearErr: (k: string) => void; validateField: (k: string, nextForm: PartyFormState) => void; guardSegmentRemove: (prev: string[], next: string[]) => string[];
     currentCustomerId?: number | null;
@@ -34,7 +34,7 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
     mirror?: boolean;
     unruledSegments?: string[];
     segTypesById: Map<string, Set<SegDocType>>;
-    onGstGate?: (g: { status: string; takenBy: string | null }) => void;
+    onTaxIdGate?: (g: { status: string; takenBy: string | null }) => void;
     /** The "+" beside Segment / Category / Classification: opens that master's Add form. */
     onQuickAdd?: (k: PartyQuickAdd) => void;
     quickAddLoading?: PartyQuickAdd | null }) {
@@ -80,7 +80,25 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
     [gstApplicable, gstRaw, form.stateCode],
   );
 
-  useEffect(() => { onGstGate?.({ status: gstStatus, takenBy: gstTakenBy }); }, [gstStatus, gstTakenBy, onGstGate]);
+  const tinRaw = (form.coTin ?? '').trim().toUpperCase();
+  const [tinStatus, setTinStatus] = useState<'idle' | 'checking' | 'valid' | 'taken'>('idle');
+  const [tinTakenBy, setTinTakenBy] = useState<string | null>(null);
+  useEffect(() => {
+    if (domestic || mirror || !TIN_RE.test(tinRaw)) { setTinStatus('idle'); setTinTakenBy(null); return; }
+    setTinStatus('checking');
+    setTinTakenBy(null);
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      tinOwner(tinRaw, W.isCons, currentCustomerId ?? null)
+        .then(owner => { if (cancelled) return; setTinTakenBy(owner || null); setTinStatus(owner === null ? 'valid' : 'taken'); })
+        .catch(() => { if (!cancelled) setTinStatus('valid'); });
+    }, 500);
+    return () => { cancelled = true; window.clearTimeout(t); };
+  }, [tinRaw, domestic, mirror, W.isCons, currentCustomerId]);
+
+  useEffect(() => {
+    onTaxIdGate?.(domestic ? { status: gstStatus, takenBy: gstTakenBy } : { status: tinStatus, takenBy: tinTakenBy });
+  }, [domestic, gstStatus, gstTakenBy, tinStatus, tinTakenBy, onTaxIdGate]);
 
   const NOTE_OK = MasterIcon.check(null);
   const NOTE_WARN = MasterIcon.info(null, 2.6);
@@ -147,17 +165,35 @@ export function Stage1Identification({ domestic, isEdit, form, setF, masters, er
           ) : (
             <MasterField label="Tax Identification Number (TIN)" required={!mirror} error={errors.coTin} fieldKey="coTin">
               <MasterInput
+                tone={tinStatus === 'taken' ? 'error' : undefined}
                 placeholder="e.g. GB123456789"
                 maxLength={32}
                 value={form.coTin ?? ''}
                 onChange={e => set('coTin', e.target.value.toUpperCase())}
               />
+              {tinStatus === 'checking' && !errors.coTin && <MasterFieldNote>Checking TIN…</MasterFieldNote>}
+              {tinStatus === 'taken' && !errors.coTin && (
+                <MasterFieldNote tone="error" icon={NOTE_WARN}>{tinTakenBy ? `Already used by ${tinTakenBy}` : 'This TIN is already taken'}</MasterFieldNote>
+              )}
             </MasterField>
           )}
         </MasterFormGrid>
     </MasterPopupCard>
   );
 }
+
+type TinRow = { db_id?: number | null; tin?: string | null; company?: string | null; legalName?: string | null };
+const tinRows = (url: string, params: Record<string, string>) =>
+  api.get(url, { params: { ...params, page: 1, per_page: 50 } }).then(r => (r.data?.data ?? []) as TinRow[]);
+const tinOwner = async (tin: string, isCons: boolean, selfId: number | null): Promise<string | null> => {
+  const [custs, cons] = await Promise.all([
+    tinRows('/customers', { tab: 'all', q: tin }),
+    isCons ? tinRows('/consignees', { q: tin }) : Promise.resolve([] as TinRow[]),
+  ]);
+  const same = (r: TinRow) => (r.tin ?? '').trim().toUpperCase() === tin;
+  const hit = custs.find(r => same(r) && (isCons || r.db_id !== selfId)) ?? cons.find(r => same(r) && r.db_id !== selfId);
+  return hit ? (hit.legalName || hit.company || '') : null;
+};
 
 const IC_BIN = MasterIcon.trashBin(null);
 const initialsOf = (n: string) => String(n || '?').split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';

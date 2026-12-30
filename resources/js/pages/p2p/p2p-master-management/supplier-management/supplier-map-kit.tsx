@@ -71,6 +71,7 @@ export type ProductMappingOpt = {
   genericName?: string; imageUrl?: string; active?: boolean;
   /* GET mappable-products: false (with a reason) when the server would refuse the mapping. */
   canMap?: boolean; cannotMapReason?: string;
+  offLabel?: string;
 };
 
 /** The product-list (lite) fields the Map Product picker shows; both product fetches use this. */
@@ -556,7 +557,7 @@ function ProductOptBody({ o, withGeneric, noGst }: { o: ProductMappingOpt; withG
         </span>
       </span>
       {noGst
-        ? <span className="sup-pick-opt__st is-off"><i />No GST rate</span>
+        ? <span className="sup-pick-opt__st is-off"><i />{o.offLabel ?? 'No GST rate'}</span>
         : o.active !== undefined && <span className={`sup-pick-opt__st${o.active ? '' : ' is-off'}`}><i />{o.active ? 'Active' : 'Inactive'}</span>}
     </>
   );

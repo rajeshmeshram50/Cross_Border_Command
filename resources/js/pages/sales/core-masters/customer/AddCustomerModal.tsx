@@ -20,7 +20,7 @@ import { isDomesticCountry } from '../partyOrigin';
 import {
   type Party, type LinkCust, type Origin, type KycSubTab, type MasterLists, type MasterOpt, type StateOpt, type StateCodeOpt,
   type ContactMeta, type ContactRow, DEFAULT_ADDRESS_TYPE, DOMESTIC_COUNTRY, pinError, cleanPinFor, countryHasStates,
-  validateUpload, PartyCtx, PartyNameCtx, usePartyWords, apiErrorOf, type PartyFormState, type SetPartyField,
+  validateUpload, PartyCtx, PartyNameCtx, usePartyWords, apiErrorOf, TIN_RE, type PartyFormState, type SetPartyField,
   type ApiContact, type ApiCustomerListRow, type SegDocRow, type SegmentDocs, type KycDocRowApi, type KycOwnerRowApi,
 } from './partyFormKit';
 import { Stage1Identification, Stage1AddressContacts, LocationSubModal, HistoryStage1, type PartyQuickAdd } from './PartyStage1';
@@ -100,7 +100,6 @@ const stage2Tabs = (domestic: boolean): KycSubTab[] =>
   ['company-dd', 'owner-kyc', 'trade-licence', 'bank', ...(domestic ? ['gst' as const] : [])];
 
 
-const TIN_RE = /^[A-Za-z0-9][A-Za-z0-9 \/-]{2,31}$/;
 
 const EMPTY_MASTERS: MasterLists = {
   customerTypes: [], segments: [], classifications: [], riskLevels: [],
@@ -584,9 +583,9 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const savedSnapRef = useRef<string | null>(null);
   const snapPendingRef = useRef(false);
 
-  const gstGateRef = useRef<{ status: string; takenBy: string | null }>({ status: 'idle', takenBy: null });
-  const reportGstGate = useCallback((g: { status: string; takenBy: string | null }) => {
-    gstGateRef.current = g;
+  const taxIdGateRef = useRef<{ status: string; takenBy: string | null }>({ status: 'idle', takenBy: null });
+  const reportTaxIdGate = useCallback((g: { status: string; takenBy: string | null }) => {
+    taxIdGateRef.current = g;
   }, []);
 
   const EMPTY_SEG_DOCS: SegmentDocs = { kyc:[], dd:[], tl:[], td:[], qc:[] };
@@ -1098,14 +1097,16 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     }
     const addrMsg = addressesError(form);
     if (addrMsg) next.addresses = addrMsg;
-    if (domesticOrigin && !next.coGstNumber) {
-      const gate = gstGateRef.current;
+    const idKey = domesticOrigin ? 'coGstNumber' : 'coTin';
+    const idName = domesticOrigin ? 'GST Number' : 'TIN';
+    if (!next[idKey]) {
+      const gate = taxIdGateRef.current;
       if (gate.status === 'taken') {
-        next.coGstNumber = gate.takenBy
-          ? `This GST Number is already registered to ${gate.takenBy}. Enter a different one.`
-          : `This GST Number is already registered to another ${C ? 'consignee' : 'customer'}. Enter a different one.`;
+        next[idKey] = gate.takenBy
+          ? `This ${idName} is already registered to ${gate.takenBy}. Enter a different one.`
+          : `This ${idName} is already registered to another ${C ? 'consignee' : 'customer'}. Enter a different one.`;
       } else if (gate.status === 'checking') {
-        next.coGstNumber = 'Still checking whether this GST Number is already registered — one moment.';
+        next[idKey] = `Still checking whether this ${idName} is already registered — one moment.`;
       }
     }
     setErrors(next);
@@ -1569,7 +1570,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
           </div>
           {stage === 1 && showShimmer && <Stage1FormShimmer empty={!isEdit} />}
           {stage === 1 && !showShimmer && (<>
-            <Stage1Identification domestic={domesticOrigin} isEdit={isEdit} onQuickAdd={openQuickAdd} quickAddLoading={quickAddLoading} form={form} setF={setF} masters={masters} errors={errors} currentCustomerId={savedDbId ?? rec?.db_id ?? null} mirror={C && sameAs} unruledSegments={segRulesLoaded ? masters.segments.filter(s => !ruledSegCodes.has(s.code ?? '')).map(s => String(s.id)) : []} clearErr={(k) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; })} validateField={validateField} segTypesById={segTypesById} onGstGate={reportGstGate} guardSegmentRemove={(prev, vs) => {
+            <Stage1Identification domestic={domesticOrigin} isEdit={isEdit} onQuickAdd={openQuickAdd} quickAddLoading={quickAddLoading} form={form} setF={setF} masters={masters} errors={errors} currentCustomerId={savedDbId ?? rec?.db_id ?? null} mirror={C && sameAs} unruledSegments={segRulesLoaded ? masters.segments.filter(s => !ruledSegCodes.has(s.code ?? '')).map(s => String(s.id)) : []} clearErr={(k) => setErrors(e => { if (!e[k]) return e; const n = { ...e }; delete n[k]; return n; })} validateField={validateField} segTypesById={segTypesById} onTaxIdGate={reportTaxIdGate} guardSegmentRemove={(prev, vs) => {
               const removed = prev.filter(s => !vs.includes(s));
               if (!removed.length) return vs;
               const lockedRemoved = removed.filter(s => lockedSegments.some(l => l.toLowerCase() === segNameOf(s).toLowerCase()));

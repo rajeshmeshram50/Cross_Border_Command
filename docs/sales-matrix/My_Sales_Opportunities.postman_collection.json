@@ -1,0 +1,2734 @@
+{
+  "info": {
+    "name": "My Sales Opportunities (Stage 1–2)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "My Sales Opportunities: the list and its popups up to Stage 2 (Lead Acknowledgement) — list filters, lead details and badges, activity, remarks history, Stage 1 task manager, lead acknowledgement reasons, update rules, assign / convert and reminders.\n\nBEFORE YOU START\nFill baseUrl, email and password (a client admin, or a sales user with sales.workplace add/edit and sales.lead_ack_master). Run 00 first: it signs in and picks a lead (leadId, oppCode). For \"Map customer / consignee\" set customerId and consigneeId by hand.\n\nWrite APIs check the module grant on the server: sales.workplace (leads, convert, reminders), sales.workplace or sales.lead_distribution (assign), sales.lead_ack_master or sales.workplace (reasons). Missing grant = 403.\n\nOn the dev server one login signs the same user out elsewhere — use a test account."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000/api"
+    },
+    {
+      "key": "email",
+      "value": ""
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "leadId",
+      "value": ""
+    },
+    {
+      "key": "oppCode",
+      "value": ""
+    },
+    {
+      "key": "salespersonId",
+      "value": ""
+    },
+    {
+      "key": "customerId",
+      "value": ""
+    },
+    {
+      "key": "consigneeId",
+      "value": ""
+    },
+    {
+      "key": "reasonId",
+      "value": ""
+    },
+    {
+      "key": "dqReasonText",
+      "value": ""
+    },
+    {
+      "key": "reminderId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 · Setup — sign in",
+      "description": "Sign in as a client admin or a sales user who holds sales.workplace (add / edit) and sales.lead_ack_master. Then run \"Pick a lead\" — it stores leadId and oppCode from the first lead of the list.",
+      "item": [
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "login"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "if (b.token) pm.collectionVariables.set('token', b.token);",
+                  "pm.test('token stored', () => pm.expect(pm.collectionVariables.get('token')).to.not.eql(''));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pick a lead (first of the list)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads?status=all&per_page=1&with_counts=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "all"
+                },
+                {
+                  "key": "per_page",
+                  "value": "1"
+                },
+                {
+                  "key": "with_counts",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const l = (pm.response.json().data || [])[0];",
+                  "if (l) { pm.collectionVariables.set('leadId', l.id); pm.collectionVariables.set('oppCode', l.opp_code); }",
+                  "pm.test('lead picked', () => pm.expect(l).to.be.an('object'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 · List & filters",
+      "description": "GET /sales/leads — the My Sales Opportunities list. Stage filter = the stage the list shows (lead_stage_id held to 1..6). Country filter = the mapped customer's country, else the enquiry country (effective_country_iso on each row). Each row carries salesperson_designation and salesperson_primary_role.",
+      "item": [
+        {
+          "name": "List — all",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads?status=all&page=1&per_page=50&with_counts=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "all"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "per_page",
+                  "value": "50"
+                },
+                {
+                  "key": "with_counts",
+                  "value": "1"
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "branch_id",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('has counts', () => pm.expect(b.counts).to.have.property('all'));",
+                  "const r = (b.data || [])[0]; if (r) pm.test('row has salesperson role fields', () => { pm.expect(r).to.have.property('salesperson_designation'); pm.expect(r).to.have.property('salesperson_primary_role'); pm.expect(r).to.have.property('effective_country_iso'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — stage filter (5 = Quotation vs PI)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads?status=all&lead_stage_id[]=5&with_counts=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "all"
+                },
+                {
+                  "key": "lead_stage_id[]",
+                  "value": "5"
+                },
+                {
+                  "key": "lead_stage_id[]",
+                  "value": "6",
+                  "disabled": true
+                },
+                {
+                  "key": "with_counts",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Values 1..6: 1 Inquiry Received, 2 Lead Acknowledgement, 3 Product Sourcing, 4 Price Shared, 5 Quotation vs PI, 6 Victory. A legacy 8 is read as 6."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "(pm.response.json().data || []).forEach(l => pm.test(l.opp_code + ' is stage 5', () => pm.expect(Math.min(6, Math.max(1, l.lead_stage_id || 1))).to.eql(5)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — country filter",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads?status=all&sender_country_iso[]=IN&with_counts=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "all"
+                },
+                {
+                  "key": "sender_country_iso[]",
+                  "value": "IN"
+                },
+                {
+                  "key": "with_counts",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "(pm.response.json().data || []).forEach(l => pm.test(l.opp_code + ' country IN', () => pm.expect(l.effective_country_iso).to.eql('IN')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — other filters",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads?status=qualified",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "qualified"
+                },
+                {
+                  "key": "platform[]",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "query_type[]",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "salesperson_id[]",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "customer_id[]",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "assigned",
+                  "value": "true",
+                  "disabled": true
+                },
+                {
+                  "key": "start_date",
+                  "value": "2026-01-01",
+                  "disabled": true
+                },
+                {
+                  "key": "end_date",
+                  "value": "2026-12-31",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "key_opportunity",
+                  "disabled": true
+                },
+                {
+                  "key": "deal_state",
+                  "value": "in_progress",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "status: all | qualified | disqualified | key_opportunity (with deal_state in_progress | won)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filter options",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/filter-options?",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "filter-options"
+              ],
+              "query": [
+                {
+                  "key": "customer_search",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "branch_id",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Customers: every customer in scope (no 500 cap) with legal_name, city, country. customer_search narrows the list (company name, legal name, code)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('stages 1..6', () => pm.expect(b.stages.map(s => s.value)).to.eql(['1','2','3','4','5','6']));",
+                  "pm.test('stage 1 label', () => pm.expect(b.stages[0].label).to.eql('Inquiry Received'));",
+                  "const c = b.customers[0]; if (c) pm.test('customer has legal name, city, country', () => { pm.expect(c).to.have.property('legal_name'); pm.expect(c).to.have.property('city'); pm.expect(c).to.have.property('country'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Salespeople (assign picker)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/salespeople",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "salespeople"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const s = (pm.response.json().data || [])[0]; if (s) pm.collectionVariables.set('salespersonId', s.id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 · Lead details",
+      "description": "GET /sales/leads/{id} returns badge_counts (remarks, open_reminders, upcoming_meetings) and the task manager with its new fields.",
+      "item": [
+        {
+          "name": "Show lead",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('badge counts', () => { pm.expect(d.badge_counts).to.have.all.keys('remarks','open_reminders','upcoming_meetings'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Activity (with lead header)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/activity",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "activity"
+              ]
+            },
+            "description": "Logged actions: generated, assigned, reassigned, key_opportunity_marked / _removed, converted_qualified, ack_qualified / ack_disqualified / ack_clarity_pending (with reasons), customer_mapped / _changed / _removed, consignee_mapped / _changed / _removed, stage_completed, remark_added, whatsapp_status_changed."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('lead header', () => pm.expect(b.lead).to.include.keys('opp_code','stage','stage_label','customer','salesperson'));",
+                  "pm.test('rows have user, date-time, action, description', () => (b.data||[]).forEach(r => pm.expect(r).to.include.keys('actor','at','action','description')));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 · Remarks history",
+      "description": "Each remark is a row (newest first). leads.remark keeps the latest text. A remark sent through PUT /sales/leads/{id} is also added here.",
+      "item": [
+        {
+          "name": "Add remark",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/remarks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "remarks"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remark\": \"Spoke to the buyer, samples requested for next week.\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add remark — empty (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/remarks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "remarks"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remark\": \"\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List remarks",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/remarks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "remarks"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "(pm.response.json().data || []).forEach(r => pm.expect(r).to.include.keys('remark','stage','stage_label','user_name','created_at'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 · Stage 1 — Task manager",
+      "description": "POST /sales/leads/{id}/task-manager (multipart). Only name is required. buying_plan_option: within_1_month | 1_3_months | 3_6_months | more_than_6_months | not_decided | custom_date (custom_date needs buying_plan YYYY-MM-DD; other options save no date). Attachment: jpg, jpeg, png, webp, pdf, doc, docx, xls, xlsx up to 10 MB. remove_attachment=1 deletes the saved file.",
+      "item": [
+        {
+          "name": "Save — name only",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/task-manager",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "task-manager"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Ravi Kumar",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('saved', () => pm.expect(pm.response.code).to.be.oneOf([200,201]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Save — preset plan + currency",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/task-manager",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "task-manager"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Ravi Kumar",
+                  "type": "text"
+                },
+                {
+                  "key": "mobile_no",
+                  "value": "9876543210",
+                  "type": "text"
+                },
+                {
+                  "key": "email",
+                  "value": "ravi@example.com",
+                  "type": "text"
+                },
+                {
+                  "key": "order_value",
+                  "value": "25000",
+                  "type": "text"
+                },
+                {
+                  "key": "order_value_currency",
+                  "value": "USD",
+                  "type": "text"
+                },
+                {
+                  "key": "buying_plan_option",
+                  "value": "more_than_6_months",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('option saved, no date', () => { pm.expect(d.buying_plan_option).to.eql('more_than_6_months'); pm.expect(d.buying_plan).to.eql(null); pm.expect(d.order_value_currency).to.eql('USD'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Save — custom date",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/task-manager",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "task-manager"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Ravi Kumar",
+                  "type": "text"
+                },
+                {
+                  "key": "buying_plan_option",
+                  "value": "custom_date",
+                  "type": "text"
+                },
+                {
+                  "key": "buying_plan",
+                  "value": "2027-03-15",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Save — custom date missing (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/task-manager",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "task-manager"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Ravi Kumar",
+                  "type": "text"
+                },
+                {
+                  "key": "buying_plan_option",
+                  "value": "custom_date",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Save — with attachment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/task-manager",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "task-manager"
+              ]
+            },
+            "description": "Pick a file (doc, docx, xls, xlsx, pdf or image, max 10 MB) in the attachment row before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Ravi Kumar",
+                  "type": "text"
+                },
+                {
+                  "key": "attachment",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('size returned', () => pm.expect(pm.response.json().data.attachment_size).to.be.a('number'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remove attachment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/task-manager",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "task-manager"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Ravi Kumar",
+                  "type": "text"
+                },
+                {
+                  "key": "remove_attachment",
+                  "value": "1",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('attachment gone', () => pm.expect(pm.response.json().data.attachment).to.eql(null));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 · Stage 2 — Lead acknowledgement reasons",
+      "description": "Reason: 10 to 120 characters. One reason text per client across Qualified, Disqualified and Clarity Pending, ignoring case and extra spaces (422 on reason). dq_status is optional for Disqualified (default negative). branch_id, when sent, must belong to your company.",
+      "item": [
+        {
+          "name": "List reasons",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/lead-ack-reasons",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "lead-ack-reasons"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — Qualified",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/lead-ack-reasons",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "lead-ack-reasons"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opportunity_type\": \"qualified\",\n  \"reason\": \"Buyer confirmed the order quantity {{$timestamp}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('reasonId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — Disqualified without dq_status",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/lead-ack-reasons",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "lead-ack-reasons"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opportunity_type\": \"disqualified\",\n  \"reason\": \"Budget far below our price {{$timestamp}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('dq_status negative', () => pm.expect(pm.response.json().dq_status).to.eql('negative'));",
+                  "pm.collectionVariables.set('dqReasonText', pm.response.json().reason);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — duplicate in another bucket (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/lead-ack-reasons",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "lead-ack-reasons"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opportunity_type\": \"clarity_pending\",\n  \"reason\": \"  {{dqReasonText}}  \"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — too short (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/lead-ack-reasons",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "lead-ack-reasons"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opportunity_type\": \"qualified\",\n  \"reason\": \"Too short\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — foreign branch (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/lead-ack-reasons",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "lead-ack-reasons"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opportunity_type\": \"qualified\",\n  \"reason\": \"Valid reason for branch test\",\n  \"branch_id\": 999999\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Edit reason",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/lead-ack-reasons/{{reasonId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "lead-ack-reasons",
+                "{{reasonId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Buyer confirmed quantity and delivery port {{$timestamp}}\",\n  \"status\": \"active\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Record acknowledgement on the lead",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/acknowledgements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "acknowledgements"
+              ]
+            },
+            "description": "All reasons must be from one bucket. Logged in activity as ack_qualified / ack_disqualified / ack_clarity_pending with the reason text.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason_ids\": [\n    \"{{reasonId}}\"\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List acknowledgements",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/acknowledgements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "acknowledgements"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete reason in use (422)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/lead-ack-reasons/{{reasonId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "lead-ack-reasons",
+                "{{reasonId}}"
+              ]
+            },
+            "description": "The reason is on the acknowledgement above, so it cannot be deleted: mark it Inactive instead."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mark reason inactive",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/lead-ack-reasons/{{reasonId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "lead-ack-reasons",
+                "{{reasonId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"inactive\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 · Update lead",
+      "description": "PUT /sales/leads/{id}. Customer / consignee / salesperson must belong to your company; the consignee must be mapped to the customer. Customer cannot be removed or changed once a quotation or PI exists or the PI is out for signature; changing it clears the old consignee. A lower lead_stage_id is ignored (the lead never moves back).",
+      "item": [
+        {
+          "name": "Mark key opportunity",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key_opportunity\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remove key opportunity",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key_opportunity\": false\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Map customer",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}"
+              ]
+            },
+            "description": "Set customerId (and consigneeId) in the collection variables first. 422 when the customer is locked or does not belong to your company.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": \"{{customerId}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 or 422', () => pm.expect(pm.response.code).to.be.oneOf([200,422]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Map consignee",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"consignee_id\": \"{{consigneeId}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 or 422', () => pm.expect(pm.response.code).to.be.oneOf([200,422]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Customer of another company (422)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": 999999999\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Save & Next — stage 2",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lead_stage_id\": 2\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Save & Next — back to stage 1 (ignored)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lead_stage_id\": 1\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('stage not lowered', () => pm.expect(pm.response.json().data.lead_stage_id).to.be.at.least(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remark through update",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remark\": \"Follow-up call fixed for Monday.\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WhatsApp status",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/{{leadId}}/whatsapp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "{{leadId}}",
+                "whatsapp"
+              ]
+            },
+            "description": "whatsapp_status: connected | pending | not_connected | opted_out. Logged as whatsapp_status_changed.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "whatsapp_status",
+                  "value": "connected",
+                  "type": "text"
+                },
+                {
+                  "key": "whatsapp_reason",
+                  "value": "",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "screenshot",
+                  "type": "file",
+                  "src": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 · Assign & convert",
+      "description": "POST /sales/leads/assign: by lead_ids, or by account + start_date + end_date (every matching lead the user can see). View-only leads, leads with a shipment and leads whose PI is out for signature are skipped and returned in skipped[] with a reason. 422 only when nothing could be assigned.",
+      "item": [
+        {
+          "name": "Assign — selected leads",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/assign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "assign"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lead_ids\": [\n    \"{{leadId}}\"\n  ],\n  \"salesperson_id\": \"{{salespersonId}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 or 422', () => pm.expect(pm.response.code).to.be.oneOf([200,422]));",
+                  "const b = pm.response.json(); if (pm.response.code === 200) pm.test('skipped list', () => pm.expect(b.skipped).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Assign — account + date range",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/assign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "assign"
+              ]
+            },
+            "description": "account = the lead platform (IndiaMart account label). Omit it for every platform.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"account\": \"IndiaMart\",\n  \"start_date\": \"2026-12-01\",\n  \"end_date\": \"2026-12-31\",\n  \"salesperson_id\": \"{{salespersonId}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 or 422', () => pm.expect(pm.response.code).to.be.oneOf([200,422]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Assign — no leads and no dates (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/assign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "assign"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"salesperson_id\": \"{{salespersonId}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Convert to qualified",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/leads/convert-to-qualified",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "leads",
+                "convert-to-qualified"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lead_ids\": [\n    \"{{leadId}}\"\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "08 · Reminders",
+      "description": "Reminders for an opportunity (opp_id = the opportunity code), as in Kryptone Provisional V3.\n\nFIELDS: subject (title, 3–120), set_date + due_time HH:MM in IST (must be later than now; no time = 09:00), early_alert_minutes 0 (none), 5, 10, 15, 30, 60, 120 or 1440, notes (max 500). tat is optional. The server sets code (REM-001…) and due_at.\n\nSTATUS (live_status on every row, and ?live_status= filter): Upcoming → Due Today → Live (from due − early alert) → Overdue (from due) → Done.\n\nALERTS (sales:reminder-alerts, every minute) — due 12:00, early 15: 11:45 LIVE rings and repeats every 5 min while unread; 12:00 DUE NOW rings once even if read; then OVERDUE every 5 min while unread, only 07:00–21:00 IST, stopping 24 h after due. One bell row per reminder, rewritten on each ring (data.kind = sales_reminder_alert, data.phase, data.popup = true). Reading it (POST /notifications/{id}/read), \"Got it\" (alert-read), Done or reschedule stops the repeat.\n\nDone is final: edit, reschedule and reopen return 422.",
+      "item": [
+        {
+          "name": "Add reminder",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "opp_id",
+                  "value": "{{oppCode}}",
+                  "type": "text"
+                },
+                {
+                  "key": "subject",
+                  "value": "Call the buyer back",
+                  "type": "text"
+                },
+                {
+                  "key": "set_date",
+                  "value": "2027-01-05",
+                  "type": "text"
+                },
+                {
+                  "key": "due_time",
+                  "value": "12:00",
+                  "type": "text"
+                },
+                {
+                  "key": "early_alert_minutes",
+                  "value": "15",
+                  "type": "text"
+                },
+                {
+                  "key": "notes",
+                  "value": "Buyer prefers calls after 11",
+                  "type": "text"
+                },
+                {
+                  "key": "remark",
+                  "value": "",
+                  "type": "text",
+                  "disabled": true
+                },
+                {
+                  "key": "attachment",
+                  "type": "file",
+                  "src": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json(); pm.collectionVariables.set('reminderId', b.id);",
+                  "pm.test('code REM-', () => pm.expect(b.code).to.match(/^REM-\\d+/));",
+                  "pm.test('live status + alert start', () => { pm.expect(b.live_status).to.eql('Upcoming'); pm.expect(b.alert.starts_at).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — bad early alert (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "subject",
+                  "value": "Call the buyer back",
+                  "type": "text"
+                },
+                {
+                  "key": "set_date",
+                  "value": "2027-01-05",
+                  "type": "text"
+                },
+                {
+                  "key": "due_time",
+                  "value": "12:00",
+                  "type": "text"
+                },
+                {
+                  "key": "early_alert_minutes",
+                  "value": "7",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — time already passed (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "subject",
+                  "value": "Call the buyer back",
+                  "type": "text"
+                },
+                {
+                  "key": "set_date",
+                  "value": "2024-01-01",
+                  "type": "text"
+                },
+                {
+                  "key": "due_time",
+                  "value": "12:00",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — this opportunity only",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?scope=mine&opp_id={{oppCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "scope",
+                  "value": "mine"
+                },
+                {
+                  "key": "opp_id",
+                  "value": "{{oppCode}}"
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "live_status",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Each row: live_status, due_at, alert {starts_at, phase, count, last_alert_at, read_at, ringing}, times_rescheduled and reschedules[] (history, newest first). live_status= Upcoming / Due Today / Live / Overdue / Done."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.response.json().forEach(r => pm.test(r.code + ' is this opportunity', () => pm.expect(r.opp_id).to.eql(pm.collectionVariables.get('oppCode'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — Overdue",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?scope=mine&live_status=Overdue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "scope",
+                  "value": "mine"
+                },
+                {
+                  "key": "live_status",
+                  "value": "Overdue"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.response.json().forEach(r => pm.test(r.code + ' overdue', () => pm.expect(r.live_status).to.eql('Overdue')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Edit reminder",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}"
+              ]
+            },
+            "description": "POST (or PUT) — multipart when an attachment is sent. A new date, time or early alert is a reschedule: a history row (reschedule_note) and the alerts start again.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "subject",
+                  "value": "Call the buyer back",
+                  "type": "text"
+                },
+                {
+                  "key": "set_date",
+                  "value": "2027-01-06",
+                  "type": "text"
+                },
+                {
+                  "key": "due_time",
+                  "value": "15:00",
+                  "type": "text"
+                },
+                {
+                  "key": "early_alert_minutes",
+                  "value": "60",
+                  "type": "text"
+                },
+                {
+                  "key": "notes",
+                  "value": "Moved to Wednesday",
+                  "type": "text"
+                },
+                {
+                  "key": "reschedule_note",
+                  "value": "Buyer asked for Wednesday",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('history row', () => pm.expect(pm.response.json().times_rescheduled).to.be.above(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reschedule",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/reschedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "reschedule"
+              ]
+            },
+            "description": "set_date + due_time required, later than now, and different from the current schedule (else 422). note max 300.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"set_date\": \"2027-01-07\",\n  \"due_time\": \"16:00\",\n  \"early_alert_minutes\": 30,\n  \"note\": \"Buyer in a meeting till 4\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('rescheduled', () => { pm.expect(b.reschedules[0].to_time).to.match(/^16:00/); pm.expect(b.alert.count).to.eql(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Alert \"Got it\" (stop repeating)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/alert-read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "alert-read"
+              ]
+            },
+            "description": "Marks the alert read: the repeat stops until the next phase (the due-time ring). Same effect as reading the bell row."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bell — unread count",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/unread-count",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                "unread-count"
+              ]
+            },
+            "description": "Poll every 30–60 s; on a new sales_reminder_alert row show the popup (data.phase live / due / overdue)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mark done (with note)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/done",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "done"
+              ]
+            },
+            "description": "Stops the alerts and marks the bell row read. PATCH /status {status: Done, note} does the same.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Buyer confirmed the sample is fine\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json(); pm.test('done', () => { pm.expect(b.status).to.eql('Done'); pm.expect(b.done_note).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Edit after done (422 locked)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "subject",
+                  "value": "Call the buyer back",
+                  "type": "text"
+                },
+                {
+                  "key": "set_date",
+                  "value": "2027-01-08",
+                  "type": "text"
+                },
+                {
+                  "key": "due_time",
+                  "value": "10:00",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete reminder",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

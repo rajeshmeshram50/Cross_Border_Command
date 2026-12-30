@@ -5,9 +5,9 @@ import {
   MasterChoice, MasterChoices, type MasterColumn, MasterField, TableFooter, type MasterPickOption, MasterPicker, MasterPopup,
   MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupEmpty, MasterPopupInfo, MasterPopupInfoItem, MasterPopupNote,
   MasterPopupSearch, MasterPopupTableBox, MasterRadioList, type MasterRadioOption, MasterTable, MkAction, MkActions, MkBadge, MkClip,
-  MkCode, MkDash, MkEntity, MkId, MkLine, MkPerson, MkPill, MkSr, MkStack, MkTag, MasterIcon,
+  MkCode, MkDash, MkEntity, MkLine, MkPerson, MkPill, MkSr, MasterIcon,
 } from '../../../../components/master-kit';
-import { compliantOf, riskOf, isHighReg, PartyInfoPopup, WA_GLYPH, dmon, parseDate, contactsOf, type PartyContact, PartyFlagPill, PartyRegPill, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
+import { compliantOf, riskOf, PartyInfoPopup, WA_GLYPH, dmon, parseDate, contactsOf, type PartyContact, PartyFlagPill, PartySegCell, partySeg, type PartySeg, useDocsPending, PartyCompliantPill, usePickDocsStatus } from '../PartyListKit';
 import { isDomesticCountry, mailComposeLink } from '../partyOrigin';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { ic as cic, I as CI, PartyLocCell } from './CustomerConsigneesModal';
@@ -163,7 +163,6 @@ export function CustomerPickStep({ origin, search, onBack, onCancel, onContinue 
 
 const LC_PAGE = 5;
 const LC_USERS = <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>;
-const lcSeg = (s: LinkCust['segments'][number]) => ({ name: s.name, code: s.code ?? '', reg: s.regulatory_status ? (isHighReg(s.regulatory_status) ? 'hi' as const : 'lo' as const) : null });
 
 /* Consignee header > Linked Customers: view, link more (same origin), unlink; saved with the consignee.
    z 10000 = the form layer; its own steps and "+N more" lists open above it. */
@@ -183,7 +182,7 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
   const ql = q.trim().toLowerCase();
   const rows = linked.filter(c => !ql || [c.id, c.name, c.type, c.classification, c.country, c.state, c.contact, c.segments.map(s => `${s.code ?? ''} ${s.name}`).join(' ')].join(' ').toLowerCase().includes(ql));
   const [page, setPage] = useState(1);
-  const [listPop, setListPop] = useState<{ kind: 'seg' | 'contact'; code: string; name: string; segs: ReturnType<typeof lcSeg>[]; contacts: PartyContact[] } | null>(null);
+  const [listPop, setListPop] = useState<{ kind: 'seg' | 'contact'; code: string; name: string; segs: PartySeg[]; contacts: PartyContact[] } | null>(null);
   const pages = Math.max(1, Math.ceil(rows.length / LC_PAGE));
   const pg = Math.min(page, pages);
   const slice = rows.slice((pg - 1) * LC_PAGE, pg * LC_PAGE);
@@ -206,19 +205,8 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
     {
       key: 'seg', label: 'Customer Segment', width: 145,
       render: c => {
-        const seg = c.segments[0];
-        if (!seg) return <MkDash />;
-        const info = lcSeg(seg);
-        return (
-          <MkStack>
-            <MkTag title={seg.name}>{seg.name}</MkTag>
-            {seg.code && <MkId>{seg.code}</MkId>}
-            {info.reg && <PartyRegPill reg={info.reg} />}
-            {c.segments.length > 1 && (
-              <MkBadge title={`View all ${c.segments.length} segments`} onClick={() => setListPop({ kind: 'seg', code: c.id, name: c.name, segs: c.segments.map(lcSeg), contacts: [] })}>+{c.segments.length - 1} more</MkBadge>
-            )}
-          </MkStack>
-        );
+        const segs = c.segments.map(partySeg);
+        return <PartySegCell segs={segs} onMore={() => setListPop({ kind: 'seg', code: c.id, name: c.name, segs, contacts: [] })} />;
       },
     },
     {

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MasterPopupFooter, MasterPopupHeader } from '../master-kit/MasterPopup';
 import { VAULT_POPUP_Z } from './vaultConfig';
+import './evidence-vault.css';
 
 export type VaultPopTone = 'ok' | 'warn' | 'dec' | 'bad';
 
