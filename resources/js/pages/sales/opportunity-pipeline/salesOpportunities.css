@@ -500,8 +500,69 @@ html:root[data-bs-theme="dark"] .so-s6-won { border-color: rgba(52, 211, 153, .3
 html:root[data-bs-theme="dark"] .so-s6-won > b { color: #6ee7b7; }
 html:root[data-bs-theme="dark"] .so-s6-won > p { color: var(--mk-sub); }
 html:root[data-bs-theme="dark"] :is(.so-s6-won em, .so-s6-sub) { color: var(--mk-label); }
+html:root .so-won .mk-mt-info__it { gap: 5px; padding: 8px; }
+html:root .so-won .mk-mt-info__it .mk-2l { max-width: 100%; }
+html:root .so-won .mk-mt-info__it .mk-2l > b { font: 800 12.5px/1.25 var(--mk-font); color: #0c2c3a; }
+html:root .so-won .mk-mt-info__it .mk-2l > small { font: 500 10.5px/1.25 var(--mk-font); color: #6a869c; }
+html:root .so-won-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 8px; border: 1px dashed #fcd34d; border-radius: 12px; background: #fffbeb; color: #92400e; font: 500 11px/1.45 var(--mk-font); }
+html:root .so-won-note svg { flex-shrink: 0; margin-top: 1px; color: #d97706; }
+html:root .so-won-note b { font-weight: 800; }
+html:root .so-won-done { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 20px 8px; border: 1px solid #a7f3d0; border-radius: 16px; background: linear-gradient(135deg, #ecfdf5, #e6fbf8 50%, #ecfeff); text-align: center; animation: so-won-in .5s cubic-bezier(.16, 1, .3, 1) both; }
+html:root .so-won-done::after { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, .75) 48%, transparent 66%); transform: translateX(-120%); animation: so-won-sheen 1.6s .5s ease-out both; pointer-events: none; }
+html:root .so-won-done > b { font: 800 17px/1.2 var(--mk-font); color: transparent; background: linear-gradient(90deg, #047857, #0891b2, #047857) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; animation: so-won-up .45s .2s both, so-won-grad 3s 1s linear infinite; }
+html:root .so-won-done > small { font: 500 11px/1.3 var(--mk-font); color: #4a6b7c; animation: so-won-up .45s .4s both; }
+html:root .so-won-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; animation: so-won-up .45s .3s both; }
+html:root .so-won-chips em { padding: 6px 8px; border: 1px solid #bfeef4; border-radius: 999px; background: #fff; color: var(--mk-teal-700); font: 800 11px/1 var(--mk-font); }
+html:root .so-won-chips em.is-amt { border-color: #a7f3d0; background: #ecfdf5; color: #047857; }
+html:root .so-won-badge { position: relative; width: 74px; height: 74px; display: grid; place-items: center; margin-bottom: 4px; }
+html:root .so-won-ico { position: relative; width: 62px; height: 62px; display: grid; place-items: center; border-radius: 18px; color: #fff; background: linear-gradient(140deg, #34d399, #059669); box-shadow: 0 12px 26px -10px rgba(5, 150, 105, .6); animation: so-won-pop .6s cubic-bezier(.34, 1.56, .64, 1) both, so-won-bob 2.6s 1s ease-in-out infinite; }
+html:root .so-won-ico svg { animation: so-won-wiggle 1.1s .55s ease-in-out both; }
+html:root .so-won-ring { position: absolute; inset: 0; border: 2px solid #34d399; border-radius: 22px; animation: so-won-ring 1.5s cubic-bezier(.16, 1, .3, 1) infinite; }
+html:root .so-won-ring.is-2 { animation-delay: .45s; }
+html:root .so-won-spark { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--c, #fbbf24); box-shadow: 0 0 10px var(--c, #fbbf24); animation: so-won-spark 1.8s ease-in-out infinite; }
+html:root .so-won-spark.is-1 { top: -4px; left: 6px; }
+html:root .so-won-spark.is-2 { --c: #22d3ee; top: 2px; right: -6px; animation-delay: .4s; }
+html:root .so-won-spark.is-3 { --c: #f472b6; bottom: -2px; left: -6px; animation-delay: .8s; }
+html:root .so-won-spark.is-4 { right: 4px; bottom: -6px; width: 6px; height: 6px; animation-delay: 1.2s; }
+html:root .so-won-burst { position: fixed; inset: 0; z-index: 1200; overflow: hidden; pointer-events: none; }
+html:root .so-won-burst > * { position: absolute; top: var(--oy); left: var(--ox); }
+html:root .so-won-burst > b { width: var(--w); height: var(--h); border-radius: 2px; background: var(--c); opacity: 0; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .12)); animation: so-won-fall var(--dur) var(--wait) cubic-bezier(.22, .61, .36, 1) forwards; }
+html:root .so-won-burst > b.is-dot { border-radius: 50%; }
+html:root .so-won-burst > b.is-star { border-radius: 0; clip-path: polygon(50% 0, 63% 34%, 100% 37%, 72% 60%, 81% 96%, 50% 77%, 19% 96%, 28% 60%, 0 37%, 37% 34%); }
+html:root .so-won-flash { width: 170px; height: 170px; margin: -85px 0 0 -85px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .95) 0%, rgba(103, 232, 249, .45) 45%, rgba(103, 232, 249, 0) 72%); animation: so-won-flash 1s cubic-bezier(.16, 1, .3, 1) both; }
+html:root .so-won-wave { width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 3px solid rgba(255, 255, 255, .9); border-radius: 50%; box-shadow: 0 0 0 1px rgba(34, 211, 238, .35), 0 0 18px rgba(34, 211, 238, .4); animation: so-won-wave .85s cubic-bezier(.16, 1, .3, 1) both; }
+@keyframes so-won-in { from { opacity: 0; transform: scale(.94) translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes so-won-sheen { to { transform: translateX(120%); } }
+@keyframes so-won-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes so-won-grad { to { background-position: -200% 0; } }
+@keyframes so-won-pop { from { transform: scale(0) rotate(-25deg); } to { transform: none; } }
+@keyframes so-won-bob { 0%, 100% { transform: none; } 50% { transform: translateY(-4px); } }
+@keyframes so-won-wiggle { 0%, 100% { transform: none; } 20% { transform: rotate(-14deg); } 40% { transform: rotate(12deg); } 60% { transform: rotate(-8deg); } 80% { transform: rotate(5deg); } }
+@keyframes so-won-ring { from { opacity: .7; transform: scale(.85); } to { opacity: 0; transform: scale(1.55); } }
+@keyframes so-won-spark { 0%, 100% { opacity: 0; transform: scale(0); } 50% { opacity: 1; transform: scale(1.2); } }
+@keyframes so-won-flash { 0% { opacity: 0; transform: scale(.2); } 32% { opacity: .85; transform: scale(1); } 100% { opacity: 0; transform: scale(2.4); } }
+@keyframes so-won-wave { from { opacity: .9; transform: scale(0); } to { opacity: 0; transform: scale(12); } }
+@keyframes so-won-fall {
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(0deg) scale(.35); }
+  11% { opacity: 1; transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) rotate(calc(var(--rot) * .3)) scale(1); }
+  82% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--fx), var(--fy)) rotate(var(--rot)) scale(.82); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:root .so-won-burst { display: none; }
+  html:root :is(.so-won-done, .so-won-done::after, .so-won-done > *, .so-won-ico, .so-won-ico svg, .so-won-ring, .so-won-spark) { animation: none; }
+}
+html:root[data-bs-theme="dark"] .so-won .mk-mt-info__it .mk-2l > b { color: var(--mk-ink); }
+html:root[data-bs-theme="dark"] .so-won .mk-mt-info__it .mk-2l > small { color: var(--mk-sub); }
+html:root[data-bs-theme="dark"] .so-won-note { border-color: rgba(251, 191, 36, .4); background: rgba(245, 158, 11, .1); color: #fcd34d; }
+html:root[data-bs-theme="dark"] .so-won-note svg { color: #fbbf24; }
+html:root[data-bs-theme="dark"] .so-won-done { border-color: rgba(52, 211, 153, .3); background: linear-gradient(135deg, rgba(16, 185, 129, .14), rgba(34, 211, 238, .08)); }
+html:root[data-bs-theme="dark"] .so-won-done::after { background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, .12) 48%, transparent 66%); }
+html:root[data-bs-theme="dark"] .so-won-done > b { background-image: linear-gradient(90deg, #6ee7b7, #67e8f9, #6ee7b7); }
+html:root[data-bs-theme="dark"] .so-won-done > small { color: var(--mk-sub); }
+html:root[data-bs-theme="dark"] .so-won-chips em { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); color: var(--mk-label); }
+html:root[data-bs-theme="dark"] .so-won-chips em.is-amt { border-color: rgba(52, 211, 153, .35); background: rgba(16, 185, 129, .12); color: #6ee7b7; }
 html:root .so-vmap-price { color: var(--mk-teal-700); }
-html:root .so-rain { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
 html:root .so-ldm-step.is-done { border: 1px solid var(--mk-line); background: linear-gradient(170deg, var(--mk-surface) 40%, color-mix(in srgb, var(--mk-teal-400) 9%, var(--mk-surface))); }
 html:root .so-ldm-step.is-done > .so-ldm-bar { background: linear-gradient(90deg, var(--mk-teal-600), var(--mk-teal-400)); }
 html:root .so-ldm-step.is-done > .so-ldm-no { color: var(--mk-label); }

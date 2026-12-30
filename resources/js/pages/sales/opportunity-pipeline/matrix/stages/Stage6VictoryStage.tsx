@@ -9,8 +9,7 @@ import { InfoGrid, InfoItem } from '../../../insights-productivity/meeting-plann
 import '../../../insights-productivity/meeting-planner/MeetingPlanner.css';
 import { VIEW_ONLY, type StageProps } from './stageTypes';
 import CreateShipmentOrderModal, { type ShipmentInitialContext } from './CreateShipmentOrderModal';
-import { DealWonPopup, TROPHY, sigLabel, sigTone, type PIRow } from './Stage5QuotationVsPI';
-import RupeeRain from './RupeeRain';
+import { DealWonPopup, SHIP, TROPHY, sigLabel, sigTone, type PIRow } from './Stage5QuotationVsPI';
 import '../../salesOpportunities.css';
 
 type LeadAddress = { cp_contact?: string | null; country?: string | null } | null;
@@ -75,27 +74,6 @@ const money = (v: number | string | null | undefined, currency: string): string 
 };
 const placeOf = (a: Place | undefined) => [a?.city !== a?.state ? a?.city : '', a?.state, a?.country].filter(Boolean).join(', ');
 
-const SHIP = (size: number) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" />
-  </svg>
-);
-
-const CELEBRATED_KEY = 'cbc_stage6_celebrated_leads';
-const loadCelebrated = (): Set<number> => {
-  try {
-    const list = JSON.parse(localStorage.getItem(CELEBRATED_KEY) ?? '[]');
-    return new Set<number>(Array.isArray(list) ? list.filter(n => typeof n === 'number') : []);
-  } catch {
-    return new Set<number>();
-  }
-};
-const celebratedLeads = loadCelebrated();
-const markCelebrated = (id: number): void => {
-  celebratedLeads.add(id);
-  try { localStorage.setItem(CELEBRATED_KEY, JSON.stringify(Array.from(celebratedLeads).slice(-500))); } catch {  }
-};
-
 const LoadingCards = () => <>{[0, 1].map(k => (
   <MasterPopupCard key={k} icon={MasterIcon.file(14, 2.1)} title={<Shimmer height={12} width={190} radius={5} className="so-mb6" />} sub={<Shimmer height={9} width={260} radius={4} />}>
     <InfoGrid>{Array.from({ length: 8 }, (_, i) => <div key={i} className="mk-mt-info__it"><span><Shimmer height={8} width={90} radius={4} /></span><b><Shimmer height={12} width={i % 3 ? 120 : 160} radius={5} /></b></div>)}</InfoGrid>
@@ -111,7 +89,6 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
   const [pi, setPi] = useState<DealPi | null>(null);
   const [shipment, setShipment] = useState<Shipment | null>(null);
   const [signing, setSigning] = useState<string | null | undefined>(undefined);
-  const [celebrating, setCelebrating] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [wonOpen, setWonOpen] = useState(false);
 
@@ -137,22 +114,12 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
   useEffect(() => {
     if (!leadId) return;
     let openForm = false;
-    let forced = false;
     try {
       openForm = sessionStorage.getItem('cbc_open_shipment') === String(leadId);
       sessionStorage.removeItem('cbc_open_shipment');
-      forced = sessionStorage.getItem('cbc_celebrate_victory') === String(leadId);
-      if (forced) sessionStorage.removeItem('cbc_celebrate_victory');
     } catch {  }
     void fetchAll().then(noShipment => { if (openForm && noShipment && !readOnly) setCreateOpen(true); });
-    if (forced || !celebratedLeads.has(leadId)) { markCelebrated(leadId); setCelebrating(15_000); }
   }, [leadId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!celebrating) return;
-    const t = setTimeout(() => setCelebrating(0), celebrating);
-    return () => clearTimeout(t);
-  }, [celebrating]);
 
   const piId = pi?.id;
   const shipped = !!shipment;
@@ -318,7 +285,6 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
   return (
     <>
       <div className="so-s6">
-        {celebrating > 0 && <RupeeRain />}
         <div className="so-stage-scroll">
           {loading ? <LoadingCards /> : shipment ? details(shipment) : pending()}
         </div>
@@ -326,7 +292,7 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
 
       {createOpen && (
         <CreateShipmentOrderModal leadId={leadId} context={shipmentContext} onClose={() => setCreateOpen(false)}
-          onCreated={() => { void fetchAll(); setCelebrating(25_000); }} />
+          onCreated={() => void fetchAll()} />
       )}
 
       {wonOpen && pi && (
