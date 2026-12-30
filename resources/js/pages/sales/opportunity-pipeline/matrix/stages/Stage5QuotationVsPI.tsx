@@ -264,6 +264,16 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
     }
   };
 
+  const onDownloadCertificate = async (id: number, code: string | null) => {
+    const sig = sigByRow[`pi:${id}`];
+    if (!sig || sig.status !== 'completed') return;
+    try {
+      const res = await api.get(`/clm/signature-requests/${sig.id}/certificate`, { responseType: 'blob' });
+      saveBlob(asPdf(res.data), `${signFileStem(code ?? `pi-${id}`)}_certificate.pdf`);
+    } catch {
+      toast.error('Download failed', 'The signing certificate is not available yet. Try again in a minute.');
+    }
+  };
 
   const openConvert = (q: QuotationRow) => {
     if (!q.id) return;
@@ -609,7 +619,8 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
             setMenuBusy(true);
             setMoreMenu(null);
             try {
-              await onPdf(action, kind, id, code, signature);
+              if (action === 'certificate') await onDownloadCertificate(id, code);
+              else await onPdf(action, kind, id, code, signature);
             } finally {
               setMenuBusy(false);
             }
@@ -765,6 +776,7 @@ function MoreActionsMenu({ anchorEl, kind, code, signed, onClose, onPick }: {
           {item(download, 'Download With Signature', 'PDF · signed & stamped', 'download', true, !signed)}
           {item(download, 'Download Without Signature', 'PDF · unsigned', 'download', false)}
           <i className="so-s5-sep" />
+          {item(CERT_ICON, 'Download Certificate', 'Certificate of completion', 'certificate', true, !signed)}
         </>
       )}
     </div>,
