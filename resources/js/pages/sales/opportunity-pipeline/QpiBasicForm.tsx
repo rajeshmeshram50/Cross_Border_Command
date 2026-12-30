@@ -403,16 +403,8 @@ export function BasicForm(props: {
             />
           </MasterField>
           <MasterField label="Port of Discharge" required error={errorOf('portOfDischarge')}>
-            <QpiSelect
-              key={`pod-${masters.portsDischarge.length}`}
-              value={form.portOfDischarge}
-              loading={masters.loading}
-              placeholder="Select port"
-              groupTitle="Ports of discharge"
-              noun="port"
-              options={withCurrent(masters.portsDischarge, form.portOfDischarge)}
-              onChange={(v) => set('portOfDischarge', v)}
-            />
+            <MasterInput value={form.portOfDischarge} maxLength={128} placeholder="Port of discharge"
+              onChange={(e) => set('portOfDischarge', e.target.value)} />
           </MasterField>
           <MasterField label="Final Destination" required error={errorOf('finalDestination')}>
             <MasterInput value={form.finalDestination} maxLength={100} placeholder="City, Country"

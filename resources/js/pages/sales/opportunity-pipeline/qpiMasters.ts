@@ -92,7 +92,6 @@ export type LoadedMasters = {
   currencies:       MasterOpt[];
   incoterms:        MasterOpt[];
   ports:            MasterOpt[];
-  portsDischarge:   MasterOpt[];
   countries:        MasterOpt[];
   banks:            MasterOpt[];
   opportunities:    MasterOpt[];
@@ -144,7 +143,6 @@ function loadQpiMasters(branch: string): Promise<LoadedMasters> {
         list('currencies'),
         list('incoterms'),
         list('port_of_loading'),
-        list('port_of_discharge'),
         list('countries'),
         paged('customers'),
         paged('consignees'),
@@ -165,7 +163,7 @@ function loadQpiMasters(branch: string): Promise<LoadedMasters> {
 }
 
 function shapeQpiMasters(
-  cur: any, inco: any, port: any, portDis: any, ctry: any,
+  cur: any, inco: any, port: any, ctry: any,
   cust: any, cons: any, bank: any, lead: any,
   prod: any, home?: any,
 ): LoadedMasters {
@@ -319,7 +317,6 @@ function shapeQpiMasters(
     currencies: optByCode(arr(cur)),
     incoterms:  incoOpts,
     ports:         optByCode(arr(port)),
-    portsDischarge: optByCode(arr(portDis)),
     countries:  arr(ctry).map((r: any) => ({ value: r.name ?? '', label: r.name ?? '' })).filter((o: MasterOpt) => o.label),
     banks:      bankOptList,
     banksRaw:   bankRawList,
@@ -353,7 +350,7 @@ export function useQpiMasters(open: boolean): LoadedMasters {
       && Date.now() - qpiMastersCache.loadedAt < QPI_MASTERS_CACHE_TTL_MS
     ) return qpiMastersCache.data;
     return {
-      currencies: [], incoterms: [], ports: [], portsDischarge: [], countries: [],
+      currencies: [], incoterms: [], ports: [], countries: [],
       banks: [], opportunities: [],
       products: [],
       homeStateCode: DEFAULT_HOME_STATE_CODE,
