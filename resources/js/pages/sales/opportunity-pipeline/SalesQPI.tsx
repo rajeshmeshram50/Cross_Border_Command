@@ -33,9 +33,9 @@ import { CreateQuotationModal, CreatePIModal } from './QpiCreateModal';
 import { QpiCreateStart } from './QpiCreateStart';
 import type { BasicFormState } from './qpiFormModel';
 import { IconZohoSync } from './qpiIcons';
-import { QPI_CSS } from './qpiStyles';
 import { fetchSignedPdf, openPdf, salesDocUrl, type SalesDocKind } from './salesDocActions';
 import { useDocEmail, useSignerReminder } from './salesDocHooks';
+import './qpi.css';
 
 const ShipmentDocSendForSignature = lazy(() => import('../core-masters/customer/CustomerEvidenceVaultModal').then(m => ({ default: m.ShipmentDocSendForSignature })));
 
@@ -579,7 +579,6 @@ export default function SalesQPI() {
 
   return (
     <MasterPage className="qpi-root pty-grad">
-      <style>{QPI_CSS}</style>
 
       <MasterHeader
         icon={sv(QPI_ICO.convert, 17)}

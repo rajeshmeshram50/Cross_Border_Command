@@ -15,8 +15,8 @@ import { ProductsStep } from './QpiProductsStep';
 import { MasterViewDrawer, MasterViewButton, MasterIcon, MkPill, MasterFieldSkeleton } from '../../../components/master-kit';
 import { sv } from '../core-masters/PartyListKit';
 import { QPI_ICO, type Quotation } from './qpiConfig';
-import { QPI_CSS } from './qpiStyles';
 import { SALES_DOC_BASE, type SalesDocKind } from './salesDocActions';
+import './qpi.css';
 
 const DOC_MODAL = {
   quotation: {
@@ -397,7 +397,6 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
       }
       onClose={close}
     >
-      <style>{QPI_CSS}</style>
       <div className={`qpi-drawer${busy ? ' is-busy' : ''}`}>
         <QpiSection id="qpi-basic" icon={docIcon(17)} kicker={cfg.noun} title={cfg.stepTitle}
           sub={isIntl ? `Export ${cfg.lower} · currency, INCO term and shipping route` : `Domestic ${cfg.lower} · GST and delivery details`}
