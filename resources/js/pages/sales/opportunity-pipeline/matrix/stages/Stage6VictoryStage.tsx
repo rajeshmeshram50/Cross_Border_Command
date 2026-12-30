@@ -3,6 +3,7 @@ import api from '../../../../../api';
 import { MasterHeaderButton, MasterIcon, MasterPopupCard, MkFile, MkPill } from '../../../../../components/master-kit';
 import { Shimmer } from '../../../../../components/ui/Shimmer';
 import { useToast } from '../../../../../contexts/ToastContext';
+import { money2In } from '../../../../../utils/currency';
 import { formatDmy } from '../../../../../utils/formatDmy';
 import { resolveFileUrl } from '../../../../../utils/resolveFileUrl';
 import { InfoGrid, InfoItem } from '../../../insights-productivity/meeting-planner/MeetingBits';
@@ -12,20 +13,19 @@ import CreateShipmentOrderModal, { coldChainLabel, liabilityLabel, modeLabel, ty
 import { DealWonPopup, SHIP, TROPHY, sigLabel, sigTone, type PIRow } from './Stage5QuotationVsPI';
 import '../../salesOpportunities.css';
 
-type LeadAddress = { cp_contact?: string | null; country?: string | null } | null;
+type LeadAddress = { cp_name?: string | null; cp_contact?: string | null; country?: string | null } | null;
 type LeadDetail = {
   id:         number;
   won_at:     string | null;
   customer?:  { company_name: string | null; customer_code: string | null; gst_number?: string | null; primary_email?: string | null; primary_address?: LeadAddress } | null;
-  consignee?: { company_name: string | null; consignee_code?: string | null; primary_email?: string | null } | null;
+  consignee?: { company_name: string | null; consignee_code?: string | null; primary_address?: LeadAddress } | null;
 };
 
-type Place = { city?: string | null; state?: string | null; country?: string | null } | null;
+type Place = { city?: string | null; state?: string | null; country?: string | null; cp_name?: string | null } | null;
 type DealPi = PIRow & {
   customer?:          { primary_address?: Place } | null;
   consignee?:         { primary_address?: Place } | null;
   bank_label?:        string | null;
-  state_code?:        string | null;
   inco_term?:         string | null;
   port_of_loading?:   string | null;
   port_of_discharge?: string | null;
@@ -199,7 +199,7 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
   };
 
   const card = (icon: ReactNode, title: string, sub: string, children: ReactNode) => (
-    <MasterPopupCard icon={icon} title={title} sub={sub} actions={<MkPill tone="grey" icon={MasterIcon.lock(11)}>Read only</MkPill>}>{children}</MasterPopupCard>
+    <MasterPopupCard icon={icon} title={title} sub={sub} subInline actions={<MkPill tone="grey" icon={MasterIcon.lock(11)}>Read only</MkPill>}>{children}</MasterPopupCard>
   );
   const section = (title: string, children: ReactNode) => <><div className="so-s6-sub">{title}</div><InfoGrid>{children}</InfoGrid></>;
 
@@ -230,7 +230,6 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
               <InfoItem label="Place of Dispatch">{s.place_of_dispatch}</InfoItem>
               <InfoItem label="Place of Delivery">{s.place_of_delivery}</InfoItem>
               <InfoItem label="PIN Code">{s.pin_code}</InfoItem>
-              <InfoItem label="State Code">{pi?.state_code}</InfoItem>
             </> : <>
               <InfoItem label="INCO Term">{s.inco_term}</InfoItem>
               <InfoItem label="Port of Loading">{s.port_of_loading}</InfoItem>
@@ -239,7 +238,7 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
               <InfoItem label="Origin Country">{s.origin_country}</InfoItem>
               <InfoItem label="Zip Code">{s.zip_code}</InfoItem>
             </>}
-            <InfoItem label="Attachment" span={2}>
+            <InfoItem label="Attachment">
               {s.attachments?.length ? <span className="so-s6-files">{s.attachments.map((a, i) => <MkFile key={a} name={a.split('/').pop() ?? 'Attachment'} url={s.attachments_url?.[i] ?? resolveFileUrl(a)} />)}</span> : ''}
             </InfoItem>
             <InfoItem label="Remarks" span="full">{s.remarks}</InfoItem>
@@ -253,14 +252,15 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
             {domestic
               ? <InfoItem label="GSTIN">{pi?.customer_gst_no || customer?.gst_number}</InfoItem>
               : <InfoItem label="Country">{pi?.customer?.primary_address?.country ?? customer?.primary_address?.country}</InfoItem>}
+            <InfoItem label="Contact Person">{pi?.customer?.primary_address?.cp_name ?? customer?.primary_address?.cp_name}</InfoItem>
             <InfoItem label="Contact No">{customer?.primary_address?.cp_contact}</InfoItem>
-            <InfoItem label="Email" span={2}>{customer?.primary_email}</InfoItem>
+            <InfoItem label="Email">{customer?.primary_email}</InfoItem>
           </>)}
           {section('Consignee Details', <>
             <InfoItem label="Consignee Name">{consignee?.company_name}</InfoItem>
             <InfoItem label="Consignee Code">{consignee?.consignee_code}</InfoItem>
             <InfoItem label="Location">{placeOf(pi?.consignee?.primary_address)}</InfoItem>
-            <InfoItem label="Email">{consignee?.primary_email}</InfoItem>
+            <InfoItem label="Contact Person">{pi?.consignee?.primary_address?.cp_name ?? consignee?.primary_address?.cp_name}</InfoItem>
           </>)}
         </>)}
         {card(MasterIcon.file(14, 2.1), 'PI Details', 'Final commercial document for the order', section('Proforma Invoice', <>
@@ -269,11 +269,11 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
           <InfoItem label="Converted From">{source ?? (pi ? 'Direct PI' : '')}</InfoItem>
           <InfoItem label="Document Type">{kind}</InfoItem>
           <InfoItem label="Currency">{currency}</InfoItem>
-          <InfoItem label="PI Amount">{money(pi?.grand_total, currency)}</InfoItem>
+          <InfoItem label="PI Amount">{currency && pi?.grand_total != null ? money2In(currency)(Number(pi.grand_total)) : ''}</InfoItem>
           <InfoItem label="PI Signing Status">{!pi ? '' : signing === undefined ? 'Checking…' : signing === null ? 'Could not check' : <MkPill dot tone={sigTone(signing)}>{sigLabel(signing)}</MkPill>}</InfoItem>
           <InfoItem label="Zohobook Status">{pi && <MkPill dot tone={pi.zoho_status === 'Sync' ? 'green' : 'amber'}>{pi.zoho_status === 'Sync' ? 'Synced' : 'Pending'}</MkPill>}</InfoItem>
-          <InfoItem label="Bank" span={2}>{pi?.bank_label}</InfoItem>
-          <InfoItem label={domestic ? 'Dispatch From' : 'INCO Term'} span={2}>{domestic ? pi?.dispatch_from : pi?.inco_term}</InfoItem>
+          <InfoItem label="Bank">{pi?.bank_label}</InfoItem>
+          <InfoItem label={domestic ? 'Dispatch From' : 'INCO Term'}>{domestic ? pi?.dispatch_from : pi?.inco_term}</InfoItem>
         </>))}
       </>
     );

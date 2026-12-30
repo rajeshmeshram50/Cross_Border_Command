@@ -508,11 +508,28 @@ html:root .so-s6-won > p { margin: 0; font: 500 11.5px/1.3 var(--mk-font); color
 html:root .so-s6-won em { font-style: normal; font-weight: 800; color: var(--mk-teal-700); }
 html:root .so-s6-sub { display: flex; align-items: center; gap: 8px; margin: 8px 0; font: 800 10px/1 var(--mk-font); letter-spacing: .08em; text-transform: uppercase; color: var(--mk-teal-600); }
 html:root .so-s6-sub::before { content: ''; width: 14px; height: 2px; border-radius: 2px; background: currentColor; }
-html:root .so-s6 .mk-mt-info { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-html:root .so-s6 .mk-mt-info__it > b { overflow-wrap: anywhere; }
+html:root .so-s6 .mk-mt-info { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; overflow: hidden; border: 1px solid #e3eef2; border-radius: 12px; background: #fbfdfe; }
+html:root .so-s6 .mk-mt-info__it { gap: 6px; margin: 0 -1px -1px 0; padding: 8px; border: 0; border-right: 1px solid #e3eef2; border-bottom: 1px solid #e3eef2; border-radius: 0; background: none; }
+html:root .so-s6 .mk-mt-info__it.is-full { border-top: 1px solid #e3eef2; }
+html:root .so-s6 .mk-mt-info__it > span { font: 800 9px/1.2 var(--mk-font); letter-spacing: .07em; color: #7c93a0; }
+html:root .so-s6 .mk-mt-info__it > b { font: 700 13px/1.3 var(--mk-font); color: #0f2f3f; overflow-wrap: anywhere; }
 html:root .so-s6-files { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; }
-html:root .so-s6-files .mk-filecell { box-sizing: border-box; width: 100%; min-width: 0; }
-@media (max-width: 1250px) { html:root .so-s6 .mk-mt-info { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+html:root .so-s6-files .mk-filecell { box-sizing: border-box; width: 100%; min-width: 0; max-width: none; height: auto; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+html:root .so-s6-files .mk-filecell__ico { display: none; }
+html:root .so-s6-files .mk-filecell__n { font: 700 13px/1.3 var(--mk-font); color: inherit; }
+html:root .so-s6-files .mk-filecell__acts { gap: 6px; padding: 0 0 0 8px; border: 0; }
+html:root .so-s6-files .mk-filecell__b { width: 28px; height: 28px; border: 1px solid #bfeef4; border-radius: 8px; background: #fff; color: #0891b2; box-shadow: none; }
+html:root .so-s6-files .mk-filecell__b:hover { border-color: #67e8f9; background: #ecfeff; }
+html:root .so-s6 .cfl-empty > button { position: relative; overflow: hidden; }
+html:root .so-s6 .cfl-empty > button:not(:disabled)::after { content: ''; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .45), transparent); pointer-events: none; animation: so-shp-shine 3s 1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { html:root .so-s6 .cfl-empty > button::after { animation: none !important; } }
+@media (max-width: 1250px) { html:root .so-s6 .mk-mt-info { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { html:root .so-s6 .mk-mt-info { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+html:root[data-bs-theme="dark"] .so-s6 .mk-mt-info { border-color: var(--mk-d-line); background: var(--mk-d-field); }
+html:root[data-bs-theme="dark"] .so-s6 .mk-mt-info__it, html:root[data-bs-theme="dark"] .so-s6 .mk-mt-info__it.is-full { border-color: var(--mk-d-line); background: none; }
+html:root[data-bs-theme="dark"] .so-s6 .mk-mt-info__it > span { color: var(--mk-label); }
+html:root[data-bs-theme="dark"] .so-s6 .mk-mt-info__it > b { color: #e2f3f7; }
+html:root[data-bs-theme="dark"] .so-s6-files .mk-filecell__b { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); color: var(--mk-label); }
 html:root[data-bs-theme="dark"] .so-s6 .cfl-pill.is-won { border-color: rgba(52, 211, 153, .35); background: rgba(16, 185, 129, .12); color: #6ee7b7; }
 html:root[data-bs-theme="dark"] .so-s6 .cfl-pill.is-grey { border-color: rgba(148, 163, 184, .3); background: rgba(148, 163, 184, .1); color: #94a3b8; }
 html:root[data-bs-theme="dark"] .so-s6-chips > span { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); color: var(--mk-label); box-shadow: none; }
