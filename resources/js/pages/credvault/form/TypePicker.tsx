@@ -90,7 +90,7 @@ export default function TypePicker({ meta, onPick, onClose }: { meta: Meta | nul
     if (id === 'all') b.scrollTo({ top: 0, behavior: 'smooth' });
     else {
       const el = b.querySelector<HTMLElement>(`#${id}`);
-      if (el) b.scrollTo({ top: el.offsetTop - b.offsetTop - 6, behavior: 'smooth' });
+      if (el) b.scrollTo({ top: el.offsetTop, behavior: 'smooth' });
     }
     setNav(id);
   };

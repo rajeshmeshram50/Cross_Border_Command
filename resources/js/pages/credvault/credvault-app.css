@@ -51,16 +51,6 @@
    }
 }
 
-/* Header strip and the "What We Are Doing Here" strip: 8px on all four sides, both 58px high on every page. */
-.cvx :is(.mk-strip, .mk-wdh__header) {
-   padding: 8px;
-}
-
-.cvx .mk-wdh__header {
-   height: auto;
-   min-height: 56px;
-}
-
 /* Master-kit pages and popups */
 .cvx .cv-dead > td {
    opacity: .6;
@@ -184,7 +174,7 @@
 .cvx .cva-pop {
    display: flex;
    flex-direction: column;
-   gap: 10px;
+   gap: 8px;
 }
 
 .cvx .cva-pop .mk-pop-btn {

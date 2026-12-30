@@ -151,7 +151,7 @@
   backdrop-filter: none !important;
 }
 [data-bs-theme="dark"] .cvx.al-page .al-pop__hd {
-  padding-bottom: 10px;
+  padding-bottom: 8px;
   border-bottom: 1px solid rgba(34, 211, 238, .14);
 }
 

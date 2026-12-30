@@ -7,24 +7,8 @@
 }
 
 .cvx .crd-pickbody {
-  overflow-y: auto;
-  padding: 20px 24px 26px;
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  scroll-behavior: smooth;
-}
-
-.cvx .crd-pickbody {
   position: relative;
-  padding: 22px 26px 30px !important;
-  gap: 26px !important;
-  background: radial-gradient(900px 300px at 100% 0%, rgba(34, 211, 238, .10), transparent 60%), radial-gradient(700px 300px at 0% 100%, rgba(167, 139, 250, .08), transparent 60%), linear-gradient(180deg, #f6fbfd, #eef6f9);
-}
-
-.cvx .crd-pickbody {
-  padding: 16px 20px 18px !important;
-  gap: 16px !important;
+  scroll-behavior: smooth;
 }
 
 .cvx #crd-host .crd-pickbody {
@@ -120,7 +104,7 @@
 
 .cvx .tv-pane__bd {
   min-height: 420px;
-  padding: 10px;
+  padding: 8px;
 }
 
 .cvx .tv-pane__rail {
@@ -289,7 +273,6 @@
 .cvx .tvx-tree {
   display: flex;
   flex-direction: column;
-  padding: 2px 2px 6px;
 }
 
 .cvx .tvx-n {
@@ -300,10 +283,10 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-height: 50px;
-  padding: 7px 8px 7px 7px;
-  margin-bottom: 7px;
+  padding: 7px 8px;
+  margin-bottom: 8px;
   border-radius: 13px;
   cursor: pointer;
   background: #fff;
@@ -477,7 +460,7 @@
   content: "";
   position: absolute;
   left: -16px;
-  top: -7px;
+  top: -8px;
   bottom: 0;
   border-left: 2px solid #c4ebf3;
 }
@@ -486,9 +469,9 @@
   content: "";
   position: absolute;
   left: -16px;
-  top: -7px;
+  top: -8px;
   width: 13px;
-  height: 32px;
+  height: 33px;
   border-left: 2px solid #c4ebf3;
   border-bottom: 2px solid #c4ebf3;
   border-bottom-left-radius: 10px;
@@ -550,10 +533,10 @@
 /* Recycle Bin vault sub-tabs (Normal / Critical) — the SPI list's underline sub-tabs (p2p-common.css .spi-subtab). */
 
 .cvx .alh {
-  padding: 14px 20px 6px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
 }
 
 .cvx .alh-day__hd {
@@ -562,8 +545,8 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px 12px;
+  gap: 8px;
+  padding: 8px;
   margin-bottom: 8px;
   border-radius: 12px;
   background: linear-gradient(100deg, #e6fbff, #f4fdff);
@@ -608,7 +591,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   padding-left: 0;
 }
 
@@ -634,7 +617,7 @@
 .cvx .alh-time {
   padding-top: 13px;
   text-align: right;
-  padding-right: 12px;
+  padding-right: 8px;
   font-size: 13px;
   font-weight: 800;
   color: #0c2c3a;
@@ -680,8 +663,8 @@
 }
 
 .cvx .alh-card {
-  margin-left: 12px;
-  padding: 12px 14px;
+  margin-left: 4px;
+  padding: 8px;
   border-radius: 16px;
   background: #fff;
   border: 1px solid #dcf0f5;
@@ -749,7 +732,7 @@
   position: absolute;
   z-index: 99999;
   width: 300px;
-  padding: 14px;
+  padding: 8px;
   border-radius: 16px;
   background: #fff;
   border: 1px solid #cdeef5;
@@ -761,7 +744,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
   color: #0891b2;
 }
 
@@ -773,11 +755,6 @@
 .cvx .al-pop__a {
   display: flex;
   gap: 8px;
-  margin-top: 4px;
-}
-
-.cvx .alh-list {
-  gap: 8px !important;
 }
 
 .cvx .alh-it {
@@ -802,8 +779,7 @@
 .cvx .alh-card.alh2 {
   flex-direction: row !important;
   align-items: center;
-  gap: 12px !important;
-  padding: 9px 14px !important;
+  gap: 8px !important;
   min-height: 58px;
   box-sizing: border-box;
   border-radius: 14px !important;
@@ -914,10 +890,6 @@
 /* Unlock · Stage 3 with the one-time setup: QR card and OTP card side by side, same white bordered box */
 
 /* Above phone width the rail is a fixed 48px; on a phone the tabs wrap, so it grows with them */
-
-.cvx .tv-split .tv-pane__bd {
-  padding: 8px;
-}
 
 [data-bs-theme="dark"] .cvx #crd-host .cv-pop .crd-pick,
 [data-bs-theme="dark"] .cvx #crd-host .cv-pop .crd-pickbody {

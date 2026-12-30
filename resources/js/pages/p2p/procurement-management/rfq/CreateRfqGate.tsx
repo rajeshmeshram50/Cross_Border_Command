@@ -69,8 +69,8 @@ export default function CreateRfqGate({ choice, onChoice, onType, onClose }: Pro
   const open = (c: GateChoice, type = typesOf(c.category!, c.sub)[0]) => { onChoice(c); onType({ category: c.category!, sub: c.sub, type }); };
   const pickCategory = (c: Category) => {
     const next: GateChoice = { category: c, sub: null, deal: null };
-    // Other RFQs have one type only: straight to the form.
-    if (c === 'other') open(next); else if (c !== category) onChoice(next);
+    // Other RFQs have one type only: straight to the form. The open card closes on a second click.
+    if (c === 'other') open(next); else onChoice(c === category ? { ...next, category: null } : next);
   };
   const pickSub = (s: Sub) => {
     const next: GateChoice = { category, sub: s, deal: null };
