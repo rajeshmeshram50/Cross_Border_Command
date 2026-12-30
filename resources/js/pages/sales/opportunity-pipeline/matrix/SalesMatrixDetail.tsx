@@ -1064,6 +1064,7 @@ export default function SalesMatrixDetail() {
           oppDate={header.oppDate}
           data={agreementApplicable}
           sameParty={sameParty}
+          readOnly={isReadOnlyLead}
           onClose={() => {
             setAgreementModalOpen(false);
             setAgreementRefreshTick(t => t + 1);

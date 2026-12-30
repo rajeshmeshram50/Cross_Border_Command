@@ -151,6 +151,7 @@ const tabParty = (p: VaultDealDocsSource, tab: PartyTab): ShipmentSendParty =>
   p.buyerIsConsignee ? (p.primaryParty === 'consignee' ? 'consignee' : 'buyer') : tab;
 
 export interface VaultDealCase {
+  readOnly?: string;
   codes: Map<string, string>;
   busy: string[];
   lockNote: (doc: VaultShipmentDoc) => string | undefined;
@@ -269,10 +270,12 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
       return <MkAction icon={VAULT_ICON.signed} label="View Signed Copy" disabled={!d.signed_url && !id} busy={busy === `v${docKey(d)}`} onClick={() => viewSigned(d)} />;
     }
     if (d.status === 'Pending' && d.sig_req_id > 0) {
+      if (dealCase?.readOnly) return <MkAction icon={VAULT_ICON.bell} label={dealCase.readOnly} disabled onClick={() => {}} />;
       const sentN = reminded[d.sig_req_id] ?? d.reminder_count ?? 0;
       return <MkAction icon={VAULT_ICON.bell} label={busy === `r${d.sig_req_id}` ? 'Sending reminder…' : `Send Reminder${sentN ? ` (${sentN} sent)` : ''}`} busy={busy === `r${d.sig_req_id}`} onClick={() => void remind(d)} />;
     }
     if (!onSend || !sendableDoc(d)) return null;
+    if (dealCase?.readOnly) return <MkAction icon={VAULT_ICON.send} label={dealCase.readOnly} disabled onClick={() => {}} />;
     if (dealCase && isOptional(d)) return <MkAction icon={VAULT_ICON.send} label="Mark this document Necessary to send it" disabled onClick={() => {}} />;
     if (isResend(d)) {
       return <MkAction icon={VAULT_ICON.resend} label={sending ? 'Sending…' : `Resend for Signature (${d.status.toLowerCase()})`} busy={sending} onClick={() => onSend(d, sendParty(d))} />;
@@ -291,7 +294,7 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
             <MkAction soft icon={VAULT_ICON.award} label="Download Certificate" disabled={!id} busy={busy === `c${docKey(d)}`} onClick={() => save(d, 'certificate')} />
           </>
         )}
-        {onSend && d.status !== 'Signed' && <MkAction soft icon={MasterIcon.eye()} label="View Draft" busy={!!dealCase?.busy.includes(`draft:${docKey(d)}`)} onClick={() => (dealCase && isOptional(d) ? dealCase.onPreview(d, sendParty(d)) : onSend(d, sendParty(d)))} />}
+        {onSend && d.status !== 'Signed' && <MkAction soft icon={MasterIcon.eye()} label="View Draft" busy={!!dealCase?.busy.includes(`draft:${docKey(d)}`)} onClick={() => (dealCase && (dealCase.readOnly || isOptional(d)) ? dealCase.onPreview(d, sendParty(d)) : onSend(d, sendParty(d)))} />}
         {d.status === 'Declined' && id && <MkAction soft icon={VAULT_ICON.reason} label="View Declined Reason" onClick={() => setReason(d)} />}
         <MkAction soft icon={VAULT_ICON.clock} label="Document Tracking Timeline" onClick={() => setTrack(d)} />
       </MkActions>
@@ -370,8 +373,8 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
           context={context}
           onClose={() => setTrack(null)}
           onSettled={() => onSigSettled?.()}
-          onView={onSend && !(dealCase && isOptional(track)) ? () => { setTrack(null); onSend(track, sendParty(track)); } : track.status === 'Signed' ? () => { setTrack(null); viewSigned(track); } : undefined}
-          onResend={onSend && isResend(track) && sendableDoc(track) && !(dealCase && isOptional(track)) ? () => { setTrack(null); onSend(track, sendParty(track)); } : undefined}
+          onView={onSend && !dealCase?.readOnly && !(dealCase && isOptional(track)) ? () => { setTrack(null); onSend(track, sendParty(track)); } : track.status === 'Signed' ? () => { setTrack(null); viewSigned(track); } : undefined}
+          onResend={onSend && !dealCase?.readOnly && isResend(track) && sendableDoc(track) && !(dealCase && isOptional(track)) ? () => { setTrack(null); onSend(track, sendParty(track)); } : undefined}
         />
       )}
       {reason && (
@@ -383,8 +386,8 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
           agreement={isAgreement(reason)}
           context={context}
           onClose={() => setReason(null)}
-          onView={onSend && !(dealCase && isOptional(reason)) ? () => { setReason(null); onSend(reason, sendParty(reason)); } : undefined}
-          onResend={onSend && sendableDoc(reason) && !(dealCase && isOptional(reason)) ? () => { setReason(null); onSend(reason, sendParty(reason)); } : undefined}
+          onView={onSend && !dealCase?.readOnly && !(dealCase && isOptional(reason)) ? () => { setReason(null); onSend(reason, sendParty(reason)); } : undefined}
+          onResend={onSend && !dealCase?.readOnly && sendableDoc(reason) && !(dealCase && isOptional(reason)) ? () => { setReason(null); onSend(reason, sendParty(reason)); } : undefined}
         />
       )}
     </div>

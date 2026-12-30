@@ -12,7 +12,8 @@ import type { ShipmentSendParty, VaultShipmentDoc } from '../../../../components
 import { vaultDay } from '../../../../components/evidence-vault/vaultConfig';
 import { VAULT_ICON } from '../../../../components/evidence-vault/vaultIcons';
 import { docRefs } from '../LeadEvidenceVaultModal';
-import { openPdf } from '../salesDocActions';
+import { fetchSalesPdf, openPdf } from '../salesDocActions';
+import { VIEW_ONLY } from './stages/stageTypes';
 import '../salesOpportunities.css';
 
 export const SendForSignature = lazy(() => import('../../core-masters/customer/CustomerEvidenceVaultModal').then(m => ({ default: m.ShipmentDocSendForSignature })));
@@ -186,12 +187,13 @@ const LIST = (
 
 type SendState = { leadId: number; doc: VaultShipmentDoc; docs?: VaultShipmentDoc[]; party: ShipmentSendParty };
 
-export default function LeadAgreementSendModal({ leadId, oppId, oppDate, data, sameParty, onClose, onSent }: {
+export default function LeadAgreementSendModal({ leadId, oppId, oppDate, data, sameParty, readOnly = false, onClose, onSent }: {
   leadId: number;
   oppId: string;
   oppDate?: string;
   data: ApplicablePayload | null;
   sameParty?: boolean;
+  readOnly?: boolean;
   onClose: () => void;
   onSent?: () => void;
 }) {
@@ -255,6 +257,7 @@ export default function LeadAgreementSendModal({ leadId, oppId, oppDate, data, s
     const win = window.open('', '_blank');
     setBusy(b => [...b, key]);
     try {
+      if (doc.pi_id) { openPdf(await fetchSalesPdf('pi', doc.pi_id, false), win); return; }
       const r = isAgreement(doc)
         ? await api.post('/clm/signature-requests/agreement-preview', { agreement_id: doc.db_id, lead_id: leadId }, { responseType: 'blob' })
         : await api.post('/clm/signature-requests/preview', { party_id: owner?.id, model_name: party === 'consignee' ? 'Consignee' : 'Customer', lead_id: leadId, trade_doc_id: doc.db_id }, { responseType: 'blob' });
@@ -289,7 +292,7 @@ export default function LeadAgreementSendModal({ leadId, oppId, oppDate, data, s
         </MasterPopupNote>}
         footer={<>
           <MasterPopupButton onClick={onClose}>Close</MasterPopupButton>
-          <MasterPopupButton primary disabled={!chosen.length} onClick={() => openSend(chosen[0], selection?.party ?? 'buyer', chosen)}>{VAULT_ICON.send}Send for Signature</MasterPopupButton>
+          <MasterPopupButton primary disabled={!chosen.length} title={readOnly ? VIEW_ONLY : undefined} onClick={() => openSend(chosen[0], selection?.party ?? 'buyer', chosen)}>{VAULT_ICON.send}Send for Signature</MasterPopupButton>
         </>}>
         <MasterPopupCard icon={MasterIcon.file(14, 2.2)} title="Trade Documents & Agreements" count={payload ? docs.all.length : undefined} sub={payload ? `Opportunity ${oppId} · ${signed} of ${required.length} signed` : `Opportunity ${oppId}`}>
           {payload ? (
@@ -300,13 +303,14 @@ export default function LeadAgreementSendModal({ leadId, oppId, oppDate, data, s
               context={oppId}
               pageSize={5}
               selection={selection}
-              onSelection={setSelection}
+              onSelection={readOnly ? undefined : setSelection}
               onSend={(d, party) => openSend(d, party)}
               onSigSettled={() => void signatures(false)}
               dealCase={{
+                readOnly: readOnly ? VIEW_ONLY : undefined,
                 codes: docs.codes,
                 busy,
-                lockNote: d => (d.pi_id ? 'The Proforma Invoice is always necessary' : d.status === 'Signed' ? 'Locked after signing' : d.status === 'Pending' && d.sig_req_id > 0 ? 'Locked while the document is out for signature' : undefined),
+                lockNote: d => (readOnly ? VIEW_ONLY : d.pi_id ? 'The Proforma Invoice is always necessary' : d.status === 'Signed' ? 'Locked after signing' : d.status === 'Pending' && d.sig_req_id > 0 ? 'Locked while the document is out for signature' : undefined),
                 statusText: d => (d.status === 'Draft' ? 'Pending' : d.status === 'Pending' ? people.get(d.sig_req_id) ?? 'Sent' : d.status),
                 onRequired: (d, needed) => void setRequired(d, needed),
                 onPreview: (d, party) => void preview(d, party),
