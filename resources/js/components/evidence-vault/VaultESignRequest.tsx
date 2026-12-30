@@ -29,6 +29,7 @@ export type VaultESignDoc = {
   roles: string[];
   placeholderParties?: VaultDocParty[];
   needsEmail: boolean;
+  pickSigner?: boolean;
   blocked?: string;
   locked?: 'signed' | 'sent';
   resend?: boolean;
@@ -179,7 +180,7 @@ export default function VaultESignRequest(p: Props) {
   const toggleBulk = (k: string, on: boolean) => setBulk(prev => (on ? [...prev.filter(x => x !== k), k] : prev.filter(x => x !== k)));
   const contactOf = (k: string) => { const list = contactLists[k] ?? []; return list.find(c => c.is_primary && c.email) ?? list.find(c => c.email); };
 
-  const pickRoles = p.pickContact ? Array.from(new Set(targets.filter(d => d.needsEmail).flatMap(d => d.roles))).filter(k => p.parties[k] && !p.parties[k].isOrg) : [];
+  const pickRoles = p.pickContact ? Array.from(new Set(targets.filter(d => d.needsEmail || d.pickSigner).flatMap(d => d.roles))).filter(k => p.parties[k] && !p.parties[k].isOrg) : [];
   const pickParties: CtcSignatoryParty[] = pickRoles.map(k => {
     const s = p.parties[k];
     const list = (contactLists[k] ?? []).filter(c => c.name || c.email);
@@ -194,7 +195,7 @@ export default function VaultESignRequest(p: Props) {
     return at >= 0 ? [[x.key, at]] : [];
   }));
   const sendPicked = (picked: Record<string, CtcSignContact>) => {
-    const own = Object.keys(p.parties).find(k => p.parties[k].isOrg);
+    const own = targets.flatMap(d => d.roles).find(k => p.parties[k]?.isOrg);
     const mail = own ? String(emails[own] || '').trim().toLowerCase() : '';
     const twin = mail ? pickParties.find(x => String(picked[x.key]?.email || '').trim().toLowerCase() === mail) : undefined;
     if (twin) { toast.error('Select another contact', `Our Organization and ${twin.name} have the same email — each signer needs a different email.`); return; }

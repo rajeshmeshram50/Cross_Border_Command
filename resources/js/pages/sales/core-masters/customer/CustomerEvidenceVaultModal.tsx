@@ -1145,6 +1145,7 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, pick
             roles: orgSigns(d) ? [ORG, ...roles] : roles,
             placeholderParties: deal?.single ? ['customer', 'consignee'] : roles.map(r => (r === 'consignee' ? 'consignee' : 'customer')),
             needsEmail: orgSigns(d),
+            pickSigner: !!d.pi_id,
             blocked,
             locked: d.status === 'Signed' ? 'signed' : !ok && d.status === 'Pending' && sigId ? 'sent' : undefined,
             resend: isResend(d),
@@ -1180,11 +1181,13 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, pick
           };
           const picked = docs.map(x => entries.find(e => e.doc.key === x.key)).filter((e): e is ShipEntry => !!e);
           const jobs: (() => Promise<number>)[] = [];
+          const piBuyer = pickContact && signers.buyer?.email && !(signers.buyer.email === piSigner?.email && signers.buyer.name === cust?.name) ? signers.buyer : null;
           picked.filter(e => e.d.pi_id).forEach(e => jobs.push(async () => {
             await api.post('/clm/signature-requests/sales-doc-send', {
               doc_kind: 'proforma_invoice',
               doc_id: e.d.pi_id,
               lead_id: leadId,
+              ...(piBuyer ? { signers: [{ name: piBuyer.name.trim(), email: piBuyer.email.trim(), role: 'buyer', order: 1 }] } : {}),
               document_settings: { [e.d.pi_id!]: { buyer: placed(boxes[e.doc.key]?.buyer) } },
               expiry_days: 30,
               notes,

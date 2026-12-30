@@ -705,6 +705,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
         <Suspense fallback={null}>
           <SendForSignature
             vault="Customer"
+            pickContact
             {...sigSendFor}
             onClose={() => setSigSendFor(null)}
             onSent={() => {
