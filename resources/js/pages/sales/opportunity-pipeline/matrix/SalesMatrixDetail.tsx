@@ -682,6 +682,24 @@ export default function SalesMatrixDetail() {
       .catch(() => { toast.error('Load failed', 'Could not load salespeople'); setChangeOwnerOpen(false); });
   };
 
+  const toggleKey = async () => {
+    if (keySaving) return;
+    if (!resolvedLeadId) {
+      toast.warning('No lead in context', 'Open this opportunity from the Lead Worksheet to mark it');
+      return;
+    }
+    const next = !isKeyOpportunity;
+    setKeySaving(true);
+    try {
+      await api.put(`/sales/leads/${resolvedLeadId}`, { key_opportunity: next });
+      await reloadLead();
+      toast.success(next ? `${header.oppId} marked as Key Opportunity` : `${header.oppId} removed from Key Opportunities`);
+    } catch {
+      toast.error('Save failed', 'Could not update the key-opportunity flag');
+    } finally {
+      setKeySaving(false);
+    }
+  };
 
   const mapCustomer = async (id: number | null) => {
     if (!resolvedLeadId) {
@@ -778,6 +796,7 @@ export default function SalesMatrixDetail() {
             <ActionBtn icon={IconSearch} label="Product Sourcing" off={writeLocked} onOff={onWriteLocked} onClick={() => setProductSourcingOpen(true)} />
             <ActionBtn icon={IconDollar} label="Price Shared" off={writeLocked} onOff={onWriteLocked} onClick={() => setPriceSharedOpen(true)} />
             <ActionBtn icon={IconOwner} label="Change Owner" off={ownerLocked} onOff={onOwnerLocked} onClick={openChangeOwner} />
+            <ActionBtn icon={IconStar} label="Key Opportunity" on={isKeyOpportunity} off={isReadOnlyLead} onOff={onReadOnlyClick} onClick={() => void toggleKey()} />
           </>}
         />
 
