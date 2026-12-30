@@ -982,6 +982,9 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
 
     Route::match(['put', 'post'], '/sales/reminders/{id}', [SalesTodoController::class, 'updateReminder']);
     Route::patch ('/sales/reminders/{id}/status',     [SalesTodoController::class, 'setReminderStatus']);
+    Route::patch ('/sales/reminders/{id}/done',       [SalesTodoController::class, 'markReminderDone']);
+    Route::post  ('/sales/reminders/{id}/reschedule', [SalesTodoController::class, 'rescheduleReminder']);
+    Route::post  ('/sales/reminders/{id}/alert-read', [SalesTodoController::class, 'acknowledgeReminderAlert']);
     Route::delete('/sales/reminders/{id}',            [SalesTodoController::class, 'destroyReminder']);
 
     Route::get   ('/sales/meetings',                  [SalesTodoController::class, 'listMeetings']);

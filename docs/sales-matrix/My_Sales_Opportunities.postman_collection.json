@@ -2107,7 +2107,7 @@
     },
     {
       "name": "08 · Reminders",
-      "description": "Reminders for an opportunity (opp_id = the opportunity code). due_time HH:MM (IST), early_alert_minutes one of 5, 10, 15, 30, 60, 120, 1440, notes, and a code (REM-001…) set by the server. A bell notification is sent at the due time (09:00 when no time) and early_alert_minutes before it, by the scheduled command sales:reminder-alerts. GET opp_id= is an exact match; search= still matches subject and remark too.",
+      "description": "Reminders for an opportunity (opp_id = the opportunity code), as in Kryptone Provisional V3.\n\nFIELDS: subject (title, 3–120), set_date + due_time HH:MM in IST (must be later than now; no time = 09:00), early_alert_minutes 0 (none), 5, 10, 15, 30, 60, 120 or 1440, notes (max 500). tat is optional. The server sets code (REM-001…) and due_at.\n\nSTATUS (live_status on every row, and ?live_status= filter): Upcoming → Due Today → Live (from due − early alert) → Overdue (from due) → Done.\n\nALERTS (sales:reminder-alerts, every minute) — due 12:00, early 15: 11:45 LIVE rings and repeats every 5 min while unread; 12:00 DUE NOW rings once even if read; then OVERDUE every 5 min while unread, only 07:00–21:00 IST, stopping 24 h after due. One bell row per reminder, rewritten on each ring (data.kind = sales_reminder_alert, data.phase, data.popup = true). Reading it (POST /notifications/{id}/read), \"Got it\" (alert-read), Done or reschedule stops the repeat.\n\nDone is final: edit, reschedule and reopen return 422.",
       "item": [
         {
           "name": "Add reminder",
@@ -2150,28 +2150,24 @@
                 },
                 {
                   "key": "due_time",
-                  "value": "11:30",
+                  "value": "12:00",
                   "type": "text"
                 },
                 {
                   "key": "early_alert_minutes",
-                  "value": "30",
-                  "type": "text"
-                },
-                {
-                  "key": "tat",
-                  "value": "24 Hours",
-                  "type": "text"
-                },
-                {
-                  "key": "remark",
-                  "value": "Ask about samples",
+                  "value": "15",
                   "type": "text"
                 },
                 {
                   "key": "notes",
                   "value": "Buyer prefers calls after 11",
                   "type": "text"
+                },
+                {
+                  "key": "remark",
+                  "value": "",
+                  "type": "text",
+                  "disabled": true
                 },
                 {
                   "key": "attachment",
@@ -2190,7 +2186,8 @@
                 "exec": [
                   "pm.test('status 201', () => pm.response.to.have.status(201));",
                   "const b = pm.response.json(); pm.collectionVariables.set('reminderId', b.id);",
-                  "pm.test('code REM-', () => pm.expect(b.code).to.match(/^REM-\\d+/));"
+                  "pm.test('code REM-', () => pm.expect(b.code).to.match(/^REM-\\d+/));",
+                  "pm.test('live status + alert start', () => { pm.expect(b.live_status).to.eql('Upcoming'); pm.expect(b.alert.starts_at).to.be.a('string'); });"
                 ]
               }
             }
@@ -2231,13 +2228,67 @@
                   "type": "text"
                 },
                 {
-                  "key": "early_alert_minutes",
-                  "value": "7",
+                  "key": "due_time",
+                  "value": "12:00",
                   "type": "text"
                 },
                 {
-                  "key": "tat",
-                  "value": "24 Hours",
+                  "key": "early_alert_minutes",
+                  "value": "7",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add — time already passed (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "subject",
+                  "value": "Call the buyer back",
+                  "type": "text"
+                },
+                {
+                  "key": "set_date",
+                  "value": "2024-01-01",
+                  "type": "text"
+                },
+                {
+                  "key": "due_time",
+                  "value": "12:00",
                   "type": "text"
                 }
               ]
@@ -2287,6 +2338,56 @@
                   "key": "status",
                   "value": "",
                   "disabled": true
+                },
+                {
+                  "key": "live_status",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Each row: live_status, due_at, alert {starts_at, phase, count, last_alert_at, read_at, ringing}, times_rescheduled and reschedules[] (history, newest first). live_status= Upcoming / Due Today / Live / Overdue / Done."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.response.json().forEach(r => pm.test(r.code + ' is this opportunity', () => pm.expect(r.opp_id).to.eql(pm.collectionVariables.get('oppCode'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List — Overdue",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders?scope=mine&live_status=Overdue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders"
+              ],
+              "query": [
+                {
+                  "key": "scope",
+                  "value": "mine"
+                },
+                {
+                  "key": "live_status",
+                  "value": "Overdue"
                 }
               ]
             },
@@ -2299,7 +2400,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
-                  "pm.response.json().forEach(r => pm.test(r.code + ' is this opportunity', () => pm.expect(r.opp_id).to.eql(pm.collectionVariables.get('oppCode'))));"
+                  "pm.response.json().forEach(r => pm.test(r.code + ' overdue', () => pm.expect(r.live_status).to.eql('Overdue')));"
                 ]
               }
             }
@@ -2326,7 +2427,7 @@
                 "{{reminderId}}"
               ]
             },
-            "description": "POST (or PUT) — multipart when an attachment is sent. A new date, time or early alert re-arms the alerts.",
+            "description": "POST (or PUT) — multipart when an attachment is sent. A new date, time or early alert is a reschedule: a history row (reschedule_note) and the alerts start again.",
             "body": {
               "mode": "formdata",
               "formdata": [
@@ -2351,17 +2452,100 @@
                   "type": "text"
                 },
                 {
-                  "key": "tat",
-                  "value": "24 Hours",
+                  "key": "notes",
+                  "value": "Moved to Wednesday",
                   "type": "text"
                 },
                 {
-                  "key": "notes",
-                  "value": "Moved to Wednesday",
+                  "key": "reschedule_note",
+                  "value": "Buyer asked for Wednesday",
                   "type": "text"
                 }
               ]
             }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('history row', () => pm.expect(pm.response.json().times_rescheduled).to.be.above(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reschedule",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/reschedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "reschedule"
+              ]
+            },
+            "description": "set_date + due_time required, later than now, and different from the current schedule (else 422). note max 300.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"set_date\": \"2027-01-07\",\n  \"due_time\": \"16:00\",\n  \"early_alert_minutes\": 30,\n  \"note\": \"Buyer in a meeting till 4\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('rescheduled', () => { pm.expect(b.reschedules[0].to_time).to.match(/^16:00/); pm.expect(b.alert.count).to.eql(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Alert \"Got it\" (stop repeating)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/alert-read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}",
+                "alert-read"
+              ]
+            },
+            "description": "Marks the alert read: the repeat stops until the next phase (the due-time ring). Same effect as reading the bell row."
           },
           "event": [
             {
@@ -2376,7 +2560,41 @@
           ]
         },
         {
-          "name": "Mark done",
+          "name": "Bell — unread count",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/unread-count",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                "unread-count"
+              ]
+            },
+            "description": "Poll every 30–60 s; on a new sales_reminder_alert row show the popup (data.phase live / due / overdue)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mark done (with note)",
           "request": {
             "method": "PATCH",
             "header": [
@@ -2390,7 +2608,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/status",
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}/done",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -2398,13 +2616,13 @@
                 "sales",
                 "reminders",
                 "{{reminderId}}",
-                "status"
+                "done"
               ]
             },
-            "description": "",
+            "description": "Stops the alerts and marks the bell row read. PATCH /status {status: Done, note} does the same.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"status\": \"Done\"\n}"
+              "raw": "{\n  \"note\": \"Buyer confirmed the sample is fine\"\n}"
             }
           },
           "event": [
@@ -2413,7 +2631,63 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json(); pm.test('done', () => { pm.expect(b.status).to.eql('Done'); pm.expect(b.done_note).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Edit after done (422 locked)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/sales/reminders/{{reminderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "sales",
+                "reminders",
+                "{{reminderId}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "subject",
+                  "value": "Call the buyer back",
+                  "type": "text"
+                },
+                {
+                  "key": "set_date",
+                  "value": "2027-01-08",
+                  "type": "text"
+                },
+                {
+                  "key": "due_time",
+                  "value": "10:00",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));"
                 ]
               }
             }
