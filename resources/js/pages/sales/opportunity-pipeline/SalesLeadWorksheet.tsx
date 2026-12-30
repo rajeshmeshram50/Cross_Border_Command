@@ -551,7 +551,7 @@ export default function SalesLeadWorksheet() {
     },
   ];
 
-  const tabs = ([['all', LIST_ICON], ['qualified', I.checkCircle(15)], ['disqualified', I.xCircle(15)], ] as [TabKey, ReactNode][])
+  const tabs = ([['all', LIST_ICON], ['qualified', I.checkCircle(15)], ['disqualified', I.xCircle(15)], ['key_opportunity', I.star(15, 2.1)]] as [TabKey, ReactNode][])
     .map(([key, icon]) => ({ key, icon, label: TAB_LABEL[key], count: counts[key] }));
 
   return (
@@ -571,6 +571,12 @@ export default function SalesLeadWorksheet() {
           <MasterFilterChips>
             <MasterFilterChip icon={I.user(12)} label={`Salesperson: ${person.name}`} clearLabel="Clear salesperson filter" onClear={() => show(() => setPerson(null))} />
           </MasterFilterChips>
+        )}
+        {tab === 'key_opportunity' && (
+          <MasterSubTabs<DealState> list ariaLabel="Deal state" value={deal} onChange={d => show(() => setDeal(d))}
+            tabs={[
+              { key: 'in_progress', label: 'In Progress Leads', icon: I.clock(13), count: counts.key_in_progress },
+            ]} />
         )}
 
         <MasterScrollArea followHeader>
