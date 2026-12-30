@@ -118,6 +118,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
       const say = (label: string) => (done ? 'Locked — reminder is done' : canEdit ? label : 'You do not have permission to change reminders');
       return (
         <MkActions>
+          <MkAction icon={MasterIcon.edit(null)} label={say('Edit Reminder')} disabled={stop} onClick={() => setDialog({ kind: 'edit', r })} />
         </MkActions>
       );
     } },
@@ -149,8 +150,8 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
         </MasterPopupCard>
       </MasterPopup>}
 
-      {dialog?.kind === 'add' && (
-        <RemindersForLeadModal oppId={oppId} oppDate={oppDate} editing={null} onClose={close} onSaved={saved} />
+      {(dialog?.kind === 'add' || dialog?.kind === 'edit') && (
+        <RemindersForLeadModal oppId={oppId} oppDate={oppDate} editing={dialog.kind === 'edit' ? dialog.r : null} onClose={close} onSaved={saved} />
       )}
     </>
   );
