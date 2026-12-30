@@ -170,21 +170,31 @@ class ClmAgreementController extends Controller
         ], 422);
     }
 
-    /* Every name in "Foods, Oil" must resolve to a segment of this client, or the row
-       would sit in the library matching nothing. */
-    private function unknownSegments($user, ?string $csv, ?int $branchId): array
+    /**
+     * segment_ids from the form (the long-term fix: no matching by name). When sent, every id
+     * must be a segment of this client; the segment text is then rewritten from those segments
+     * so the two never disagree. Empty or absent = match the segment text by name as before.
+     */
+    private function applySegmentIds($user, array &$data)
     {
-        $tokens = \App\Support\LibrarySegments::tokens($csv);
-        if (!$tokens) return [];
-        $found = \App\Support\LibrarySegments::idsFor((int) $user->client_id, $csv, $branchId);
-        return count($found) >= count($tokens) ? [] : $tokens;
+        if (!array_key_exists('segment_ids', $data)) return null;
+        if (empty($data['segment_ids'])) { unset($data['segment_ids']); return null; }
+        $hit = \App\Support\LibrarySegments::fromIds((int) $user->client_id, (array) $data['segment_ids']);
+        if (!$hit) {
+            $msg = 'One of the selected segments is not in the Segment master. Pick the segment again.';
+            return response()->json(['status' => false, 'message' => $msg, 'errors' => ['segment_ids' => [$msg]]], 422);
+        }
+        [$data['segment_ids'], $data['segment']] = $hit;
+        return null;
     }
 
     /* Shared store / update checks: markup, an unknown type and an unknown segment.
        $branchId is null on every call: the type and segment masters are client-wide, and
        scoping these checks to the caller's branch refused every agreement on a branch that
-       owns no master rows. Who may write the row is settled by hierarchicalDenial. */
-    private function rejectLibraryPayload($user, array $data, ?int $branchId)
+       owns no master rows. Who may write the row is settled by hierarchicalDenial.
+       $docBranch (the agreement's own branch) and the regulatory status only pick between
+       segments that share a name; they never hide one. */
+    private function rejectLibraryPayload($user, array $data, ?int $branchId, ?int $docBranch = null, $existing = null)
     {
         if (isset($data['title']) && $this->hasMarkup($data['title'])) {
             $msg = 'The title cannot contain HTML or < > characters.';
@@ -198,8 +208,9 @@ class ClmAgreementController extends Controller
                 return response()->json(['status' => false, 'message' => $msg, 'errors' => ['agreement_type' => [$msg]]], 422);
             }
         }
-        if (isset($data['segment']) && $bad = $this->unknownSegments($user, $data['segment'], $branchId)) {
-            $msg = 'This segment is not in the Segment master: ' . implode(', ', $bad) . '.';
+        if (isset($data['segment']) && empty($data['segment_ids'])
+            && $msg = \App\Support\LibrarySegments::problemMessage((int) $user->client_id, $data['segment'], $docBranch,
+                $data['regulatory'] ?? $existing?->regulatory)) {
             return response()->json(['status' => false, 'message' => $msg, 'errors' => ['segment' => [$msg]]], 422);
         }
         return null;
@@ -557,16 +568,16 @@ class ClmAgreementController extends Controller
             'regulatory'     => ['sometimes', Rule::in(ClmAgreementLibrary::REG_VALUES)],
             'signing'        => 'sometimes|boolean',
             'segment'        => 'nullable|string|max:1024',
+            'segment_ids'    => 'nullable|array|max:50',
+            'segment_ids.*'  => 'integer',
             'agr_status'     => ['sometimes', Rule::in(self::AGR_STATUSES)],
             'content'        => 'nullable|string',
             'header_config'  => 'nullable|array',
             'footer_config'  => 'nullable|array',
         ]);
-        if ($inLead) {
-            $data = Arr::except($data, ['agreement_type', 'document_scope', 'title', 'purpose', 'party', 'regulatory', 'segment']);
-        }
 
-        if ($bad = $this->rejectLibraryPayload($user, $data, null)) return $bad;
+        if ($bad = $this->applySegmentIds($user, $data)) return $bad;
+        if ($bad = $this->rejectLibraryPayload($user, $data, null, $saveBranch)) return $bad;
         if ($over = $this->contentOverLimit($data)) return $over;
 
         $row = DB::transaction(function () use ($user, $data, $saveBranch) {
@@ -587,6 +598,7 @@ class ClmAgreementController extends Controller
                 'regulatory'     => $data['regulatory'] ?? ClmAgreementLibrary::REG_LESS,
                 'signing'        => $data['signing']     ?? true,
                 'segment'        => $data['segment']     ?? null,
+                ...(!empty($data['segment_ids']) ? ['segment_ids' => $data['segment_ids']] : []),
                 'agr_status'     => $data['agr_status']  ?? 'Active',
                 'content'        => $data['content']     ?? null,
                 'header_config'  => $data['header_config'] ?? null,
@@ -629,13 +641,19 @@ class ClmAgreementController extends Controller
             'regulatory'     => ['sometimes', 'required', Rule::in(ClmAgreementLibrary::REG_VALUES)],
             'signing'        => 'sometimes|required|boolean',
             'segment'        => 'nullable|string|max:1024',
+            'segment_ids'    => 'nullable|array|max:50',
+            'segment_ids.*'  => 'integer',
             'agr_status'     => ['sometimes', 'required', Rule::in(self::AGR_STATUSES)],
             'content'        => 'nullable|string',
             'header_config'  => 'nullable|array',
             'footer_config'  => 'nullable|array',
         ]);
+        if ($inLead) {
+            $data = Arr::except($data, ['agreement_type', 'document_scope', 'title', 'purpose', 'party', 'regulatory', 'segment', 'segment_ids']);
+        }
 
-        if ($bad = $this->rejectLibraryPayload($user, $data, null)) return $bad;
+        if ($bad = $this->applySegmentIds($user, $data)) return $bad;
+        if ($bad = $this->rejectLibraryPayload($user, $data, null, $row->branch_id ? (int) $row->branch_id : null, $row)) return $bad;
         if (isset($data['title']) || isset($data['agreement_type'])) {
             $title = $data['title'] ?? (string) $row->title;
             $type  = $data['agreement_type'] ?? (string) $row->agreement_type;
