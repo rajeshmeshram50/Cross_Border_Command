@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, createContext, useContext, Suspense } from 'react';
+import { useState, useEffect, useCallback, createContext, lazy, useContext, Suspense, type ComponentType } from 'react';
 import api from '../api';
 import { lazyPage } from '../utils/lazyPage';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams, useNavigationType } from 'react-router-dom';
@@ -25,6 +25,7 @@ import { startIdlePrefetch } from '../utils/routePrefetch';
 import { FEATURE_FLAGS } from '../constants';
 import AppErrorBoundary from './AppErrorBoundary';
 import './moduleScrollbars.css';
+const ReminderAlerts = lazy<ComponentType<{ userId: number }>>(() => import('../pages/sales/opportunity-pipeline/matrix/ReminderAlerts').catch(() => ({ default: () => null })));
 const Login = lazyPage(() => import('../pages/auth/Login'));
 const ForgotPassword = lazyPage(() => import('../pages/auth/ForgotPassword'));
 const VerifyOTP = lazyPage(() => import('../pages/auth/VerifyOTP'));
@@ -941,6 +942,12 @@ function ModuleScope() {
   return null;
 }
 
+function SalesReminderAlerts() {
+  const { user } = useAuth();
+  if (!user?.id || user.user_type === 'super_admin' || !canAccessPath('/sales/lead-worksheet', user)) return null;
+  return <Suspense fallback={null}><ReminderAlerts key={user.id} userId={Number(user.id)} /></Suspense>;
+}
+
 export default function App() {
   return (
     <ReduxProvider store={velzonStore}>
@@ -960,6 +967,7 @@ export default function App() {
                 <CookieBanner />
                 <IdleTimeout />
                 <NativeTitleTooltips />
+                <SalesReminderAlerts />
               </SettingsProvider>
             </AuthProvider>
             </ConfirmProvider>
