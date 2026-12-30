@@ -27,7 +27,17 @@ const QTY = [9, 3] as const;
 const ENTRY = 'entry';
 const CURRENCY_OPTIONS = Object.entries(CURRENCIES).map(([value, name]) => ({ value, label: `${value} · ${name}`, selectedLabel: value }));
 
+/** Another screen's own list of items and its own place to save (Sales Matrix, Product Sourcing), instead of the deal's PI and /p2p/rfqs. */
+export type RfqSource = {
+  api: Pick<typeof rfqApi, 'nextCode' | 'save'>;
+  lines: Line[];
+  currencies: string[];
+  itemsTitle: string;
+  fileError: (file: File) => string;
+};
+
 type Props = {
+  source?: RfqSource;
   path: RfqPath;
   /** Create: the shipment or opportunity it is linked to. */
   deal: Deal | null;
@@ -40,20 +50,21 @@ type Props = {
   onSaved: (r: { code: string; count: number; path: RfqPath; isEdit: boolean }) => void;
 };
 
-export default function RfqForm({ path: { category, sub, type }, deal, row, lookups, onBack, onClose, onSaved }: Props) {
+export default function RfqForm({ path: { category, sub, type }, deal, row, lookups, source, onBack, onClose, onSaved }: Props) {
   const toast = useToast();
   const isEdit = !!row;
   const words = wordsOf(type);
+  const store = source?.api ?? rfqApi;
   const { products, members, reload } = lookups;
 
   const [code, setCode] = useState(row?.code ?? '');
   const [saved, setSaved] = useState<RfqDetail | null>(null);
   const [due, setDue] = useState(row?.dueDate ?? '');
   const [assignee, setAssignee] = useState(row?.assigneeId ?? '');
-  const [lines, setLines] = useState<Line[]>([]);
+  const [lines, setLines] = useState<Line[]>(source?.lines ?? []);
   /** The items are the deal's PI products. */
   const [fixed, setFixed] = useState(false);
-  const [loading, setLoading] = useState(isEdit || (!!deal && type === 'material'));
+  const [loading, setLoading] = useState(isEdit || (!source && !!deal && type === 'material'));
   const [page, setPage] = useState(1);
   const { saving, run } = useSaveGuard();
   const [err, setErr] = useState<{ due?: string; assignee?: string }>({});
@@ -95,8 +106,8 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
         setLoading(false);
       }, fail('Couldn’t open the RFQ'));
     } else {
-      rfqApi.nextCode().then(c => { if (live) setCode(c); }, () => {});
-      if (deal && sub && type === 'material') {
+      store.nextCode().then(c => { if (live) setCode(c); }, () => {});
+      if (!source && deal && sub && type === 'material') {
         rfqApi.dealItems(sub, deal.id).then(items => {
           if (!live) return;
           setLines(items.map(({ quantity, ...i }) => ({ ...i, key: `i-${i.itemId}`, qty: String(quantity || ''), price: '', currency, suppliers: 0 })));
@@ -159,15 +170,17 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const pageSafe = Math.min(page, Math.max(1, Math.ceil(lines.length / PER_PAGE)));
   const from = (pageSafe - 1) * PER_PAGE;
   const shown = lines.slice(from, from + PER_PAGE);
-  const rows = fixed ? shown : [draft, ...shown];
+  // A fixed list has no entry row, nor has a source with nothing left to add.
+  const noEntry = fixed || (!!source && !editing && !options.length);
+  const rows = noEntry ? shown : [draft, ...shown];
 
   const itemOf = (l: Line) => <MkItem {...itemProps(l, type, true)} />;
   const columns: MasterColumn<Line>[] = [
-    { key: 'sr', label: 'Sr. No', width: 52, render: (l, i) => (l.key === ENTRY ? <MkBadge tone={editing ? 'amber' : 'teal'}>{editing ? 'EDIT' : 'NEW'}</MkBadge> : <MkSr n={from + i + (fixed ? 1 : 0)} />) },
+    { key: 'sr', label: 'Sr. No', width: 52, render: (l, i) => (l.key === ENTRY ? <MkBadge tone={editing ? 'amber' : 'teal'}>{editing ? 'EDIT' : 'NEW'}</MkBadge> : <MkSr n={from + i + (noEntry ? 1 : 0)} />) },
     { key: 'item', label: `${words.One} Name`, width: 330, grow: true, align: 'left', render: l => (l.key === ENTRY ? (
       <MasterPicker single keys options={options} selected={draft.itemId ? [String(draft.itemId)] : []} onChange={v => pickItem(v[0] ?? '')} loading={!catalogue} noun={words.one}
         // A saved item with suppliers mapped to it cannot become another one.
-        disabled={!!draft.id && draft.suppliers > 0} softCode view={draft.itemId ? itemOf(draft) : undefined} pageSize={30} rows={4} menuMinWidth={560} menuStart placeholder={`Select ${words.One} Name`} groupTitle={`${words.One} Master`}
+        disabled={!!draft.id && draft.suppliers > 0} softCode view={draft.itemId ? itemOf(draft) : undefined} pageSize={30} rows={4} menuMinWidth={560} menuStart placeholder={`Select ${words.One} Name`} groupTitle={source?.itemsTitle ?? `${words.One} Master`}
         searchPlaceholder={`Search ${words.one} name, code, ${words.tax} or ${type === 'material' ? 'segment' : 'category'}`} />
     ) : itemOf(l)) },
     { key: 'qty', label: 'Quantity', width: 80, render: l => (l.takenBy ? <MkLine strong>{l.qty}</MkLine> : (
@@ -176,10 +189,13 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
     )) },
     { key: 'uom', label: 'UOM', width: 90, render: l => (l.uom ? <MkLine strong title={`${l.uom} (from the ${words.One} Master)`}>{l.uom}</MkLine> : <MkDash />) },
     { key: 'price', label: 'Target Price', width: 190, render: l => (l.takenBy ? <MkDash /> : (
-      <MasterPriceInput currency={l.currency} currencies={CURRENCY_OPTIONS} onCurrency={v => patch(l.key, { currency: v })} placeholder="Price" aria-label={`Target price of ${l.name || `the ${words.one}`}`} value={l.price} onChange={e => patch(l.key, { price: limitNum(e.target.value) })} />
+      <MasterPriceInput currency={l.currency} currencies={source ? CURRENCY_OPTIONS.filter(o => source.currencies.includes(o.value)) : CURRENCY_OPTIONS} onCurrency={v => patch(l.key, { currency: v })} placeholder="Price" aria-label={`Target price of ${l.name || `the ${words.one}`}`} value={l.price} onChange={e => patch(l.key, { price: limitNum(e.target.value) })} />
     )) },
     { key: 'suppliers', label: 'Supplier Count', width: 78, render: l => <MkCount value={l.id ? l.suppliers : byId.get(l.itemId)?.suppliers ?? l.suppliers} label={isEdit && l.id ? 'Suppliers mapped in this RFQ' : `Suppliers mapped in the ${words.One} Master`} /> },
-    { key: 'file', label: 'Attachment', width: 226, render: l => (l.takenBy ? <MkDash /> : <AttachmentField button="Attach File" c={l.clarity} name={l.name || `the ${words.one}`} onChange={clarity => patch(l.key, { clarity })} />) },
+    { key: 'file', label: 'Attachment', width: 226, render: l => (l.takenBy ? <MkDash /> : <AttachmentField button="Attach File" c={l.clarity} name={l.name || `the ${words.one}`} onChange={clarity => {
+      const bad = clarity?.file && source?.fileError(clarity.file);
+      if (bad) toast.error('File not supported', bad); else patch(l.key, { clarity });
+    }} />) },
     ...(fixed && isEdit ? [] : [{ key: 'act', label: 'Action', width: 108, render: (l: Line) => {
       if (l.key === ENTRY) {
         return (
@@ -219,7 +235,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
     void run(async () => { try {
       const path = { category, sub, type };
       const dealId = row ? (sub === 'opportunity' ? row.opportunity : row.shipment)?.id : deal?.id;
-      const r = await rfqApi.save({ path, dealId: dealId ?? null, dueDate: due, assigneeId: assignee, lines: own }, row?.id);
+      const r = await store.save({ path, dealId: dealId ?? null, dueDate: due, assigneeId: assignee, lines: own }, row?.id);
       onSaved({ code: r.code, count: own.length, path, isEdit });
     } catch (x) {
       const f = apiFieldErrors(x);

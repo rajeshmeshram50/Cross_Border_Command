@@ -312,7 +312,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     <MasterPopupCard icon={searchIcon(14)} title="Product Sourcing Report" count={rows.length || undefined}
       sub={ticked.length > 0 ? `${products(ticked.length)} selected` : 'Auto-fetched from the Product Directory · set the sourcing status for each product'}
       actions={ticked.length > 0 && (tab === 'required'
-        ? null
+        ? <MasterHeaderButton className="cfh-bb" disabled={savingIds.size > 0} onClick={() => { if (!blocked()) setRfqRows(ticked); }}><span>{FILE_PLUS_ICON}</span><span>Create RFQ</span><span className="smd-cnt">{ticked.length}</span></MasterHeaderButton>
         : null)}>
       <div className="so-tabs-row">
         <MasterTabs<Tab> ariaLabel="Product sourcing views" value={tab} onChange={setTab} tabs={[
@@ -338,6 +338,11 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     <>
       {embedded ? report : <div className="so-stage-scroll">{report}</div>}
 
+      {rfqRows && leadId && (
+        <CreateProcurementModal leadId={leadId} oppId={header.oppId} customer={header.customerId ? header.customer : ''} rows={rfqRows} pool={waiting} info={info}
+          onClose={() => setRfqRows(null)}
+          onCreated={() => { setPicked(EMPTY_SET); void fetchRows(); changed(); }} />
+      )}
       {rfqView != null && <ProcurementDetailsModal procurementId={rfqView} onClose={() => setRfqView(null)} />}
 
       {footAction && createPortal(
