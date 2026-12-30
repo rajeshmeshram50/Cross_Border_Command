@@ -570,6 +570,7 @@ export default function SalesLeadWorksheet() {
   const text = (v: string) => (v ? <MkTwoLine title={<MkClip text={v} max={17} />} /> : <MkDash />);
   const line = (v: string) => (v ? <span className="tnc-kit"><Tooltip label={v}><span className="tnc-txt">{v}</span></Tooltip></span> : <MkDash />);
   const columns: MasterColumn<Lead>[] = [
+    ...(canSelect ? [selectColumn] : []),
     {
       key: 'id', label: 'Opportunity ID', width: 118,
       render: l => (
@@ -711,6 +712,7 @@ export default function SalesLeadWorksheet() {
           </div>
           <span className="so-slw-bar-line" />
           <MasterPopupHeadButton onClick={() => setSelected(new Map())}>{I.x(13)}Clear</MasterPopupHeadButton>
+          {canAssign && <MasterPopupHeadButton on className="so-slw-bar-main" onClick={() => openAssign('selection', picked)}>{ASSIGN_ICON}Assign Sales Person</MasterPopupHeadButton>}
         </div>, document.body)}
 
       {exportAt && createPortal(
