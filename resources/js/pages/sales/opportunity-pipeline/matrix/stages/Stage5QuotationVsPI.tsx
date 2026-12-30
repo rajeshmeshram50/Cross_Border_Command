@@ -712,6 +712,7 @@ function MoreActionsMenu({ anchorEl, kind, code, signed, onClose, onPick }: {
       </div>
       {kind === 'quotation' ? (
         <>
+          {item(eye, 'View Quotation', 'Preview the document', 'view', false)}
         </>
       ) : (
         <>
