@@ -11,6 +11,7 @@ import { useAuth } from '../../../../../contexts/AuthContext';
 import { useToast } from '../../../../../contexts/ToastContext';
 import { formatProductCode } from '../../../../../utils/formatProductCode';
 import { currencyCode, leadProductColumns, moneyText, sanitizeDecimal, uomOf, useProductMaster, type LeadProductBase } from '../ProductDirectoryModal';
+import PriceEmailModal, { type PriceEmailDraft } from './PriceEmailModal';
 import type { StageProps } from './stageTypes';
 import '../../salesOpportunities.css';
 
@@ -46,6 +47,7 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
   const [products, setProducts] = useState<LeadProductRow[]>([]);
   const [sharedRows, setSharedRows] = useState<SharedRow[]>([]);
   const [quotedDraft, setQuotedDraft] = useState<Record<number, string>>({});
+  const [mailDraft, setMailDraft] = useState<PriceEmailDraft | null>(null);
   const [historyOf, setHistoryOf] = useState<LeadProductRow | null>(null);
 
   const { info } = useProductMaster(products.length > 0, [...products, ...sharedRows].flatMap(r => r.product_id ?? []));
@@ -212,11 +214,36 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
 
   const quotedCell = (r: SharedRow) => <span className="so-s4-quoted">{leadProductColumns<SharedRow>(info).priceCell(r.quoted_price, r)}</span>;
   const versionChip = (r: SharedRow) => <span className="so-s4-ver"><MkCodeChip>V{versions.no.get(r.id)}</MkCodeChip></span>;
+  const openMail = (r: SharedRow) => {
+    const buyer = header.taskManager;
+    const customer = header.customerRow as { primary_email?: string | null; primary_address?: { cp_name?: string | null; cp_email?: string | null } | null } | null | undefined;
+    const contact = customer?.primary_address;
+    const code = `Q-${String(r.id).padStart(5, '0')}`;
+    const version = `V${versions.no.get(r.id)}`;
+    const product = r.product_name ?? 'Product';
+    const uom = uomOf(r.product_id != null ? info.get(r.product_id) : undefined);
+    const quantity = Number(r.quantity) || 0;
+    const total = quantity * (Number(r.quoted_price) || 0);
+    setMailDraft({
+      id: r.id, code, version, product,
+      to: buyer?.email || contact?.cp_email || customer?.primary_email || '',
+      subject: `Quotation ${code} – ${product}`,
+      message: [
+        `Dear ${buyer?.name || contact?.cp_name || 'Customer'},`, '',
+        `Please find attached our quotation ${version} for ${product} (${formatProductCode(r.product_code)}).`, '',
+        ...(quantity ? [`Quantity: ${quantity.toLocaleString('en-IN')}${uom ? ` ${uom}` : ''}`] : []),
+        `Quoted Price: ${moneyText(r.quoted_price, r.currency)}${uom ? ` per ${uom}` : ''}`,
+        ...(total ? [`Total Value: ${moneyText(total, r.currency)}`] : []), '',
+        'Please let us know if you need any clarification.', '',
+        'Regards,', user?.name || 'Sales Team',
+      ].join('\n'),
+    });
+  };
 
   const pdfCell = (r: SharedRow) => (
     <span className="so-s4-pdf">
       <MkFile name={`V${versions.no.get(r.id)} PDF`} busy={pdfBusy?.id === r.id ? pdfBusy.action : null} disabled={pdfBusy !== null}
-        onView={() => void onViewPdf(r.id)} onDownload={() => void onDownloadPdf(r.id)} />
+        onView={() => void onViewPdf(r.id)} onDownload={() => void onDownloadPdf(r.id)} onMail={readOnly ? undefined : () => openMail(r)} />
     </span>
   );
 
@@ -339,6 +366,10 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
         </MasterPopup>
       )}
 
+      {mailDraft && (
+        <PriceEmailModal draft={mailDraft} pdfBusy={pdfBusy?.id === mailDraft.id ? pdfBusy.action : null}
+          onView={() => void onViewPdf(mailDraft.id)} onDownload={() => void onDownloadPdf(mailDraft.id)} onClose={() => setMailDraft(null)} />
+      )}
 
       {footAction && createPortal(
         <MasterHeaderButton busy={advancing} disabled={submittingId !== null} onClick={() => void onSaveAndNext()}>
