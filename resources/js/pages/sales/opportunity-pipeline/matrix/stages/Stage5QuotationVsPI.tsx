@@ -713,6 +713,7 @@ function MoreActionsMenu({ anchorEl, kind, code, signed, onClose, onPick }: {
       {kind === 'quotation' ? (
         <>
           {item(eye, 'View Quotation', 'Preview the document', 'view', false)}
+          {item(download, 'Download Quotation', 'Save as PDF', 'download', false)}
         </>
       ) : (
         <>
