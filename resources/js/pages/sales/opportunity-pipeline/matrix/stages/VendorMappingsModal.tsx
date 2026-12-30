@@ -27,7 +27,7 @@ type VendorMap = {
 type VendorPlace = { id: number | string; state?: string | null; country?: string | null; city?: string | null };
 type SupplierRow = VendorMap & { place?: VendorPlace };
 
-export type VendorMapTarget = { product_id: number; product_code: string | null; product_name: string | null };
+type VendorMapTarget = { product_id: number; product_code: string | null; product_name: string | null };
 
 const isIntl = (v: VendorMap) => v.origin === 'international';
 const amount = (n: number | string | null) => Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

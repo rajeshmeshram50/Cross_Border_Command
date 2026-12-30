@@ -4,7 +4,7 @@ import type { OppHeaderData } from '../SalesMatrixDetail';
 export type Currency = { code: string; name: string };
 export type CurrencyStore = MutableRefObject<Promise<Currency[]> | null>;
 
-export type PiDocGate = 'ok' | 'incomplete' | 'checking' | 'error';
+type PiDocGate = 'ok' | 'incomplete' | 'checking' | 'error';
 
 export const VIEW_ONLY = 'View only — this opportunity is assigned to another user';
 

@@ -1,6 +1,6 @@
 .rem-al { position: fixed; top: 72px; right: 20px; z-index: 2500300; display: flex; flex-direction: column; gap: 10px; width: min(380px, calc(100vw - 40px)); font-family: var(--mk-font, 'DM Sans', system-ui, sans-serif); pointer-events: none; }
 .rem-al__card {
-  --al-line: linear-gradient(180deg, #22d3ee, #0891b2); --al-tile: linear-gradient(180deg, #22d3ee, #0891b2 55%, #0e7490); --al-rgb: 34, 211, 238;
+  --al-line: linear-gradient(180deg, var(--mk-teal-400), var(--mk-teal-600)); --al-tile: linear-gradient(180deg, var(--mk-teal-400), var(--mk-teal-600) 55%, var(--mk-teal-700)); --al-rgb: 34, 211, 238;
   position: relative; overflow: hidden; box-sizing: border-box; padding: 12px 14px; pointer-events: auto;
   border: 1px solid rgba(165, 230, 241, .9); border-radius: 18px;
   background: linear-gradient(180deg, rgba(255, 255, 255, .98), rgba(240, 251, 253, .96));
@@ -14,7 +14,7 @@
 .rem-al__top { display: flex; align-items: center; gap: 8px; }
 .rem-al__when { font-size: 11px; font-weight: 600; color: #64748b; }
 .rem-al__x { display: grid; place-items: center; flex: none; width: 26px; height: 26px; margin-left: auto; padding: 0; border: 1px solid #e2eef2; border-radius: 8px; background: #fff; color: #475569; cursor: pointer; transition: color .15s, border-color .15s, background .15s; }
-.rem-al__x:hover { color: #0e7490; border-color: #a5e6f1; background: #ecfeff; }
+.rem-al__x:hover { color: var(--mk-teal-700); border-color: #a5e6f1; background: #ecfeff; }
 .rem-al__mid { display: flex; align-items: flex-start; gap: 12px; margin-top: 8px; }
 .rem-al__ico { position: relative; display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 14px; background: var(--al-tile); color: #fff; box-shadow: 0 10px 20px -10px rgba(var(--al-rgb), .9), inset 0 1px 0 rgba(255, 255, 255, .4); }
 .rem-al__ico::before { content: ''; position: absolute; inset: -4px; border: 2px solid rgba(var(--al-rgb), .55); border-radius: 17px; animation: remAlPulse 1.8s ease-out infinite; }
@@ -25,18 +25,18 @@
 .rem-al__meta .mk-code { flex: none; }
 .rem-al__meta > span:not(.mk-code) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; color: #64748b; }
 .rem-al__tm { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; color: #64748b; }
-.rem-al__tm svg { color: #0891b2; }
+.rem-al__tm svg { color: var(--mk-teal-600); }
 .rem-al__acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.rem-al__card > .rem-al__bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: linear-gradient(180deg, #22d3ee, #0891b2); transform-origin: left; animation: remAlBar 20s linear both; }
+.rem-al__card > .rem-al__bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: linear-gradient(180deg, var(--mk-teal-400), var(--mk-teal-600)); transform-origin: left; animation: remAlBar 20s linear both; }
 
 [data-bs-theme="dark"] .rem-al__card { border-color: rgba(34, 211, 238, .32); background: linear-gradient(180deg, rgba(17, 36, 46, .98), rgba(10, 25, 33, .97)); box-shadow: 0 30px 60px -24px rgba(0, 0, 0, .8), 0 0 0 4px rgba(34, 211, 238, .08); }
 [data-bs-theme="dark"] .rem-al__card.is-due { border-color: rgba(251, 191, 36, .34); box-shadow: 0 30px 60px -24px rgba(0, 0, 0, .8), 0 0 0 4px rgba(251, 191, 36, .08); }
 [data-bs-theme="dark"] .rem-al__card::after { opacity: .5; }
 [data-bs-theme="dark"] .rem-al__bd > b { color: #e2f3f7; }
 [data-bs-theme="dark"] :is(.rem-al__when, .rem-al__tm, .rem-al__meta > span:not(.mk-code)) { color: #a3bfcb; }
-[data-bs-theme="dark"] .rem-al__tm svg { color: #67e8f9; }
+[data-bs-theme="dark"] .rem-al__tm svg { color: var(--mk-label); }
 [data-bs-theme="dark"] .rem-al__x { color: #cbd5e1; border-color: rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .04); }
-[data-bs-theme="dark"] .rem-al__x:hover { color: #67e8f9; border-color: rgba(103, 232, 249, .45); background: rgba(34, 211, 238, .08); }
+[data-bs-theme="dark"] .rem-al__x:hover { color: var(--mk-label); border-color: rgba(103, 232, 249, .45); background: rgba(34, 211, 238, .08); }
 
 @keyframes remAlIn { from { opacity: 0; transform: translateX(calc(100% + 24px)); } }
 @keyframes remAlPulse { from { opacity: .9; transform: scale(.94); } to { opacity: 0; transform: scale(1.18); } }

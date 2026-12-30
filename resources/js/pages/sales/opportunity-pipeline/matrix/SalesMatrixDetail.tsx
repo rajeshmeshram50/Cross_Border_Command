@@ -40,7 +40,7 @@ import '../salesOpportunities.css';
 const LeadDetailsModal = lazyPage(() => import('../LeadDetailsModal'));
 const LeadActivityModal = lazyPage(() => import('../LeadActivityModal'));
 
-export type StageNum = 1 | 2 | 3 | 4 | 5 | 6;
+type StageNum = 1 | 2 | 3 | 4 | 5 | 6;
 
 const STAGES: CtcFormStep[] = [
   { n: 1, label: 'Inquiry Received', sub: 'Capture & log the incoming buyer inquiry' },

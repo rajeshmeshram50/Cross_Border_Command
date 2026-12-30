@@ -89,7 +89,7 @@ export const sanitizeDecimal = (raw: string): string => {
 const DECIMAL_RE = /^\d*\.?\d+$/;
 
 export const uomOf = (p?: ProductInfo) => p?.uom?.title || p?.uom?.short_code || '';
-export const imageOf = (p?: ProductInfo) => p?.primary_image_url || resolveFileUrl(p?.primary_image) || '';
+const imageOf = (p?: ProductInfo) => p?.primary_image_url || resolveFileUrl(p?.primary_image) || '';
 const gstOf = (p?: ProductInfo) => (p?.gst_percentage?.percentage != null ? `${Number(p.gst_percentage.percentage)}%` : '—');
 const temp = (v: number | string | null | undefined) => (v == null || v === '' ? '' : `${Number(v)}°C`);
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();

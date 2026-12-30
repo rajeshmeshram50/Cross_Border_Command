@@ -24,12 +24,12 @@ export type Reminder = {
   reschedules?: ReminderMove[];
   alert?: { phase: 'live' | 'due' | 'overdue' | null; count: number; last_alert_at: string | null; read_at: string | null } | null;
 };
-export type ReminderMove = {
+type ReminderMove = {
   id: number; from_date: string; from_time: string; to_date: string; to_time: string; note: string | null; created_at: string; creator?: { name: string } | null;
 };
 export type ReminderState = 'Upcoming' | 'Due Today' | 'Overdue' | 'Done';
 
-export const DEFAULT_TIME = '09:00';
+const DEFAULT_TIME = '09:00';
 export const DEFAULT_TAT = '24 Hours';
 export const REMINDERS_CHANGED = 'cbc:reminders-changed';
 export const remindersChanged = () => window.dispatchEvent(new Event(REMINDERS_CHANGED));

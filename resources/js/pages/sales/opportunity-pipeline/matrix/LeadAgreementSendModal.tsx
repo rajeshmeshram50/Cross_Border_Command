@@ -62,7 +62,7 @@ export type ApplicablePayload = {
   segments: { id: number; agreements: CaseAgreement[]; trade_documents: CaseTradeDoc[] }[];
 };
 
-export type CaseDocs = {
+type CaseDocs = {
   buyer: VaultShipmentDoc[];
   consignee: VaultShipmentDoc[];
   all: VaultShipmentDoc[];
