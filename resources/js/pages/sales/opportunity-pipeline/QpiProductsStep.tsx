@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import api from '../../../api';
+import { useToast } from '../../../contexts/ToastContext';
 import { segmentLabel } from '../../../components/ui/SegmentBadge';
 import { ShimmerTableRows } from '../../../components/ui/Shimmer';
 import { ProductPicker, type ProductMappingOpt } from '../../p2p/p2p-master-management/supplier-management/supplier-map-kit';
 import { type BasicFormState, type ProductRow, type Charges, CHARGE_FIELDS, chargesTotal, calcRow, isIntraState, splitTax, QTY_RATE_MAX, AMOUNT_MAX, TAX_PCT_MAX } from './qpiFormModel';
 import { type MasterOpt, displayProductLabel, type ProductMasterRow } from './qpiMasters';
-import { MasterIcon, MkTag, MkPill, MkClip, MkEntity, MkLine, MkLineSep, MasterPopupEmpty, MasterFormGrid, MasterField, MasterInput } from '../../../components/master-kit';
+import { MasterIcon, MkTag, MkPill, MkClip, MkEntity, MkLine, MkLineSep, MasterPopupEmpty, MasterFormGrid, MasterField, MasterInput, MkAction } from '../../../components/master-kit';
 import { labelCode } from './QpiBasicForm';
 import { money2In, ccySymbol } from '../../../utils/currency';
 import { formatProductCode } from '../../../utils/formatProductCode';
@@ -46,7 +47,7 @@ function ProductCell({ label, hsn, gst, segment }: { label: string; hsn: string 
 function NumCell({ value, placeholder, disabled, max = QTY_RATE_MAX, onChange }: { value: number; placeholder: string; disabled?: boolean; max?: number; onChange: (n: number) => void }) {
   return (
     <td className="qpi-ed">
-      <input className="qpi-cin" type="number" min="0" max={max} inputMode="decimal" placeholder={placeholder} disabled={disabled}
+      <MasterInput className="qpi-cin" type="number" min="0" max={max} inputMode="decimal" placeholder={placeholder} disabled={disabled}
         value={value || ''} onChange={(e) => { const n = Number(e.target.value); if (n <= max) onChange(n); }} />
     </td>
   );
@@ -89,6 +90,7 @@ export function ProductsStep(props: {
 }) {
   const { form, products, setProducts, removeProduct, draft, setDraft, addProduct, charges, setCharges, subTotal, grandTotal,
           productOptions, productsRaw, loadingProducts, homeStateCode, customerSegments, customerSegmentIds } = props;
+  const toast = useToast();
 
   const [allowedProductIds, setAllowedProductIds] = useState<Set<number> | null>(null);
   const [leadPriceMap, setLeadPriceMap] = useState<Map<number, { rate: number; qty: number }>>(new Map());
@@ -349,7 +351,7 @@ export function ProductsStep(props: {
                 {draftTax.amt.map((v, i) => (picked ? <AmtCell key={`a${i}`} text={money(v)} /> : <td key={`a${i}`}>{NA}</td>))}
                 {picked ? <AmtCell text={money(calcRow(draft).rateWithTax)} /> : <td>{NA}</td>}
                 {picked ? <AmtCell className="is-cost" text={money(calcRow(draft).amount)} /> : <td className="is-cost">{NA}</td>}
-                <td><button type="button" className="qpi-nl-add" title="Add product" aria-label="Add product" onClick={addProduct}>{MasterIcon.plus(16, 2.6)}</button></td>
+                <td><MkAction icon={MasterIcon.plus(15, 2.6)} label="Add product" onClick={addProduct} /></td>
               </tr>
             )}
             {products.map((p, i) => {
@@ -370,9 +372,8 @@ export function ProductsStep(props: {
                   <AmtCell text={money(c.rateWithTax)} />
                   <AmtCell className="is-cost" text={money(c.amount)} />
                   <td>
-                    <button type="button" className="qpi-rowdel" disabled={lastLocked}
-                      title={lastLocked ? 'At least one product is required' : 'Remove this product'} aria-label="Remove product"
-                      onClick={() => removeProduct(p.id)}>{MasterIcon.trash(16, 2)}</button>
+                    <MkAction soft icon={MasterIcon.trash(15)} label={lastLocked ? 'At least one product is required' : 'Remove this product'} locked={lastLocked}
+                      onClick={() => { if (lastLocked) toast.error('Cannot remove', 'At least one product is required.'); else removeProduct(p.id); }} />
                   </td>
                 </tr>
               );

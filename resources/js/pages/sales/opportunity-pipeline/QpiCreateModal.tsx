@@ -397,7 +397,7 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
       }
       onClose={close}
     >
-      <div className={`qpi-drawer${busy ? ' is-busy' : ''}`}>
+      <div className={`qpi-drawer pty-grad${busy ? ' is-busy' : ''}`}>
         <QpiSection id="qpi-basic" icon={docIcon(17)} kicker={cfg.noun} title={cfg.stepTitle}
           sub={isIntl ? `Export ${cfg.lower} · currency, INCO term and shipping route` : `Domestic ${cfg.lower} · GST and delivery details`}
           end={!loading && form.docType ? <MkPill tone="teal">{form.docType}</MkPill> : undefined} {...section('basic')}>
