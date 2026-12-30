@@ -49,7 +49,7 @@ export function MasterField({ label, required, hint, badge, error, onAdd, addTit
   return (
     <div className={cx('mk-f', error && 'has-error', className)} data-field={fieldKey}>
       <span className="mk-f__label">
-        {label}{badge && <span className="mk-f__badge">{badge}</span>}{required && <span className="mk-f__req">*</span>}
+        {label}{required && <span className="mk-f__req">*</span>}{badge && <span className="mk-f__badge">{badge}</span>}
         {onAdd && (
           <button
             type="button"
