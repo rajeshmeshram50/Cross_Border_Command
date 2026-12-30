@@ -103,4 +103,42 @@ class OnboardingGuard
             'errors'  => ['onboarding_stage_completed' => $awaiting],
         ], 422));
     }
+
+    /** Fields the onboarding must have before it can be completed (stage 1). */
+    public const STAGE1_MANDATORY = [
+        'first_name' => 'First name',
+        'last_name' => 'Last name',
+        'work_country_id' => 'Work country',
+        'date_of_birth' => 'Date of birth',
+        'email' => 'Email',
+        'mobile' => 'Mobile',
+        'date_of_joining' => 'Date of joining',
+        'department_id' => 'Department',
+        'designation_id' => 'Designation',
+        'primary_role_id' => 'Primary role',
+        'legal_entity_id' => 'Legal entity',
+        'work_type' => 'Work type',
+        'notice_period' => 'Notice period',
+        'probation_policy' => 'Probation policy',
+    ];
+
+    /** Completing onboarding is refused while a mandatory field is empty (422, per field). */
+    public static function assertStage1Ready(Employee $row, array $data): void
+    {
+        $errors = [];
+        foreach (self::STAGE1_MANDATORY as $field => $label) {
+            $value = array_key_exists($field, $data) ? $data[$field] : $row->{$field};
+            if ($value === null || trim((string) $value) === '' || (string) $value === '0') {
+                $errors[$field] = ["{$label} is required."];
+            }
+        }
+        $mgrEmp  = array_key_exists('reporting_manager_id', $data) ? $data['reporting_manager_id'] : $row->reporting_manager_id;
+        $mgrUser = array_key_exists('reporting_manager_user_id', $data) ? $data['reporting_manager_user_id'] : $row->reporting_manager_user_id;
+        if (! $mgrEmp && ! $mgrUser) {
+            $errors['reporting_manager_id'] = ['Reporting manager is required.'];
+        }
+        if ($errors) {
+            throw \Illuminate\Validation\ValidationException::withMessages($errors);
+        }
+    }
 }

@@ -153,6 +153,16 @@ class AttendanceRegularizationController extends Controller
             abort(422, 'You cannot regularize a future date. Pick today or a past day.');
         }
 
+        $onApprovedLeave = DB::table('leave_requests')
+            ->where('employee_id', $employee->id)
+            ->where('status', 'Approved')
+            ->whereDate('from_date', '<=', $dateStr)
+            ->whereDate('to_date', '>=', $dateStr)
+            ->exists();
+        if ($onApprovedLeave) {
+            abort(422, 'You are on approved leave on this date, so attendance cannot be regularized for it.');
+        }
+
         if ($closed = $this->employmentClosedReason($employee, $dateStr)) {
             abort(422, $closed);
         }

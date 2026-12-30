@@ -1275,9 +1275,8 @@ class EmployeeController extends Controller
         $eq = Employee::query()
             ->whereNotNull('id')
             ->where('status', 'Active')
-            ->where(fn ($q) => $q
-                ->where('onboarding_stage_completed', '>=', 6)
-                ->orWhereNotNull('designation_id'))
+            // 177: only employees who finished onboarding appear as a reporting manager.
+            ->where('onboarding_stage_completed', '>=', 6)
             ->whereDoesntHave('exit', fn($q) => $q->whereNull('rehired_at'));
         $this->applyScope($eq, $user, $request->integer('branch_id') ?: null);
         $hodIds = \App\Support\DepartmentPermissionSync::hodDesignationIds();
@@ -1926,6 +1925,10 @@ class EmployeeController extends Controller
         $macroFromRequest = (int) $request->input('onboarding_stage_completed', 0);
         $oldMacro = (int) $row->onboarding_stage_completed;
         $newMacro = max($oldMacro, $macroFromRequest);
+        // Check only on the step that completes stage 1. Re-saving an already completed record must not fail on fields added later.
+        if ($newStep >= 4 && $oldStep < 4) {
+            \App\Support\OnboardingGuard::assertStage1Ready($row, $data);
+        }
         if ($newStep >= 4) {
             $newMacro = max($newMacro, 1);
         }
@@ -2581,6 +2584,21 @@ class EmployeeController extends Controller
         $this->applyScope($q, $request->user());
         $row = $q->findOrFail($this->resolveIdParam($id));
 
+        // 180: completing (step 4, or stage 6) runs the same checks as the stage-1 save. This route is
+        // the one the Complete Onboarding button uses, so it must not skip them.
+        $row = Employee::withTrashed()->findOrFail($row->id);
+        $stepWant  = array_key_exists('wizard_step_completed', $data) ? (int) $data['wizard_step_completed'] : null;
+        $macroWant = array_key_exists('onboarding_stage_completed', $data) ? (int) $data['onboarding_stage_completed'] : null;
+        $macroDone = $macroWant !== null && $macroWant >= OnboardingGuard::COMPLETE_STAGE
+            && (int) $row->onboarding_stage_completed < OnboardingGuard::COMPLETE_STAGE;
+        $stepDone  = $stepWant !== null && $stepWant >= 4 && (int) $row->wizard_step_completed < 4;
+        if ($stepDone || $macroDone) {
+            OnboardingGuard::assertStage1Ready($row, []);
+        }
+        if ($macroDone) {
+            OnboardingGuard::assertDocumentsSigned($row);
+        }
+
         $patch = [];
         foreach (['wizard_step_completed', 'onboarding_stage_completed'] as $col) {
             if (!array_key_exists($col, $data)) continue;
@@ -2878,6 +2896,15 @@ class EmployeeController extends Controller
             ]);
         }
         if (!$mgrEmpId && !$mgrUserId) return;
+
+        $mgrChanged = $mgrEmpId ? (int) $mgrEmpId !== (int) ($existing?->reporting_manager_id ?? 0)
+            : (int) $mgrUserId !== (int) ($existing?->reporting_manager_user_id ?? 0);
+        $mgrRecord = $mgrEmpId ? \App\Models\Employee::find($mgrEmpId) : \App\Models\Employee::where('user_id', $mgrUserId)->first();
+        if ($mgrChanged && $mgrRecord && ! \App\Support\OnboardingGuard::isComplete($mgrRecord)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'reporting_manager_id' => ['The selected reporting manager has not completed onboarding.'],
+            ]);
+        }
 
         $designationId = $data['designation_id'] ?? ($existing->designation_id ?? null);
         $hireName = $designationId

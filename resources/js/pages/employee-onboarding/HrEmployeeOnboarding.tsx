@@ -2617,6 +2617,7 @@ const isValidBankName = (v: string) => {
 };
 
 const STAGE1_WORK_REQUIRED: Array<[string, string]> = [
+  ['work_type',      'Work type is required'],
   ['leave_plan',     'Leave plan is required'],
   ['holiday_list',   'Holiday list is required'],
   ['shift',          'Shift is required'],
@@ -2704,6 +2705,9 @@ const stage1Errors = (): Record<string, string> => {
   if (!s1.department_id?.toString().trim())   errors.department_id   = 'Department is required';
   if (!s1.designation_id?.toString().trim())  errors.designation_id  = 'Designation is required';
   if (!s1.primary_role_id?.toString().trim()) errors.primary_role_id = 'Primary role is required';
+  // 178: notice period and probation policy are always mandatory.
+  if (!noticeIsCustom && !String(s1.notice_period ?? '').trim()) errors.notice_period = 'Notice period is required';
+  if (!probationIsCustom && !String(s1.probation_policy ?? '').trim()) errors.probation_policy = 'Probation policy is required';
   if (probationIsCustom) {
     const n = parseInt(String(s1.probation_policy ?? ''), 10);
     if (!String(s1.probation_policy ?? '').trim()) errors.probation_policy = 'Please enter the probation months (1–12)';
@@ -2724,7 +2728,10 @@ const stage1Errors = (): Record<string, string> => {
            && !String(s1.reporting_manager).startsWith('branch_user:'))
     errors.reporting_manager = 'An HOD must report to a Branch User (Director / CEO).';
 
+  // Employees who finished onboarding are not asked for work type / work mode again.
+  const doneOnboarding = Number(emp?.raw?.onboarding_stage_completed ?? 0) >= 6;
   for (const [key, message] of STAGE1_WORK_REQUIRED) {
+    if (doneOnboarding && key === 'work_type') continue;
     if (!String((s1 as any)[key] ?? '').trim()) errors[key] = message;
   }
 
@@ -3426,15 +3433,15 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
       ? [s1.annual_salary, s1.salary_effective_from, s1.pf_eligible]
       : []),
 
-    ...STAGE1_WORK_REQUIRED.map(([key]) => (s1 as any)[key]),
+    ...STAGE1_WORK_REQUIRED.filter(([key]) => !(Number(emp?.raw?.onboarding_stage_completed ?? 0) >= 6 && key === 'work_type')).map(([key]) => (s1 as any)[key]),
 
     s1.laptop_assigned,
     ...(String(s1.laptop_assigned ?? '') === 'Yes' ? [s1.laptop_master_asset_id] : []),
     s1.mobile_assigned,
     ...(String(s1.mobile_assigned ?? '') === 'Yes' ? [s1.mobile_master_asset_id] : []),
 
-    ...(probationIsCustom ? [s1.probation_policy] : []),
-    ...(noticeIsCustom    ? [s1.notice_period]    : []),
+    s1.probation_policy,
+    s1.notice_period,
   ];
   const stage1Filled = stage1RequiredFields.filter(v => String(v ?? '').trim()).length;
   const stage1LivePct = Math.round((stage1Filled / stage1RequiredFields.length) * 100);
@@ -4024,7 +4031,7 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
                   <Col md={4} data-field="designation_id"><label className="onb-init-label">Designation<span className="req">*</span></label><MasterSelect options={designationOpts} loading={mastersLoading} placeholder="Select designation" value={s1.designation_id} invalid={!!s1Errors.designation_id} onChange={(v) => { setS1(p => ({ ...p, designation_id: v })); setS1Errors(p => ({ ...p, designation_id: '', reporting_manager: '' })); }} />{s1Errors.designation_id && <div className="onb-error-msg">{s1Errors.designation_id}</div>}</Col>
                   <Col md={4} data-field="primary_role_id"><label className="onb-init-label">Primary Role<span className="req">*</span></label><MasterSelect options={roleOpts.filter(o => !(s1.ancillary_role_ids ?? []).includes(o.value))} loading={mastersLoading} placeholder="Select role" value={s1.primary_role_id} invalid={!!s1Errors.primary_role_id} onChange={(v) => { setS1(p => ({ ...p, primary_role_id: v, ancillary_role_ids: (p.ancillary_role_ids ?? []).filter((id: string) => id !== v) })); setS1Errors(p => ({ ...p, primary_role_id: '' })); }} />{s1Errors.primary_role_id && <div className="onb-error-msg">{s1Errors.primary_role_id}</div>}</Col>
                   <Col md={4}><label className="onb-init-label">Ancillary Role <span className="auto" style={{ textTransform: 'none', letterSpacing: 0 }}>select multiple</span></label><MasterMultiSelect options={roleOpts.filter(o => o.value !== String(s1.primary_role_id ?? ''))} value={s1.ancillary_role_ids ?? []} placeholder="Select one or more roles" onChange={(v) => setS1(p => ({ ...p, ancillary_role_ids: v }))} /></Col>
-                  <Col md={4} data-field="work_type"><label className="onb-init-label">Work Type</label><MasterSelect options={EDIT_WORK_TYPE_OPTIONS} placeholder="Select work type" value={s1.work_type} onChange={(v) => setS1(p => ({ ...p, work_type: v }))} /></Col>
+                  <Col md={4} data-field="work_type"><label className="onb-init-label">Work Type<span className="req">*</span></label><MasterSelect options={EDIT_WORK_TYPE_OPTIONS} placeholder="Select work type" value={s1.work_type} invalid={!!s1Errors.work_type} onChange={(v) => { setS1(p => ({ ...p, work_type: v })); setS1Errors(p => ({ ...p, work_type: '' })); }} />{s1Errors.work_type && <div className="onb-error-msg">{s1Errors.work_type}</div>}</Col>
                 </Row>
 
                 <p className="onb-init-subgroup">Organisational Details</p>
@@ -4107,7 +4114,7 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
                     )}
                     {s1Errors.notice_period && <div className="onb-error-msg">{s1Errors.notice_period}</div>}
                   </Col>
-                  <Col md={3}><label className="onb-init-label">Work Mode <span className="auto">AUTO</span></label><input className="onb-init-input is-autofilled" readOnly value="On-site" /></Col>
+                  
                 </Row>
               </div>
             </div>
@@ -4645,7 +4652,12 @@ const saveStage1 = async (markComplete: boolean, skipValidate = false, silent = 
       (activeStage !== 1 && activeStage !== 2 && activeStage !== 3 && activeStage !== 4)
     }
     onClick={() => {
-      if (activeStage === 1) return saveStage1(false, true);
+      if (activeStage === 1) {
+        // Completed onboarding keeps the old Next behaviour; the check applies to records still in onboarding.
+        const inOnboarding = Number(emp?.raw?.onboarding_stage_completed ?? 0) < 6;
+        if (inOnboarding && !validateStage1()) return;
+        return saveStage1(false, true);
+      }
       if (activeStage === 2) return void saveStage2Draft();
       if (activeStage === 3) return saveStage3(false);
       if (activeStage === 4) return saveStage4(stage4Pass === stage4Total4);

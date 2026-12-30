@@ -16,6 +16,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import api from '../../api';
 import SearchClear from '../../components/ui/SearchClear';
+import { bustEmployeeFormBundle } from '../../utils/employeeFormBundle';
 import { MasterFilterButton } from '../../components/ui/MasterFilterModal';
 import FullPageLoader from '../../components/ui/FullPageLoader';
 
@@ -729,6 +730,7 @@ export default function HrLeavePlans() {
     setActionBusy('Setting the default plan…');
     try {
       await leavePlansApi.makeDefault(Number(activePlanId));
+      bustEmployeeFormBundle(); // the employee form reads leave plans from its cache
       await loadPlans();
     } catch (err) {
       console.error('[HrLeavePlans] make-default failed', err);
@@ -755,6 +757,7 @@ export default function HrLeavePlans() {
     setActionBusy('Deleting leave plan…');
     try {
       await leavePlansApi.remove(Number(activePlanId));
+      bustEmployeeFormBundle(); // the employee form reads leave plans from its cache
       /* Updated here, not re-read: the list already holds every loaded plan with
          its detail, and the delete is all that changed. The re-read cost a second
          request and, past the first page, left the deleted plan in the list. */
@@ -784,6 +787,7 @@ export default function HrLeavePlans() {
     setActionBusy('Duplicating leave plan…');
     try {
       const cloned = await leavePlansApi.clone(Number(activePlanId), `${source.name} (Copy)`);
+      bustEmployeeFormBundle(); // the employee form reads leave plans from its cache
       /* The copy is the source plan with its leave types and their settings,
          no employees, never default, unlocked: built here from the source rather
          than re-reading the page (the re-read only showed it if it fell on the
@@ -885,8 +889,10 @@ export default function HrLeavePlans() {
     try {
       if (editingPlanId) {
         await leavePlansApi.update(Number(editingPlanId), frontendPlanToApi(plan));
+        bustEmployeeFormBundle(); // the employee form reads leave plans from its cache
       } else {
         const created = await leavePlansApi.create(frontendPlanToApi(plan));
+        bustEmployeeFormBundle(); // the employee form reads leave plans from its cache
         setActivePlanId(String(created.id));
       }
       // Close instantly + toast; refresh the plan list in the BACKGROUND so the
@@ -922,6 +928,7 @@ export default function HrLeavePlans() {
     const allIds = [...existingIds, ...newIds];
     try {
       await leavePlansApi.assignTypes(Number(activePlanId), allIds, 'replace');
+      bustEmployeeFormBundle(); // the employee form reads leave plans from its cache
       await loadPlans();
     } catch (err) {
       console.error('[HrLeavePlans] assign types failed', err);
@@ -1268,6 +1275,7 @@ export default function HrLeavePlans() {
             : `Carry up to ${next.yearEnd.carryForwardCap || 0}`;
           try {
             await leavePlansApi.saveTypeConfig(Number(activePlan.id), Number(setupTypeId), next as any, quotaLabel, eoyLabel, finalize);
+            bustEmployeeFormBundle(); // the employee form reads leave plans from its cache
           } catch (err: any) {
             toast.error('Could not save configuration', err?.response?.data?.message || err?.message || 'Please try again.');
             throw err; // keep the modal open + spinner off

@@ -105,6 +105,10 @@ class LeavePlanController extends Controller
 
         $this->applyScope($q, $user, $branchFilter);
 
+        if ($status = trim((string) $request->query('status', ''))) {
+            $q->whereRaw('LOWER(status) = ?', [strtolower($status)]);
+        }
+
         if ($search = trim((string) $request->query('search', ''))) {
             $q->where('plan_name', 'ilike', '%' . $search . '%');
         }
@@ -278,6 +282,7 @@ class LeavePlanController extends Controller
             $plan->fill($data)->save();
         });
 
+        \App\Support\MasterBundleCache::bump();
         return response()->json(['data' => $plan->fresh()]);
     }
 
@@ -314,6 +319,7 @@ class LeavePlanController extends Controller
                 DB::table('leave_plan_employees')->where('leave_plan_id', $plan->id)->delete();
                 DB::table('leave_plan_leave_types')->where('leave_plan_id', $plan->id)->delete();
                 $plan->delete();
+        \App\Support\MasterBundleCache::bump();
             });
         } else {
             DB::delete(

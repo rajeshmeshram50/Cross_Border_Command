@@ -269,6 +269,7 @@ class AttendanceController extends Controller
         $paidByType = $leaveTypeIds
             ? \App\Models\Masters\LeaveTypes::whereIn('id', $leaveTypeIds)->pluck('paid_unpaid', 'id')
             : collect();
+        $joinIso = $this->joiningIso($emp);
         $leaveDaySet = [];
         foreach ($approvedLeaves as $lv) {
             $paid    = strcasecmp((string) ($paidByType[$lv->leave_type_id] ?? 'Paid'), 'Unpaid') === 0 ? 'Unpaid' : 'Paid';
@@ -282,6 +283,8 @@ class AttendanceController extends Controller
                 if (isset($leaveDaySet[$iso])) continue;
                 if (\App\Support\WeekOff::isOff($weeklyOffLabel, $c)) continue;
                 if (isset($empHolidaySet[$iso])) continue;
+                // Leave before the joining date is not counted.
+                if ($joinIso !== null && $iso < $joinIso) continue;
                 $leaveDaySet[$iso] = ['paid' => $paid, 'portion' => $portion];
             }
         }
@@ -713,6 +716,7 @@ class AttendanceController extends Controller
             foreach ($leaveEmpIds as $lid) $onLeaveSet[(int) $lid] = true;
         }
 
+        $joinByEmp = $employees->mapWithKeys(fn ($e) => [(int) $e->id => $e->date_of_joining ? \Carbon\Carbon::parse($e->date_of_joining)->toDateString() : null])->all();
         $leaveDaysByEmp = [];
         if ($detailMode && !empty($empIdsForLeave)) {
             $mLeaves = array_map(fn ($r) => (object) $r, $leaveRead['month']);
@@ -722,6 +726,9 @@ class AttendanceController extends Controller
                 $c   = $fromC->lt($monthStartC) ? $monthStartC->copy() : $fromC->copy();
                 $end = $toC->gt($monthEndC)     ? $monthEndC->copy()   : $toC->copy();
                 for ($d = $c->copy(); $d->lte($end); $d->addDay()) {
+                    // 305: no leave is shown or counted before the employee's joining date.
+                    $joinOf = $joinByEmp[(int) $lv->employee_id] ?? null;
+                    if ($joinOf !== null && $d->toDateString() < $joinOf) continue;
                     $leaveDaysByEmp[(int) $lv->employee_id][$d->toDateString()] = true;
                 }
             }
