@@ -6,7 +6,7 @@ import { compliantOf, riskOf, PartyInfoPopup, dmon, parseDate, WA_GLYPH, PartyFl
 import { isDomesticCountry as isIndia, mailComposeLink } from '../partyOrigin';
 import DeleteConfirmModal from '../../../../components/ui/DeleteConfirmModal';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupAction, MasterChoices, MasterChoice, MasterMapPopup,
+  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupAction, MasterChoices, MasterChoice, MasterMapCard, MasterMapPopup,
   MkSr, MkCode, MkStack, MkId, MkRow, MkPill, MkBadge, MkEntity, MkPerson, MkPlace, MkLine, MkLineSep,
   MkDash, MkActions, MkAction, MkClip, MasterField, MasterPicker, type MasterColumn, type MasterPickOption, MasterIcon,
 } from '../../../../components/master-kit';
@@ -25,6 +25,8 @@ interface Props {
   customer: CustomerLite | null;
   onClose: () => void;
   title?: string;
+  emptyClassName?: string;
+  docs?: { headerActions?: React.ReactNode; mappedId?: number | null; mappedTag?: string; onOpen: (c: { id: string; db_id: number; company: string }) => void };
 }
 
 type SegRow = { id?: number; code?: string | null; name: string; regulatory_status?: string | null };
@@ -73,6 +75,7 @@ export const mapErrorOf = (e: unknown): string => {
 export const ic = (d: React.ReactNode, w = 14, sw = 2.2) => (
   <svg width={w} height={w} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">{d}</svg>
 );
+const DOC_CHECK = <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="9 15 11 17 15 13"/></>;
 export const I = {
   truck:  <><rect x="1" y="3" width="15" height="13" rx="1"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></>,
   link:   <><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></>,
@@ -103,7 +106,7 @@ export function PartyLocCell({ country, iso, place, pin }: { country: string; is
 }
 
 
-export default function CustomerConsigneesModal({ open, customer, onClose, title = 'Map Consignee' }: Props) {
+export default function CustomerConsigneesModal({ open, customer, onClose, title = 'Map Consignee', emptyClassName, docs }: Props) {
   const toast = useToast();
   const [rows, setRows] = useState<CRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -196,9 +199,10 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     { key: 'sr', label: 'Sr. No', width: 42, render: (_, i) => <MkSr n={start + i + 1} /> },
     { key: 'code', label: 'Consignee Code', width: 86, render: r => <MkCode code={r.id} date={dmon(parseDate(r.raw?.created_at ?? r.raw?.createdAt))} dateTitle="Consignee created on" /> },
     {
-      key: 'name', label: 'Consignee', width: 175, align: 'left', indent: true,
+      key: 'name', label: 'Consignee', width: docs ? 230 : 175, align: 'left', indent: true,
       render: r => (
-        <MkEntity icon={ic(I.truck, 15)} title={r.company || '—'} maxChars={15}>
+        <MkEntity icon={ic(I.truck, 15)} title={r.company || '—'} maxChars={docs ? 24 : 15}>
+          {docs && docs.mappedId === r.db_id && docs.mappedTag && <MkBadge tone="green">{docs.mappedTag}</MkBadge>}
           {r.type && <MkPill tone="teal" dot type title={r.type}>{r.type}</MkPill>}
           {(r.state || r.country) && <MkLine teal icon={MasterIcon.mapPin(11)}><MkClip text={[r.state, r.country].filter(Boolean).join(', ')} max={18} /></MkLine>}
         </MkEntity>
@@ -237,11 +241,11 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
       },
     },
     {
-      key: 'flag', label: 'Classification & Flags', width: 115,
+      key: 'flag', label: 'Classification & Flags', width: docs ? 140 : 115,
       render: r => <PartyFlagPill flag={r.classification} />,
     },
     {
-      key: 'loc', label: 'Location', width: 225, align: 'left',
+      key: 'loc', label: 'Location', width: docs ? 206 : 225, align: 'left',
       render: r => <PartyLocCell country={r.country} iso={r.iso} place={r.state || r.city} pin={r.pin} />,
     },
     {
@@ -260,8 +264,9 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
     },
     { key: 'comp', label: 'Compliant Status', width: 124, render: r => <PartyCompliantPill status={statusOf(r)} pending={pendingOf(r.db_id)} /> },
     {
-      key: 'act', label: 'Action', width: 60,
+      key: 'act', label: 'Action', width: docs ? 170 : 60,
       render: r => {
+        if (docs) return <MasterPopupAction onClick={() => docs.onOpen({ id: r.id, db_id: r.db_id, company: r.company })}>{ic(DOC_CHECK, 13)}Open Documents</MasterPopupAction>;
         /* The Same-as copy of this customer can't leave it (the API answers 422) — locked, says why. */
         const source = r.sameAs && r.primaryCustomerId === customer.db_id;
         return (
@@ -275,6 +280,32 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
       },
     },
   ];
+
+  const segPopup = segPop && <PartyInfoPopup kind="seg" who="Consignee" code={segPop.code} name={segPop.name} domestic={!intl} segs={segPop.segs} contacts={[]} onClose={() => setSegPop(null)} />;
+
+  if (docs) {
+    return (
+      <>
+        <MasterPopup formHeader width={1500} className="pty-grad" icon={ic(I.truck, 22)} title={title} sub={<>Mapped consignees of {customer.id} and their standard documents</>} onClose={onClose}
+          headerActions={docs.headerActions}
+          footerStart={<MasterPopupNote icon={MasterIcon.info()}>Consignees of <MkCode code={customer.id} /> · managed in the Consignee Master</MasterPopupNote>}
+          footer={<MasterPopupButton primary onClick={onClose}>{MasterIcon.check(14, 2.6)}Done</MasterPopupButton>}>
+          <MasterMapCard
+            icon={ic(I.truck)}
+            cardTitle="Mapped Consignees"
+            cardSub={<>Consignees that receive goods for {customer.company} · open a consignee to view its standard documents</>}
+            rows={rows} rowKey={r => r.db_id || r.id} columns={mapCols} loading={loading || rows.some(r => pendingOf(r.db_id) === null)}
+            searchPlaceholder="Search consignee, code, segment or country..." match={matchRow}
+            unit="consignees"
+            emptyClassName={emptyClassName}
+            emptyTitle="No consignees mapped yet"
+            emptyText={<>Map a consignee to {customer.company} to see its standard documents here.</>}
+          />
+        </MasterPopup>
+        {segPopup}
+      </>
+    );
+  }
 
   return (
     <>
@@ -297,6 +328,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
           rows={rows} rowKey={r => r.db_id || r.id} columns={mapCols} loading={loading || rows.some(r => pendingOf(r.db_id) === null)}
           searchPlaceholder="Search consignee, code, segment or country..." match={matchRow}
           unit="consignees"
+          emptyClassName={emptyClassName}
           emptyTitle="No consignees mapped yet"
           emptyText={<>Use <em>Map Consignee</em> to add a new {origin} consignee or link existing ones to {customer.company}.</>}
         />
@@ -385,7 +417,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
           } finally { setUnmapBusy(false); }
         }}
       />
-      {segPop && <PartyInfoPopup kind="seg" who="Consignee" code={segPop.code} name={segPop.name} domestic={!intl} segs={segPop.segs} contacts={[]} onClose={() => setSegPop(null)} />}
+      {segPopup}
     </>
   );
 }

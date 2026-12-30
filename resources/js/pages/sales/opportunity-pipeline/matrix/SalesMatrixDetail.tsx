@@ -772,6 +772,7 @@ export default function SalesMatrixDetail() {
           </>}
           bar={loading ? BAR_SHIMMER : <>
             <ActionBtn icon={IconUser} label="Customer" onClick={() => setCustomerPickerOpen(true)} />
+            <ActionBtn icon={IconHouse} label="Consignee" off={!serverHeader.customerId} offTitle="Map a customer first" onClick={onConsigneeClick} />
           </>}
         />
 
@@ -914,6 +915,16 @@ export default function SalesMatrixDetail() {
         }}
       />
 
+      <CustomerConsigneesModal
+        emptyClassName="so-blank"
+        open={!!manageConsigneesTarget}
+        customer={manageConsigneesTarget}
+        onClose={() => {
+          setManageConsigneesTarget(null);
+          setConsRefreshTick(t => t + 1);
+          void reloadLead();
+        }}
+      />
 
 
 

@@ -49,8 +49,10 @@ export type MasterMapCardProps<T> = {
   /** Nothing mapped yet. */
   emptyTitle: ReactNode;
   emptyText?: ReactNode;
+  emptyClassName?: string;
   /** Rows still loading: shimmer rows, no count, no search. */
   loading?: boolean;
+  skeleton?: (columns: MasterColumn<T>[]) => ReactNode;
 };
 
 export function MasterMapCard<T>(props: MasterMapCardProps<T>) {
@@ -90,9 +92,9 @@ export function MasterMapCard<T>(props: MasterMapCardProps<T>) {
         {props.action}
       </>}>
       {loading ? (
-        <MasterPopupTableBox><ShimmerTable rows={3} cols={columns.length} /></MasterPopupTableBox>
+        <MasterPopupTableBox>{props.skeleton ? props.skeleton(columns) : <ShimmerTable rows={3} cols={columns.length} />}</MasterPopupTableBox>
       ) : rows.length === 0 ? (
-        <MasterPopupEmpty icon={props.icon} title={props.emptyTitle}>{props.emptyText}</MasterPopupEmpty>
+        <MasterPopupEmpty className={props.emptyClassName} icon={props.icon} title={props.emptyTitle}>{props.emptyText}</MasterPopupEmpty>
       ) : (
         <>
           <MasterPopupTableBox>
