@@ -798,6 +798,7 @@ export default function SalesMatrixDetail() {
             <ActionBtn icon={IconOwner} label="Change Owner" off={ownerLocked} onOff={onOwnerLocked} onClick={openChangeOwner} />
             <ActionBtn icon={IconStar} label="Key Opportunity" on={isKeyOpportunity} off={isReadOnlyLead} onOff={onReadOnlyClick} onClick={() => void toggleKey()} />
             <ActionBtn icon={IconBell} label="Reminders" onClick={() => setRemindersOpen(true)} />
+            <ActionBtn icon={IconCalendar} label="Meetings" count={serverHeader.badges?.upcoming_meetings} onClick={() => setMeetingsOpen(true)} />
           </>}
         />
 
@@ -1033,6 +1034,7 @@ export default function SalesMatrixDetail() {
       />
 
       {remindersOpen && <RemindersListModal oppId={header.oppId} oppDate={header.oppDate} leadType={leadRow?.type} customer={header.customer} onClose={() => { setRemindersOpen(false); void reloadLead(); }} />}
+      {meetingsOpen && <MeetingsListModal opp={meetingOpp} onClose={() => { setMeetingsOpen(false); void reloadLead(); }} />}
 
 
 
