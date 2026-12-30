@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Tooltip from '../ui/Tooltip';
@@ -13,42 +12,33 @@ const TRASH = <><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1
 export type MasterFilterValue = Record<string, string[]>;
 export type MasterFilterOption = {
   value: string; label: string;
-  /** Coloured status dot before the label. */
   dot?: string;
-  /** Segment row: code chip + High / Low Regulatory badge. */
   seg?: { code?: string; reg?: 'hi' | 'lo'; cc?: string };
-  /** Hover text instead of the label. */
   tip?: string;
-  /** Monospace label (codes). */
   mono?: boolean;
-  /** Count pill at the end of the row. */
   count?: number;
+  node?: ReactNode;
+  card?: boolean;
+  find?: string;
 };
 export type MasterFilterField = {
   key: string; label: string; icon: ReactNode; options: MasterFilterOption[];
   placeholder?: string;
-  /** Spans the whole row. */
   wide?: boolean;
-  /** Hide the search box (it also hides itself at 5 options or fewer). */
   noSearch?: boolean;
-  /** Show the search box whatever the number of options. */
   alwaysSearch?: boolean;
-  /** Options still loading: shimmer rows. */
+  steady?: boolean;
+  skeleton?: 'text' | 'code' | 'card';
   loading?: boolean;
-  /** Minimum menu width in px. */
   menuMinWidth?: number;
-  /** Text when there are no options. */
   empty?: string;
-  /** Shown locked as "Disabled". */
   frozen?: boolean;
-  /** Extra control under the options; gets the draft and a setter. */
   extra?: (draft: MasterFilterValue, set: (key: string, values: string[]) => void) => ReactNode;
-  /** Label derived from the draft, for the option row and its chip. */
+  below?: (draft: MasterFilterValue, set: (key: string, values: string[]) => void) => ReactNode;
   labelFor?: (value: string, draft: MasterFilterValue) => string | undefined;
 };
 export type MasterFilterGroup = { key: string; title: string; sub: string; icon: ReactNode; fields: MasterFilterField[] };
-/** One-tap preset: toggles `value` (or all `values` together) in `field`. */
-export type MasterQuickFilter = { key: string; title: string; sub: string; icon: ReactNode; field: string; value?: string; values?: string[]; frozen?: boolean };
+export type MasterQuickFilter = { key: string; title: string; sub: string; icon: ReactNode; field: string; value?: string; values?: string[]; frozen?: boolean; loading?: boolean; chip?: { group: string; label: string } };
 
 const fxSvg = (path: ReactNode, size = 14) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{path}</svg>
@@ -56,8 +46,6 @@ const fxSvg = (path: ReactNode, size = 14) => (
 const LOCK = <><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>;
 const FUNNEL = <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />;
 const BOLT = <polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />;
-
-/* ── Pieces ── */
 
 function GroupHead(props: { title: string; sub: string; icon: ReactNode; count?: number }) {
   return (
@@ -71,7 +59,15 @@ function GroupHead(props: { title: string; sub: string; icon: ReactNode; count?:
   );
 }
 
-function QuickTile(props: { title: string; sub: string; icon: ReactNode; on?: boolean; frozen?: boolean; onClick?: () => void }) {
+function QuickTile(props: { title: string; sub: string; icon: ReactNode; on?: boolean; frozen?: boolean; loading?: boolean; onClick?: () => void }) {
+  if (props.loading) {
+    return (
+      <button type="button" className="mk-fx-qt is-loading" disabled aria-busy="true" aria-label={props.title}>
+        <span className="mk-fx-shim mk-fx-shim-ico" />
+        <span className="mk-fx-qt__t"><span className="mk-fx-shim mk-fx-shim-line" style={{ width: '52%', height: 11 }} /><span className="mk-fx-shim mk-fx-shim-line" style={{ width: '70%', height: 9, marginTop: 5 }} /></span>
+      </button>
+    );
+  }
   return (
     <button
       type="button"
@@ -94,8 +90,7 @@ type Chip = { id: string; group: string; label: string; onRemove: () => void };
 const APPLIED_SHOWN = 2;
 const APPLIED_PAGE_SIZE = 5;
 
-/** Applied Filters strip: first chips, then "+N more" opening the Applied Filters popup. */
-function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: string; popupSub: string; onClearAll: () => void; popupClassName?: string }) {
+function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: string; popupSub: string; onClearAll: () => void; popupClassName?: string; clearLink?: boolean }) {
   const [popOpen, setPopOpen] = useState(false);
   const [page, setPage] = useState(1);
   const { chips } = props;
@@ -111,7 +106,7 @@ function AppliedStrip(props: { chips: Chip[]; drawerOpen: boolean; emptyText: st
         </div>
       ) : (
         <>
-          <div className="mk-fx-applied__hd"><b>Applied Filters</b></div>
+          <div className="mk-fx-applied__hd"><b>Applied Filters</b>{props.clearLink && <button type="button" className="mk-fx-applied__clear" onClick={props.onClearAll}>Clear all</button>}</div>
           <div className="mk-fx-applied__list">
             {chips.slice(0, APPLIED_SHOWN).map(t => (
               <Tooltip key={t.id} label={`${t.group}: ${t.label}`} zIndex={2000010}>
@@ -183,7 +178,6 @@ function FrozenField(props: { label: string; icon: ReactNode; wide?: boolean }) 
   );
 }
 
-/* Option row; the tooltip shows only when the label is truncated or has a tip. */
 function OptRow(props: { opt: MasterFilterOption; on: boolean; onToggle: () => void }) {
   const { opt } = props;
   const seg = opt.seg;
@@ -214,11 +208,11 @@ function OptRow(props: { opt: MasterFilterOption; on: boolean; onToggle: () => v
   }
   return (
     <Tooltip label={opt.tip ?? opt.label} disabled={!opt.tip && !cut} zIndex={2000010}>
-      <button type="button" className={`mk-fx-opt${props.on ? ' is-on' : ''}${seg ? ' mk-fx-sg' : ''}`} onClick={props.onToggle}>
+      <button type="button" className={`mk-fx-opt${props.on ? ' is-on' : ''}${seg ? ' mk-fx-sg' : ''}${opt.card ? ' is-card' : ''}`} onClick={props.onToggle}>
         <span className="mk-fx-box">{props.on && MasterIcon.check(10, 2.1)}</span>
         {seg && <span className="mk-fx-sg__id">{seg.code ?? ''}</span>}
         {opt.dot && <i className="mk-fx-dot" style={{ background: opt.dot }} />}
-        <span ref={ref} className={`mk-fx-opt__t${opt.mono ? ' is-mono' : ''}`}>{opt.label}</span>
+        <span ref={ref} className={`mk-fx-opt__t${opt.mono ? ' is-mono' : ''}${opt.node ? ' has-node' : ''}`}>{opt.node ?? opt.label}</span>
         {seg && (seg.reg
           ? <span className={`mk-fx-sg__reg is-${seg.reg}`}><i />{seg.reg === 'hi' ? 'High' : 'Low'} Regulatory</span>
           : <span />)}
@@ -228,7 +222,29 @@ function OptRow(props: { opt: MasterFilterOption; on: boolean; onToggle: () => v
   );
 }
 
-/* Searchable multi-select with Select All / Clear / Done. */
+function OptSkeleton({ kind, i }: { kind?: 'text' | 'code' | 'card'; i: number }) {
+  const width = `${[72, 54, 64, 46, 68, 58, 50][i]}%`;
+  if (kind === 'card') {
+    return (
+      <div className="mk-fx-opt is-card mk-fx-opt--shim" aria-hidden>
+        <span className="mk-fx-shim mk-fx-shim-box" />
+        <span className="mk-fx-shim mk-fx-shim-ico" />
+        <span className="mk-fx-qt__t">
+          <span className="mk-fx-shim-row"><span className="mk-fx-shim mk-fx-shim-code" style={{ width: 46 }} /><span className="mk-fx-shim mk-fx-shim-line" style={{ width: `${[34, 46, 38, 30][i % 4]}%` }} /></span>
+          <span className="mk-fx-shim mk-fx-shim-line" style={{ width: `${[52, 62, 48, 56][i % 4]}%`, height: 9, marginTop: 4 }} />
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="mk-fx-opt mk-fx-opt--shim" aria-hidden>
+      <span className="mk-fx-shim mk-fx-shim-box" />
+      {kind === 'code' && <span className="mk-fx-shim mk-fx-shim-code" />}
+      <span className="mk-fx-shim mk-fx-shim-line" style={{ width: kind === 'code' ? `${[22, 16, 26, 18, 30, 20, 24][i]}%` : width }} />
+    </div>
+  );
+}
+
 function MultiField(props: {
   field: MasterFilterField; selected: string[]; open: boolean;
   onToggle: () => void; onClose: () => void; onSet: (v: string[]) => void;
@@ -241,7 +257,6 @@ function MultiField(props: {
   const [q, setQ] = useState('');
   useEffect(() => { if (!props.open) setQ(''); }, [props.open]);
 
-  // Menu flips right / upward when it would overflow the drawer; scrolling the drawer closes it.
   const menuRef = useRef<HTMLDivElement>(null);
   const [alignRight, setAlignRight] = useState(false);
   const [upBottom, setUpBottom] = useState<number | null>(null);
@@ -263,6 +278,7 @@ function MultiField(props: {
     setUpBottom(up && dd && trig ? dd.offsetHeight - trig.offsetTop + 6 : null);
     const room = up && box && fieldBox ? Math.floor(fieldBox.top - box.top - 14) : 0;
     setMaxH(up && room < menu.height ? Math.max(room, 160) : null);
+    if (field.steady && (!field.loading || field.skeleton)) m.style.minHeight = `${up && room < menu.height ? Math.max(room, 160) : menu.height}px`;
     if (!up) m.scrollIntoView({ block: 'nearest' });
     if (!body) return;
     let settled = 0;
@@ -278,13 +294,15 @@ function MultiField(props: {
 
   const needle = q.trim().toLowerCase();
   const shown = needle
-    ? field.options.filter(o => o.label.toLowerCase().includes(needle) || o.value.toLowerCase().includes(needle) || !!o.seg?.code?.toLowerCase().includes(needle))
+    ? field.options.filter(o => o.label.toLowerCase().includes(needle) || o.value.toLowerCase().includes(needle) || !!o.seg?.code?.toLowerCase().includes(needle) || !!o.find?.toLowerCase().includes(needle))
     : field.options;
   const labelOf = (v: string) => field.options.find(o => o.value === v)?.label ?? v;
   const toggleOpt = (v: string) => props.onSet(selected.includes(v) ? selected.filter(x => x !== v) : [...selected, v]);
   const n = selected.length;
+  const below = field.below?.(draft, props.setKey);
 
   return (
+    <>
     <div className={`mk-fx-dd${props.open ? ' is-open' : ''}${n ? ' has-sel' : ''}${field.wide ? ' is-wide' : ''}`} onClick={e => e.stopPropagation()}>
       <span className="mk-fx-l">
         <span className="mk-fx-l__ico">{fxSvg(field.icon, 10)}</span>{field.label}
@@ -310,6 +328,12 @@ function MultiField(props: {
             ...(maxH != null ? { maxHeight: maxH } : {}),
           }}
         >
+          {field.skeleton && field.loading && field.options.length === 0 && (
+            <div className="mk-fx-menu__search" aria-hidden>
+              {fxSvg(<><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>, 13)}
+              <span className="mk-fx-shim mk-fx-shim-line" style={{ width: 64 }} />
+            </div>
+          )}
           {!field.noSearch && (field.alwaysSearch || field.options.length > 5) && (
             <div className="mk-fx-menu__search">
               {fxSvg(<><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>, 13)}
@@ -318,7 +342,8 @@ function MultiField(props: {
           )}
           <div className="mk-fx-menu__list" aria-busy={field.loading || undefined}>
             {field.loading && field.options.length === 0
-              ? Array.from({ length: 6 }).map((_, i) => (
+              ? field.skeleton ? Array.from({ length: field.skeleton === 'card' ? 4 : field.skeleton === 'code' ? 7 : 6 }, (_, i) => <OptSkeleton key={i} kind={field.skeleton} i={i} />)
+              : Array.from({ length: 6 }).map((_, i) => (
                 <div key={i} className="mk-fx-opt mk-fx-opt--shim" aria-hidden>
                   <span className="mk-fx-shim mk-fx-shim-box" />
                   <span className="mk-fx-shim mk-fx-shim-line" style={{ width: `${[72, 54, 64, 46, 68, 58][i]}%` }} />
@@ -341,12 +366,12 @@ function MultiField(props: {
         </div>
       )}
     </div>
+    {below && <div className="mk-fx-below">{below}</div>}
+    </>
   );
 }
 
 export { MultiField as MasterFilterMultiField, AppliedStrip as MasterFilterAppliedStrip };
-
-/* ── Drawer ── */
 
 const keysOf = (...vals: MasterFilterValue[]) => [...new Set(vals.flatMap(v => Object.keys(v)))];
 const sameValue = (a: MasterFilterValue, b: MasterFilterValue) =>
@@ -354,26 +379,21 @@ const sameValue = (a: MasterFilterValue, b: MasterFilterValue) =>
 
 export function MasterFilterDrawer(props: {
   open: boolean;
-  /** Close and drop the draft. */
+  hideClosed?: boolean;
   onClose: () => void;
   title: string;
-  /** Used in the "of M ..." text and the Applied Filters popup. */
   scopeLabel: string;
-  /** M in "N of M". */
   total: number;
-  /** Filters the list currently uses. */
   applied: MasterFilterValue;
-  /** Rows the applied filters return (N while the draft equals `applied`). */
   resultCount: number;
-  /** Show Results; resolve once the filtered list has loaded. */
   onApply: (draft: MasterFilterValue) => Promise<void> | void;
-  /** Count-only lookup for a changed draft; without it N shows "…". */
-  /** Live "Show Results (N)" count for the draft; leave out for no count (and no count requests). */
   countFor?: (draft: MasterFilterValue) => Promise<number> | number;
   groups: MasterFilterGroup[];
   quick?: MasterQuickFilter[];
-  /** Text shown while nothing is picked. */
   emptyText?: string;
+  resultsCount?: boolean;
+  clearLink?: boolean;
+  dotRing?: boolean;
 }) {
   const { open, onClose, applied, onApply, countFor } = props;
   const dialogRef = useRef<HTMLElement>(null);
@@ -381,7 +401,6 @@ export function MasterFilterDrawer(props: {
   const [draft, setDraft] = useState<MasterFilterValue>(applied);
   useEffect(() => {
     if (open) { setDraft(applied); dialogRef.current?.focus(); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const valuesOf = (k: string) => draft[k] ?? [];
   const setField = (k: string, v: string[]) => setDraft(d => ({ ...d, [k]: v }));
@@ -391,7 +410,6 @@ export function MasterFilterDrawer(props: {
   });
   const clearDraft = () => setDraft(Object.fromEntries(keysOf(draft, applied).map(k => [k, [] as string[]])));
 
-  // N: the list's count while the draft equals `applied`, else a debounced count-only request.
   const same = sameValue(draft, applied);
   const [matchN, setMatchN] = useState<number | null>(null);
   const draftSig = JSON.stringify(draft);
@@ -400,11 +418,9 @@ export function MasterFilterDrawer(props: {
     let live = true;
     setMatchN(null);
     const t = window.setTimeout(() => {
-      // A failed count shows "—" (Show Results still works), never an endless "…".
       Promise.resolve(countFor(draft)).then(n => { if (live) setMatchN(n); }).catch(() => { if (live) setMatchN(-1); });
     }, 250);
     return () => { live = false; window.clearTimeout(t); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, same, draftSig]);
   const shownN = same ? props.resultCount : matchN === -1 ? '—' : matchN;
 
@@ -418,7 +434,6 @@ export function MasterFilterDrawer(props: {
     finally { setApplying(false); onClose(); }
   };
 
-  // Lock html too: a body-only lock still lets the page scroll.
   useEffect(() => {
     if (!open) return;
     const b = document.body.style.overflow, h = document.documentElement.style.overflow;
@@ -444,10 +459,9 @@ export function MasterFilterDrawer(props: {
     });
   };
   const quickAct = quick.some(quickOn);
-  // Quick tiles without a matching field get their own chip; other helper keys in the draft are ignored.
   const quickOnly = quick.filter(p => !p.frozen && quickOn(p) && !fields.some(f => f.key === p.field));
   const chips: Chip[] = [
-    ...quickOnly.map(p => ({ id: `quick:${p.key}`, group: 'Quick Filter', label: p.title, onRemove: () => toggleQuick(p) })),
+    ...quickOnly.map(p => ({ id: `quick:${p.key}`, group: p.chip?.group ?? 'Quick Filter', label: p.chip?.label ?? p.title, onRemove: () => toggleQuick(p) })),
     ...fields.flatMap(f => valuesOf(f.key).map(v => ({
       id: `${f.key}:${v}`, group: f.label, label: labelOf(f, v), onRemove: () => toggleValue(f.key, v),
     }))),
@@ -457,7 +471,7 @@ export function MasterFilterDrawer(props: {
   return createPortal((
     <>
       <div className={`mk-fx-overlay${open ? ' open' : ''}`} onClick={() => setPanel(null)} aria-hidden={!open} />
-      <aside className={`mk-fx-drawer${open ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label={props.title}
+      <aside className={`mk-fx-drawer${open ? ' open' : ''}${props.hideClosed ? ' hide-closed' : ''}${props.dotRing ? ' has-dot-ring' : ''}`} role="dialog" aria-modal="true" aria-label={props.title}
         aria-hidden={!open} ref={dialogRef} tabIndex={-1} onClick={() => setPanel(null)}>
         <div className="mk-fx-head">
           <span className="mk-fx-head-icon" aria-hidden>{fxSvg(FUNNEL, 18)}</span>
@@ -465,7 +479,6 @@ export function MasterFilterDrawer(props: {
             <div className="mk-fx-head-title">{props.title}</div>
             <div className="mk-fx-head-sub">
               {draftCount ? `${draftCount} filter${draftCount === 1 ? '' : 's'} applied` : 'No filters applied'}
-              {/* No countFor: no live count, only the list's total. */}
               {' · '}{countFor ? <>{shownN ?? '…'} of </> : null}{props.total} {props.scopeLabel.toLowerCase()}
             </div>
           </div>
@@ -479,6 +492,7 @@ export function MasterFilterDrawer(props: {
           emptyText={props.emptyText ?? 'Pick options below, then click Show Results to apply them.'}
           popupSub={props.scopeLabel}
           onClearAll={clearDraft}
+          clearLink={props.clearLink}
         />
 
         <div className="mk-fx-body">
@@ -487,7 +501,7 @@ export function MasterFilterDrawer(props: {
               <GroupHead title="Quick Filters" sub="One-tap presets for the most common views" icon={BOLT} />
               <div className="mk-fx-qgrid">
                 {quick.map(p => (
-                  <QuickTile key={p.key} title={p.title} sub={p.sub} icon={p.icon} frozen={p.frozen}
+                  <QuickTile key={p.key} title={p.title} sub={p.sub} icon={p.icon} frozen={p.frozen} loading={p.loading}
                     on={quickOn(p)} onClick={() => toggleQuick(p)} />
                 ))}
               </div>
@@ -529,6 +543,7 @@ export function MasterFilterDrawer(props: {
           <button type="button" className="mk-fx-fbtn primary" onClick={() => void showResults()} disabled={applying} aria-busy={applying || undefined}>
             {MasterIcon.check(14, 2.1)}
             {applying ? 'Applying…' : 'Show Results'}
+            {props.resultsCount && !applying && <span>({shownN ?? '…'})</span>}
           </button>
         </div>
       </aside>

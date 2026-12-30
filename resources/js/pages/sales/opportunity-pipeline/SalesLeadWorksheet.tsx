@@ -660,6 +660,7 @@ export default function SalesLeadWorksheet() {
 
       <MasterPanel>
         <MasterToolbar className="is-fit" tabs={<MasterTabs<TabKey> ariaLabel="Lead status" value={tab} onChange={t => show(() => { setTab(t); setDeal('in_progress'); })} tabs={tabs} />}>
+          <MasterFilterButton count={filterCount} title="Filter leads" onClick={() => { loadOptions(); setFilterOpen(true); }} />
         </MasterToolbar>
         {person && (
           <MasterFilterChips>
@@ -691,6 +692,11 @@ export default function SalesLeadWorksheet() {
           onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} loading={loading && rows.length === 0} />
       </MasterPanel>
 
+      <MasterFilterDrawer hideClosed
+        open={filterOpen} onClose={() => setFilterOpen(false)} title="Filter Leads" scopeLabel="Leads" resultsCount clearLink dotRing
+        total={allInTab.current || tabCount} resultCount={total} countFor={countLeads} applied={filters} groups={groups} quick={quick}
+        onApply={draft => { show(() => setFilters(tidyFilters(draft))); setFilterOpen(false); }}
+      />
 
       {selected.size > 0 && createPortal(
         <div role="region" aria-label="Selected leads" className="so-slw-bar-box">

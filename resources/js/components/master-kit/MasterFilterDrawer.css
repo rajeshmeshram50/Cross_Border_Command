@@ -1,6 +1,3 @@
-/* MasterFilterDrawer: the list filter drawer. */
-
-
 .mk-fx-shim {
   display: block;
   border-radius: 8px;
@@ -40,6 +37,7 @@
 .mk-fx-drawer *::before,
 .mk-fx-drawer *::after { box-sizing: border-box; }
 .mk-fx-drawer.open { transform: translateX(0); }
+.mk-fx-drawer.hide-closed:not(.open) { visibility: hidden; transition: transform .32s cubic-bezier(.4, 0, .2, 1), visibility 0s linear .32s; }
 .mk-fx-head {
   position: relative;
   overflow: hidden;
@@ -157,7 +155,6 @@
   padding: 8px;
   overflow-x: hidden;
   overflow-y: auto;
-  /* none, not contain: contain still allows Chrome's elastic overscroll bounce. */
   overscroll-behavior: none;
   background: linear-gradient(#f3fafc 0%, #f8fcfd 100%);
   scrollbar-width: thin;
@@ -165,7 +162,7 @@
 .mk-fx-grp {
   position: relative;
   flex-shrink: 0;
-  padding: 8px 8px 8px 12px; /* left includes the 4px accent bar */
+  padding: 8px 8px 8px 12px;
   border: 1px solid #d7eef4;
   border-radius: 16px;
   background: #fff;
@@ -299,7 +296,7 @@
 .mk-fx-sg.is-on { background: linear-gradient(100deg, #ecfeff, #fff); }
 .mk-fx-sg__id { width: 64px; height: 22px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; padding: 0 7px; border: 1px solid #bfe9f1; border-radius: 6px; background: #ecfeff; color: #0e7490; font: 800 10px/1 var(--font-sans); letter-spacing: .2px; white-space: nowrap; }
 .mk-fx-sg__id:empty { visibility: hidden; }
-.mk-fx-sg__reg { justify-self: end; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; font: 800 9.5px/1 var(--font-sans); white-space: nowrap; }
+.mk-fx-sg__reg { justify-self: end; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px; font: 700 10.5px/1 var(--font-sans); white-space: nowrap; }
 .mk-fx-sg__reg i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .mk-fx-sg__reg.is-hi { border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; }
 .mk-fx-sg__reg.is-lo { border: 1px solid #a7f3d0; background: #ecfdf5; color: #047857; }
@@ -311,6 +308,11 @@
 .mk-fx-opt--shim { cursor: default; pointer-events: none; }
 .mk-fx-shim-box { flex-shrink: 0; width: 16px; height: 16px; border-radius: 5px; }
 .mk-fx-shim-line { height: 10px; border-radius: 6px; }
+.mk-fx-shim-ico { flex-shrink: 0; width: 34px; height: 34px; border-radius: 10px; }
+.mk-fx-shim-code { flex-shrink: 0; width: 28px; height: 20px; border-radius: 6px; }
+.mk-fx-shim-row { display: flex; align-items: center; gap: 8px; }
+.mk-fx-opt--shim .mk-fx-shim-ico { width: 36px; height: 36px; border-radius: 11px; }
+.mk-fx-qt.is-loading { cursor: progress; }
 .mk-fx-fb:disabled { opacity: .5; cursor: not-allowed; }
 .mk-fx-fb.is-pri { margin-left: auto; padding: 0 14px; border: 0; color: #fff; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 6px 14px -9px rgba(8, 145, 178, .55); }
 .mk-fx-footer {
@@ -337,9 +339,9 @@
   cursor: pointer;
   transition: transform .12s, box-shadow .15s, background .15s;
 }
-.mk-fx-fbtn.ghost { border-color: #cfe6ee; background: #fff; color: #0e7490; font-size: 12.5px; font-weight: 700; }
+.mk-fx-fbtn.ghost { border-color: #cfe6ee; background: #fff; color: #0e7490; font-size: 11.5px; font-weight: 700; }
 .mk-fx-fbtn.ghost:hover:not(:disabled) { background: #ecfeff; }
-.mk-fx-fbtn.primary { border: 0; color: #fff; font-size: 12.5px; font-weight: 800; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 8px 18px -10px rgba(8, 145, 178, .55); }
+.mk-fx-fbtn.primary { border: 0; color: #fff; font-size: 11.5px; font-weight: 800; background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee); box-shadow: 0 8px 18px -10px rgba(8, 145, 178, .55); }
 .mk-fx-fbtn.primary:hover { transform: translateY(-1px); }
 @media (max-width: 720px) {
   .mk-fx-drawer { width: 100%; }
@@ -389,7 +391,6 @@
 [data-bs-theme="dark"] .mk-fx-menu__ft { background: rgba(255, 255, 255, .02); border-top-color: rgba(34, 211, 238, .14); }
 [data-bs-theme="dark"] .mk-fx-fb.is-ghost,
 [data-bs-theme="dark"] .mk-fx-fbtn.ghost { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .25); color: #67e8f9; }
-/* Dark hover: the light-mode hovers would otherwise win over the rule above. */
 [data-bs-theme="dark"] .mk-fx-fb.is-ghost:hover:not(:disabled),
 [data-bs-theme="dark"] .mk-fx-fbtn.ghost:hover:not(:disabled) { background: rgba(34, 211, 238, .14); border-color: rgba(34, 211, 238, .45); color: #a5f3fc; }
 [data-bs-theme="dark"] .mk-fx-head-icon { background: rgba(4, 30, 42, .45); border-color: rgba(165, 243, 252, .3); color: #a5f3fc; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 8px 20px -10px rgba(0, 0, 0, .5); }
@@ -427,13 +428,10 @@
   }
 }
 
-/* Figma pfd-overlay (pm-teal): a light teal tint with a 2px blur.
-   The opaque drawer sits on its own layer, so scrolling it never repaints the blurred page behind. */
 .mk-fx-overlay { background: rgba(11, 38, 44, .42); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 .mk-fx-drawer { contain: layout paint; will-change: transform; }
 .mk-fx-body { overflow-anchor: none; contain: paint; will-change: scroll-position; }
 
-/* Dropdown footer button hovers */
 .mk-fx-fb { transition: background .15s, border-color .15s, box-shadow .15s, transform .15s; }
 .mk-fx-fb.is-soft:hover:not(:disabled) { border-color: #67e8f9; background: #cffafe; }
 .mk-fx-fb.is-ghost:hover:not(:disabled) { border-color: #a5e8f2; background: #f0fbfd; color: #0e7490; }
@@ -441,6 +439,16 @@
 [data-bs-theme="dark"] .mk-fx-fb:is(.is-soft, .is-ghost):hover:not(:disabled) { border-color: rgba(34, 211, 238, .5); background: rgba(34, 211, 238, .12); color: #67e8f9; }
 .mk-fx-opt__n { flex-shrink: 0; min-width: 22px; height: 18px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #cdeef4; border-radius: 999px; background: #ecfeff; font-size: 10px; font-weight: 800; color: #0e7490; }
 [data-bs-theme="dark"] .mk-fx-opt__n { background: rgba(34, 211, 238, .14); border-color: rgba(34, 211, 238, .35); color: #67e8f9; }
+.mk-fx-applied__clear { padding: 0; border: 0; background: none; font-family: inherit; font-size: 11px; font-weight: 700; line-height: 1; color: #dc2626; cursor: pointer; }
+.mk-fx-opt__t.has-node { display: flex; align-items: center; gap: 8px; }
+.mk-fx-opt.is-card { height: auto; min-height: 56px; padding: 8px; border: 1px solid #e3f1f5; border-radius: 12px; }
+.mk-fx-opt.is-card + .mk-fx-opt.is-card { margin-top: 6px; }
+.mk-fx-below { grid-column: 1 / -1; padding: 8px; border: 1px dashed #c9e8f0; border-radius: 12px; background: #f6fbfd; }
+[data-bs-theme="dark"] .mk-fx-applied__clear { color: #fca5a5; }
+[data-bs-theme="dark"] .mk-fx-opt.is-card { border-color: rgba(34, 211, 238, .16); }
+[data-bs-theme="dark"] .mk-fx-below { border-color: rgba(34, 211, 238, .25); background: rgba(255, 255, 255, .03); }
+.has-dot-ring .mk-fx-dd.has-sel .mk-fx-trig::before { box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }
+.master-datepicker-popup.mk-fx-cal { z-index: 2000005 !important; }
 
 /* Applied Filters popup (kit MasterPopup): filter name, value pill, red Clear all and red hover on Remove. */
 .mk-afp .mk-pop-tbl :is(th, td):first-child { width: 64px; }
