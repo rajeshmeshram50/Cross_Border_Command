@@ -821,6 +821,11 @@ export default function SalesMatrixDetail() {
                             onOpen={openConsigneeVault} onRetry={() => setConsRefreshTick(t => t + 1)} />}
                     </> : <DocsEmpty icon={IconDoc} title="No standard documents yet" />}
                   </DocBox>
+                  <DocBox icon={IconPen} title="Case to Case Documents & Agreements" sub="Deal-specific Trade Documents & Agreements">
+                    {hasPi
+                      ? <CaseCard sub={[header.oppId, agreementApplicable?.pi?.code].filter(Boolean).join(' · ')} tally={segDocTallies} onOpen={() => setAgreementModalOpen(true)} />
+                      : <DocsEmpty icon={IconPen} title="No case documents yet" />}
+                  </DocBox>
                 </div>
               </CtcPanel>
             )}
@@ -1052,6 +1057,20 @@ export default function SalesMatrixDetail() {
       {remindersOpen && <RemindersListModal oppId={header.oppId} oppDate={header.oppDate} leadType={leadRow?.type} customer={header.customer} onClose={() => { setRemindersOpen(false); void reloadLead(); }} />}
       {meetingsOpen && <MeetingsListModal opp={meetingOpp} onClose={() => { setMeetingsOpen(false); void reloadLead(); }} />}
 
+      {agreementModalOpen && resolvedLeadId && (
+        <LeadAgreementSendModal
+          leadId={resolvedLeadId}
+          oppId={header.oppId}
+          oppDate={header.oppDate}
+          data={agreementApplicable}
+          sameParty={sameParty}
+          onClose={() => {
+            setAgreementModalOpen(false);
+            setAgreementRefreshTick(t => t + 1);
+          }}
+          onSent={() => setAgreementRefreshTick(t => t + 1)}
+        />
+      )}
 
       <CustomerConsigneesModal
         emptyClassName="so-blank"
