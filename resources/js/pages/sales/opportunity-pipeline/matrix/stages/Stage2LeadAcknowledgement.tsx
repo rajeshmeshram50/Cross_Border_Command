@@ -12,7 +12,7 @@ import LeadAckReasonModal, {
   BUCKETS, BucketChoices, ackIcon, listIcon, type LeadAckReason as Reason, type OppType as Bucket, type ReasonGroups as Reasons,
 } from '../../../core-masters/lead-ack/LeadAckReasonModal';
 import type { StageAcknowledgement } from '../SalesMatrixDetail';
-import type { StageProps } from './stageTypes';
+import { VIEW_ONLY, type StageProps } from './stageTypes';
 import '../../salesOpportunities.css';
 
 const PER_PAGE = 4;
@@ -53,7 +53,7 @@ function MarkStatusPopup({ oppId, reasons, onClose, onSubmit }: {
   );
 }
 
-export default function Stage2LeadAcknowledgement({ header, onNext, reloadLead, canEnterNextStage, footAction }: StageProps) {
+export default function Stage2LeadAcknowledgement({ header, onNext, reloadLead, canEnterNextStage, readOnly = false, footAction }: StageProps) {
   const toast = useToast();
   const { user } = useAuth();
   const canAddReason = user?.user_type === 'super_admin' || !!user?.permissions?.['sales.lead_ack_master']?.can_add;
@@ -80,6 +80,10 @@ export default function Stage2LeadAcknowledgement({ header, onNext, reloadLead, 
   }, [toast]);
 
   const openMark = () => {
+    if (readOnly) {
+      toast.warning('Not available', `${VIEW_ONLY}.`);
+      return;
+    }
     if (!header.leadId) {
       toast.warning('No lead in context', 'Open this stage from the Lead Worksheet to enable saving');
       return;
@@ -114,6 +118,11 @@ export default function Stage2LeadAcknowledgement({ header, onNext, reloadLead, 
   };
 
   const onSaveAndNext = async () => {
+    if (readOnly) {
+      if ((header.leadStageId ?? 1) > 2) onNext();
+      else toast.warning('View only', 'This opportunity cannot be changed or moved to the next stage.');
+      return;
+    }
     if (!header.leadId) {
       toast.warning('Open from worksheet', 'Re-enter this stage from the Lead Worksheet to save your progress.');
       return;
@@ -159,7 +168,7 @@ export default function Stage2LeadAcknowledgement({ header, onNext, reloadLead, 
         <MasterPopupCard icon={ackIcon(14)} title="Lead Acknowledgement Report" count={acks.length || undefined} sub="Status history for this lead · latest entry on top"
           actions={<>
             {canAddReason && <MasterHeaderButton className="cfh-bb" onClick={() => setPopup('reason')}><span>{MasterIcon.plus(13, 2.3)}</span><span>Add New Reason</span></MasterHeaderButton>}
-            <MasterHeaderButton className="cfh-bb" onClick={openMark}><span>{ackIcon(13, 2.3)}</span><span>Mark Lead Ack. Status</span></MasterHeaderButton>
+            <MasterHeaderButton className="cfh-bb" aria-disabled={readOnly || undefined} title={readOnly ? VIEW_ONLY : undefined} onClick={openMark}><span>{ackIcon(13, 2.3)}</span><span>Mark Lead Ack. Status</span></MasterHeaderButton>
           </>}>
           {acks.length ? (
             <>
