@@ -75,12 +75,32 @@ class SalesPdfController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
-        $entry = \App\Models\LeadProductSharedPrice::with([
+        [$pdf, $filename] = $this->sharedPriceQuotationPdf($user, $this->findSharedPrice($user, $id));
+
+        return $request->boolean('inline')
+            ? $pdf->stream($filename)
+            : $pdf->download($filename);
+    }
+
+    /** A shared price of the user's company, with what the quotation PDF needs. 404 when not found. */
+    public function findSharedPrice($user, int $id): \App\Models\LeadProductSharedPrice
+    {
+        return \App\Models\LeadProductSharedPrice::with([
             'lead:id,opp_code,unique_query_id,customer_id,created_at,sender_name,sender_email,sender_mobile',
             'leadProduct:id,product_id,currency,quantity,target_price',
             'leadProduct.product:id,product_code,name,gst_id',
-        ])->where('client_id', $user->client_id)->findOrFail($id);
+        ])->where('client_id', $user->client_id)->find($id)
+            ?? abort(response()->json(['status' => false, 'message' => 'This quoted price was not found.'], 404));
+    }
 
+    /**
+     * The quotation PDF of one shared price, and its file name (quotation_00012.pdf).
+     * Used by the PDF download and by the quotation email.
+     *
+     * @return array{0: \Barryvdh\DomPDF\PDF, 1: string}
+     */
+    public function sharedPriceQuotationPdf($user, \App\Models\LeadProductSharedPrice $entry): array
+    {
         $lp       = $entry->leadProduct;
         $product  = $lp?->product;
         $qty      = $lp?->quantity !== null ? (float) $lp->quantity : 1;
@@ -177,9 +197,7 @@ class SalesPdfController extends Controller
             ->setOption('isPhpEnabled', true);
         $filename = 'quotation_' . str_pad((string) $entry->id, 5, '0', STR_PAD_LEFT) . '.pdf';
 
-        return $request->boolean('inline')
-            ? $pdf->stream($filename)
-            : $pdf->download($filename);
+        return [$pdf, $filename];
     }
 
     private function buildViewData(array $p, string $currencyCode, string $docType, bool $withSignature): array

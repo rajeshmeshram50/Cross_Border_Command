@@ -963,6 +963,8 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
         ->whereNumber('id')->whereNumber('mapping');
     Route::get('/sales/shared-prices/{id}/pdf',
         [SalesPdfController::class, 'sharedPriceQuotation'])->whereNumber('id');
+    Route::post('/sales/shared-prices/{id}/email',
+        [SalesLeadController::class, 'emailSharedPrice'])->whereNumber('id');
 
     Route::get   ('/procurements/next-number', [ProcurementController::class, 'nextNumber']);
     Route::get   ('/procurements',             [ProcurementController::class, 'index']);

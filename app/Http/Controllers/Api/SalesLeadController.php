@@ -1353,11 +1353,41 @@ class SalesLeadController extends Controller
             ], 409);
         }
 
+        // A P2P RFQ on this opportunity for this product, or an old procurement (PROC) row.
         $hasProcurement = ProcurementProduct::where('lead_product_id', $row->id)->exists();
-        if (!$hasProcurement) {
+        $hasRfq = $row->product_id && DB::table('p2p_rfq_items as i')
+            ->join('p2p_rfqs as r', 'r.id', '=', 'i.rfq_id')
+            ->where('r.client_id', $lead->client_id)
+            ->where('r.opportunity_id', $lead->id)
+            ->where('i.product_id', $row->product_id)
+            ->whereNull('r.deleted_at')
+            ->whereNull('i.deleted_at')
+            ->exists();
+        if (!$hasProcurement && !$hasRfq) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Create a procurement for this product before marking it sourced',
+                'message' => 'Create an RFQ for this product before marking it sourced',
+            ], 422);
+        }
+
+        // Same count as vendor_count in the lead products list.
+        $vendorCount = $row->product_id
+            ? \App\Models\ProductVendorMap::where('product_id', $row->product_id)->count()
+            : 0;
+        if ($vendorCount === 0) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Map a supplier to this product in the Product Master first',
+            ], 422);
+        }
+
+        $productStatus = $row->product_id
+            ? \App\Models\Product::withoutGlobalScopes()->whereKey($row->product_id)->value('status')
+            : null;
+        if (strtolower(trim((string) $productStatus)) !== 'active') {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Activate this product in the Product Master first',
             ], 422);
         }
 
@@ -1488,6 +1518,90 @@ class SalesLeadController extends Controller
                 'quantity'        => $product->quantity,
                 'target_price'    => $product->target_price,
             ],
+        ]);
+    }
+
+    /**
+     * POST /sales/shared-prices/{id}/email — email the quotation PDF of one shared price.
+     * Body: to[] (at least one), cc[] (optional), subject (max 200), message (line breaks kept).
+     */
+    public function emailSharedPrice(Request $request, int $id)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+
+        $data = $request->validate([
+            'to'        => 'required|array|min:1|max:20',
+            'to.*'      => 'required|string|email|max:150|distinct',
+            'cc'        => 'nullable|array|max:20',
+            'cc.*'      => 'required|string|email|max:150|distinct',
+            'subject'   => 'required|string|max:200',
+            'message'   => 'required|string|max:5000',
+        ], [
+            'to.required' => 'Enter at least one email address in To.',
+            'to.min'      => 'Enter at least one email address in To.',
+            'to.*.email'  => 'Enter a valid email address in To.',
+            'cc.*.email'  => 'Enter a valid email address in CC.',
+        ]);
+
+        $pdfs  = app(SalesPdfController::class);
+        $entry = $pdfs->findSharedPrice($user, $id);
+        $lead  = $this->findLeadForWrite($user, (int) $entry->lead_id, 'email this quotation');
+
+        $key = 'email-shared-price:' . $user->id . ':' . $entry->id;
+        if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($key, 3)) {
+            $seconds = \Illuminate\Support\Facades\RateLimiter::availableIn($key);
+            return response()->json([
+                'status'              => false,
+                'message'             => "Too many email attempts. Please try again after {$seconds} seconds.",
+                'retry_after_seconds' => $seconds,
+            ], 429);
+        }
+        \Illuminate\Support\Facades\RateLimiter::hit($key, 60);
+
+        $to = array_values(array_unique(array_map(fn ($e) => strtolower(trim($e)), $data['to'])));
+        $cc = array_values(array_diff(array_unique(array_map(fn ($e) => strtolower(trim($e)), $data['cc'] ?? [])), $to));
+
+        $pdfPath = null;
+        try {
+            [$pdf, $filename] = $pdfs->sharedPriceQuotationPdf($user, $entry);
+            $dir = storage_path('app/tmp/sales-pdfs');
+            if (!is_dir($dir)) @mkdir($dir, 0775, true);
+            $pdfPath = $dir . '/' . uniqid('mail-', true) . '-' . $filename;
+            $pdf->save($pdfPath);
+
+            $customer = $lead->customer_id
+                ? Customer::withoutGlobalScopes()->where('client_id', $user->client_id)->find($lead->customer_id, ['id', 'company_name', 'legal_name'])
+                : null;
+            $recipient = $customer?->legal_name ?: ($customer?->company_name ?: ($lead->sender_name ?: 'Sir/Madam'));
+            $orgName = $user->client?->org_name ?: config('mail.from.name', 'Cross Border Command');
+
+            // Escape the text, then keep its line breaks.
+            $bodyHtml = nl2br(e(trim($data['message'])), false);
+
+            $mail = \Illuminate\Support\Facades\Mail::to($to);
+            if ($cc) $mail->cc($cc);
+            $mail->send(new \App\Mail\ComposedEmail(
+                trim($data['subject']), $bodyHtml, $recipient, $orgName, (string) $user->name,
+                [['path' => $pdfPath, 'name' => $filename, 'mime' => 'application/pdf']],
+            ));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Shared price email failed', [
+                'shared_price_id' => $entry->id, 'error' => $e->getMessage(),
+            ]);
+            return response()->json([
+                'status'  => false,
+                'message' => config('app.debug')
+                    ? 'Could not send the quotation email: ' . $e->getMessage()
+                    : 'Could not send the quotation email. Please try again or contact support.',
+            ], 500);
+        } finally {
+            if ($pdfPath) @unlink($pdfPath);
+        }
+
+        return response()->json([
+            'status'  => true,
+            'message' => 'Quotation emailed to ' . implode(', ', $to) . ($cc ? ' (cc ' . implode(', ', $cc) . ')' : ''),
         ]);
     }
 
