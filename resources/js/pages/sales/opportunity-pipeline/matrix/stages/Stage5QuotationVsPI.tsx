@@ -265,7 +265,43 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
   };
 
 
+  const openConvert = (q: QuotationRow) => {
+    if (!q.id) return;
+    if (loading) { toast.info('Please wait', 'Still loading this opportunity’s latest status…'); return; }
+    if (livePi) {
+      setConvertBlocked({ fromQt: q.code ?? '', pi: livePi });
+      return;
+    }
+    setConvertTarget(q);
+    setConvertPreviewCode(null);
+    api.get('/sales/proforma-invoices/preview-code')
+      .then(({ data }) => setConvertPreviewCode(data?.data?.code ?? null))
+      .catch(() => setConvertPreviewCode(null));
+  };
 
+  const confirmConvert = async () => {
+    const q = convertTarget;
+    if (!q || !q.id) return;
+    setConverting(true);
+    try {
+      const { data } = await api.post<{ status: boolean; data?: { code?: string } }>(
+        `/sales/proforma-invoices/from-quotation/${q.id}`,
+      );
+      const code = data?.data?.code ?? 'PI';
+      await fetchAll(true);
+      setDocType('pi');
+      toast.success('Converted to PI', `New proforma invoice ${code} created from ${q.code ?? 'this quotation'}.`);
+      onPiChange?.();
+      void reloadLead?.();
+      setConvertTarget(null);
+    } catch (e: any) {
+      toast.error('Conversion blocked', e?.response?.data?.message ?? 'Could not convert this quotation to a PI.');
+      await fetchAll(true);
+      setConvertTarget(null);
+    } finally {
+      setConverting(false);
+    }
+  };
 
   const onEmail = (kind: DocType, id: number, code: string | null) => email.send(kind, id, {
     body: {},
@@ -417,6 +453,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
       : livePi ? 'A Proforma Invoice already exists — quotations are locked' : signed ? 'Quotation signed — editing locked' : '';
     return (
       <MkActions>
+        <MkAction soft icon={SWAP(null)} label={convertOff || 'Convert to PI'} disabled={anyActing} locked={!!convertOff} onClick={() => explain(convertOff, () => openConvert(q))} />
         {moreAction('quotation', q)}
       </MkActions>
     );
@@ -598,7 +635,17 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
 
 
 
+      {convertTarget && <ConvertPopup quotation={convertTarget} newCode={convertPreviewCode} oppId={header.oppId} oppDate={header.oppDate} busy={converting} onClose={() => setConvertTarget(null)} onConfirm={() => void confirmConvert()} />}
 
+      {convertBlocked && (
+        <ConvertBlockedPopup
+          quotationCode={convertBlocked.fromQt}
+          pi={convertBlocked.pi}
+          sourceCode={quotations.find(q => q.id === convertBlocked.pi.source_quotation_id)?.code ?? undefined}
+          onClose={() => setConvertBlocked(null)}
+          onView={() => { setConvertBlocked(null); setDocType('pi'); }}
+        />
+      )}
 
     </>
   );
@@ -675,7 +722,73 @@ function MoreActionsMenu({ anchorEl, kind, code, signed, onClose, onPick }: {
   );
 }
 
+function ConvertPopup({ quotation, newCode, oppId, oppDate, busy, onClose, onConfirm }: {
+  quotation: QuotationRow; newCode: string | null; oppId: string; oppDate?: string; busy: boolean; onClose: () => void; onConfirm: () => void;
+}) {
+  const [agreed, setAgreed] = useState(false);
+  const [items, setItems] = useState<number | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    api.get<{ data?: { items?: unknown[] } }>(`/sales/quotations/${quotation.id}`)
+      .then(({ data }) => { if (live) setItems(data.data?.items?.length ?? null); })
+      .catch(() => { if (live) setItems(null); });
+    return () => { live = false; };
+  }, [quotation.id]);
 
+  const code = quotation.code ?? `#${quotation.id}`;
+  const pi = newCode ?? 'Auto-generated';
+  const party = (name?: string | null, no?: string | null) => (name ? <MkTwoLine title={<MkClip text={name} max={30} />} sub={no ?? undefined} /> : '');
+  return (
+    <MasterPopup size="medium" formHeader width={900} busy={busy} onClose={onClose} icon={SWAP(22)} title={`Convert Quotation to PI · ${code}`}
+      sub={`Create proforma invoice${newCode ? ` ${newCode}` : ''} — customer, products, pricing & terms carry over.`}
+      footerStart={<MasterPopupNote icon={SWAP(13)}>Converts to <MkCodeChip>{pi}</MkCodeChip></MasterPopupNote>}
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} disabled={!agreed} onClick={onConfirm}>{!busy && SWAP(14)}{busy ? 'Converting…' : 'Convert to PI'}</MasterPopupButton>
+      </>}>
+      <MasterPopupCard icon={SWAP(13)} title="Conversion Summary" sub="Review the details before converting">
+        <div className="so-s5-flow">
+          <div className="so-s5-doc"><small>Quotation</small><b>{code}</b><span>{fmtDate(quotation.created_at)}</span></div>
+          <span className="so-s5-arrow">{MasterIcon.chevronRight(16, 2.6)}</span>
+          <div className="so-s5-doc is-pi"><small>Proforma Invoice</small><b>{pi}</b><span>Draft · {formatDmy(new Date())}</span></div>
+        </div>
+        <InfoGrid>
+          <InfoItem label="Opportunity ID"><MkTwoLine title={oppId} sub={oppDate} /></InfoItem>
+          <InfoItem label="Customer">{party(quotation.customer?.company_name, quotation.customer?.customer_code)}</InfoItem>
+          <InfoItem label="Consignee">{party(quotation.consignee?.company_name, quotation.consignee?.consignee_code)}</InfoItem>
+          <InfoItem label="Document Type"><MkTwoLine title={titleCase(quotation.doc_type)} sub={ccyCode(quotation.currency)} /></InfoItem>
+          <InfoItem label="Products"><MkTwoLine title={items === undefined ? '…' : items ?? '—'} sub={items === 1 ? 'line item' : 'line items'} /></InfoItem>
+          <InfoItem label="Grand Total"><MkTwoLine title={`${ccyCode(quotation.currency)} ${fmtNum(quotation.grand_total)}`} sub="carried to PI" /></InfoItem>
+        </InfoGrid>
+        <div className="so-s5-ok">
+          <MasterCheck checked={agreed} disabled={busy} onChange={setAgreed}>
+            <b>I confirm the conversion</b>
+            <small>A proforma invoice will be created from {code} with the same customer, consignee, products, pricing and terms. The quotation can be converted only once.</small>
+          </MasterCheck>
+        </div>
+      </MasterPopupCard>
+    </MasterPopup>
+  );
+}
+
+function ConvertBlockedPopup({ quotationCode, pi, sourceCode, onClose, onView }: { quotationCode: string; pi: PIRow; sourceCode?: string; onClose: () => void; onView: () => void }) {
+  return (
+    <MasterPopup size="medium" formHeader width={640} onClose={onClose} icon={MasterIcon.warning(22, 2)} title="Conversion Not Allowed" sub="Only one PI is permitted per lead"
+      footer={<>
+        <MasterPopupButton onClick={onClose}>Close</MasterPopupButton>
+        <MasterPopupButton primary onClick={onView}>View Existing PI{MasterIcon.chevronRight(13, 2.6)}</MasterPopupButton>
+      </>}>
+      <MasterPopupCard icon={MasterIcon.file(13)} title="Existing Proforma Invoice" sub="A Proforma Invoice already exists for this lead">
+        <InfoGrid>
+          <InfoItem label="PI Number"><MkCode code={pi.code ?? `#${pi.id}`} /></InfoItem>
+          <InfoItem label="Created On">{fmtDate(pi.created_at)}</InfoItem>
+          <InfoItem label="From Quotation">{sourceCode ? <MkCode code={sourceCode} /> : ''}</InfoItem>
+        </InfoGrid>
+      </MasterPopupCard>
+      <MasterPopupInfo icon={MasterIcon.info(13)} title="Note"><span className="mk-pop-info__i"><span>To create a new Proforma Invoice from <b>{quotationCode || 'this quotation'}</b>, edit the existing PI from the Proforma Invoice tab.</span></span></MasterPopupInfo>
+    </MasterPopup>
+  );
+}
 
 export const TROPHY = (size: number) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
