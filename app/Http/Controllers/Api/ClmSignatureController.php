@@ -1655,6 +1655,9 @@ class ClmSignatureController extends Controller
                     'pdf_emailed'          => $pdfEmailed,
                 ],
             ]);
+        } catch (\Illuminate\Http\Exceptions\HttpResponseException $e) {
+            // A planned answer (e.g. 422 "not a contact person"), not a failure: return it as it is.
+            return $e->getResponse();
         } catch (\Throwable $e) {
             Log::error('CLM sales-doc send failed', [
                 'error'   => $e->getMessage(),
