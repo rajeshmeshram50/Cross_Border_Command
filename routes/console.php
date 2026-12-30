@@ -16,3 +16,7 @@ Schedule::command('backup:email')
     ->dailyAt('02:00')
     ->withoutOverlapping();
 
+
+Schedule::command('sales:reminder-alerts')
+    ->everyMinute()
+    ->withoutOverlapping();

@@ -41,6 +41,10 @@ class SalesTodoController extends Controller
                 $q->where('status', $status);
             }
         }
+        /* Exact opportunity: only this opportunity's reminders (search below also matches subject and remark). */
+        if (($opp = trim((string) $request->query('opp_id', ''))) !== '') {
+            $q->where('opp_id', $opp);
+        }
         if ($search = trim((string) $request->query('search', ''))) {
             $q->where(function ($w) use ($search) {
                 $w->where('subject', 'ilike', "%{$search}%")
@@ -63,19 +67,27 @@ class SalesTodoController extends Controller
         [$clientId, $branchId] = $this->resolveOwnership($user);
         $employeeId = $user->employee_id;
 
-        $row = SalesReminder::create([
-            'client_id'          => $clientId,
-            'branch_id'          => $branchId,
-            'created_by_user_id' => $user->id,
-            'employee_id'        => $employeeId,
-            'opp_id'             => $data['opp_id'] ?? null,
-            'opp_date'           => $data['opp_date'] ?? null,
-            'subject'            => $data['subject'],
-            'set_date'           => $data['set_date'],
-            'tat'                => $data['tat'] ?? '24 Hours',
-            'remark'             => $data['remark'] ?? null,
-            'status'             => $data['status'] ?? SalesReminder::STATUS_IN_PROGRESS,
-        ]);
+        \App\Support\SalesModuleAccess::authorize($user, 'can_add', \App\Support\SalesModuleAccess::WORKPLACE);
+
+        $row = DB::transaction(function () use ($user, $data, $clientId, $branchId, $employeeId) {
+            return SalesReminder::create([
+                'client_id'           => $clientId,
+                'branch_id'           => $branchId,
+                'created_by_user_id'  => $user->id,
+                'employee_id'         => $employeeId,
+                'code'                => $this->nextReminderCode($clientId, $branchId),
+                'opp_id'              => $data['opp_id'] ?? null,
+                'opp_date'            => $data['opp_date'] ?? null,
+                'subject'             => $data['subject'],
+                'set_date'            => $data['set_date'],
+                'due_time'            => $data['due_time'] ?? null,
+                'early_alert_minutes' => $data['early_alert_minutes'] ?? null,
+                'tat'                 => $data['tat'] ?? '24 Hours',
+                'remark'              => $data['remark'] ?? null,
+                'notes'               => $data['notes'] ?? null,
+                'status'              => $data['status'] ?? SalesReminder::STATUS_IN_PROGRESS,
+            ]);
+        });
 
         if ($request->hasFile('attachment')) {
             [$path, $orig] = $this->storeAttachment($request->file('attachment'), $clientId, 'reminder', $row->id);
@@ -91,6 +103,7 @@ class SalesTodoController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
+        \App\Support\SalesModuleAccess::authorize($user, 'can_edit', \App\Support\SalesModuleAccess::WORKPLACE);
         $row = $this->findReminderOrFail($user, $id);
         $data = $this->validateReminderPayload($request, $id);
 
@@ -99,10 +112,19 @@ class SalesTodoController extends Controller
             'opp_date' => array_key_exists('opp_date', $data) ? $data['opp_date'] : $row->opp_date,
             'subject'  => $data['subject']  ?? $row->subject,
             'set_date' => $data['set_date'] ?? $row->set_date,
+            'due_time' => array_key_exists('due_time', $data) ? $data['due_time'] : $row->due_time,
+            'early_alert_minutes' => array_key_exists('early_alert_minutes', $data) ? $data['early_alert_minutes'] : $row->early_alert_minutes,
             'tat'      => $data['tat']      ?? $row->tat,
             'remark'   => array_key_exists('remark', $data) ? $data['remark'] : $row->remark,
+            'notes'    => array_key_exists('notes', $data) ? $data['notes'] : $row->notes,
             'status'   => $data['status']   ?? $row->status,
         ]);
+        if (!$row->code) $row->code = $this->nextReminderCode($row->client_id, $row->branch_id);
+        /* A new date, time or early alert re-arms the alerts. */
+        if ($row->isDirty(['set_date', 'due_time', 'early_alert_minutes'])) {
+            $row->notified_at = null;
+            $row->early_notified_at = null;
+        }
 
         if ($request->hasFile('attachment')) {
             $old = $row->attachment_path;
@@ -122,6 +144,7 @@ class SalesTodoController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
+        \App\Support\SalesModuleAccess::authorize($user, 'can_edit', \App\Support\SalesModuleAccess::WORKPLACE);
         $row = $this->findReminderOrFail($user, $id);
 
         $data = $request->validate([
@@ -136,6 +159,7 @@ class SalesTodoController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
 
+        \App\Support\SalesModuleAccess::authorize($user, 'can_delete', \App\Support\SalesModuleAccess::WORKPLACE);
         $row = $this->findReminderOrFail($user, $id);
         if ($row->attachment_path) {
             Storage::disk('public')->delete($row->attachment_path);
@@ -546,8 +570,11 @@ class SalesTodoController extends Controller
             'opp_date'   => 'nullable|date',
             'subject'    => ['required','string','max:255', $this->safeTextRule(3, 255)],
             'set_date'   => ['required','date'],
+            'due_time'   => ['nullable','date_format:H:i'],
+            'early_alert_minutes' => ['nullable','integer', Rule::in(SalesReminder::EARLY_ALERTS)],
             'tat'        => 'required|string|max:60',
             'remark'     => 'nullable|string|max:2000',
+            'notes'      => 'nullable|string|max:2000',
             'status'     => ['nullable', Rule::in(SalesReminder::STATUSES)],
             'attachment' => 'nullable|file|max:' . self::ATTACH_MAX_KB . '|mimes:' . self::ATTACH_MIMES,
         ]);
@@ -877,6 +904,17 @@ class SalesTodoController extends Controller
             [$user->client_id, ...$seedBindings, $user->client_id, $uid]
         );
         return $this->reportIds[$uid] = array_map(fn ($r) => (int) $r->id, $rows);
+    }
+
+    /** REM-001, REM-002 ... per client and branch; the client row lock keeps two saves from taking one number. */
+    private function nextReminderCode(?int $clientId, ?int $branchId): string
+    {
+        if ($clientId) DB::table('clients')->where('id', $clientId)->lockForUpdate()->first();
+        $q = SalesReminder::withTrashed()->where('code', 'like', 'REM-%');
+        if ($clientId !== null) $q->where('client_id', $clientId); else $q->whereNull('client_id');
+        if ($branchId !== null) $q->where('branch_id', $branchId); else $q->whereNull('branch_id');
+        $max = (int) $q->selectRaw("MAX(CAST(NULLIF(REGEXP_REPLACE(code, '\\D', '', 'g'), '') AS INTEGER)) AS n")->value('n');
+        return 'REM-' . str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
     }
 
     private function allocateMeetingCode(string $type, ?int $clientId, ?int $branchId): string
