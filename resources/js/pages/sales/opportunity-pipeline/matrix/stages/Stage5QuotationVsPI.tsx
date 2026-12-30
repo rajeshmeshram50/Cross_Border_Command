@@ -763,6 +763,7 @@ function MoreActionsMenu({ anchorEl, kind, code, signed, onClose, onPick }: {
           {item(eye, 'View Without Signature', 'Unsigned copy', 'view', false)}
           <i className="so-s5-sep" />
           {item(download, 'Download With Signature', 'PDF · signed & stamped', 'download', true, !signed)}
+          {item(download, 'Download Without Signature', 'PDF · unsigned', 'download', false)}
           <i className="so-s5-sep" />
         </>
       )}
