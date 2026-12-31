@@ -78,9 +78,10 @@ export function ProductsStep(props: {
   homeStateCode: string;
   customerSegments: string[];
   customerSegmentIds?: number[];
+  showMissing: boolean;
 }) {
   const { form, products, setProducts, removeProduct, draft, setDraft, addProduct, charges, setCharges, subTotal, grandTotal,
-          productOptions, productsRaw, loadingProducts, homeStateCode, customerSegments, customerSegmentIds } = props;
+          productOptions, productsRaw, loadingProducts, homeStateCode, customerSegments, customerSegmentIds, showMissing } = props;
   const toast = useToast();
 
   const [allowedProductIds, setAllowedProductIds] = useState<Set<number> | null>(null);
@@ -285,7 +286,7 @@ export function ProductsStep(props: {
     );
   }
 
-  const noProducts = products.length === 0 && !anyProductsLoading && !draft.name;
+  const noProducts = showMissing && products.length === 0 && !anyProductsLoading && !draft.name;
 
   return (
     <>

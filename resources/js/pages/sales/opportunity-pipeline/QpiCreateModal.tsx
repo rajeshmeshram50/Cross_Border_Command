@@ -201,6 +201,7 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
   const [shut, setShut] = useState<Partial<Record<SectionKey, boolean>>>({});
   const [form, setForm] = useState<BasicFormState>(() => seed ?? seedForm(initialOpp, source));
   const [basicErrors, setBasicErrors] = useState<Set<string>>(new Set());
+  const [productsMissing, setProductsMissing] = useState(false);
   const [docChecking, setDocChecking] = useState(false);
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [terms, setTerms] = useState('');
@@ -288,6 +289,7 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
     if (busy) return;
     const errs = basicFormErrors(form);
     setBasicErrors(errs);
+    setProductsMissing(products.length === 0);
     if (errs.size > 0) { showBasicErrors(errs); return; }
     if (products.length === 0) { toast.error('No products', 'Add at least one line item.'); return; }
     if (products.some(p => !(p.qty > 0 && p.rate > 0))) { toast.error('Quantity and rate required', 'Every product needs a quantity and rate above 0.'); return; }
@@ -436,6 +438,7 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
             homeStateCode={masters.homeStateCode}
             customerSegments={splitSegmentNames(customerRow?.segment)}
             customerSegmentIds={customerRow?.segmentIds}
+            showMissing={productsMissing}
           />
           )}
         </QpiSection>
