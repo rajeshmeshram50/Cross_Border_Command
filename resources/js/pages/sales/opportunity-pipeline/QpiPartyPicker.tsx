@@ -31,7 +31,7 @@ const partyOpt = (p: Party, group: string, keywords?: string | null): MasterPick
   ],
 });
 
-const initialsOf = (name: string) => name.split(/[\s—-]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+export const initialsOf = (name: string) => name.split(/[\s—-]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 
 const withValue = (opts: MasterPickOption[], value: string) =>
   value && !opts.some(o => o.value === value) ? [...opts, { value, title: value }] : opts;
