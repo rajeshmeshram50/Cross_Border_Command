@@ -715,6 +715,7 @@ html:root:not([data-bs-theme="dark"]) .so-asg-menu .so-asg-owner { color: #b4530
 html:root[data-bs-theme="dark"] .so-asg-menu .mk-pick__av::after { border-color: var(--mk-d-card); }
 html body:has(.so-page, .smd-root) .mk-pop .mk-f__box:has(> textarea) > .mk-f__count { position: static; display: block; margin-top: 8px; text-align: right; font-size: 10.5px; color: #94a3b8; }
 html body:has(.so-page, .smd-root) .mk-pop .mk-f__box:has(> .mk-f__count) > textarea.mk-input { padding-bottom: 10px; }
+html body:has(.so-page, .smd-root) :is(.mk-pop, .smd-root) :is(.mk-pick__one > b, .mk-pick__one-t > b, .mk-select:not(.mk-price .mk-select) .master-select-value-text):not(.qpi-drawer *) { font-weight: 500; }
 html:not([data-bs-theme="dark"]) body:has(.smd-root) .mk-pop.mk-mt-red .mk-pop-btn--ghost { color: #9f1239; }
 html:root .so-rfq-emp { border-color: #cfeef5; border-radius: 16px; box-shadow: 0 24px 48px -24px rgba(8, 60, 80, .45), 0 4px 12px -6px rgba(8, 145, 178, .2); }
 html:root .so-rfq-emp .mk-pick__gh { display: none; }
