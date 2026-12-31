@@ -901,8 +901,11 @@ class CtcContractController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
+        // Same branch scope as the CTC list: the user's own branch, else the branch picked in the switcher.
+        $branchFilter = ($user->branch_id ?: null) ?: ($request->integer('branch_id') ?: null);
         $base = CtcContract::select(CtcContract::LIST_COLUMNS)->with('agreementType:id,code,name')
             ->where('client_id', $user->client_id)
+            ->when($branchFilter, fn($q) => $q->where('branch_id', $branchFilter))
             ->where('created_by', $user->id);
         $base = $this->applySearch($base, $request)->orderByDesc('id');
 
@@ -927,8 +930,11 @@ class CtcContractController extends Controller
         if (!$user) abort(401);
         $email = strtolower((string) $user->email);
         $name  = $user->name ?? '';
+        // Same branch scope as the CTC list: the user's own branch, else the branch picked in the switcher.
+        $branchFilter = ($user->branch_id ?: null) ?: ($request->integer('branch_id') ?: null);
         $q = CtcContract::select(array_merge(CtcContract::LIST_COLUMNS, ['versions']))->with('agreementType:id,code,name')
             ->where('client_id', $user->client_id)
+            ->when($branchFilter, fn($q) => $q->where('branch_id', $branchFilter))
             ->where(function ($w) use ($email) {
                 $w->whereJsonContains('approver_emails', $email)
                     ->orWhere('primary_approver_email', $email);
