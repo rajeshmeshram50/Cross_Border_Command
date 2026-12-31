@@ -78,6 +78,7 @@
 .qpi-drawer { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; -webkit-user-select: text; user-select: text; }
 .qpi-drawer > * { flex: 0 0 auto; }
 .qpi-drawer :is(input.mk-input, .mk-pick__one > b, .mk-auto__in) { font-weight: 600; }
+.qpi-drawer .mk-pick__one.is-code1 > .mk-pick__one-ic { order: -2; flex: 0 0 24px; width: 24px; height: 24px; border-radius: 7px; font-size: 9.5px; font-weight: 800; }
 .qpi-drawer.is-busy { pointer-events: none; user-select: none; opacity: .55; transition: opacity .15s ease; }
 
 .qpi-box { position: relative; overflow: hidden; border: 1px solid var(--mk-line); border-radius: 16px; background: var(--mk-surface); font-family: 'DM Sans', system-ui, sans-serif; box-shadow: var(--mk-shadow-card); }

@@ -31,6 +31,8 @@ const partyOpt = (p: Party, group: string, keywords?: string | null): MasterPick
   ],
 });
 
+const initialsOf = (name: string) => name.split(/[\s—-]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+
 const withValue = (opts: MasterPickOption[], value: string) =>
   value && !opts.some(o => o.value === value) ? [...opts, { value, title: value }] : opts;
 
@@ -38,9 +40,11 @@ function PartyPicker({ noun, value, options, loading, disabled, placeholder, onP
   noun: string; value: string; options: MasterPickOption[]; loading: boolean; disabled?: boolean; placeholder: string;
   onPick: (value: string) => void;
 }) {
+  const picked = value ? options.find(o => o.value === value) : undefined;
   return (
     <MasterPicker
-      single flat keys searchCount hideCount
+      single flat keys searchCount hideCount showIcon codeFirst
+      chipIcon={picked?.code ? initialsOf(picked.title) : undefined}
       menuMinWidth={620}
       menuStart
       noun={noun}
