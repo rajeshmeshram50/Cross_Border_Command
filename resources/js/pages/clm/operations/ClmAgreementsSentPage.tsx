@@ -207,25 +207,25 @@ export default function ClmAgreementsSentPage() {
   const clarType = clarRow ? (clarRow.type ?? basics[clarRow.dbId]?.type ?? extra[clarRow.dbId]?.type) : undefined;
 
   const columns: MasterColumn<SentRow>[] = [
-    { key: 'sr', label: 'Sr. No', width: 60, align: 'left', render: (_r, i) => <MkSr n={pg.start + i + 1} /> },
-    { key: 'code', label: 'CTC ID', width: 104,
+    { key: 'sr', label: 'Sr. No', width: 58, align: 'left', render: (_r, i) => <MkSr n={pg.start + i + 1} /> },
+    { key: 'code', label: 'CTC ID', width: 98,
       render: r => <MkCode code={r.id} date={dashDate(r.date)} dateTitle="Sent for internal approval on" /> },
-    { key: 'title', label: 'Contract Title', width: 300, align: 'left',
+    { key: 'title', label: 'Contract Title', width: 363, align: 'left',
       render: r => (
         <MkEntity size="lg" icon={IC.doc} title={r.title || 'Untitled contract'} maxChars={34}>
           <MkSubLine icon={IC.send}>Sent {dashDate(r.date)}{(r.version ?? extra[r.dbId]?.version) ? ` · Contract V${r.version ?? extra[r.dbId]?.version}` : ''}</MkSubLine>
         </MkEntity>
       ) },
-    { key: 'type', label: 'Agreement Type', width: 210, align: 'left',
+    { key: 'type', label: 'Agreement Type', width: 175, align: 'left',
       render: r => {
         const type = r.type ?? basics[r.dbId]?.type ?? extra[r.dbId]?.type;
         return <CtcTypeCell type={type} code={typeCodeOf(r) || (type ? typeCodes[type.trim().toLowerCase()] : undefined)} />;
       } },
-    { key: 'cps', label: 'Counterparties', width: 280, align: 'left',
+    { key: 'cps', label: 'Counterparties', width: 296, align: 'left',
       render: r => <CtcPartyCell names={r.cp} labeled={r.cpLabeled} extra={extra[r.dbId]} onMore={() => setCpsFor(r)} /> },
-    { key: 'org', label: 'Our Organization', width: 220, align: 'left', render: r => <CtcOrgCell org={r.org} /> },
-    { key: 'term', label: 'Effective From & End Date', width: 190, render: r => <CtcTermCell from={r.effDate} to={r.endDate} /> },
-    { key: 'appr', label: 'Internal Approval Status', width: 190,
+    { key: 'org', label: 'Our Organization', width: 258, align: 'left', render: r => <CtcOrgCell org={r.org} /> },
+    { key: 'term', label: 'Effective From & End Date', width: 192, render: r => <CtcTermCell from={r.effDate} to={r.endDate} /> },
+    { key: 'appr', label: 'Internal Approval Status', width: 191,
       render: r => {
         const list = r.approvers ?? [];
         return (
@@ -236,7 +236,7 @@ export default function ClmAgreementsSentPage() {
             onOpen={() => setApprFor(r)} />
         );
       } },
-    { key: 'act', label: 'Action', width: 200,
+    { key: 'act', label: 'Action', width: 235,
       render: r => {
         const why = lockWhy(r);
         const n = (r.clarifications ?? []).length;

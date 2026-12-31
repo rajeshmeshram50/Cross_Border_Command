@@ -287,8 +287,8 @@ export default function ClmAgreementsToApprovePage() {
   }, [menuFor]);
 
   const columns: MasterColumn<AtaRow>[] = [
-    { key: 'sr', label: 'Sr. No', width: 60, align: 'left', render: (_r, i) => <MkSr n={pg.start + i + 1} /> },
-    { key: 'code', label: 'CTC ID', width: 124,
+    { key: 'sr', label: 'Sr. No', width: 58, align: 'left', render: (_r, i) => <MkSr n={pg.start + i + 1} /> },
+    { key: 'code', label: 'CTC ID', width: 129,
       render: r => (
         <span className="ata-idc">
           <MkCode code={r.id} date={dateTimeParts(r.date).date} dateTitle="Sent to you for internal approval on" />
@@ -303,18 +303,18 @@ export default function ClmAgreementsToApprovePage() {
           })()}
         </span>
       ) },
-    { key: 'title', label: 'Contract Title', width: 300, align: 'left',
+    { key: 'title', label: 'Contract Title', width: 304, align: 'left',
       render: r => (
         <MkEntity size="lg" icon={IC.doc} title={r.title || 'Untitled contract'} maxChars={34}>
           <MkSubLine icon={IC.inbox}>From {r.createdBy || '—'} · {dateTimeParts(r.date).date}</MkSubLine>
         </MkEntity>
       ) },
-    { key: 'type', label: 'Agreement Type', width: 210, align: 'left',
+    { key: 'type', label: 'Agreement Type', width: 174, align: 'left',
       render: r => { const i = infoOf(r); return <CtcTypeCell type={i.type} code={i.typeCode} />; } },
-    { key: 'cps', label: 'Counterparties', width: 280, align: 'left',
+    { key: 'cps', label: 'Counterparties', width: 294, align: 'left',
       render: r => { const i = infoOf(r); return <CtcPartyCell names={i.names} labeled={i.labeled} extra={extra[r.dbId]} onMore={() => setCpsFor(r)} />; } },
-    { key: 'org', label: 'Our Organization', width: 220, align: 'left', render: r => <CtcOrgCell org={infoOf(r).org} /> },
-    { key: 'term', label: 'Effective From & End Date', width: 190,
+    { key: 'org', label: 'Our Organization', width: 257, align: 'left', render: r => <CtcOrgCell org={infoOf(r).org} /> },
+    { key: 'term', label: 'Effective From & End Date', width: 191,
       render: r => { const i = infoOf(r); return <CtcTermCell from={i.from} to={i.to} />; } },
     { key: 'appr', label: 'Internal Approval Status', width: 190,
       render: r => {
@@ -330,7 +330,7 @@ export default function ClmAgreementsToApprovePage() {
           </span>
         );
       } },
-    { key: 'act', label: 'Action', width: 290,
+    { key: 'act', label: 'Action', width: 269,
       render: r => {
         const open = r.status === 'pending' || r.status === 'clarification';
         const n = (r.clarifications ?? []).length;
