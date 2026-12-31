@@ -40,7 +40,7 @@ const cpCode = (p: CtcSignatoryParty, j: number) => `${p.code || 'CP'}-CP${j + 1
 const Meta = ({ c }: { c: CtcSignContact }) => (
   <span className="esp-meta">
     <span>{I.brief}{c.title || 'Authorised Signatory'}</span><i />
-    <span>{I.mail}{c.email || '—'}</span>
+    <span title={c.email || undefined}>{I.mail}{c.email || '—'}</span>
     {c.phone && <><i /><span>{I.phone}{c.phone}</span></>}
   </span>
 );
