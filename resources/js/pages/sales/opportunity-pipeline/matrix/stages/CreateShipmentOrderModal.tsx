@@ -101,6 +101,7 @@ export default function CreateShipmentOrderModal({ leadId, context, onClose, onC
   const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
   const [saving, setSaving] = useState(false);
   const [code, setCode] = useState('');
+  const [unloadPorts, setUnloadPorts] = useState<Option[]>([]);
 
   const clear = (k: Key) => setErrors(p => (p[k] ? { ...p, [k]: undefined } : p));
   const put = (k: keyof Form) => (v: unknown) => { setF(p => ({ ...p, [k]: String(v ?? '') })); clear(k); };
@@ -112,6 +113,19 @@ export default function CreateShipmentOrderModal({ leadId, context, onClose, onC
       .catch(() => { if (live) setCode('—'); });
     return () => { live = false; };
   }, [leadId, context.piId]);
+
+  useEffect(() => {
+    if (domestic) return;
+    let live = true;
+    api.get<{ code?: string | null; name?: string | null }[] | { data?: { code?: string | null; name?: string | null }[] }>('/master/port_of_discharge')
+      .then(({ data }) => {
+        const rows = Array.isArray(data) ? data : data?.data ?? [];
+        const labels = [...new Set(rows.map(p => [p.code, p.name].filter(Boolean).join(' – ')).filter(Boolean))];
+        if (live) setUnloadPorts(labels.map(label => ({ value: label, label })));
+      })
+      .catch((err: any) => { if (live && err?.response?.status !== 403) toast.error('Ports not loaded', 'Could not load the ports of unloading. Reopen the form to try again.'); });
+    return () => { live = false; };
+  }, [domestic]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const LABELS: Record<Key, string> = {
     liability: 'Shipping Liability', cold: 'Cold Chain', zip: domestic ? 'PIN Code' : 'Zip Code',
@@ -273,7 +287,7 @@ export default function CreateShipmentOrderModal({ leadId, context, onClose, onC
                 <>
                   {select('inco', masters.incoterms)}
                   {select('pol', masters.ports)}
-                  {select('pou', masters.ports)}
+                  {select('pou', unloadPorts)}
                   {text('dest', 'City, Country')}
                   {select('origin', masters.countries, false)}
                 </>
