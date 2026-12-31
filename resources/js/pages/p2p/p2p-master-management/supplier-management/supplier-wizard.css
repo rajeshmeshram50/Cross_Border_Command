@@ -156,10 +156,15 @@
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-auto .avm-input.avm-auto-input:placeholder-shown { border-color: #dfeaf0; background: #f6fafb; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-auto .avm-input.avm-auto-input::placeholder { color: #94a3b8; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-auto-pill {
-  padding: 3px 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 17px;
+  padding: 0 8px;
   background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
-  font-size: 8.5px;
-  letter-spacing: .1em;
+  box-shadow: 0 3px 8px rgba(8, 145, 178, .35);
+  font: 700 8.5px/1.2 var(--font-sans);
+  letter-spacing: .05em;
 }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-auto:has(.avm-auto-input:placeholder-shown) .avm-auto-pill { background: #cbd5e1; }
 
