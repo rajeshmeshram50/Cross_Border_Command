@@ -24,6 +24,8 @@ export type MasterPickOption = {
   keywords?: string;
   end?: ReactNode;
   off?: string;
+  /** Selected and cannot be removed: no untick, no remove (x), kept by Clear. The text is its tooltip. */
+  keep?: string;
 };
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
@@ -146,13 +148,16 @@ export function MasterPicker({ options, chipOwnIcon, selected, onChange, placeho
   const more = !!pageSize && shown < list.length;
   const serverMore = !!onMore && !!onSearch && total != null && total > list.length;
   const allOn = list.length > 0 && list.every(o => selected.includes(o.value));
+  const kept = options.filter(o => o.keep && selected.includes(o.value)).map(o => o.value);
+  const clear = () => onChange(kept);
   const toggle = (v: string) => {
     if (!selected.includes(v) && options.find(o => o.value === v)?.off) return;
+    if (selected.includes(v) && options.find(o => o.value === v)?.keep) return;
     if (single) { onChange(selected.length === 1 && selected[0] === v ? [] : [v]); setOpen(false); return; }
     onChange(selected.includes(v) ? selected.filter(x => x !== v) : [...selected, v]);
   };
   const toggleAll = () => onChange(allOn
-    ? selected.filter(v => !list.some(o => o.value === v))
+    ? selected.filter(v => kept.includes(v) || !list.some(o => o.value === v))
     : [...selected, ...list.filter(o => !o.off).map(o => o.value).filter(v => !selected.includes(v))]);
 
   const place = () => {
@@ -312,7 +317,7 @@ export function MasterPicker({ options, chipOwnIcon, selected, onChange, placeho
                 <b>{picked.length} {picked.length === 1 ? noun : pluralOf(noun)} selected</b>
                 {locked
                   ? <span className="mk-pick__lock">{LOCK}{locked}</span>
-                  : <MkTextButton tone="red" onClick={() => onChange([])}>Clear all</MkTextButton>}
+                  : <MkTextButton tone="red" onClick={clear}>Clear all</MkTextButton>}
               </div>
               <div className="mk-pick__sel">
                 {picked.map(o => (
@@ -320,7 +325,9 @@ export function MasterPicker({ options, chipOwnIcon, selected, onChange, placeho
                     <span className={cx('mk-pick__av mk-pick__av--sm', o.icon != null && 'is-ico')}>{o.icon ?? initialsOf(o)}</span>
                     <div className="mk-pick__b"><Title o={o} /><Meta o={o} /></div>
                     <Status o={o} />
-                    {!locked && <button type="button" className="mk-pick__rm" aria-label={`Remove ${o.title}`} onClick={() => toggle(o.value)}>{X}</button>}
+                    {!locked && (o.keep
+                      ? <span className="mk-pick__lock" title={o.keep}>{LOCK}</span>
+                      : <button type="button" className="mk-pick__rm" aria-label={`Remove ${o.title}`} onClick={() => toggle(o.value)}>{X}</button>)}
                   </div>
                 ))}
               </div>
@@ -398,7 +405,7 @@ export function MasterPicker({ options, chipOwnIcon, selected, onChange, placeho
           {footer && !single && (
             <div className="mk-pick__ft">
               <span className="mk-pick__ft-n"><b>{picked.length}</b> selected</span>
-              {picked.length > 0 && <button type="button" className="mk-pick__ft-clr" onClick={() => onChange([])}>Clear</button>}
+              {picked.length > 0 && <button type="button" className="mk-pick__ft-clr" onClick={clear}>Clear</button>}
               <MasterHeaderButton className="mk-pick__done" onClick={() => setOpen(false)}>{CHECK}Done</MasterHeaderButton>
             </div>
           )}
