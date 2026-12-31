@@ -947,15 +947,15 @@ function Stage1(p: {
                 <div className="cfm-sec"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>Agreement</span></div>
                 <MasterFormGrid cols={2}>
                   <MasterField label="Agreement Type" required error={errors.type && !p.agType ? 'Agreement type is required' : undefined} onAdd={prevLocked ? undefined : p.onAddAgType} addTitle="Add Agreement Type">
-                    <MasterPicker single showIcon flat snug hideCount pageSize={50} noun="type" menuMinWidth={460}
+                    <MasterPicker single showIcon flat snug softCode hideCount pageSize={50} noun="type" menuMinWidth={460}
                       menuClassName="ctc-pick-menu" groupIcon={AG_TYPE_ICO} chipIcon={AG_TYPE_ICO}
                       options={[...p.agTypes].sort((x, y) => Number(!!x.off) - Number(!!y.off)).map(o => ({
                         ...(o.off ? { off: `${o.fullLabel ?? o.value} · Inactive in the master · cannot be selected` } : {}),
                         value: o.value, title: o.fullLabel ?? o.value, code: o.code,
                         icon: AG_TYPE_ICO,
                         meta: [
-                          { icon: MasterIcon.user(), text: o.by ?? '' },
-                          { icon: MasterIcon.link(), text: o.used ? `${o.used} agreement${o.used > 1 ? 's' : ''} linked` : 'Not linked yet' },
+                          { icon: MasterIcon.user(), text: o.by ? `Created by ${o.by}` : '' },
+                          { text: o.used ? `${o.used} agreement${o.used > 1 ? 's' : ''} linked` : 'Not linked yet' },
                         ],
                         keywords: [o.code, o.by].filter(Boolean).join(' '),
                       }))}
@@ -963,7 +963,7 @@ function Stage1(p: {
                       placeholder={p.agTypesLoading ? 'Loading…' : (p.agTypes.length ? 'Select Agreement Type' : 'No agreement types in master')}
                       groupTitle="Agreement types · Agreement Type Master" searchPlaceholder="Search agreement type name or code" loading={p.agTypesLoading} disabled={prevLocked} />
                   </MasterField>
-                  <MasterField label="Agreement Title" required count={{ len: p.agTitle.length, max: AG_TITLE_MAX }} error={errors.title && !p.agTitle.trim() ? 'Agreement title is required' : (p.agTitle.length >= AG_TITLE_MAX ? `Agreement title cannot exceed ${AG_TITLE_MAX} characters.` : undefined)}>
+                  <MasterField label="Agreement Title" required extra={<span className={`mk-f__count ctc-cnt${p.agTitle.length >= AG_TITLE_MAX ? ' is-full' : ''}`}><b>{p.agTitle.length.toLocaleString('en-IN')}</b>/<b>{AG_TITLE_MAX.toLocaleString('en-IN')}</b></span>} error={errors.title && !p.agTitle.trim() ? 'Agreement title is required' : (p.agTitle.length >= AG_TITLE_MAX ? `Agreement title cannot exceed ${AG_TITLE_MAX} characters.` : undefined)}>
                     <MasterInput value={p.agTitle} onChange={e => p.setAgTitle(e.target.value.slice(0, AG_TITLE_MAX))} maxLength={AG_TITLE_MAX} readOnly={prevLocked} placeholder="e.g. Annual Supply Agreement — FY 2027" />
                   </MasterField>
                 </MasterFormGrid>
