@@ -47,7 +47,9 @@ const CASE_ICON = icon(<><rect x="2" y="7" width="20" height="14" rx="2" /><path
 const OFFICE_ICON = icon(<><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01" /></>, 11);
 
 
-const LEADER = /\b(lead|leader|head)\b/i;
+const LEADER = /\b(lead|leader|head|hod|chief|director|ceo|(?<!account )manager)\b/i;
+const LEADER_LEVEL = /\b(leader|head|hod|director|ceo)\b/i;
+const isLeader = (p: Person) => LEADER.test(p.role ?? '') || LEADER_LEVEL.test(p.designation ?? '');
 const share = (part: number, whole: number) => (whole > 0 ? Math.round((100 * part) / whole) : 0);
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
@@ -58,7 +60,7 @@ function personCell(p: Person) {
         extra={
           <>
             {p.code && <MkTag>{p.code}</MkTag>}
-            {p.role && <MkPill tone="cyan" icon={LEADER.test(p.role) ? I.star(11, 2.3) : I.user(11, 2.3)} title={p.ancillary ? `Ancillary role: ${p.ancillary}` : undefined}>{p.role}</MkPill>}
+            {p.role && <MkPill tone="cyan" icon={isLeader(p) ? I.star(11, 2.3) : I.user(11, 2.3)} title={p.ancillary ? `Ancillary role: ${p.ancillary}` : undefined}>{p.role}</MkPill>}
             {p.active === false && <MkPill tone="red" title="This user is deactivated. Reassign their leads.">Inactive</MkPill>}
           </>
         }>
