@@ -159,3 +159,6 @@
 .cdcl-search .cdcl-search__x:hover { background: #cffafe; color: #0e7490; }
 [data-bs-theme="dark"] .cdcl-search .cdcl-search__x { color: #67e8f9; background: rgba(34, 211, 238, .12); }
 .cdcl-search .cdcl-search__x svg { color: inherit; }
+
+/* CTC (CS-4251 / CS-4267): Clause Library buttons at 11.5px. */
+.cdcl--ctc .cdcl-fbtn, .cdcl--ctc .cdcl-btn { font-size: 11.5px; }

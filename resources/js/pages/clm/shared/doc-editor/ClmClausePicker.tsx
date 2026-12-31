@@ -85,12 +85,14 @@ const USE_OPTIONS: { value: DraftUse; label: string }[] = [
 type Props = {
   docCode?: string;
   docKind: string;
+  /** CTC button sizes (11.5px); other modules keep theirs. */
+  ctc?: boolean;
   documentHtml: string;
   onInsert: (html: string) => void;
   onClose: () => void;
 };
 
-export default function ClmClausePicker({ docCode, docKind, documentHtml, onInsert, onClose }: Props) {
+export default function ClmClausePicker({ docCode, docKind, documentHtml, onInsert, onClose, ctc = false }: Props) {
   const toast = useToast();
   const [q, setQ] = useState('');
   const [qd, setQd] = useState('');
@@ -224,7 +226,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
   const host = document.querySelector('.cde') ?? document.body;
 
   return createPortal(
-    <div className="cdcl-ov" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className={ctc ? 'cdcl-ov cdcl--ctc' : 'cdcl-ov'} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="cdcl-modal" role="dialog" aria-modal="true" aria-label="Clause Library">
         <div className="cdcl-hd">
           <span className="cdcl-hd__ic"><CdeSvg d={I.book} s={22} w={2} /></span>

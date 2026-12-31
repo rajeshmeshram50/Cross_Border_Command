@@ -1101,6 +1101,7 @@ function Stage1(p: {
               const closeEditor = () => { if (ctcEd.editor) p.setDraft(ctcEd.editor.getHTML()); setEditorFs(false); };
               return (
                 <ClmDocEditor
+                  ctc
                   eyebrow={`Case to Case Contracts${p.code ? ` · ${p.code}` : ''}`}
                   title="Draft Contract Content"
                   icon={DOC_IC.pen}
@@ -1228,13 +1229,13 @@ function Stage1(p: {
                     </div>
                   </div>
                   {phOpen && <ClmInsertPlaceholderModal open={phOpen} hideProductTab counterparties={p.cps.map(c => ({ name: c.name, code: String(c.sourceId ?? ''), role: (c.sourceType || c.badge || '').toLowerCase(), type: c.sourceType, id: c.sourceId, dbId: c.sourceDbId }))} onClose={() => setPhOpen(false)} onInsert={tok => { const isHtml = /^\s*</.test(tok); toast.success(isHtml ? 'Inserted' : 'Placeholder added', isHtml ? 'Added to the agreement draft.' : tok); if (isHtml) insertHtml(tok); else insertText(tok); }} />}
-                  {clauseOpen && <ClmClausePicker docCode={p.code} docKind="contract" documentHtml={ctcEd.editor?.getHTML() ?? p.draft ?? ''} onClose={() => setClauseOpen(false)} onInsert={html => insertHtml(html)} />}
+                  {clauseOpen && <ClmClausePicker ctc docCode={p.code} docKind="contract" documentHtml={ctcEd.editor?.getHTML() ?? p.draft ?? ''} onClose={() => setClauseOpen(false)} onInsert={html => insertHtml(html)} />}
                 </ClmDocEditor>
               );
             })()}
             {midStep === 3 && previewOpen && (
               <Suspense fallback={null}>
-                <ClmDocPreviewModal
+                <ClmDocPreviewModal ctc
                   endpoint="/clm/ctc-contracts/preview-live"
                   docId={p.contractId}
                   content={previewHtml.current ?? p.draft ?? ''}
@@ -1516,7 +1517,7 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
       {vhOpen && <CtcVersionsPopup code={code} dbId={workingId} versions={versions} zIndex={9100} onClose={() => setVhOpen(false)} />}
       {draftView && (
         <Suspense fallback={null}>
-          <ClmDocPreviewModal
+          <ClmDocPreviewModal ctc
             endpoint="/clm/ctc-contracts/preview-live"
             docId={workingId}
             content={previewDraft}
