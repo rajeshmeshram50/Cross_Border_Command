@@ -288,6 +288,8 @@ html:root[data-bs-theme="dark"] .so-asg-sum-icon:not(.so-asg-sum-ok-icon) { bord
 html:root[data-bs-theme="dark"] .so-asg-sum-warn-icon { border-color: rgba(245, 158, 11, .35); background: rgba(245, 158, 11, .15); color: #fbbf24; }
 html:root[data-bs-theme="dark"] .so-asg-sum-title { color: var(--mk-ink); }
 html:root[data-bs-theme="dark"] .so-asg-sum-sub { color: #a3bfcb; }
+html:root:not([data-bs-theme="dark"]) .so-page .evv-stat__status > i { background: var(--c1); box-shadow: none; }
+html:root:not([data-bs-theme="dark"]) .so-page .evv-stat__status.is-bad > i { background: #be123c; }
 html:root .so-asd-person { position: relative; min-width: 0; }
 html:root:not([data-bs-theme="dark"]) .so-asd-person .mk-subline { font-size: 11px; color: #5b7489; }
 html:root:not([data-bs-theme="dark"]) .so-asd-person .mk-subline > svg { color: #22b8cf; }

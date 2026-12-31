@@ -270,10 +270,10 @@ export default function SalesLeadsDetails() {
 
   const doc = (v: string) => (v ? <MkCode code={v} /> : <MkDash />);
   const columns: MasterColumn<Lead>[] = [
-    { key: 'sr', label: 'Sr. No', width: 66, render: (_, i) => <MkSr n={start + i + 1} /> },
-    { key: 'id', label: 'Opportunity ID', width: 122, render: l => <MkCode code={l.oppId} date={l.date} /> },
+    { key: 'sr', label: 'Sr. No', width: 60, render: (_, i) => <MkSr n={start + i + 1} /> },
+    { key: 'id', label: 'Opportunity ID', width: 127, render: l => <MkCode code={l.oppId} date={l.date} /> },
     {
-      key: 'type', label: 'Lead Type & Source', width: 156,
+      key: 'type', label: 'Lead Type & Source', width: 165,
       render: l => (
         <MkStack>
           <MkPill tone="cyan" icon={LEAD_TYPE_ICON[l.type] ?? I.tag(11)} title={l.type}><span>{l.type}</span></MkPill>
@@ -281,16 +281,16 @@ export default function SalesLeadsDetails() {
         </MkStack>
       ),
     },
-    { key: 'owner', label: 'Assigned To', width: 226, grow: true, align: 'left', render: () => partyCell(icon(ASSIGNED, 15), name, code, person?.designation ?? '', CASE_ICON) },
-    { key: 'customer', label: 'Customer', width: 240, grow: true, align: 'left', render: l => (l.customer ? partyCell(I.user(15, 2.2), l.customer, l.customerCode, l.place, I.mapPin(11)) : <MkDash />) },
-    { key: 'consignee', label: 'Consignee', width: 200, grow: true, align: 'left', render: l => (l.consignee ? partyCell(HOUSE_ICON, l.consignee, '', '', null) : <MkDash />) },
+    { key: 'owner', label: 'Assigned To', width: 239, align: 'left', render: () => partyCell(icon(ASSIGNED, 15), name, code, person?.designation ?? '', CASE_ICON) },
+    { key: 'customer', label: 'Customer', width: 203, align: 'left', render: l => (l.customer ? partyCell(I.user(15, 2.2), l.customer, l.customerCode, l.place, I.mapPin(11)) : <MkDash />) },
+    { key: 'consignee', label: 'Consignee', width: 313, align: 'left', render: l => (l.consignee ? partyCell(HOUSE_ICON, l.consignee, '', '', null) : <MkDash />) },
     {
-      key: 'country', label: 'Country', width: 240, align: 'left',
+      key: 'country', label: 'Country', width: 186, align: 'left',
       render: l => (l.country ? <MkPlace icon={I.globe(15, 2.2)} title={l.country} maxChars={40} extra={l.iso && l.iso !== l.country ? <MkBadge title={l.country}>{l.iso}</MkBadge> : undefined} /> : <MkDash />),
     },
-    { key: 'pi', label: 'PI Number', width: 140, render: l => doc(l.pi) },
-    { key: 'shipment', label: 'Shipment ID', width: 130, render: l => doc(l.shipment) },
-    { key: 'stage', label: 'Current Stage', width: 236, render: stageCell },
+    { key: 'pi', label: 'PI Number', width: 176, render: l => doc(l.pi) },
+    { key: 'shipment', label: 'Shipment ID', width: 218, render: l => doc(l.shipment) },
+    { key: 'stage', label: 'Current Stage', width: 199, render: stageCell },
   ];
 
   return (

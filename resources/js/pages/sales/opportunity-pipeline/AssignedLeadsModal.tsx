@@ -194,8 +194,8 @@ export default function LeadDistribution() {
       key: 'manager', label: 'Reporting Manager', width: 430, grow: true, align: 'left',
       render: r => (r.reporting_manager ? personCell(managers.get(r.reporting_manager) ?? { name: r.reporting_manager }) : <MkDash />),
     },
-    { key: 'leads', label: 'Total Assigned Leads', width: 200, render: r => <MkCount value={r.total_assigned_leads} label={plural(r.total_assigned_leads, 'lead')} /> },
-    { key: 'action', label: 'Action', width: 120, render: r => <MkActions><MkAction soft icon={I.eye(15, 2.1)} label="View Leads" onClick={() => viewLeads(r)} /></MkActions> },
+    { key: 'leads', label: 'Total Assigned Leads', width: 240, render: r => <MkCount value={r.total_assigned_leads} label={plural(r.total_assigned_leads, 'lead')} /> },
+    { key: 'action', label: 'Action', width: 160, render: r => <MkActions><MkAction soft icon={I.eye(15, 2.1)} label="View Leads" onClick={() => viewLeads(r)} /></MkActions> },
   ];
 
   return (
