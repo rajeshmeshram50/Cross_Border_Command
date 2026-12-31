@@ -34,9 +34,9 @@ class ProformaInvoiceController extends Controller
         $q = ProformaInvoice::query()
             ->with([
                 'customer:id,customer_code,company_name',
-                'customer.primaryAddress:id,customer_id,city,state,country',
+                'customer.primaryAddress:id,customer_id,city,state,country,cp_name',
                 'consignee:id,consignee_code,company_name,customer_id,same_as_customer',
-                'consignee.primaryAddress:id,consignee_id,city,state,country',
+                'consignee.primaryAddress:id,consignee_id,city,state,country,cp_name',
                 'lead:id,opp_code,lead_stage_id,won_at',
                 'sourceQuotation:id,code',
                 'salesManager:id,name',

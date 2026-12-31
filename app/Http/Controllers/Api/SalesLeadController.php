@@ -46,6 +46,12 @@ class SalesLeadController extends Controller
         'IR' => 'Iran',          'AF' => 'Afghanistan',   'NZ' => 'New Zealand',
     ];
 
+    /** Lead type codes (query_type) and the names the leads list shows for them. */
+    public const LEAD_TYPE_LABELS = [
+        'BUY' => 'Buy Lead', 'B' => 'Buy Lead', 'W' => 'Direct Enquiry',
+        'BIZ' => 'Catalog-View Lead', 'P' => 'PNS Call', 'WA' => 'WhatsApp Enquiry',
+    ];
+
     public const STAGE_LABELS = [
         1 => 'Inquiry Received',
         2 => 'Lead Acknowledgement',
@@ -333,15 +339,27 @@ class SalesLeadController extends Controller
                 }
                 $w->orWhereHas('salesperson', function ($s) use ($like) {
                     $s->whereRaw('LOWER(name) LIKE ?', [$like])
-                      ->orWhereRaw('LOWER(email) LIKE ?', [$like]);
+                      ->orWhereRaw('LOWER(email) LIKE ?', [$like])
+                      ->orWhereRaw('LOWER(designation) LIKE ?', [$like]);
                 })
+                // Salesperson's designation / primary role (shown under the name in Assigned To).
+                ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('employees')
+                    ->whereColumn('employees.user_id', 'leads.salesperson_id')
+                    ->where(fn ($r) => $r
+                        ->whereExists(fn ($d) => $d->selectRaw('1')->from('master_designations')
+                            ->whereColumn('master_designations.id', 'employees.designation_id')
+                            ->whereRaw('LOWER(master_designations.name) LIKE ?', [$like]))
+                        ->orWhereExists(fn ($d) => $d->selectRaw('1')->from('master_roles')
+                            ->whereColumn('master_roles.id', 'employees.primary_role_id')
+                            ->whereRaw('LOWER(master_roles.name) LIKE ?', [$like]))))
                 ->orWhereHas('customer', function ($c) use ($like) {
                     $c->whereRaw('LOWER(company_name) LIKE ?', [$like])
                       ->orWhereRaw('LOWER(legal_name) LIKE ?', [$like])
                       ->orWhereRaw('LOWER(customer_code) LIKE ?', [$like])
                       ->orWhereRaw('LOWER(primary_email) LIKE ?', [$like]);
                 })
-                ->orWhereHas('customer.primaryAddress', fn ($a) => $a->whereRaw('LOWER(country) LIKE ?', [$like]))
+                ->orWhereHas('customer.primaryAddress', fn ($a) => $a->whereRaw('LOWER(country) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(city) LIKE ?', [$like]))
                 ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('proforma_invoices')
                     ->whereColumn('proforma_invoices.opp_id', 'leads.id')
                     ->where('proforma_invoices.status', '!=', \App\Models\ProformaInvoice::STATUS_CANCELLED)
@@ -366,6 +384,17 @@ class SalesLeadController extends Controller
                 if (ctype_digit($search)) {
                     $w->orWhere('product_quantity', (int) $search);
                 }
+
+                // Lead type as shown in the list (Buy Lead, Direct Enquiry, ...), not only its code.
+                $needle = mb_strtolower($search);
+                $typeCodes = [];
+                foreach (self::LEAD_TYPE_LABELS as $code => $label) {
+                    if (str_contains(mb_strtolower($label), $needle)) $typeCodes[] = $code;
+                }
+                if ($typeCodes) $w->orWhereIn(DB::raw('UPPER(query_type)'), $typeCodes);
+
+                // "Unassigned" is shown for leads with no salesperson.
+                if (str_contains('unassigned', $needle)) $w->orWhereNull('salesperson_id');
             });
         }
     }
@@ -527,6 +556,10 @@ class SalesLeadController extends Controller
 
         $lead->setAttribute('badge_counts', $this->badgeCounts($lead, $user));
 
+        $lead->setAttribute('won_by_name', $lead->won_by
+            ? User::withTrashed()->whereKey($lead->won_by)->value('name')
+            : null);
+
         return response()->json(['status' => true, 'data' => $lead]);
     }
 
@@ -671,9 +704,11 @@ class SalesLeadController extends Controller
 
         if (isset($data['lead_stage_id']) && (int) $data['lead_stage_id'] === 6 && $lead->won_at === null) {
             $data['won_at'] = now();
+            $data['won_by'] = $user->id;
         }
         if (isset($data['lead_stage_id']) && (int) $data['lead_stage_id'] < 6 && $lead->won_at !== null) {
             $data['won_at'] = null;
+            $data['won_by'] = null;
         }
 
         if (array_key_exists('consignee_id', $data) && $data['consignee_id']) {
@@ -1029,8 +1064,10 @@ class SalesLeadController extends Controller
             }
         }
         if ($lead->won_at) {
+            // The person who moved it to Victory; older leads (before won_by) fall back to the owner.
+            $closer = $lead->won_by ? User::withTrashed()->find($lead->won_by, ['id', 'name']) : null;
             $extra[] = $item("deal_won_{$lead->id}", LeadActivity::ACTION_DEAL_WON, 'Deal won (Victory)', $lead->won_at,
-                $lead->salesperson?->id, $lead->salesperson?->name);
+                $closer?->id ?? $lead->salesperson?->id, $closer?->name ?? $lead->salesperson?->name);
         }
         if (!$extra) return $feed;
 

@@ -116,7 +116,7 @@ class ImportSalesActivityLogs extends Command
         foreach ($nameCount as $k => $n) if ($n > 1) unset($this->usersByName[$k]);
 
         foreach ($this->scoped('leads')->get(['id', 'client_id', 'branch_id', 'opp_code', 'sender_company', 'sender_name',
-            'sender_country_name', 'salesperson_id', 'created_by', 'created_at', 'won_at']) as $l) {
+            'sender_country_name', 'salesperson_id', 'created_by', 'created_at', 'won_at', 'won_by']) as $l) {
             $this->leads[$l->id] = $l;
             if ($l->opp_code) $this->leadByCode[$l->client_id . '|' . $l->opp_code] = (int) $l->id;
         }
@@ -431,7 +431,7 @@ class ImportSalesActivityLogs extends Command
         foreach ($this->leads as $l) {
             if (!$l->won_at) continue;
             $rows[] = $this->row("lead:{$l->id}:won", 'won', (int) $l->client_id, $l->branch_id, (int) $l->id,
-                $l->salesperson_id ? (int) $l->salesperson_id : null, $this->leadRecord((int) $l->id),
+                ($l->won_by ?: $l->salesperson_id) ? (int) ($l->won_by ?: $l->salesperson_id) : null, $this->leadRecord((int) $l->id),
                 'Deal won (Victory)', $l->won_at);
         }
         $this->write('Deals won', $rows);
