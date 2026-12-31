@@ -52,7 +52,6 @@ const LEAF_DESC: Record<string, string> = {
   'sales.productivity_tracker': 'Manage reminders, meetings & to-do activities.',
   'sales.customers': 'Manage customer master records.',
   'sales.consignee': 'Manage consignee master records.',
-  'sales.lead_ack_master': 'Manage Lead Acknowledgement reasons.',
   'sales.workplace': 'Manage active sales opportunities.',
   'sales.quotation_vs_pi': 'Track quotation & PI conversion history.',
   'sales.sign_tracker': 'Track all documents sent for e-signature.',
@@ -159,7 +158,6 @@ function salesLeafPath(id: string): string {
   switch (id) {
     case 'sales.customers':            return '/sales/customers';
     case 'sales.consignee':            return '/sales/consignee';
-    case 'sales.lead_ack_master':      return '/sales/lead-ack-master';
     case 'sales.workplace':            return '/sales/lead-worksheet';
     case 'sales.analytics':            return '/sales/analytics';
     case 'sales.productivity_tracker': return '/sales/meeting-planner';
@@ -460,7 +458,7 @@ export default function IdimsHeader() {
       items.push({ id: 'inventory-management', label: 'Inventory Management', icon: IC.warehouse, dd: 'inv' });
     }
     if (can('gts')) items.push({ id: 'gts', label: 'GTS (E-Docs)', icon: IC.globe });
-    if (hasGroupView('master.')) items.push({ id: 'master', label: 'Master', icon: IC.db });
+    if (hasGroupView('master.') || can('sales.lead_ack_master')) items.push({ id: 'master', label: 'Master', icon: IC.db });
     if (role === 'branch_user' || role === 'employee') {
       items.push({ id: 'permissions', label: 'Permissions', icon: IC.shield });
     }

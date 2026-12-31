@@ -57,7 +57,6 @@ const MasterPage = lazyPage(() => import('../pages/master/MasterPage'));
 const SalesCustomers = lazyPage(() => import('../pages/sales/core-masters/customer/SalesCustomers'));
 const SalesConsignee = lazyPage(() => import('../pages/sales/core-masters/consignee/SalesConsignee'));
 const LeadAckMaster = lazyPage(() => import('../pages/master/LeadAckMaster'));
-const SalesLeadAckMaster = lazyPage(() => import('../pages/sales/core-masters/lead-ack/SalesLeadAckMaster'));
 const SalesLeadWorksheet = lazyPage(() => import('../pages/sales/opportunity-pipeline/SalesLeadWorksheet'));
 const LeadDistributionPage = lazyPage(() => import('../pages/sales/opportunity-pipeline/AssignedLeadsModal'));
 const SalesLeadsDetails = lazyPage(() => import('../pages/sales/opportunity-pipeline/SalesLeadsDetails'));
@@ -256,7 +255,7 @@ const getPagePath = (page: string, data?: any): string => {
       if (page === 'master') return '/master';
       if (page === 'sales.customers')       return '/sales/customers';
       if (page === 'sales.consignee')       return '/sales/consignee';
-      if (page === 'sales.lead_ack_master') return '/sales/lead-ack-master';
+      if (page === 'sales.lead_ack_master') return '/master/lead-ack';
       if (page === 'sales.lead_worksheet')  return data?.salespersonId ? `/sales/lead-worksheet?sp=${data.salespersonId}${data?.salespersonName ? `&sp_name=${encodeURIComponent(data.salespersonName)}` : ''}` : '/sales/lead-worksheet';
       if (page === 'sales.lead_distribution') return '/sales/lead-distribution';
       if (page === 'sales.leads_details') {
@@ -736,7 +735,7 @@ function DashboardRoutesInner({ user }: { user: any }) {
               <Route path="/master/:slug" element={<MasterPage />} />
               <Route path="/sales/customers" element={<SalesCustomers />} />
               <Route path="/sales/consignee" element={<SalesConsignee />} />
-              <Route path="/sales/lead-ack-master" element={<SalesLeadAckMaster />} />
+              <Route path="/sales/lead-ack-master" element={<Navigate to="/master/lead-ack" replace />} />
               <Route path="/sales/lead-worksheet" element={<SalesLeadWorksheet />} />
               <Route path="/sales/lead-distribution" element={<LeadDistributionPage />} />
               <Route path="/sales/leads-details" element={<SalesLeadsDetails />} />

@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import api, { activeBranchParam } from '../../../../api';
 import {
-  MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterFormGrid, MasterIcon, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote,
-  MasterSegment, MasterTextarea, MkPill,
+  MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterIcon, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote,
+  MasterTextarea, MkPill,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 
@@ -57,8 +57,6 @@ export default function LeadAckReasonModal({ reasons, editing = null, onClose, o
   const toast = useToast();
   const [bucket, setBucket] = useState<OppType | null>(editing?.opportunity_type ?? null);
   const [text, setText] = useState(editing?.reason ?? '');
-  const [status, setStatus] = useState<Status>(editing?.status ?? 'active');
-  const [dq, setDq] = useState<DQ>(editing?.dq_status ?? 'negative');
   const [saving, setSaving] = useState<'one' | 'more' | null>(null);
   const [added, setAdded] = useState(false);
   const [round, setRound] = useState(0);
@@ -78,18 +76,17 @@ export default function LeadAckReasonModal({ reasons, editing = null, onClose, o
   const save = async (more: boolean) => {
     if (!ok || !bucket || saving) return;
     setSaving(more ? 'more' : 'one');
-    const isDq = bucket === 'disqualified';
     const reason = same ? editing!.reason : value.charAt(0).toUpperCase() + value.slice(1);
     try {
       if (editing) {
-        const { data } = await api.put<LeadAckReason>(`/sales/lead-ack-reasons/${editing.id}`, { reason, status, ...(isDq ? { dq_status: dq } : {}) }, { params: activeBranchParam() });
+        const { data } = await api.put<LeadAckReason>(`/sales/lead-ack-reasons/${editing.id}`, { reason }, { params: activeBranchParam() });
         onSaved(data, 'edit');
         toast.success('Reason updated');
         onClose();
         return;
       }
       const { data } = await api.post<LeadAckReason>('/sales/lead-ack-reasons',
-        { opportunity_type: bucket, reason, status: 'active', ...(isDq ? { dq_status: 'negative' } : {}) }, { params: activeBranchParam() });
+        { opportunity_type: bucket, reason, status: 'active' }, { params: activeBranchParam() });
       onSaved(data, 'add');
       toast.success(`Reason added to ${BUCKETS[bucket].label}`);
       if (!more) { onClose(); return; }
@@ -128,20 +125,6 @@ export default function LeadAckReasonModal({ reasons, editing = null, onClose, o
               : ok && !editing
                 ? <MasterFieldNote tone="ok" icon={MasterIcon.check(12, 2.4)}>Looks good — this reason will be added to {BUCKETS[bucket].label}</MasterFieldNote>
                 : <MasterFieldNote>Minimum {REASON_MIN} characters</MasterFieldNote>)}
-          {editing && (
-            <div className="mt-2">
-              <MasterFormGrid cols={2}>
-                <MasterField label="Status" required>
-                  <MasterSegment<Status> ariaLabel="Status" value={status} onChange={setStatus} options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }]} />
-                </MasterField>
-                {bucket === 'disqualified' && (
-                  <MasterField label="DQ Status" required>
-                    <MasterSegment<DQ> ariaLabel="DQ status" value={dq} onChange={setDq} options={[{ value: 'negative', label: 'Negative' }, { value: 'positive', label: 'Positive' }]} />
-                  </MasterField>
-                )}
-              </MasterFormGrid>
-            </div>
-          )}
         </MasterPopupCard>
       )}
     </MasterPopup>

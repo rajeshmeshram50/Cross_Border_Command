@@ -334,7 +334,6 @@ export const SALES_GROUPS: MenuGroup[] = [
     children: [
       { id: 'sales.customers', icon: 'UserSquare', label: 'Customers' },
       { id: 'sales.consignee', icon: 'Truck', label: 'Consignee' },
-      { id: 'sales.lead_ack_master', icon: 'BadgeCheck', label: 'Lead Acknowledgement Master' },
     ],
   },
   {

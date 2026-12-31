@@ -77,7 +77,6 @@ const LEAF_DESC: Record<string, string> = {
   "sales.productivity_tracker": "Manage reminders, meetings & to-do activities.",
   "sales.customers": "Manage customer master records.",
   "sales.consignee": "Manage consignee master records.",
-  "sales.lead_ack_master": "Manage Lead Acknowledgement reasons.",
   "sales.workplace": "Manage active sales opportunities.",
   "sales.quotation_vs_pi": "Track quotation & PI conversion history.",
   "sales.sign_tracker": "Track all documents sent for e-signature.",
@@ -190,7 +189,6 @@ const salesLeafLink = (leafId: string): string => {
   switch (leafId) {
     case "sales.customers":           return "/sales/customers";
     case "sales.consignee":           return "/sales/consignee";
-    case "sales.lead_ack_master":     return "/sales/lead-ack-master";
     case "sales.workplace":           return "/sales/lead-worksheet";
     case "sales.analytics":           return "/sales/analytics";
     case "sales.productivity_tracker": return "/sales/meeting-planner";
@@ -281,7 +279,7 @@ const Navdata = () => {
     // Client tier: only the CLIENT_TIER_MASTERS count (the rest are hidden from it).
     const clientTier = isClientTierUser(user?.user_type);
     return Object.keys(perms).some(
-      (slug) => slug.startsWith("master.") && !!perms[slug]?.can_view
+      (slug) => (slug.startsWith("master.") || (!clientTier && slug === "sales.lead_ack_master")) && !!perms[slug]?.can_view
         && (!clientTier || CLIENT_TIER_MASTERS.has(slug))
     );
   };

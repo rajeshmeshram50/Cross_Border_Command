@@ -433,11 +433,11 @@ export default function SalesQPI() {
     { key: 'sr', label: 'Sr. No', width: 56, render: (_, i) => <MkSr n={pageStart + i + 1} /> },
     { key: 'qt', label: 'Quotation No.', width: 150, render: r => <MkCode code={docCode(r.qtNo)} date={r.qtDate} dateTitle="Quotation date" /> },
     { key: 'opp', label: 'Opportunity ID', width: 124, render: r => (r.oppId ? <MkCode code={r.oppId} date={r.oppDate} dateTitle="Opportunity date" /> : <MkDash />) },
-    { key: 'cust', label: 'Customer', width: 230, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer} code={r.customerCode} place={r.customerLoc || customerPlace.get(r.customerId ?? 0)} /> },
-    { key: 'cons', label: 'Consignee', width: 230, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee} code={r.consigneeCode} place={r.consigneeLoc || consigneePlace.get(r.consigneeId ?? 0)} /> },
+    { key: 'cust', label: 'Customer', width: 230, align: 'left', render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer} code={r.customerCode} place={r.customerLoc || customerPlace.get(r.customerId ?? 0)} /> },
+    { key: 'cons', label: 'Consignee', width: 230, align: 'left', render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee} code={r.consigneeCode} place={r.consigneeLoc || consigneePlace.get(r.consigneeId ?? 0)} /> },
     { key: 'cur', label: 'Currency', width: 150, render: r => <QpiCurrency code={displayCurrency(r.currency, r.docType)} /> },
     {
-      key: 'by', label: 'Created By', width: 190, align: 'left', indent: true,
+      key: 'by', label: 'Created By', width: 190, align: 'left',
       render: r => <QpiCreator name={r.createdBy} sub={creatorSub(r)} />,
     },
     {
@@ -509,8 +509,8 @@ export default function SalesQPI() {
       key: 'qt', label: <>Converted From<span className="qpi-thsub">Quotation ID</span></>, width: 150,
       render: r => (r.convertFrom ? <MkCode code={docCode(r.convertFrom)} date={qtDateOf.get(r.convertFrom)} dateTitle="Quotation date" /> : <MkDash />),
     },
-    { key: 'cust', label: 'Customer', width: 230, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer} code={r.customerCode} place={r.customerLoc || customerPlace.get(r.customerId ?? 0)} /> },
-    { key: 'cons', label: 'Consignee', width: 230, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee} code={r.consigneeCode} place={r.consigneeLoc || consigneePlace.get(r.consigneeId ?? 0)} /> },
+    { key: 'cust', label: 'Customer', width: 230, align: 'left', render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer} code={r.customerCode} place={r.customerLoc || customerPlace.get(r.customerId ?? 0)} /> },
+    { key: 'cons', label: 'Consignee', width: 230, align: 'left', render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee} code={r.consigneeCode} place={r.consigneeLoc || consigneePlace.get(r.consigneeId ?? 0)} /> },
     {
       key: 'rel', label: 'Party Relation', width: 150,
       render: r => (r.sameParty == null || !r.consignee ? <MkDash /> : (
@@ -522,7 +522,7 @@ export default function SalesQPI() {
     },
     { key: 'cur', label: 'Currency', width: 150, render: r => <QpiCurrency code={displayCurrency(r.currency, r.docType)} /> },
     {
-      key: 'by', label: 'Created By', width: 190, align: 'left', indent: true,
+      key: 'by', label: 'Created By', width: 190, align: 'left',
       render: r => <QpiCreator name={r.createdBy} sub={creatorSub(r)} />,
     },
     {

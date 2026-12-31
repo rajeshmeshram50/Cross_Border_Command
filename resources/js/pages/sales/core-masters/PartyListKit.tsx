@@ -55,6 +55,7 @@ export const P = {
   funnel: <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />,
   unlink: <><path d="M18.84 12.25l1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M5.17 11.75l-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71" /><line x1="8" y1="2" x2="8" y2="5" /><line x1="2" y1="8" x2="5" y2="8" /><line x1="16" y1="19" x2="16" y2="22" /><line x1="19" y1="16" x2="22" y2="16" /></>,
   layers: MasterIcon.layers.paths,
+  tag: MasterIcon.tag.paths,
 };
 export const sv = (path: ReactNode, size = 14, sw = 2.2) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{path}</svg>
@@ -332,26 +333,40 @@ export const contactsOf = (d: any): PartyContact[] => {
 
 /* "+N more" segments / "+N" contacts popup. Segments 560px, contact persons 784px. */
 const INFO_PAGE = 5;
+export type PartyInfoType = { name: string; group: string; tone: MkTone };
+
+const INFO_KIND = {
+  seg: { ico: P.layers, unit: 'segment', title: 'Segments', card: 'Mapped Segments', head: ['Sr. No', 'Segment ID', 'Segment Name', 'Regulatory Type'] },
+  type: { ico: P.tag, unit: 'type', title: 'Types', card: 'Mapped Types', head: ['Sr. No', 'Type', 'Type Group'] },
+  contact: { ico: P.users, unit: 'contact person', title: 'Contact Persons', card: 'Addresses & Contact Persons', head: ['Sr. No', 'Contact Person', 'Address Type & Location', 'Contact Details', 'WhatsApp'] },
+} as const;
+
 export function PartyInfoPopup(props: {
-  kind: 'seg' | 'contact'; who: 'Customer' | 'Consignee' | 'Supplier'; code: string; name: string; domestic: boolean;
+  kind: 'seg' | 'contact' | 'type'; who: 'Customer' | 'Consignee' | 'Supplier'; code: string; name: string; domestic: boolean;
   segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[];
   contacts: PartyContact[];
+  types?: PartyInfoType[];
   onClose: () => void;
   /** Over another full-screen layer (e.g. the consignee form), pass a higher stacking order. */
   zIndex?: number;
 }) {
   const [page, setPage] = useState(1);
-  const seg = props.kind === 'seg';
-  const n = seg ? props.segs.length : props.contacts.length;
-  const unit = seg ? 'segment' : 'contact person';
+  const cfg = INFO_KIND[props.kind];
+  const types = props.types ?? [];
+  const n = props.kind === 'seg' ? props.segs.length : props.kind === 'type' ? types.length : props.contacts.length;
   const start = (page - 1) * INFO_PAGE;
-  const ico = seg ? P.layers : P.users;
-  const rows = seg
+  const rows = props.kind === 'seg'
     ? props.segs.slice(start, start + INFO_PAGE).map((s, i) => [
       <MkSr n={start + i + 1} />,
       s.code ? <MkCodeChip>{s.code}</MkCodeChip> : <MkDash />,
       <MkTag title={s.name}>{s.name}</MkTag>,
       s.reg ? <PartyRegPill reg={s.reg} /> : <MkDash />,
+    ])
+    : props.kind === 'type'
+    ? types.slice(start, start + INFO_PAGE).map((t, i) => [
+      <MkSr n={start + i + 1} />,
+      <MkPill tone={t.tone} dot>{t.name}</MkPill>,
+      t.group,
     ])
     : props.contacts.slice(start, start + INFO_PAGE).map((p, i) => {
       const loc = [p.city, p.state, p.country].filter((x, k, a) => x && a.indexOf(x) === k).join(', ');
@@ -359,33 +374,31 @@ export function PartyInfoPopup(props: {
         <MkSr n={start + i + 1} />,
         /* Long values are cut at 20 characters (full text in a tooltip), as on the list. */
         <MkTwoLine title={<MkClip text={p.name || '—'} max={20} />} sub={<MkClip text={p.desig || '—'} max={20} />} />,
-        <MkTwoLine sub={<><MkClip text={loc || '—'} max={20} />{p.zip && ` · ${props.domestic ? 'PIN' : 'ZIP'} ${p.zip}`}</>}>
+        <MkTwoLine sub={<><MkClip text={loc || '—'} max={20} />{p.zip && ` · ${props.domestic ? 'PIN' : 'ZIP'} ${p.zip}`}</>}>
           <MkPill tone="teal" dot type>{p.atype || 'Address'}</MkPill>
         </MkTwoLine>,
         <MkTwoLine title={p.phone || '—'} sub={<MkClip text={p.email || '—'} max={20} />} />,
         p.wa ? <MkPill tone="green" dot>Enabled</MkPill> : <MkPill tone="grey" dot>Disabled</MkPill>,
       ];
     });
+  const narrow = props.kind !== 'contact';
+  const head = props.kind === 'type' ? ['Sr. No', `${props.who} Type`, 'Type Group'] : [...cfg.head];
   return (
     <MasterPopup
-      size={seg ? 'narrow' : 'medium'}
-      width={seg ? 760 : undefined}
+      size={narrow ? 'narrow' : 'medium'}
+      width={narrow ? 760 : undefined}
       className="pty-info-pop pty-grad"
       zIndex={props.zIndex}
-      icon={sv(ico, 22)}
-      title={`${props.who} ${seg ? 'Segments' : 'Contact Persons'} · ${props.code}`}
-      sub={`${props.name} — ${n} ${unit}${n === 1 ? '' : 's'}`}
+      icon={sv(cfg.ico, 22)}
+      title={`${props.who} ${cfg.title} · ${props.code}`}
+      sub={`${props.name} — ${n} ${cfg.unit}${n === 1 ? '' : 's'}`}
       onClose={props.onClose}
       footerStart={<MasterPopupNote icon={sv(P.info, 13)}>Read-only · edit from Edit {props.who}</MasterPopupNote>}
       footer={<MasterPopupButton primary onClick={props.onClose}>Close</MasterPopupButton>}
     >
-      <MasterPopupCard icon={sv(ico, 14)} title={seg ? 'Mapped Segments' : 'Addresses & Contact Persons'} count={n}>
-        <MasterPopupTable
-          alignLeft
-          head={seg ? ['Sr. No', 'Segment ID', 'Segment Name', 'Regulatory Type'] : ['Sr. No', 'Contact Person', 'Address Type & Location', 'Contact Details', 'WhatsApp']}
-          rows={rows}
-        />
-        {n > 0 && <TableFooter plain total={n} page={page} pageSize={INFO_PAGE} onPage={setPage} unit={`${unit}${n === 1 ? '' : 's'}`} />}
+      <MasterPopupCard icon={sv(cfg.ico, 14)} title={props.kind === 'type' ? `Mapped ${props.who} Types` : cfg.card} count={n}>
+        <MasterPopupTable alignLeft head={head} rows={rows} />
+        {n > 0 && <TableFooter plain total={n} page={page} pageSize={INFO_PAGE} onPage={setPage} unit={`${cfg.unit}${n === 1 ? '' : 's'}`} />}
       </MasterPopupCard>
     </MasterPopup>
   );

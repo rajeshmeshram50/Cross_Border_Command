@@ -82,6 +82,12 @@ class RfqController extends Controller
         $perPage = (int) ($request->integer('per_page') ?: 10);
         $page = max(1, (int) $request->integer('page') ?: 1);
 
+        // Product suppliers join the page's RFQs before the counts are read.
+        $pageIds = (clone $filtered)->orderByDesc('r.created_at')->orderByDesc('r.id')->forPage($page, $perPage)->pluck('r.id');
+        foreach (Rfq::whereIn('id', $pageIds)->get() as $pageRfq) {
+            $this->importProductSuppliers($request, $pageRfq, RfqItem::where('rfq_id', $pageRfq->id)->get());
+        }
+
         $rows = $this->selectList($filtered)
             ->orderByDesc('r.created_at')->orderByDesc('r.id')
             ->forPage($page, $perPage)->get();
@@ -157,6 +163,7 @@ class RfqController extends Controller
     {
         $user = $request->user();
         $branch = $this->branchFilter($request);
+        $this->importProductSuppliers($request, $this->findRfq($request, $id), RfqItem::where('rfq_id', $id)->get());
         $row = $this->selectList($this->baseQuery((int) $user->client_id, $branch)->where('r.id', $id))->first()
             ?? abort(404, 'RFQ not found.');
 
@@ -546,7 +553,7 @@ class RfqController extends Controller
             throw ValidationException::withMessages(['deal_id' => ['Only international and domestic RFQs link to a deal.']]);
         }
 
-        $lines = $this->resolveLines($data['items'], $clientId, $category, $type, $existing);
+        $lines = $this->resolveLines($data['items'], $clientId, $category, $type, $existing, $branch);
 
         if ($existing) {
             $this->assertExistingItems($existing, $lines, $pi, $type, $category);
@@ -596,7 +603,7 @@ class RfqController extends Controller
     /**
      * Normalizes item lines and checks each item against the Product Master (material) or Service Master.
      */
-    private function resolveLines(array $items, int $clientId, string $category, string $type, ?Rfq $existing): array
+    private function resolveLines(array $items, int $clientId, string $category, string $type, ?Rfq $existing, ?int $branch = null): array
     {
         $ids = array_map(fn ($i) => (int) $i['item_id'], $items);
         if (count($ids) !== count(array_unique($ids))) {
@@ -604,8 +611,11 @@ class RfqController extends Controller
         }
 
         $isMaterial = RfqRules::isMaterial($type);
+        // Products follow the product module's branch scope: this branch's products plus client-wide ones.
         $master = $isMaterial
-            ? Product::where('client_id', $clientId)->whereIn('id', $ids)->with('uom:id,title')->get()->keyBy('id')
+            ? Product::where('client_id', $clientId)
+                ->when($branch, fn ($q) => $q->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $branch)))
+                ->whereIn('id', $ids)->with('uom:id,title')->get()->keyBy('id')
             : Service::where('client_id', $clientId)->whereIn('id', $ids)->get()->keyBy('id');
 
         $existingIds = $existing ? RfqItem::where('rfq_id', $existing->id)->pluck('id')->all() : [];
@@ -617,7 +627,11 @@ class RfqController extends Controller
                 throw ValidationException::withMessages(["items.$i.item_id" => ["This service is a ".($masterItem->service_type ?? 'unknown')." service; a ".$type." RFQ needs a ".RfqRules::serviceTypeFor($type)." service."]]);
             }
             if (! $masterItem) {
-                throw ValidationException::withMessages(["items.$i.item_id" => [$isMaterial ? 'Product not found in the Product Master.' : 'Service not found in the Service Master.']]);
+                $elsewhere = $isMaterial && $branch && Product::where('client_id', $clientId)->whereKey($itemId)->exists();
+                $msg = $elsewhere
+                    ? 'This product belongs to another branch. Pick a product of this branch.'
+                    : ($isMaterial ? 'Product not found in the Product Master.' : 'Service not found in the Service Master.');
+                throw ValidationException::withMessages(["items.$i.item_id" => [$msg]]);
             }
             if (! empty($row['id']) && ! in_array((int) $row['id'], $existingIds, true)) {
                 throw ValidationException::withMessages(["items.$i.id" => ['This item does not belong to this RFQ.']]);

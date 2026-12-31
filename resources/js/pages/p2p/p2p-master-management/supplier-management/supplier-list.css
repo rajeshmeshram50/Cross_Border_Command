@@ -4,7 +4,7 @@
 .sup-list .is-refetching { opacity: .5; pointer-events: none; transition: opacity .14s ease; }
 
 /* Shared pill shape: supplier type, category and compliance (list and the View header chips). */
-:is(.sup-list, .mk-vw-hd__chips, .sup-info-tbl) :is(.sup-type, .sup-flag) {
+:is(.sup-list, .mk-vw-hd__chips) :is(.sup-type, .sup-flag) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -15,14 +15,14 @@
   font: 700 10.5px/1 var(--font-sans);
   white-space: nowrap;
 }
-:is(.sup-list, .sup-info-tbl) .sup-type i { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
+.sup-list .sup-type i { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
 :is(.sup-list, .mk-vw-hd__chips) .sup-flag svg { width: 11px; height: 11px; flex-shrink: 0; }
 
-:is(.sup-list, .sup-info-tbl) .sup-type--mat   { color: #0e7490; background: #ecfeff; border-color: #bfe9f1; }
-:is(.sup-list, .sup-info-tbl) .sup-type--ffd   { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; }
-:is(.sup-list, .sup-info-tbl) .sup-type--soft  { color: #16a34a; background: #f0fdf4; border-color: #bbf7d0; }
-:is(.sup-list, .sup-info-tbl) .sup-type--self  { color: #e11d48; background: #fff1f2; border-color: #fecdd3; }
-:is(.sup-list, .sup-info-tbl) .sup-type--other { color: #d97706; background: #fffbeb; border-color: #fde68a; }
+.sup-list .sup-type--mat   { color: #0e7490; background: #ecfeff; border-color: #bfe9f1; }
+.sup-list .sup-type--ffd   { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; }
+.sup-list .sup-type--soft  { color: #16a34a; background: #f0fdf4; border-color: #bbf7d0; }
+.sup-list .sup-type--self  { color: #e11d48; background: #fff1f2; border-color: #fecdd3; }
+.sup-list .sup-type--other { color: #d97706; background: #fffbeb; border-color: #fde68a; }
 
 :is(.sup-list, .mk-vw-hd__chips) .sup-flag { padding: 0 9px; }
 :is(.sup-list, .mk-vw-hd__chips) .sup-flag--star  { color: #1986a5; background: #f3ffff; border-color: #d5ffff; }
@@ -32,11 +32,11 @@
 
 /* Row cells, dark: translucent tints of the same colours. */
 
-[data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--mat   { color: #67e8f9; background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .2); }
-[data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--ffd   { color: #93c5fd; background: rgba(59, 130, 246, .1); border-color: rgba(96, 165, 250, .2); }
-[data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--soft  { color: #86efac; background: rgba(34, 197, 94, .1); border-color: rgba(74, 222, 128, .2); }
-[data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--self  { color: #fda4af; background: rgba(244, 63, 94, .1); border-color: rgba(251, 113, 133, .2); }
-[data-bs-theme="dark"] :is(.sup-list, .sup-info-tbl) .sup-type--other { color: #fcd34d; background: rgba(245, 158, 11, .1); border-color: rgba(251, 191, 36, .2); }
+[data-bs-theme="dark"] .sup-list .sup-type--mat   { color: #67e8f9; background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .2); }
+[data-bs-theme="dark"] .sup-list .sup-type--ffd   { color: #93c5fd; background: rgba(59, 130, 246, .1); border-color: rgba(96, 165, 250, .2); }
+[data-bs-theme="dark"] .sup-list .sup-type--soft  { color: #86efac; background: rgba(34, 197, 94, .1); border-color: rgba(74, 222, 128, .2); }
+[data-bs-theme="dark"] .sup-list .sup-type--self  { color: #fda4af; background: rgba(244, 63, 94, .1); border-color: rgba(251, 113, 133, .2); }
+[data-bs-theme="dark"] .sup-list .sup-type--other { color: #fcd34d; background: rgba(245, 158, 11, .1); border-color: rgba(251, 191, 36, .2); }
 
 [data-bs-theme="dark"] :is(.sup-list, .mk-vw-hd__chips) .sup-flag--star  { color: #67e8f9; background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .2); }
 [data-bs-theme="dark"] :is(.sup-list, .mk-vw-hd__chips) .sup-flag--gold  { color: #fde047; background: rgba(234, 179, 8, .1); border-color: rgba(250, 204, 21, .2); }

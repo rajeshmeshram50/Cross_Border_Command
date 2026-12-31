@@ -155,6 +155,45 @@ trait RfqConcerns
     }
 
     /** Product fields shared by RFQ detail and deal items. */
+    /**
+     * Adds the product's mapped suppliers to its RFQ items at the product-master price,
+     * skipping suppliers already in the item (including removed ones). Only editors trigger it.
+     */
+    protected function importProductSuppliers(Request $request, Rfq $rfq, $items): void
+    {
+        $user = $request->user();
+        $material = $items->filter(fn ($i) => $i->product_id);
+        if ($material->isEmpty() || ! $this->canEditRfq($rfq, $user)) {
+            return;
+        }
+
+        $productIds = $material->pluck('product_id')->unique()->all();
+        $visible = \App\Models\Vendor::query()->forUser($user, $this->branchFilter($request))
+            ->whereIn('id', \App\Models\ProductVendorMap::whereIn('product_id', $productIds)->select('vendor_id'))
+            ->pluck('id')->all();
+        if (! $visible) {
+            return;
+        }
+
+        $productMaps = \App\Models\ProductVendorMap::whereIn('product_id', $productIds)->whereIn('vendor_id', $visible)->get()->groupBy('product_id');
+        foreach ($material as $item) {
+            $already = \App\Models\P2p\RfqItemSupplier::withTrashed()->where('rfq_item_id', $item->id)->pluck('vendor_id')->map(fn ($v) => (int) $v)->all();
+            foreach ($productMaps->get($item->product_id, collect()) as $pm) {
+                if (in_array((int) $pm->vendor_id, $already, true)) {
+                    continue;
+                }
+                \App\Models\P2p\RfqItemSupplier::create([
+                    'client_id' => $item->client_id, 'rfq_item_id' => $item->id, 'vendor_id' => $pm->vendor_id,
+                    'origin' => $pm->origin ?: \App\Support\SupplierPricing::DOMESTIC, 'currency_code' => $pm->currency_code,
+                    'exchange_rate' => $pm->exchange_rate, 'inr_amount' => $pm->inr_amount,
+                    'price' => $pm->purchase_price, 'gst_percentage' => $pm->gst_percentage,
+                    'gst_amount' => $pm->gst_amount, 'total_amount' => $pm->total_amount,
+                    'mapped_by' => $user->id,
+                ]);
+            }
+        }
+    }
+
     protected function productFields($p): array
     {
         return [

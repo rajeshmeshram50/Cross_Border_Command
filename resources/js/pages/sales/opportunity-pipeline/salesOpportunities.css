@@ -84,7 +84,7 @@ html .smd-bp-menu .mk-pick__opt:has(.is-cal) .mk-pick__tick { display: none; }
 html .smd-stage-card .mk-pop-card__acts .cfh-bb { flex: 0 0 auto; }
 html .smd-cnt { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: rgba(255, 255, 255, .25); font: 800 10px/1 var(--mk-font); }
 html .smd-src-off { font: 600 10px/1.4 var(--mk-font); color: #b45309; }
-html .smd-done { --mk-act-bg: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, linear-gradient(135deg, #047857 0, #059669 45%, #10b981 80%, #34d399 100%); --mk-act-shadow: 0 6px 12px -6px rgba(5, 150, 105, .7), inset 0 1px 0 rgba(255, 255, 255, .22); }
+html .smd-done { --mk-act-bg: linear-gradient(135deg, #10b981, #047857); --mk-act-shadow: 0 6px 14px -7px rgba(4, 120, 87, .7); }
 html[data-bs-theme="dark"] .smd-done { --mk-act-bg: linear-gradient(135deg, #064e3b, #047857 55%, #059669); }
 html .smd-done .mk-act { height: 32px; border-radius: 10px; font-weight: 700; }
 html[data-bs-theme="dark"] .smd-src-off { color: #fcd34d; }
@@ -540,9 +540,9 @@ html:root .so-s6-won > span { flex: 0 0 28px; height: 28px; display: grid; place
 html:root .so-s6-won > b { font: 800 12px/1 var(--mk-font); color: #047857; white-space: nowrap; }
 html:root .so-s6-won > p { margin: 0; font: 500 11.5px/1.3 var(--mk-font); color: #3f6b5e; }
 html:root .so-s6-won em { font-style: normal; font-weight: 800; color: var(--mk-teal-700); }
-html:root .so-s6 .mk-pop-card__ico { width: 30px; height: 30px; border-radius: 9px; }
-html:root .so-s6 .mk-pop-card__title { font-weight: 800; letter-spacing: .09em; }
-html:root .so-s6 .mk-pop-card__sub { font-weight: 400; letter-spacing: normal; }
+html:root :is(.so-s6, .so-shp) .mk-pop-card__ico { width: 30px; height: 30px; border-radius: 9px; }
+html:root :is(.so-s6, .so-shp) .mk-pop-card__title { font-weight: 800; letter-spacing: .09em; }
+html:root :is(.so-s6, .so-shp) .mk-pop-card__sub { font-weight: 400; letter-spacing: normal; }
 html:root .so-s6 .mk-pop-card__acts .mk-pill { gap: 4px; font: 800 9.5px/1 var(--mk-font); letter-spacing: .05em; text-transform: uppercase; }
 html:root .so-s6-sub { display: flex; align-items: center; gap: 8px; margin: 8px 0; font: 800 10px/1 var(--mk-font); letter-spacing: .08em; text-transform: uppercase; color: var(--mk-teal-600); }
 html:root .so-s6-sub::before { content: ''; width: 14px; height: 2px; border-radius: 2px; background: currentColor; }
@@ -715,6 +715,7 @@ html:root:not([data-bs-theme="dark"]) .so-asg-menu .so-asg-owner { color: #b4530
 html:root[data-bs-theme="dark"] .so-asg-menu .mk-pick__av::after { border-color: var(--mk-d-card); }
 html body:has(.so-page, .smd-root) .mk-pop .mk-f__box:has(> textarea) > .mk-f__count { position: static; display: block; margin-top: 8px; text-align: right; font-size: 10.5px; color: #94a3b8; }
 html body:has(.so-page, .smd-root) .mk-pop .mk-f__box:has(> .mk-f__count) > textarea.mk-input { padding-bottom: 10px; }
+html body:has(.so-page, .smd-root) :is(.mk-pop, .smd-root) :is(.mk-pick__one > b, .mk-pick__one-t > b, .mk-select:not(.mk-price .mk-select) .master-select-value-text):not(.qpi-drawer *) { font-weight: 500; }
 html:not([data-bs-theme="dark"]) body:has(.smd-root) .mk-pop.mk-mt-red .mk-pop-btn--ghost { color: #9f1239; }
 html:root .so-rfq-emp { border-color: #cfeef5; border-radius: 16px; box-shadow: 0 24px 48px -24px rgba(8, 60, 80, .45), 0 4px 12px -6px rgba(8, 145, 178, .2); }
 html:root .so-rfq-emp .mk-pick__gh { display: none; }
@@ -739,3 +740,24 @@ html:root .smd-root .cfh-ref .mk-pill > i { padding: 0; color: inherit; }
 html:root:not([data-bs-theme="dark"]) .smd-root .cfh-ref .mk-pill.is-green { background: #ecfdf5; }
 html:root:not([data-bs-theme="dark"]) .smd-root .cfh-ref .mk-pill.is-green > i { background: currentColor; box-shadow: 0 0 0 2.5px #bbf7d0; }
 html:root:not([data-bs-theme="dark"]) .smd-root .cfh-ref .mk-pill.is-cyan > i { background: currentColor; box-shadow: 0 0 0 2.5px #cdeef5; }
+.so-rfq-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e2eef3; }
+.so-rfq-more > div { width: 340px; max-width: 100%; }
+.so-rfq-more > span { font-size: 10.5px; font-weight: 500; letter-spacing: .1px; color: #94a3b8; }
+[data-bs-theme="dark"] .so-rfq-more { border-top-color: rgba(34, 211, 238, .22); }
+.smd-src-tbl td.is-span { border-left: 1px solid #e6f2f6; }
+.smd-src-tbl td.is-span:has(+ td:not(.is-span)) { border-right: 1px solid #e6f2f6; }
+.smd-src-tbl tr.is-in-rfq > td:not(.is-span) { border-bottom: 1px dashed #d8edf2; }
+.smd-src-tbl .mk-stack:has(.smd-done) { gap: 8px; }
+.smd-src-tbl .mk-count { border-radius: 12px; font-size: 14px; }
+html:root:not([data-bs-theme="dark"]) .smd-src-tbl .mk-count:not(.is-zero) { background: linear-gradient(140deg, #22d3ee 0, #0891b2 55%, #0e7490 100%); box-shadow: 0 6px 14px -6px rgba(8, 145, 178, .7), inset 0 1px 0 rgba(255, 255, 255, .3); }
+html:root .smd-src-tbl .mk-count.is-zero { color: #94a3b8; background: #eef2f6; box-shadow: inset 0 0 0 1px #dbe3ea; }
+html:root[data-bs-theme="dark"] .smd-src-tbl td.is-span { border-left-color: rgba(34, 211, 238, .16); border-right-color: rgba(34, 211, 238, .16); }
+html:root[data-bs-theme="dark"] .smd-src-tbl tr.is-in-rfq > td:not(.is-span) { border-bottom-color: rgba(34, 211, 238, .22); }
+html:root[data-bs-theme="dark"] .smd-src-tbl .mk-count.is-zero { background: rgba(148, 163, 184, .12); box-shadow: inset 0 0 0 1px rgba(148, 163, 184, .28); }
+.smd-src-tbl .smd-done .mk-act svg { width: 12px; height: 12px; }
+.smd-src-tbl .mk-stack > .mk-id { font-size: 11.5px; }
+.smd-src-tbl .mk-stack > .mk-id + .mk-line { font-size: 10px; }
+.smd-src-tbl td > .mk-id { font-size: 13px; font-weight: 800; }
+.smd-src-tbl td.is-span .mk-stack > .mk-line { margin-top: 1px; font-size: 10.5px; font-weight: 600; }
+.smd-src-tbl td.is-span .mk-stack > .mk-line svg { flex: none; width: 10px; height: 10px; color: #0891b2; }
+html:root[data-bs-theme="dark"] .smd-src-tbl td.is-span .mk-stack > .mk-line svg { color: #67e8f9; }

@@ -1,9 +1,8 @@
 import { Suspense, useCallback, useEffect, useState, useMemo, useRef, type ReactNode } from 'react';
-import { useParams, useLocation } from 'react-router-dom';
+import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../../contexts/AuthContext';
-import { useNavigateContext } from '../../../../components/App';
 import api from '../../../../api';
-import { decodeOppId, decodeStage } from '../../../../utils/oppCrypto';
+import { decodeOppId, decodeStage, encodeOppId, encodeStage } from '../../../../utils/oppCrypto';
 import { useToast } from '../../../../contexts/ToastContext';
 import EntityPickerModal, { type CustomerRow, type PickerOption } from '../EntityPickerModal';
 import AddCustomerModal, { type EditCustomer } from '../../core-masters/customer/AddCustomerModal';
@@ -172,7 +171,7 @@ function BodyShimmer({ stage }: { stage: number }) {
 export default function SalesMatrixDetail() {
   const params   = useParams();
   const location = useLocation();
-  const { navigate } = useNavigateContext();
+  const navigate = useNavigate();
   const toast = useToast();
 
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
@@ -600,7 +599,7 @@ export default function SalesMatrixDetail() {
     veil.addEventListener('wheel', onWheel, { passive: false });
   }, []);
 
-  const navStage = (n: StageNum) => navigate('sales.matrix_detail', { oppId, stage: n });
+  const navStage = (n: StageNum) => navigate(`/sales/matrix/${encodeOppId(oppId)}/stage/${encodeStage(n)}`, { state: { oppId, stage: n } });
 
   const requireSalespersonForSourcing = (): boolean => {
     if ((serverHeader.salespersonName ?? '').trim()) return true;
@@ -661,7 +660,7 @@ export default function SalesMatrixDetail() {
     navStage((stage + 1) as StageNum);
   };
 
-  const goBack = () => navigate('sales.lead_worksheet');
+  const goBack = () => navigate('/sales/lead-worksheet');
   const onFooterStep = (n: number) => (n === stage - 1 ? goPrev() : goToStage(n as StageNum));
 
   const openLeadPopup = (kind: 'activity' | 'details') => {

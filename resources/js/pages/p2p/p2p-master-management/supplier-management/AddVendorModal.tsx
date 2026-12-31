@@ -21,6 +21,7 @@ import '../product-management/product-form.css';
 import '../product-management/product-list.css';
 import './supplier-map.css';
 import './supplier-wizard.css';
+import '../../../sales/core-masters/PartyListKit.css';
 /* Supplier form pieces: one file per job (see each file's header). */
 import { serviceBucketOf } from './serviceMapping';
 import { squashType, type ProductMappingRow } from './supplier-map-kit';
@@ -51,7 +52,7 @@ import { KycTabRail } from '../../../sales/core-masters/customer/PartyStage2Kyc'
 import { LocationSubModal, Stage1AddressContacts } from '../../../sales/core-masters/customer/PartyStage1';
 /* Re-exported so existing imports (list, View drawer, Purchase History, Vault) still load this module's CSS. */
 export { SegmentRefUploadPopup } from './SegmentDocUploadPopup';
-export { MappedServicesPopup, MapCard, MappedProductsViewPopup, MappedProductsServicesPopup, SupplierInfoPopup } from './SupplierMapPopups';
+export { MappedServicesPopup, MapCard, MappedProductsViewPopup, MappedProductsServicesPopup } from './SupplierMapPopups';
 export type { ProductMappingRow, ProductMappingDraft, ProductMappingOpt } from './supplier-map-kit';
 export type { DueDiligenceRow, OwnerKycRow, TradeLicenseRow, BankRow, GstStatus, GstScrutinyRow } from './SupplierKycTables';
 
@@ -942,7 +943,7 @@ export default function AddVendorModal(props: {
   }, [step, idTab, kycTab]);
 
   return createPortal((
-    <MasterFormOverlay className="avm-backdrop">
+    <MasterFormOverlay className="avm-backdrop pty-grad">
       <MasterFormBox ref={modalRef} className="avm-modal" onClick={(e) => e.stopPropagation()}>
         {(saving || segAddLoading) && <div className="avm-busy-veil" aria-hidden />}
         {/* Master Kit header and footer; the stage strip and previous-stages summary stay the Supplier's own. */}
@@ -1042,7 +1043,7 @@ export default function AddVendorModal(props: {
                       international={isInternational}
                       gstApplies={gstApplicable === 'Yes'}
                       options={{ segments: sortedSegmentOpts, riskLevels: riskLevelOpts, behaviours: supplierBehaviourOptions, categories: SUPPLIER_CATEGORY_OPTS }}
-                      segmentPicker={{ disabledIds: disabledSegmentIds, disabledHint: segmentDisabledHint, typesById: segTypesById, addLoading: segAddLoading, onAdd: openSegmentAdd }}
+                      segmentPicker={{ disabledIds: disabledSegmentIds, disabledHint: segmentDisabledHint, addLoading: segAddLoading, onAdd: openSegmentAdd }}
                       locks={{ type: !!typeLock, heldTypes: heldTypeHints, tax: stateLocked, onTypeLockClick: typeLockToast, onTaxLockClick: lockToast }}
                       onChange={companyCardChange}
                     />

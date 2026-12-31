@@ -36,7 +36,7 @@ import { saveBlobResponse } from '../../../../utils/downloadFile';
 import { useBodyClass } from '../../../../utils/useBodyClass';
 import { serviceBucketOf, mapBooksOf, supplierTypesOf } from './serviceMapping';
 import { supplierCategory, CategoryChip } from './supplierCategory';
-import { typeTone, supplierTypeRows, supplierSegmentRows } from './supplierTypes';
+import { typeTone, supplierTypeItems, supplierSegItems } from './supplierTypes';
 
 const AddVendorModal = preloadable(() => import('./AddVendorModal'));
 const SupplierViewModal = preloadable(() => import('./SupplierViewModal'));
@@ -52,8 +52,6 @@ const MappedServicesViewPopup = preloadable(() =>
   })));
 const PartyInfoPopup = lazyPage(() =>
   import('../../../sales/core-masters/PartyListKit').then(m => ({ default: m.PartyInfoPopup })));
-const SupplierInfoPopup = lazyPage(() =>
-  import('./AddVendorModal').then(m => ({ default: m.SupplierInfoPopup })));
 const MappedProductsServicesPopup = preloadable(() =>
   import('./AddVendorModal').then(m => ({ default: m.MappedProductsServicesPopup })));
 /** Supplier Types mapped to SERVICES, not products (./serviceMapping, shared with the form). */
@@ -1097,28 +1095,15 @@ export default function Vendors() {
         </Suspense>
       )}
 
-      {infoPop && (() => {
-        const { kind, v } = infoPop;
-
-        const rows = kind === 'type'
-          ? supplierTypeRows(supplierTypesOf(v.type))
-          : supplierSegmentRows(v.segmentItems ?? []);
-        const what = kind === 'type' ? 'type' : 'segment';
-        return (
-          <Suspense fallback={null}>
-            <SupplierInfoPopup
-              title={`Supplier ${kind === 'type' ? 'Types' : 'Segments'} · ${v.code}`}
-              sub={`${v.companyName} — ${rows.length} ${what}${rows.length === 1 ? '' : 's'} mapped`}
-              icon={kind === 'type' ? 'tag' : 'layers'}
-              cardTitle={kind === 'type' ? 'Mapped Supplier Types' : 'Mapped Segments'}
-              head={kind === 'type' ? ['Sr. No', 'Supplier Type', 'Type Group'] : ['Sr. No', 'Segment ID', 'Segment Name', 'Regulatory Type']}
-              alignLeft
-              rows={rows}
-              onClose={() => setInfoPop(null)}
-            />
-          </Suspense>
-        );
-      })()}
+      {infoPop && (
+        <Suspense fallback={null}>
+          <PartyInfoPopup kind={infoPop.kind === 'type' ? 'type' : 'seg'} who="Supplier" code={infoPop.v.code} name={infoPop.v.companyName}
+            domestic={!infoPop.v.country || infoPop.v.country === 'India'}
+            segs={infoPop.kind === 'type' ? [] : supplierSegItems(infoPop.v.segmentItems ?? [])} contacts={[]}
+            types={infoPop.kind === 'type' ? supplierTypeItems(supplierTypesOf(infoPop.v.type)) : undefined}
+            onClose={() => setInfoPop(null)} />
+        </Suspense>
+      )}
 
       {contactsTarget && (
         <Suspense fallback={null}>
