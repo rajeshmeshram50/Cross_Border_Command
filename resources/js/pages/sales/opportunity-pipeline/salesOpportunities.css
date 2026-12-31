@@ -411,6 +411,10 @@ html:root .so-epk-list .mk-pick__opt .mk-pill { position: absolute; right: 8px; 
 html:root .so-epk-list .mk-pick__opt .mk-pill > i { display: none; }
 html:root .so-embed .mk-pop-tblbox .mk-tblwrap { max-height: max(200px, calc(100vh - 430px)); }
 html:root .so-left .mk-stack { align-items: flex-start; }
+html:root .so-left .mk-line { gap: 6px; font-size: 11px; font-weight: 600; color: #334155; }
+html:root .so-left .mk-line svg { color: var(--mk-teal-600); }
+html:root[data-bs-theme="dark"] .so-left .mk-line { color: #cbd5e1; }
+html:root[data-bs-theme="dark"] .so-left .mk-line svg { color: #67e8f9; }
 html:root .mk-pop-act.so-act:disabled { border: 1px dashed #cbd5e1; background: #eef1f6; color: #94a3b8; box-shadow: none; opacity: 1; }
 html:root[data-bs-theme="dark"] .mk-pop-act.so-act:disabled { border-color: rgba(148, 163, 184, .3); background: rgba(148, 163, 184, .1); color: #7f95a3; }
 html:root .so-rmk-act { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
