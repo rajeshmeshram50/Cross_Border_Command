@@ -7,6 +7,7 @@ import { type MasterOpt, type LeadRow, type CustomerRow, type LoadedMasters } fr
 import { QpiOpportunityPicker } from './QpiOpportunityPicker';
 import { QpiConsigneePicker, QpiCustomerPicker, partyRelLabel, isSameParty, initialsOf } from './QpiPartyPicker';
 import { CCY_SYMBOL } from '../../../utils/currency';
+import { sv } from '../core-masters/PartyListKit';
 
 const REQUIRED = 'This field is required';
 
@@ -46,6 +47,28 @@ function QpiSelect({ value, options, onChange, placeholder, groupTitle, noun, lo
       placeholder={placeholder}
       groupTitle={groupTitle}
       noun={noun}
+    />
+  );
+}
+
+const ANCHOR = sv(<><circle cx="12" cy="5" r="3" /><line x1="12" y1="22" x2="12" y2="8" /><path d="M5 12H2a10 10 0 0 0 20 0h-3" /></>, 13, 2.2);
+
+function QpiPortPicker({ value, options, loading, onChange }: { value: string; options: MasterOpt[]; loading?: boolean; onChange: (v: string) => void }) {
+  const opts = useMemo(() => options.map(o => {
+    const [code, ...rest] = o.label.split(' – ');
+    return rest.length ? { value: o.value, title: rest.join(' – '), code, icon: ANCHOR } : { value: o.value, title: o.label, icon: ANCHOR };
+  }), [options]);
+  return (
+    <MasterPicker
+      single flat keys hideCount softCode showIcon codeFirst
+      options={opts}
+      selected={value ? [value] : []}
+      onChange={(v) => onChange(v[0] ?? '')}
+      loading={loading}
+      placeholder="Select port"
+      groupTitle="Ports of loading"
+      noun="port"
+      searchPlaceholder="Search by port code or name…"
     />
   );
 }
@@ -399,13 +422,9 @@ export function BasicForm(props: {
             />
           </MasterField>
           <MasterField label="Port of Loading" required error={errorOf('portOfLoading')}>
-            <QpiSelect
-              key={`pol-${masters.ports.length}`}
+            <QpiPortPicker
               value={form.portOfLoading}
               loading={masters.loading}
-              placeholder="Select port"
-              groupTitle="Ports of loading"
-              noun="port"
               options={withCurrent(masters.ports, form.portOfLoading)}
               onChange={(v) => set('portOfLoading', v)}
             />

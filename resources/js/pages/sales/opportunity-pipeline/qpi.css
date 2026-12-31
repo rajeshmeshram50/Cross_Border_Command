@@ -85,6 +85,8 @@
 .qpi-auto__v > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 11.5px/1.4 "DM Sans", sans-serif; color: #0c4a5e; }
 .qpi-auto__v > .mk-pick__code { border-color: #d6e8ef; background: #fff; font-size: 10.5px; }
 .qpi-auto__v.is-code1 > .mk-pick__code { order: -1; }
+.qpi-drawer .mk-pick__one.is-code1 > .mk-pick__one-ic:has(> svg) { flex-basis: 26px; width: 26px; height: 26px; border-radius: 8px; }
+.qpi-drawer .mk-pick__one.is-code1 > .mk-pick__one-ic > svg { width: 13px; height: 13px; }
 [data-bs-theme="dark"] .qpi-auto__v > b { color: #67e8f9; }
 .qpi-drawer.is-busy { pointer-events: none; user-select: none; opacity: .55; transition: opacity .15s ease; }
 
