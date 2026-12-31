@@ -3,9 +3,7 @@
     $c = $company;
     $num = fn ($n) => number_format((float) $n, 2);
     $qty = fn ($n) => rtrim(rtrim(number_format((float) $n, 3, '.', ','), '0'), '.');
-    $bar = fn () => $theme['gradient']
-        ? "background-color:{$theme['start']}; background-image:url('{$theme['gradient']}'); background-repeat:repeat-y;"
-        : "background-color:{$theme['start']};";
+    $bar = fn () => "background-color:{$theme['start']};";
     $kv = [
         'GST No' => $c->gst_no ?? '', 'GST State Code' => $c->gst_state_code ?? '', 'PAN No' => $c->pan_no ?? '',
         'CIN' => $c->cin ?? '', 'IEC' => $c->iec ?? '', 'Drug License' => $c->drug_license ?? '',
@@ -113,7 +111,7 @@
 
 <div class="hr"></div>
 
-{{-- Product table: gradient header bar, then the rows with the same column widths --}}
+{{-- Product table: header bar in the primary colour, then the rows with the same column widths --}}
 <div class="thead" style="{{ $bar() }}">
     <table class="w100" style="table-layout:fixed;">
         <tr>

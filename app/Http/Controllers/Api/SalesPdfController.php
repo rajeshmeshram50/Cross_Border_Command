@@ -221,13 +221,12 @@ class SalesPdfController extends Controller
             [$start, $end] = [self::QUOTE_THEME_START, self::QUOTE_THEME_END];
         }
         $end = $end ?: $this->mixHex($start, '#ffffff', 0.45);
-        $mid = $this->mixHex($start, $end, 0.5);
 
         return [
             'start'    => $start,
             'end'      => $end,
             'accent'   => $this->mixHex($start, $end, 0.3),
-            'on'       => $this->contrastColor($mid),
+            'on'       => $this->contrastColor($start),
             'gradient' => $this->gradientDataUri($start, $end),
         ];
     }
