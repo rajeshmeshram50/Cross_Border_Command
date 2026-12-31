@@ -71,6 +71,7 @@ const LIST_W = {
   compact: { sr: 48, code: 96, opp: 100, person: 140, contact: 140, kind: 134, where: 86, when: 116, status: 104, act: 236 },
 };
 const LIST_FULL_W = 1340;
+const LIST_COMPACT_W = 1200;
 
 export default function SalesTodo() {
   const toast = useToast();
@@ -239,10 +240,12 @@ export default function SalesTodo() {
      long text cuts with "…". Only below that does the table scroll sideways. */
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [compact, setCompact] = useState(false);
+  /* Too narrow even for the compact set: the table scrolls sideways, so its scrollbar must stay visible. */
+  const [wide, setWide] = useState(false);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const fit = () => setCompact(el.clientWidth < LIST_FULL_W);
+    const fit = () => { setCompact(el.clientWidth < LIST_FULL_W); setWide(el.clientWidth < LIST_COMPACT_W); };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
@@ -377,7 +380,7 @@ export default function SalesTodo() {
                 : `${virt ? 'Schedule an online meeting (Google Meet, Teams, Zoom) with a customer' : 'Schedule an in-person meeting or site visit with a customer'} — it will appear here in the list.`}
             </MasterListEmpty>
           ) : (
-            <MasterTable columns={columns} rows={rows} rowKey={r => r.id} className={compact ? 'mk-mt-tbl is-compact' : 'mk-mt-tbl'}
+            <MasterTable columns={columns} rows={rows} rowKey={r => r.id} className={`mk-mt-tbl${compact ? ' is-compact' : ''}${rows.length < rpp && !wide ? ' is-short' : ''}`}
               rowClassName={r => (isFinal(r) ? 'is-fin' : undefined)} onRowClick={h.onView} empty="" />
           )}
         </MasterScrollArea>
