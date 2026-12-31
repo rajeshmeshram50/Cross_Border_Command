@@ -165,7 +165,7 @@ export function PostponePopup({ m, toDate, onClose, onDone }: { m: Meeting; toDa
 }
 
 /* ── Cancel ── */
-export function CancelPopup({ m, onClose, onDone }: { m: Meeting; onClose: () => void; onDone: Done }) {
+export function CancelPopup({ m, forOpp, onClose, onDone }: { m: Meeting; forOpp?: boolean; onClose: () => void; onDone: Done }) {
   const toast = useToast();
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
@@ -192,8 +192,8 @@ export function CancelPopup({ m, onClose, onDone }: { m: Meeting; onClose: () =>
       busy={busy} onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>The meeting stays in the list as Cancelled</MasterPopupNote>}
       footer={<>
-        <MasterPopupButton onClick={onClose}>Keep Meeting</MasterPopupButton>
-        <MasterPopupButton primary busy={busy} className="mk-mt-btn-danger" onClick={() => void run()}>{!busy && MasterIcon.x(14, 2.6)}{busy ? 'Cancelling…' : 'Yes, Cancel Meeting'}</MasterPopupButton>
+        <MasterPopupButton onClick={onClose}>{forOpp ? 'Cancel' : 'Keep Meeting'}</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} className="mk-mt-btn-danger" onClick={() => void run()}>{!busy && MasterIcon.x(14, 2.6)}{busy ? 'Cancelling…' : forOpp ? 'Cancel Meeting' : 'Yes, Cancel Meeting'}</MasterPopupButton>
       </>}>
       <SummaryCard m={m} />
       <MasterPopupCard icon={MasterIcon.xCircle(null)} title="Cancellation Details" sub="Select why this meeting is being cancelled">
