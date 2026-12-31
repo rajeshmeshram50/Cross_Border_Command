@@ -43,9 +43,10 @@ function PartyPicker({ noun, value, options, loading, disabled, placeholder, onP
   const picked = value ? options.find(o => o.value === value) : undefined;
   return (
     <MasterPicker
-      single flat keys searchCount hideCount showIcon codeFirst
+      single cards tick softCode keys showIcon codeFirst
+      menuClassName="qpi-radio-menu"
       chipIcon={picked?.code ? initialsOf(picked.title) : undefined}
-      menuMinWidth={620}
+      menuMinWidth={720}
       menuStart
       noun={noun}
       groupTitle={`${noun[0].toUpperCase()}${noun.slice(1)}s`}

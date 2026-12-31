@@ -258,3 +258,11 @@
 @media (max-width: 1100px) {
   .qpi-sum { grid-template-columns: 1fr; }
 }
+.qpi-radio-menu .mk-pick__opt::before {
+  content: ''; flex: 0 0 20px; box-sizing: border-box; width: 20px; height: 20px; padding: 3.5px;
+  border: 1.5px solid #a7c4cf; border-radius: 50%; background: #fff;
+}
+.qpi-radio-menu .mk-pick__opt.is-on::before { border-color: #0891b2; background: radial-gradient(circle closest-side, #22d3ee, #0891b2 92%, transparent 100%) content-box, #fff; }
+.qpi-radio-menu .mk-pick__tick { display: none; }
+[data-bs-theme="dark"] .qpi-radio-menu .mk-pick__opt::before { border-color: rgba(34, 211, 238, .4); background: transparent; }
+[data-bs-theme="dark"] .qpi-radio-menu .mk-pick__opt.is-on::before { border-color: #22d3ee; background: radial-gradient(circle closest-side, #22d3ee, #0891b2 92%, transparent 100%) content-box; }
