@@ -13,7 +13,7 @@ import { clmUploadedLogo } from '../shared/doc-editor/clmHeaderLogo';
 import HeaderFooterPanel, { DEFAULT_HEADER, DEFAULT_FOOTER, HEADER_TEXT_MAX, formatPageNumber, hfCommitEdit, type HeaderConfig, type FooterConfig } from '../../hrms/doc-templates/HeaderFooterPanel';
 import { useCtcEditor, useCtcPageCount, CtcEditorContent, waitForPagination, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins } from './CtcRichEditor';
 import ClmDocEditor, { ClmDocUploadLabel, type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
-import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
+import { ClmWordImportDialog, DEFAULT_PAGE_SETUP, WORD_IMPORT_ACCEPT, clmPageSize, type ClmPageSetup, type ClmWordImportMode } from '../shared/doc-editor/ClmDocChrome';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
 import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
 import { PH_FIELDS, withContactDesignation, type PhAccess } from '../shared/placeholder-catalog';
@@ -682,6 +682,9 @@ function Stage1(p: {
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [resubmitApprovalOpen, setResubmitApprovalOpen] = useState(false);
   const docxRef = useRef<HTMLInputElement | null>(null);
+  // The Word file waiting in the import dialog (Replace / Insert / Append, as in Trade Documents).
+  const [wordFile, setWordFile] = useState<File | null>(null);
+  const [wordError, setWordError] = useState<string | null>(null);
   const [editorLen, setEditorLen] = useState<number | null>(null);
   const ctcEd = useCtcEditor({
     value: p.draft,
@@ -708,20 +711,18 @@ function Stage1(p: {
     if (p.editLock && ctcEd.editor && !ctcEd.editor.isDestroyed) ctcEd.editor.setEditable(false, false);
   };
   const readOnlyDoc = viewOnly || !!p.editLock;
-  const uploadDocx = async (file: File) => {
+  const uploadDocx = async (file: File, mode: ClmWordImportMode) => {
     if (docxBusy) return;
+    setWordError(null);
     const isWord = /\.docx?$/i.test(file.name)
       || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       || file.type === 'application/msword';
     if (!isWord) {
-      toast.error('Only Word files', 'Please upload a .doc or .docx file — PDFs aren’t supported here.');
+      setWordError('Please upload a .doc or .docx file — PDFs aren’t supported here.');
       return;
     }
     if (file.size > CTC_DOCX_MAX_BYTES) {
-      toast.error(
-        'File too large',
-        `${file.name} is ${(file.size / 1024 / 1024).toFixed(1)} MB. Word documents must be 1 MB or smaller.`,
-      );
+      setWordError(`${file.name} is ${(file.size / 1024 / 1024).toFixed(1)} MB. Word documents must be 1 MB or smaller.`);
       return;
     }
     const fd = new FormData(); fd.append('docx', file);
@@ -731,33 +732,36 @@ function Stage1(p: {
       const res = await api.post('/clm/docx-to-html', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       const html = String(res.data?.html ?? '');
       const incoming = htmlTextLength(html);
-      if (incoming > preCheckMax(CTC_RENDER_MAX_CHARS)) {
-        toast.error(
-          'Document too long',
-          `${file.name} carries ${incoming.toLocaleString()} characters — the limit is ${CTC_RENDER_MAX_CHARS.toLocaleString()}. Split it into smaller agreements, or shorten it before uploading.`,
+      if (!incoming) { setWordError('The document appears to be empty.'); return; }
+      const kept = mode === 'replace' || !ctcEd.editor ? 0 : contentTextLength(ctcEd.editor);
+      if (kept + incoming > preCheckMax(CTC_RENDER_MAX_CHARS)) {
+        setWordError(
+          `${file.name} would take this agreement to ${(kept + incoming).toLocaleString()} characters — the limit is ${CTC_RENDER_MAX_CHARS.toLocaleString()}. Split it into smaller agreements, or shorten it before uploading.`,
         );
         return;
       }
       const houseFontHtml = html.replace(/font-family\s*:[^;"']*;?/gi, '');
 
       const beforeImport = ctcEd.editor?.getHTML() ?? p.draft ?? '';
-      ctcEd.setHTML(houseFontHtml);
+      if (mode === 'replace') ctcEd.setHTML(houseFontHtml);
+      else if (mode === 'append') ctcEd.editor?.chain().focus('end').insertContent(houseFontHtml).run();
+      else ctcEd.insertHTML(houseFontHtml);
       const seeded = ctcEd.editor ? contentTextLength(ctcEd.editor) : htmlTextLength(houseFontHtml);
       if (seeded > CTC_RENDER_MAX_CHARS) {
         ctcEd.setHTML(beforeImport);
-        toast.error(
-          'Document too long',
+        setWordError(
           `${file.name} comes to ${seeded.toLocaleString()} characters — the limit is ${CTC_RENDER_MAX_CHARS.toLocaleString()}. Split it into smaller agreements, or shorten it before uploading.`,
         );
         return;
       }
-      (ctcEd.editor?.view.dom.closest('.ctc-mid-scroll') as HTMLElement | null)?.scrollTo({ top: 0 });
+      setWordFile(null);
+      if (mode === 'replace') (ctcEd.editor?.view.dom.closest('.ctc-mid-scroll') as HTMLElement | null)?.scrollTo({ top: 0 });
       setDocxPhase('paginate');
       setDocxPages(0);
       await waitForPagination(ctcEd.editor, setDocxPages);
-      toast.success('Document imported', 'Your file was converted into the editor.');
+      toast.success(mode === 'replace' ? (beforeImport && beforeImport !== '<p></p>' ? 'Replaced' : 'Imported') : 'Imported', `${file.name} ${mode === 'replace' ? 'loaded into' : 'added to'} the editor.`);
     } catch (e: any) {
-      toast.error('Import failed', e?.response?.data?.message ?? 'Could not convert this document. Please try another file.');
+      setWordError(e?.response?.data?.message ?? 'The file could not be read. It may be damaged or password protected.');
     } finally {
       setDocxBusy(false);
     }
@@ -1083,8 +1087,14 @@ function Stage1(p: {
                   )}
                   paneActions={(
                     <>
-                      <input ref={docxRef} type="file" accept=".doc,.docx" hidden
-                        onChange={e => { const f = e.target.files?.[0]; if (f) void uploadDocx(f); e.currentTarget.value = ''; }} />
+                      <input ref={docxRef} type="file" accept={WORD_IMPORT_ACCEPT} hidden
+                        onChange={e => { const f = e.target.files?.[0]; if (f) { setWordError(null); setWordFile(f); } e.currentTarget.value = ''; }} />
+                      {wordFile && (
+                        <ClmWordImportDialog file={wordFile} replacing={(editorLen ?? 0) > 0} noun="contract" busy={docxBusy} error={wordError}
+                          onImport={mode => void uploadDocx(wordFile, mode)}
+                          onPickAnother={() => docxRef.current?.click()}
+                          onClose={() => { if (!docxBusy) setWordFile(null); }} />
+                      )}
                       <button type="button" className="cde-act" disabled={readOnlyDoc} onMouseDown={e => e.preventDefault()} onClick={() => setClauseOpen(true)}>
                         {DOC_IC.book}Clause Library
                       </button>
@@ -1125,7 +1135,7 @@ function Stage1(p: {
                   ruler={p.editLock ? undefined : { margins, onChange: setMargins }}
                   note={p.editLock ? <>This contract is locked — <b>view only</b>.</> : <>Your draft for <b><MkClip text={docTitle} max={30} /></b> is kept when you return to the form.</>}
                   saving={draftSaving || docxBusy}
-                  blockKeys={phOpen || clauseOpen || previewOpen}
+                  blockKeys={phOpen || clauseOpen || previewOpen || wordFile !== null}
                   returnLabel={p.editLock ? 'Return' : 'Save & Return'}
                   onCancel={closeEditor}
                   onReturn={async () => {

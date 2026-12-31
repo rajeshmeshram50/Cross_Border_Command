@@ -991,3 +991,13 @@
 [data-bs-theme="dark"] .hfc-count { color: #94a3b8; }
 [data-bs-theme="dark"] .hfc-count.is-over { color: #fb7185; }
 [data-bs-theme="dark"] .hfc-warn { color: #fbbf24; }
+
+/* Close buttons rotate on hover, as the kit popup close */
+.cde-x, .cde-ol__x { transition: background .15s, transform .12s; }
+.cde-x:hover:not(:disabled), .cde-ol__x:hover:not(:disabled) { transform: rotate(90deg); }
+
+/* Placeholder search - clear (x) button, as the kit search */
+.cde-ph-s .cde-ph-s__x { flex: 0 0 auto; width: 26px; height: 26px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: #ecfeff; color: #7393a3; cursor: pointer; }
+.cde-ph-s .cde-ph-s__x:hover { background: #cffafe; color: #0e7490; }
+[data-bs-theme="dark"] .cde-ph-s .cde-ph-s__x { color: #67e8f9; background: rgba(34, 211, 238, .12); }
+.cde-ph-s .cde-ph-s__x svg { color: inherit; }

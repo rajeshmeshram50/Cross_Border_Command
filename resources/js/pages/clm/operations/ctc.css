@@ -1537,3 +1537,14 @@ body:has(.ctc-form) .mk-pop-ov:not([style*="z-index"]) { z-index: 9100; }
 
 /* Agreement Title - character count above the input, at the end of the label row */
 .mk-f__label > .mk-f__count.ctc-cnt { position: static; margin-left: auto; letter-spacing: 0; text-transform: none; }
+
+/* Form footer - Previous (ghost) button and its hover as per HTML */
+.cfm-ft__btns .mk-strip__btn--ghost { color: #475569; background: #fff; border: 1px solid #eef2f7; box-shadow: none; }
+.cfm-ft__btns .mk-strip__btn--ghost:hover:not(:disabled) { color: #0e7490; background: #f0fdff; border-color: #a5e6f1; box-shadow: none; }
+.cfm-ft__btns .mk-strip__btn--ghost:disabled { opacity: .5; cursor: not-allowed; }
+[data-bs-theme="dark"] .cfm-ft__btns .mk-strip__btn--ghost { color: #a3bfcb; background: rgba(255, 255, 255, .03); border-color: var(--mk-d-line); }
+[data-bs-theme="dark"] .cfm-ft__btns .mk-strip__btn--ghost:hover:not(:disabled) { color: #67e8f9; background: rgba(34, 211, 238, .1); border-color: rgba(34, 211, 238, .4); }
+
+/* Close buttons rotate on hover, as the kit popup close */
+.mk-strip__btn.cfh-x, .ccd-x, .cal-x { transition: background .15s, transform .12s; }
+.mk-strip__btn.cfh-x:hover:not(:disabled), .ccd-x:hover:not(:disabled), .cal-x:hover:not(:disabled) { transform: rotate(90deg); }

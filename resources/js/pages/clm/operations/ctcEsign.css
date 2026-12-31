@@ -345,3 +345,7 @@
 [data-bs-theme="dark"] :is(.esp-val__t > b, .esp-row__t > b) { color: #e2f3f7; }
 [data-bs-theme="dark"] :is(.esp-sec small, .esp-val__t > small, .esp-meta, .esp-empty, .esp-none, .esp-gh) { color: #a3bfcb; }
 [data-bs-theme="dark"] :is(.esp-sec__ic, .esp-chev, .esp-for, .esp-gh > em) { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); color: #67e8f9; }
+
+/* Close button rotates on hover, as the kit popup close */
+.esr-x { transition: background .15s, transform .12s; }
+.esr-x:hover:not(:disabled) { transform: rotate(90deg); }

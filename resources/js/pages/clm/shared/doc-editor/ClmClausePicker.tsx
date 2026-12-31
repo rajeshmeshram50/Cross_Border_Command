@@ -246,6 +246,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
               <label className="cdcl-search">
                 <CdeSvg d={I.search} s={14} />
                 <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search clause name, ID, type or text..." maxLength={100} autoComplete="off" />
+                {q && <button type="button" className="cdcl-search__x" aria-label="Clear search" title="Clear search" onClick={e => { e.preventDefault(); setQ(''); }}><CdeSvg d={I.x} s={12} w={2.6} /></button>}
               </label>
               <button type="button" ref={fbRef} className={`cdcl-fbtn${fpOpen ? ' is-open' : ''}`} onClick={() => setFpOpen(v => !v)}>
                 <CdeSvg d={I.filter} s={14} />Filters{filterCount > 0 && <i>{filterCount}</i>}
