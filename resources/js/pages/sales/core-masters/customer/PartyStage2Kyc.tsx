@@ -14,7 +14,7 @@ import {
   MasterPopupTable, MasterPopupTableBox, MasterSubTabs, MasterTable, MkClip, MkCodeChip, MkDash, MkSr, MkTwoLine, MasterFormWait, MasterIcon,
 } from '../../../../components/master-kit';
 
-/* Reuses the Supplier form's upload popup; its field styles turn on via body.apm-supplier-wizard-open.
+/* Reuses the Supplier form's upload popup; its field styles are scoped by its own .svw-upl-pop class.
    It brings the Supplier KYC kit (~65 KB), so it loads on demand and is warmed while Stage 2 is open. */
 const loadUploadPopup = () => import('../../../p2p/p2p-master-management/supplier-management/SegmentDocUploadPopup');
 const SegmentRefUploadPopup = lazyPage(() => loadUploadPopup().then(m => ({ default: m.SegmentRefUploadPopup })));
@@ -181,11 +181,6 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
   const toast = useToast();
   const uploaded = uploads[refKey];
   const [uploadOpen, setUploadOpen] = useState(false);
-  useEffect(() => {
-    if (!uploadOpen) return;
-    document.body.classList.add('apm-supplier-wizard-open');
-    return () => document.body.classList.remove('apm-supplier-wizard-open');
-  }, [uploadOpen]);
   /* Resolves once the upload is saved, so the popup's Save keeps its spinner and lock until then. */
   const onPick = async (f: File | undefined, opts?: { issueDate?: string; expiryDate?: string }): Promise<boolean> => {
     if (!f) return false;
