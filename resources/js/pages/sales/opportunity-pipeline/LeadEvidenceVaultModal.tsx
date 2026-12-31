@@ -12,7 +12,7 @@ import {
   MasterPopupSearch, MasterTabs, MkAction, MkActions, MkClip, MkCode,
 } from '../../../components/master-kit';
 import { VaultDocSection, vaultStatusPills } from '../../../components/evidence-vault/VaultDocSection';
-import { VaultDocTable } from '../../../components/evidence-vault/VaultDocTable';
+import { VaultDocTable, vaultFileName } from '../../../components/evidence-vault/VaultDocTable';
 import { VaultEmpty } from '../../../components/evidence-vault/VaultEmpty';
 import type { VaultDoc } from '../../../components/evidence-vault/vaultTypes';
 import { vaultUploadUrl, vaultUrl } from '../../../components/evidence-vault/vaultConfig';
@@ -113,7 +113,7 @@ export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCusto
   const all = useMemo(() => data?.[meta.rows] ?? [], [data, meta.rows]);
   const needle = q.trim().toLowerCase();
   const rows = useMemo(() => (needle
-    ? all.filter(d => [d.name, d.reference, d.doc_code, d.authority, d.status, d.requirement === 'M' ? 'mandatory' : 'optional', d.attachment].join(' ').toLowerCase().includes(needle))
+    ? all.filter(d => [d.name, d.reference, d.doc_code, d.authority, d.status, d.requirement === 'M' ? 'mandatory' : 'optional', d.issue_date || 'n/a', d.expiry_date || 'n/a', vaultFileName(d) ?? 'not uploaded'].join(' ').toLowerCase().includes(needle))
     : all), [all, needle]);
 
   const save = async (file: File | null, expiry?: string, issue?: string) => {
