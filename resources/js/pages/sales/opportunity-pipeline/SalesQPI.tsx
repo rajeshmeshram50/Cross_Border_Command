@@ -271,7 +271,7 @@ export default function SalesQPI() {
   const email = useDocEmail();
   const { isEmailing, cooldownLeft } = email;
   const sendDocEmail = (kind: SalesDocKind, id: number, code: string, to?: string) => email.send(kind, id, {
-    body: { signature: true, ...(to ? { to } : {}) },
+    body: { signature: true, ...(to ? { to, contact_email: to } : {}) },
     success: data => `${code} → ${data?.to ?? 'customer'}`,
     failText: 'Could not send email. Check the customer has a primary email.',
     onSent: data => {
