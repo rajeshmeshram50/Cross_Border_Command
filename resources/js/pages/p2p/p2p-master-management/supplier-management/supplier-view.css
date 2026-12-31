@@ -2,7 +2,7 @@
 
 
 /* Header chips: DM Sans sits ~1px high in the 24px pill, so 2px top padding centres it. Loaded after supplier-list.css. */
-.mk-vw-hd__chips .sup-flag { padding-top: 2px; font-weight: 600; box-shadow: none; }
+.mk-vw-hd__chips .sup-flag { padding-top: 2px; box-shadow: none; }
 
 /* ── Supplier details (left) and Legal Status (right) panels on the header ── */
 .spv-panel {
@@ -60,15 +60,13 @@
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  height: 18px;
-  padding: 0 8px;
+  height: 24px;
+  padding: 0 10px;
   border: 1px solid rgba(165, 243, 252, .45);
   border-radius: 999px;
   background: rgba(165, 243, 252, .18);
   color: #cffafe;
-  font: 800 9px/1 'DM Sans', sans-serif;
-  letter-spacing: .4px;
-  text-transform: uppercase;
+  font: 700 10.5px/1 'DM Sans', sans-serif;
   white-space: nowrap;
 }
 .spv-legal--warn .spv-chip3,
@@ -84,8 +82,7 @@
   border-radius: 11px;
   background: rgba(255, 255, 255, .16);
   color: #fff;
-  font: 700 12px/1 'DM Sans', sans-serif;
-  letter-spacing: .24px;
+  font: 700 11.5px/1 'DM Sans', sans-serif;
   white-space: nowrap;
   cursor: pointer;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2);
@@ -113,12 +110,12 @@
   display: grid;
   place-items: center;
   border-radius: 9px;
-  background: linear-gradient(135deg, #22d3ee, #0891b2 60%, #0e7490);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   color: #fff;
   box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6);
 }
 .spv-lc__t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.spv-lc__t b { overflow: hidden; color: #0c4a6e; font: 800 11px/1.3 'DM Sans', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.spv-lc__t b { overflow: hidden; color: #0c4a6e; font: 700 11.5px/1.3 'DM Sans', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
 .spv-lc__t span { color: #6a869c; font: 500 10px/1.3 'DM Sans', sans-serif; }
 .spv-lc__t span em { color: #0e7490; font-style: normal; font-weight: 800; }
 .spv-lc__t--sh { gap: 5px; }
@@ -133,18 +130,16 @@
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 18px;
-  padding: 0 8px;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
   border: 1px solid #a7f3d0;
   border-radius: 999px;
   background: #ecfdf5;
   color: #047857;
-  font: 800 9px/1 'DM Sans', sans-serif;
-  letter-spacing: .3px;
-  text-transform: uppercase;
+  font: 700 10.5px/1 'DM Sans', sans-serif;
 }
-.spv-lc__st i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.spv-lc__st i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .spv-lc--warn .spv-lc__st { border-color: #fde68a; background: #fffbeb; color: #b45309; }
 .spv-lc--bad .spv-lc__st { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
 

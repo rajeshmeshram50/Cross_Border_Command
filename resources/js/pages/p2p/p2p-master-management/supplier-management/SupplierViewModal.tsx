@@ -170,7 +170,7 @@ function LegalCardShimmer() {
         <Shimmer width={30} height={16} radius={5} />
       </div>
       <Shimmer height={6} radius={3} />
-      <Shimmer width={84} height={18} radius={999} />
+      <Shimmer width={84} height={24} radius={999} />
     </div>
   );
 }
