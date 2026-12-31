@@ -129,7 +129,7 @@
                 <div class="pname">{{ $row['name'] }}</div>
                 @if ($row['sub'])<div class="psub">{{ $row['sub'] }}</div>@endif
             </td>
-            <td class="c" style="width:9%;">{{ \Illuminate\Support\Str::limit($row['segment'], 40, '…') }}</td>
+            <td class="c" style="width:9%;">{{ $row['segment'] }}</td>
             <td class="c" style="width:8%;">{{ $qty($row['quantity']) }}</td>
             <td class="c" style="width:6%;">{{ $row['uom'] }}</td>
             <td class="c" style="width:11%;">{{ $num($row['rate']) }}</td>
