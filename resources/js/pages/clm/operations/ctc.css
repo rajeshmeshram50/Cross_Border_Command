@@ -511,6 +511,10 @@ button.ccd-to__c:hover .ccd-to__x { opacity: 1; }
 .cfh-sc.is-active > .cfh-sc__g { color: rgba(255, 255, 255, .1); }
 .cfh-sc.is-active.is-stop .cfh-pill.is-on { background: rgba(244, 63, 94, .35); }
 .cfh-sc.is-active.is-stop .cfh-pill.is-on > i { background: #fb7185; }
+.cfh .mk-strip__title { font: 800 20px/1 'Geist Mono', ui-monospace, monospace; letter-spacing: -.4px; white-space: nowrap; text-shadow: 0 1px 0 rgba(255, 255, 255, .5); }
+.cfh .mk-strip__sub { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; font-weight: 800; line-height: 1.2; letter-spacing: .12em; text-transform: uppercase; opacity: .9; }
+.cfh .mk-strip__sub::before { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 6px 1px 3px; border-radius: 50%; background: #0891b2; box-shadow: 0 0 0 3px rgba(8, 145, 178, .2); }
+[data-bs-theme="dark"] .cfh .mk-strip__title { text-shadow: none; }
 .cfh-refs { flex: 1 1 auto; min-width: 0; display: flex; justify-content: flex-end; gap: 6px; }
 .cfh-ref { position: relative; flex: 0 0 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; overflow: hidden; padding: 6px 8px 6px 12px; border: 1px solid #c9ebf3; border-radius: 11px; background: linear-gradient(rgba(255, 255, 255, .92), rgba(240, 251, 253, .85)); box-shadow: 0 4px 12px -6px rgba(8, 145, 178, .25); white-space: nowrap; }
 .cfh-ref.is-shrink { flex: 0 1 auto; min-width: 98px; }
@@ -544,6 +548,7 @@ button.ccd-to__c:hover .ccd-to__x { opacity: 1; }
 [data-bs-theme="dark"] .mk-strip__btn.cfh-bb.is-on:not(.mk-strip__btn--ghost) { background: linear-gradient(135deg, #064e3b, #047857 55%, #059669); }
 [data-bs-theme="dark"] .mk-strip__btn.cfh-bb.is-off:not(.mk-strip__btn--ghost) { border-color: rgba(148, 163, 184, .3); background: rgba(148, 163, 184, .08); color: #7f95a1; }
 [data-bs-theme="dark"] .cfh-bb.is-off > span:first-child { background: rgba(148, 163, 184, .14); }
+@media (min-width: 1241px) and (max-width: 1400px) { .cfh-strip:has(.cfh-refs) .mk-strip__sub { max-width: 164px; } }
 @media (max-width: 1400px) { .cfh-ref b { max-width: 88px; } .cfh-ref em { display: none; } }
 @media (max-width: 1240px) { .cfh-strip:has(.cfh-refs) { flex-wrap: wrap; } .cfh-refs { order: 3; flex: 1 1 100%; justify-content: flex-start; flex-wrap: wrap; } .cfh-ref { flex: 1 1 auto; } .cfh-ref em { display: inline-flex; } .cfh-ref b { max-width: 160px; } }
 @media (max-width: 1100px) { .cfh-act > span { display: none; } .mk-strip__btn.cfh-act { padding: 0 12px; } }

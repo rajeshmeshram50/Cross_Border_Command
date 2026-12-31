@@ -70,7 +70,7 @@ export default function CtcFormHeader(p: CtcFormHeaderProps) {
   return (
     <div className={`cfh${collapsed ? ' is-collapsed' : ''}`}>
       <div className="cfh-strip">
-        {/* Same avatar, title and subtitle as the Case to Case list header (master-kit MasterHeader). */}
+        {/* Avatar from the master-kit MasterHeader; .cfh sets the code and subtitle style. */}
         <div className="mk-strip__left">
           <span className="mk-strip__avatar">{p.icon ?? IC.docText}<span className="mk-strip__dot" /></span>
           <div className="mk-strip__text">
