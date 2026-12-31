@@ -276,6 +276,25 @@ class CtcContractController extends Controller
         return $rounds;
     }
 
+    /** Rounds closed by a resubmit, oldest first: who approved / rejected and the counterparty signers of that round. */
+    private function pastRounds(CtcContract $c): array
+    {
+        $out = [];
+        foreach (array_values($c->versions ?? []) as $v) {
+            if (!is_array($v) || empty($v['closed_round']) || !is_array($v['closed_round'])) continue;
+            $r = $v['closed_round'];
+            $out[] = [
+                'round'           => count($out) + 1,
+                'closed_by_v'     => (int) ($v['v'] ?? 0),
+                'sent_at'         => $r['sent_at'] ?? null,
+                'approvers'       => array_values($r['approvers'] ?? []),
+                'signers'         => array_values($r['signers'] ?? []),
+                'signing_sent_at' => !empty($r['signing_sent_at']) ? $this->istStr((string) $r['signing_sent_at']) : null,
+            ];
+        }
+        return $out;
+    }
+
     /** Everything that happened, oldest first: version entries, approver decisions (current round), clarifications, responses, notes. */
     private function timeline(CtcContract $c): array
     {
@@ -290,8 +309,9 @@ class CtcContractController extends Controller
             $events[] = ['type' => $type, 'v' => (int) ($v['v'] ?? 0), 'status' => $st, 'text' => $v['label'] ?? '', 'by' => $v['by'] ?? null,
                 'remark' => $v['remark'] ?? $v['reason'] ?? null, 'at' => !empty($v['date']) ? $this->istStr($v['date']) : null, 'at_iso' => $this->iso($v['date'] ?? null)];
         }
-        foreach ($this->approversOut($c) as $a) {
-            if (!in_array($a['status'], ['approved', 'rejected'], true) || !$a['acted_at_iso']) continue;
+        $pastApprovers = collect($this->pastRounds($c))->flatMap(fn ($r) => $r['approvers'])->all();
+        foreach (array_merge($pastApprovers, $this->approversOut($c)) as $a) {
+            if (!in_array($a['status'] ?? '', ['approved', 'rejected'], true) || empty($a['acted_at_iso'])) continue;
             $events[] = ['type' => 'approver_' . $a['status'], 'v' => null, 'status' => $a['status'], 'text' => $a['name'] . ' ' . $a['status'],
                 'by' => $a['name'], 'designation' => $a['designation'], 'department' => $a['department'], 'remark' => $a['remark'],
                 'at' => $a['acted_at'], 'at_iso' => $a['acted_at_iso']];
@@ -1094,6 +1114,7 @@ class CtcContractController extends Controller
         $row->notes          = $notes;
         $row->signers        = $signers;
         $row->draft_rounds   = $rounds;
+        $row->past_rounds    = $this->pastRounds($row);
         $row->events         = $timeline;
         $row->reminder_count = $this->reminderCount($row);
         $row->agreement_type_code = $row->agreementType?->code;
@@ -1806,6 +1827,14 @@ class CtcContractController extends Controller
         if (array_key_exists('reminder_days', $data))    $row->reminder_days = $data['reminder_days'];
 
         $wasDeclined = collect($row->signing_recipients ?? [])->contains(fn($r) => !empty($r['declined']));
+        // The round being closed (approver decisions, counterparty signers), kept on the resubmit version so the
+        // timelines still show it after the approvers are reset and the signers cleared below.
+        $closedRound = [
+            'sent_at'   => $row->getOriginal('submitted_at') ? $this->istStr((string) $row->getOriginal('submitted_at')) : null,
+            'approvers' => $this->approversOut($row),
+            'signers'   => $this->signersOut($row),
+            'signing_sent_at' => collect(array_reverse(array_values($row->versions ?? [])))->first(fn ($v) => is_array($v) && ($v['status'] ?? '') === 'Sent for Signing')['date'] ?? null,
+        ];
 
         if (!empty($data['approvers'])) {
             $approvers = collect($data['approvers'])->map(fn($a) => [
@@ -1845,7 +1874,7 @@ class CtcContractController extends Controller
         $label = $wasDeclined
             ? 'Draft revised after counterparty decline & resubmitted for internal review'
             : 'Revised draft resubmitted for internal review';
-        $this->pushVersion($row, $label, 'Under Review', $user->name ?? '');
+        $this->pushVersion($row, $label, 'Under Review', $user->name ?? '', null, ['closed_round' => $closedRound]);
         $row->save();
 
         $this->broadcastApproval($row, 'resubmitted');
@@ -1973,6 +2002,12 @@ class CtcContractController extends Controller
         $user = $request->user();
         if (!$user) abort(401);
         $row  = $this->findFor($request, $id);
+        // ?content=N: just that version's draft HTML (the form's Version History switches the draft to it).
+        if ($request->filled('content')) {
+            $v = $request->integer('content');
+            if (!collect($row->versions ?? [])->firstWhere('v', $v)) abort(404);
+            return response()->json(['status' => true, 'data' => ['v' => $v, 'content' => (string) ($row->contentAtVersion($v) ?? '')]]);
+        }
         $stored  = array_values($row->versions ?? []);
         $entries = $this->istEntries(array_map(fn ($v) => array_diff_key((array) $v, ['content' => 1]), $stored));
         // date is shown in IST; date_iso is worked out from the stored UTC value.

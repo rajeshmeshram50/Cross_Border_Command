@@ -1,6 +1,6 @@
 import { sortSegs } from './ctcListKit';
 import { MkClip } from '../../../components/master-kit';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { checkSpelling, type SpellResult } from '../../../utils/spellCheck';
 import { checkSpellingFull, namesToWords } from '../../../utils/dictionarySpell';
 import { checkGrammar } from './ctcGrammar';
@@ -9,6 +9,8 @@ import './ctc.css';
 export type CtcSummaryParty = { name: string; initials?: string; code?: string | number; type: string; referred?: string };
 export type CtcSummaryApprover = { name: string; role?: string; desig?: string; dept?: string; status?: string; acted_at?: string | null; remark?: string };
 export type CtcSummarySigner = { name: string; signed?: boolean; declined?: boolean; signed_at?: string | null; decline_reason?: string };
+/** A round closed by a resubmit: kept so the timelines still show who rejected / declined it. */
+export type CtcSummaryRound = { round: number; sentAt?: string; approvers: CtcSummaryApprover[]; signingSentAt?: string; signers: CtcSummarySigner[] };
 
 export type CtcSummaryPanelProps = {
   stage: number;
@@ -32,6 +34,8 @@ export type CtcSummaryPanelProps = {
   draft?: string;
   approval?: { sentAt?: string; version?: number; approvers: CtcSummaryApprover[] } | null;
   signing?: { sentAt?: string; version?: number; signers: CtcSummarySigner[] } | null;
+  /** Earlier rounds (rejected internally or declined by the counterparty), oldest first. */
+  pastRounds?: CtcSummaryRound[];
   notes?: { title: string; text: string }[];
   children?: ReactNode;
 };
@@ -209,6 +213,65 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
   const sOf = (s: CtcSummarySigner): 'ok' | 'x' | 'p' => (s.signed ? 'ok' : s.declined ? 'x' : 'p');
   const sOk = signers.filter(s => s.signed).length, sX = signers.filter(s => s.declined).length;
   const sState: 'ok' | 'x' | 'p' = sX ? 'x' : signers.length && sOk === signers.length ? 'ok' : 'p';
+  // One approver / signer row of a timeline; roundX: the round ended in a rejection / decline, so pending rows show Closed.
+  const apprNode = (a: CtcSummaryApprover, key: string, roundX: boolean) => {
+    const tone = aOf(a);
+    const closed = tone === 'p' && roundX;
+    return (
+      <Node key={key} tone={tone} icon={tone === 'ok' ? I.check : tone === 'x' ? I.x : I.clock}>
+        <div className="csp-ev__t">
+          <span className="csp-av">{initialsOf(a.name)}</span>
+          <span className="csp-ev__nm"><b title={a.name}>{a.name}</b><small>{[a.desig || a.role, a.dept].filter(Boolean).join(' · ') || 'Internal Approver'}</small></span>
+          <span className={`csp-pill is-${closed ? 'c' : tone}`}><i />{tone === 'ok' ? 'Approved' : tone === 'x' ? 'Rejected' : closed ? 'Closed' : 'Pending'}</span>
+        </div>
+        <div className="csp-ev__m">
+          {tone === 'p'
+            ? <>{I.clock}{closed ? 'Decision not required · round closed by rejection' : `Awaiting decision${p.approval?.sentAt ? ` · since ${fmtDate(p.approval.sentAt)}` : ''}`}</>
+            : <>{tone === 'ok' ? I.check : I.x}{tone === 'ok' ? 'Approved' : 'Rejected'}{a.acted_at ? ` on ${fmtDate(a.acted_at)}` : ''}</>}
+        </div>
+        {a.remark && <div className="csp-rm">“{a.remark}”</div>}
+      </Node>
+    );
+  };
+  const signNode = (s: CtcSummarySigner, key: string, roundX: boolean) => {
+    const tone = sOf(s);
+    const closed = tone === 'p' && roundX;
+    return (
+      <Node key={key} tone={tone} icon={tone === 'ok' ? I.check : tone === 'x' ? I.x : I.clock}>
+        <div className="csp-ev__t">
+          <span className="csp-av">{initialsOf(s.name)}</span>
+          <span className="csp-ev__nm"><b title={s.name}>{s.name}</b><small>Signatory</small></span>
+          <span className={`csp-pill is-${closed ? 'c' : tone}`}><i />{tone === 'ok' ? 'Signed' : tone === 'x' ? 'Declined' : closed ? 'Closed' : 'Pending'}</span>
+        </div>
+        <div className="csp-ev__m">
+          {tone === 'p'
+            ? <>{I.clock}{closed ? 'Signature not required · signing stopped by a decline' : 'Awaiting signature'}</>
+            : <>{tone === 'ok' ? I.check : I.x}{tone === 'ok' ? 'Signed' : 'Declined'}{s.signed_at ? ` on ${fmtDate(s.signed_at)}` : ''}</>}
+        </div>
+        {tone === 'x' && s.decline_reason && <div className="csp-rm">“{s.decline_reason}”</div>}
+      </Node>
+    );
+  };
+  const rounds = p.pastRounds ?? [];
+  // Earlier rounds first, each under its own "Round n" send node, so a resubmit never hides who rejected / declined.
+  const pastAppr = rounds.filter(r => r.approvers.length).map(r => (
+    <Fragment key={`pa-${r.round}`}>
+      <Node tone="ok" icon={I.send}>
+        <div className="csp-ev__t"><b>Round {r.round} · Sent for internal approval</b><time>{fmtDate(r.sentAt)}</time></div>
+        <small>{plural(r.approvers.length, 'approver', 'approvers')}</small>
+      </Node>
+      {r.approvers.map((a, i) => apprNode(a, `pa-${r.round}-${i}`, r.approvers.some(x => aOf(x) === 'x')))}
+    </Fragment>
+  ));
+  const pastSign = rounds.filter(r => r.signers.length).map(r => (
+    <Fragment key={`ps-${r.round}`}>
+      <Node tone="ok" icon={I.send}>
+        <div className="csp-ev__t"><b>Round {r.round} · Sent for signature</b><time>{fmtDate(r.signingSentAt)}</time></div>
+        <small>{plural(r.signers.length, 'signatory', 'signatories')}</small>
+      </Node>
+      {r.signers.map((x, i) => signNode(x, `ps-${r.round}-${i}`, r.signers.some(y => !!y.declined)))}
+    </Fragment>
+  ));
 
   return (
     <div className="csp">
@@ -250,28 +313,11 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
           state={p.approval ? aState : undefined} stateLabel={{ ok: 'Fully Approved', x: 'Rejected', p: 'In Review' }[aState]}
           done={aOk} total={approvers.length} bad={aX} doneLabel="Approved" badLabel="Rejected" segs={approvers.map(aOf)} timelineTitle="Approval Timeline">
           <Node tone="ok" icon={I.send}>
-            <div className="csp-ev__t"><b>Sent for internal approval</b><time>{fmtDate(p.approval?.sentAt)}</time></div>
+            <div className="csp-ev__t"><b>{pastAppr.length ? `Round ${rounds.filter(r => r.approvers.length).length + 1} · ` : ''}Sent for internal approval</b><time>{fmtDate(p.approval?.sentAt)}</time></div>
             <small>{p.createdBy ? `By ${p.createdBy} · ` : ''}{plural(approvers.length, 'approver', 'approvers')}{p.approval?.version ? ` · Contract V${p.approval.version}` : ''}</small>
           </Node>
-          {[...approvers.filter(a => aOf(a) !== 'p'), ...approvers.filter(a => aOf(a) === 'p')].map((a, i) => {
-            const tone = aOf(a);
-            const closed = tone === 'p' && aState === 'x';
-            return (
-              <Node key={`${a.name}-${i}`} tone={tone} icon={tone === 'ok' ? I.check : tone === 'x' ? I.x : I.clock}>
-                <div className="csp-ev__t">
-                  <span className="csp-av">{initialsOf(a.name)}</span>
-                  <span className="csp-ev__nm"><b title={a.name}>{a.name}</b><small>{[a.desig || a.role, a.dept].filter(Boolean).join(' · ') || 'Internal Approver'}</small></span>
-                  <span className={`csp-pill is-${closed ? 'c' : tone}`}><i />{tone === 'ok' ? 'Approved' : tone === 'x' ? 'Rejected' : closed ? 'Closed' : 'Pending'}</span>
-                </div>
-                <div className="csp-ev__m">
-                  {tone === 'p'
-                    ? <>{I.clock}{closed ? 'Decision not required · round closed by rejection' : `Awaiting decision${p.approval?.sentAt ? ` · since ${fmtDate(p.approval.sentAt)}` : ''}`}</>
-                    : <>{tone === 'ok' ? I.check : I.x}{tone === 'ok' ? 'Approved' : 'Rejected'}{a.acted_at ? ` on ${fmtDate(a.acted_at)}` : ''}</>}
-                </div>
-                {a.remark && <div className="csp-rm">“{a.remark}”</div>}
-              </Node>
-            );
-          })}
+          {pastAppr}
+          {[...approvers.filter(a => aOf(a) !== 'p'), ...approvers.filter(a => aOf(a) === 'p')].map((a, i) => apprNode(a, `${a.name}-${i}`, aState === 'x'))}
           {aState === 'ok'
             ? <Node tone="ok" icon={I.flag}><div className="csp-ev__t"><b>Fully approved internally</b></div><small>All {approvers.length} approvers signed off · ready for counterparty negotiation</small></Node>
             : aState === 'x'
@@ -286,28 +332,11 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
           state={sState} stateLabel={{ ok: 'Fully Signed', x: 'Declined', p: 'Awaiting Signatures' }[sState]}
           done={sOk} total={signers.length} bad={sX} doneLabel="Signed" badLabel="Declined" segs={signers.map(sOf)} timelineTitle="Signing Timeline">
           <Node tone="ok" icon={I.send}>
-            <div className="csp-ev__t"><b>Sent for signature</b><time>{fmtDate(p.signing.sentAt)}</time></div>
+            <div className="csp-ev__t"><b>{pastSign.length ? `Round ${rounds.filter(r => r.signers.length).length + 1} · ` : ''}Sent for signature</b><time>{fmtDate(p.signing.sentAt)}</time></div>
             <small>{plural(signers.length, 'signatory', 'signatories')}{p.signing.version ? ` · Contract V${p.signing.version}` : ''}</small>
           </Node>
-          {[...signers.filter(s => sOf(s) !== 'p'), ...signers.filter(s => sOf(s) === 'p')].map((s, i) => {
-            const tone = sOf(s);
-            const closed = tone === 'p' && sState === 'x';
-            return (
-              <Node key={`${s.name}-${i}`} tone={tone} icon={tone === 'ok' ? I.check : tone === 'x' ? I.x : I.clock}>
-                <div className="csp-ev__t">
-                  <span className="csp-av">{initialsOf(s.name)}</span>
-                  <span className="csp-ev__nm"><b title={s.name}>{s.name}</b><small>Signatory</small></span>
-                  <span className={`csp-pill is-${closed ? 'c' : tone}`}><i />{tone === 'ok' ? 'Signed' : tone === 'x' ? 'Declined' : closed ? 'Closed' : 'Pending'}</span>
-                </div>
-                <div className="csp-ev__m">
-                  {tone === 'p'
-                    ? <>{I.clock}{closed ? 'Signature not required · signing stopped by a decline' : 'Awaiting signature'}</>
-                    : <>{tone === 'ok' ? I.check : I.x}{tone === 'ok' ? 'Signed' : 'Declined'}{s.signed_at ? ` on ${fmtDate(s.signed_at)}` : ''}</>}
-                </div>
-                {tone === 'x' && s.decline_reason && <div className="csp-rm">“{s.decline_reason}”</div>}
-              </Node>
-            );
-          })}
+          {pastSign}
+          {[...signers.filter(s => sOf(s) !== 'p'), ...signers.filter(s => sOf(s) === 'p')].map((s, i) => signNode(s, `${s.name}-${i}`, sState === 'x'))}
           {sState === 'ok'
             ? <Node tone="ok" icon={I.flag}><div className="csp-ev__t"><b>Fully signed</b></div><small>All {signers.length} parties signed · certificate of completion issued</small></Node>
             : sState === 'x'

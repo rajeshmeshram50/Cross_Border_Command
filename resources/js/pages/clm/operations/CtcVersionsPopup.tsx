@@ -18,6 +18,8 @@ export type CtcVersionsPopupProps = {
   rounds?: DraftRound[];
   /** The versions are still loading: shimmer rows show in their place. */
   loading?: boolean;
+  /** Stage 1 of the form only: a Switch button that makes this version the draft (resolves true once done). */
+  onSwitch?: (row: { v: number; no: number }) => Promise<boolean>;
   onClose: () => void;
 };
 
@@ -45,9 +47,15 @@ export const whenOf = (s: string): string => {
   return `${p.slice(0, 3).join('-')} · ${String(h % 12 || 12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
-export default function CtcVersionsPopup({ code, dbId, versions, sub, zIndex, rounds, loading, onClose }: CtcVersionsPopupProps) {
+const SWITCH_IC = (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" />
+  </svg>
+);
+
+export default function CtcVersionsPopup({ code, dbId, versions, sub, zIndex, rounds, loading, onSwitch, onClose }: CtcVersionsPopupProps) {
   const toast = useToast();
-  const [busy, setBusy] = useState<{ v: number; kind: 'view' | 'pdf' | 'docx' } | null>(null);
+  const [busy, setBusy] = useState<{ v: number; kind: 'view' | 'pdf' | 'docx' | 'switch' } | null>(null);
   const [menu, setMenu] = useState<{ row: Row; left: number; top: number } | null>(null);
   const rows = rowsOf(versions);
   const current = rows[0];
@@ -142,9 +150,21 @@ export default function CtcVersionsPopup({ code, dbId, versions, sub, zIndex, ro
                 </Tooltip>
                 <Tooltip label={`Download Contract V${r.no}`}>
                   <button type="button" className="ctv-ab" aria-label="Download" disabled={!!busy} onClick={e => openMenu(r, e.currentTarget)}>
-                    {busy?.v === r.v && busy.kind !== 'view' ? <span className="mk-spin" aria-hidden="true" /> : MasterIcon.download()}
+                    {busy?.v === r.v && (busy.kind === 'pdf' || busy.kind === 'docx') ? <span className="mk-spin" aria-hidden="true" /> : MasterIcon.download()}
                   </button>
                 </Tooltip>
+                {onSwitch && (
+                  <Tooltip label={isCur ? `Contract V${r.no} is the current version` : `Switch to Contract V${r.no}`}>
+                    <button type="button" className="ctv-ab is-p" aria-label="Switch to this version" disabled={!!busy || isCur}
+                      onClick={async () => {
+                        setMenu(null);
+                        setBusy({ v: r.v, kind: 'switch' });
+                        try { if (await onSwitch({ v: r.v, no: r.no })) onClose(); } finally { setBusy(null); }
+                      }}>
+                      {busy?.v === r.v && busy.kind === 'switch' ? <span className="mk-spin" aria-hidden="true" /> : SWITCH_IC}
+                    </button>
+                  </Tooltip>
+                )}
               </div>
             </div>
           );

@@ -4,7 +4,9 @@ import * as pdfjsLib from 'pdfjs-dist';
 import PdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&url';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
+import { useConfirm } from '../../../contexts/ConfirmContext';
 import api from '../../../api';
+import { clmApiProblem } from '../shared/clmShared';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = PdfjsWorkerUrl as unknown as string;
 import { MasterFormStyles } from '../../master/masterFormKit';
@@ -118,6 +120,7 @@ const cpKindLabel = (c: CP): string => ({ buyer: 'Customer', customer: 'Customer
 
 export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: CtcContract | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const ops = useOpsTheme('cyan');
   const t = ops.dark ? { ...ops, surface: '#09141a', tableBg: '#09141a', border: 'rgba(255,255,255,.08)', cellBorder: 'rgba(255,255,255,.06)', text: '#e2e8f0', textStrong: '#e2f3f7', textSub: '#a3bfcb', textMuted: '#8fb1bf' } : ops;
   const [stage, setStage] = useState(1);
@@ -360,6 +363,29 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     }
   };
 
+  /* Version History (stage 1): make an older version the draft. Only the content is versioned, so
+     counterparties and basic details stay; the draft is saved with Save Draft / the resend as usual. */
+  const switchVersion = async ({ v, no }: { v: number; no: number }): Promise<boolean> => {
+    if (!workingId) return false;
+    const ok = await confirm({
+      title: `Switch to Contract V${no}?`,
+      message: `The draft content will be replaced with Contract V${no}. Unsaved changes to the draft will be lost. All versions are kept.`,
+      tone: 'teal', icon: 'arrow-left-right-line', confirmLabel: `Switch to V${no}`, cancelLabel: 'Cancel',
+    });
+    if (!ok) return false;
+    try {
+      const { data } = await api.get(`/clm/ctc-contracts/${workingId}/versions`, { params: { content: v } });
+      const html = String(data?.data?.content ?? '');
+      if (!htmlTextLength(html)) { toast.error('Nothing to switch to', `Contract V${no} has no draft content.`); return false; }
+      setDraft(html);
+      toast.success(`Switched to Contract V${no}`, 'The draft now has this version. Save it to keep the change.');
+      return true;
+    } catch (e) {
+      toast.error('Could not switch version', clmApiProblem(e, 'Please try again.'));
+      return false;
+    }
+  };
+
   const submitForApproval = async (approval: { approvers: { name: string; email: string; role: string; mandatory: boolean }[]; days: number; reminder: number }): Promise<boolean> => {
     if (submittingApproval) return false;
     if (!agTitle.trim()) { toast.error('Missing title', 'Enter an agreement title in Step 2.'); return false; }
@@ -561,7 +587,8 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
           rejections={rjApprovers.filter(a => String(a.status ?? '').toLowerCase() === 'rejected').map(a => ({ name: String(a.name ?? 'Approver'), desig: a.desig || a.designation || a.role, at: a.acted_at, remark: a.remark || (record?.rejection_reason ? String(record.rejection_reason) : undefined) }))}
           onClose={() => setResendOpen(false)} onEdit={startRevision} />
       )}
-      {vhMain && <CtcVersionsPopup code={ctcCode || 'New Contract'} dbId={workingId} versions={mainVersions} zIndex={9100} onClose={() => setVhMain(false)} />}
+      {vhMain && <CtcVersionsPopup code={ctcCode || 'New Contract'} dbId={workingId} versions={mainVersions} zIndex={9100}
+        onSwitch={workingId && !editLock ? switchVersion : undefined} onClose={() => setVhMain(false)} />}
       {agTypeAdd && (
         <ClmDocTypeModal
           kind="agreement"
@@ -1448,6 +1475,11 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
                   remark: a.remark ? String(a.remark) : String(a.status ?? '').toLowerCase() === 'rejected' && record?.rejection_reason ? String(record.rejection_reason) : undefined })),
             } : null}
             signing={stage >= 3 && signers.length ? { sentAt: [...versions].reverse().find(v => /sent for signing/i.test(v.status || ''))?.date, version: draftCount || undefined, signers: signers.map(x => (x.declined && !x.signed_at && declinedVer?.date ? { ...x, signed_at: declinedVer.date } : x)) } : null}
+            pastRounds={(Array.isArray(record?.past_rounds) ? record!.past_rounds as Record<string, any>[] : []).map(r => ({
+              round: Number(r.round), sentAt: r.sent_at ?? undefined, signingSentAt: r.signing_sent_at ?? undefined,
+              approvers: (r.approvers ?? []).map((a: Record<string, any>) => ({ name: String(a.name ?? 'Approver'), status: a.status, role: a.role ?? undefined, desig: a.designation ?? undefined, dept: a.department ?? undefined, acted_at: a.acted_at ?? undefined, remark: a.remark ?? undefined })),
+              signers: (r.signers ?? []).map((x: Record<string, any>) => ({ name: String(x.name ?? 'Signatory'), signed: !!x.signed, declined: !!x.declined, signed_at: x.signed_at ?? undefined, decline_reason: x.decline_reason ?? undefined })),
+            }))}
             notes={[
             ]}>
           </CtcSummaryPanel>
@@ -1464,6 +1496,7 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
             headerConfig={header as unknown as Record<string, unknown>}
             footerConfig={footer as unknown as Record<string, unknown>}
             sub={[agTitle.trim(), code].filter(Boolean).join(' · ')}
+            title="View Draft"
             onClose={() => setDraftView(false)}
           />
         </Suspense>
