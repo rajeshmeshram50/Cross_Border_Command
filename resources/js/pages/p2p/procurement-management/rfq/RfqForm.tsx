@@ -30,6 +30,7 @@ const CURRENCY_OPTIONS = Object.entries(CURRENCIES).map(([value, name]) => ({ va
 type Props = {
   /** Create: products already chosen on another screen (Sales Matrix, Product Sourcing), instead of the deal's PI products. */
   picks?: { itemId: number; qty: string }[];
+  more?: { itemId: number; qty: string }[];
   path: RfqPath;
   /** Create: the shipment or opportunity it is linked to. */
   deal: Deal | null;
@@ -42,7 +43,7 @@ type Props = {
   onSaved: (r: { code: string; count: number; path: RfqPath; isEdit: boolean }) => void;
 };
 
-export default function RfqForm({ path: { category, sub, type }, deal, row, lookups, picks, onBack, onClose, onSaved }: Props) {
+export default function RfqForm({ path: { category, sub, type }, deal, row, lookups, picks, more, onBack, onClose, onSaved }: Props) {
   const toast = useToast();
   const isEdit = !!row;
   const words = wordsOf(type);
@@ -170,6 +171,12 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
     }
     resetDraft();
   };
+  const addPick = (id: string) => {
+    const p = byId.get(Number(id));
+    if (!p) return;
+    setLines(l => [...l, { ...p, id: undefined, key: `i-${p.itemId}`, qty: more?.find(m => m.itemId === p.itemId)?.qty ?? '', price: '', currency }]);
+    setPage(Math.ceil((lines.length + 1) / PER_PAGE));
+  };
   const remove = (l: Line) => {
     setLines(list => list.filter(x => x.key !== l.key));
     if (editing === l.key) resetDraft();
@@ -180,8 +187,9 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const pageSafe = Math.min(page, Math.max(1, Math.ceil(lines.length / PER_PAGE)));
   const from = (pageSafe - 1) * PER_PAGE;
   const shown = lines.slice(from, from + PER_PAGE);
-  // A fixed list has no entry row, nor have chosen products with nothing left to add.
-  const noEntry = fixed || (!!picks && !editing && !options.length);
+  // A fixed list has no entry row; chosen products add more under the table.
+  const noEntry = fixed || !!picks;
+  const left = picks ? options.filter(o => !o.off).length : 0;
   const rows = noEntry ? shown : [draft, ...shown];
 
   const itemOf = (l: Line) => <MkItem {...itemProps(l, type, true)} />;
@@ -190,7 +198,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
     { key: 'item', label: `${words.One} Name`, width: 330, grow: true, align: 'left', render: l => (l.key === ENTRY ? (
       <MasterPicker single keys options={options} selected={draft.itemId ? [String(draft.itemId)] : []} onChange={v => pickItem(v[0] ?? '')} loading={!catalogue} noun={words.one}
         // A saved item with suppliers mapped to it cannot become another one.
-        disabled={!!draft.id && draft.suppliers > 0} softCode view={draft.itemId ? itemOf(draft) : undefined} pageSize={30} rows={4} menuMinWidth={560} menuStart placeholder={`Select ${words.One} Name`} groupTitle={picks ? 'Sourcing Required products' : `${words.One} Master`}
+        disabled={!!draft.id && draft.suppliers > 0} softCode view={draft.itemId ? itemOf(draft) : undefined} pageSize={30} rows={4} menuMinWidth={560} menuStart placeholder={`Select ${words.One} Name`} groupTitle={`${words.One} Master`}
         searchPlaceholder={`Search ${words.one} name, code, ${words.tax} or ${type === 'material' ? 'segment' : 'category'}`} />
     ) : itemOf(l)) },
     { key: 'qty', label: 'Quantity', width: 80, render: l => (l.takenBy ? <MkLine strong>{l.qty}</MkLine> : (
@@ -257,14 +265,14 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const cat = categoryOf(category);
   const ship = row ? row.shipment?.code : sub === 'shipment' ? deal?.code : undefined;
   const opp = row ? row.opportunity?.code : deal?.opportunityCode || (sub === 'opportunity' ? deal?.code : undefined);
-  const deals = [{ icon: MasterIcon.truck(null), label: 'Shipment ID', value: ship }, { icon: MasterIcon.target(null), label: 'Opportunity ID', value: opp }];
+  const deals = [{ icon: MasterIcon.truck(null), label: 'Shipment ID', value: ship }, { icon: picks ? MasterIcon.tag(null) : MasterIcon.target(null), label: 'Opportunity ID', value: opp }];
   const refs = [
     ...(isLinked(category) ? [...(sub === 'opportunity' ? deals.reverse() : deals), ...(isEdit ? [] : [{ icon: MasterIcon.user(null), label: 'Customer', value: deal?.customer }])]
       : [
         { icon: MasterIcon.tag(null), label: 'Category', value: cat.title },
         category === 'other' ? { icon: MasterIcon.link(null), label: 'Linked To', value: 'General — no sale or stock' } : { icon: MasterIcon.box(null), label: 'Inventory Type', value: subOf({ category, sub })?.tab },
       ]),
-    { icon: MasterIcon.grid(null), label: 'RFQ Type', value: TYPES[type].name },
+    { icon: MasterIcon.grid(null), label: picks ? 'Type' : 'RFQ Type', value: TYPES[type].name },
   ];
 
   const tat = row && tatOf(row);
@@ -306,9 +314,20 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
           {loading ? <MasterPopupTableBox><ShimmerTable rows={3} cols={7} /></MasterPopupTableBox> : <>
             <MasterPopupTableBox>
               <MasterTable columns={columns} rows={rows} rowKey={l => l.key} empty="" rowClassName={l => (l.key === ENTRY ? `is-entry${editing ? ' is-edit' : ''}` : l.key === editing || l.takenBy ? 'is-off' : undefined)} />
-              {!lines.length && <MasterPopupEmpty line icon={words.icon(null)}>No {words.one}s added yet — select a {words.one} above and click <b>+</b> to add it to this RFQ.</MasterPopupEmpty>}
+              {!lines.length && <MasterPopupEmpty line icon={words.icon(null)}>No {words.one}s added yet — {picks ? <>select a {words.one} below to add it to this RFQ.</> : <>select a {words.one} above and click <b>+</b> to add it to this RFQ.</>}</MasterPopupEmpty>}
             </MasterPopupTableBox>
-            {lines.length > 0 && <TableFooter plain unit={count(lines.length, words.one).replace(/^\d+ /, '')} total={lines.length} page={pageSafe} pageSize={PER_PAGE} onPage={setPage} />}
+            {lines.length > (picks ? PER_PAGE : 0) && <TableFooter plain unit={count(lines.length, words.one).replace(/^\d+ /, '')} total={lines.length} page={pageSafe} pageSize={PER_PAGE} onPage={setPage} />}
+            {picks && (
+              <div className="so-rfq-more">
+                {left > 0 && (
+                  <div>
+                    <MasterPicker single keys options={options} selected={[]} onChange={v => addPick(v[0] ?? '')} noun={words.one} softCode pageSize={30} rows={4} menuMinWidth={560} menuStart
+                      placeholder={`Add another ${words.one}…`} groupTitle="Sourcing Required products" searchPlaceholder={`Search ${words.one} name, code, ${words.tax} or segment`} />
+                  </div>
+                )}
+                <span>{left > 0 ? `${left} more Sourcing Required ${left === 1 ? words.one : `${words.one}s`} can be added to this RFQ` : `All Sourcing Required ${words.one}s of ${opp || 'this opportunity'} are in this RFQ`}</span>
+              </div>
+            )}
             {fixed && <MasterFieldNote>{own.length === lines.length ? `All mapped products of ${(sub === 'opportunity' ? opp : ship) || 'the deal'} are in this RFQ`
               : `${count(lines.length - own.length, words.one)} already in another RFQ of this deal, so left out of this one`}</MasterFieldNote>}
           </>}
