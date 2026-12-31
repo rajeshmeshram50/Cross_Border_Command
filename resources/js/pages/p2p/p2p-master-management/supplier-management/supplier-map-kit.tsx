@@ -719,7 +719,7 @@ export function SegmentPicker(props: {
                     {o.code && <span className="sup-seg-code">{o.code}</span>}
                     <span className="sup-seg-opt__t">{o.label}</span>
                     {props.extraBadges?.(o.value)}
-                    {o.reg && <span className={`sup-seg-reg ${isHighReg(o.reg) ? 'is-hi' : 'is-lo'}`}>{isHighReg(o.reg) ? 'High' : 'Low'} Regulatory</span>}
+                    {o.reg && <MkPill tone={isHighReg(o.reg) ? 'red' : 'green'} dot className="sup-pick-opt__st">{isHighReg(o.reg) ? 'High' : 'Low'} Regulatory</MkPill>}
                   </button>
                 );
               })}
