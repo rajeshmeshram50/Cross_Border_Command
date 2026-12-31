@@ -25,6 +25,7 @@ import {
   type QPITab, type QPIScope, type Quotation, type PI, ROWS_PER_PAGE, creatorRole, piPayloadFromQuotation,
   displayCurrency, piPayloadFromPI, type AnchorRect, QPI_ICO, PI_SIG, PI_SIG_PENDING, type PiSig, piShipDoc,
   type PiSignTarget, READ_ONLY_HINT, type MenuExtra,
+  docCode,
 } from './qpiConfig';
 import { MoreOptionsMenu } from './QpiMoreMenu';
 import { QpiParty, QpiCurrency, QpiCreator, QpiMoreAct } from './QpiCells';
@@ -187,9 +188,9 @@ export default function SalesQPI() {
     const lo = q.trim().toLowerCase();
     const hit = (vals: (string | null | undefined)[]) => vals.some(v => (v ?? '').toLowerCase().includes(lo));
     if (tab === 'quotation') {
-      return lo ? quotations.filter(r => hit([r.qtNo, r.oppId || 'direct', r.customer, r.consignee, r.createdBy, r.salesManager])) : quotations;
+      return lo ? quotations.filter(r => hit([r.qtNo, docCode(r.qtNo), r.oppId || 'direct', r.customer, r.consignee, r.createdBy, r.salesManager])) : quotations;
     }
-    return lo ? pis.filter(r => hit([r.piNo, r.convertFrom, r.btId, r.oppId || 'direct', r.customer, r.consignee, r.createdBy, r.salesManager])) : pis;
+    return lo ? pis.filter(r => hit([r.piNo, docCode(r.piNo), r.convertFrom, docCode(r.convertFrom), r.btId, r.oppId || 'direct', r.customer, r.consignee, r.createdBy, r.salesManager])) : pis;
   }, [tab, q, quotations, pis]);
   const scopeCounts = useMemo(() => {
     const dom = matched.filter(r => r.docType === 'Domestic').length;
@@ -406,7 +407,7 @@ export default function SalesQPI() {
 
   const quotationColumns = useMemo<MasterColumn<Quotation>[]>(() => [
     { key: 'sr', label: 'Sr. No', width: 56, render: (_, i) => <MkSr n={pageStart + i + 1} /> },
-    { key: 'qt', label: 'Quotation No.', width: 150, render: r => <MkCode code={r.qtNo} date={r.qtDate} dateTitle="Quotation date" /> },
+    { key: 'qt', label: 'Quotation No.', width: 150, render: r => <MkCode code={docCode(r.qtNo)} date={r.qtDate} dateTitle="Quotation date" /> },
     { key: 'opp', label: 'Opportunity ID', width: 124, render: r => (r.oppId ? <MkCode code={r.oppId} date={r.oppDate} dateTitle="Opportunity date" /> : <MkDash />) },
     { key: 'cust', label: 'Customer', width: 230, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer} code={r.customerCode} place={r.customerLoc || customerPlace.get(r.customerId ?? 0)} /> },
     { key: 'cons', label: 'Consignee', width: 230, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee} code={r.consigneeCode} place={r.consigneeLoc || consigneePlace.get(r.consigneeId ?? 0)} /> },
@@ -477,12 +478,12 @@ export default function SalesQPI() {
 
   const piColumns = useMemo<MasterColumn<PI>[]>(() => [
     { key: 'sr', label: 'Sr. No', width: 56, render: (_, i) => <MkSr n={pageStart + i + 1} /> },
-    { key: 'pi', label: 'PI Number', width: 150, render: r => <MkCode code={r.piNo} date={r.piDate} dateTitle="PI date" /> },
+    { key: 'pi', label: 'PI Number', width: 150, render: r => <MkCode code={docCode(r.piNo)} date={r.piDate} dateTitle="PI date" /> },
     { key: 'shp', label: 'Shipment ID', width: 130, render: r => (r.btId ? <MkCode code={r.btId} date={r.btDate ?? undefined} dateTitle="Shipment date" /> : <MkDash />) },
     { key: 'opp', label: 'Opportunity ID', width: 124, render: r => (r.oppId ? <MkCode code={r.oppId} date={r.oppDate} dateTitle="Opportunity date" /> : <MkDash />) },
     {
       key: 'qt', label: <>Converted From<span className="qpi-thsub">Quotation ID</span></>, width: 150,
-      render: r => (r.convertFrom ? <MkCode code={r.convertFrom} date={qtDateOf.get(r.convertFrom)} dateTitle="Quotation date" /> : <MkDash />),
+      render: r => (r.convertFrom ? <MkCode code={docCode(r.convertFrom)} date={qtDateOf.get(r.convertFrom)} dateTitle="Quotation date" /> : <MkDash />),
     },
     { key: 'cust', label: 'Customer', width: 230, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer} code={r.customerCode} place={r.customerLoc || customerPlace.get(r.customerId ?? 0)} /> },
     { key: 'cons', label: 'Consignee', width: 230, align: 'left', indent: true, render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee} code={r.consigneeCode} place={r.consigneeLoc || consigneePlace.get(r.consigneeId ?? 0)} /> },

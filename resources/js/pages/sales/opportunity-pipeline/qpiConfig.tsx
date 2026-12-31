@@ -74,6 +74,8 @@ export type PI = {
 };
 
 export const ROWS_PER_PAGE = 10;
+export const docCode = (code: string | null | undefined) =>
+  (code ?? '').replace(/^(QT|PI)\/(\d{4}-\d{2})\/(\d+)$/, (_, kind: string, fy: string, n: string) => `${kind === 'QT' ? 'QTN' : kind}/${fy}/${n.padStart(3, '0')}`);
 export function creatorRole(userType: string | undefined, branchName: string | undefined): string {
   const t = String(userType ?? '').toLowerCase();
   if (t === 'super_admin') return 'Super Admin';
