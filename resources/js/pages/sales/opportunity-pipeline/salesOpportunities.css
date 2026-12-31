@@ -482,6 +482,8 @@ html:root .so-s4-count { display: inline-grid; place-items: center; min-width: 1
 html:root .so-s4-submit .mk-act:is(:disabled, .is-locked):not([aria-busy="true"]) { color: #9ab0bb; background: #e9f1f4; box-shadow: none; opacity: 1; }
 html:root[data-bs-theme="dark"] .so-s4-submit .mk-act:is(:disabled, .is-locked):not([aria-busy="true"]) { color: #64748b; background: rgba(148, 163, 184, .12); }
 html:root .so-s4-hist .mk-act { width: auto; min-width: 34px; padding: 0 8px; gap: 6px; }
+html:root .so-s4-hist .mk-act:hover:not(:disabled) { color: var(--mk-teal-700); background: linear-gradient(150deg, #fff 0%, #e6fafd 100%); box-shadow: 0 2px 6px -2px rgba(var(--mk-teal-rgb), .35), inset 0 1px 0 #fff; }
+html:root[data-bs-theme="dark"] .so-s4-hist .mk-act:hover:not(:disabled) { color: #67e8f9; background: #0c1a22; box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .3); }
 html:root .so-s4-ver > * { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 24px; padding: 0 8px; border-radius: 7px; font-size: 11px; font-weight: 800; }
 html:root .so-s4-quoted .mk-id { color: var(--mk-teal-700); font-weight: 800; }
 html:root .so-s4-pdf .mk-filecell { width: auto; }
