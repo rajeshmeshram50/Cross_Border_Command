@@ -17,8 +17,8 @@ type Ack = { opportunity_type: string; reason_snapshot: string | null; created_b
 type LeadRecord = { acknowledgements?: Ack[] | null; opportunity_date_iso?: string | null };
 
 const STAR_ICON = MasterIcon.star(null, 2.2);
-const LOG: Record<string, Pick<CtcLogEvent, 'title' | 'cat' | 'icon'>> = {
-  key_opportunity_marked: { title: 'Marked as Key Opportunity', cat: 'cq', icon: STAR_ICON },
+const LOG: Record<string, Pick<CtcLogEvent, 'title' | 'cat' | 'icon' | 'detail'>> = {
+  key_opportunity_marked: { title: 'Marked as Key Opportunity', cat: 'cq', icon: STAR_ICON, detail: 'Priority lead for follow-up' },
   key_opportunity_removed: { title: 'Removed from Key Opportunity', cat: 'sv', icon: STAR_ICON },
   converted_qualified: { title: 'Converted to Qualified', cat: 'ok' },
   customer_mapped: { title: 'Customer mapped', cat: 'cp', icon: MasterIcon.user(null) },
@@ -58,7 +58,7 @@ function toEvents(rows: ActivityRow[], record: LeadRecord | null, lead: Lead, pe
     const ack = r.action?.startsWith('ack_') ? ACK[r.action.slice(4)] : undefined;
     if (ack) return { ...ack, at: r.at, by: base.by, detail: `Stage 2 · Lead Acknowledgement${text ? ` — ${text}` : ''}` };
     const known = LOG[r.action ?? ''];
-    if (known) return { ...known, at: r.at, by: r.source === 'milestone' ? r.actor ?? '' : base.by, detail: r.action === 'deal_won' ? `${lead.oppId} closed` : detail };
+    if (known) return { ...known, at: r.at, by: r.source === 'milestone' ? r.actor ?? '' : base.by, detail: r.action === 'deal_won' ? `${lead.oppId} closed` : detail ?? known.detail };
     return { at: r.at, by: base.by, cat: 'sv', title: 'Lead updated', detail: r.description ?? undefined };
   });
   if (!record) return events;
