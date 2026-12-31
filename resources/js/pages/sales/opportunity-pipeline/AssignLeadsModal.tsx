@@ -77,7 +77,7 @@ export default function AssignLeadsModal({ mode, leads, accountLabels, totalLead
       value: String(p.id), title: p.name, code: p.code,
       meta: [{ icon: DEPT_ICON, text: p.department || '—' }, { icon: MasterIcon.user(11), text: p.designation || '—' }, { icon: ROLE_ICON, text: p.primary_role || '—' }],
       end: String(p.id) === spId ? undefined : <i className="so-asg-radio" />,
-      tag: current ? { label: 'Current owner' } : undefined,
+      tag: current ? { label: 'Current owner', tone: 'amber' as const, className: 'so-asg-owner' } : undefined,
     };
   });
   const nobodyElse = !loadingPeople && !options.some(o => o.value !== ownerId);
