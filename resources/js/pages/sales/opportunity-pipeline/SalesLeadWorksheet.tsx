@@ -587,7 +587,7 @@ export default function SalesLeadWorksheet() {
   const columns: MasterColumn<Lead>[] = [
     ...(canSelect ? [selectColumn] : []),
     {
-      key: 'id', label: 'Opportunity ID', width: 118,
+      key: 'id', label: 'Opportunity ID', width: 108,
       render: l => (
         <MkStack>
           <MkCode code={l.oppId} date={l.date} />
@@ -604,11 +604,11 @@ export default function SalesLeadWorksheet() {
         </MkStack>
       ),
     },
-    { key: 'owner', label: 'Assigned To', width: 160, share: 10.5, align: 'left', render: l => (!l.owner ? <MkPill tone="grey" icon={UNASSIGNED_ICON}>Unassigned</MkPill> : (
+    { key: 'owner', label: 'Assigned To', width: 152, align: 'left', render: l => (!l.owner ? <MkPill tone="grey" icon={UNASSIGNED_ICON}>Unassigned</MkPill> : (
       <MkEntity icon={initialsOf(l.owner)} title={l.owner} fit>{!!l.ownerLine && <MkSubLine grey title={l.ownerLine}>{l.ownerLine}</MkSubLine>}</MkEntity>
     )) },
     {
-      key: 'customer', label: 'Customer', width: 175, share: 12, align: 'left',
+      key: 'customer', label: 'Customer', width: 176, align: 'left',
       render: l => (!l.existing ? text(l.customer) : (
         <MkEntity icon={I.building(15, 2.2)} title={l.customer} fit>
           {(l.customerCode || l.place) && (
@@ -625,7 +625,7 @@ export default function SalesLeadWorksheet() {
       )),
     },
     {
-      key: 'contact', label: 'Contact Details', width: 205, share: 13, align: 'left',
+      key: 'contact', label: 'Contact Details', width: 184, align: 'left',
       render: l => (!l.phone && !l.email ? <MkDash /> : (
         <div className="so-slw-contact">
           {l.phone && <MkLine icon={<span className="so-slw-cyan">{I.phone(12)}</span>} title={l.phone}><span className="tnc-kit"><a className="tnc-txt" href={`tel:${l.phone}`} onClick={e => e.stopPropagation()}>{l.phone}</a></span></MkLine>}
@@ -633,16 +633,16 @@ export default function SalesLeadWorksheet() {
         </div>
       )),
     },
-    { key: 'company', label: 'Company', width: 142, share: 9.6, align: 'left', render: l => line(l.company) },
-    { key: 'product', label: 'Product', width: 142, share: 9.6, align: 'left', render: l => line(l.product) },
+    { key: 'company', label: 'Company', width: 152, align: 'left', render: l => line(l.company) },
+    { key: 'product', label: 'Product', width: 154, align: 'left', render: l => line(l.product) },
     {
-      key: 'country', label: 'Country', width: 165, grow: true, align: 'left',
+      key: 'country', label: 'Country', width: 192, align: 'left',
       render: l => (l.country ? (
         <MkPlace icon={I.globe(15, 2.2)} title={l.country} maxChars={40} extra={l.iso && l.iso !== l.country ? <MkBadge title={l.country}>{l.iso}</MkBadge> : undefined} />
       ) : <MkDash />),
     },
     {
-      key: 'act', label: 'Action', width: tab === 'disqualified' ? 252 : 208,
+      key: 'act', label: 'Action', width: tab === 'disqualified' ? 246 : 200,
       render: l => (
         <MkActions>
           {tab === 'disqualified' && !l.readOnly && <Tooltip label="Convert to Qualified"><span className="so-slw-ctq"><MkAction soft showLabel icon={null} label="CTQ" onClick={() => openConvert([l])} /></span></Tooltip>}
