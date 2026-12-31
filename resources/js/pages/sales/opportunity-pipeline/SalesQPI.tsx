@@ -636,10 +636,10 @@ export default function SalesQPI() {
             </MasterListEmpty>
           ) : tab === 'quotation' ? (
             <MasterTable columns={quotationColumns} rows={pageRows as Quotation[]} rowKey={(r, i) => r.id ?? `${r.qtNo}-${i}`} empty=""
-              rowClassName={(r) => ((pdfBusyRowId != null && Number(r.id) === pdfBusyRowId) || isEmailing('quotation', r.id) ? 'qpi-row-busy' : undefined)} />
+              rowClassName={(r) => ((pdfBusyRowId != null && Number(r.id) === pdfBusyRowId) ? 'qpi-row-busy' : undefined)} />
           ) : (
             <MasterTable columns={piColumns} rows={pageRows as PI[]} rowKey={(r, i) => r.id ?? `${r.piNo}-${i}`} empty=""
-              rowClassName={(r) => ((pdfBusyRowId != null && Number(r.id) === pdfBusyRowId) || isEmailing('pi', r.id) ? 'qpi-row-busy' : undefined)} />
+              rowClassName={(r) => ((pdfBusyRowId != null && Number(r.id) === pdfBusyRowId) ? 'qpi-row-busy' : undefined)} />
           )}
         </MasterScrollArea>
         <TableFooter
