@@ -77,7 +77,7 @@ export type StageAcknowledgement = {
 
 const sameTask = (a?: StageTaskManager | null, b?: StageTaskManager | null) => JSON.stringify({ ...a, attachment_url: '' }) === JSON.stringify({ ...b, attachment_url: '' });
 
-type Badges = { remarks: number; upcoming_meetings: number };
+type Badges = { remarks: number };
 
 export type OppHeaderData = {
   leadId?: number;
@@ -791,7 +791,7 @@ export default function SalesMatrixDetail() {
             <ActionBtn icon={IconOwner} label="Change Owner" off={ownerLocked} onOff={onOwnerLocked} onClick={openChangeOwner} />
             <ActionBtn icon={IconStar} label="Key Opportunity" on={isKeyOpportunity} off={isReadOnlyLead} onOff={onReadOnlyClick} onClick={() => void toggleKey()} />
             <ActionBtn icon={IconBell} label="Reminders" onClick={() => setRemindersOpen(true)} />
-            <ActionBtn icon={IconCalendar} label="Meetings" count={serverHeader.badges?.upcoming_meetings} onClick={() => setMeetingsOpen(true)} />
+            <ActionBtn icon={IconCalendar} label="Meetings" onClick={() => setMeetingsOpen(true)} />
             <ActionBtn icon={IconMsg} label="Remark" count={serverHeader.badges?.remarks} onClick={() => setRemarksOpen(true)} />
           </>}
         />
