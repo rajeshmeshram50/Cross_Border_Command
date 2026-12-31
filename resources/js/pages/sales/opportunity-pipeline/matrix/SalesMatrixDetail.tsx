@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useState, useMemo, useRef, type ReactNode } from 'react';
 import { useParams, useLocation } from 'react-router-dom';
+import { useAuth } from '../../../../contexts/AuthContext';
 import { useNavigateContext } from '../../../../components/App';
 import api from '../../../../api';
 import { decodeOppId, decodeStage } from '../../../../utils/oppCrypto';
@@ -522,13 +523,17 @@ export default function SalesMatrixDetail() {
     toast.warning('PI is signed', 'You cannot edit anything — this opportunity is read-only.');
   }, [toast]);
 
-  const isReadOnlyLead = !!serverHeader.readOnly;
+  const { user } = useAuth();
+  const noEditRight = !!user && user.user_type !== 'super_admin' && !user.permissions?.['sales.workplace']?.can_edit;
+  const isReadOnlyLead = !!serverHeader.readOnly || noEditRight;
   const onReadOnlyClick = useCallback(() => {
     toast.warning(
       'View only',
-      'This opportunity has been reassigned to another user. You can still follow its history and progress, but not change it.',
+      noEditRight
+        ? 'You do not have permission to edit opportunities. Ask your admin for the edit right on this module.'
+        : 'This opportunity has been reassigned to another user. You can still follow its history and progress, but not change it.',
     );
-  }, [toast]);
+  }, [toast, noEditRight]);
 
   const writeLocked   = isSigned || isReadOnlyLead;
   const onWriteLocked = isReadOnlyLead ? onReadOnlyClick : onLockedClick;
@@ -916,7 +921,7 @@ export default function SalesMatrixDetail() {
               : `This opportunity is in ${serverHeader.lockedCurrency} — customers outside India only`}
           leadType={leadKind}
           linkedId={serverHeader.customerId ?? null}
-          lock={isReadOnlyLead ? 'View only — this opportunity is assigned to another user.' : isSigned ? 'The PI is signed — the customer can no longer be changed.' : undefined}
+          lock={isReadOnlyLead ? (noEditRight ? 'View only — you do not have permission to edit opportunities.' : 'View only — this opportunity is assigned to another user.') : isSigned ? 'The PI is signed — the customer can no longer be changed.' : undefined}
           keepReason={customerWork ? `This opportunity already carries ${customerWork} for this customer.` : undefined}
           options={customerOpts}
           rowOf={value => customerRows[value] as CustomerRow | undefined}
