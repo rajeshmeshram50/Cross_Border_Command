@@ -300,9 +300,9 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
 
   const columns = (start: number): MasterColumn<SourcingRow>[] => {
     const base = leadProductColumns<SourcingRow>(info);
-    const c = { ...base, product: { ...base.product, width: 290 } };
+    const c = { ...base, product: { ...base.product, width: 280 }, quantity: { ...base.quantity, width: 76 } };
     const facts = [c.segment, c.status, c.quantity, c.uom, c.target, c.currency];
-    const sr: MasterColumn<SourcingRow> = { key: 'sr', label: 'Sr. No', width: 66, render: (_, i) => <MkSr n={start + i + 1} /> };
+    const sr: MasterColumn<SourcingRow> = { key: 'sr', label: 'Sr. No', width: 60, render: (_, i) => <MkSr n={start + i + 1} /> };
     if (tab === 'all') return [sr, c.product, ...facts, { key: 'decision', label: 'Sourcing Status', width: 230, render: decisionCell }];
 
     const allTicked = tickable.length > 0 && ticked.length === tickable.length;
