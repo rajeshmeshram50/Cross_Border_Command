@@ -288,7 +288,7 @@ button.mk-filecell:hover { border-color: #67e8f9; }
 
 /* Simple location: bold state + grey country, then a sub line. */
 .mk-loc { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; }
-.mk-loc__main { font-size: 12px; font-weight: 500; line-height: 1.35; color: #94a3b8; }
+.mk-loc__main { font-size: 11.5px; font-weight: 500; line-height: 1.35; color: #94a3b8; }
 .mk-loc__main b { font-weight: 700; color: #0f172a; }
 .mk-loc__sub { font-size: 10.5px; font-weight: 600; line-height: 1; color: #475569; }
 .mk-loc__none { font-size: 10px; color: #94a3b8; }
