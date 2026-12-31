@@ -155,25 +155,28 @@
       0 0 0 1px rgba(34,211,238, 0.18),
       0 18px 40px rgba(0, 0, 0, 0.55);
   }
+  /* Prev / next month: 32px light teal tiles, filled teal on hover (as per HTML). */
   .master-datepicker-nav {
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
-    background: var(--vz-secondary-bg);
-    border: 1px solid var(--vz-border-color);
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: #f3fbfd;
+    border: 1px solid #d4eef4;
     padding: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    color: var(--vz-heading-color, var(--vz-body-color));
+    color: #0891b2;
     transition: background .15s ease, color .15s ease, border-color .15s ease;
   }
   .master-datepicker-nav:hover {
-    background: rgba(8,145,178,0.10);
-    color: #0891b2;
-    border-color: rgba(8,145,178,0.3);
+    background: linear-gradient(135deg, #22d3ee, #0891b2);
+    color: #fff;
+    border-color: transparent;
   }
+  [data-bs-theme="dark"] .master-datepicker-nav { background: rgba(34,211,238,.08); border-color: rgba(34,211,238,.25); color: #67e8f9; }
+  [data-bs-theme="dark"] .master-datepicker-nav:hover { background: linear-gradient(135deg, #0891b2, #0e7490); color: #fff; border-color: transparent; }
   .master-datepicker-title {
     font-weight: 700;
     font-size: 12px;
@@ -199,25 +202,26 @@
     cursor: default;
     transition: background .15s ease, color .15s ease, border-color .15s ease;
   }
+  /* Month / year title: plain teal text, no pill (still clickable to pick a month or year). */
   .master-datepicker-title-btn.is-clickable {
     cursor: pointer;
-    background: rgba(8,145,178,0.08);
-    border-color: rgba(8,145,178,0.18);
+    background: transparent;
+    border-color: transparent;
     color: #0891b2;
   }
   .master-datepicker-title-btn.is-clickable:hover {
-    background: rgba(8,145,178,0.18);
-    border-color: rgba(8,145,178,0.40);
+    background: transparent;
+    border-color: transparent;
     color: #0e7490;
   }
   [data-bs-theme="dark"] .master-datepicker-title-btn.is-clickable {
-    background: rgba(34,211,238,0.18);
-    border-color: rgba(34,211,238,0.35);
+    background: transparent;
+    border-color: transparent;
     color: #7dd3e8;
   }
   [data-bs-theme="dark"] .master-datepicker-title-btn.is-clickable:hover {
-    background: rgba(34,211,238,0.28);
-    border-color: rgba(34,211,238,0.55);
+    background: transparent;
+    border-color: transparent;
     color: #ecfeff;
   }
   .master-datepicker-title-btn:disabled {
@@ -258,49 +262,64 @@
     font-weight: 700;
     box-shadow: 0 3px 8px rgba(8,145,178,0.30);
   }
+  /* Month header: line under it and space before the weekday row (as per HTML). */
+  .master-datepicker-head { padding: 2px 2px 10px; margin-bottom: 8px; border-bottom: 1px solid #edf5f8; }
+  [data-bs-theme="dark"] .master-datepicker-head { border-bottom-color: var(--vz-border-color); }
+  .master-datepicker-title-btn { font-size: 11.5px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
+  .master-datepicker-title-btn.is-clickable { color: #0e7490; }
   .master-datepicker-dow {
     font-size: 9.5px;
-    font-weight: 700;
-    color: var(--vz-secondary-color);
-    padding: 2px 0;
+    font-weight: 800;
+    color: #45707f;
+    padding: 4px 0 6px;
     text-align: center;
-    letter-spacing: 0.03em;
+    letter-spacing: .665px;
+    text-transform: uppercase;
   }
+  [data-bs-theme="dark"] .master-datepicker-dow { color: #8fb1bf; }
+  /* Day cells (as per HTML): 34px, 12.5px; today has a teal outline; days of the
+     previous / next month are faint. */
   .master-datepicker-day {
-    height: 26px;
-    border-radius: 6px;
-    font-size: 11.5px;
-    font-weight: 400;
+    height: 34px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    font-weight: 600;
     background: transparent;
-    color: var(--vz-heading-color, var(--vz-body-color));
-    border: none;
+    color: #1e293b;
+    border: 1px solid transparent;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     padding: 0;
-    transition: background .15s ease, color .15s ease;
+    transition: background .12s ease, color .12s ease;
   }
   .master-datepicker-day:hover:not(:disabled):not(.is-selected) {
-    background: rgba(8,145,178,0.10);
-    color: #0891b2;
+    background: #ecfeff;
+    color: #0e7490;
   }
+  .master-datepicker-day.is-out { color: #b6c6d0; font-weight: 500; }
   .master-datepicker-day.is-today {
-    background: rgba(8,145,178,0.12);
-    color: #0891b2;
-    font-weight: 600;
+    background: transparent;
+    border-color: #67d8ea;
+    color: #0e7490;
   }
   .master-datepicker-day.is-selected {
-    background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn, linear-gradient(135deg, #0e7490 0%, #0891b2 50%, #06b6d4 100%));
+    background: linear-gradient(140deg, #22d3ee, #0891b2 55%, #0e7490);
     color: #fff;
     font-weight: 700;
-    box-shadow: 0 3px 8px rgba(8,145,178,0.30);
+    border-color: transparent;
+    box-shadow: 0 6px 12px -6px rgba(8,145,178,.75);
   }
   .master-datepicker-day:disabled {
-    color: var(--vz-secondary-color);
-    opacity: 0.35;
+    color: #d3dde3;
     cursor: not-allowed;
   }
+  [data-bs-theme="dark"] .master-datepicker-day { color: var(--vz-heading-color, #e2e8f0); }
+  [data-bs-theme="dark"] .master-datepicker-day:hover:not(:disabled):not(.is-selected) { background: rgba(34,211,238,.12); color: #67e8f9; }
+  [data-bs-theme="dark"] .master-datepicker-day.is-out { color: #4b6372; }
+  [data-bs-theme="dark"] .master-datepicker-day.is-today { border-color: rgba(34,211,238,.5); color: #67e8f9; }
+  [data-bs-theme="dark"] .master-datepicker-day:disabled { color: #3b4d58; }
   /* A range-blocked day left clickable (onDisabledSelect) — looks disabled but
      still takes a click so the host can react (e.g. show a toast). */
   .master-datepicker-day.is-blocked,
@@ -317,9 +336,9 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding-top: 4px;
-    margin-top: 4px;
-    border-top: 1px solid var(--vz-border-color);
+    padding-top: 10px;
+    margin-top: 10px;
+    border-top: 1px solid #edf5f8;
   }
   .master-datepicker-footer .clear-btn,
   .master-datepicker-footer .today-btn {
@@ -332,11 +351,34 @@
     align-items: center;
     gap: 4px;
   }
+  /* Clear: plain grey text button, light grey on hover (as per HTML). */
   .master-datepicker-footer .clear-btn {
-    color: var(--vz-secondary-color);
-    font-weight: 600;
-  }
-  .master-datepicker-footer .today-btn {
-    color: #0891b2;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 8px;
+    color: #64748b;
+    font-size: 12px;
     font-weight: 700;
+    transition: background .15s ease, color .15s ease;
   }
+  .master-datepicker-footer .clear-btn:hover { background: #f1f5f9; color: #0f2b3d; }
+  [data-bs-theme="dark"] .master-datepicker-footer { border-top-color: var(--vz-border-color); }
+  [data-bs-theme="dark"] .master-datepicker-footer .clear-btn { color: #94a3b8; }
+  [data-bs-theme="dark"] .master-datepicker-footer .clear-btn:hover { background: rgba(255,255,255,.06); color: #e2e8f0; }
+  /* Today: light teal outline button with a calendar icon (as per HTML). */
+  .master-datepicker-footer .today-btn {
+    height: 30px;
+    padding: 0 12px;
+    gap: 6px;
+    border: 1px solid #a5e6f1;
+    border-radius: 8px;
+    background: #f0fcfe;
+    color: #0e7490;
+    font-size: 12px;
+    font-weight: 800;
+    transition: background .15s ease;
+  }
+  .master-datepicker-footer .today-btn:hover:not(:disabled) { background: #e0f7fb; }
+  .master-datepicker-footer .today-btn:disabled { opacity: .45; cursor: not-allowed; }
+  [data-bs-theme="dark"] .master-datepicker-footer .today-btn { border-color: rgba(34,211,238,.35); background: rgba(34,211,238,.1); color: #67e8f9; }
+  [data-bs-theme="dark"] .master-datepicker-footer .today-btn:hover:not(:disabled) { background: rgba(34,211,238,.18); }
