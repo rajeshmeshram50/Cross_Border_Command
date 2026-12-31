@@ -5,6 +5,8 @@ import {
   type PhAccess, type PhField, type PhGroup, type TableKind,
 } from '../placeholder-catalog';
 
+const CLEAR_X = '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>';
+
 const I = {
   customer: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   consignee: '<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>',
@@ -151,6 +153,7 @@ export default function ClmPlaceholderPanel({ access, detailsLabel, content, onI
       <label className="cde-ph-s">
         <CdeSvg d={I.search} s={14} />
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search placeholders" maxLength={60} />
+        {q && <button type="button" className="cde-ph-s__x" aria-label="Clear search" title="Clear search" onClick={e => { e.preventDefault(); setQ(''); }}><CdeSvg d={CLEAR_X} s={12} w={2.6} /></button>}
       </label>
 
       <div className="cde-ph-list">

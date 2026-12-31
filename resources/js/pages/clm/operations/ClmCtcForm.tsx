@@ -4,7 +4,9 @@ import * as pdfjsLib from 'pdfjs-dist';
 import PdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&url';
 import { useToast } from '../../../contexts/ToastContext';
 import { useAuth } from '../../../contexts/AuthContext';
+import { useConfirm } from '../../../contexts/ConfirmContext';
 import api from '../../../api';
+import { clmApiProblem } from '../shared/clmShared';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = PdfjsWorkerUrl as unknown as string;
 import { MasterFormStyles } from '../../master/masterFormKit';
@@ -13,7 +15,7 @@ import { clmUploadedLogo } from '../shared/doc-editor/clmHeaderLogo';
 import HeaderFooterPanel, { DEFAULT_HEADER, DEFAULT_FOOTER, HEADER_TEXT_MAX, formatPageNumber, hfCommitEdit, type HeaderConfig, type FooterConfig } from '../../hrms/doc-templates/HeaderFooterPanel';
 import { useCtcEditor, useCtcPageCount, CtcEditorContent, waitForPagination, DEFAULT_MARGINS, contentTextLength, htmlTextLength, preCheckMax, type CtcMargins } from './CtcRichEditor';
 import ClmDocEditor, { ClmDocUploadLabel, type ClmDocChip } from '../shared/doc-editor/ClmDocEditor';
-import { DEFAULT_PAGE_SETUP, clmPageSize, type ClmPageSetup } from '../shared/doc-editor/ClmDocChrome';
+import { ClmWordImportDialog, DEFAULT_PAGE_SETUP, WORD_IMPORT_ACCEPT, clmPageSize, type ClmPageSetup, type ClmWordImportMode } from '../shared/doc-editor/ClmDocChrome';
 import ClmPlaceholderPanel from '../shared/doc-editor/ClmPlaceholderPanel';
 import ClmClausePicker from '../shared/doc-editor/ClmClausePicker';
 import { PH_FIELDS, withContactDesignation, type PhAccess } from '../shared/placeholder-catalog';
@@ -46,7 +48,7 @@ import CtcRejectionRemarks, { type CtcRjApprover } from './CtcRejectionRemarks';
 import CtcClarificationDrawer, { type CtcNote } from './CtcClarificationDrawer';
 import CtcResendPopup from './CtcResendPopup';
 import CtcESignRequest from './CtcESignRequest';
-import { sentStamp } from './ctcListKit';
+import { sentStamp, saveBlob } from './ctcListKit';
 import { type Clarification } from './clmOpsData';
 import { MasterHeaderButton, MasterFormGrid, MasterField, MasterInput, MasterDateField, MasterPicker, MasterIcon, MkClip, MkPill } from '../../../components/master-kit';
 import CtcFormHeader, { CtcPanel as Panel, CtcPanelRail as CollapsedBar } from './CtcFormHeader';
@@ -56,7 +58,7 @@ import CtcApprovalPopup from './CtcApprovalPopup';
 import CtcCounterpartyPicker from './CtcCounterpartyPicker';
 import { CtcPartyCards, CtcPartyTable } from './CtcPartiesView';
 import CtcSummaryPanel from './CtcSummaryPanel';
-import CtcVersionsPopup from './CtcVersionsPopup';
+import CtcVersionsPopup, { rowsOf } from './CtcVersionsPopup';
 import Tooltip from '../../../components/ui/Tooltip';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import './ctc.css';
@@ -118,6 +120,7 @@ const cpKindLabel = (c: CP): string => ({ buyer: 'Customer', customer: 'Customer
 
 export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: CtcContract | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const ops = useOpsTheme('cyan');
   const t = ops.dark ? { ...ops, surface: '#09141a', tableBg: '#09141a', border: 'rgba(255,255,255,.08)', cellBorder: 'rgba(255,255,255,.06)', text: '#e2e8f0', textStrong: '#e2f3f7', textSub: '#a3bfcb', textMuted: '#8fb1bf' } : ops;
   const [stage, setStage] = useState(1);
@@ -283,6 +286,21 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   const shrWait = shrList.filter(c => !c.response).length;
   const shrNotes = (Array.isArray(record?.notes) ? record!.notes : []) as CtcNote[];
   const revising = !!workingId && (approval === 'rejected' || !!signDecline);
+  /* After an internal rejection the draft must change before it goes back: it is compared with the content of the
+     version the approvers rejected (the latest draft version), not with the saved draft, which Save Draft overwrites. */
+  const rejectedV = approval === 'rejected' ? rowsOf(mainVersions)[0]?.v ?? null : null;
+  const [rejectedHtml, setRejectedHtml] = useState<string | null>(null);
+  useEffect(() => {
+    setRejectedHtml(null);
+    if (!workingId || rejectedV === null) return;
+    let alive = true;
+    api.get(`/clm/ctc-contracts/${workingId}/versions`, { params: { content: rejectedV } })
+      .then(({ data }) => { if (alive) setRejectedHtml(String(data?.data?.content ?? '')); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [workingId, rejectedV]);
+  const sameText = (h: string) => h.replace(/\s+/g, ' ').replace(/>\s+</g, '><').trim();
+  const unrevised = rejectedHtml !== null && sameText(draft || '') === sameText(rejectedHtml);
   const shrLive = rjApprovers.length > 0 && (!!record?.submitted_at || sentForApproval);
   const goStage = (n: number) => setStage(Math.min(n, STAGES.length));
   const furthestStage = Math.min(STAGES.length, Math.max(stage, Number(record?.stage) || 1));
@@ -335,7 +353,8 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   /* Draft Quality scores the content as of the last Save Draft (or as loaded from the server), not the live editor. */
   const [qualityDraft, setQualityDraft] = useState('');
   const formSaved = !!draftSavedAt && savedDraft === draft;
-  const saveDraft = async (mark = false): Promise<boolean> => {
+  // Every Save Draft (editor, Ctrl+S, footer) records the saved time, so step 3 turns green.
+  const saveDraft = async (mark = true): Promise<boolean> => {
     if (!editing?.dbId) {
       if (mark) markSaved();
       setQualityDraft(draft);
@@ -359,8 +378,32 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     }
   };
 
+  /* Version History (stage 1): make an older version the draft. Only the content is versioned, so
+     counterparties and basic details stay; the draft is saved with Save Draft / the resend as usual. */
+  const switchVersion = async ({ v, no }: { v: number; no: number }): Promise<boolean> => {
+    if (!workingId) return false;
+    const ok = await confirm({
+      title: `Switch to Contract V${no}?`,
+      message: `The draft content will be replaced with Contract V${no}. Unsaved changes to the draft will be lost. All versions are kept.`,
+      tone: 'teal', icon: 'arrow-left-right-line', confirmLabel: `Switch to V${no}`, cancelLabel: 'Cancel',
+    });
+    if (!ok) return false;
+    try {
+      const { data } = await api.get(`/clm/ctc-contracts/${workingId}/versions`, { params: { content: v } });
+      const html = String(data?.data?.content ?? '');
+      if (!htmlTextLength(html)) { toast.error('Nothing to switch to', `Contract V${no} has no draft content.`); return false; }
+      setDraft(html);
+      toast.success(`Switched to Contract V${no}`, 'The draft now has this version. Save it to keep the change.');
+      return true;
+    } catch (e) {
+      toast.error('Could not switch version', clmApiProblem(e, 'Please try again.'));
+      return false;
+    }
+  };
+
   const submitForApproval = async (approval: { approvers: { name: string; email: string; role: string; mandatory: boolean }[]; days: number; reminder: number }): Promise<boolean> => {
     if (submittingApproval) return false;
+    if (unrevised) { toast.error('Draft not revised', 'Change the draft as per the rejection remarks before sending it again for internal approval.'); return false; }
     if (!agTitle.trim()) { toast.error('Missing title', 'Enter an agreement title in Step 2.'); return false; }
     setSubmittingApproval(true);
     const payload = {
@@ -419,6 +462,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
 
   const resubmitDraft = async (approval?: { approvers: { name: string; email: string; role: string; mandatory: boolean }[]; days: number; reminder: number }): Promise<boolean> => {
     if (!workingId || resubmitting) return false;
+    if (unrevised) { toast.error('Draft not revised', 'Change the draft as per the rejection remarks before sending it again for internal approval.'); setStage(1); return false; }
     if (!agTitle.trim()) { toast.error('Missing title', 'Enter an agreement title in Step 2.'); setStage(1); return false; }
     setResubmitting(true);
     try {
@@ -548,8 +592,8 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
             ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
             : undefined}
           actionBusy={stage === 1 && resubmitting}
-          actionDisabled={hydrating || (stage === 1 ? editLock || !formSaved : stage >= furthestStage)}
-          actionTitle={stage === 1 && editLock ? 'This contract is locked — it can be edited only if it is rejected or declined' : stage === 1 && !formSaved ? 'Click Save Contract Draft in Draft Contract to enable' : stage === 1 && revising ? 'Resend the revised contract for internal approval' : stage > 1 && stage >= furthestStage ? 'Complete this stage first' : undefined}
+          actionDisabled={hydrating || (stage === 1 ? editLock || !formSaved || unrevised : stage >= furthestStage)}
+          actionTitle={stage === 1 && editLock ? 'This contract is locked — it can be edited only if it is rejected or declined' : stage === 1 && !formSaved ? 'Click Save Contract Draft in Draft Contract to enable' : stage === 1 && unrevised ? 'The draft is the same as the rejected version · revise it to resend' : stage === 1 && revising ? 'Resend the revised contract for internal approval' : stage > 1 && stage >= furthestStage ? 'Complete this stage first' : undefined}
           onAction={() => { if (stage === 1) submitRef.current?.(); else goStageFromStepper(stage + 1); }} />
       </div>
 
@@ -560,7 +604,8 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
           rejections={rjApprovers.filter(a => String(a.status ?? '').toLowerCase() === 'rejected').map(a => ({ name: String(a.name ?? 'Approver'), desig: a.desig || a.designation || a.role, at: a.acted_at, remark: a.remark || (record?.rejection_reason ? String(record.rejection_reason) : undefined) }))}
           onClose={() => setResendOpen(false)} onEdit={startRevision} />
       )}
-      {vhMain && <CtcVersionsPopup code={ctcCode || 'New Contract'} dbId={workingId} versions={mainVersions} zIndex={9100} onClose={() => setVhMain(false)} />}
+      {vhMain && <CtcVersionsPopup code={ctcCode || 'New Contract'} dbId={workingId} versions={mainVersions} zIndex={9100}
+        onSwitch={workingId && !editLock ? switchVersion : undefined} onClose={() => setVhMain(false)} />}
       {agTypeAdd && (
         <ClmDocTypeModal
           kind="agreement"
@@ -682,6 +727,9 @@ function Stage1(p: {
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [resubmitApprovalOpen, setResubmitApprovalOpen] = useState(false);
   const docxRef = useRef<HTMLInputElement | null>(null);
+  // The Word file waiting in the import dialog (Replace / Insert / Append, as in Trade Documents).
+  const [wordFile, setWordFile] = useState<File | null>(null);
+  const [wordError, setWordError] = useState<string | null>(null);
   const [editorLen, setEditorLen] = useState<number | null>(null);
   const ctcEd = useCtcEditor({
     value: p.draft,
@@ -708,20 +756,18 @@ function Stage1(p: {
     if (p.editLock && ctcEd.editor && !ctcEd.editor.isDestroyed) ctcEd.editor.setEditable(false, false);
   };
   const readOnlyDoc = viewOnly || !!p.editLock;
-  const uploadDocx = async (file: File) => {
+  const uploadDocx = async (file: File, mode: ClmWordImportMode) => {
     if (docxBusy) return;
+    setWordError(null);
     const isWord = /\.docx?$/i.test(file.name)
       || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       || file.type === 'application/msword';
     if (!isWord) {
-      toast.error('Only Word files', 'Please upload a .doc or .docx file — PDFs aren’t supported here.');
+      setWordError('Please upload a .doc or .docx file — PDFs aren’t supported here.');
       return;
     }
     if (file.size > CTC_DOCX_MAX_BYTES) {
-      toast.error(
-        'File too large',
-        `${file.name} is ${(file.size / 1024 / 1024).toFixed(1)} MB. Word documents must be 1 MB or smaller.`,
-      );
+      setWordError(`${file.name} is ${(file.size / 1024 / 1024).toFixed(1)} MB. Word documents must be 1 MB or smaller.`);
       return;
     }
     const fd = new FormData(); fd.append('docx', file);
@@ -731,33 +777,36 @@ function Stage1(p: {
       const res = await api.post('/clm/docx-to-html', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       const html = String(res.data?.html ?? '');
       const incoming = htmlTextLength(html);
-      if (incoming > preCheckMax(CTC_RENDER_MAX_CHARS)) {
-        toast.error(
-          'Document too long',
-          `${file.name} carries ${incoming.toLocaleString()} characters — the limit is ${CTC_RENDER_MAX_CHARS.toLocaleString()}. Split it into smaller agreements, or shorten it before uploading.`,
+      if (!incoming) { setWordError('The document appears to be empty.'); return; }
+      const kept = mode === 'replace' || !ctcEd.editor ? 0 : contentTextLength(ctcEd.editor);
+      if (kept + incoming > preCheckMax(CTC_RENDER_MAX_CHARS)) {
+        setWordError(
+          `${file.name} would take this agreement to ${(kept + incoming).toLocaleString()} characters — the limit is ${CTC_RENDER_MAX_CHARS.toLocaleString()}. Split it into smaller agreements, or shorten it before uploading.`,
         );
         return;
       }
       const houseFontHtml = html.replace(/font-family\s*:[^;"']*;?/gi, '');
 
       const beforeImport = ctcEd.editor?.getHTML() ?? p.draft ?? '';
-      ctcEd.setHTML(houseFontHtml);
+      if (mode === 'replace') ctcEd.setHTML(houseFontHtml);
+      else if (mode === 'append') ctcEd.editor?.chain().focus('end').insertContent(houseFontHtml).run();
+      else ctcEd.insertHTML(houseFontHtml);
       const seeded = ctcEd.editor ? contentTextLength(ctcEd.editor) : htmlTextLength(houseFontHtml);
       if (seeded > CTC_RENDER_MAX_CHARS) {
         ctcEd.setHTML(beforeImport);
-        toast.error(
-          'Document too long',
+        setWordError(
           `${file.name} comes to ${seeded.toLocaleString()} characters — the limit is ${CTC_RENDER_MAX_CHARS.toLocaleString()}. Split it into smaller agreements, or shorten it before uploading.`,
         );
         return;
       }
-      (ctcEd.editor?.view.dom.closest('.ctc-mid-scroll') as HTMLElement | null)?.scrollTo({ top: 0 });
+      setWordFile(null);
+      if (mode === 'replace') (ctcEd.editor?.view.dom.closest('.ctc-mid-scroll') as HTMLElement | null)?.scrollTo({ top: 0 });
       setDocxPhase('paginate');
       setDocxPages(0);
       await waitForPagination(ctcEd.editor, setDocxPages);
-      toast.success('Document imported', 'Your file was converted into the editor.');
+      toast.success(mode === 'replace' ? (beforeImport && beforeImport !== '<p></p>' ? 'Replaced' : 'Imported') : 'Imported', `${file.name} ${mode === 'replace' ? 'loaded into' : 'added to'} the editor.`);
     } catch (e: any) {
-      toast.error('Import failed', e?.response?.data?.message ?? 'Could not convert this document. Please try another file.');
+      setWordError(e?.response?.data?.message ?? 'The file could not be read. It may be damaged or password protected.');
     } finally {
       setDocxBusy(false);
     }
@@ -824,7 +873,7 @@ function Stage1(p: {
   }
   const [navBusy, setNavBusy] = useState(false);
   const [draftSaving, setDraftSaving] = useState(false);
-  const saveDraftClick = async (mark = false): Promise<boolean> => {
+  const saveDraftClick = async (mark = true): Promise<boolean> => {
     if (draftSaving) return false;
     if (!htmlTextLength(p.draft ?? '')) { toast.error('Nothing to save', 'Write the contract content in the full page editor first.'); return false; }
     setDraftSaving(true);
@@ -891,7 +940,8 @@ function Stage1(p: {
                 const filled = s.n === 1 ? p.cps.length > 0
                   : s.n === 2 ? !!(p.agTitle.trim() && p.agType && p.effDate)
                   : (editorLen ?? htmlTextLength(p.draft ?? '')) > 0 && (!!p.draftSavedAt || !!p.contractId);
-                const on = midStep === s.n, done = p.contractId ? filled : midStep > s.n;
+                // Step 3 has no step after it: it is done once the draft content is saved.
+                const on = midStep === s.n, done = s.n === 3 || p.contractId ? filled : midStep > s.n;
                 const [label, sub] = SUB_TEXT[s.n];
                 return (
                   <Fragment key={s.n}>
@@ -947,15 +997,15 @@ function Stage1(p: {
                 <div className="cfm-sec"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>Agreement</span></div>
                 <MasterFormGrid cols={2}>
                   <MasterField label="Agreement Type" required error={errors.type && !p.agType ? 'Agreement type is required' : undefined} onAdd={prevLocked ? undefined : p.onAddAgType} addTitle="Add Agreement Type">
-                    <MasterPicker single showIcon flat snug hideCount pageSize={50} noun="type" menuMinWidth={460}
+                    <MasterPicker single showIcon flat snug softCode hideCount pageSize={50} noun="type" menuMinWidth={460}
                       menuClassName="ctc-pick-menu" groupIcon={AG_TYPE_ICO} chipIcon={AG_TYPE_ICO}
                       options={[...p.agTypes].sort((x, y) => Number(!!x.off) - Number(!!y.off)).map(o => ({
                         ...(o.off ? { off: `${o.fullLabel ?? o.value} · Inactive in the master · cannot be selected` } : {}),
                         value: o.value, title: o.fullLabel ?? o.value, code: o.code,
                         icon: AG_TYPE_ICO,
                         meta: [
-                          { icon: MasterIcon.user(), text: o.by ?? '' },
-                          { icon: MasterIcon.link(), text: o.used ? `${o.used} agreement${o.used > 1 ? 's' : ''} linked` : 'Not linked yet' },
+                          { icon: MasterIcon.user(), text: o.by ? `Created by ${o.by}` : '' },
+                          { text: o.used ? `${o.used} agreement${o.used > 1 ? 's' : ''} linked` : 'Not linked yet' },
                         ],
                         keywords: [o.code, o.by].filter(Boolean).join(' '),
                       }))}
@@ -963,7 +1013,7 @@ function Stage1(p: {
                       placeholder={p.agTypesLoading ? 'Loading…' : (p.agTypes.length ? 'Select Agreement Type' : 'No agreement types in master')}
                       groupTitle="Agreement types · Agreement Type Master" searchPlaceholder="Search agreement type name or code" loading={p.agTypesLoading} disabled={prevLocked} />
                   </MasterField>
-                  <MasterField label="Agreement Title" required count={{ len: p.agTitle.length, max: AG_TITLE_MAX }} error={errors.title && !p.agTitle.trim() ? 'Agreement title is required' : (p.agTitle.length >= AG_TITLE_MAX ? `Agreement title cannot exceed ${AG_TITLE_MAX} characters.` : undefined)}>
+                  <MasterField label="Agreement Title" required extra={<span className={`mk-f__count ctc-cnt${p.agTitle.length >= AG_TITLE_MAX ? ' is-full' : ''}`}><b>{p.agTitle.length.toLocaleString('en-IN')}</b>/<b>{AG_TITLE_MAX.toLocaleString('en-IN')}</b></span>} error={errors.title && !p.agTitle.trim() ? 'Agreement title is required' : (p.agTitle.length >= AG_TITLE_MAX ? `Agreement title cannot exceed ${AG_TITLE_MAX} characters.` : undefined)}>
                     <MasterInput value={p.agTitle} onChange={e => p.setAgTitle(e.target.value.slice(0, AG_TITLE_MAX))} maxLength={AG_TITLE_MAX} readOnly={prevLocked} placeholder="e.g. Annual Supply Agreement — FY 2027" />
                   </MasterField>
                 </MasterFormGrid>
@@ -1039,9 +1089,19 @@ function Stage1(p: {
                 else setFooter({ ...footer, text: '', show_page_number: false });
                 toast.success(zone === 'header' ? 'Header removed' : 'Footer removed');
               };
+              const downloadPdf = async (name: string) => {
+                try {
+                  const content = ctcEd.editor ? ctcEd.editor.getHTML() : (p.draft ?? '');
+                  const res = await api.post('/clm/ctc-contracts/preview-live', { id: p.contractId ?? undefined, content, header_config: clmUploadedLogo(header), footer_config: footer }, { responseType: 'blob' });
+                  const file = name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'contract';
+                  saveBlob(res.data as Blob, `${file}.pdf`);
+                  toast.success(`Downloaded ${file}.pdf`);
+                } catch { toast.error('Download failed', 'Could not generate the PDF.'); }
+              };
               const closeEditor = () => { if (ctcEd.editor) p.setDraft(ctcEd.editor.getHTML()); setEditorFs(false); };
               return (
                 <ClmDocEditor
+                  ctc
                   eyebrow={`Case to Case Contracts${p.code ? ` · ${p.code}` : ''}`}
                   title="Draft Contract Content"
                   icon={DOC_IC.pen}
@@ -1072,6 +1132,7 @@ function Stage1(p: {
                     }),
                     page: { setup: pageSetup, margins, onChange: (st, m) => { setPageSetup(st); if (!p.editLock) setMargins(m); } },
                     printTitle: docTitle,
+                    onDownloadPdf: () => void downloadPdf(docTitle),
                     pageLabel: (n, total) => formatPageNumber(footer.page_number_format, n, total),
                   }}
                   paneIcon={DOC_IC.penPane}
@@ -1083,8 +1144,14 @@ function Stage1(p: {
                   )}
                   paneActions={(
                     <>
-                      <input ref={docxRef} type="file" accept=".doc,.docx" hidden
-                        onChange={e => { const f = e.target.files?.[0]; if (f) void uploadDocx(f); e.currentTarget.value = ''; }} />
+                      <input ref={docxRef} type="file" accept={WORD_IMPORT_ACCEPT} hidden
+                        onChange={e => { const f = e.target.files?.[0]; if (f) { setWordError(null); setWordFile(f); } e.currentTarget.value = ''; }} />
+                      {wordFile && (
+                        <ClmWordImportDialog file={wordFile} replacing={(editorLen ?? 0) > 0} noun="contract" busy={docxBusy} error={wordError}
+                          onImport={mode => void uploadDocx(wordFile, mode)}
+                          onPickAnother={() => docxRef.current?.click()}
+                          onClose={() => { if (!docxBusy) setWordFile(null); }} />
+                      )}
                       <button type="button" className="cde-act" disabled={readOnlyDoc} onMouseDown={e => e.preventDefault()} onClick={() => setClauseOpen(true)}>
                         {DOC_IC.book}Clause Library
                       </button>
@@ -1125,7 +1192,7 @@ function Stage1(p: {
                   ruler={p.editLock ? undefined : { margins, onChange: setMargins }}
                   note={p.editLock ? <>This contract is locked — <b>view only</b>.</> : <>Your draft for <b><MkClip text={docTitle} max={30} /></b> is kept when you return to the form.</>}
                   saving={draftSaving || docxBusy}
-                  blockKeys={phOpen || clauseOpen || previewOpen}
+                  blockKeys={phOpen || clauseOpen || previewOpen || wordFile !== null}
                   returnLabel={p.editLock ? 'Return' : 'Save & Return'}
                   onCancel={closeEditor}
                   onReturn={async () => {
@@ -1162,13 +1229,13 @@ function Stage1(p: {
                     </div>
                   </div>
                   {phOpen && <ClmInsertPlaceholderModal open={phOpen} hideProductTab counterparties={p.cps.map(c => ({ name: c.name, code: String(c.sourceId ?? ''), role: (c.sourceType || c.badge || '').toLowerCase(), type: c.sourceType, id: c.sourceId, dbId: c.sourceDbId }))} onClose={() => setPhOpen(false)} onInsert={tok => { const isHtml = /^\s*</.test(tok); toast.success(isHtml ? 'Inserted' : 'Placeholder added', isHtml ? 'Added to the agreement draft.' : tok); if (isHtml) insertHtml(tok); else insertText(tok); }} />}
-                  {clauseOpen && <ClmClausePicker docCode={p.code} docKind="contract" documentHtml={ctcEd.editor?.getHTML() ?? p.draft ?? ''} onClose={() => setClauseOpen(false)} onInsert={html => insertHtml(html)} />}
+                  {clauseOpen && <ClmClausePicker ctc docCode={p.code} docKind="contract" documentHtml={ctcEd.editor?.getHTML() ?? p.draft ?? ''} onClose={() => setClauseOpen(false)} onInsert={html => insertHtml(html)} />}
                 </ClmDocEditor>
               );
             })()}
             {midStep === 3 && previewOpen && (
               <Suspense fallback={null}>
-                <ClmDocPreviewModal
+                <ClmDocPreviewModal ctc
                   endpoint="/clm/ctc-contracts/preview-live"
                   docId={p.contractId}
                   content={previewHtml.current ?? p.draft ?? ''}
@@ -1436,6 +1503,11 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
                   remark: a.remark ? String(a.remark) : String(a.status ?? '').toLowerCase() === 'rejected' && record?.rejection_reason ? String(record.rejection_reason) : undefined })),
             } : null}
             signing={stage >= 3 && signers.length ? { sentAt: [...versions].reverse().find(v => /sent for signing/i.test(v.status || ''))?.date, version: draftCount || undefined, signers: signers.map(x => (x.declined && !x.signed_at && declinedVer?.date ? { ...x, signed_at: declinedVer.date } : x)) } : null}
+            pastRounds={(Array.isArray(record?.past_rounds) ? record!.past_rounds as Record<string, any>[] : []).map(r => ({
+              round: Number(r.round), sentAt: r.sent_at ?? undefined, signingSentAt: r.signing_sent_at ?? undefined,
+              approvers: (r.approvers ?? []).map((a: Record<string, any>) => ({ name: String(a.name ?? 'Approver'), status: a.status, role: a.role ?? undefined, desig: a.designation ?? undefined, dept: a.department ?? undefined, acted_at: a.acted_at ?? undefined, remark: a.remark ?? undefined })),
+              signers: (r.signers ?? []).map((x: Record<string, any>) => ({ name: String(x.name ?? 'Signatory'), signed: !!x.signed, declined: !!x.declined, signed_at: x.signed_at ?? undefined, decline_reason: x.decline_reason ?? undefined })),
+            }))}
             notes={[
             ]}>
           </CtcSummaryPanel>
@@ -1445,13 +1517,14 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
       {vhOpen && <CtcVersionsPopup code={code} dbId={workingId} versions={versions} zIndex={9100} onClose={() => setVhOpen(false)} />}
       {draftView && (
         <Suspense fallback={null}>
-          <ClmDocPreviewModal
+          <ClmDocPreviewModal ctc
             endpoint="/clm/ctc-contracts/preview-live"
             docId={workingId}
             content={previewDraft}
             headerConfig={header as unknown as Record<string, unknown>}
             footerConfig={footer as unknown as Record<string, unknown>}
             sub={[agTitle.trim(), code].filter(Boolean).join(' · ')}
+            title="View Draft"
             onClose={() => setDraftView(false)}
           />
         </Suspense>

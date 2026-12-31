@@ -180,7 +180,9 @@ export function useCtcExtras(ids: number[]): Record<number, RowExtra> {
               declined: !!d.signature_declined_at || (d.signing_recipients ?? []).some(s => !!s.declined),
               clarN: (d.clarifications ?? []).length, clarWait: (d.clarifications ?? []).filter(q => !q.response).length,
               referred: cps[0]?.referred, code: cps[0]?.source_id, sentAt: sentStamp(d.submitted_at),
-              version: vers.length ? Math.max(...vers.map(v => Number(v.v) || 0)) : undefined,
+              /* Contract V-number = drafts sent for review (as the form and Version History count them); the
+                 history also logs every decision (approved / rejected / sent for signing) as its own entry. */
+              version: vers.filter(v => (v.status || '').toLowerCase() === 'under review').length || undefined,
               names: cps.map(p => p.name ?? '').filter(Boolean),
               labeled: cps.map(p => (p.badge ? `${p.name ?? ''} (${p.badge.charAt(0)}${p.badge.slice(1).toLowerCase()})` : (p.name ?? ''))).filter(Boolean),
               org: d.org_name ?? undefined, type: d.agreement_type ?? undefined,

@@ -149,3 +149,16 @@
 [data-bs-theme="dark"] .cdcl-tx__bd { scrollbar-color: rgba(34, 211, 238, .45) transparent; }
 [data-bs-theme="dark"] .cdcl-fo:hover, [data-bs-theme="dark"] .cdcl-fo.is-on { background: rgba(6, 182, 212, .14); color: #67e8f9; }
 [data-bs-theme="dark"] .cdcl-ft { background: rgba(8, 145, 178, .06); border-top-color: rgba(6, 182, 212, .2); }
+
+/* Close button rotates on hover, as the kit popup close */
+.cdcl-x { transition: background .15s, transform .12s; }
+.cdcl-x:hover:not(:disabled) { transform: rotate(90deg); }
+
+/* Search - clear (x) button, as the kit search */
+.cdcl-search .cdcl-search__x { flex: 0 0 auto; width: 26px; height: 26px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: #ecfeff; color: #7393a3; cursor: pointer; }
+.cdcl-search .cdcl-search__x:hover { background: #cffafe; color: #0e7490; }
+[data-bs-theme="dark"] .cdcl-search .cdcl-search__x { color: #67e8f9; background: rgba(34, 211, 238, .12); }
+.cdcl-search .cdcl-search__x svg { color: inherit; }
+
+/* CTC (CS-4251 / CS-4267): Clause Library buttons at 11.5px. */
+.cdcl--ctc .cdcl-fbtn, .cdcl--ctc .cdcl-btn { font-size: 11.5px; }

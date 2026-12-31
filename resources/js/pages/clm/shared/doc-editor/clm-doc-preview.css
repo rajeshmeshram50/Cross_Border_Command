@@ -9,6 +9,11 @@
 .mk-pop.cdpv > .mk-pop-ft { padding: 8px 16px; background: #fff; border-top-color: #e3f2f6; }
 .mk-pop.cdpv .mk-pop-note { gap: 6px; height: 30px; padding: 0 12px; border-color: #e2e8f0; color: #64748b; font-size: 11.5px; }
 .mk-pop.cdpv .mk-pop-btn { gap: 8px; font-size: 14px; line-height: 1; }
+/* CTC (CS-4251): 50px header icon, 19px title, 12px subtitle, 11.5px buttons. */
+.mk-pop.cdpv.cdpv--ctc .mk-pop-hd__ico { width: 50px; height: 50px; }
+.mk-pop.cdpv.cdpv--ctc .mk-pop-hd__title { font-size: 19px; }
+.mk-pop.cdpv.cdpv--ctc .mk-pop-hd__sub { font-size: 12px; }
+.mk-pop.cdpv.cdpv--ctc .mk-pop-btn, .mk-pop.cdpv.cdpv--ctc .cdpv-chip, .mk-pop.cdpv.cdpv--ctc .cdpv-pct { font-size: 11.5px; }
 .mk-pop.cdpv .mk-pop-btn--ghost { font-weight: 700; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
 .mk-pop.cdpv > .mk-pop-hd,
 .mk-pop.cdpv > .mk-pop-ft { flex-shrink: 0; }
@@ -39,7 +44,7 @@
 .cdpv-pct:hover { border-color: #a5e6f1; background: #f0fdff; }
 .cdpv-sep { width: 1px; height: 24px; margin: 0 4px; background: #e3f2f6; }
 
-.cdpv-chip { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid #e2e8f0; background: #fff; color: #475569; font: 700 12.5px/1 'DM Sans', sans-serif; white-space: nowrap; cursor: pointer; }
+.cdpv-chip { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid #e2e8f0; background: #fff; color: #475569; font: 700 11.5px/1 'DM Sans', sans-serif; white-space: nowrap; cursor: pointer; }
 .cdpv-chip svg { color: #0891b2; }
 .cdpv-chip:hover { background: #f0fdff; border-color: #a5e6f1; color: #0e7490; }
 .cdpv-chip.is-on,

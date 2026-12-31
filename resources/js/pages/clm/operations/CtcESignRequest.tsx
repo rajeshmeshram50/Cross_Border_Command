@@ -11,7 +11,7 @@ import { saveBlob } from './ctcListKit';
 import { rowsOf, whenOf, type CtcVersionRow } from './CtcVersionsPopup';
 import type { CtcVersion } from './clmCtcModals';
 import CtcSignatoryPicker, { type CtcSignContact, type CtcSignatoryParty } from './CtcSignatoryPicker';
-import './ctcEsign.css';
+import { ESIGN_ICON as I, SHEET_LOADER, esignHead as head } from './esignParts';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = PdfjsWorker as unknown as string;
 
@@ -36,6 +36,7 @@ const SIG_W = 240;
 const SIG_H = 55;
 const GAP = 8;
 const DRAG_MIME = 'application/x-ctc-signer';
+const APPROVED_OUTCOMES = ['approved', 'sent for signing', 'signed', 'declined'];
 
 export type ESignBox = { x: number; y: number; page: number; width: number; height: number };
 export type ESignBoxes = Record<string, ESignBox[]>;
@@ -67,27 +68,6 @@ export type CtcESignRequestProps = {
   onSent: () => void;
 };
 
-const svg = (d: ReactNode, w = 2.2) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
-const I = {
-  send: svg(<><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></>),
-  doc: svg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>),
-  user: svg(<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>),
-  org: svg(<><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="9" y1="22" x2="9" y2="18" /><line x1="15" y1="22" x2="15" y2="18" /><line x1="8" y1="6" x2="8.01" y2="6" /><line x1="12" y1="6" x2="12.01" y2="6" /><line x1="16" y1="6" x2="16.01" y2="6" /><line x1="8" y1="10" x2="8.01" y2="10" /><line x1="12" y1="10" x2="12.01" y2="10" /><line x1="16" y1="10" x2="16.01" y2="10" /></>),
-  clock: svg(<><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>),
-  check: svg(<polyline points="20 6 9 17 4 12" />, 3),
-  x: svg(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 2.4),
-  folder: svg(<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />),
-  pen: svg(<><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" /></>),
-  info: svg(<><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></>),
-  history: svg(<><path d="M3 3v5h5" /><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" /><path d="M12 7v5l4 2" /></>),
-  grip: svg(<><circle cx="9" cy="6" r="1" /><circle cx="15" cy="6" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="9" cy="18" r="1" /><circle cx="15" cy="18" r="1" /></>, 2.6),
-  prev: svg(<polyline points="15 18 9 12 15 6" />, 2.4),
-  next: svg(<polyline points="9 18 15 12 9 6" />, 2.4),
-  loc: svg(<><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></>),
-  dl: svg(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></>),
-  trash: svg(<><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></>),
-  mail: svg(<><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></>),
-};
 
 const dmy = (v?: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : (v || '—'); };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -114,9 +94,6 @@ const freeSpot = (box: ESignBox, others: ESignBox[]): { x: number; y: number } =
 /** A header card of the e-Signature Request screen. */
 export const ESignCard = ({ icon, label, value, sub }: { icon: ReactNode; label: string; value?: ReactNode; sub?: ReactNode }) => (
   <div className="esr-hc"><span className="esr-hc__ic">{icon}</span><div><small>{label}</small><b title={typeof value === 'string' ? value : undefined}>{value ?? '—'}</b>{sub && <em title={typeof sub === 'string' ? sub : undefined}>{sub}</em>}</div></div>
-);
-const head = (icon: ReactNode, title: string, sub: string, right?: ReactNode) => (
-  <div className="esr-ph"><span className="esr-ph__ic">{icon}</span><div className="esr-ph__t"><b>{title}</b><small title={sub}>{sub}</small></div>{right}</div>
 );
 
 export type ESignContact = Contact;
@@ -283,6 +260,7 @@ export function ESignRequest(p: ESignRequestProps) {
   const [pageCount, setPageCount] = useState(1);
   const [loading, setLoading] = useState(true);
   const [pdfReady, setPdfReady] = useState(false);
+  const [painted, setPainted] = useState(false);
   const [wrapW, setWrapW] = useState(0);
   const [dropOn, setDropOn] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -304,7 +282,7 @@ export function ESignRequest(p: ESignRequestProps) {
   };
 
   useEffect(() => {
-    setViewPage(0); setActive(null); setPageCount(1); setPdfReady(false);
+    setViewPage(0); setActive(null); setPageCount(1); setPdfReady(false); setPainted(false);
     const load = live.current.preview.load;
     if (!load) { setLoading(false); return; }
     let alive = true;
@@ -351,6 +329,7 @@ export function ESignRequest(p: ESignRequestProps) {
         const task = page.render({ canvasContext: ctx, viewport } as any);
         renderTaskRef.current = task;
         await task.promise;
+        if (!cancelled) setPainted(true);
       } catch { /* cancelled renders throw */ }
     })();
     return () => { cancelled = true; };
@@ -503,7 +482,7 @@ export function ESignRequest(p: ESignRequestProps) {
               onDragOver={e => { if (canPlace && e.dataTransfer.types.includes(DRAG_MIME)) { e.preventDefault(); setDropOn(true); } }}
               onDragLeave={() => setDropOn(false)} onDrop={onDrop}
               onPointerDown={e => { if (e.target === e.currentTarget || e.target === canvasRef.current) setActive(null); }}>
-              {(loading || (!pdfReady && !pv.empty)) && <div className="esr-sheet__ld"><span className="mk-spin" aria-hidden="true" />Rendering preview…</div>}
+              {(loading || (pdfReady ? !painted : !pv.empty)) && SHEET_LOADER}
               {!loading && !pdfReady && pv.empty}
               <canvas ref={canvasRef} />
               {pxPerPt > 0 && canPlace && signers.map((s, si) => (boxes[s.key] ?? []).map((b, bi) => {
@@ -632,7 +611,9 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
   const [vhOpen, setVhOpen] = useState(false);
   const [viewNo, setViewNo] = useState<number | null>(null);
   const [dlV, setDlV] = useState<number | null>(null);
-  const vRows = rowsOf(p.versions ?? []);
+  /* Only versions the internal approvers approved can go for counterparty signature. A version sent for
+   * signing, signed or declined by the counterparty was approved first, so it counts as approved too. */
+  const vRows = rowsOf(p.versions ?? []).filter(r => APPROVED_OUTCOMES.includes((r.outcome || '').toLowerCase()));
   const latestNo = vRows[0]?.no ?? (p.version || 1);
   const shownRow: CtcVersionRow | undefined = viewNo !== null ? vRows.find(r => r.no === viewNo) : undefined;
   const readOnly = !!shownRow;
@@ -740,7 +721,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
             <span className="esr-pill"><i />v{shownNo} · Current</span>
             {!readOnly && <span className="esr-pill is-ok"><i />Latest</span>}
             <ESignVersions count={vRows.length || version} total={vRows.length} open={vhOpen} setOpen={setVhOpen}>
-              {!vRows.length && <div className="esr-vhm__none">{I.info}No saved version yet</div>}
+              {!vRows.length && <div className="esr-vhm__none">{I.info}No approved version yet</div>}
               {vRows.map(r => {
                 const isLatest = r.no === latestNo, on = r.no === shownNo;
                 return (

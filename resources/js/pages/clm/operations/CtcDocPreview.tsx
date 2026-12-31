@@ -35,8 +35,8 @@ export default function CtcDocPreview({ dbId, sub, onClose }: { dbId: number; su
   if (!doc) return null;
   return (
     <Suspense fallback={null}>
-      <ClmDocPreviewModal endpoint="/clm/ctc-contracts/preview-live" docId={dbId} content={doc.content}
-        headerConfig={doc.header} footerConfig={doc.footer} margins={doc.margins} sub={sub} onClose={onClose} />
+      <ClmDocPreviewModal ctc endpoint="/clm/ctc-contracts/preview-live" docId={dbId} content={doc.content}
+        headerConfig={doc.header} footerConfig={doc.footer} margins={doc.margins} sub={sub} title="View Draft" onClose={onClose} />
     </Suspense>
   );
 }

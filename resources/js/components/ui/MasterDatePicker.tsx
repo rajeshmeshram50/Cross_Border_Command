@@ -303,7 +303,7 @@ export function MasterDatePicker({
           }}
         >
           {/* Header: nav + title (title is clickable to drill up: days → months → years) */}
-          <div className="d-flex align-items-center justify-content-between mb-1">
+          <div className="d-flex align-items-center justify-content-between master-datepicker-head">
             <button type="button" onClick={prev} className="master-datepicker-nav" title={view === 'days' ? 'Previous month' : view === 'months' ? 'Previous year' : 'Previous 12 years'}>
               <i className="ri-arrow-left-s-line" style={{ fontSize: 13 }} />
             </button>
@@ -315,12 +315,6 @@ export function MasterDatePicker({
               title={view === 'days' ? 'Click to pick a month or year' : view === 'months' ? 'Click to pick a year' : ''}
             >
               {titleLabel}
-              {view !== 'years' && (
-                // Larger, bolder chevron — the previous 13px arrow was
-                // easy to miss against the title text, so users didn't
-                // know they could click here to jump months/years.
-                <i className="ri-arrow-down-s-line" style={{ fontSize: 16, marginLeft: 2, lineHeight: 1 }} />
-              )}
             </button>
             <button type="button" onClick={next} className="master-datepicker-nav" title={view === 'days' ? 'Next month' : view === 'months' ? 'Next year' : 'Next 12 years'}>
               <i className="ri-arrow-right-s-line" style={{ fontSize: 13 }} />
@@ -337,11 +331,12 @@ export function MasterDatePicker({
               </div>
 
               {/* Day grid */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2 }}>
-                {Array.from({ length: firstDow }).map((_, i) => <div key={`blank-${i}`} />)}
-                {Array.from({ length: daysInMonth }).map((_, i) => {
-                  const day = i + 1;
-                  const d = new Date(year, month, day);
+              {/* Always 6 weeks: the previous / next month's days fill the gaps, faint (as per HTML). */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 3 }}>
+                {Array.from({ length: 42 }).map((_, i) => {
+                  const d = new Date(year, month, i - firstDow + 1);
+                  const day = d.getDate();
+                  const isOut = i < firstDow || i >= firstDow + daysInMonth;
                   const isToday = sameDay(today, d);
                   const isSelected = sameDay(selected, d);
                   const isDisabled =
@@ -353,13 +348,14 @@ export function MasterDatePicker({
                   const blockedClickable = isDisabled && !!onDisabledSelect;
                   const cls = [
                     'master-datepicker-day',
+                    isOut && 'is-out',
                     isSelected && 'is-selected',
                     isToday && !isSelected && 'is-today',
                     blockedClickable && 'is-blocked',
                   ].filter(Boolean).join(' ');
                   return (
                     <button
-                      key={day}
+                      key={i}
                       type="button"
                       disabled={isDisabled && !onDisabledSelect}
                       onClick={() => {
@@ -463,7 +459,7 @@ export function MasterDatePicker({
               onClick={() => { commit(''); setOpen(false); }}
               className="clear-btn"
             >
-              <i className="ri-close-line" />Clear
+              Clear
             </button>
             <button
               type="button"
@@ -471,7 +467,7 @@ export function MasterDatePicker({
               onClick={() => { commit(fmt(today)); setViewDate(today); setOpen(false); }}
               className="today-btn"
             >
-              <i className="ri-focus-2-line" />Today
+              <i className="ri-calendar-line" />Today
             </button>
           </div>
         </div>,

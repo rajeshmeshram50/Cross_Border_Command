@@ -306,9 +306,6 @@
 .evv-cov__ctx > .mk-pill { flex: 0 0 auto; }
 .mk-pop-ft .mk-pop-btn--primary.evv-cov__send-off, .mk-pop-ft .mk-pop-btn--primary.evv-cov__send-off:hover { opacity: .45; box-shadow: none; transform: none; cursor: not-allowed; }
 
-.evv-prep { position: fixed; inset: 0; z-index: 13500; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, .45); backdrop-filter: blur(2px); }
-.evv-prep__box { display: flex; flex-direction: column; align-items: center; gap: 10px; color: #fff; font-family: inherit; font-size: 13px; font-weight: 600; }
-.evv-prep__box > i { display: inline-block; font-size: 34px; animation: evvSpin .8s linear infinite; }
 @keyframes evvSpin { to { transform: rotate(360deg); } }
 
 .evv-deal.mk-tblwrap > .mk-tbl > tbody > tr.is-open > td { background: #f0fbfd; border-bottom-color: #d7eff5; }

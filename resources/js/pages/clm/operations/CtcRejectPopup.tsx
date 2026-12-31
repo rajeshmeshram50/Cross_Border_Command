@@ -80,7 +80,8 @@ export default function CtcRejectPopup(p: CtcRejectPopupProps) {
             </MasterFieldNote>
           )}
           <MasterField label={approve ? 'Approval remark' : 'Reason for rejection'} required={!approve} hint={approve ? '(optional)' : undefined}
-            error={err || undefined} count={{ len: reason.length, max }}>
+            error={err || undefined}
+            extra={<span className={`mk-f__count ctc-cnt${reason.length >= max ? ' is-full' : ''}`}><b>{reason.length.toLocaleString('en-IN')}</b>/<b>{max.toLocaleString('en-IN')}</b></span>}>
             <MasterTextarea ref={ref} rows={4} maxLength={max} value={reason} disabled={busy}
               placeholder={approve ? 'e.g. Approved — commercial and legal terms are in order' : 'e.g. Indemnity clause is one-sided — please revise'}
               onChange={e => { setReason(e.target.value); setErr(''); }} />

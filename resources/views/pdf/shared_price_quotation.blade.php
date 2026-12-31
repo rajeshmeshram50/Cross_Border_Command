@@ -1,486 +1,185 @@
 @php
-    $PRIMARY = $companyDetails->primary_color ?? '#7CB342';
-    $ONW = $companyDetails->primary_text_color ?? '#ffffff';
-    $curr = $quotation->currency_name ?? ($quotation->currency->name ?? 'INR');
-    $money = fn($n) => $curr . ' ' . number_format((float) $n, 2);
-
-    $c = $companyDetails;
-    $b = $buyerDetails;
-    $logo = $c->logo_data ?? null;
-
-    $__grand = (float) ($quotation->grand_total ?? 0);
-    $__whole = (int) floor($__grand);
-    $__frac = (int) round(($__grand - $__whole) * 100);
-    $__spell = function (int $n) use (&$__spell): string {
-        if ($n === 0)
-            return 'Zero';
-        $ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-        $tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-        $two = fn(int $n) => $n < 20 ? $ones[$n] : trim($tens[intdiv($n, 10)] . ' ' . ($n % 10 ? $ones[$n % 10] : ''));
-        $three = function (int $n) use ($ones, $two) {
-            $h = intdiv($n, 100);
-            $r = $n % 100;
-            $o = '';
-            if ($h)
-                $o .= $ones[$h] . ' Hundred';
-            if ($r)
-                $o .= ($h ? ' ' : '') . $two($r);
-            return $o;
-        };
-        $cr = intdiv($n, 10000000);
-        $n %= 10000000;
-        $la = intdiv($n, 100000);
-        $n %= 100000;
-        $th = intdiv($n, 1000);
-        $n %= 1000;
-        $hu = $n;
-        $p = [];
-        if ($cr)
-            $p[] = $__spell($cr) . ' Crore';
-        if ($la)
-            $p[] = $two($la) . ' Lakh';
-        if ($th)
-            $p[] = $two($th) . ' Thousand';
-        if ($hu)
-            $p[] = $three($hu);
-        return implode(' ', $p);
-    };
-    try {
-        if (!class_exists(\NumberFormatter::class))
-            throw new \RuntimeException('no intl');
-        $__fmt = new \NumberFormatter('en_IN', \NumberFormatter::SPELLOUT);
-        $__ww = ucwords($__fmt->format($__whole));
-        $__fw = $__frac > 0 ? ucwords($__fmt->format($__frac)) : '';
-    } catch (\Throwable $e) {
-        $__ww = $__spell($__whole);
-        $__fw = $__frac > 0 ? $__spell($__frac) : '';
-    }
-    $amountInWords = $__ww . ($__fw !== '' ? ' and ' . $__fw . ' Paise' : '');
-
-    $footerBar = '';
-    try {
-        $footerBar = (new \Milon\Barcode\DNS1D())->getBarcodeHTML((string) ($quotation->pi_number ?? ''), 'C128', 0.7, 18);
-    } catch (\Throwable $e) {
-    }
+    /* Price-shared quotation. Colours come from $theme (branch theme, default sample teal). */
+    $c = $company;
+    $num = fn ($n) => number_format((float) $n, 2);
+    $qty = fn ($n) => rtrim(rtrim(number_format((float) $n, 3, '.', ','), '0'), '.');
+    $bar = fn () => "background-color:{$theme['start']};";
+    $kv = [
+        'GST No' => $c->gst_no ?? '', 'GST State Code' => $c->gst_state_code ?? '', 'PAN No' => $c->pan_no ?? '',
+        'CIN' => $c->cin ?? '', 'IEC' => $c->iec ?? '', 'Drug License' => $c->drug_license ?? '',
+        'PCPNDT No' => $c->pcpndt_no ?? '', 'AEO Code' => $c->aeo_code ?? '',
+    ];
+    $oneStar = array_filter(['File No' => $c->onestartfilename ?? '', 'UDIN No' => $c->onestarudinumber ?? '']);
+    $cols = [
+        ['Sr. No', 6, 'l'], ['Product', 21, 'l'], ['Segment', 9, 'c'], ['Quantity', 8, 'c'], ['UOM', 6, 'c'],
+        ['Product Rate<br>(Without Tax)', 11, 'c'], ['Tax %', 6, 'c'], ['Tax Amount', 10, 'c'],
+        ['Product Rate<br>(With Tax)', 10, 'c'], ['Total Product<br>Amount', 13, 'c'],
+    ];
 @endphp
 <!doctype html>
 <html lang="en">
-
 <head>
     <meta charset="utf-8">
-    <title>{{ $pdf_title ?? 'QUOTATION' }} — {{ $quotation->pi_number ?? '' }}</title>
+    <title>{{ $pdf_title }} — {{ $quoteCode }}</title>
     <style>
-        @page {
-            margin: 44px 48px 70px;
-        }
-
-        * {
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: Helvetica, 'DejaVu Sans', Arial, sans-serif;
-            font-size: 9px;
-            color: #777777;
-            margin: 0;
-            position: relative;
-            line-height: 13px;
-        }
-
-        strong {
-            color: #555;
-            font-weight: bold;
-        }
-
-        .hdr {
-            width: 100%;
-        }
-
-        .hdr td {
-            vertical-align: top;
-        }
-
-        .h-l {
-            width: 55%;
-        }
-
-        .h-r {
-            width: 45%;
-            text-align: right;
-        }
-
-        .logo-img {
-            max-height: 54px;
-            max-width: 170px;
-            margin-bottom: 8px;
-        }
-
-        .logo-box {
-            display: inline-block;
-            padding: 14px 22px;
-            background:
-                {{ $PRIMARY }}
-            ;
-            color:
-                {{ $ONW }}
-            ;
-            border-radius: 8px;
-            font-size: 18px;
-            font-weight: 800;
-            margin-bottom: 8px;
-        }
-
-        .org-name {
-            font-size: 13px;
-            font-weight: 800;
-            color: #333;
-            margin-bottom: 3px;
-        }
-
-        .line {
-            font-size: 8.5px;
-            color: #777;
-            line-height: 13px;
-        }
-
-        .kv {
-            font-size: 8.5px;
-            color: #777;
-            line-height: 13px;
-        }
-
-        .kv strong {
-            color: #555;
-        }
-
-        .doc-title {
-            font-family: Helvetica, 'DejaVu Sans', Arial, sans-serif;
-            font-size: 22px;
-            font-weight: bold;
-            color: #333;
-            letter-spacing: .02em;
-            margin-bottom: 6px;
-        }
-
-        .barcode {
-            display: block;
-            text-align: right;
-            margin-bottom: 8px;
-        }
-
-        .barcode img,
-        .barcode div {
-            display: inline-block;
-        }
-
-        .meta {
-            font-size: 8.5px;
-            color: #777;
-        }
-
-        .cust-title {
-            font-size: 9px;
-            font-weight: 800;
-            color:
-                {{ $PRIMARY }}
-            ;
-            margin-top: 10px;
-            margin-bottom: 3px;
-        }
-
-        .rule {
-            height: 1.4px;
-            background:
-                {{ $PRIMARY }}
-            ;
-            margin: 20px 0;
-        }
-
-        table.prod {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 8px;
-            table-layout: fixed;
-        }
-
-        table.prod thead th {
-            background:
-                {{ $PRIMARY }}
-            ;
-            color:
-                {{ $ONW }}
-            ;
-            font-size: 8.5px;
-            font-weight: 700;
-            text-align: right;
-            padding: 11px 8px;
-            letter-spacing: .2px;
-        }
-
-        table.prod thead th.l {
-            text-align: left;
-        }
-
-        table.prod thead th.c {
-            text-align: center;
-        }
-
-        table.prod tbody td {
-            font-size: 8.5px;
-            color: #555;
-            padding: 10px 8px;
-            text-align: right;
-            vertical-align: top;
-            word-wrap: break-word;
-            overflow-wrap: break-word;
-        }
-
-        table.prod tbody td.l {
-            text-align: left;
-        }
-
-        table.prod tbody td.c {
-            text-align: center;
-        }
-
-        .pname {
-            font-weight: 700;
-            color: #444;
-        }
-
-        .tot {
-            width: 100%;
-            margin-top: 6px;
-        }
-
-        .tot td {
-            vertical-align: top;
-        }
-
-        .tot-box {
-            width: 42%;
-        }
-
-        .tot-row td {
-            padding: 4px 8px;
-            font-size: 9px;
-        }
-
-        .tot-k {
-            color: #777;
-            font-weight: 600;
-        }
-
-        .tot-v {
-            text-align: right;
-            color: #555;
-            font-weight: 700;
-        }
-
-        .tot-grand td {
-            border-top: 1.4px solid
-                {{ $PRIMARY }}
-            ;
-            padding-top: 6px;
-        }
-
-        .tot-grand .tot-k {
-            color: #333;
-            font-weight: 800;
-            font-size: 11px;
-        }
-
-        .tot-grand .tot-v {
-            color:
-                {{ $PRIMARY }}
-            ;
-            font-weight: 800;
-            font-size: 12px;
-        }
-
-        .pdf-footer {
-            position: fixed;
-            bottom: 8px;
-            left: 0;
-            right: 0;
-            width: 100%;
-            height: 52px;
-            border-top: 1px solid
-                {{ $PRIMARY }}
-            ;
-            background: #fff;
-            font-size: 8px;
-            color: #4d4d4d;
-        }
-
-        .pdf-footer .pf-bar {
-            height: 18px;
-            width: 90px;
-            display: block;
-        }
+        @font-face { font-family: 'DM Sans'; font-weight: normal; src: url("{{ public_path('fonts/DMSans-Regular.ttf') }}") format('truetype'); }
+        @font-face { font-family: 'DM Sans'; font-weight: bold; src: url("{{ public_path('fonts/DMSans-ExtraBold.ttf') }}") format('truetype'); }
+        @page { margin: 34px 32px 40px; }
+        * { box-sizing: border-box; }
+        body { font-family: 'DM Sans', 'DejaVu Sans', sans-serif; font-size: 9.5px; line-height: 13.5px; color: #3a4150; margin: 0; }
+        b, strong { font-weight: bold; color: #1f2633; }
+        table { border-collapse: collapse; }
+        .w100 { width: 100%; }
+        .top td, .info td { vertical-align: top; }
+        .title { font-size: 26px; line-height: 30px; font-weight: bold; letter-spacing: 4px; color: #4b5563; text-align: right; }
+        .barcode { text-align: right; margin-top: 4px; }
+        .logo-box { display: inline-block; padding: 12px 20px; border-radius: 8px; font-size: 18px; font-weight: bold; }
+        .org { font-size: 10.5px; font-weight: bold; color: #1f2633; margin-bottom: 2px; }
+        .line { margin: 0; }
+        .party { margin-bottom: 12px; }
+        .hr { height: 1px; background: #e3e8ee; margin: 14px 0; }
+        .thead { border-radius: 6px; }
+        .thead th { font-size: 8.3px; line-height: 11px; font-weight: bold; padding: 9px 5px; }
+        .prod td { font-size: 9px; word-wrap: break-word; padding: 11px 5px 10px; vertical-align: top; color: #3a4150; }
+        .l { text-align: left; } .c { text-align: center; } .r { text-align: right; }
+        .pname { font-weight: bold; color: #1f2633; font-size: 9.5px; }
+        .psub { font-size: 7.8px; color: #8a94a3; }
+        .bank td { vertical-align: top; }
+        .tot td { padding: 3px 0; font-size: 9.5px; }
+        .tot .k { font-weight: bold; color: #1f2633; }
+        .tot .v { text-align: right; }
+        .grand td { padding-top: 7px; }
+        .words { border-radius: 5px; padding: 7px 12px; font-size: 9.5px; font-weight: bold; margin-top: 16px; }
     </style>
 </head>
-
 <body>
-    <table style="width:100%; border-collapse:collapse;">
-        <tr>
-            <td style="width:40%; vertical-align:top;">
-                <div style="height:78px;">
-                    @if ($logo)
-                        <img src="{{ $logo }}" alt="logo" style="max-width:190px; max-height:76px; display:block;">
-                    @else
-                        <div class="logo-box">{{ strtoupper(substr($c->name ?? 'Q', 0, 2)) }}</div>
-                    @endif
-                </div>
-                <div style="margin-top:10px; font-size:9px; line-height:14px;">
-                    <strong
-                        style="display:block; font-size:10px; color:#555; margin-bottom:5px;">{{ $c->name ?? '—' }}</strong>
-                    @if (!empty($c->address))
-                    <div style="margin-bottom:5px;">{{ $c->address }}</div>@endif
-                    @if (!empty($c->mobile))
-                    <div style="margin-bottom:5px;">{{ $c->mobile }}</div>@endif
-                    @if (!empty($c->email))
-                    <div style="margin-bottom:5px;">{{ $c->email }}</div>@endif
-                    @if (!empty($c->gst_no))
-                    <div style="margin-bottom:5px;"><strong>GST No :</strong> {{ $c->gst_no }}</div>@endif
-                    @if (!empty($c->gst_state_code))
-                    <div style="margin-bottom:0;"><strong>GST State Code :</strong> {{ $c->gst_state_code }}</div>@endif
-                </div>
-            </td>
 
-            <td style="width:14%;"></td>
+{{-- Logo | QUOTATION + barcode --}}
+<table class="w100 top">
+    <tr>
+        <td style="width:55%;">
+            @if (!empty($c->logo_data))
+                <img src="{{ $c->logo_data }}" alt="logo" style="max-width:170px; max-height:84px;">
+            @else
+                <div class="logo-box" style="{{ $bar() }} color:{{ $theme['on'] }};">{{ strtoupper(mb_substr($c->name ?? 'Q', 0, 2)) }}</div>
+            @endif
+        </td>
+        <td style="width:45%;">
+            <div class="title">{{ $pdf_title }}</div>
+            @if ($barcode)
+                <div class="barcode"><img src="{{ $barcode }}" alt="{{ $quoteCode }}" style="height:30px;"></div>
+            @endif
+        </td>
+    </tr>
+</table>
 
-            <td style="width:42%; vertical-align:top; text-align:left;">
-                <div style="height:78px;">
-                    <table style="width:100%; border-collapse:collapse;">
-                        <tr>
-                            <td colspan="2" style="text-align:left;">
-                                <div class="doc-title" style="text-align:left; margin-bottom:6px;">
-                                    {{ $pdf_title ?? 'QUOTATION' }}
-                                </div>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td
-                                style="vertical-align:middle; text-align:left; font-size:9px; line-height:14px; width:38%; white-space:nowrap;">
-                                <div style="margin-bottom:2px; white-space:nowrap;"><strong>Opp Id :</strong>
-                                    {{ $opportunity_id ?? '—' }}</div>
-                                <div style="white-space:nowrap;"><strong>Opp Date :</strong>
-                                    {{ $opportunity_date ? $opportunity_date->format('d/m/Y') : '—' }}</div>
-                            </td>
-                            <td style="vertical-align:middle; text-align:left ;">
-                                @if (!empty($barcodeHtml))
-                                <div style="text-align:right; width:100%;">{!! $barcodeHtml !!}</div>@endif
-                            </td>
-                        </tr>
-                    </table>
-                </div>
-
-                <div style="margin-top:10px; font-size:9px; line-height:14px; text-align:left;">
-                    <strong
-                        style="display:block; font-size:10px; color:#555; margin-bottom:5px;">{{ $b->name ?? '—' }}</strong>
-                    @if (!empty($b->address_line))
-                    <div style="margin-bottom:5px;">{{ $b->address_line }}</div>@endif
-                    @if (!empty($b->region))
-                    <div style="margin-bottom:5px;">{{ $b->region }}</div>@endif
-                    @if (!empty($b->contact_no))
-                    <div style="margin-bottom:5px;">{{ $b->contact_no }}</div>@endif
-                    @if (!empty($b->email))
-                    <div style="margin-bottom:5px;">{{ $b->email }}</div>@endif
-                    @if (!empty($b->gst_no))
-                    <div style="margin-bottom:0;"><strong>GST No :</strong> {{ $b->gst_no }}</div>@endif
-                </div>
-            </td>
-        </tr>
-    </table>
-
-    <div class="rule" style="margin:34px 0 18px;"></div>
-
-    <table class="prod">
-        <thead>
-            <tr>
-                <th class="c" style="width:5%;">Sr No</th>
-                <th class="c" style="width:11%;">Product Code</th>
-                <th class="l" style="width:28%;">Product Name</th>
-                <th class="c" style="width:6%;">Qty</th>
-                <th style="width:12%;">Rate</th>
-                <th class="c" style="width:9%;">Tax%</th>
-                <th style="width:13%;">Tax Amt</th>
-                <th style="width:16%;">Amount</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach ($quotationProducts as $i => $row)
-                <tr>
-                    <td class="c">{{ $i + 1 }}</td>
-                    <td class="c">{{ $row['product_code'] ?: '—' }}</td>
-                    <td class="l"><span class="pname">{{ $row['product_name'] }}</span></td>
-                    <td class="c">{{ rtrim(rtrim(number_format((float) $row['quantity'], 3, '.', ','), '0'), '.') }}</td>
-                    <td>{{ number_format((float) $row['rate'], 2) }}</td>
-                    <td class="c">{{ number_format((float) ($row['tax_pct'] ?? 0), 2) }}%</td>
-                    <td>{{ number_format((float) ($row['tax_amount'] ?? 0), 2) }}</td>
-                    <td>{{ number_format((float) $row['amount'], 2) }}</td>
-                </tr>
+{{-- Company | Buyer + Consignee --}}
+<table class="w100 info" style="margin-top:26px;">
+    <tr>
+        <td style="width:58%; padding-right:24px;">
+            <div class="org">{{ $c->name }},</div>
+            @if (!empty($c->address))<div class="line">{{ $c->address }}</div>@endif
+            @if (!empty($c->mobile))<div class="line">{{ $c->mobile }}</div>@endif
+            @if (!empty($c->email))<div class="line">{{ $c->email }}</div>@endif
+            @foreach ($kv as $k => $v)
+                @if ($v !== '')<div class="line"><b>{{ $k }} :</b> {{ $v }}</div>@endif
             @endforeach
-        </tbody>
-    </table>
+            @if ($oneStar)
+                <div class="line" style="margin-top:1px;"><b>One Star Export House Details:-</b></div>
+                @foreach ($oneStar as $k => $v)<div class="line"><b>{{ $k }} :</b> {{ $v }}</div>@endforeach
+            @endif
+        </td>
+        <td style="width:42%;">
+            <div class="party">
+                <div class="line"><b>Buyer Name :</b> {{ $buyer->name }}</div>
+                @if ($buyer->line)<div class="line">{{ $buyer->line }}</div>@endif
+                @if ($buyer->email)<div class="line">{{ $buyer->email }}</div>@endif
+                @if ($buyer->phone)<div class="line">{{ $buyer->phone }}</div>@endif
+                @if ($buyer->gst_no)<div class="line"><b>GST No :</b> {{ $buyer->gst_no }}</div>@endif
+            </div>
+            @if ($consignee)
+                <div class="party">
+                    <div class="line"><b>Consignee Name :</b> {{ $consignee->name }}</div>
+                    @if ($consignee->line)<div class="line">{{ $consignee->line }}</div>@endif
+                    @if ($consignee->email)<div class="line">{{ $consignee->email }}</div>@endif
+                    @if ($consignee->phone)<div class="line">{{ $consignee->phone }}</div>@endif
+                </div>
+            @endif
+        </td>
+    </tr>
+</table>
 
-    <div class="rule" style="margin:14px 0;"></div>
+<div class="hr"></div>
 
-    <table style="width:100%; border-collapse:collapse;">
+{{-- Product table: header bar in the primary colour, then the rows with the same column widths --}}
+<div class="thead" style="{{ $bar() }}">
+    <table class="w100" style="table-layout:fixed;">
         <tr>
-            <td></td>
-            <td style="width:35%; vertical-align:top;">
-                <table style="width:100%; font-size:9px; line-height:14px; border-collapse:collapse;">
-                    <tr>
-                        <td style="padding:3px 0;"><strong style="color:#555;">Sub Total</strong></td>
-                        <td style="text-align:right; padding:3px 0;"><strong
-                                style="color:#555;">{{ number_format((float) $quotation->total, 2) }}</strong></td>
-                    </tr>
-                    <tr>
-                        <td style="padding:3px 0; color:#555;">Tax Amount</td>
-                        <td style="text-align:right; padding:3px 0;">
-                            {{ number_format((float) ($quotation->tax_amount ?? 0), 2) }}
-                        </td>
-                    </tr>
-                    <tr>
-                        <td
-                            style="padding:8px 0 0 0; font-size:12px; color:#333; border-top:1px solid #ddd; white-space:nowrap;">
-                            <strong>Grand Total:</strong>
-                        </td>
-                        <td
-                            style="text-align:right; padding:8px 0 0 0; font-size:12px; color:#333; border-top:1px solid #ddd; white-space:nowrap;">
-                            <strong>{{ $curr }} {{ number_format((float) $quotation->grand_total, 2) }}</strong>
-                        </td>
-                    </tr>
-                </table>
-            </td>
+            @foreach ($cols as [$label, $w, $al])
+                <th class="{{ $al }}" style="width:{{ $w }}%; color:{{ $theme['on'] }};{{ $loop->first ? ' padding-left:10px;' : '' }}">{!! $label !!}</th>
+            @endforeach
         </tr>
     </table>
-
-    <table style="width:100%; border-collapse:collapse; margin-top:14px;">
+</div>
+<table class="w100 prod" style="table-layout:fixed;">
+    @foreach ($rows as $i => $row)
         <tr>
-            <td
-                style="background-color:{{ $PRIMARY }}; color:{{ $ONW }}; padding:8px 14px; font-size:10px; font-weight:600; line-height:14px; text-align:left;">
-                <strong style="text-transform:capitalize; color:{{ $ONW }};">Amount In Words : {{ $curr }}
-                    {{ $amountInWords }}</strong>
+            <td class="l" style="width:6%; padding-left:10px;">{{ $i + 1 }}</td>
+            <td class="l" style="width:21%;">
+                <div class="pname">{{ $row['name'] }}</div>
+                @if ($row['sub'])<div class="psub">{{ $row['sub'] }}</div>@endif
             </td>
+            <td class="c" style="width:9%;">{{ $row['segment'] }}</td>
+            <td class="c" style="width:8%;">{{ $qty($row['quantity']) }}</td>
+            <td class="c" style="width:6%;">{{ $row['uom'] }}</td>
+            <td class="c" style="width:11%;">{{ $num($row['rate']) }}</td>
+            <td class="c" style="width:6%;">{{ rtrim(rtrim(number_format((float) $row['tax_pct'], 2), '0'), '.') }}%</td>
+            <td class="c" style="width:10%;">{{ $num($row['tax_amount']) }}</td>
+            <td class="c" style="width:10%;">{{ $num($row['rate_with_tax']) }}</td>
+            <td class="c" style="width:13%;"><b>{{ $num($row['amount']) }}</b></td>
         </tr>
-    </table>
+    @endforeach
+</table>
 
-    <div class="pdf-footer">
-        <table style="width:100%; border-collapse:collapse;">
-            <tr>
-                <td style="width:20%; text-align:left; padding:5px 0 0 8px; vertical-align:top;">{!! $footerBar !!}</td>
-                <td
-                    style="width:60%; text-align:center; padding-top:6px; vertical-align:top; color:{{ $PRIMARY }}; font-size:8px; font-weight:600;">
-                    {{ $c->name ?? '' }}@if (!empty($c->gst_no)) &nbsp;|&nbsp; GST No : {{ $c->gst_no }}@endif
-                </td>
-                <td style="width:20%;">&nbsp;</td>
-            </tr>
-        </table>
-    </div>
+<div class="hr" style="margin-top:4px;"></div>
+
+{{-- Bank details | Totals --}}
+<table class="w100 bank">
+    <tr>
+        <td style="width:58%; padding-right:24px;">
+            @if ($bank)
+                @if ($bank->bank_name)<div class="line"><b>Bank Name :</b> {{ $bank->bank_name }}</div>@endif
+                @if ($bank->account_holder)<div class="line"><b>Account Holder Name :</b> {{ $bank->account_holder }}</div>@endif
+                @if ($bank->city)<div class="line"><b>Address :</b> {{ $bank->city }}</div>@endif
+                @if ($bank->branch_name || $bank->ad_code)
+                    <div class="line">
+                        @if ($bank->branch_name)<b>Branch :</b> {{ $bank->branch_name }}@endif
+                        @if ($bank->ad_code) &nbsp;<b>Ad Code :</b> {{ $bank->ad_code }}@endif
+                    </div>
+                @endif
+                <div class="line">
+                    @if ($bank->account_number)<b>Account No :</b> {{ $bank->account_number }}@endif
+                    @if ($bank->ifsc_code) &nbsp;<b>IFSC :</b> {{ $bank->ifsc_code }}@endif
+                    @if ($bank->swift_code) &nbsp;<b>Swift Code :</b> {{ $bank->swift_code }}@endif
+                </div>
+            @endif
+        </td>
+        <td style="width:42%;">
+            <table class="w100 tot">
+                <tr><td class="k">Sub Total (Without Tax)</td><td class="v">{{ $num($subTotal) }}</td></tr>
+                <tr><td class="k">Tax Amount ({{ rtrim(rtrim(number_format((float) $taxPct, 2), '0'), '.') }}%)</td><td class="v">{{ $num($taxAmount) }}</td></tr>
+                <tr><td class="k">Shipping Cost</td><td class="v">{{ $num($shippingCost) }}</td></tr>
+                <tr><td class="k">Packaging Cost</td><td class="v">{{ $num($packagingCost) }}</td></tr>
+                <tr class="grand">
+                    <td class="k" style="font-size:10.5px;">Grand Total:</td>
+                    <td class="v" style="font-size:12px; font-weight:bold; color:{{ $theme['accent'] }};">{{ $currency }} {{ $num($grandTotal) }}</td>
+                </tr>
+            </table>
+        </td>
+    </tr>
+</table>
+
+<div class="words" style="{{ $bar() }} color:{{ $theme['on'] }};">Amount In Words : {{ $amountInWords }}</div>
 
 </body>
-
 </html>

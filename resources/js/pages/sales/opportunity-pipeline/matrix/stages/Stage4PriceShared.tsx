@@ -11,6 +11,7 @@ import { useAuth } from '../../../../../contexts/AuthContext';
 import { useToast } from '../../../../../contexts/ToastContext';
 import { formatProductCode } from '../../../../../utils/formatProductCode';
 import { currencyCode, leadProductColumns, moneyText, sanitizeDecimal, uomOf, useProductMaster, type LeadProductBase } from '../ProductDirectoryModal';
+import type { CtcSignContact } from '../../../../clm/operations/CtcSignatoryPicker';
 import PriceEmailModal, { type PriceEmailDraft } from './PriceEmailModal';
 import type { StageProps } from './stageTypes';
 import '../../salesOpportunities.css';
@@ -24,6 +25,19 @@ const HISTORY_PER_PAGE = 5;
 
 const historyIcon = (size: number | null = null, sw = 2.2) => svg(<><path d="M3 3v5h5" /><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" /><polyline points="12 7 12 12 15 14" /></>, size, sw);
 const SEND_ICON = svg(<><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></>, null, 2.4);
+
+type ContactRow = { name?: string | null; email?: string | null; designation?: string | null; phone?: string | null };
+const uniqueContacts = (rows: ContactRow[]): CtcSignContact[] => {
+  const seen = new Set<string>();
+  return rows.flatMap(r => {
+    const name = r.name?.trim() || r.email?.trim();
+    const email = r.email?.trim() || undefined;
+    const key = (email ?? name ?? '').toLowerCase();
+    if (!name || seen.has(key)) return [];
+    seen.add(key);
+    return [{ name, email, title: r.designation?.trim() || undefined, phone: r.phone?.trim() || undefined }];
+  });
+};
 
 const isIncompleteStatus = (s: string | null) => ['draft', 'inactive', 'pending'].includes((s ?? '').toLowerCase().trim());
 
@@ -48,6 +62,7 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
   const [sharedRows, setSharedRows] = useState<SharedRow[]>([]);
   const [quotedDraft, setQuotedDraft] = useState<Record<number, string>>({});
   const [mailDraft, setMailDraft] = useState<PriceEmailDraft | null>(null);
+  const [mailOpening, setMailOpening] = useState(false);
   const [historyOf, setHistoryOf] = useState<LeadProductRow | null>(null);
 
   const { info } = useProductMaster(products.length > 0, [...products, ...sharedRows].flatMap(r => r.product_id ?? []));
@@ -219,9 +234,10 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
 
   const quotedCell = (r: SharedRow) => <span className="so-s4-quoted">{leadProductColumns<SharedRow>(info).priceCell(r.quoted_price, r)}</span>;
   const versionChip = (r: SharedRow) => <span className="so-s4-ver"><MkCodeChip>V{versions.no.get(r.id)}</MkCodeChip></span>;
-  const openMail = (r: SharedRow) => {
+  const openMail = async (r: SharedRow) => {
+    if (mailOpening) return;
     const buyer = header.taskManager;
-    const customer = header.customerRow as { primary_email?: string | null; primary_address?: { cp_name?: string | null; cp_email?: string | null } | null } | null | undefined;
+    const customer = header.customerRow as { customer_code?: string | null; company_name?: string | null; primary_email?: string | null; primary_address?: { cp_name?: string | null; cp_email?: string | null; cp_designation?: string | null; cp_contact?: string | null } | null } | null | undefined;
     const contact = customer?.primary_address;
     const code = `Q-${String(r.id).padStart(5, '0')}`;
     const version = `V${versions.no.get(r.id)}`;
@@ -229,12 +245,28 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
     const uom = uomOf(r.product_id != null ? info.get(r.product_id) : undefined);
     const quantity = Number(r.quantity) || 0;
     const total = quantity * (Number(r.quoted_price) || 0);
+    const partyCode = customer?.customer_code || undefined;
+    let saved: ContactRow[] = [];
+    if (partyCode) {
+      setMailOpening(true);
+      saved = await api.get<{ data?: ContactRow[] }>('/clm/ctc-contracts/contact-persons', { params: { type: 'customer', id: partyCode } })
+        .then(res => res.data.data ?? []).catch(() => []);
+      setMailOpening(false);
+    }
+    const contacts = uniqueContacts([
+      ...saved,
+      { name: contact?.cp_name, email: contact?.cp_email, designation: contact?.cp_designation || 'Primary Contact', phone: contact?.cp_contact },
+      { name: buyer?.name, email: buyer?.email, designation: 'Purchase Decision Maker', phone: buyer?.mobile_no },
+      { name: header.inquiry?.name, email: header.inquiry?.email, designation: 'Inquiry Contact', phone: header.inquiry?.phone },
+    ]);
     setMailDraft({
-      id: r.id, code, version, product,
+      id: r.id, code, version, product, contacts, partyCode, party: customer?.company_name || header.customer,
+      productCode: formatProductCode(r.product_code) || '',
+      toName: buyer?.name || contact?.cp_name || 'Customer',
       to: buyer?.email || contact?.cp_email || customer?.primary_email || '',
       subject: `Quotation ${code} – ${product}`,
-      message: [
-        `Dear ${buyer?.name || contact?.cp_name || 'Customer'},`, '',
+      message: name => [
+        `Dear ${name},`, '',
         `Please find attached our quotation ${version} for ${product} (${formatProductCode(r.product_code)}).`, '',
         ...(quantity ? [`Quantity: ${quantity.toLocaleString('en-IN')}${uom ? ` ${uom}` : ''}`] : []),
         `Quoted Price: ${moneyText(r.quoted_price, r.currency)}${uom ? ` per ${uom}` : ''}`,
@@ -247,8 +279,8 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
 
   const pdfCell = (r: SharedRow) => (
     <span className="so-s4-pdf">
-      <MkFile name={`V${versions.no.get(r.id)} PDF`} busy={pdfBusy?.id === r.id ? pdfBusy.action : null} disabled={pdfBusy !== null}
-        onView={() => void onViewPdf(r.id)} onDownload={() => void onDownloadPdf(r.id)} onMail={readOnly ? undefined : () => openMail(r)} />
+      <MkFile name={`V${versions.no.get(r.id)} PDF`} busy={pdfBusy?.id === r.id ? pdfBusy.action : null} disabled={pdfBusy !== null || mailOpening}
+        onView={() => void onViewPdf(r.id)} onDownload={() => void onDownloadPdf(r.id)} onMail={readOnly ? undefined : () => void openMail(r)} />
     </span>
   );
 

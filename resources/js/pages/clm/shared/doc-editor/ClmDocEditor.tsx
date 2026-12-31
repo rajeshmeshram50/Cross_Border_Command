@@ -42,6 +42,8 @@ type Props = {
   saving?: boolean;
   blockKeys?: boolean;
   returnLabel?: string;
+  /** CTC (CS-4251 / CS-4267): every text button in the editor at 11.5px; other modules keep theirs. */
+  ctc?: boolean;
   onCancel: () => void;
   onReturn: () => void;
   onSaveShortcut?: () => void;
@@ -123,7 +125,7 @@ export function ClmDocUploadLabel({ replace }: { replace: boolean }) {
 export default function ClmDocEditor({
   eyebrow, title = 'Draft Document Content', sub, icon = PEN, chips, editor = null, actions,
   paneIcon, paneTitle = 'Document Editor', paneSub, paneActions, side, ruler,
-  note, noteOk, saving, blockKeys, returnLabel = 'Save & Return',
+  note, noteOk, saving, blockKeys, returnLabel = 'Save & Return', ctc = false,
   onCancel, onReturn, onSaveShortcut, children,
 }: Props) {
   const chrome = useClmDocChrome(editor, actions);
@@ -278,7 +280,7 @@ export default function ClmDocEditor({
   } as CSSProperties;
 
   return createPortal(
-    <div className="cde" role="dialog" aria-modal="true" aria-label={title}>
+    <div className={ctc ? 'cde cde--ctc' : 'cde'} role="dialog" aria-modal="true" aria-label={title}>
       <header className="cde-hd">
         <div className="cde-hd__top">
           <span className="cde-hd__ico">{icon}</span>

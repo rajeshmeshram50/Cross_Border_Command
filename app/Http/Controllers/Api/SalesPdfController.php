@@ -86,111 +86,120 @@ class SalesPdfController extends Controller
     public function findSharedPrice($user, int $id): \App\Models\LeadProductSharedPrice
     {
         return \App\Models\LeadProductSharedPrice::with([
-            'lead:id,opp_code,unique_query_id,customer_id,created_at,sender_name,sender_email,sender_mobile',
+            'lead:id,opp_code,unique_query_id,customer_id,consignee_id,branch_id,created_at,sender_name,sender_email,sender_mobile',
             'leadProduct:id,product_id,currency,quantity,target_price',
-            'leadProduct.product:id,product_code,name,gst_id',
+            'leadProduct.product:id,product_code,name,gst_id,segment_id,uom_id,hsn_id',
+            'leadProduct.product.segment:id,name',
+            'leadProduct.product.uom:id,title',
+            'leadProduct.product.hsn:id,hsn_code',
         ])->where('client_id', $user->client_id)->find($id)
             ?? abort(response()->json(['status' => false, 'message' => 'This quoted price was not found.'], 404));
     }
 
+    /** Default colours of the price-shared quotation (the sample design): dark teal to light teal. */
+    private const QUOTE_THEME_START = '#0E566B';
+    private const QUOTE_THEME_END = '#3BB9D6';
+
     /**
      * The quotation PDF of one shared price, and its file name (quotation_00012.pdf).
      * Used by the PDF download and by the quotation email.
+     * Company, logo, bank and colours come from the branch (else the client); colours fall back to the sample teal.
      *
      * @return array{0: \Barryvdh\DomPDF\PDF, 1: string}
      */
     public function sharedPriceQuotationPdf($user, \App\Models\LeadProductSharedPrice $entry): array
     {
+        $lead     = $entry->lead;
         $lp       = $entry->leadProduct;
         $product  = $lp?->product;
         $qty      = $lp?->quantity !== null ? (float) $lp->quantity : 1;
         $rate     = (float) $entry->quoted_price;
         $amount   = round($rate * $qty, 2);
-        $currency = $lp?->currency ?: 'INR';
+        $currency = strtoupper(trim((string) ($lp?->currency ?: 'INR')));
         $quoteCode = 'Q-' . str_pad((string) $entry->id, 5, '0', STR_PAD_LEFT);
 
-        $isInr   = strtoupper(trim((string) $currency)) === 'INR';
-        $taxPct  = 0.0;
-        if ($isInr && $product?->gst_id) {
-            $taxPct = (float) (optional(
-                \App\Models\Masters\GstPercentage::find($product->gst_id)
-            )->percentage ?? 0);
+        // GST applies to INR prices only (export prices are without GST).
+        $taxPct = 0.0;
+        if ($currency === 'INR' && $product?->gst_id) {
+            $taxPct = (float) (optional(\App\Models\Masters\GstPercentage::find($product->gst_id))->percentage ?? 0);
         }
         $taxAmount = round($amount * $taxPct / 100, 2);
 
-        $cust = $entry->lead?->customer_id
-            ? \App\Models\Customer::withoutGlobalScopes()
-                ->where('client_id', $user->client_id)
-                ->with('primaryAddress')
-                ->find($entry->lead->customer_id)
-            : null;
-        $addr = $cust?->primaryAddress;
+        $branchId = $entry->branch_id ?: ($lead?->branch_id ?: $user->branch_id);
+        $branch   = $branchId ? \App\Models\Branch::find($branchId) : null;
+        $client   = $user->client_id ? \App\Models\Client::find($user->client_id) : null;
+        $company  = $this->companyDetailsFor($branch, $client);
 
-        $vd = $this->buildViewData([
-            'customer' => $cust?->legal_name ?: ($cust?->company_name ?? $entry->lead?->sender_name),
-            'consignee' => null,
-            'piNo'     => $quoteCode,
-            'piDate'   => \Carbon\Carbon::parse($entry->shared_at)->format('Y-m-d'),
-            'oppId'    => $entry->lead?->opp_code ?? $entry->lead?->unique_query_id,
-            'oppDate'  => null,
-        ], $currency, 'Domestic', false);
-
-        $gstOn = filter_var($cust?->gst_applicable, FILTER_VALIDATE_BOOLEAN)
-            || strtolower((string) $cust?->gst_applicable) === 'yes';
-        $vd['buyerDetails'] = (object) [
-            'name'         => $cust?->legal_name ?: ($cust?->company_name ?? ($entry->lead?->sender_name ?? '—')),
-            'gst_no'       => ($gstOn && !empty($cust?->gst_number)) ? $cust->gst_number : null,
-            'address_line' => $addr?->address_line,
-            'region'       => trim(implode(', ', array_filter([
-                $addr?->city, $addr?->state, $addr?->country,
-                $addr?->pin ? '- ' . $addr->pin : null,
-            ]))),
-            'email'        => $addr?->cp_email ?: ($cust?->primary_email ?: $entry->lead?->sender_email),
-            'contact_no'   => $addr?->cp_contact ?: $entry->lead?->sender_mobile,
+        $party = function (?string $model, ?int $id) use ($user) {
+            return $id ? $model::withoutGlobalScopes()->where('client_id', $user->client_id)->with('primaryAddress')->find($id) : null;
+        };
+        $cust = $party(\App\Models\Customer::class, $lead?->customer_id);
+        $cons = $party(\App\Models\Consignee::class, $lead?->consignee_id);
+        $partyLine = fn ($code, $a) => trim(implode(' · ', array_filter([
+            $code,
+            $this->composeAddress($a?->address_line, $a?->city, $a?->state, $a?->country) . ($a?->pin ? ' - ' . $a->pin : ''),
+        ])), ' ·');
+        $ca = $cust?->primaryAddress;
+        $buyer = (object) [
+            'name'    => $cust?->legal_name ?: ($cust?->company_name ?: ($lead?->sender_name ?: '—')),
+            'line'    => $partyLine($cust?->customer_code, $ca),
+            'email'   => $ca?->cp_email ?: ($cust?->primary_email ?: $lead?->sender_email),
+            'phone'   => $ca?->cp_contact ?: $lead?->sender_mobile,
+            'gst_no'  => (filter_var($cust?->gst_applicable, FILTER_VALIDATE_BOOLEAN) || strtolower((string) $cust?->gst_applicable) === 'yes')
+                ? ($cust?->gst_number ?: null) : null,
         ];
+        $na = $cons?->primaryAddress;
+        $consignee = $cons ? (object) [
+            'name'  => $cons->company_name ?: '—',
+            'line'  => $partyLine($cons->consignee_code, $na),
+            'email' => $na?->cp_email ?: $cons->primary_email,
+            'phone' => $na?->cp_contact,
+        ] : null;
 
-        $branchColor = $user->branch_id
-            ? \App\Models\Branch::whereKey($user->branch_id)->value('primary_color')
-            : null;
-        $vd['companyDetails']->primary_color = $branchColor ?: '#7CB342';
-        $vd['companyDetails']->primary_text_color = '#ffffff';
+        $bank = DB::table('master_bank_accounts')
+            ->where('client_id', $user->client_id)
+            ->where(fn ($q) => $q->where('branch_id', $branchId)->orWhereNull('branch_id'))
+            ->where(fn ($q) => $q->whereNull('status')->orWhereRaw('LOWER(status) = ?', ['active']))
+            ->orderByRaw('CASE WHEN branch_id IS NULL THEN 1 ELSE 0 END')
+            ->orderByRaw("CASE WHEN is_primary = 'Yes' THEN 0 ELSE 1 END")->orderBy('id')
+            ->first();
 
-        try {
-            $igc = public_path('images/igc-logo-invoice.png');
-            if (is_file($igc)) {
-                $vd['companyDetails']->logo_data = 'data:image/png;base64,' . base64_encode(file_get_contents($igc));
-            }
-        } catch (\Throwable $e) { }
+        $theme = $this->quoteTheme($branch, $client);
+        $grand = round($amount + $taxAmount, 2);
 
-        $vd['barcodeHtml'] = '';
-        try {
-            $vd['barcodeHtml'] = (new \Milon\Barcode\DNS1D())->getBarcodeHTML($quoteCode, 'C128', 1.6, 28);
-        } catch (\Throwable $e) { }
-
-        $vd['quotationProducts'] = collect([[
-            'product_code'        => $product?->product_code ?? '',
-            'product_name'        => $product?->name ?? '—',
-            'model_name'          => $product?->product_code ?? '',
-            'product_description' => '',
-            'quantity'            => $qty,
-            'rate'                => $rate,
-            'rate_with_tax'       => $rate,
-            'amount'              => $amount,
-            'tax_pct'             => $taxPct,
-            'tax_amount'          => $taxAmount,
-        ]]);
-        $q = $vd['quotation'];
-        $q->total = $amount;
-        $q->tax_amount = $taxAmount;
-        $q->igst = 0; $q->cgst = 0; $q->sgst = 0;
-        $q->shipping_cost = 0; $q->packaging_cost = 0;
-        $q->grand_total = round($amount + $taxAmount, 2);
-        $q->pi_number = $quoteCode;
-        $vd['pdf_title'] = 'QUOTATION';
-        $vd['doc_label_short'] = 'Q';
-        $vd['base_currency_total'] = $amount;
-        $vd['opportunity_date'] = $entry->lead?->created_at
-            ? \Carbon\Carbon::parse($entry->lead->created_at) : null;
+        $vd = [
+            'pdf_title'    => 'QUOTATION',
+            'quoteCode'    => $quoteCode,
+            'company'      => $company,
+            'buyer'        => $buyer,
+            'consignee'    => $consignee,
+            'bank'         => $bank,
+            'currency'     => $currency,
+            'theme'        => $theme,
+            'barcode'      => $this->makeCode128($quoteCode),
+            'rows'         => [[
+                'name'          => $product?->name ?? '—',
+                'sub'           => trim(implode(' · ', array_filter([
+                    $product?->product_code,
+                    $product?->hsn?->hsn_code ? 'HSN ' . $product->hsn->hsn_code : null,
+                ]))),
+                'segment'       => $product?->segment?->name ?? '—',
+                'quantity'      => $qty,
+                'uom'           => $product?->uom?->title ?? '—',
+                'rate'          => $rate,
+                'tax_pct'       => $taxPct,
+                'tax_amount'    => $qty > 0 ? round($taxAmount / $qty, 2) : 0,
+                'rate_with_tax' => round($rate * (1 + $taxPct / 100), 2),
+                'amount'        => round($amount + $taxAmount, 2),
+            ]],
+            'subTotal'      => $amount,
+            'taxPct'        => $taxPct,
+            'taxAmount'     => $taxAmount,
+            'shippingCost'  => 0,
+            'packagingCost' => 0,
+            'grandTotal'    => $grand,
+            'amountInWords' => $currency . ' ' . $this->amountInWords($grand, $currency),
+        ];
 
         $pdf = Pdf::loadView('pdf.shared_price_quotation', $vd)
             ->setPaper('A4', 'portrait')
@@ -198,6 +207,100 @@ class SalesPdfController extends Controller
         $filename = 'quotation_' . str_pad((string) $entry->id, 5, '0', STR_PAD_LEFT) . '.pdf';
 
         return [$pdf, $filename];
+    }
+
+    /**
+     * Colours of the price-shared quotation: the branch theme (primary -> secondary), else the client's,
+     * else the sample teal. With only a primary colour set, the end colour is a lighter shade of it.
+     */
+    private function quoteTheme($branch, $client): array
+    {
+        $start = $this->normalizeHex($branch?->primary_color) ?: $this->normalizeHex($client?->primary_color);
+        $end   = $this->normalizeHex($branch?->primary_color ? $branch?->secondary_color : $client?->secondary_color);
+        if (!$start) {
+            [$start, $end] = [self::QUOTE_THEME_START, self::QUOTE_THEME_END];
+        }
+        $end = $end ?: $this->mixHex($start, '#ffffff', 0.45);
+
+        return [
+            'start'    => $start,
+            'end'      => $end,
+            'accent'   => $start,
+            'on'       => $this->contrastColor($start),
+            'gradient' => $this->gradientDataUri($start, $end),
+        ];
+    }
+
+    /** $a mixed toward $b by $t (0..1), as #rrggbb. */
+    private function mixHex(string $a, string $b, float $t): string
+    {
+        $c = fn ($h) => array_map('hexdec', str_split(ltrim($h, '#'), 2));
+        [$x, $y] = [$c($a), $c($b)];
+
+        return '#' . implode('', array_map(fn ($i) => sprintf('%02x', (int) round($x[$i] + ($y[$i] - $x[$i]) * $t)), [0, 1, 2]));
+    }
+
+    /**
+     * A left-to-right gradient strip as a PNG data URI (dompdf cannot draw CSS gradients).
+     * 760 px wide = wider than the A4 content box, so it covers a full-width bar; repeat-y fills the height.
+     */
+    private function gradientDataUri(string $from, string $to, int $width = 760): ?string
+    {
+        if (!function_exists('imagecreatetruecolor')) {
+            return null;
+        }
+        $im = imagecreatetruecolor($width, 1);
+        for ($x = 0; $x < $width; $x++) {
+            $hex = $this->mixHex($from, $to, $x / max(1, $width - 1));
+            imagesetpixel($im, $x, 0, imagecolorallocate($im, ...array_map('hexdec', str_split(ltrim($hex, '#'), 2))));
+        }
+        ob_start();
+        imagepng($im);
+        $png = ob_get_clean();
+        imagedestroy($im);
+
+        return 'data:image/png;base64,' . base64_encode($png);
+    }
+
+    /**
+     * "Eight Hundred Forty Thousand Only": the international system (million) for foreign currencies,
+     * the Indian system (lakh, crore) for INR. Fractions as Paise (INR) or Cents.
+     */
+    private function amountInWords(float $amount, string $currency): string
+    {
+        $ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve',
+            'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+        $tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+        $two = fn (int $n) => $n < 20 ? $ones[$n] : trim($tens[intdiv($n, 10)] . ' ' . $ones[$n % 10]);
+        $three = fn (int $n) => trim(($n >= 100 ? $ones[intdiv($n, 100)] . ' Hundred ' : '') . $two($n % 100));
+        $inr = $currency === 'INR';
+
+        $spell = function (int $n) use (&$spell, $two, $three, $inr): string {
+            if ($n === 0) {
+                return 'Zero';
+            }
+            $units = $inr
+                ? [[10000000, 'Crore'], [100000, 'Lakh'], [1000, 'Thousand']]
+                : [[1000000000, 'Billion'], [1000000, 'Million'], [1000, 'Thousand']];
+            $out = [];
+            foreach ($units as [$size, $word]) {
+                if ($n >= $size) {
+                    $out[] = $spell(intdiv($n, $size)) . ' ' . $word;
+                    $n %= $size;
+                }
+            }
+            if ($n > 0) {
+                $out[] = $three($n);
+            }
+
+            return implode(' ', $out);
+        };
+
+        $cents = (int) round($amount * 100);
+        $whole = intdiv($cents, 100);
+        $frac  = $cents % 100;
+
+        return $spell($whole) . ($frac ? ' and ' . $two($frac) . ($inr ? ' Paise' : ' Cents') : '') . ' Only';
     }
 
     private function buildViewData(array $p, string $currencyCode, string $docType, bool $withSignature): array
@@ -1215,49 +1318,7 @@ class SalesPdfController extends Controller
         $branch = $q->branch;
         $client = !empty($q->client_id) ? \App\Models\Client::find($q->client_id) : null;
 
-        $branchAddress = trim(implode(', ', array_filter([
-            $branch?->address,
-            $branch?->city,
-            $branch?->state,
-            $branch?->pincode,
-            $branch?->country,
-        ]))) ?: '';
-        $clientAddress = trim(implode(', ', array_filter([
-            $client?->address,
-            $client?->city,
-            $client?->state,
-            $client?->pincode,
-            $client?->country,
-        ]))) ?: '';
-
-        $logoData = $this->branchAssetDataUri($branch?->logo)
-            ?: $this->branchAssetDataUri($client?->logo);
-
-        $companyDetails = (object) [
-            'name'              => ($branch?->name ?: $client?->org_name) ?: ($branch?->code ?: 'Branch'),
-            'address'           => $branchAddress ?: $clientAddress,
-            'mobile'            => $branch?->phone      ?: ($client?->phone      ?? ''),
-            'email'             => $branch?->email      ?: ($client?->email      ?? ''),
-            'website'           => $branch?->website    ?: ($client?->website    ?? ''),
-            'gst_no'            => $branch?->gst_number ?: ($client?->gst_number ?? ''),
-            'pan_no'            => $branch?->pan_number ?: ($client?->pan_number ?? ''),
-            'gst_state_code'    => $branch?->gst_state_code    ?? '',
-            'cin'               => $branch?->cin               ?? '',
-            'iec'               => $branch?->iec               ?? '',
-            'drug_license'      => $branch?->drug_license      ?? '',
-            'pcpndt_no'         => $branch?->pcpndt_no         ?? '',
-            'aeo_code'          => $branch?->aeo_code          ?? '',
-            'onestartfilename'  => $branch?->one_star_file_no  ?? '',
-            'onestarudinumber'  => $branch?->one_star_udin_no  ?? '',
-            'logo_url'          => $branch?->logo_url          ?? null,
-            'signature_url'     => $branch?->signature_url     ?? null,
-            'primary_color'      => $primaryColor = ($this->normalizeHex($branch?->primary_color ?: $client?->primary_color)   ?: '#7CB342'),
-            'secondary_color'    => $this->normalizeHex($branch?->secondary_color ?: $client?->secondary_color) ?: '#37B1E0',
-            'primary_text_color' => $this->contrastColor($primaryColor),
-            'logo_data'         => $logoData,
-            'signature_data'    => $this->branchAssetDataUri($branch?->signature_path)
-                ?? $this->publicImageDataUri('images/test-signature.png'),
-        ];
+        $companyDetails = $this->companyDetailsFor($branch, $client);
 
         $cust = $q->customer;
         $custAddr = $cust?->primaryAddress;
@@ -1696,6 +1757,54 @@ class SalesPdfController extends Controller
             'email' => $a?->email ?: ($vendor?->primary_email ?? ''),
             'contact_no' => $a?->contact_no ?? '',
             'gst_no' => (string) ($vendor?->gst_number ?? ''),
+        ];
+    }
+
+    /** The selling company block of a sales PDF: the branch's details, else the client's. */
+    private function companyDetailsFor($branch, $client): object
+    {
+        $branchAddress = trim(implode(', ', array_filter([
+            $branch?->address,
+            $branch?->city,
+            $branch?->state,
+            $branch?->pincode,
+            $branch?->country,
+        ]))) ?: '';
+        $clientAddress = trim(implode(', ', array_filter([
+            $client?->address,
+            $client?->city,
+            $client?->state,
+            $client?->pincode,
+            $client?->country,
+        ]))) ?: '';
+
+        $logoData = $this->branchAssetDataUri($branch?->logo)
+            ?: $this->branchAssetDataUri($client?->logo);
+
+        return (object) [
+            'name'              => ($branch?->name ?: $client?->org_name) ?: ($branch?->code ?: 'Branch'),
+            'address'           => $branchAddress ?: $clientAddress,
+            'mobile'            => $branch?->phone      ?: ($client?->phone      ?? ''),
+            'email'             => $branch?->email      ?: ($client?->email      ?? ''),
+            'website'           => $branch?->website    ?: ($client?->website    ?? ''),
+            'gst_no'            => $branch?->gst_number ?: ($client?->gst_number ?? ''),
+            'pan_no'            => $branch?->pan_number ?: ($client?->pan_number ?? ''),
+            'gst_state_code'    => $branch?->gst_state_code    ?? '',
+            'cin'               => $branch?->cin               ?? '',
+            'iec'               => $branch?->iec               ?? '',
+            'drug_license'      => $branch?->drug_license      ?? '',
+            'pcpndt_no'         => $branch?->pcpndt_no         ?? '',
+            'aeo_code'          => $branch?->aeo_code          ?? '',
+            'onestartfilename'  => $branch?->one_star_file_no  ?? '',
+            'onestarudinumber'  => $branch?->one_star_udin_no  ?? '',
+            'logo_url'          => $branch?->logo_url          ?? null,
+            'signature_url'     => $branch?->signature_url     ?? null,
+            'primary_color'      => $primaryColor = ($this->normalizeHex($branch?->primary_color ?: $client?->primary_color)   ?: '#7CB342'),
+            'secondary_color'    => $this->normalizeHex($branch?->secondary_color ?: $client?->secondary_color) ?: '#37B1E0',
+            'primary_text_color' => $this->contrastColor($primaryColor),
+            'logo_data'         => $logoData,
+            'signature_data'    => $this->branchAssetDataUri($branch?->signature_path)
+                ?? $this->publicImageDataUri('images/test-signature.png'),
         ];
     }
 

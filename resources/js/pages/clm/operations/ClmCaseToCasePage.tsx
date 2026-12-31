@@ -104,9 +104,9 @@ export default function ClmCaseToCasePage() {
 
   const q = search.trim().toLowerCase();
   const matched = useMemo(() => (!q ? rows : rows.filter(r => {
-    const hay = [r.id, r.title, r.type, r.org, r.createdBy, ...(r.cpLabeled ?? r.cp ?? []), dateSearchText(r.date)].join(' ').toLowerCase();
+    const hay = [r.id, r.title, r.type, r.type ? typeCodes[r.type.trim().toLowerCase()] : '', r.org, r.createdBy, ...(r.cpLabeled ?? r.cp ?? []), dateSearchText(r.date)].join(' ').toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
-  })), [rows, q]);
+  })), [rows, q, typeCodes]);
 
   const [known, setKnown] = useState<Record<number, RowExtra>>({});
   const declined = (r: Row): boolean => !!(r.declined ?? r.cpDeclined ?? (r.dbId ? known[r.dbId]?.declined : false));
@@ -268,7 +268,7 @@ export default function ClmCaseToCasePage() {
         foot={r.cpSignedDate && r.cpSignedDate !== '—' ? dashDate(r.cpSignedDate) : 'Signed by all'} footIcon={IC.calendar}
         tip={n ? `Signed by all ${n} parties` : undefined} />;
     }
-    return <CtcStatusBox tone="p" icon="p" label="Awaiting" value={val} segs={segs} foot={`${n - ok} signature${n - ok === 1 ? '' : 's'} awaited`} footIcon={IC.send} />;
+    return <CtcStatusBox tone="p" icon="p" label="Awaiting…" value={val} segs={segs} foot={`${n - ok} signature${n - ok === 1 ? '' : 's'} awaited`} footIcon={IC.send} />;
   };
 
   const columns: MasterColumn<Row>[] = [

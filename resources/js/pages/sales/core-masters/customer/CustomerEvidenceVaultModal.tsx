@@ -31,6 +31,7 @@ import { VaultSelBar, useVaultDealPicks } from '../../../../components/evidence-
 import { VaultCaseOverview, type VaultCaseMode, type VaultCaseRow } from '../../../../components/evidence-vault/VaultCaseOverview';
 import { VAULT_DEAL_BOTH_PARTIES, VAULT_DEAL_CUSTOMER, VAULT_DEAL_MODES, VAULT_DEAL_RATIO_COLS, VaultDealTable, vaultDealInMode, vaultDealPills, vaultDealRatios, vaultDealState, type VaultDealMode, type VaultDealPartyCol, type VaultDealRow } from '../../../../components/evidence-vault/VaultDealTable';
 import { VAULT_POPUP_Z, vaultDay, vaultPopupOpen } from '../../../../components/evidence-vault/vaultConfig';
+import { ESignShell, ESignShellRelease } from '../../../clm/operations/esignParts';
 import { MkAction, MkActions, MkClip } from '../../../../components/master-kit/MasterCells';
 import { MasterIcon } from '../../../../components/master-kit/MasterIcon';
 import { MasterSubTabs } from '../../../../components/master-kit/MasterToolbar';
@@ -1305,20 +1306,16 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, pick
 
   const preparing = !!target && !esign;
   useEffect(() => { onPreparing?.(preparing); }, [preparing, onPreparing]);
+  const [shellOff, setShellOff] = useState(false);
+  useEffect(() => { setShellOff(false); }, [target]);
+  const releaseShell = useCallback(() => setShellOff(true), []);
 
   return (
     <>
-      {preparing && !onPreparing && createPortal(
-        <div className="evv-prep" role="status">
-          <div className="evv-prep__box">
-            <i className="ri-loader-4-line" aria-hidden />
-            Preparing document…
-          </div>
-        </div>,
-        document.body,
-      )}
+      {target && !shellOff && <ESignShell kicker={`${vault} Evidence Vault · ${context ?? 'Case to Case'}`} zIndex={VAULT_POPUP_Z} onClose={onClose} />}
       {esign && (
         <Suspense fallback={null}>
+          <ESignShellRelease onDone={releaseShell} />
           <VaultESignRequest
             zIndex={VAULT_POPUP_Z}
             vault={vault}

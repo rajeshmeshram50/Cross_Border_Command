@@ -28,6 +28,7 @@ import {
 import './supplier-management.css';
 import './supplier-scope-gate-teal.css';
 import '../../../sales/core-masters/customer/SalesCustomers.css';
+import '../../../sales/core-masters/PartyListKit.css';
 import '../product-management/product-list.css';
 import './supplier-list.css';
 import { lazyPage } from '../../../../utils/lazyPage';

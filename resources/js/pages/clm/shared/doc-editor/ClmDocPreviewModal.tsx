@@ -94,7 +94,7 @@ async function errorText(e: any) {
 
 const PREVIEW_SUB_MAX = 30;
 
-export default function ClmDocPreviewModal({ endpoint, docId, content, headerConfig, footerConfig, margins, sub, onClose }: {
+export default function ClmDocPreviewModal({ endpoint, docId, content, headerConfig, footerConfig, margins, sub, title = 'Document Preview', ctc = false, onClose }: {
   endpoint: string;
   docId: number | null;
   content: string;
@@ -102,6 +102,10 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
   footerConfig?: Record<string, unknown>;
   margins?: CtcMargins;
   sub: string;
+  /** Popup title; CTC passes "View Draft". */
+  title?: string;
+  /** CTC sizes (CS-4251): 50px header icon, 19px title, 12px sub, 11.5px buttons; other modules keep theirs. */
+  ctc?: boolean;
   onClose: () => void;
 }) {
   const empty = !hasBody(content || '');
@@ -373,7 +377,7 @@ export default function ClmDocPreviewModal({ endpoint, docId, content, headerCon
   const menuItems: [Zoom, string][] = [['fitw', 'Fit width'], ['fitp', 'Fit page'], ...STEPS.map(s => [s, `${Math.round(s * 100)}%`] as [Zoom, string])];
 
   return (
-    <MasterPopup formHeader width={980} zIndex={Z} className="cdpv" icon={IC.eye} title="Document Preview" sub={<MkClip text={sub} max={PREVIEW_SUB_MAX} />} onClose={onClose}
+    <MasterPopup formHeader width={980} zIndex={Z} className={ctc ? 'cdpv cdpv--ctc' : 'cdpv'} icon={IC.eye} title={title} sub={<MkClip text={sub} max={PREVIEW_SUB_MAX} />} onClose={onClose}
       footerStart={<MasterPopupNote icon={IC.doc}>{note}</MasterPopupNote>}
       footer={(
         <>
