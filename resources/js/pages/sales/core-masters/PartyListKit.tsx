@@ -333,7 +333,7 @@ export const contactsOf = (d: any): PartyContact[] => {
 /* "+N more" segments / "+N" contacts popup. Segments 560px, contact persons 784px. */
 const INFO_PAGE = 5;
 export function PartyInfoPopup(props: {
-  kind: 'seg' | 'contact'; who: 'Customer' | 'Consignee'; code: string; name: string; domestic: boolean;
+  kind: 'seg' | 'contact'; who: 'Customer' | 'Consignee' | 'Supplier'; code: string; name: string; domestic: boolean;
   segs: { name: string; code: string; reg: 'hi' | 'lo' | null }[];
   contacts: PartyContact[];
   onClose: () => void;

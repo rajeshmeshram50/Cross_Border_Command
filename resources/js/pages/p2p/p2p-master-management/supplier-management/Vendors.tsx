@@ -17,7 +17,6 @@ import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterScrollArea, MasterToolbar, MasterTabs, MasterSubTabs, MasterSearch,
   MasterFilterButton, MasterFilterDrawer, type MasterFilterGroup, type MasterFilterOption, type MasterFilterValue, type MasterQuickFilter,
   MasterTable, MasterListEmpty, TableFooter,
-  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MkTwoLine,
   MkSr, MkCode, MkEntity, MkStack, MkTag, MkId, MkPill, MkDash, MkPerson, MkCount, MkSpin, MkActions, MkAction,
   MkClip, MkPlace, MkLoc, MkLine, MkLineSep, MkBadge, type MasterColumn, MasterIcon,
 } from '../../../../components/master-kit';
@@ -51,6 +50,8 @@ const MappedServicesViewPopup = preloadable(() =>
       return bucket ? <m.MappedServicesPopup {...p} bucket={bucket} /> : null;
     },
   })));
+const PartyInfoPopup = lazyPage(() =>
+  import('../../../sales/core-masters/PartyListKit').then(m => ({ default: m.PartyInfoPopup })));
 const SupplierInfoPopup = lazyPage(() =>
   import('./AddVendorModal').then(m => ({ default: m.SupplierInfoPopup })));
 const MappedProductsServicesPopup = preloadable(() =>
@@ -115,6 +116,8 @@ export type SupplierContact = {
   phone: string;
   email: string;
   isPrimary: boolean;
+  desig: string;
+  wa: boolean;
 };
 
 
@@ -164,6 +167,7 @@ export type ApiVendor = {
     designation: string | null;
     contact_no: string | null;
     email: string | null;
+    whatsapp_enabled?: boolean | number | null;
   }> | null;
 };
 
@@ -412,8 +416,6 @@ const SUP_ICO = {
   upload: MasterIcon.upload(14, 2.4),
   download: MasterIcon.download(14, 2.4),
   plus: MasterIcon.plus(13, 2.8),
-  contacts: SUP_SVG(20, 2.2, <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>),
-  contactsSm: SUP_SVG(14, 2.2, <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>),
 };
 const SUP_STEPS = [
   { icon: SUP_SVG(11, 2.4, <><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>), title: 'Create Supplier', desc: 'Create supplier profiles and business details.' },
@@ -593,6 +595,8 @@ export default function Vendors() {
           phone: (a.contact_no ?? '').trim(),
           email: (a.email ?? '').trim(),
           isPrimary,
+          desig: (a.designation ?? '').trim(),
+          wa:    a.whatsapp_enabled === true || a.whatsapp_enabled === 1,
         };
       })
       .sort((x, y) => Number(y.isPrimary) - Number(x.isPrimary));
@@ -1117,26 +1121,19 @@ export default function Vendors() {
       })()}
 
       {contactsTarget && (
-        <MasterPopup size="narrow" width={820} icon={SUP_ICO.contacts} title={`Contact Persons · ${contactsTarget.code}`}
-          sub={`${contactsTarget.companyName} — ${contactsTarget.contacts.length} contact${contactsTarget.contacts.length === 1 ? '' : 's'}`}
-          onClose={() => setContactsTarget(null)}
-          footerStart={<MasterPopupNote>Read-only · edit from Edit Supplier</MasterPopupNote>}
-          footer={<MasterPopupButton primary onClick={() => setContactsTarget(null)}>Close</MasterPopupButton>}>
-          <MasterPopupCard icon={SUP_ICO.contactsSm} title="Contact Persons" count={contactsTarget.contacts.length}>
-            <MasterPopupTable alignLeft maxRows={5}
-              head={['Sr. No', 'Contact Person', 'Role', 'Contact Details']}
-              rows={contactsTarget.contacts.map((c, i) => [
-                <MkSr key="sr" n={i + 1} />,
-                <MkTwoLine key="n" title={c.name ? <MkClip text={c.name} max={20} /> : '—'} />,
-                c.role ? <MkPill key="r" tone={c.isPrimary ? 'teal' : 'grey'} dot={c.isPrimary}><MkClip text={c.role} max={18} /></MkPill> : <MkDash key="r" />,
-                <MkStack key="cd">
-                  {c.phone ? <MkLine strong icon={IcoPhone}>{c.phone}</MkLine> : null}
-                  {c.email ? <MkLine strong icon={MasterIcon.mail(null, 2.2)}><MailLink email={c.email} max={20} /></MkLine> : null}
-                  {!c.phone && !c.email && <MkDash />}
-                </MkStack>,
-              ])} />
-          </MasterPopupCard>
-        </MasterPopup>
+        <Suspense fallback={null}>
+          <PartyInfoPopup kind="contact" who="Supplier" code={contactsTarget.code} name={contactsTarget.companyName}
+            domestic={!contactsTarget.country || contactsTarget.country === 'India'} segs={[]}
+            contacts={contactsTarget.contacts.map(c => ({
+              name: c.name, desig: c.desig, atype: '',
+              city: c.isPrimary ? real(contactsTarget.city) : '',
+              state: c.isPrimary ? real(contactsTarget.state) : '',
+              country: c.isPrimary ? contactsTarget.country ?? '' : '',
+              zip: c.isPrimary ? contactsTarget.pincode ?? '' : '',
+              phone: c.phone, email: c.email, wa: c.wa,
+            }))}
+            onClose={() => setContactsTarget(null)} />
+        </Suspense>
       )}
 
       {mappedTarget && (
