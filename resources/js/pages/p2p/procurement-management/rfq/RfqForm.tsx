@@ -11,7 +11,7 @@ import {
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { useToast } from '../../../../contexts/ToastContext';
 import { apiErrorMessage, apiFieldErrors } from '../sourcing-tracker/apiError';
-import { toInfo, todayIso } from '../sourcing-tracker/data';
+import { toInfo, todayIso, type Member } from '../sourcing-tracker/data';
 import { initials, limitNum } from '../sourcing-tracker/format';
 import { AttachmentField } from '../sourcing-tracker/StmBits';
 import type { Lookups } from '../sourcing-tracker/useLookups';
@@ -146,11 +146,12 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   }, [catalogue, lines, editing, taken, type, words]);
 
   const people = useMemo<MasterPickOption[]>(() => {
-    const opts = (members ?? []).map(m => ({ value: String(m.id), title: m.name, initials: initials(m.name), code: m.code ?? undefined, sub: [m.role, m.department].filter(Boolean).join(' · '), meta: [{ icon: MasterIcon.user(11), text: m.role }, { text: m.department }] }));
+    const roleOf = (m: Member) => (picks && m.primaryRole) || m.role;
+    const opts = (members ?? []).map(m => ({ value: String(m.id), title: m.name, initials: initials(m.name), code: m.code ?? undefined, sub: [roleOf(m), m.department].filter(Boolean).join(' · '), meta: [{ icon: MasterIcon.user(11), text: roleOf(m) }, { text: m.department }] }));
     // The current assignee may be outside this branch's list; keep them pickable.
     if (row?.assigneeId && !opts.some(o => o.value === row.assigneeId)) opts.unshift({ value: row.assigneeId, title: row.assignedTo, initials: initials(row.assignedTo), code: undefined, sub: '', meta: [] });
     return opts;
-  }, [members, row]);
+  }, [members, row, picks]);
 
   /* ── Items ── */
   const patch = (key: string, p: Partial<Line>) => (key === ENTRY ? setDraft(d => ({ ...d, ...p })) : setLines(l => l.map(x => (x.key === key ? { ...x, ...p } : x))));
