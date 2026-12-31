@@ -145,6 +145,8 @@ export type ClmDocActions = {
   hf?: () => ClmDocHf;
   page?: { setup: ClmPageSetup; margins: CtcMargins; onChange: (setup: ClmPageSetup, margins: CtcMargins) => void };
   printTitle?: string;
+  /** File → Download → PDF: a real PDF download when given; without it the option opens the print dialog. */
+  onDownloadPdf?: () => void;
   pageLabel?: (page: number, total: number) => string;
 };
 
@@ -680,7 +682,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
         '-',
         { t: 'Download', ic: 'dl', dis: !has, sub: [
           { t: 'Microsoft Word (.doc)', fn: () => download('doc') },
-          { t: 'PDF document (.pdf)', fn: print },
+          { t: 'PDF document (.pdf)', fn: actions.onDownloadPdf ?? print },
           { t: 'Web page (.html)', fn: () => download('html') },
           { t: 'Plain text (.txt)', fn: () => download('txt') },
         ] },

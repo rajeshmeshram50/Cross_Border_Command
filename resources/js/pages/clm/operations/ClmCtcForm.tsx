@@ -48,7 +48,7 @@ import CtcRejectionRemarks, { type CtcRjApprover } from './CtcRejectionRemarks';
 import CtcClarificationDrawer, { type CtcNote } from './CtcClarificationDrawer';
 import CtcResendPopup from './CtcResendPopup';
 import CtcESignRequest from './CtcESignRequest';
-import { sentStamp } from './ctcListKit';
+import { sentStamp, saveBlob } from './ctcListKit';
 import { type Clarification } from './clmOpsData';
 import { MasterHeaderButton, MasterFormGrid, MasterField, MasterInput, MasterDateField, MasterPicker, MasterIcon, MkClip, MkPill } from '../../../components/master-kit';
 import CtcFormHeader, { CtcPanel as Panel, CtcPanelRail as CollapsedBar } from './CtcFormHeader';
@@ -58,7 +58,7 @@ import CtcApprovalPopup from './CtcApprovalPopup';
 import CtcCounterpartyPicker from './CtcCounterpartyPicker';
 import { CtcPartyCards, CtcPartyTable } from './CtcPartiesView';
 import CtcSummaryPanel from './CtcSummaryPanel';
-import CtcVersionsPopup from './CtcVersionsPopup';
+import CtcVersionsPopup, { rowsOf } from './CtcVersionsPopup';
 import Tooltip from '../../../components/ui/Tooltip';
 import { Shimmer } from '../../../components/ui/Shimmer';
 import './ctc.css';
@@ -286,6 +286,21 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   const shrWait = shrList.filter(c => !c.response).length;
   const shrNotes = (Array.isArray(record?.notes) ? record!.notes : []) as CtcNote[];
   const revising = !!workingId && (approval === 'rejected' || !!signDecline);
+  /* After an internal rejection the draft must change before it goes back: it is compared with the content of the
+     version the approvers rejected (the latest draft version), not with the saved draft, which Save Draft overwrites. */
+  const rejectedV = approval === 'rejected' ? rowsOf(mainVersions)[0]?.v ?? null : null;
+  const [rejectedHtml, setRejectedHtml] = useState<string | null>(null);
+  useEffect(() => {
+    setRejectedHtml(null);
+    if (!workingId || rejectedV === null) return;
+    let alive = true;
+    api.get(`/clm/ctc-contracts/${workingId}/versions`, { params: { content: rejectedV } })
+      .then(({ data }) => { if (alive) setRejectedHtml(String(data?.data?.content ?? '')); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [workingId, rejectedV]);
+  const sameText = (h: string) => h.replace(/\s+/g, ' ').replace(/>\s+</g, '><').trim();
+  const unrevised = rejectedHtml !== null && sameText(draft || '') === sameText(rejectedHtml);
   const shrLive = rjApprovers.length > 0 && (!!record?.submitted_at || sentForApproval);
   const goStage = (n: number) => setStage(Math.min(n, STAGES.length));
   const furthestStage = Math.min(STAGES.length, Math.max(stage, Number(record?.stage) || 1));
@@ -388,6 +403,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
 
   const submitForApproval = async (approval: { approvers: { name: string; email: string; role: string; mandatory: boolean }[]; days: number; reminder: number }): Promise<boolean> => {
     if (submittingApproval) return false;
+    if (unrevised) { toast.error('Draft not revised', 'Change the draft as per the rejection remarks before sending it again for internal approval.'); return false; }
     if (!agTitle.trim()) { toast.error('Missing title', 'Enter an agreement title in Step 2.'); return false; }
     setSubmittingApproval(true);
     const payload = {
@@ -446,6 +462,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
 
   const resubmitDraft = async (approval?: { approvers: { name: string; email: string; role: string; mandatory: boolean }[]; days: number; reminder: number }): Promise<boolean> => {
     if (!workingId || resubmitting) return false;
+    if (unrevised) { toast.error('Draft not revised', 'Change the draft as per the rejection remarks before sending it again for internal approval.'); setStage(1); return false; }
     if (!agTitle.trim()) { toast.error('Missing title', 'Enter an agreement title in Step 2.'); setStage(1); return false; }
     setResubmitting(true);
     try {
@@ -575,8 +592,8 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
             ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
             : undefined}
           actionBusy={stage === 1 && resubmitting}
-          actionDisabled={hydrating || (stage === 1 ? editLock || !formSaved : stage >= furthestStage)}
-          actionTitle={stage === 1 && editLock ? 'This contract is locked — it can be edited only if it is rejected or declined' : stage === 1 && !formSaved ? 'Click Save Contract Draft in Draft Contract to enable' : stage === 1 && revising ? 'Resend the revised contract for internal approval' : stage > 1 && stage >= furthestStage ? 'Complete this stage first' : undefined}
+          actionDisabled={hydrating || (stage === 1 ? editLock || !formSaved || unrevised : stage >= furthestStage)}
+          actionTitle={stage === 1 && editLock ? 'This contract is locked — it can be edited only if it is rejected or declined' : stage === 1 && !formSaved ? 'Click Save Contract Draft in Draft Contract to enable' : stage === 1 && unrevised ? 'The draft is the same as the rejected version · revise it to resend' : stage === 1 && revising ? 'Resend the revised contract for internal approval' : stage > 1 && stage >= furthestStage ? 'Complete this stage first' : undefined}
           onAction={() => { if (stage === 1) submitRef.current?.(); else goStageFromStepper(stage + 1); }} />
       </div>
 
@@ -1072,6 +1089,15 @@ function Stage1(p: {
                 else setFooter({ ...footer, text: '', show_page_number: false });
                 toast.success(zone === 'header' ? 'Header removed' : 'Footer removed');
               };
+              const downloadPdf = async (name: string) => {
+                try {
+                  const content = ctcEd.editor ? ctcEd.editor.getHTML() : (p.draft ?? '');
+                  const res = await api.post('/clm/ctc-contracts/preview-live', { id: p.contractId ?? undefined, content, header_config: clmUploadedLogo(header), footer_config: footer }, { responseType: 'blob' });
+                  const file = name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'contract';
+                  saveBlob(res.data as Blob, `${file}.pdf`);
+                  toast.success(`Downloaded ${file}.pdf`);
+                } catch { toast.error('Download failed', 'Could not generate the PDF.'); }
+              };
               const closeEditor = () => { if (ctcEd.editor) p.setDraft(ctcEd.editor.getHTML()); setEditorFs(false); };
               return (
                 <ClmDocEditor
@@ -1105,6 +1131,7 @@ function Stage1(p: {
                     }),
                     page: { setup: pageSetup, margins, onChange: (st, m) => { setPageSetup(st); if (!p.editLock) setMargins(m); } },
                     printTitle: docTitle,
+                    onDownloadPdf: () => void downloadPdf(docTitle),
                     pageLabel: (n, total) => formatPageNumber(footer.page_number_format, n, total),
                   }}
                   paneIcon={DOC_IC.penPane}
