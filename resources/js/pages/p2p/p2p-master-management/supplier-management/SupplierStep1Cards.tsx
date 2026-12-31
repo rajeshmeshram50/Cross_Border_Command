@@ -105,7 +105,6 @@ export function CompanyDetailsCard({ values: v, errors, international, gstApplie
               held={locks.heldTypes}
               onHeldClick={t => toast.warning('Cannot remove Supplier Type', `${locks.heldTypes[t]}.`)}
               onChange={onChange.types}
-              invalid={!!errors.vendorType}
               disabled={locks.type}
             />
           </LockField>
