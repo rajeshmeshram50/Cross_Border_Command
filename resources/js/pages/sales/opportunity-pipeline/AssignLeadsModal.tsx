@@ -174,7 +174,7 @@ export default function AssignLeadsModal({ mode, leads, accountLabels, totalLead
     <div className="so-asg-ink">
       <MasterField label={<span className="so-asg-with-icon">{mode !== 'filters' && MasterIcon.user(12)}Select Salesperson</span>} required error={errors.sp}>
         <MasterPicker
-          single fullPick flat softCode snug rows={5}
+          single fullPick flat softCode snug rows={5} menuClassName="so-asg-menu"
           options={options} selected={spId ? [spId] : []} onChange={v => put('sp', setPicked)(v[0] ?? '')}
           placeholder={<span className="so-asg-with-icon">{MasterIcon.user(14)}{loadingPeople ? 'Loading salespeople…' : 'Select salesperson'}</span>} loading={loadingPeople} disabled={busy}
           groupTitle="Sales Team" groupHint="Department · Designation · Role" noun="member"
