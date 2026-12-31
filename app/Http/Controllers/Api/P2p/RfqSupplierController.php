@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\P2p;
 use App\Http\Controllers\Api\P2p\Concerns\RfqConcerns;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
+use App\Models\ProductVendorMap;
 use App\Models\P2p\Rfq;
 use App\Models\P2p\RfqItem;
 use App\Models\P2p\RfqItemSupplier;
@@ -23,6 +24,7 @@ class RfqSupplierController extends Controller
     {
         $rfq = $this->findRfq($request, $id);
         $items = RfqItem::where('rfq_id', $rfq->id)->orderBy('sort_order')->orderBy('id')->get();
+        $this->importProductSuppliers($request, $rfq, $items);
 
         return $this->ok($this->rowsFor($request, $items, RfqItemSupplier::whereIn('rfq_item_id', $items->pluck('id'))));
     }
@@ -32,6 +34,7 @@ class RfqSupplierController extends Controller
     {
         $rfq = $this->findRfq($request, $id);
         $row = $this->itemOf($rfq, $item);
+        $this->importProductSuppliers($request, $rfq, collect([$row]));
 
         return $this->ok($this->rowsFor($request, collect([$row]), RfqItemSupplier::where('rfq_item_id', $row->id)));
     }
@@ -69,6 +72,7 @@ class RfqSupplierController extends Controller
             $map->restore();
         }
         $map->save();
+        $this->syncProductMap($row, $vendor, $map);
 
         if ($rfq->opportunity_id) {
             $itemName = $row->product_id ? \App\Models\Product::whereKey($row->product_id)->value('name') : null;
@@ -104,6 +108,7 @@ class RfqSupplierController extends Controller
         $request->merge(['origin' => $origin]);
         $fields = $this->priceFields($request, $user, $addr?->country?->name, $addr?->state?->name, $addr?->state_code);
         $mapping->update($fields + ['mapped_by' => $user->id]);
+        $this->syncProductMap($row, $vendor, $mapping->fresh());
 
         return $this->ok($this->mappedRow($mapping->fresh(), $vendor, $this->targetInr($row, $user)) + ['itemId' => $row->id]);
     }
@@ -131,6 +136,40 @@ class RfqSupplierController extends Controller
     private function itemOf(Rfq $rfq, int $item): RfqItem
     {
         return RfqItem::where('rfq_id', $rfq->id)->whereKey($item)->first() ?? abort(404, 'Item not found in this RFQ.');
+    }
+
+    /**
+     * Mirror a product item's RFQ supplier price into the product's supplier list
+     * (product_vendor_maps), which the Product page reads. Service items are skipped.
+     */
+    private function syncProductMap(RfqItem $row, Vendor $vendor, RfqItemSupplier $map): void
+    {
+        if (! $row->product_id) {
+            return;
+        }
+
+        $addr = $vendor->addresses->first();
+        ProductVendorMap::updateOrCreate(
+            ['product_id' => $row->product_id, 'vendor_id' => $vendor->id],
+            [
+                'vendor_code' => $vendor->vendor_code,
+                'vendor_name' => $vendor->company_name,
+                'vendor_website' => $vendor->website,
+                'contact_person' => $addr?->contact_name,
+                'contact_no' => $addr?->contact_no,
+                'email' => $addr?->email ?: $vendor->primary_email,
+                'designation' => $addr?->designation,
+                'origin' => $map->origin,
+                'currency_code' => $map->currency_code,
+                'exchange_rate' => $map->exchange_rate,
+                'inr_amount' => $map->inr_amount,
+                'purchase_price' => $map->price,
+                'gst_percentage' => $map->gst_percentage,
+                'gst_amount' => $map->gst_amount,
+                'total_amount' => $map->total_amount,
+                'map_date' => now()->toDateString(),
+            ]
+        );
     }
 
     private function vendorFor(Request $request, int $vendorId): Vendor
