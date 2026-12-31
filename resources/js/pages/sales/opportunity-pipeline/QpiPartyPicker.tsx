@@ -97,10 +97,11 @@ export function QpiConsigneePicker({ value, masters, customer, docType, onPick }
     const mine = masters.consigneesRaw.filter(c => c.customerDbIds.includes(customer.dbId));
     const rows = mine.filter(c => inScope(c.country, docType));
     const opt = (c: ConsigneeRow, group: string): MasterPickOption => {
-      const label = isSameParty(c, customer)
+      const self = isSameParty(c, customer);
+      const label = self
         ? `Same as this Customer – ${customer.code}`
         : c.sameAsCustomer ? (c.sourceCode ? `Same as Customer – ${c.sourceCode}` : 'Same as Customer') : null;
-      return { ...partyOpt(c, group), tag: label ? { label, icon: META_ICO.copy } : undefined };
+      return { ...partyOpt(c, group), tag: label ? { label, icon: META_ICO.copy, className: self ? 'qpi-tag-self' : 'qpi-tag-other' } : undefined };
     };
     const same = 'Same Party · Customer = Consignee';
     const other = `Different Parties · Customer ≠ Consignee — consignees of ${customer.company}`;
