@@ -17,6 +17,7 @@ type LeadAddress = { cp_name?: string | null; cp_contact?: string | null; countr
 type LeadDetail = {
   id:         number;
   won_at:     string | null;
+  won_by_name?: string | null;
   customer?:  { company_name: string | null; customer_code: string | null; gst_number?: string | null; primary_email?: string | null; primary_address?: LeadAddress } | null;
   consignee?: { company_name: string | null; consignee_code?: string | null; primary_address?: LeadAddress } | null;
 };
@@ -212,7 +213,7 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
       <>
         <div className="so-s6-won">
           <span>{TROPHY(15)}</span><b>Deal Won</b>
-          <p>{header.oppId} closed{lead?.won_at ? ` on ${day(lead.won_at)}` : ''} · handed over to logistics as <em>{code}</em></p>
+          <p>{header.oppId} closed{lead?.won_at ? ` on ${day(lead.won_at)}` : ''}{lead?.won_by_name ? ` by ${lead.won_by_name}` : ''} · handed over to logistics as <em>{code}</em></p>
         </div>
         {card(SHIP(14), 'Shipment ID & Logistics Details', `${kind} shipment · created ${day(s.created_at)}`, <>
           {section('Shipment Details', <>
