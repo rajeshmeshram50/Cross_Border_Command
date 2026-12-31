@@ -476,7 +476,7 @@ export default function SalesQPI() {
               }} />
             <MkAction soft icon={MasterIcon.mail(15)} label={mailTip} disabled={readOnly} busy={sending} locked={cool > 0}
               onClick={() => openMail('quotation', r, r.qtNo)} />
-            <MkAction soft icon={MasterIcon.trash(15)} label={delTip} disabled={readOnly} locked={converted || signed}
+            <MkAction soft icon={MasterIcon.trashBin(15, 2.2)} label={delTip} disabled={readOnly} locked={converted || signed}
               onClick={() => {
                 if (converted || signed) { toast.error('Locked', delTip); return; }
                 if (r.id) setDeleteTarget({ kind: 'quotation', id: r.id, code: r.qtNo });
