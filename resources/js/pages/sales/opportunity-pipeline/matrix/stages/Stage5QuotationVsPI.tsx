@@ -1,5 +1,6 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { formatDmy } from '../../../../../utils/formatDmy';
+import { money2In } from '../../../../../utils/currency';
 import { createPortal } from 'react-dom';
 import api from '../../../../../api';
 import {
@@ -897,6 +898,68 @@ export const TROPHY = (size: number) => (
     <path d="M8 21h8" /><path d="M12 17v4" /><path d="M7 4h10v5a5 5 0 0 1-10 0V4z" /><path d="M17 5h3a2 2 0 0 1-2 4h-1" /><path d="M7 5H4a2 2 0 0 0 2 4h1" />
   </svg>
 );
+const BRIEFCASE = (size: number) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" />
+  </svg>
+);
+export const SHIP = (size: number) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" />
+  </svg>
+);
+
+const CONFETTI_COLORS = ['#22d3ee', '#0891b2', '#818cf8', '#a78bfa', '#f472b6', '#fb923c', '#fbbf24', '#34d399', '#2dd4bf', '#60a5fa', '#f87171', '#c084fc'];
+const CONFETTI_COUNT = 130;
+const CONFETTI_MS = 4600;
+const confettiPiece = (i: number) => {
+  const angle = ((i / CONFETTI_COUNT) * 360 + 22 * Math.random() - 11) * Math.PI / 180;
+  const reach = 85 + 175 * Math.random();
+  const dx = Math.cos(angle) * reach;
+  const dy = Math.sin(angle) * reach;
+  const kind = Math.random();
+  const star = kind < 0.14;
+  const dot = !star && kind < 0.55;
+  const w = star ? 9 + Math.round(5 * Math.random()) : 5 + Math.round((dot ? 5 : 4) * Math.random());
+  const style = {
+    '--dx': `${Math.round(dx)}px`, '--dy': `${Math.round(dy)}px`,
+    '--fx': `${Math.round(dx + 70 * Math.random() - 35)}px`, '--fy': `${Math.round(dy + 210 + 260 * Math.random())}px`,
+    '--rot': `${Math.round(560 * Math.random() - 280)}deg`,
+    '--c': CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+    '--w': `${w}px`, '--h': `${star || dot ? w : w + 7 + Math.round(7 * Math.random())}px`,
+    '--wait': `${(0.3 * Math.random()).toFixed(2)}s`, '--dur': `${(3 + 1.3 * Math.random()).toFixed(2)}s`,
+  } as CSSProperties;
+  return { className: star ? 'is-star' : dot ? 'is-dot' : undefined, style };
+};
+
+function WonBadge() {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [origin, setOrigin] = useState<CSSProperties | null>(null);
+  const pieces = useMemo(() => Array.from({ length: CONFETTI_COUNT }, (_, i) => confettiPiece(i)), []);
+
+  useEffect(() => {
+    const start = window.setTimeout(() => {
+      const box = ref.current?.getBoundingClientRect();
+      if (box) setOrigin({ '--ox': `${box.left + box.width / 2}px`, '--oy': `${box.top + box.height / 2}px` } as CSSProperties);
+    }, 120);
+    const stop = window.setTimeout(() => setOrigin(null), 120 + CONFETTI_MS);
+    return () => { window.clearTimeout(start); window.clearTimeout(stop); };
+  }, []);
+
+  return (
+    <span className="so-won-badge" ref={ref}>
+      <i className="so-won-ring" /><i className="so-won-ring is-2" />
+      <span className="so-won-ico">{TROPHY(30)}</span>
+      {[1, 2, 3, 4].map(n => <i key={n} className={`so-won-spark is-${n}`} />)}
+      {origin && createPortal(
+        <div className="so-won-burst" style={origin} aria-hidden="true">
+          <i className="so-won-flash" /><i className="so-won-wave" />
+          {pieces.map((p, i) => <b key={i} {...p} />)}
+        </div>, document.body)}
+    </span>
+  );
+}
+
 const SIG_TONE: Record<string, 'green' | 'amber' | 'crimson'> = { completed: 'green', inprogress: 'amber', declined: 'crimson' };
 export const sigTone = (st?: string) => (st ? SIG_TONE[st] ?? 'grey' : 'red');
 export const sigLabel = (st?: string) => (!st ? 'Pending' : st === 'completed' ? 'Signed' : st === 'inprogress' ? 'Sent' : titleCase(st));
@@ -911,6 +974,19 @@ export function DealWonPopup({ header, pi, onClose, onConfirm, onFinish }: {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [sig, setSig] = useState<string | null | undefined>(undefined);
+  const [ownerRole, setOwnerRole] = useState('');
+
+  useEffect(() => {
+    if (!header.salespersonId) return;
+    let live = true;
+    api.get<{ data?: { salesperson_id: number; primary_role?: string | null; designation?: string | null }[] }>('/sales/leads/salesperson-summary')
+      .then(({ data }) => {
+        const mine = (data.data ?? []).find(p => p.salesperson_id === header.salespersonId);
+        if (live) setOwnerRole(mine?.primary_role || mine?.designation || '');
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [header.salespersonId]);
 
   useEffect(() => {
     let live = true;
@@ -929,20 +1005,28 @@ export function DealWonPopup({ header, pi, onClose, onConfirm, onFinish }: {
     setBusy(false);
     if (ok) setDone(true);
   };
-  const amount = `${ccyCode(pi.currency)} ${fmtNum(pi.grand_total)}`;
+  const currency = ccyCode(pi.currency);
+  const amount = currency === '—' || pi.grand_total == null ? fmtNum(pi.grand_total) : money2In(currency)(Number(pi.grand_total));
   const code = pi.code ?? `#${pi.id}`;
+  const kind = (pi.doc_type ?? '').toLowerCase() === 'domestic' ? 'domestic' : 'international';
+  const source = pi.source_quotation_id == null ? 'direct PI' : pi.source_quotation?.code ? `from ${pi.source_quotation.code}` : '';
 
   if (done) {
     return (
-      <MasterPopup size="medium" formHeader width={600} onClose={() => onFinish(false)} icon={TROPHY(22)} title={`${header.oppId} marked as Deal Won`} sub="Next: create the shipment ID to hand the order over to logistics."
-        footerStart={<MasterPopupNote icon={MasterIcon.check(13)}>Deal won on {formatDmy(new Date())}</MasterPopupNote>}
-        footer={<>
-          <MasterPopupButton onClick={() => onFinish(false)}>Later</MasterPopupButton>
-          <MasterPopupButton primary onClick={() => onFinish(true)}>{MasterIcon.plus(14, 2.6)}Create Shipment ID</MasterPopupButton>
-        </>}>
-        <MasterPopupEmpty className="so-blank" icon={TROPHY(24)} title="Congratulations — the deal is won!">
-          {header.oppId} · {code} · {amount}<br />Create the shipment ID now, or later from the Victory Stage.
-        </MasterPopupEmpty>
+      <MasterPopup size="medium" formHeader width={540} onClose={() => onFinish(false)} icon={TROPHY(22)} title={`${header.oppId} marked as Deal Won`} sub={`Next: create the ${kind} shipment ID to hand the order over to logistics.`}
+        footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>{pi.shipment_code ? `Shipment ${pi.shipment_code} is already linked to ${code}` : `Deal won on ${formatDmy(new Date())}`}</MasterPopupNote>}
+        footer={pi.shipment_code
+          ? <MasterPopupButton primary onClick={() => onFinish(false)}>{TROPHY(14)}Go to Victory Stage</MasterPopupButton>
+          : <>
+            <MasterPopupButton onClick={() => onFinish(false)}>Later</MasterPopupButton>
+            <MasterPopupButton primary onClick={() => onFinish(true)}>{SHIP(14)}Create Shipment ID</MasterPopupButton>
+          </>}>
+        <div className="so-won-done">
+          <WonBadge />
+          <b>Congratulations — the deal is won!</b>
+          <div className="so-won-chips"><em>{header.oppId}</em><em>{code}</em><em className="is-amt">{amount}</em></div>
+          <small>{pi.shipment_code ? `Shipment ${pi.shipment_code} is already linked to this PI — open the Victory Stage to review the deal record.` : 'Create the shipment ID now, or later from the Victory Stage.'}</small>
+        </div>
       </MasterPopup>
     );
   }
@@ -954,19 +1038,19 @@ export function DealWonPopup({ header, pi, onClose, onConfirm, onFinish }: {
         <MasterPopupButton onClick={onClose}>Not Yet</MasterPopupButton>
         <MasterPopupButton primary busy={busy} onClick={() => void run()}>{!busy && TROPHY(14)}{busy ? 'Saving…' : 'Yes, Mark as Deal Won'}</MasterPopupButton>
       </>}>
-      <MasterPopupCard icon={MasterIcon.file(13)} title="Deal Summary" sub="Review the deal before marking it as won">
+      <MasterPopupCard className="so-won" icon={BRIEFCASE(13)} title="Deal Summary" sub="Review the deal before marking it as won">
         <InfoGrid>
           <InfoItem label="Opportunity"><MkTwoLine title={header.oppId} sub={header.oppDate} /></InfoItem>
           <InfoItem label="Customer"><MkTwoLine title={<MkClip text={pi.customer?.company_name ?? header.customer} max={30} />} sub={pi.customer?.customer_code ?? undefined} /></InfoItem>
-          <InfoItem label="Assigned To">{header.salespersonName || 'Unassigned'}</InfoItem>
-          <InfoItem label="Proforma Invoice"><MkTwoLine title={code} sub={fmtDate(pi.created_at)} /></InfoItem>
+          <InfoItem label="Assigned To"><MkTwoLine title={header.salespersonName || 'Unassigned'} sub={ownerRole || undefined} /></InfoItem>
+          <InfoItem label="Proforma Invoice"><MkTwoLine title={code} sub={[fmtDate(pi.created_at), source].filter(Boolean).join(' · ')} /></InfoItem>
           <InfoItem label="PI Amount"><MkTwoLine title={amount} sub={titleCase(pi.doc_type)} /></InfoItem>
           <InfoItem label="PI Signing Status">{sig === undefined ? 'Checking…' : sig === null ? 'Could not check' : <MkPill dot tone={sigTone(sig)}>{sigLabel(sig)}</MkPill>}</InfoItem>
         </InfoGrid>
+        {typeof sig === 'string' && sig !== 'completed' && (
+          <div className="so-won-note">{MasterIcon.info(14)}<span>{code} is <b>{sigLabel(sig).toLowerCase()}</b> for signature. You can still mark the deal as won — the signing status stays on the PI.</span></div>
+        )}
       </MasterPopupCard>
-      {typeof sig === 'string' && sig !== 'completed' && (
-        <MasterPopupInfo icon={MasterIcon.info(13)} title="Note"><span className="mk-pop-info__i"><span>{code} is <b>{sigLabel(sig).toLowerCase()}</b> for signature. You can still mark the deal as won — the signing status stays on the PI.</span></span></MasterPopupInfo>
-      )}
     </MasterPopup>
   );
 }

@@ -3,30 +3,29 @@ import api from '../../../../../api';
 import { MasterHeaderButton, MasterIcon, MasterPopupCard, MkFile, MkPill } from '../../../../../components/master-kit';
 import { Shimmer } from '../../../../../components/ui/Shimmer';
 import { useToast } from '../../../../../contexts/ToastContext';
+import { money2In } from '../../../../../utils/currency';
 import { formatDmy } from '../../../../../utils/formatDmy';
 import { resolveFileUrl } from '../../../../../utils/resolveFileUrl';
 import { InfoGrid, InfoItem } from '../../../insights-productivity/meeting-planner/MeetingBits';
 import '../../../insights-productivity/meeting-planner/MeetingPlanner.css';
 import { VIEW_ONLY, type StageProps } from './stageTypes';
-import CreateShipmentOrderModal, { type ShipmentInitialContext } from './CreateShipmentOrderModal';
-import { DealWonPopup, TROPHY, sigLabel, sigTone, type PIRow } from './Stage5QuotationVsPI';
-import RupeeRain from './RupeeRain';
+import CreateShipmentOrderModal, { coldChainLabel, liabilityLabel, modeLabel, type ShipmentInitialContext } from './CreateShipmentOrderModal';
+import { DealWonPopup, SHIP, TROPHY, sigLabel, sigTone, type PIRow } from './Stage5QuotationVsPI';
 import '../../salesOpportunities.css';
 
-type LeadAddress = { cp_contact?: string | null; country?: string | null } | null;
+type LeadAddress = { cp_name?: string | null; cp_contact?: string | null; country?: string | null } | null;
 type LeadDetail = {
   id:         number;
   won_at:     string | null;
   customer?:  { company_name: string | null; customer_code: string | null; gst_number?: string | null; primary_email?: string | null; primary_address?: LeadAddress } | null;
-  consignee?: { company_name: string | null; consignee_code?: string | null; primary_email?: string | null } | null;
+  consignee?: { company_name: string | null; consignee_code?: string | null; primary_address?: LeadAddress } | null;
 };
 
-type Place = { city?: string | null; state?: string | null; country?: string | null } | null;
+type Place = { city?: string | null; state?: string | null; country?: string | null; cp_name?: string | null } | null;
 type DealPi = PIRow & {
   customer?:          { primary_address?: Place } | null;
   consignee?:         { primary_address?: Place } | null;
   bank_label?:        string | null;
-  state_code?:        string | null;
   inco_term?:         string | null;
   port_of_loading?:   string | null;
   port_of_discharge?: string | null;
@@ -75,27 +74,6 @@ const money = (v: number | string | null | undefined, currency: string): string 
 };
 const placeOf = (a: Place | undefined) => [a?.city !== a?.state ? a?.city : '', a?.state, a?.country].filter(Boolean).join(', ');
 
-const SHIP = (size: number) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" />
-  </svg>
-);
-
-const CELEBRATED_KEY = 'cbc_stage6_celebrated_leads';
-const loadCelebrated = (): Set<number> => {
-  try {
-    const list = JSON.parse(localStorage.getItem(CELEBRATED_KEY) ?? '[]');
-    return new Set<number>(Array.isArray(list) ? list.filter(n => typeof n === 'number') : []);
-  } catch {
-    return new Set<number>();
-  }
-};
-const celebratedLeads = loadCelebrated();
-const markCelebrated = (id: number): void => {
-  celebratedLeads.add(id);
-  try { localStorage.setItem(CELEBRATED_KEY, JSON.stringify(Array.from(celebratedLeads).slice(-500))); } catch {  }
-};
-
 const LoadingCards = () => <>{[0, 1].map(k => (
   <MasterPopupCard key={k} icon={MasterIcon.file(14, 2.1)} title={<Shimmer height={12} width={190} radius={5} className="so-mb6" />} sub={<Shimmer height={9} width={260} radius={4} />}>
     <InfoGrid>{Array.from({ length: 8 }, (_, i) => <div key={i} className="mk-mt-info__it"><span><Shimmer height={8} width={90} radius={4} /></span><b><Shimmer height={12} width={i % 3 ? 120 : 160} radius={5} /></b></div>)}</InfoGrid>
@@ -111,7 +89,6 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
   const [pi, setPi] = useState<DealPi | null>(null);
   const [shipment, setShipment] = useState<Shipment | null>(null);
   const [signing, setSigning] = useState<string | null | undefined>(undefined);
-  const [celebrating, setCelebrating] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [wonOpen, setWonOpen] = useState(false);
 
@@ -137,22 +114,12 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
   useEffect(() => {
     if (!leadId) return;
     let openForm = false;
-    let forced = false;
     try {
       openForm = sessionStorage.getItem('cbc_open_shipment') === String(leadId);
       sessionStorage.removeItem('cbc_open_shipment');
-      forced = sessionStorage.getItem('cbc_celebrate_victory') === String(leadId);
-      if (forced) sessionStorage.removeItem('cbc_celebrate_victory');
     } catch {  }
     void fetchAll().then(noShipment => { if (openForm && noShipment && !readOnly) setCreateOpen(true); });
-    if (forced || !celebratedLeads.has(leadId)) { markCelebrated(leadId); setCelebrating(15_000); }
   }, [leadId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!celebrating) return;
-    const t = setTimeout(() => setCelebrating(0), celebrating);
-    return () => clearTimeout(t);
-  }, [celebrating]);
 
   const piId = pi?.id;
   const shipped = !!shipment;
@@ -179,7 +146,6 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
   const currency = currencyOf(pi?.currency);
 
   const shipmentContext: ShipmentInitialContext = useMemo(() => {
-    const gst = pi?.customer_gst_no ?? lead?.customer?.gst_number ?? null;
     return {
       oppCode:           header.oppId,
       oppDate:           header.oppDate,
@@ -190,8 +156,6 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
       docType:           pi?.doc_type ?? null,
       customerCode:      lead?.customer?.customer_code ?? null,
       customerName:      lead?.customer?.company_name ?? header.customer,
-      customerGstNumber: gst,
-      customerStateCode: pi?.state_code ?? ((gst ?? '').trim().slice(0, 2) || null),
       placeOfDispatch:   pi?.dispatch_from ?? null,
       placeOfDelivery:   pi?.deliver_to ?? null,
       consigneeCode:     lead?.consignee?.consignee_code ?? null,
@@ -235,7 +199,7 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
   };
 
   const card = (icon: ReactNode, title: string, sub: string, children: ReactNode) => (
-    <MasterPopupCard icon={icon} title={title} sub={sub} actions={<MkPill tone="grey" icon={MasterIcon.lock(11)}>Read only</MkPill>}>{children}</MasterPopupCard>
+    <MasterPopupCard icon={icon} title={title} sub={sub} subInline actions={<MkPill tone="grey" icon={MasterIcon.lock(11)}>Read only</MkPill>}>{children}</MasterPopupCard>
   );
   const section = (title: string, children: ReactNode) => <><div className="so-s6-sub">{title}</div><InfoGrid>{children}</InfoGrid></>;
 
@@ -256,9 +220,9 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
             <InfoItem label="Shipment Date">{day(s.created_at)}</InfoItem>
             <InfoItem label="Created By">{s.creator?.name}</InfoItem>
             <InfoItem label="Shipment Type">{kind}</InfoItem>
-            <InfoItem label="Shipping Liability">{s.shipping_liability === 'Buyer' ? 'Customer' : s.shipping_liability}</InfoItem>
-            <InfoItem label="Cold Chain">{s.cold_chain ? 'Yes — Required' : 'No — Not Required'}</InfoItem>
-            <InfoItem label="Mode of Transport">{s.shipping_mode}</InfoItem>
+            <InfoItem label="Shipping Liability">{liabilityLabel(s.shipping_liability)}</InfoItem>
+            <InfoItem label="Cold Chain">{coldChainLabel(!!s.cold_chain)}</InfoItem>
+            <InfoItem label="Mode of Transport">{modeLabel(s.shipping_mode)}</InfoItem>
             <InfoItem label={domestic ? 'Shipping Cost' : 'Freight Cost'}>{money(domestic ? s.shipping_cost : s.freight_cost, currency)}</InfoItem>
           </>)}
           {section(domestic ? 'Dispatch & Delivery' : 'Route & Destination', <>
@@ -266,7 +230,6 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
               <InfoItem label="Place of Dispatch">{s.place_of_dispatch}</InfoItem>
               <InfoItem label="Place of Delivery">{s.place_of_delivery}</InfoItem>
               <InfoItem label="PIN Code">{s.pin_code}</InfoItem>
-              <InfoItem label="State Code">{pi?.state_code}</InfoItem>
             </> : <>
               <InfoItem label="INCO Term">{s.inco_term}</InfoItem>
               <InfoItem label="Port of Loading">{s.port_of_loading}</InfoItem>
@@ -275,7 +238,7 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
               <InfoItem label="Origin Country">{s.origin_country}</InfoItem>
               <InfoItem label="Zip Code">{s.zip_code}</InfoItem>
             </>}
-            <InfoItem label="Attachment" span={2}>
+            <InfoItem label="Attachment">
               {s.attachments?.length ? <span className="so-s6-files">{s.attachments.map((a, i) => <MkFile key={a} name={a.split('/').pop() ?? 'Attachment'} url={s.attachments_url?.[i] ?? resolveFileUrl(a)} />)}</span> : ''}
             </InfoItem>
             <InfoItem label="Remarks" span="full">{s.remarks}</InfoItem>
@@ -289,14 +252,15 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
             {domestic
               ? <InfoItem label="GSTIN">{pi?.customer_gst_no || customer?.gst_number}</InfoItem>
               : <InfoItem label="Country">{pi?.customer?.primary_address?.country ?? customer?.primary_address?.country}</InfoItem>}
+            <InfoItem label="Contact Person">{pi?.customer?.primary_address?.cp_name ?? customer?.primary_address?.cp_name}</InfoItem>
             <InfoItem label="Contact No">{customer?.primary_address?.cp_contact}</InfoItem>
-            <InfoItem label="Email" span={2}>{customer?.primary_email}</InfoItem>
+            <InfoItem label="Email">{customer?.primary_email}</InfoItem>
           </>)}
           {section('Consignee Details', <>
             <InfoItem label="Consignee Name">{consignee?.company_name}</InfoItem>
             <InfoItem label="Consignee Code">{consignee?.consignee_code}</InfoItem>
             <InfoItem label="Location">{placeOf(pi?.consignee?.primary_address)}</InfoItem>
-            <InfoItem label="Email">{consignee?.primary_email}</InfoItem>
+            <InfoItem label="Contact Person">{pi?.consignee?.primary_address?.cp_name ?? consignee?.primary_address?.cp_name}</InfoItem>
           </>)}
         </>)}
         {card(MasterIcon.file(14, 2.1), 'PI Details', 'Final commercial document for the order', section('Proforma Invoice', <>
@@ -305,11 +269,11 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
           <InfoItem label="Converted From">{source ?? (pi ? 'Direct PI' : '')}</InfoItem>
           <InfoItem label="Document Type">{kind}</InfoItem>
           <InfoItem label="Currency">{currency}</InfoItem>
-          <InfoItem label="PI Amount">{money(pi?.grand_total, currency)}</InfoItem>
+          <InfoItem label="PI Amount">{currency && pi?.grand_total != null ? money2In(currency)(Number(pi.grand_total)) : ''}</InfoItem>
           <InfoItem label="PI Signing Status">{!pi ? '' : signing === undefined ? 'Checking…' : signing === null ? 'Could not check' : <MkPill dot tone={sigTone(signing)}>{sigLabel(signing)}</MkPill>}</InfoItem>
           <InfoItem label="Zohobook Status">{pi && <MkPill dot tone={pi.zoho_status === 'Sync' ? 'green' : 'amber'}>{pi.zoho_status === 'Sync' ? 'Synced' : 'Pending'}</MkPill>}</InfoItem>
-          <InfoItem label="Bank" span={2}>{pi?.bank_label}</InfoItem>
-          <InfoItem label={domestic ? 'Dispatch From' : 'INCO Term'} span={2}>{domestic ? pi?.dispatch_from : pi?.inco_term}</InfoItem>
+          <InfoItem label="Bank">{pi?.bank_label}</InfoItem>
+          <InfoItem label={domestic ? 'Dispatch From' : 'INCO Term'}>{domestic ? pi?.dispatch_from : pi?.inco_term}</InfoItem>
         </>))}
       </>
     );
@@ -318,7 +282,6 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
   return (
     <>
       <div className="so-s6">
-        {celebrating > 0 && <RupeeRain />}
         <div className="so-stage-scroll">
           {loading ? <LoadingCards /> : shipment ? details(shipment) : pending()}
         </div>
@@ -326,7 +289,7 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
 
       {createOpen && (
         <CreateShipmentOrderModal leadId={leadId} context={shipmentContext} onClose={() => setCreateOpen(false)}
-          onCreated={() => { void fetchAll(); setCelebrating(25_000); }} />
+          onCreated={() => void fetchAll()} />
       )}
 
       {wonOpen && pi && (

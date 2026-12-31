@@ -4,13 +4,15 @@ import { MasterIcon } from './MasterIcon';
 import './MasterFiles.css';
 
 /** Drop files or click to pick them. The page checks type, size and count in `onFiles`. */
-export function MasterDropzone({ title, sub, accept, multiple = true, disabled, onFiles, menu }: {
+export function MasterDropzone({ title, sub, accept, multiple = true, disabled, onFiles, menu, browse }: {
   title: ReactNode; sub?: ReactNode;
   /** Allowed extensions, e.g. ['pdf', 'png']. */
   accept?: string[]; multiple?: boolean; disabled?: boolean;
   onFiles: (files: FileList) => void;
   /** A click opens this menu (AttachPicker's Upload file / Take photo) instead of the file window; dropping a file still works. */
   menu?: { ref: Ref<HTMLButtonElement>; open: boolean; onToggle: () => void };
+  /** Shows a Browse button at the end of the box. */
+  browse?: boolean;
 }) {
   const [over, setOver] = useState(false);
   const box = {
@@ -22,6 +24,7 @@ export function MasterDropzone({ title, sub, accept, multiple = true, disabled, 
   const face = <>
     <span className="mk-drop__ico">{MasterIcon.upload(16)}</span>
     <span className="mk-drop__t"><b>{title}</b>{sub && <small>{sub}</small>}</span>
+    {browse && <span className="mk-drop__go">{MasterIcon.clip(13)}Browse</span>}
   </>;
   if (menu) {
     return <button type="button" {...box} ref={menu.ref} disabled={disabled} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.onToggle}>{face}</button>;

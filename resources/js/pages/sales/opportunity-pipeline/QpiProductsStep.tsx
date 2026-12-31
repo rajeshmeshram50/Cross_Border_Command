@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import { segmentLabel } from '../../../components/ui/SegmentBadge';
@@ -62,15 +62,6 @@ function TotRow({ label, value, grand }: { label: string; value: string; grand?:
 }
 
 const NA = <span className="qpi-na">—</span>;
-
-function ProductWarn({ children }: { children: ReactNode }) {
-  return (
-    <div className="qpi-warn" role="alert">
-      <span className="qpi-warn__ic">{MasterIcon.warning(14, 2.2)}</span>
-      <span>{children}</span>
-    </div>
-  );
-}
 
 export function ProductsStep(props: {
   form: BasicFormState;
@@ -294,12 +285,10 @@ export function ProductsStep(props: {
     );
   }
 
+  const noProducts = products.length === 0 && !anyProductsLoading;
+
   return (
     <>
-      {products.length === 0 && !anyProductsLoading && (
-        <ProductWarn>At least 1 product is required to proceed</ProductWarn>
-      )}
-
       <div className="qpi-legend">
         <span className="qpi-legend__sw" />
         Tinted cells are editable — quantity, product rate{isIntl && ' and tax %'}. Everything else is carried from the {form.oppId ? 'opportunity' : 'Product Master'} or calculated.
@@ -333,7 +322,7 @@ export function ProductsStep(props: {
             {showAddProductRow && (
               <tr className="qpi-pt__add">
                 <td className="is-st1"><MkPill tone="cyan">New</MkPill></td>
-                <td className="is-st2 is-left">
+                <td className={`is-st2 is-left${noProducts ? ' is-invalid' : ''}`} title={noProducts ? 'At least 1 product is required to proceed' : undefined}>
                   <ProductPicker
                     value={draft.name}
                     options={pickOptions}
@@ -372,7 +361,7 @@ export function ProductsStep(props: {
                   <AmtCell text={money(c.rateWithTax)} />
                   <AmtCell className="is-cost" text={money(c.amount)} />
                   <td>
-                    <MkAction soft icon={MasterIcon.trash(15)} label={lastLocked ? 'At least one product is required' : 'Remove this product'} locked={lastLocked}
+                    <MkAction soft icon={MasterIcon.trashBin(15, 2.2)} label={lastLocked ? 'At least one product is required' : 'Remove this product'}
                       onClick={() => { if (lastLocked) toast.error('Cannot remove', 'At least one product is required.'); else removeProduct(p.id); }} />
                   </td>
                 </tr>

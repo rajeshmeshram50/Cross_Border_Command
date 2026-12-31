@@ -653,9 +653,6 @@ export default function SalesMatrixDetail() {
     if (stage >= 6) return;
     if (stage === 2 && !requireQualifiedForSourcing()) return;
     if (stage === 2 && !requireSalespersonForSourcing()) return;
-    if (stage === 5 && resolvedLeadId) {
-      try { sessionStorage.setItem('cbc_celebrate_victory', String(resolvedLeadId)); } catch {  }
-    }
     navStage((stage + 1) as StageNum);
   };
 

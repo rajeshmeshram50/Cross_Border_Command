@@ -4,6 +4,7 @@ import { sv } from '../core-masters/PartyListKit';
 import type { LeadRow, LoadedMasters } from './qpiMasters';
 import { useOpportunityPages, type OppOption } from './qpiOpportunities';
 import { QpiGstPill } from './QpiCells';
+import './qpi.css';
 import './qpiOpportunityPicker.css';
 
 const META_ICO = {
@@ -63,7 +64,7 @@ export function QpiOpportunityPicker({ value, masters, customerId, docType, onPi
     <div className="qpi-opp-pick">
       <MasterPicker
         single flat keys searchCount hideCount showEnd showIcon
-        menuClassName="qpi-opp-menu"
+        menuClassName="qpi-opp-menu qpi-radio-menu"
         noun="opportunity record"
         groupTitle="Opportunities"
         placeholder="Select an opportunity ID"

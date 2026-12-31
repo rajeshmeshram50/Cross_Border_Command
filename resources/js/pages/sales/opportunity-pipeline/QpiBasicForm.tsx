@@ -5,13 +5,22 @@ import { currencyCode } from './qpiConfig';
 import type { BasicFormState } from './qpiFormModel';
 import { type MasterOpt, type LeadRow, type CustomerRow, type LoadedMasters } from './qpiMasters';
 import { QpiOpportunityPicker } from './QpiOpportunityPicker';
-import { QpiConsigneePicker, QpiCustomerPicker, partyRelLabel, isSameParty } from './QpiPartyPicker';
+import { QpiConsigneePicker, QpiCustomerPicker, partyRelLabel, isSameParty, initialsOf } from './QpiPartyPicker';
 import { CCY_SYMBOL } from '../../../utils/currency';
+import { sv } from '../core-masters/PartyListKit';
 
 const REQUIRED = 'This field is required';
 
 export const labelCode = (label: string) => (label || '').split(' – ')[0]?.trim() ?? '';
-const withSub = (value?: string, sub?: string) => (value ? [value, sub].filter(Boolean).join(' · ') : '');
+function QpiAuto({ label, value, sub, placeholder, tile }: { label: string; value?: string; sub?: string; placeholder?: string; tile?: boolean }) {
+  if (!value || !sub) return <MasterAutoInput label={label} value={value ?? ''} placeholder={placeholder} />;
+  return (
+    <div className="qpi-auto" title={`${value} · ${sub}`}>
+      <MasterAutoInput label={label} value={`${value} · ${sub}`} />
+      <span className={`qpi-auto__v${tile ? ' is-code1' : ''}`} aria-hidden="true">{tile && <span className="mk-pick__one-ic">{initialsOf(value)}</span>}<b>{value}</b><span className="mk-pick__code is-soft">{sub}</span></span>
+    </div>
+  );
+}
 const DOC_TYPE_OPTS: MasterOpt[] = [{ value: 'International', label: 'International' }, { value: 'Domestic', label: 'Domestic' }];
 
 function QpiSelect({ value, options, onChange, placeholder, groupTitle, noun, loading, searchable = true }: {
@@ -38,6 +47,28 @@ function QpiSelect({ value, options, onChange, placeholder, groupTitle, noun, lo
       placeholder={placeholder}
       groupTitle={groupTitle}
       noun={noun}
+    />
+  );
+}
+
+const ANCHOR = sv(<><circle cx="12" cy="5" r="3" /><line x1="12" y1="22" x2="12" y2="8" /><path d="M5 12H2a10 10 0 0 0 20 0h-3" /></>, 13, 2.2);
+
+function QpiPortPicker({ value, options, loading, onChange }: { value: string; options: MasterOpt[]; loading?: boolean; onChange: (v: string) => void }) {
+  const opts = useMemo(() => options.map(o => {
+    const [code, ...rest] = o.label.split(' – ');
+    return rest.length ? { value: o.value, title: rest.join(' – '), code, icon: ANCHOR } : { value: o.value, title: o.label, icon: ANCHOR };
+  }), [options]);
+  return (
+    <MasterPicker
+      single flat keys hideCount softCode showIcon codeFirst
+      options={opts}
+      selected={value ? [value] : []}
+      onChange={(v) => onChange(v[0] ?? '')}
+      loading={loading}
+      placeholder="Select port"
+      groupTitle="Ports of loading"
+      noun="port"
+      searchPlaceholder="Search by port code or name…"
     />
   );
 }
@@ -265,7 +296,7 @@ export function BasicForm(props: {
       {!direct && (
         <MasterField label="Opportunity ID & Date">
           {lockParty ? (
-            <MasterAutoInput label="Opportunity" value={withSub(oppCode, form.opportunityDate)} placeholder="No opportunity" />
+            <QpiAuto label="Opportunity" value={oppCode} sub={form.opportunityDate} placeholder="No opportunity" />
           ) : (
             <QpiOpportunityPicker
               value={form.opportunity}
@@ -296,7 +327,7 @@ export function BasicForm(props: {
 
       <MasterField label="Customer" required={!customerAuto} error={errorOf('customer')}>
         {customerAuto ? (
-          <MasterAutoInput label="Customer" value={withSub(selectedCustomerRow?.company ?? form.customer, selectedCustomerRow?.code)} />
+          <QpiAuto label="Customer" value={selectedCustomerRow?.company ?? form.customer} sub={selectedCustomerRow?.code} />
         ) : (
           <QpiCustomerPicker
             value={form.customer}
@@ -309,7 +340,7 @@ export function BasicForm(props: {
 
       <MasterField label="Currency" required={!currencyAuto}>
         {currencyAuto ? (
-          <MasterAutoInput label="Currency" value={withSub(ccy, ccySign)} placeholder={direct ? 'Auto from customer' : 'Auto from the opportunity'} />
+          <QpiAuto label="Currency" value={ccy} sub={ccySign} placeholder={direct ? 'Auto from customer' : 'Auto from the opportunity'} />
         ) : (
           <QpiSelect
             key={`cur-${masters.currencies.length}`}
@@ -327,7 +358,7 @@ export function BasicForm(props: {
       <MasterField label="Consignee" required={!lockConsignee} error={errorOf('consignee')}
         badge={pickedConsignee && selectedCustomerRow ? partyRelLabel(isSameParty(pickedConsignee, selectedCustomerRow)) : undefined}>
         {lockConsignee ? (
-          <MasterAutoInput label="Consignee" value={withSub(consigneeName, labelCode(form.consignee))} />
+          <QpiAuto label="Consignee" value={consigneeName} sub={labelCode(form.consignee)} tile />
         ) : (
           <QpiConsigneePicker
             value={form.consignee}
@@ -391,13 +422,9 @@ export function BasicForm(props: {
             />
           </MasterField>
           <MasterField label="Port of Loading" required error={errorOf('portOfLoading')}>
-            <QpiSelect
-              key={`pol-${masters.ports.length}`}
+            <QpiPortPicker
               value={form.portOfLoading}
               loading={masters.loading}
-              placeholder="Select port"
-              groupTitle="Ports of loading"
-              noun="port"
               options={withCurrent(masters.ports, form.portOfLoading)}
               onChange={(v) => set('portOfLoading', v)}
             />

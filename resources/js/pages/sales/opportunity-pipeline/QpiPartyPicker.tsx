@@ -31,6 +31,8 @@ const partyOpt = (p: Party, group: string, keywords?: string | null): MasterPick
   ],
 });
 
+export const initialsOf = (name: string) => name.split(/[\s—-]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+
 const withValue = (opts: MasterPickOption[], value: string) =>
   value && !opts.some(o => o.value === value) ? [...opts, { value, title: value }] : opts;
 
@@ -38,10 +40,13 @@ function PartyPicker({ noun, value, options, loading, disabled, placeholder, onP
   noun: string; value: string; options: MasterPickOption[]; loading: boolean; disabled?: boolean; placeholder: string;
   onPick: (value: string) => void;
 }) {
+  const picked = value ? options.find(o => o.value === value) : undefined;
   return (
     <MasterPicker
-      single flat keys searchCount hideCount
-      menuMinWidth={620}
+      single cards tick softCode keys showIcon codeFirst
+      menuClassName="qpi-radio-menu"
+      chipIcon={picked?.code ? initialsOf(picked.title) : undefined}
+      menuMinWidth={720}
       menuStart
       noun={noun}
       groupTitle={`${noun[0].toUpperCase()}${noun.slice(1)}s`}
@@ -92,10 +97,11 @@ export function QpiConsigneePicker({ value, masters, customer, docType, onPick }
     const mine = masters.consigneesRaw.filter(c => c.customerDbIds.includes(customer.dbId));
     const rows = mine.filter(c => inScope(c.country, docType));
     const opt = (c: ConsigneeRow, group: string): MasterPickOption => {
-      const label = isSameParty(c, customer)
+      const self = isSameParty(c, customer);
+      const label = self
         ? `Same as this Customer – ${customer.code}`
         : c.sameAsCustomer ? (c.sourceCode ? `Same as Customer – ${c.sourceCode}` : 'Same as Customer') : null;
-      return { ...partyOpt(c, group), tag: label ? { label, icon: META_ICO.copy } : undefined };
+      return { ...partyOpt(c, group), tag: label ? { label, icon: META_ICO.copy, className: self ? 'qpi-tag-self' : 'qpi-tag-other' } : undefined };
     };
     const same = 'Same Party · Customer = Consignee';
     const other = `Different Parties · Customer ≠ Consignee — consignees of ${customer.company}`;

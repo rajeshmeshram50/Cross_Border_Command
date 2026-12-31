@@ -96,16 +96,21 @@ export function MasterFieldSkeleton({ label = 60, height = 38 }: { label?: numbe
   );
 }
 
-export function MasterAutoInput({ value, tag = 'AUTO', dot, label, placeholder }: {
-  value: string; tag?: string; label?: string;
+export function MasterAutoInput({ value, note, tag = 'AUTO', dot, label, placeholder }: {
+  value: string;
+  /** A small grey text after the value (a date or a code). */
+  note?: string;
+  tag?: string; label?: string;
   /** A status: a coloured dot before the value, instead of the tag. */
   dot?: 'teal' | 'green' | 'red';
   placeholder?: string;
 }) {
   return (
     <div className={cx('mk-auto', dot && `is-dot is-${dot}`, placeholder != null && !value && 'is-empty')}>
-      <input className="mk-auto__in" value={value} placeholder={placeholder} readOnly tabIndex={-1} aria-label={label ? `${label} (generated automatically)` : undefined}
-        onMouseDown={e => e.preventDefault()} />
+      {note
+        ? <div className="mk-auto__in is-split"><b title={value}>{value}</b><em>{note}</em></div>
+        : <input className="mk-auto__in" value={value} placeholder={placeholder} readOnly tabIndex={-1} aria-label={label ? `${label} (generated automatically)` : undefined}
+          onMouseDown={e => e.preventDefault()} />}
       {!dot && <span className="mk-auto__tag" aria-hidden="true">{tag}</span>}
     </div>
   );
