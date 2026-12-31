@@ -356,6 +356,9 @@ html:root .so-slw-range-field { flex: 1 1 0; min-width: 0; }
 html:root .so-slw-range-arrow { flex-shrink: 0; height: 42px; display: inline-flex; align-items: center; color: var(--mk-teal-600); font: 800 14px/1 var(--mk-font); }
 html:root .so-slw-customer-code { order: -1; flex-shrink: 0; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 6px; background: linear-gradient(135deg, var(--mk-teal-700), var(--mk-teal-600)); color: #fff; font: 800 10px/1 var(--mk-font); }
 html:root .so-slw-customer-part { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+html:root .so-slw-customer-part .so-slw-cyan { color: #22b8cf; }
+html:root .so-slw-customer-part .so-slw-cyan svg { width: 11px; height: 11px; }
+html:root .mk-entity:has(.so-slw-customer-part) > .mk-entity__ico { border-radius: 11px; color: #fff; background: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600) 55%, var(--mk-teal-700)); }
 html:root .so-slw-cyan { display: inline-flex; flex-shrink: 0; color: var(--mk-teal-600); }
 html:root .so-slw-cut { overflow: hidden; text-overflow: ellipsis; }
 html:root .so-slw-contact { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }

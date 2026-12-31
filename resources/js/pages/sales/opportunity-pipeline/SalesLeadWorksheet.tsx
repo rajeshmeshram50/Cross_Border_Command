@@ -215,12 +215,13 @@ const STAGE_LABEL: Record<string, string> = {
 };
 const TICKED = <><rect x="3" y="3" width="18" height="18" rx="3" /><polyline points="9 12 11 14 15 10" /></>;
 const PHONE = <><rect x="5" y="2" width="14" height="20" rx="2" /><line x1="12" y1="18" x2="12.01" y2="18" /></>;
+const OFFICE_ICON = icon(<><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M9 22v-4h6v4" /></>, 11);
 const placeOf = (c: Option) => [c.city, c.country].filter(Boolean).join(', ');
 const customerCard = (c: Option) => (
   <MkEntity icon={initialsOf(c.label)} title={c.label} maxChars={60} extra={c.code ? <span className="so-slw-customer-code">{c.code}</span> : undefined}>
     {(c.legal_name || placeOf(c)) && (
       <MkLine>
-        {c.legal_name && <span className="so-slw-customer-part"><span className="so-slw-cyan">{I.building(11, 2.2)}</span><span className="so-slw-cut">{c.legal_name}</span></span>}
+        {c.legal_name && <span className="so-slw-customer-part"><span className="so-slw-cyan">{OFFICE_ICON}</span><span className="so-slw-cut">{c.legal_name}</span></span>}
         {c.legal_name && placeOf(c) && <MkLineSep />}
         {placeOf(c) && <span className="so-slw-customer-part"><span className="so-slw-cyan">{I.mapPin(11)}</span><span className="so-slw-cut">{placeOf(c)}</span></span>}
       </MkLine>
