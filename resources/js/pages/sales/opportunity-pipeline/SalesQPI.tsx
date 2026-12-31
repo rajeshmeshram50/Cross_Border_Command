@@ -796,6 +796,7 @@ export default function SalesQPI() {
           <ShipmentDocSendForSignature
             vault="Customer"
             context="Proforma Invoice"
+            pickContact
             deal={signFor.deal}
             target={signFor}
             onPreparing={on => { if (!on) setSignPrep(null); }}
