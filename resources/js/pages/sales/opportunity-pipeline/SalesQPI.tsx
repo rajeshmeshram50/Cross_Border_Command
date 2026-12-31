@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import '../../../components/ui/DataTable.css';
 import api from '../../../api';
 import { formatDmy } from '../../../utils/formatDmy';
+import { preloadable, useIdlePreload } from '../../../utils/preloadable';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useToast } from '../../../contexts/ToastContext';
 import TableFooter from '../../../components/ui/TableFooter';
@@ -39,7 +40,8 @@ import { useDocEmail, useSignerReminder } from './salesDocHooks';
 import type { QpiMailTarget } from './QpiMailPicker';
 import './qpi.css';
 
-const ShipmentDocSendForSignature = lazy(() => import('../core-masters/customer/CustomerEvidenceVaultModal').then(m => ({ default: m.ShipmentDocSendForSignature })));
+const ShipmentDocSendForSignature = preloadable(() => import('../core-masters/customer/CustomerEvidenceVaultModal').then(m => ({ default: m.ShipmentDocSendForSignature })));
+const PRELOAD = [ShipmentDocSendForSignature];
 const QpiMailPicker = lazy(() => import('./QpiMailPicker'));
 
 const partyId = (v: unknown): number | null => (v != null && Number(v) > 0 ? Number(v) : null);
@@ -49,6 +51,7 @@ const placeById = (rows: { dbId: number; state: string; country: string }[]) =>
   new Map(rows.map(p => [p.dbId, placeOf(p)]));
 
 export default function SalesQPI() {
+  useIdlePreload(PRELOAD);
   const toast = useToast();
   const { user: currentUser } = useAuth();
   const myDesignation = currentUser?.employee_designation || currentUser?.designation || '';
