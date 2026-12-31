@@ -557,8 +557,8 @@ function ProductOptBody({ o, withGeneric, noGst, inBox }: { o: ProductMappingOpt
         </span>
       </span>
       {noGst
-        ? <span className="sup-pick-opt__st is-off"><i />{o.offLabel ?? 'No GST rate'}</span>
-        : !inBox && o.active !== undefined && <span className={`sup-pick-opt__st${o.active ? '' : ' is-off'}`}><i />{o.active ? 'Active' : 'Inactive'}</span>}
+        ? <MkPill tone="grey" dot className="sup-pick-opt__st">{o.offLabel ?? 'No GST rate'}</MkPill>
+        : !inBox && o.active !== undefined && <MkPill tone={o.active ? 'green' : 'grey'} dot className="sup-pick-opt__st">{o.active ? 'Active' : 'Inactive'}</MkPill>}
     </>
   );
 }
