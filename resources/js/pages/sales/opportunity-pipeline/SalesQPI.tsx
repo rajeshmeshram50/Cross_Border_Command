@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import '../../../components/ui/DataTable.css';
 import api from '../../../api';
@@ -212,7 +212,17 @@ export default function SalesQPI() {
   const pageRows  = filtered.slice(pageStart, pageStart + rpp);
   useEffect(() => { setPage(1); }, [tab, scope, q]);
 
-  const switchTab = (next: QPITab) => { setTab(next); setScope('international'); setQ(''); };
+  const [swapping, setSwapping] = useState(false);
+  const swapTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(swapTimer.current), []);
+  const flashSwap = () => {
+    setSwapping(true);
+    window.clearTimeout(swapTimer.current);
+    swapTimer.current = window.setTimeout(() => setSwapping(false), 350);
+  };
+  const switchTab = (next: QPITab) => { if (next === tab) return; flashSwap(); setTab(next); setScope('international'); setQ(''); };
+  const switchScope = (next: QPIScope) => { if (next === scope) return; flashSwap(); setScope(next); };
+  const listLoading = (tab === 'quotation' ? loadingQt : loadingPi) || swapping;
 
   const [convertingId, setConvertingId] = useState<number | null>(null);
   const [convertTarget, setConvertTarget] = useState<Quotation | null>(null);
@@ -633,7 +643,7 @@ export default function SalesQPI() {
           list
           ariaLabel="Document type"
           value={scope}
-          onChange={setScope}
+          onChange={switchScope}
           tabs={[
             { key: 'international', label: tab === 'quotation' ? 'International Quotations' : 'International PI', icon: sv(P.globe, 15), count: scopeCounts.international },
             { key: 'domestic', label: tab === 'quotation' ? 'Domestic Quotations' : 'Domestic PI', icon: MasterIcon.home(15, 2.2), count: scopeCounts.domestic },
@@ -641,7 +651,7 @@ export default function SalesQPI() {
         />
 
         <MasterScrollArea>
-          {(tab === 'quotation' ? loadingQt : loadingPi) ? (
+          {listLoading ? (
             <ShimmerTable rows={rpp} cols={tab === 'quotation' ? 8 : 13} />
           ) : totalRows === 0 ? (
             <MasterListEmpty icon={sv(tab === 'quotation' ? QPI_ICO.quotation : QPI_ICO.pi, 30)}
@@ -663,7 +673,7 @@ export default function SalesQPI() {
           pageSize={rpp}
           onPage={setPage}
           onPageSize={(n) => { setRpp(n); setPage(1); }}
-          loading={(tab === 'quotation' ? loadingQt : loadingPi)}
+          loading={listLoading}
         />
 
         {qtMenuFor && (
