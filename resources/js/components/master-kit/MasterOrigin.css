@@ -21,7 +21,7 @@
 .mk-org-card__tick {
   position: absolute; top: 12px; right: 12px; width: 22px; height: 22px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; color: #fff;
-  background: linear-gradient(135deg, var(--mk-teal-400), var(--mk-teal-600)) border-box;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn) border-box;
   box-shadow: 0 3px 8px rgba(var(--mk-teal-rgb), .4);
   opacity: 0; transform: scale(.6); transition: opacity .2s, transform .2s cubic-bezier(.34, 1.56, .64, 1);
 }

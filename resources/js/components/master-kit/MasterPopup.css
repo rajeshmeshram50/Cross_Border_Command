@@ -762,7 +762,7 @@ body.mk-stm-wizard-on .mk-pop-ov:has(> .mk-stm) { z-index: 1080; }
 .mk-stm .mk-choice__d { color: #334155; }
 .mk-stm .mk-choice__pts { gap: 6px; margin: 2px 0 4px; padding: 10px 12px; border: 1px dashed #bdf0f7; border-radius: 12px; background: rgba(236, 254, 255, .6); }
 .mk-stm .mk-choice__pts > span { gap: 8px; color: var(--mk-stm-ink); }
-.mk-stm .mk-choice__pts svg { color: #fff; background: linear-gradient(135deg, #22d3ee, #0891b2); }
+.mk-stm .mk-choice__pts svg { color: #fff; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); }
 
 /* Picked products */
 .mk-stm-sel { display: flex; flex-direction: column; gap: 8px; }
