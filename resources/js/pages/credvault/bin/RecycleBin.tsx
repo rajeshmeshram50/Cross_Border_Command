@@ -58,6 +58,7 @@ export default function RecycleBin() {
 
   const days: number = summary?.retention_days ?? 30;
   const purgeAllowed = !!summary?.purge_allowed;
+  const next: { name: string; days: number } | null = summary?.next_deletion ?? null;
   const canEmpty = !!summary?.can_empty;
 
   const filt = `${tab}|${vault}|${dq}`;
@@ -172,10 +173,12 @@ export default function RecycleBin() {
             ? `Critical Vault items are permanently deleted ${days} days after they are moved to the bin. This period is fixed.`
             : `Items are permanently deleted ${days} days after they are moved to the bin.`}
         </MasterBanner>
-        <MasterKpi tone="teal" icon={<Svg d={I_ALL} />} label="Items in bin" value={summary?.items ?? null} sub="Restorable until purged" />
-        <MasterKpi tone="sky" icon={<Svg d={IC.user} />} label="Deleted by me" value={summary?.deleted_by_me ?? null} sub="Moved to bin by you" />
-        <MasterKpi tone="amber" icon={<Svg d={I_SOON} />} label="Expiring soon" value={summary?.expiring_soon ?? null} sub="Auto-deletes within 7 days" />
-        <MasterKpi tone="rose" icon={<Svg d={I_SHIELD} />} label="Critical items" value={summary?.critical ?? null} sub="High-risk credentials in bin" />
+        <MasterKpi stacked tone="teal" icon={<Svg d={I_ALL} />} label="Items in bin" value={summary?.items ?? null} sub="Restorable until purged" />
+        <MasterKpi stacked tone="sky" icon={<Svg d={IC.user} />} label="Deleted by me" value={summary?.deleted_by_me ?? null} sub="Moved to bin by you" />
+        <MasterKpi stacked tone="amber" icon={<Svg d={I_SOON} />} label="Expiring soon" value={summary?.expiring_soon ?? null} sub="Deleted within 7 days" />
+        <MasterKpi stacked tone="rose" icon={<Svg d={I_SHIELD} />} label="Critical items" value={summary?.critical ?? null} sub="High-risk credentials in bin" />
+        <MasterKpi stacked tone="green" icon={<Svg d={I_CLOCK} />} label="Next deletion" value={next ? `${next.days} ${next.days === 1 ? 'day' : 'days'}` : null}
+          sub={next ? `Deletes ${next.name}` : summary ? 'Bin is empty' : '…'} />
       </div>
 
       <MasterPanel>
@@ -195,6 +198,7 @@ export default function RecycleBin() {
 
       {ask && (
         <ConfirmModal
+          danger
           icon={IC.bin}
           title={ask.kind === 'empty' ? 'Empty the recycle bin?' : 'Delete permanently?'}
           sub="This cannot be undone."
@@ -290,6 +294,7 @@ function RetentionModal({ vault, current: listDays, options, fixed: listFixed, c
     const rows = warn.items;
     return (
       <ConfirmModal
+        danger
         icon={IC.bin}
         title={`Change retention to ${warn.days} days?`}
         sub={`${warn.total} ${warn.total === 1 ? 'credential' : 'credentials'} will be permanently deleted. This cannot be undone.`}

@@ -54,9 +54,10 @@ export function MasterViewMore({ count, onClick }: { count: number; onClick: () 
   return <button type="button" className="mk-vw-more" onClick={onClick}>+{count} more</button>;
 }
 
-/** Risk / status pill in the header (ok = green, warn = amber, bad = red). */
-export function MasterViewStatus({ tone, children }: { tone: 'ok' | 'warn' | 'bad'; children: ReactNode }) {
-  return <span className={`mk-vw-st mk-vw-st--${tone}`}><i />{children}</span>;
+/** Risk / status pill in the header (ok = green, warn = amber, bad = red). `glass`: see-through white pill; the tone (also `high`,
+ *  orange) only colours its dot, and without a tone there is no dot. */
+export function MasterViewStatus({ tone, glass, children }: { children: ReactNode } & ({ tone: 'ok' | 'warn' | 'bad'; glass?: false } | { tone?: 'ok' | 'warn' | 'high' | 'bad'; glass: true })) {
+  return <span className={cx('mk-vw-st', glass && 'is-glass', tone && `mk-vw-st--${tone}`)}>{tone && <i />}{children}</span>;
 }
 
 const initialsOf = (name: string) => name.trim().split(/\s+/).map(w => w[0] ?? '').join('').slice(0, 2).toUpperCase() || '?';
@@ -80,7 +81,9 @@ export function MasterViewContact({ label = 'Contact Person', name, designation,
   );
 }
 
-export function MasterViewDrawer<K extends string>({ icon, code, title, subline, chips, panels, tabs, tab, onTab, footerTitle, footerMeta, footerIcon, actions, width, className, onClose, children }: {
+export function MasterViewDrawer<K extends string>({ icon, code, title, subline, chips, panels, tabs, tab, onTab, footerTitle, footerMeta, footerIcon, actions, width, stacked, className, onClose, children }: {
+  /** Title, second line and pills under each other, without the code tag (put the code in a pill); equal tabs that stay while the content scrolls. */
+  stacked?: boolean;
   /** Icon in the header tile. */
   icon: ReactNode;
   code: string;
@@ -122,19 +125,19 @@ export function MasterViewDrawer<K extends string>({ icon, code, title, subline,
   return createPortal((
     <div className="mk-vw-ov" role="dialog" aria-modal="true" aria-label={`${code} ${title}`}>
       <div className="mk-vw-scrim" />
-      <aside className={cx('mk-vw', className)} style={width ? { width: `min(${width}px, 100vw)` } : undefined}>
+      <aside className={cx('mk-vw', stacked && 'is-stacked', className)} style={width ? { width: `min(${width}px, 100vw)` } : undefined}>
         <header className="mk-vw-hd">
           <div className="mk-vw-hd__top">
             <span className="mk-vw-hd__ico">{icon}</span>
             <div className="mk-vw-hd__t">
               <div className="mk-vw-hd__nm">
-                <span className="mk-vw-hd__id"><em>{TAG}</em><b>{code}</b></span>
+                {!stacked && <span className="mk-vw-hd__id"><em>{TAG}</em><b>{code}</b></span>}
                 <h3 title={title}>{title}</h3>
               </div>
               {(subline || chips) && (
                 <div className="mk-vw-hd__l2">
                   {subline && <span className="mk-vw-hd__cat">{subline}</span>}
-                  {subline && chips && <i className="mk-vw-hd__sep" />}
+                  {subline && chips && !stacked && <i className="mk-vw-hd__sep" />}
                   {chips && <span className="mk-vw-hd__chips">{chips}</span>}
                 </div>
               )}

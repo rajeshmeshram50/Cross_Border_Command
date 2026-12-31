@@ -444,7 +444,7 @@ class SalesPdfController extends Controller
         return ['path' => $path, 'filename' => $filename, 'record' => $record];
     }
 
-    public function publicViewQuotation(int $id)
+    public function publicViewQuotation(Request $request, int $id)
     {
         $quot = Quotation::with([
             'items',
@@ -457,7 +457,7 @@ class SalesPdfController extends Controller
             'salesManager:id,name',
         ])->findOrFail($id);
 
-        $viewData = $this->buildQuotationViewData($quot, true);
+        $viewData = $this->buildQuotationViewData($quot, true, 'QUOTATION DOCUMENT', 'QT', $this->viewContactEmail($request));
         @set_time_limit(180);
         @ini_set('memory_limit', '1024M');
         $pdf = Pdf::loadView('pdf.proforma-invoice', $viewData)
@@ -471,7 +471,7 @@ class SalesPdfController extends Controller
         ]);
     }
 
-    public function publicViewProformaInvoice(int $id)
+    public function publicViewProformaInvoice(Request $request, int $id)
     {
         $pi = ProformaInvoice::with([
             'items',
@@ -484,7 +484,7 @@ class SalesPdfController extends Controller
             'salesManager:id,name',
         ])->findOrFail($id);
 
-        $viewData = $this->buildQuotationViewData($pi, true, 'PROFORMA INVOICE', 'PI');
+        $viewData = $this->buildQuotationViewData($pi, true, 'PROFORMA INVOICE', 'PI', $this->viewContactEmail($request));
         @set_time_limit(180);
         @ini_set('memory_limit', '1024M');
         $pdf = Pdf::loadView('pdf.proforma-invoice', $viewData)
@@ -531,7 +531,7 @@ class SalesPdfController extends Controller
 
         RateLimiter::hit($rateLimitKey, $decaySeconds);
 
-        return $this->sendSalesDocumentEmail(
+        $response = $this->sendSalesDocumentEmail(
             $request,
             $quot,
             kind: 'Quotation',
@@ -539,6 +539,10 @@ class SalesPdfController extends Controller
             docLabel: 'QT',
             filenamePrefix: 'Quotation',
         );
+        if ($response->isSuccessful()) {
+            \App\Support\SalesActivity::salesDoc($user, 'qtnsent', $quot, "Quotation {$quot->code} sent by email");
+        }
+        return $response;
     }
 
     public function emailProformaInvoice(Request $request, int $id): JsonResponse
@@ -620,7 +624,7 @@ class SalesPdfController extends Controller
         $pdf->save($pdfPath);
 
         try {
-            $this->buildAndSendSalesDocEmail($record, $kind, $docLabel, $to, $pdfPath, $pdfFilename);
+            $this->buildAndSendSalesDocEmail($record, $kind, $docLabel, $to, $pdfPath, $pdfFilename, $buyerContactEmail);
         } catch (\Throwable $e) {
             @unlink($pdfPath);
             Log::error('Sales document email failed', [
@@ -654,7 +658,7 @@ class SalesPdfController extends Controller
         ]);
     }
 
-    public function buildAndSendSalesDocEmail($record, string $kind, string $docLabel, string $to, string $pdfPath, string $pdfFilename): void
+    public function buildAndSendSalesDocEmail($record, string $kind, string $docLabel, string $to, string $pdfPath, string $pdfFilename, ?string $buyerContactEmail = null): void
     {
         $branch    = $record->branch;
         $firstItem = $record->items->first();
@@ -679,7 +683,7 @@ class SalesPdfController extends Controller
         $viewUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute(
             $viewRouteName,
             now()->addDays(60),
-            ['id' => $record->id],
+            $this->viewRouteParams($record, $buyerContactEmail),
         );
 
         $resolvedCurrency = (string) ($record->currency
@@ -1097,7 +1101,7 @@ class SalesPdfController extends Controller
         $viewUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute(
             $viewRouteName,
             now()->addDays(60),
-            ['id' => $record->id],
+            $this->viewRouteParams($record, $buyerContactEmail),
         );
 
         $resolvedCurrency = (string) ($record->currency
@@ -1191,6 +1195,19 @@ class SalesPdfController extends Controller
         }
 
         return $bytes;
+    }
+
+    /** Signed View URL params; the chosen contact is inside the signature, so it cannot be swapped. */
+    private function viewRouteParams($record, ?string $buyerContactEmail): array
+    {
+        $params = ['id' => $record->id];
+        if ($buyerContactEmail) $params['contact'] = $buyerContactEmail;
+        return $params;
+    }
+
+    private function viewContactEmail(Request $request): ?string
+    {
+        return trim((string) $request->query('contact', '')) ?: null;
     }
 
     private function buildQuotationViewData($q, bool $withSignature, string $pdfTitle = 'QUOTATION DOCUMENT', string $docLabelShort = 'QT', ?string $buyerContactEmail = null): array

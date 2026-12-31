@@ -1,7 +1,5 @@
 /* Supplier Map Product / Map Service popups: only what differs from the Product module's .apm-sup-* popup. */
 
-/* A header icon given as an icon-font glyph. */
-.sup-map .mk-pop-hd__ico i { font-size: 20px; line-height: 1; }
 /* Its first field spans the row. */
 .sup-map--form .sup-map-span { grid-column: 1 / -1; min-width: 0; }
 
@@ -24,9 +22,9 @@
 .sup-pick:hover:not(:disabled) { border-color: #c4e3ec; background: #fff; }
 .sup-pick.is-open { border-color: #22d3ee; background: #fff; box-shadow: 0 0 0 3px rgba(34, 211, 238, .16); }
 .sup-pick:disabled { cursor: default; opacity: .7; }
-.sup-pick__ph { flex: 1; color: #9fb0bf; font: 600 12.5px/1 var(--font-sans); }
+.sup-pick__ph { flex: 1; color: #9fb0bf; font: 700 11.5px/1.2 var(--font-sans); }
 .sup-pick__val { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
-.sup-pick__val b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0c2c3a; font: 800 12.5px/1.25 var(--font-sans); }
+.sup-pick__val b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0f172a; font: 650 11.5px/1.25 var(--font-sans); }
 /* Picked product: drawn like its list row (image, name, code · HSN · GST · segment, status), a smaller image. */
 .sup-pick__val--rich { gap: 12px; }
 .sup-pick__val--rich .sup-pick-opt__th { width: 38px; height: 38px; border-radius: 9px; }
@@ -35,14 +33,15 @@
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  height: 17px;
+  height: 21px;
   padding: 0 6px;
   border: 1px solid #a5f3fc;
   border-radius: 5px;
   background: #ecfeff;
   color: #0e7490;
-  font: 800 9.5px/1 var(--font-sans);
+  font: 700 10px/1 var(--font-sans);
 }
+.sup-pick__code { font-weight: 800; }
 .sup-pick.is-invalid { border-color: #f87171; }
 .sup-pick__chev {
   width: 26px;
@@ -57,7 +56,7 @@
   color: #0891b2;
   transition: transform .2s ease, background-color .2s ease;
 }
-.sup-pick__chev svg { width: 12px; height: 12px; }
+.sup-pick__chev svg { width: 14px; height: 14px; }
 .sup-pick:hover:not(:disabled) .sup-pick__chev { background: #cffafe; }
 .sup-pick.is-open .sup-pick__chev { transform: rotate(180deg); }
 
@@ -90,7 +89,7 @@
   border-radius: 999px;
   background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   color: #fff;
-  font: 800 9px/16px var(--font-sans);
+  font: 800 10px/16px var(--font-sans);
 }
 .sup-seg__more {
   flex-shrink: 0;
@@ -98,15 +97,15 @@
   align-items: center;
   justify-content: center;
   min-width: 24px;
-  height: 22px;
+  height: 24px;
   padding: 0 7px;
   border-radius: 999px;
   background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   color: #fff;
-  font: 900 10.5px/1 var(--font-sans);
+  font: 700 10px/1 var(--font-sans);
 }
 
-.sup-seg-grp { padding: 8px 8px 4px; color: #0e7490; font: 800 9.5px/1 var(--font-sans); letter-spacing: .7px; text-transform: uppercase; }
+.sup-seg-grp { padding: 8px 8px 4px; color: #0e7490; font: 700 10px/1 var(--font-sans); letter-spacing: .8px; text-transform: uppercase; }
 .sup-seg-opt {
   width: 100%;
   display: flex;
@@ -124,13 +123,9 @@
 .sup-seg-opt.is-off,
 .sup-pick-opt.is-off { opacity: .5; cursor: not-allowed; }
 .sup-seg-opt.is-dim { opacity: .5; }
-/* A picked Supplier Type that serves a mapped service: stays ticked, cannot be unticked. */
-.sup-seg-opt.is-held { cursor: not-allowed; }
-.sup-seg-opt.is-held .sup-seg-box { opacity: .6; }
-.sup-seg-opt.is-sub { padding-left: 22px; }
 .sup-seg-box {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -140,30 +135,33 @@
   background: #fff;
   color: transparent;
 }
-.sup-seg-box svg { width: 10px; height: 10px; }
+.sup-seg-box svg { width: 11px; height: 11px; }
 .sup-seg-opt.is-on .sup-seg-box { border-color: transparent; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff; }
 .sup-seg-code {
   flex-shrink: 0;
-  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 8px;
   border: 0;
   border-radius: 6px;
   background: #d5f5fb;
   color: #0e7490;
-  font: 800 10.5px/1.2 "Geist Mono", ui-monospace, monospace;
+  font: 700 10px/1 var(--font-sans);
 }
-.sup-seg-opt__t { flex: 1; min-width: 0; overflow: hidden; color: #0f172a; font: 600 12.5px/1.2 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
-.sup-seg-opt.is-on .sup-seg-opt__t { color: #0c2c3a; font-weight: 800; }
+.sup-seg-opt__t { flex: 1; min-width: 0; overflow: hidden; color: #1e293b; font: 700 11.5px/1.2 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
+.sup-seg-opt.is-on .sup-seg-opt__t { color: #0c2c3a; }
 .sup-seg-reg {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  height: 20px;
+  height: 24px;
   padding: 0 8px;
   border: 1px solid #a7f3d0;
   border-radius: 999px;
   background: #ecfdf5;
   color: #047857;
-  font: 800 9.5px/1 var(--font-sans);
+  font: 700 10.5px/1 var(--font-sans);
   white-space: nowrap;
 }
 .sup-seg-reg.is-hi { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
@@ -213,8 +211,9 @@
   color: #0891b2;
   transition: border-color .15s, box-shadow .15s, background .15s;
 }
-.sup-pick-panel__search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: #0f172a; font: 500 12.5px var(--font-sans); }
-.sup-pick-panel__search input::placeholder { color: #9fb0bf; font-weight: 600; }
+.sup-pick-panel__search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: #0f172a; font: 600 12px var(--font-sans); }
+.sup-pick-panel__search input::placeholder { color: #9fb0bf; font-weight: 500; }
+.sup-pick-panel__search svg { width: 13px; height: 13px; }
 .sup-pick-panel__list { flex: 1; overflow: auto; padding: 0 6px 6px; scrollbar-width: thin; }
 .sup-pick-panel__empty { padding: 16px; text-align: center; color: #94a3b8; font: 600 12px var(--font-sans); }
 
@@ -236,8 +235,8 @@
 .sup-pick-opt.is-on { background: #ecfeff; }
 .sup-pick-opt__th {
   position: relative;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -249,10 +248,11 @@
   color: #0891b2;
 }
 .sup-pick-opt__th img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.sup-pick-opt__th svg { width: 15px; height: 15px; }
 .sup-pick-opt__tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.sup-pick-opt__tx b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0c2c3a; font: 800 12.5px/1.25 var(--font-sans); }
-.sup-pick-opt__gen { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0e7490; font: 600 11px/1.2 var(--font-sans); }
-.sup-pick-opt__meta { display: flex; align-items: center; gap: 6px; color: #64748b; font: 600 10px/1 var(--font-sans); white-space: nowrap; }
+.sup-pick-opt__tx b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1e293b; font: 700 11.5px/1.25 var(--font-sans); }
+.sup-pick-opt__gen { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0e7490; font: 600 10.5px/1.2 var(--font-sans); }
+.sup-pick-opt__meta { display: flex; align-items: center; gap: 6px; color: #64748b; font: 500 10.5px/1 var(--font-sans); white-space: nowrap; }
 .sup-pick-opt__meta em { font-style: normal; font-weight: 800; color: #334155; }
 .sup-pick-opt__meta i { width: 3px; height: 3px; border-radius: 50%; background: #94a3b8; }
 .sup-pick-opt__st { flex-shrink: 0; }
@@ -279,19 +279,21 @@
 .sup-map-both { display: flex; flex-direction: column; gap: 8px; }
 
 /* Mapped table: Supplier's own money cells. */
-.sup-map .sup-map-amt { color: #0f172a; font: 700 12px/1.2 var(--font-sans); white-space: nowrap; }
-.sup-map .sup-map-tot { color: #0e7490; font: 800 12.5px/1.2 var(--font-sans); white-space: nowrap; }
+.sup-map .sup-map-amt { color: #0f172a; font: 700 11.5px/1.2 var(--font-sans); white-space: nowrap; }
+.sup-map .sup-map-tot { color: #0e7490; font: 800 11.5px/1.2 var(--font-sans); white-space: nowrap; }
 .sup-map .sup-map-gst {
   display: inline-flex;
-  padding: 3px 9px;
+  align-items: center;
+  height: 20px;
+  padding: 0 9px;
   border: 1px solid #bfe9f1;
   border-radius: 999px;
   background: #ecfeff;
   color: #0e7490;
-  font: 700 11px/1 var(--font-sans);
+  font: 700 10px/1 var(--font-sans);
 }
 /* Hazardous badge: red in the Map tables; the Product list keeps its amber. */
-.sup-map .sup-map-gv { display: block; margin-top: 4px; color: #64748b; font: 600 10.5px/1 var(--font-sans); white-space: nowrap; }
+.sup-map .sup-map-gv { display: block; margin-top: 4px; color: #64748b; font: 500 10.5px/1 var(--font-sans); white-space: nowrap; }
 .sup-map .prd-lact svg { width: 15.5px; height: 15.5px; }
 
 :is(.sup-map, .sup-pick-panel) .sup-map-svctype {
@@ -302,7 +304,7 @@
   padding: 0 11px;
   border: 1px solid;
   border-radius: 999px;
-  font: 800 10.5px/1 var(--font-sans);
+  font: 700 10.5px/1 var(--font-sans);
   white-space: nowrap;
 }
 :is(.sup-map, .sup-pick-panel) .sup-map-svctype i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -324,15 +326,14 @@
 
 /* The picker panel is portalled outside .sup-map, so these rules also name .sup-pick-panel. */
 .sup-pick-opt--svc .sup-pick-opt__th {
-  width: 46px;
-  height: 46px;
+  width: 40px;
+  height: 40px;
   border: 0;
-  border-radius: 13px;
-  background: linear-gradient(135deg, #22d3ee 0%, #0891b2 60%, #0e7490 100%);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   color: #fff;
   box-shadow: 0 8px 18px -8px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .35);
 }
-.sup-pick-opt--svc .sup-pick-opt__th svg { width: 21px; height: 21px; }
 /* Service picker panel: rounded rows; hover lifts the row with a teal tint, edge and left bar. */
 .sup-pick-panel--svc .sup-pick-panel__list { padding: 4px 8px 8px; }
 .sup-pick-opt.sup-pick-opt--svc {
@@ -361,10 +362,10 @@
 .sup-pick-opt.sup-pick-opt--svc.is-on { border-color: #a5f3fc; background: #ecfeff; }
 .sup-pick-opt.sup-pick-opt--svc:is(:hover, .is-on)::before { opacity: 1; }
 .sup-pick-opt--svc .sup-pick-opt__tx { gap: 4px; }
-.sup-pick-opt--svc .sup-pick-opt__tx b { color: #0b2a36; font-size: 13.5px; }
-.sup-pick-opt--svc .sup-pick-opt__meta { gap: 8px; margin-top: 1px; color: #7b8fa3; font-size: 10.5px; }
+.sup-pick-opt--svc .sup-pick-opt__tx b { color: #0b2a36; }
+.sup-pick-opt--svc .sup-pick-opt__meta { gap: 8px; margin-top: 1px; color: #7b8fa3; }
 .sup-pick-opt--svc .sup-pick-opt__meta em { color: #0f172a; }
-.sup-pick-opt--svc .sup-pick-opt__code { height: 19px; padding: 0 7px; border-radius: 6px; background: linear-gradient(135deg, #ecfeff, #cffafe); }
+.sup-pick-opt--svc .sup-pick-opt__code { padding: 0 7px; border-radius: 6px; background: linear-gradient(135deg, #ecfeff, #cffafe); }
 [data-bs-theme="dark"] .sup-pick-opt.sup-pick-opt--svc { border-bottom-color: rgba(255, 255, 255, .06); }
 [data-bs-theme="dark"] .sup-pick-opt.sup-pick-opt--svc:hover { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); box-shadow: 0 10px 22px -16px rgba(0, 0, 0, .8); }
 [data-bs-theme="dark"] .sup-pick-opt.sup-pick-opt--svc.is-on { border-color: rgba(34, 211, 238, .38); background: rgba(34, 211, 238, .12); }
@@ -379,5 +380,5 @@
 [data-bs-theme="dark"] .sup-seg-ft__clr:hover:not(:disabled) { border-color: rgba(34, 211, 238, .5); background: rgba(34, 211, 238, .12); }
 [data-bs-theme="dark"] .sup-pick-panel__search:focus-within { border-color: #22d3ee; background: rgba(255, 255, 255, .06); }
 
-.sup-map-uom { font: 600 11.5px/1.3 'DM Sans', sans-serif; color: #334155; }
+.sup-map-uom { font: 700 11.5px/1.3 'DM Sans', sans-serif; color: #334155; }
 [data-bs-theme="dark"] .sup-map-uom { color: #cbd5e1; }

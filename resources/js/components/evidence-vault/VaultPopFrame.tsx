@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { MkPill, type MkTone } from '../master-kit/MasterCells';
 import { MasterPopupFooter, MasterPopupHeader } from '../master-kit/MasterPopup';
 import { VAULT_POPUP_Z } from './vaultConfig';
 import './evidence-vault.css';
 
 export type VaultPopTone = 'ok' | 'warn' | 'dec' | 'bad';
+
+export const VAULT_POP_TONE: Record<VaultPopTone, MkTone> = { ok: 'green', warn: 'amber', dec: 'crimson', bad: 'red' };
 
 type Props = {
   icon: ReactNode;
@@ -57,7 +60,7 @@ export function VaultPopFrame(p: Props) {
           icon={p.icon}
           title={p.title}
           sub={p.sub}
-          actions={p.badge && <span className={`evv-trk-badge is-${p.badge.tone}`}><i />{p.badge.label}</span>}
+          actions={p.badge && <MkPill tone={VAULT_POP_TONE[p.badge.tone]} dot>{p.badge.label}</MkPill>}
           onClose={p.onClose}
         />
         <div className="mk-pop-bd"><div className="mk-pop-form">{p.children}</div></div>

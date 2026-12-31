@@ -202,7 +202,7 @@ export default function AccessRequests() {
       render: x => <NameCell row={{ name: x.credential?.name ?? 'Deleted credential' }} typeIcon={x.credential ? typeOf(x.credential.type)?.icon : undefined} sub={<MkClip text={credSub(x)} max={28} />} /> },
     { key: 'by', label: 'Requested By', width: 160, align: 'left',
       render: x => <PersonCell name={x.requester.is_me ? 'You' : x.requester.name} initials={x.requester.initials}><MkLine><MkClip text={roleLine(x)} max={22} /></MkLine></PersonCell> },
-    { key: 'reason', label: 'Reason', width: 136, align: 'left', render: x => <MkLine><MkClip text={x.reason || '—'} max={26} /></MkLine> },
+    { key: 'reason', label: 'Reason', width: 136, align: 'left', render: x => <MkLine><MkClip text={x.reason || '—'} max={20} /></MkLine> },
     { key: 'win', label: 'Access Window', width: 92, render: x => <MkPill icon={<Svg d={I.clock} />}>{x.duration_label}</MkPill> },
     { key: 'admin', label: 'Vault Admin', width: 168, align: 'left', render: x => <Approver st={x.admin} role="Vault Admin" waitTxt="Not required" anyName="Any Branch Admin" /> },
     { key: 'mgr', label: 'Reporting Manager', width: 168, align: 'left',

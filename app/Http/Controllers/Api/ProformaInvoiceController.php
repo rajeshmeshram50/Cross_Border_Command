@@ -34,9 +34,9 @@ class ProformaInvoiceController extends Controller
         $q = ProformaInvoice::query()
             ->with([
                 'customer:id,customer_code,company_name',
-                'customer.primaryAddress:id,customer_id,city,state,country',
+                'customer.primaryAddress:id,customer_id,city,state,country,cp_name',
                 'consignee:id,consignee_code,company_name,customer_id,same_as_customer',
-                'consignee.primaryAddress:id,consignee_id,city,state,country',
+                'consignee.primaryAddress:id,consignee_id,city,state,country,cp_name',
                 'lead:id,opp_code,lead_stage_id,won_at',
                 'sourceQuotation:id,code',
                 'salesManager:id,name',
@@ -254,6 +254,8 @@ class ProformaInvoiceController extends Controller
 
             return $pi->fresh(['items']);
         });
+
+        \App\Support\SalesActivity::salesDoc($user, 'pi', $row, "PI {$row->code} created" . ($row->customer_name ? " for {$row->customer_name}" : ''), "pi:{$row->id}:created");
 
         return response()->json(['status' => true, 'data' => $row], 201);
     }
@@ -677,6 +679,8 @@ class ProformaInvoiceController extends Controller
 
             return $pi->fresh(['items']);
         });
+
+        \App\Support\SalesActivity::salesDoc($user, 'pi', $pi, "Quotation {$qt->code} converted to PI {$pi->code}", "pi:{$pi->id}:created");
 
         return response()->json(['status' => true, 'data' => $pi], 201);
     }

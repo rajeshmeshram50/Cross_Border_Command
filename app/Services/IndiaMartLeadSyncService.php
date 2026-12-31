@@ -137,7 +137,14 @@ class IndiaMartLeadSyncService
                     $payload['branch_id']  = $this->resolveSyncBranchId($triggeredBy);
                     $payload['opp_code']   = $this->nextOppCode($client->id, $payload['branch_id']);
                     $payload['created_by'] = $triggeredBy?->id;
-                    Lead::create($payload);
+                    $created = Lead::create($payload);
+                    \App\Support\SalesActivity::log($triggeredBy, 'lead', [
+                        'lead'       => $created,
+                        'detail'     => 'Lead generated (' . ($created->query_type ?: 'Manual') . ' · ' . ($created->platform ?: 'IndiaMart') . ' sync)',
+                        'actor_name' => $triggeredBy ? null : 'System',
+                        'actor_role' => $triggeredBy ? null : 'IndiaMart sync',
+                        'source_key' => "lead:{$created->id}:created",
+                    ]);
                     $stats['created']++;
                 }
                 if (!$qualified) $stats['disqualified']++;

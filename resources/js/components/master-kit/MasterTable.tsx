@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import ScrollShield from '../ScrollShield';
+import { MasterIcon } from './MasterIcon';
 import './tokens.css';
 import './MasterTable.css';
 
@@ -188,4 +189,72 @@ export function MasterListEmpty({ icon, title, children, className }: { icon: Re
 
 export function MasterListEmptyAction({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return <button type="button" className="mk-lempty__act" onClick={onClick}>{children}</button>;
+}
+
+/* ── Day-wise activity timeline (instead of a table) ── */
+/** Holds the MasterDay groups; goes inside a MasterScrollArea. */
+export function MasterDays({ children }: { children: ReactNode }) {
+  return <div className="mk-days">{children}</div>;
+}
+
+/** One day: a bar that stays on top while its MasterDayEvent rows scroll. `end`: right side, e.g. an MkPill with the count. */
+export function MasterDay({ label, date, end, children }: { label: ReactNode; date?: ReactNode; end?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="mk-day">
+      <div className="mk-day__hd">
+        <span className="mk-day__ico">{MasterIcon.calendar(13)}</span>
+        <b>{label}</b>
+        {date && <small>{date}</small>}
+        {end && <span className="mk-day__end">{end}</span>}
+      </div>
+      <div className="mk-day__list">{children}</div>
+    </section>
+  );
+}
+
+/** One event: time, icon on the line, and a card with who did what. */
+export function MasterDayEvent({ time, seconds, icon, critical, avatar, mine, title, tag, end, badge, note, meta, code }: {
+  time: string; seconds?: string; icon: ReactNode;
+  /** A ring around the icon. */
+  critical?: boolean;
+  /** Initials of the person. */
+  avatar: string;
+  /** The logged-in user's own event: darker avatar. */
+  mine?: boolean;
+  /** Sentence; put names in <b> and the record's code in <em>. */
+  title: ReactNode;
+  /** After the sentence, e.g. the person's role. */
+  tag?: ReactNode;
+  /** Right end of the first line, e.g. the severity pill. */
+  end?: ReactNode;
+  /** Start of the second line: the action. */
+  badge?: ReactNode;
+  note?: string;
+  meta?: { icon: ReactNode; text: string }[];
+  code?: string;
+}) {
+  return (
+    <div className="mk-ev">
+      <span className="mk-ev__time">{time}{seconds && <small>{seconds}</small>}</span>
+      <span className={cx('mk-ev__node', critical && 'is-critical')}>{icon}</span>
+      <div className="mk-ev__card">
+        <span className={cx('mk-ev__av', mine && 'is-me')} aria-hidden="true">{avatar}</span>
+        <div className="mk-ev__b">
+          <div className="mk-ev__l">
+            <p>{title}</p>
+            {tag}
+            {end && <span className="mk-ev__end">{end}</span>}
+          </div>
+          <div className="mk-ev__l">
+            {badge}
+            <span className="mk-ev__note" title={note}>{note}</span>
+            <span className="mk-ev__meta">
+              {meta?.map(m => <span key={m.text}>{m.icon}{m.text}</span>)}
+              {code && <i>{code}</i>}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }

@@ -16,8 +16,12 @@ export function MasterFormGrid({ cols = 3, className, children }: { cols?: 1 | 2
   return <div className={cx(`mk-grid-${cols}`, className)}>{children}</div>;
 }
 
-export function MasterField({ label, required, hint, badge, error, onAdd, addTitle, addLoading, count, fieldKey, extra, className, children }: {
+export function MasterField({ label, required, hint, badge, error, onAdd, addTitle, addLoading, count, fieldKey, extra, icon, auto, className, children }: {
   label: ReactNode;
+  /** Icon inside the box, before the value (input, dropdown, date or read-only box). */
+  icon?: ReactNode;
+  /** The system fills this value (put a MasterAutoInput inside): "Auto" after the label, and a grey dashed box with a lock at its end. */
+  auto?: boolean;
   required?: boolean;
   hint?: ReactNode;
   badge?: string;
@@ -33,9 +37,9 @@ export function MasterField({ label, required, hint, badge, error, onAdd, addTit
 }) {
   useMasterFormLock(!!addLoading);
   return (
-    <div className={cx('mk-f', error && 'has-error', className)} data-field={fieldKey}>
+    <div className={cx('mk-f', error && 'has-error', auto && 'is-auto', className)} data-field={fieldKey}>
       <span className="mk-f__label">
-        {label}{required && <span className="mk-f__req">*</span>}{badge && <span className="mk-f__badge">{badge}</span>}
+        {label}{required && <span className="mk-f__req">*</span>}{badge && <span className="mk-f__badge">{badge}</span>}{auto && <span className="mk-f__auto">{MasterIcon.lock(9, 2.6)}Auto</span>}
         {onAdd && (
           <button
             type="button"
@@ -50,13 +54,14 @@ export function MasterField({ label, required, hint, badge, error, onAdd, addTit
         {extra}
       </span>
       {count ? (
-        <div className="mk-f__box">
+        <div className={cx('mk-f__box', !!icon && 'mk-f__wi')}>
+          {icon && <span className="mk-f__ic" aria-hidden="true">{icon}</span>}
           {children}
           <span className={cx('mk-f__count', count.len >= count.max && 'is-full')}>
             <b>{count.len.toLocaleString('en-IN')}</b>/<b>{count.max.toLocaleString('en-IN')}</b>
           </span>
         </div>
-      ) : children}
+      ) : icon ? <div className="mk-f__wi"><span className="mk-f__ic" aria-hidden="true">{icon}</span>{children}{auto && <span className="mk-f__lock" aria-hidden="true">{MasterIcon.lock(11, 2.4)}</span>}</div> : children}
       {error && <span className="mk-f__error"><i className="ri-error-warning-line" /> {error}</span>}
     </div>
   );
@@ -116,8 +121,10 @@ export function MasterAutoInput({ value, note, tag = 'AUTO', dot, label, placeho
   );
 }
 
-export function MasterFieldNote({ tone = 'info', icon, children }: { tone?: 'info' | 'ok' | 'error'; icon?: ReactNode; children: ReactNode }) {
-  return <span className={cx('mk-f__note', `is-${tone}`)}>{icon}{children}</span>;
+/** `box`: a full-width line in a light dashed box; put the important words in <b>. `title`: a red warning box with an icon tile, this heading and the text under it. */
+export function MasterFieldNote({ tone = 'info', icon, box, title, children }: { tone?: 'info' | 'ok' | 'error'; icon?: ReactNode; box?: boolean; title?: ReactNode; children: ReactNode }) {
+  if (title) return <div className="mk-f__alert" role="alert"><span className="mk-f__alert-ico">{icon}</span><span><b>{title}</b>{children}</span></div>;
+  return <span className={cx('mk-f__note', `is-${tone}`, box && 'is-box')}>{icon}{children}</span>;
 }
 
 export function MasterTextarea({ className, ...rest }: ComponentProps<'textarea'>) {
@@ -144,9 +151,10 @@ export function MasterPriceInput({ currency, currencies, onCurrency, ...rest }: 
   );
 }
 
-/** `iconStart`: the calendar icon before the date, and no clear button (for a required date). */
-export function MasterDateField({ iconStart, ...props }: ComponentProps<typeof MasterDatePicker> & { iconStart?: boolean }) {
-  return <div className={cx('mk-date', iconStart && 'is-start')}><MasterDatePicker {...props} /></div>;
+/** `iconStart`: the calendar icon before the date, and no clear button (for a required date).
+ *  `chevron`: also a dropdown arrow at the end; as tall as a MasterSegment beside it. */
+export function MasterDateField({ iconStart, chevron, ...props }: ComponentProps<typeof MasterDatePicker> & { iconStart?: boolean; chevron?: boolean }) {
+  return <div className={cx('mk-date', (iconStart || chevron) && 'is-start', chevron && 'is-chev')}><MasterDatePicker {...props} /></div>;
 }
 
 const DOCS = {

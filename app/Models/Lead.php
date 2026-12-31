@@ -29,7 +29,7 @@ class Lead extends Model
 
         'salesperson_id', 'customer_id', 'consignee_id', 'lead_ack_reason_id',
 
-        'won_at',
+        'won_at', 'won_by',
         'remark', 'price', 'created_by',
     ];
 

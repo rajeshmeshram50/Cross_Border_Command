@@ -35,7 +35,7 @@
   flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
   height: 20px; padding: 0 10px; border-radius: 999px; white-space: nowrap;
   font-size: 9.5px; font-weight: 800; line-height: 1; letter-spacing: -.264px; color: #fff;
-  background: linear-gradient(135deg, var(--mk-teal-400), var(--mk-teal-600));
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   box-shadow: 0 4px 10px -4px rgba(var(--mk-teal-rgb), .6);
 }
 
@@ -399,7 +399,7 @@
 .mk-stm-sup .mk-pick__one { flex: 1 1 auto; }
 /* The tick's place is kept on every row, so the pills line up. */
 .mk-stm-sups .mk-pick__opt:not(.is-on)::after { content: ''; flex: 0 0 18px; }
-.mk-stm-sups .mk-pick__tick { width: 18px; height: 18px; background: linear-gradient(135deg, #22d3ee, #0891b2); box-shadow: none; }
+.mk-stm-sups .mk-pick__tick { width: 18px; height: 18px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: none; }
 [data-bs-theme="dark"] .mk-stm-sups { border-color: rgba(34, 211, 238, .25); }
 [data-bs-theme="dark"] .mk-stm-sups .mk-pick__list { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
 [data-bs-theme="dark"] .mk-pick__menu.mk-stm-sups .mk-pick__search { border-color: var(--mk-d-field-line); background: var(--mk-d-field); }

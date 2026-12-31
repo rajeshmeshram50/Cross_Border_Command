@@ -303,6 +303,12 @@ class CustomerController extends Controller
 
         $row = CustomerForm::create($data, $user, $clientId, $branchId);
 
+        \App\Support\SalesActivity::log($user, 'custadd', ['record' => $row, 'detail' => "Customer {$row->company_name} added", 'source_key' => "cust:{$row->id}:created"]);
+        if (\App\Support\SalesActivity::isNonCompliant($row)) {
+            \App\Support\SalesActivity::log($user, 'noncomp', ['record' => $row,
+                'detail' => trim('Non Compliant: ' . implode(', ', array_filter([$row->classification, $row->risk_level ? "{$row->risk_level} risk" : null])))]);
+        }
+
         return response()->json(['data' => $this->shape($row)], 201);
     }
 
@@ -374,6 +380,8 @@ class CustomerController extends Controller
             return $denial;
         }
 
+        $wasNonCompliant = \App\Support\SalesActivity::isNonCompliant($customer);
+
         $row = DB::transaction(function () use ($customer, $data, $orphanUploads, $confirmDocRemoval) {
             if ($confirmDocRemoval && $orphanUploads->isNotEmpty()) {
                 foreach ($orphanUploads as $u) {
@@ -418,6 +426,12 @@ class CustomerController extends Controller
             ->where('customer_id', $row->id)
             ->where('same_as_customer', true)
             ->update(['gst_applicable' => $row->gst_applicable, 'gst_number' => $row->gst_number, 'tin' => $row->tin]);
+
+        \App\Support\SalesActivity::log($user, 'custupd', ['record' => $row, 'detail' => "Customer {$row->company_name} updated"]);
+        if (!$wasNonCompliant && \App\Support\SalesActivity::isNonCompliant($row)) {
+            \App\Support\SalesActivity::log($user, 'noncomp', ['record' => $row,
+                'detail' => trim('Non Compliant: ' . implode(', ', array_filter([$row->classification, $row->risk_level ? "{$row->risk_level} risk" : null])))]);
+        }
 
         // primaryAddress / addresses were loaded at the end of the save (inside the transaction).
         return response()->json(['data' => $this->shape($row->loadCount(['consignees', 'bankAccounts', 'gstScrutiny']))]);
@@ -501,6 +515,9 @@ class CustomerController extends Controller
         DB::transaction(function () use ($consignees, $customer) {
             foreach ($consignees as $cn) ConsigneeLinks::map($cn, $customer);
         });
+        foreach ($consignees as $cn) {
+            \App\Support\SalesActivity::log($user, 'cnmap', ['record' => $cn, 'detail' => "Consignee {$cn->company_name} mapped to {$customer->company_name}"]);
+        }
 
         return $this->mappedConsignees($request, $customer, $consignees->count() . ' consignee(s) mapped to ' . $customer->company_name . '.');
     }

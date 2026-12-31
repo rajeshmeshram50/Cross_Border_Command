@@ -14,8 +14,8 @@
   min-height: 18px;
   margin: 0;
   color: #45707f;
-  font: 800 9.5px/18px var(--font-sans);
-  letter-spacing: .07em;
+  font: 700 10px/18px var(--font-sans);
+  letter-spacing: .8px;
   text-transform: uppercase;
 }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-req { margin-left: 0; color: #e11d48; }
@@ -42,8 +42,8 @@
 .avm-wa-switch__track {
   position: relative;
   flex-shrink: 0;
-  width: 42px;
-  height: 24px;
+  width: 40px;
+  height: 22px;
   border-radius: 999px;
   background: linear-gradient(180deg, #e2e8f0, #cbd5e1);
   box-shadow: inset 0 1px 3px rgba(15, 23, 42, .18);
@@ -54,8 +54,8 @@
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -156,10 +156,15 @@
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-auto .avm-input.avm-auto-input:placeholder-shown { border-color: #dfeaf0; background: #f6fafb; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-auto .avm-input.avm-auto-input::placeholder { color: #94a3b8; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-auto-pill {
-  padding: 3px 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 17px;
+  padding: 0 8px;
   background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
-  font-size: 8.5px;
-  letter-spacing: .1em;
+  box-shadow: 0 3px 8px rgba(8, 145, 178, .35);
+  font: 700 8.5px/1.2 var(--font-sans);
+  letter-spacing: .05em;
 }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-auto:has(.avm-auto-input:placeholder-shown) .avm-auto-pill { background: #cbd5e1; }
 
@@ -180,7 +185,6 @@
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-auto:has(.avm-auto-input:placeholder-shown) .avm-auto-pill { background: rgba(255, 255, 255, .14); }
 
 /* ══ Section cards ══ */
-.avm-body .mk-pop-card__ico i { font-size: 14px; line-height: 1; }
 .svw-sec-body { display: flex; flex-direction: column; gap: 8px; }
 
 
@@ -222,27 +226,27 @@
   max-width: 300px;
   overflow: hidden;
   color: #0f172a;
-  font: 700 12px/1.3 var(--font-sans);
+  font: 700 11.5px/1.3 var(--font-sans);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.svw-idate { color: #0f2b3d; font: 700 12px/1.3 var(--font-sans); white-space: nowrap; }
-.svw-mono { color: #334155; font: 600 11.5px/1.3 "Geist Mono", ui-monospace, monospace; white-space: nowrap; }
-.svw-file { display: inline-block; max-width: 220px; overflow: hidden; color: #334155; font: 600 12px/1.3 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.svw-idate { color: #0f2b3d; font: 700 11.5px/1.3 var(--font-sans); white-space: nowrap; }
+.svw-mono { color: #334155; font: 600 11.5px/1.3 var(--font-sans); white-space: nowrap; }
+.svw-file { display: inline-block; max-width: 220px; overflow: hidden; color: #334155; font: 600 11.5px/1.3 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .svw-file.is-link { color: #0891b2; text-decoration: underline; text-underline-offset: 2px; }
 
 /* Issuing authority: the first one, then a "+N" pill that opens the list. */
 .svw-auth { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
-.svw-auth-t { min-width: 0; max-width: 180px; overflow: hidden; color: #475569; font: 600 12px/1.3 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
+.svw-auth-t { min-width: 0; max-width: 180px; overflow: hidden; color: #475569; font: 600 11.5px/1.3 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
 .svw-auth-more {
   flex: 0 0 auto;
-  height: 22px;
-  padding: 0 9px;
+  height: 24px;
+  padding: 0 10px;
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(135deg, #22d3ee, #0891b2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   color: #fff;
-  font: 800 10px/1 var(--font-sans);
+  font: 700 10px/1 var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
   box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6);
@@ -293,7 +297,7 @@
   padding: 0 11px;
   border-radius: 8px;
   color: #5f7d8b;
-  font: 800 10.5px/1 var(--font-sans);
+  font: 700 10.5px/1 var(--font-sans);
   white-space: nowrap;
 }
 .svw-reqs > .is-on {

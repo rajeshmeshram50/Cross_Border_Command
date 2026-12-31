@@ -266,13 +266,19 @@ class VaultFile
             $n = $i + 1;
             $textCols = array_flip($s['text_cols'] ?? []);   // 0-based column indexes forced to text
             $xmlRows = '';
+            // 'head_row' (0-based, default 0) picks the styled header row; 'title' => true styles
+            // row 0 as a sheet title (bold, 15pt, teal) when the header sits lower down.
+            $headRow = (int) ($s['head_row'] ?? 0);
+            $title   = !empty($s['title']) && $headRow > 0;
             foreach ($s['rows'] as $ri => $row) {
-                $head = $ri === 0 && !empty($s['head']);
+                $head = $ri === $headRow && !empty($s['head']);
                 $cells = '';
                 foreach (array_values($row) as $ci => $v) {
-                    $cells .= $cell($v, $head, isset($textCols[$ci]));
+                    $cells .= $title && $ri === 0
+                        ? '<c t="inlineStr" s="3"><is><t xml:space="preserve">' . $esc($v) . '</t></is></c>'
+                        : $cell($v, $head, isset($textCols[$ci]));
                 }
-                $xmlRows .= '<row>' . $cells . '</row>';
+                $xmlRows .= ($title && $ri === 0 ? '<row ht="24" customHeight="1">' : '<row>') . $cells . '</row>';
             }
             // A text column also styles its (empty) cells so user-typed / dropdown
             // values stay text — the <col style> carries the format down the column.
@@ -310,7 +316,7 @@ class VaultFile
             '_rels/.rels' => '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="' . $rel . '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
             'xl/workbook.xml' => '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="' . $ns . '" xmlns:r="' . $rel . '"><sheets>' . $sheetTags . '</sheets></workbook>',
             'xl/_rels/workbook.xml.rels' => '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' . $rels . '<Relationship Id="rId' . $styleId . '" Type="' . $rel . '/styles" Target="styles.xml"/></Relationships>',
-            'xl/styles.xml' => '<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="' . $ns . '"><numFmts count="1"><numFmt numFmtId="164" formatCode="@"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0E7490"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="164" applyNumberFormat="1"/></cellXfs></styleSheet>',
+            'xl/styles.xml' => '<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="' . $ns . '"><numFmts count="1"><numFmt numFmtId="164" formatCode="@"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="15"/><color rgb="FF0E7490"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0E7490"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf fontId="2" applyFont="1"/></cellXfs></styleSheet>',
         ];
 
         return self::zip($parts);

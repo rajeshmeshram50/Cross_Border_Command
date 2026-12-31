@@ -4,10 +4,10 @@ import './MasterDetails.css';
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
 
-/** White card of MasterDetail rows. `title`: heading of a nested group. */
-export function MasterDetails({ title, icon, children }: { title?: ReactNode; icon?: ReactNode; children: ReactNode }) {
+/** White card of MasterDetail rows. `title`: heading of a nested group. `boxed`: the heading, the rows and `foot` sit in one outer box. */
+export function MasterDetails({ title, icon, boxed, foot, children }: { title?: ReactNode; icon?: ReactNode; boxed?: boolean; /** Under the rows, inside the box. */ foot?: ReactNode; children: ReactNode }) {
   const card = <div className="mk-dts">{children}</div>;
-  return title ? <section className="mk-dts-sec"><b className="mk-dts-sec__t">{icon}{title}</b>{card}</section> : card;
+  return title ? <section className={cx('mk-dts-sec', boxed && 'is-boxed')}><b className="mk-dts-sec__t">{icon}{title}</b>{card}{foot}</section> : card;
 }
 
 /** One row. No value shows `empty` ("Not added") and hides the actions. */
@@ -31,9 +31,9 @@ export function MasterDetailText({ masked, multiline, href, children }: { masked
   return <b className={cx('mk-dt__b', masked && 'is-mask', multiline && 'is-multi')}>{children}</b>;
 }
 
-/** Small grey text after a value ("by Asha Verma"). */
-export function MasterDetailNote({ children }: { children: ReactNode }) {
-  return <small className="mk-dt__sub">{children}</small>;
+/** Small grey text after a value ("by Asha Verma"). `none`: nothing is there, same look as "Not added". */
+export function MasterDetailNote({ none, children }: { none?: boolean; children: ReactNode }) {
+  return none ? <i className="mk-dt__none">{children}</i> : <small className="mk-dt__sub">{children}</small>;
 }
 
 /** Highlighted box for the record's main secret (password, PIN). `danger`: red, for a critical record. */
@@ -61,12 +61,12 @@ export function MasterSecretBox({ icon, label, value, shown, wrap, danger, note,
 }
 
 /** Initials tile with a name and a small line. Inline by default; `card`: a bordered row with `end` on the right. */
-export function MasterPersonLine({ avatar, name, sub, end, card, highlight }: {
+export function MasterPersonLine({ avatar, name, sub, end, card, highlight, amber }: {
   /** Initials or an icon. */
-  avatar: ReactNode; name: ReactNode; sub?: ReactNode; end?: ReactNode; card?: boolean; highlight?: boolean;
+  avatar: ReactNode; name: ReactNode; sub?: ReactNode; end?: ReactNode; card?: boolean; highlight?: boolean; /** Amber icon in a red (is-danger) popup. */ amber?: boolean;
 }) {
   return (
-    <div className={cx('mk-pl', card && 'is-card', highlight && 'is-hi')}>
+    <div className={cx('mk-pl', card && 'is-card', highlight && 'is-hi', amber && 'is-amber')}>
       <span className="mk-pl__av">{avatar}</span>
       <span className="mk-pl__t"><b>{name}</b>{sub && <small>{sub}</small>}</span>
       {end}

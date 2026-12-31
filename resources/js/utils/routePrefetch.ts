@@ -102,6 +102,7 @@ const ROUTES: Record<string, () => Promise<unknown>> = {
   '/project-navigator':                     () => import('../pages/ModuleStubPage'),
   '/putaway-scan':                          () => import('../pages/p2p/putaway/PutawayScan'),
   '/putaway-scan/enroll':                   () => import('../pages/p2p/putaway/PutawayScan'),
+  '/sales/activity-logs':                   () => import('../pages/sales/insights-productivity/SalesActivityLogs'),
   '/sales/analytics':                       () => import('../pages/sales/insights-productivity/SalesAnalytics'),
   '/sales/consignee':                       () => import('../pages/sales/core-masters/consignee/SalesConsignee'),
   '/sales/customers':                       () => import('../pages/sales/core-masters/customer/SalesCustomers'),

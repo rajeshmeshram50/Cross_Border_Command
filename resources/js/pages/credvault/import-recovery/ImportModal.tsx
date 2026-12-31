@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi } from '../cvApi';
 import {
-  MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPersonLine, MasterDropzone, MasterFieldNote, MkRow, MkTag, MkPill,
+  MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPersonLine, MasterDropzone, MasterFieldNote, MkRow, MkTag, MkPill,
 } from '../../../components/master-kit';
 import { CvPopup, Svg, errMsg } from '../shared';
 import { IR_I } from './irShared';
@@ -33,7 +33,7 @@ export default function ImportModal({ onClose, onImported }: { onClose: () => vo
         footer={<MasterPopupButton onClick={onClose}>Close</MasterPopupButton>}>
         <MasterPersonLine card avatar="1" name="Download the sample file" sub="It already has the right columns and two example rows."
           end={([['xlsx', 'Excel', IR_I.sheet], ['csv', 'CSV', IR_I.file]] as const).map(([k, l, ic]) => (
-            <MasterPopupButton key={k} title={`Download the ${l} sample`} onClick={() => sample(k)}><Svg d={ic} />{l}</MasterPopupButton>
+            <MasterPopupAction key={k} soft title={`Download the ${l} sample`} onClick={() => sample(k)}><Svg d={ic} size={14} />{l}<Svg d={IR_I.down} size={12} /></MasterPopupAction>
           ))} />
         <MasterPersonLine card avatar="2" name="Fill in your credentials" sub="One credential per row. Keep the first row (column names) as it is; name and password are required."
           end={<MkRow>{COLS.map(c => <MkTag key={c}>{c}</MkTag>)}</MkRow>} />

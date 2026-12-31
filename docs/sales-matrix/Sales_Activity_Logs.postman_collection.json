@@ -1,0 +1,989 @@
+{
+    "info": {
+        "name": "Sales Activity Logs",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+        "description": "Sales Matrix > Activity Logs: list with All / Mine / Team counts, time range (1 / 7 / 30 days, all, custom from-to in IST), search, day totals, paging, and CSV export.\n\nBEFORE YOU START\nFill baseUrl, email and password of a sales employee with sales.workplace can_view (the app does not open Sales pages for a client admin, so test with the login the page uses). Run 00 first, then the folders in order.\n\nOld data comes from: php artisan sales:activity-import --dry-run (then without --dry-run once approved)."
+    },
+    "auth": {
+        "type": "bearer",
+        "bearer": [
+            {
+                "key": "token",
+                "value": "{{token}}",
+                "type": "string"
+            }
+        ]
+    },
+    "variable": [
+        {
+            "key": "baseUrl",
+            "value": "http://127.0.0.1:8000/api"
+        },
+        {
+            "key": "email",
+            "value": ""
+        },
+        {
+            "key": "password",
+            "value": ""
+        },
+        {
+            "key": "token",
+            "value": ""
+        },
+        {
+            "key": "eventId",
+            "value": ""
+        },
+        {
+            "key": "recordCode",
+            "value": ""
+        },
+        {
+            "key": "today",
+            "value": ""
+        }
+    ],
+    "item": [
+        {
+            "name": "00 · Setup",
+            "item": [
+                {
+                    "name": "Login",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/login",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "login"
+                            ]
+                        },
+                        "auth": {
+                            "type": "noauth"
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}"
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const b = pm.response.json();",
+                                    "if (b.token) pm.collectionVariables.set('token', b.token);",
+                                    "pm.test('token stored', () => pm.expect(pm.collectionVariables.get('token')).to.not.eql(''));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "01 · List",
+            "item": [
+                {
+                    "name": "All activity (default: range all, 10 per page)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": []
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));",
+                                    "const b = pm.response.json();",
+                                    "pm.test('data, counts, days, meta', () => { pm.expect(b).to.have.keys('data','counts','days','meta'); });",
+                                    "pm.test('counts add up', () => pm.expect(b.counts.mine + b.counts.team).to.eql(b.counts.all));",
+                                    "pm.test('newest first', () => { for (let i = 1; i < b.data.length; i++) pm.expect(b.data[i-1].at >= b.data[i].at).to.be.true; });",
+                                    "if (b.data[0]) { pm.collectionVariables.set('eventId', b.data[0].id); pm.collectionVariables.set('recordCode', b.data[0].record.code || ''); }"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "My activity",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?scope=mine",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "scope",
+                                    "value": "mine"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));",
+                                    "const b = pm.response.json();",
+                                    "pm.test('only mine', () => b.data.forEach(r => pm.expect(r.actor.is_me).to.be.true));",
+                                    "pm.test('total = counts.mine', () => pm.expect(b.meta.total).to.eql(b.counts.mine));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Team activity (everyone except me)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?scope=team",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "scope",
+                                    "value": "team"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));",
+                                    "const b = pm.response.json();",
+                                    "pm.test('none mine', () => b.data.forEach(r => pm.expect(r.actor.is_me).to.be.false));",
+                                    "pm.test('total = counts.team', () => pm.expect(b.meta.total).to.eql(b.counts.team));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Last 24 hours",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?range=1",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "1"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Last 7 days",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?range=7",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "7"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Last 30 days, 25 per page, page 2",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?range=30&per_page=25&page=2",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "30"
+                                },
+                                {
+                                    "key": "per_page",
+                                    "value": "25"
+                                },
+                                {
+                                    "key": "page",
+                                    "value": "2"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('per_page 25', () => pm.expect(pm.response.json().meta.per_page).to.eql(25));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Custom range (today, IST)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?range=custom&from={{today}}&to={{today}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "custom"
+                                },
+                                {
+                                    "key": "from",
+                                    "value": "{{today}}"
+                                },
+                                {
+                                    "key": "to",
+                                    "value": "{{today}}"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const n = new Date(Date.now() + 330*60000);",
+                                    "pm.collectionVariables.set('today', n.toISOString().slice(0,10));"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));",
+                                    "const d = Object.keys(pm.response.json().days);",
+                                    "pm.test('only today', () => d.forEach(k => pm.expect(k).to.eql(pm.collectionVariables.get('today'))));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Branch from the switcher (branch_id=0 = all branches)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?branch_id=0",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "branch_id",
+                                    "value": "0"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "02 · Search",
+            "item": [
+                {
+                    "name": "By event ID",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?q={{eventId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "q",
+                                    "value": "{{eventId}}"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));",
+                                    "const b = pm.response.json();",
+                                    "pm.test('finds the event', () => pm.expect(b.data.map(r => r.id)).to.include(pm.collectionVariables.get('eventId')));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "By record code",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?q={{recordCode}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "q",
+                                    "value": "{{recordCode}}"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "By action name (meeting)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?q=meeting",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "q",
+                                    "value": "meeting"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Search does not change counts",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?q=zzzz-no-match",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "q",
+                                    "value": "zzzz-no-match"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));",
+                                    "const b = pm.response.json();",
+                                    "pm.test('no rows', () => pm.expect(b.meta.total).to.eql(0));",
+                                    "pm.test('counts still for the period', () => pm.expect(b.counts.all).to.be.at.least(0));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "03 · Validation (422)",
+            "item": [
+                {
+                    "name": "Custom range without dates",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?range=custom",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "custom"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 422', () => pm.response.to.have.status(422));",
+                                    "pm.test('error on from', () => pm.expect(pm.response.json().errors).to.have.property('from'));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "To before From",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?range=custom&from=2026-12-31&to=2026-12-01",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "custom"
+                                },
+                                {
+                                    "key": "from",
+                                    "value": "2026-12-31"
+                                },
+                                {
+                                    "key": "to",
+                                    "value": "2026-12-01"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 422', () => pm.response.to.have.status(422));",
+                                    "pm.test('error on to', () => pm.expect(pm.response.json().errors).to.have.property('to'));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Wrong date format",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?range=custom&from=31-12-2026&to=2026-12-31",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "custom"
+                                },
+                                {
+                                    "key": "from",
+                                    "value": "31-12-2026"
+                                },
+                                {
+                                    "key": "to",
+                                    "value": "2026-12-31"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 422', () => pm.response.to.have.status(422));",
+                                    "pm.test('error on from', () => pm.expect(pm.response.json().errors).to.have.property('from'));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "per_page 11",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?per_page=11",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "per_page",
+                                    "value": "11"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 422', () => pm.response.to.have.status(422));",
+                                    "pm.test('error on per_page', () => pm.expect(pm.response.json().errors).to.have.property('per_page'));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "scope x",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?scope=x",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "scope",
+                                    "value": "x"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 422', () => pm.response.to.have.status(422));",
+                                    "pm.test('error on scope', () => pm.expect(pm.response.json().errors).to.have.property('scope'));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "range 3",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs?range=3",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "3"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 422', () => pm.response.to.have.status(422));",
+                                    "pm.test('error on range', () => pm.expect(pm.response.json().errors).to.have.property('range'));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "04 · Export CSV",
+            "item": [
+                {
+                    "name": "Export (same filters, no paging)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs/export?range=all",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs",
+                                "export"
+                            ],
+                            "query": [
+                                {
+                                    "key": "range",
+                                    "value": "all"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('csv', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('text/csv'));",
+                                    "pm.test('header row', () => pm.expect(pm.response.text()).to.include('Date,Time,User,Role,Module,Action,Record,Name,Details,Country,Severity'));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Export: my activity, last 7 days",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/sales/activity-logs/export?scope=mine&range=7",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "sales",
+                                "activity-logs",
+                                "export"
+                            ],
+                            "query": [
+                                {
+                                    "key": "scope",
+                                    "value": "mine"
+                                },
+                                {
+                                    "key": "range",
+                                    "value": "7"
+                                }
+                            ]
+                        },
+                        "description": ""
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status 200', () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

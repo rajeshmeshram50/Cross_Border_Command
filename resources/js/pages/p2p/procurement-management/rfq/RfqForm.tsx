@@ -11,7 +11,7 @@ import {
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { useToast } from '../../../../contexts/ToastContext';
 import { apiErrorMessage, apiFieldErrors } from '../sourcing-tracker/apiError';
-import { toInfo, todayIso } from '../sourcing-tracker/data';
+import { toInfo, todayIso, type Member } from '../sourcing-tracker/data';
 import { initials, limitNum } from '../sourcing-tracker/format';
 import { AttachmentField } from '../sourcing-tracker/StmBits';
 import type { Lookups } from '../sourcing-tracker/useLookups';
@@ -146,11 +146,12 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   }, [catalogue, lines, editing, taken, type, words]);
 
   const people = useMemo<MasterPickOption[]>(() => {
-    const opts = (members ?? []).map(m => ({ value: String(m.id), title: m.name, initials: initials(m.name), code: m.code ?? undefined, sub: [m.role, m.department].filter(Boolean).join(' · '), meta: [{ icon: MasterIcon.user(11), text: m.role }, { text: m.department }] }));
+    const roleOf = (m: Member) => (picks && m.primaryRole) || m.role;
+    const opts = (members ?? []).map(m => ({ value: String(m.id), title: m.name, initials: initials(m.name), code: m.code ?? undefined, sub: [roleOf(m), m.department].filter(Boolean).join(' · '), meta: [{ icon: MasterIcon.user(11), text: roleOf(m) }, { text: m.department }] }));
     // The current assignee may be outside this branch's list; keep them pickable.
     if (row?.assigneeId && !opts.some(o => o.value === row.assigneeId)) opts.unshift({ value: row.assigneeId, title: row.assignedTo, initials: initials(row.assignedTo), code: undefined, sub: '', meta: [] });
     return opts;
-  }, [members, row]);
+  }, [members, row, picks]);
 
   /* ── Items ── */
   const patch = (key: string, p: Partial<Line>) => (key === ENTRY ? setDraft(d => ({ ...d, ...p })) : setLines(l => l.map(x => (x.key === key ? { ...x, ...p } : x))));
@@ -202,7 +203,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
     )) },
     { key: 'suppliers', label: 'Supplier Count', width: 78, render: l => <MkCount value={l.id ? l.suppliers : byId.get(l.itemId)?.suppliers ?? l.suppliers} label={isEdit && l.id ? 'Suppliers mapped in this RFQ' : `Suppliers mapped in the ${words.One} Master`} /> },
     { key: 'file', label: 'Attachment', width: 226, render: l => (l.takenBy ? <MkDash /> : <AttachmentField button="Attach File" c={l.clarity} name={l.name || `the ${words.one}`} onChange={clarity => patch(l.key, { clarity })} />) },
-    ...(fixed && isEdit ? [] : [{ key: 'act', label: 'Action', width: 108, render: (l: Line) => {
+    ...(fixed && isEdit ? [] : [{ key: 'act', label: 'Action', width: picks ? 76 : 108, render: (l: Line) => {
       if (l.key === ENTRY) {
         return (
           <MkActions>
@@ -213,10 +214,12 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
       }
       if (l.takenBy) return <MkPill tone="amber" dot title={`A product goes in one RFQ per opportunity: this one is already in ${l.takenBy}`}>In {l.takenBy}</MkPill>;
       const why = fixed && own.length === 1 ? `At least one ${words.one} is required` : l.id && l.suppliers ? 'Remove its mapped suppliers in the report first' : '';
+      const last = !!picks && own.length === 1;
       return (
         <MkActions>
-          {!fixed && <MkAction icon={MasterIcon.edit(15)} label={`Edit ${words.one}`} disabled={editing === l.key} onClick={() => { setEditing(l.key); setDraft({ ...l, key: ENTRY }); }} />}
-          <MkAction soft icon={MasterIcon.trash(15)} disabled={!!why} label={why || `Remove ${words.one}`} onClick={() => remove(l)} />
+          {!fixed && !picks && <MkAction icon={MasterIcon.edit(15)} label={`Edit ${words.one}`} disabled={editing === l.key} onClick={() => { setEditing(l.key); setDraft({ ...l, key: ENTRY }); }} />}
+          <MkAction soft icon={MasterIcon.trash(15)} disabled={!!why} locked={last} label={why || (last ? `At least one ${words.one} is required` : `Remove ${words.one}`)}
+            onClick={() => (last ? toast.warning(`Cannot remove the ${words.one}`, `At least one ${words.one} is required.`) : remove(l))} />
         </MkActions>
       );
     } }]),
@@ -289,7 +292,8 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
               </MasterField>
               <MasterField label="Assign To" required error={err.assignee}>
                 <MasterPicker single keys codeFirst options={people} selected={assignee ? [assignee] : []} loading={!members} noun="team member"
-                  onChange={v => { setAssignee(v[0] ?? ''); setErr(p => ({ ...p, assignee: undefined })); }} softCode pageSize={30} rows={5} menuMinWidth={400} menuStart placeholder="Select user" groupTitle="Team Members" searchPlaceholder="Search by name, code, role or department" />
+                  onChange={v => { setAssignee(v[0] ?? ''); setErr(p => ({ ...p, assignee: undefined })); }} softCode pageSize={30} rows={5} menuMinWidth={400} menuStart placeholder="Select user" groupTitle="Team Members" searchPlaceholder={picks ? 'Select user' : 'Search by name, code, role or department'}
+                  flat={!!picks} hideCount={!!picks} menuClassName={picks ? 'so-rfq-emp' : undefined} />
               </MasterField>
               <MasterField label="RFQ Status">
                 <MasterAutoInput label="RFQ Status" dot={tat === 'done' ? 'green' : tat === 'overdue' ? 'red' : 'teal'} value={tat === 'done' ? 'Completed' : tat === 'overdue' ? 'Overdue' : 'In Progress'} />

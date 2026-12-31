@@ -44,6 +44,9 @@ const ROLE_LABEL: Record<string, string> = {
   employee: 'Employee',
 };
 
+/** Small red tag after a menu item's name. */
+const LEAF_TAG: Record<string, string> = { 'cv.critical_vault': 'Restricted' };
+
 const LEAF_DESC: Record<string, string> = {
   'sales.analytics': 'Sales dashboard, Diagnosis View & Resolution Center.',
   'sales.productivity_tracker': 'Manage reminders, meetings & to-do activities.',
@@ -595,7 +598,7 @@ export default function IdimsHeader() {
   };
 
   const renderMegaItem = (p: {
-    id: string; label: string; desc?: string; Icon: LucideIcon; accent: string; bg: string; enabled: boolean;
+    id: string; label: string; tag?: string; desc?: string; Icon: LucideIcon; accent: string; bg: string; enabled: boolean;
     onOpen: () => void; onPrefetch?: () => void; variant?: string; hover?: string;
   }) => (
     <button key={p.id} type="button" className={`idims-dd-item ${p.variant ?? ''}${p.enabled ? '' : ' is-locked'}`}
@@ -609,7 +612,7 @@ export default function IdimsHeader() {
         <p.Icon size={16} strokeWidth={2} />
       </span>
       <span className="idims-dd-item-text">
-        <span className="idims-mm-title idims-dd-item-label">{p.label}</span>
+        <span className="idims-mm-title idims-dd-item-label">{p.label}{p.tag && <em className="idims-dd-tag">{p.tag}</em>}</span>
         {p.desc && <span className="idims-mm-desc idims-dd-item-desc">{p.desc}</span>}
       </span>
       {!p.enabled && <span className="idims-dd-lock">{IC.lockSm}</span>}
@@ -636,7 +639,7 @@ export default function IdimsHeader() {
         ? () => { void prefetchRoute(path); import('../../pages/hrms/HrAttendance').then(m => m.prefetchAttendance()).catch(() => {}); }
         : undefined;
     return renderMegaItem({
-      id: leaf.id, label: leaf.label, desc: LEAF_DESC[leaf.id], Icon: getLucide(leaf.icon), accent, bg, variant,
+      id: leaf.id, label: leaf.label, tag: LEAF_TAG[leaf.id], desc: LEAF_DESC[leaf.id], Icon: getLucide(leaf.icon), accent, bg, variant,
       enabled: leafCanView(leaf),
       onOpen: () => go(path),
       onPrefetch: warm,
@@ -801,7 +804,7 @@ export default function IdimsHeader() {
   );
 
   const openSalesEntry = (e: SalesEntry) => {
-    if (e.leaf) go(salesLeafPath(e.leaf) + (e.query ?? ''));
+    if (e.leaf) go((e.path ?? salesLeafPath(e.leaf)) + (e.query ?? ''));
     else toast.info('Coming soon', `${e.label} is on its way.`);
   };
   const salesEntryAllowed = (e: SalesEntry) => !e.leaf || leafCanView({ id: e.leaf, label: e.label });
@@ -1315,7 +1318,7 @@ export default function IdimsHeader() {
 const NO_PERMISSION = 'You don’t have permission for this module';
 const QUICK_ACCENT = '#0E7490';
 
-type SalesEntry = { label: string; Icon: LucideIcon; leaf?: string; query?: string; desc?: string };
+type SalesEntry = { label: string; Icon: LucideIcon; leaf?: string; /** Its own page, opened with the leaf's permission. */ path?: string; query?: string; desc?: string };
 type SalesColumn = { title: string; accent: string; bg: string; hover: string; items: SalesEntry[] };
 
 const SALES_MENU: { quick: SalesEntry[]; columns: SalesColumn[] } = {
@@ -1348,7 +1351,7 @@ const SALES_MENU: { quick: SalesEntry[]; columns: SalesColumn[] } = {
         { label: 'Sales Meeting Planner', desc: 'Schedule and track virtual and in-person meetings.', Icon: CalendarCheck, leaf: 'sales.productivity_tracker' },
         { label: 'Quotation to PI Conversion History', desc: 'View converted quotations and their PIs.', Icon: Repeat, leaf: 'sales.quotation_vs_pi' },
         { label: 'Closed Leads', desc: 'Review previously closed leads.', Icon: CircleCheckBig },
-        { label: 'Activity Logs', desc: 'See who did what and when.', Icon: History },
+        { label: 'Activity Logs', desc: 'See who did what and when.', Icon: History, leaf: 'sales.workplace', path: '/sales/activity-logs' },
       ],
     },
   ],

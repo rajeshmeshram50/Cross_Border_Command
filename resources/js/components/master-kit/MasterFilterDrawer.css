@@ -456,7 +456,8 @@
 .mk-afp .mk-pop-tbl .mk-acts { justify-content: center; }
 .mk-afp .wl-pg.is-plain { flex: 0 0 auto; margin-top: 8px; padding-bottom: 0; }
 .mk-afp-f { font-weight: 700; color: #0c2c3a; }
-.mk-afp-v { max-width: 100%; }
+.mk-afp-v { max-width: calc(20ch + 20px); }
+.mk-afp-v > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-afp .mk-act--soft:hover:not(:disabled) { color: #fff; background: linear-gradient(140deg, #f87171 0%, #dc2626 55%, #b91c1c 100%); box-shadow: 0 8px 16px -6px rgba(220, 38, 38, .55); }
 .mk-pop-btn.mk-afp-clear { border-color: #fecaca; color: #dc2626; }
 .mk-pop-btn.mk-afp-clear:hover:not(:disabled) { border-color: #fca5a5; background: #fef2f2; color: #b91c1c; }

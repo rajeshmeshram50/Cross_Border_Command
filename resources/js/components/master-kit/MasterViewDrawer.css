@@ -317,3 +317,35 @@
   border: 1.5px solid #67e8f9; background: #dcfafe;
   font-variant-numeric: tabular-nums;
 }
+
+/* Glass pill: white on the teal header, only the dot is coloured. */
+.mk-vw-st.is-glass { padding: 0 10px; border: 1px solid rgba(255, 255, 255, .34); background: rgba(255, 255, 255, .16); color: #fff; }
+.mk-vw-st.is-glass i { background: #6ee7b7; box-shadow: 0 0 0 3px rgba(255, 255, 255, .25); }
+.mk-vw-st--warn.is-glass i { background: #fcd34d; }
+.mk-vw-st--high.is-glass i { background: #fdba74; }
+.mk-vw-st--bad.is-glass i { background: #fda4af; }
+
+/* Stacked header, and buttons on it: the first one dark, a delete button red. */
+.is-stacked .mk-vw-hd { padding: 22px 22px 16px; }
+.is-stacked .mk-vw-hd__top { align-items: flex-start; }
+.is-stacked .mk-vw-hd__nm h3 { font-size: 20px; line-height: 1.4; }
+.is-stacked .mk-vw-hd__l2 { flex-direction: column; align-items: flex-start; margin-top: 2px; }
+.is-stacked .mk-vw-hd__cat { max-width: 100%; font-weight: 500; }
+.is-stacked .mk-vw-hd__cat > a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-stacked .mk-vw-hd__chips { gap: 6px; }
+.is-stacked .mk-vw-hwrap { margin-top: 16px; }
+.is-stacked .mk-vw-hd .mk-vw-btn { padding: 0 14px; border: 0; border-radius: 12px; background: #fff; color: #0e7490; box-shadow: 0 6px 14px -8px rgba(0, 0, 0, .4); }
+.is-stacked .mk-vw-hd .mk-vw-btn:hover:not(:disabled) { background: #fff; transform: translateY(-1px); box-shadow: 0 10px 20px -10px rgba(0, 0, 0, .5); }
+.is-stacked .mk-vw-hd .mk-vw-btn--primary, .is-stacked .mk-vw-hd .mk-vw-btn--primary:hover:not(:disabled) { background: linear-gradient(135deg, #052e3a, #0b4f63); color: #fff; }
+.is-stacked .mk-vw-hd .mk-vw-btn.is-del { width: 40px; padding: 0; color: #e11d48; }
+.is-stacked .mk-vw-hd .mk-vw-btn.is-del:hover:not(:disabled) { background: #e11d48; color: #fff; }
+[data-bs-theme="dark"] .is-stacked .mk-vw-hd .mk-vw-btn--ghost { background: rgba(4, 30, 42, .45); color: #cffafe; box-shadow: inset 0 0 0 1px rgba(165, 243, 252, .3); }
+[data-bs-theme="dark"] .is-stacked .mk-vw-hd .mk-vw-btn--ghost:hover:not(:disabled) { background: rgba(4, 30, 42, .65); }
+[data-bs-theme="dark"] .is-stacked .mk-vw-hd .mk-vw-btn.is-del { color: #fda4af; }
+
+/* Equal tabs across the panel; only the content under them scrolls (its bar sits in the 8px side gap). */
+.is-stacked .mk-vw-tabs { align-self: stretch; flex: 0 0 auto; margin-right: 8px; }
+.is-stacked .mk-vw-tabs .mk-tab { flex: 1 1 auto; justify-content: center; }
+.is-stacked .mk-vw-body { overflow: hidden; padding-right: 0; }
+.is-stacked .mk-vw-tabbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding-right: 2px; }
+.is-stacked .mk-vw-tabbody > * { flex-shrink: 0; }

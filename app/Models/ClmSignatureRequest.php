@@ -57,6 +57,45 @@ class ClmSignatureRequest extends Model
     public function branch(): BelongsTo  { return $this->belongsTo(Branch::class); }
     public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
 
+    /**
+     * Sales Matrix Activity Logs for PI signatures: sent (created), signed (completed),
+     * declined. Status changes come from several paths (webhook, status poll, refresh);
+     * each event has a fixed source_key, so it is saved only once.
+     */
+    protected static function booted(): void
+    {
+        static::created(function (self $r) {
+            if ($r->document_type !== self::DOC_PROFORMA_INVOICE) return;
+            \App\Support\SalesActivity::log(auth()->user() ?: ($r->created_by ? User::find($r->created_by) : null), 'pisent', [
+                'lead' => $r->lead_id, 'client_id' => $r->client_id, 'branch_id' => $r->branch_id,
+                'detail' => 'PI sent for signature (' . ($r->request_name ?: 'Proforma Invoice') . ')',
+                'source_key' => "sig:{$r->id}:sent",
+            ]);
+        });
+        static::updated(function (self $r) {
+            if ($r->document_type !== self::DOC_PROFORMA_INVOICE) return;
+            $doc = $r->request_name ?: 'Proforma Invoice';
+            $signer = collect(is_array($r->signers) ? $r->signers : [])->first(fn ($s) => is_array($s) && !empty($s['name']))['name'] ?? null;
+            $base = ['lead' => $r->lead_id, 'client_id' => $r->client_id, 'branch_id' => $r->branch_id,
+                     'actor_name' => $signer ?: 'Customer', 'actor_role' => 'Customer'];
+
+            if ($r->status === 'completed' && $r->wasChanged('status')) {
+                \App\Support\SalesActivity::log(null, 'pisign', $base + [
+                    'detail' => "PI signed ({$doc})", 'source_key' => "sig:{$r->id}:signed",
+                    'at' => $r->completed_at ?? now(),
+                ]);
+            }
+            if ($r->declined_at && $r->wasChanged('declined_at')
+                || in_array($r->status, ['declined', 'rejected'], true) && $r->wasChanged('status')) {
+                \App\Support\SalesActivity::log(null, 'pidecl', $base + [
+                    'detail' => "PI declined ({$doc})" . ($r->decline_reason ? ". Reason: {$r->decline_reason}" : ''),
+                    'source_key' => "sig:{$r->id}:declined",
+                    'at' => $r->declined_at ?? now(),
+                ]);
+            }
+        });
+    }
+
     public function party(): BelongsTo
     {
         switch ($this->model_name) {

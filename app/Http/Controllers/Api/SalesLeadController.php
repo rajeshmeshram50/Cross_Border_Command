@@ -46,6 +46,12 @@ class SalesLeadController extends Controller
         'IR' => 'Iran',          'AF' => 'Afghanistan',   'NZ' => 'New Zealand',
     ];
 
+    /** Lead type codes (query_type) and the names the leads list shows for them. */
+    public const LEAD_TYPE_LABELS = [
+        'BUY' => 'Buy Lead', 'B' => 'Buy Lead', 'W' => 'Direct Enquiry',
+        'BIZ' => 'Catalog-View Lead', 'P' => 'PNS Call', 'WA' => 'WhatsApp Enquiry',
+    ];
+
     public const STAGE_LABELS = [
         1 => 'Inquiry Received',
         2 => 'Lead Acknowledgement',
@@ -333,15 +339,27 @@ class SalesLeadController extends Controller
                 }
                 $w->orWhereHas('salesperson', function ($s) use ($like) {
                     $s->whereRaw('LOWER(name) LIKE ?', [$like])
-                      ->orWhereRaw('LOWER(email) LIKE ?', [$like]);
+                      ->orWhereRaw('LOWER(email) LIKE ?', [$like])
+                      ->orWhereRaw('LOWER(designation) LIKE ?', [$like]);
                 })
+                // Salesperson's designation / primary role (shown under the name in Assigned To).
+                ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('employees')
+                    ->whereColumn('employees.user_id', 'leads.salesperson_id')
+                    ->where(fn ($r) => $r
+                        ->whereExists(fn ($d) => $d->selectRaw('1')->from('master_designations')
+                            ->whereColumn('master_designations.id', 'employees.designation_id')
+                            ->whereRaw('LOWER(master_designations.name) LIKE ?', [$like]))
+                        ->orWhereExists(fn ($d) => $d->selectRaw('1')->from('master_roles')
+                            ->whereColumn('master_roles.id', 'employees.primary_role_id')
+                            ->whereRaw('LOWER(master_roles.name) LIKE ?', [$like]))))
                 ->orWhereHas('customer', function ($c) use ($like) {
                     $c->whereRaw('LOWER(company_name) LIKE ?', [$like])
                       ->orWhereRaw('LOWER(legal_name) LIKE ?', [$like])
                       ->orWhereRaw('LOWER(customer_code) LIKE ?', [$like])
                       ->orWhereRaw('LOWER(primary_email) LIKE ?', [$like]);
                 })
-                ->orWhereHas('customer.primaryAddress', fn ($a) => $a->whereRaw('LOWER(country) LIKE ?', [$like]))
+                ->orWhereHas('customer.primaryAddress', fn ($a) => $a->whereRaw('LOWER(country) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(city) LIKE ?', [$like]))
                 ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('proforma_invoices')
                     ->whereColumn('proforma_invoices.opp_id', 'leads.id')
                     ->where('proforma_invoices.status', '!=', \App\Models\ProformaInvoice::STATUS_CANCELLED)
@@ -366,6 +384,17 @@ class SalesLeadController extends Controller
                 if (ctype_digit($search)) {
                     $w->orWhere('product_quantity', (int) $search);
                 }
+
+                // Lead type as shown in the list (Buy Lead, Direct Enquiry, ...), not only its code.
+                $needle = mb_strtolower($search);
+                $typeCodes = [];
+                foreach (self::LEAD_TYPE_LABELS as $code => $label) {
+                    if (str_contains(mb_strtolower($label), $needle)) $typeCodes[] = $code;
+                }
+                if ($typeCodes) $w->orWhereIn(DB::raw('UPPER(query_type)'), $typeCodes);
+
+                // "Unassigned" is shown for leads with no salesperson.
+                if (str_contains('unassigned', $needle)) $w->orWhereNull('salesperson_id');
             });
         }
     }
@@ -527,6 +556,10 @@ class SalesLeadController extends Controller
 
         $lead->setAttribute('badge_counts', $this->badgeCounts($lead, $user));
 
+        $lead->setAttribute('won_by_name', $lead->won_by
+            ? User::withTrashed()->whereKey($lead->won_by)->value('name')
+            : null);
+
         return response()->json(['status' => true, 'data' => $lead]);
     }
 
@@ -600,6 +633,7 @@ class SalesLeadController extends Controller
         }
 
         $before = $lead->only(['customer_id', 'consignee_id', 'key_opportunity', 'lead_stage_id', 'remark', 'whatsapp_status']);
+        $wasDisqualified = (bool) $lead->disqualified;
         $oldCustomerId = $lead->customer_id ? (int) $lead->customer_id : null;
 
         /* Customer removed or changed: only while no quotation / PI exists and the PI is not out for signature. */
@@ -671,9 +705,11 @@ class SalesLeadController extends Controller
 
         if (isset($data['lead_stage_id']) && (int) $data['lead_stage_id'] === 6 && $lead->won_at === null) {
             $data['won_at'] = now();
+            $data['won_by'] = $user->id;
         }
         if (isset($data['lead_stage_id']) && (int) $data['lead_stage_id'] < 6 && $lead->won_at !== null) {
             $data['won_at'] = null;
+            $data['won_by'] = null;
         }
 
         if (array_key_exists('consignee_id', $data) && $data['consignee_id']) {
@@ -737,6 +773,20 @@ class SalesLeadController extends Controller
 
         $lead->update($data);
         $this->logLeadChanges($user, $lead, $before, $data);
+
+        if (!empty($data['won_by'])) {
+            \App\Support\SalesActivity::log($user, 'won', ['lead' => $lead, 'detail' => 'Deal won (Victory)',
+                'source_key' => "lead:{$lead->id}:won:" . \App\Support\SalesActivity::ts($lead->won_at)]);
+        }
+        // Disqualified from the opportunity form (no acknowledgement row): Disqualified + Lead closed.
+        if (!$wasDisqualified && !empty($data['disqualified'])) {
+            $reason = !empty($data['lead_ack_reason_id']) ? LeadAckReason::whereKey($data['lead_ack_reason_id'])->value('reason') : null;
+            $t = now()->timestamp;
+            \App\Support\SalesActivity::log($user, 'disq', ['lead' => $lead, 'detail' => 'Disqualified' . ($reason ? ": {$reason}" : ''),
+                'source_key' => "lead:{$lead->id}:disq:{$t}"]);
+            \App\Support\SalesActivity::log($user, 'lost', ['lead' => $lead, 'detail' => 'Closed as lost' . ($reason ? ": {$reason}" : ''),
+                'source_key' => "lead:{$lead->id}:lost:{$t}"]);
+        }
 
         if (!empty($data['customer_id'])) {
             \App\Models\Customer::markMappedToLead((int) $data['customer_id']);
@@ -1029,8 +1079,10 @@ class SalesLeadController extends Controller
             }
         }
         if ($lead->won_at) {
+            // The person who moved it to Victory; older leads (before won_by) fall back to the owner.
+            $closer = $lead->won_by ? User::withTrashed()->find($lead->won_by, ['id', 'name']) : null;
             $extra[] = $item("deal_won_{$lead->id}", LeadActivity::ACTION_DEAL_WON, 'Deal won (Victory)', $lead->won_at,
-                $lead->salesperson?->id, $lead->salesperson?->name);
+                $closer?->id ?? $lead->salesperson?->id, $closer?->name ?? $lead->salesperson?->name);
         }
         if (!$extra) return $feed;
 
@@ -1054,7 +1106,7 @@ class SalesLeadController extends Controller
         $q = Lead::query()->whereIn('id', $data['lead_ids']);
         $this->applyScope($q, $user);
         $leads = (clone $q)->where(fn ($w) => $w->where('qualified', false)->orWhere('disqualified', true))
-            ->get(['id', 'client_id', 'branch_id', 'opp_code', 'platform', 'query_type']);
+            ->get(['id', 'client_id', 'branch_id', 'opp_code', 'platform', 'query_type', 'sender_company', 'sender_name', 'sender_country_name']);
 
         $touched = $q->update([
             'qualified'    => true,
@@ -1445,6 +1497,12 @@ class SalesLeadController extends Controller
             'created_by'      => $user->id,
         ]);
 
+        // The first price for a product is "shared"; a later one revises it.
+        $again = LeadProductSharedPrice::where('lead_product_id', $row->id)->where('id', '<', $entry->id)->exists();
+        $productName = \App\Models\Product::whereKey($row->product_id)->value('name');
+        \App\Support\SalesActivity::log($user, $again ? 'reprice' : 'price', ['lead' => $lead, 'source_key' => "lpsp:{$entry->id}",
+            'detail' => ($again ? 'Price revised' : 'Price shared') . ($productName ? " for {$productName}" : '') . ': ' . ($row->currency ? "{$row->currency} " : '') . $entry->quoted_price]);
+
         return response()->json([
             'status' => true,
             'data'   => $entry->load('creator:id,name'),
@@ -1725,6 +1783,10 @@ class SalesLeadController extends Controller
             'notes'        => $data['notes']        ?? null,
             'created_by'   => $user->id,
         ]);
+
+        $productName = \App\Models\Product::whereKey($row->product_id)->value('name');
+        \App\Support\SalesActivity::log($user, 'product', ['lead' => $lead, 'source_key' => "lp:{$row->id}:created",
+            'detail' => 'Product added: ' . ($productName ?: "#{$row->product_id}") . ($row->quantity ? " (qty {$row->quantity})" : '')]);
 
         return response()->json(['status' => true, 'data' => $row->fresh([
             'product:id,product_code,name,status,segment_id',

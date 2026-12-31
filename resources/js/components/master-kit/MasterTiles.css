@@ -27,10 +27,25 @@ button.mk-kpi:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
 .mk-kpi__ico { flex: 0 0 38px; display: flex; align-items: center; justify-content: center; height: 38px; border-radius: 11px; background: linear-gradient(135deg, var(--c1), var(--c2)); color: #fff; box-shadow: 0 6px 14px -6px var(--c1); }
 .mk-kpi__ico svg { width: 17px; height: 17px; }
 @media (max-width: 1200px) { .mk-kpi { padding: 10px 10px 10px 14px; } .mk-kpi__ico { display: none; } }
+/* stacked: strip on top, soft glow in the corner, icon and value in one line. */
+.mk-kpi.is-stacked { flex-direction: column; align-items: stretch; gap: 0; padding: 12px 14px; border-radius: 18px; }
+.mk-kpi.is-stacked.mk-kpi--amber { --c1: #d97706; }
+.mk-kpi.is-stacked.mk-kpi--green { --c1: #059669; }
+.mk-kpi.is-stacked::before { right: 0; bottom: auto; width: auto; height: 3px; background: linear-gradient(90deg, var(--c1), var(--c2)); }
+.mk-kpi.is-stacked::after { top: -30px; right: -30px; bottom: auto; left: auto; width: 90px; height: 90px; border-radius: 50%; background: radial-gradient(circle, var(--bg), transparent 70%); transition: none; }
+.mk-kpi.is-stacked > * { position: relative; z-index: 1; }
+.mk-kpi.is-stacked .mk-kpi__v { gap: 10px; }
+.mk-kpi.is-stacked .mk-kpi__v b { font-weight: 800; white-space: nowrap; }
+.mk-kpi.is-stacked .mk-kpi__ico { flex: 0 0 36px; display: flex; height: 36px; }
+.mk-kpi.is-stacked .mk-kpi__ico svg { width: 16px; height: 16px; }
+.mk-kpi.is-stacked .mk-kpi__l { margin-top: 8px; font-size: 12px; font-weight: 700; line-height: 1.5; color: #0c2c3a; }
+.mk-kpi.is-stacked .mk-kpi__s { margin-top: 8px; overflow: hidden; line-height: 1.5; color: #6a869c; text-overflow: ellipsis; white-space: nowrap; }
 [data-bs-theme="dark"] .mk-kpi { border-color: var(--mk-d-line); background: var(--mk-d-card); }
 [data-bs-theme="dark"] .mk-kpi.is-active { border-color: var(--c2); }
 [data-bs-theme="dark"] .mk-kpi::after { background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .07), transparent); }
-[data-bs-theme="dark"] .mk-kpi__v b { color: #e2f3f7; }
+[data-bs-theme="dark"] .mk-kpi.is-stacked::after { background: radial-gradient(circle, color-mix(in srgb, var(--c2) 20%, transparent), transparent 70%); }
+[data-bs-theme="dark"] :is(.mk-kpi__v b, .mk-kpi__l, .mk-kpi.is-stacked .mk-kpi__l) { color: #e2f3f7; }
+[data-bs-theme="dark"] .mk-kpi.is-stacked .mk-kpi__s { color: #94b4bf; }
 [data-bs-theme="dark"] .mk-kpi__v em { background: color-mix(in srgb, var(--c2) 14%, transparent); color: var(--c2); }
 [data-bs-theme="dark"] :is(.mk-kpi__t > small, .mk-kpi__s) { color: #94b4bf; }
 

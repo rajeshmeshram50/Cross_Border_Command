@@ -1,9 +1,7 @@
-/* Add / Edit Supplier form fields: Supplier Type picker and its list, contact-number check, locked field, City field, Step 1 skeletons. */
+/* Add / Edit Supplier form fields: Supplier Type picker (kit MasterPicker), contact-number check, locked field, City field, Step 1 skeletons. */
 import { useMemo } from 'react';
-import { MasterInput, MasterFieldSkeleton, MasterField, MasterIcon } from '../../../../components/master-kit';
-import { createPortal } from 'react-dom';
+import { MasterInput, MasterFieldSkeleton, MasterField, MasterIcon, MasterPicker, type MasterPickOption } from '../../../../components/master-kit';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { MAP_ICO, SEG_TAGS_SHOWN, usePickerPanel } from './supplier-map-kit';
 import { SectionCard } from './supplier-wizard-ui';
 
 export function validateContactNumber(value: string, label = 'Contact No', isIndia = false): string {
@@ -99,69 +97,46 @@ export function LockField({ locked, onLockClick, children }: { locked: boolean; 
   );
 }
 
-/* Supplier Type picker: the Segment picker's panel with grouped, indented sub-types. */
-export const TYPE_PANEL_MAX_H = 400;
-export const TYPE_PANEL_MIN_W = 300;
+const TYPE_ICO = MasterIcon.tag(null);
+const typeOptions = (held: Record<string, string> | undefined, picked: string[]): MasterPickOption[] => {
+  const opt = (o: SupplierTypeOpt, group?: string): MasterPickOption => {
+    const reason = held?.[o.value] && picked.includes(o.value) ? held[o.value] : o.off ? 'Not available yet' : undefined;
+    return { value: o.value, title: o.label, ...(group ? { group } : {}), ...(reason ? { off: reason } : {}) };
+  };
+  return SUPPLIER_TYPE_TREE.flatMap(n => ('group' in n ? n.items.map(o => opt(o, n.group)) : [opt(n)]));
+};
 
 export function SupplierTypeSelect(props: {
-  value: string[]; onChange: (v: string[]) => void; invalid?: boolean; disabled?: boolean;
+  value: string[]; onChange: (v: string[]) => void; disabled?: boolean;
   /** Picked types that cannot be unticked (they serve a mapped service): type id -> the reason shown on hover. */
   held?: Record<string, string>;
   onHeldClick?: (value: string) => void;
 }) {
   const { value, onChange, held } = props;
-  const { open, pos, trigRef, panelRef, show, close } = usePickerPanel(TYPE_PANEL_MAX_H, TYPE_PANEL_MIN_W);
-  const picked = useMemo(() => new Set(value), [value]);
-  const isHeld = (v: string) => !!held?.[v] && picked.has(v);
-  const labelOf = (v: string) => SUPPLIER_TYPE_OPTS.find(o => o.value === v)?.label ?? v;
-  const toggleOpt = (v: string) => onChange(picked.has(v) ? value.filter(x => x !== v) : [...value, v]);
-  const kept = value.filter(isHeld);
-
-  const opt = (o: SupplierTypeOpt, sub: boolean) => {
-    const on = picked.has(o.value);
-    const off = !!o.off && !on;
-    const lock = isHeld(o.value);
-    return (
-      <button key={o.value} type="button" role="option" aria-selected={on} aria-disabled={off || lock || undefined}
-        title={off ? 'Not available yet' : lock ? held![o.value] : undefined}
-        className={`sup-seg-opt${sub ? ' is-sub' : ''}${on ? ' is-on' : ''}${off ? ' is-off' : ''}${lock ? ' is-held' : ''}`}
-        onClick={() => { if (lock) props.onHeldClick?.(o.value); else if (!off) toggleOpt(o.value); }}>
-        <span className="sup-seg-box">{MAP_ICO.check}</span>
-        <span className="sup-seg-opt__t">{o.label}</span>
-      </button>
-    );
+  const options = useMemo(() => typeOptions(held, value), [held, value]);
+  const pick = (next: string[]) => {
+    const dropped = value.filter(v => held?.[v] && !next.includes(v));
+    if (dropped.length === 1 && next.length === value.length - 1) props.onHeldClick?.(dropped[0]);
+    onChange(dropped.length ? [...next, ...dropped] : next);
   };
-
   return (
-    <>
-      <button ref={trigRef} type="button" className={`sup-pick sup-seg${open ? ' is-open' : ''}${props.invalid ? ' is-invalid' : ''}`}
-        disabled={props.disabled} onClick={() => (open ? close() : show())} aria-haspopup="listbox" aria-expanded={open}>
-        {value.length === 0 ? <span className="sup-pick__ph">Select Supplier Type</span> : (
-          <span className="sup-pick__val">
-            {value.slice(0, SEG_TAGS_SHOWN).map(v => <span key={v} className="sup-seg__tag" title={labelOf(v)}><span>{labelOf(v)}</span></span>)}
-            {value.length > SEG_TAGS_SHOWN && <span className="sup-seg__more">+{value.length - SEG_TAGS_SHOWN}</span>}
-          </span>
-        )}
-        <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
-      </button>
-      {open && pos && createPortal((
-        <div ref={panelRef} className="sup-pick-panel" style={{ ...pos, maxHeight: TYPE_PANEL_MAX_H }}>
-          <div className="sup-pick-panel__list" role="listbox" aria-label="Supplier Type" aria-multiselectable="true">
-            {SUPPLIER_TYPE_TREE.map(n => 'group' in n ? (
-              <div key={n.group} role="group" aria-label={n.group}>
-                <div className="sup-seg-grp">{n.group}</div>
-                {n.items.map(o => opt(o, true))}
-              </div>
-            ) : opt(n, false))}
-          </div>
-          <div className="sup-seg-ft">
-            <span>{value.length} selected</span>
-            <button type="button" className="sup-seg-ft__clr" onClick={() => onChange(kept)} disabled={value.length === kept.length}>Clear</button>
-            <button type="button" className="sup-seg-ft__done" onClick={() => close(true)}>Done</button>
-          </div>
-        </div>
-      ), document.body)}
-    </>
+    <MasterPicker
+      options={options}
+      selected={value}
+      onChange={pick}
+      placeholder="Select Supplier Type"
+      groupTitle="Supplier types · pick one or more"
+      groupIcon={TYPE_ICO}
+      chipIcon={TYPE_ICO}
+      hideCount
+      flat
+      footer
+      snug
+      searchable={false}
+      rowIcon={false}
+      disabled={props.disabled}
+      noun="supplier type"
+    />
   );
 }
 

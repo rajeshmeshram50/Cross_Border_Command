@@ -228,10 +228,12 @@ final class SupplierBulkSheet
 
         $label = $this->intl() ? 'International' : 'Domestic';
         $instructions = [
+            ["{$label} Supplier Bulk Import — Instructions"],
+            ['Fill the "' . self::SHEET . '" sheet, one supplier per row (row 2 onwards). Do not rename or reorder the header row. Columns marked * are required. Up to ' . self::MAX_ROWS . ' rows per file (.xlsx or .csv).'],
+            ['Supplier Type and Supplier Segment take more than one value: pick one from the dropdown, then add more comma-separated (e.g. Material/ Goods, Professional Services). In Google Sheets you can instead turn on "Allow multiple selections" for those two columns (Data → Data validation).'],
+            ['KYC / Due Diligence documents, GST scrutiny, additional contacts and product / service mapping are added after import from Edit Supplier. Imported suppliers start as Non Compliant until KYC is completed.'],
+            [],
             ['Column', 'Form Section', 'Required', 'Allowed values / format', 'Notes'],
-            ["{$label} Supplier Bulk Import", '', '', '', 'Fill the "' . self::SHEET . '" sheet, one supplier per row (row 2 onwards). Do not rename or reorder the header row. Columns marked * are required. Up to ' . self::MAX_ROWS . ' rows per file (.xlsx or .csv).'],
-            ['', '', '', '', 'Supplier Type and Supplier Segment take more than one value: pick one from the dropdown, then add more comma-separated (e.g. Material/ Goods, Professional Services). In Google Sheets you can instead turn on "Allow multiple selections" for those two columns (Data → Data validation).'],
-            ['', '', '', '', 'KYC / Due Diligence documents, GST scrutiny, additional contacts and product / service mapping are added after import from Edit Supplier. Imported suppliers start as Non Compliant until KYC is completed.'],
         ];
         foreach ($cols as $k => $c) {
             $allowed = $c[2] ? implode(', ', array_slice($lists[$c[2]] ?? [], 0, 40)) : 'Text';
@@ -242,7 +244,7 @@ final class SupplierBulkSheet
 
         return VaultFile::xlsx([
             ['name' => self::SHEET, 'rows' => [$headers], 'head' => true, 'freeze' => true, 'widths' => $widths, 'validations' => $validations, 'text_cols' => $textCols],
-            ['name' => 'Instructions', 'rows' => $instructions, 'head' => true, 'widths' => [32, 26, 12, 60, 80]],
+            ['name' => 'Instructions', 'rows' => $instructions, 'head' => true, 'head_row' => 5, 'title' => true, 'widths' => [32, 26, 12, 60, 80]],
             ['name' => 'Lists', 'rows' => $listRows, 'head' => true, 'hidden' => true],
         ]);
     }

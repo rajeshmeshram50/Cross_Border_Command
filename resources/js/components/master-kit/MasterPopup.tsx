@@ -262,13 +262,18 @@ const ICON_SEARCH = (
   </svg>
 );
 
-/** Search box for a popup card header. `block`: full width above a table. */
-export function MasterPopupSearch({ value, onChange, placeholder, block }: { value: string; onChange: (v: string) => void; placeholder: string; block?: boolean }) {
+/** Search box for a popup card header, or for the popup header itself (as `headerActions`). `block`: full width above a table. */
+export function MasterPopupSearch({ value, onChange, placeholder, block, shortcut }: {
+  value: string; onChange: (v: string) => void; placeholder: string; block?: boolean;
+  /** Key shown at the end while the box is empty; the screen itself handles the key. */
+  shortcut?: string;
+}) {
   return (
     <label className={cx('mk-pop-search', block && 'is-block')}>
       {ICON_SEARCH}
       <input type="text" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} autoComplete="off" />
       {value && <button type="button" className="mk-pop-search__x" aria-label="Clear search" onClick={() => onChange('')}>{ICON_X}</button>}
+      {!value && shortcut && <kbd className="mk-pop-search__k" aria-hidden="true">{shortcut}</kbd>}
     </label>
   );
 }
@@ -279,9 +284,9 @@ export function MasterPopupCount({ children }: { children: ReactNode }) {
 }
 
 /** Action button for a popup card header. */
-export function MasterPopupAction({ busy, disabled, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { busy?: boolean }) {
+export function MasterPopupAction({ busy, soft, disabled, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { busy?: boolean; /** White with teal text, for a minor action. */ soft?: boolean }) {
   return (
-    <button type="button" {...rest} disabled={disabled || busy} aria-busy={busy || undefined} className={cx('mk-pop-act', busy && 'is-busy', className)}>
+    <button type="button" {...rest} disabled={disabled || busy} aria-busy={busy || undefined} className={cx('mk-pop-act', busy && 'is-busy', soft && 'is-soft', className)}>
       {busy && <span className="mk-spin" aria-hidden="true" />}
       {children}
     </button>
@@ -299,8 +304,9 @@ export function MasterPopupTableBox({ dense, children }: {
 
 const ICON_TICK = MasterIcon.check(null);
 
-export function MasterChoices({ cols = 2, children }: { cols?: 1 | 2 | 3; children: ReactNode }) {
-  return <div className={cx('mk-choices', cols !== 2 && `is-c${cols}`)} role="radiogroup">{children}</div>;
+/** `row`: low cards, icon at the left of the title and a round tick at the right (no tag or points). `plain`: row cards with a bare icon and no tick. */
+export function MasterChoices({ cols = 2, row, plain, children }: { cols?: 1 | 2 | 3; row?: boolean; plain?: boolean; children: ReactNode }) {
+  return <div className={cx('mk-choices', cols !== 2 && `is-c${cols}`, (row || plain) && 'is-row', plain && 'is-plain')} role="radiogroup">{children}</div>;
 }
 
 /** One option card: icon, tag, radio, title, description and ticked points. */
@@ -394,8 +400,15 @@ export function MasterPopupInfo({ title, icon, note, children }: { title: string
   );
 }
 
-/** One line of MasterPopupInfo: a green (ok) or red (no) pill and its text. */
-export function MasterPopupInfoItem({ tone, label, children }: { tone: 'ok' | 'no'; label: string; children: ReactNode }) {
+/** One line of MasterPopupInfo: a green (ok) or red (no) pill and its text. `round`: a round tick or cross instead of the pill. */
+export function MasterPopupInfoItem({ tone, label, round, children }: { tone: 'ok' | 'no'; label: string; round?: boolean; children: ReactNode }) {
+  if (round) {
+    return (
+      <span className={cx('mk-pop-info__i', 'is-round', `is-${tone}`)}>
+        <i>{tone === 'ok' ? ICON_TICK : ICON_X}</i><span className="visually-hidden">{label}: </span>{children}
+      </span>
+    );
+  }
   return (
     <span className="mk-pop-info__i">
       <i className={cx('mk-pop-info__pill', `is-${tone}`)}>{tone === 'ok' ? ICON_TICK : ICON_X}{label}</i>
@@ -404,19 +417,20 @@ export function MasterPopupInfoItem({ tone, label, children }: { tone: 'ok' | 'n
   );
 }
 
-export function MasterPopupEmpty({ icon, title, line, className, children }: { icon?: ReactNode; title?: ReactNode; line?: boolean; className?: string; children?: ReactNode }) {
+export function MasterPopupEmpty({ icon, title, line, action, className, children }: { icon?: ReactNode; title?: ReactNode; line?: boolean; /** Button under the text. */ action?: ReactNode; className?: string; children?: ReactNode }) {
   return (
     <div className={cx('mk-pop-empty', line && 'is-line', className)}>
       {icon && <span className="mk-pop-empty__ico">{icon}</span>}
       {title && <b>{title}</b>}
       {children && <small>{children}</small>}
+      {action}
     </div>
   );
 }
 
-/** Vertical timeline in a popup card (audit / history). One MasterTimelineItem per event. */
-export function MasterTimeline({ children }: { children: ReactNode }) {
-  return <div className="mk-tl">{children}</div>;
+/** Vertical timeline in a popup card (audit / history). One MasterTimelineItem per event. `plain`: all events in one white card, the latest one with a solid dot. */
+export function MasterTimeline({ plain, children }: { plain?: boolean; children: ReactNode }) {
+  return <div className={cx('mk-tl', plain && 'is-plain')}>{children}</div>;
 }
 
 /** One event: tinted dot icon, title, then "by" / when meta. `tone`: teal (default), green, amber, red. */

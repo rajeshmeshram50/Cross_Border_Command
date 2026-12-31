@@ -101,10 +101,8 @@ const STEPPER = {
 
 function ProductPhoto({ src }: { src: string }) {
   const [failed, setFailed] = useState(false);
-  const [whole, setWhole] = useState(false);
   return src && !failed
-    ? <img src={src} alt="" loading="lazy" decoding="async" className={whole ? 'so-photo so-photo-whole' : 'so-photo'} onError={() => setFailed(true)}
-        onLoad={e => { const r = e.currentTarget.naturalWidth / (e.currentTarget.naturalHeight || 1); setWhole(r > 1.6 || r < 0.625); }} />
+    ? <img src={src} alt="" loading="lazy" decoding="async" className="so-photo" onError={() => setFailed(true)} />
     : MasterIcon.box(16, 2);
 }
 
@@ -194,13 +192,13 @@ export function leadProductColumns<R extends LeadProductBase>(info: Map<number, 
         const p = of(r);
         const code = formatProductCode(r.product_code ?? p?.product_code);
         return (
-          <MkEntity icon={<ProductPhoto key={imageOf(p)} src={imageOf(p)} />} title={r.product_name || p?.name || '—'} fit>
+          <span className="so-prod"><MkEntity icon={<ProductPhoto key={imageOf(p)} src={imageOf(p)} />} title={r.product_name || p?.name || '—'} fit>
             {p?.generic_name && <MkLine teal icon={MasterIcon.tag(11)}><MkClip text={p.generic_name} max={34} /></MkLine>}
             <MkLine kv>
               {code && <MkCodeChip>{code}</MkCodeChip>}
               {p && <><em>HSN</em>{p.hsn?.hsn_code || '—'}<MkLineSep /><em>GST</em>{gstOf(p)}</>}
             </MkLine>
-          </MkEntity>
+          </MkEntity></span>
         );
       },
     } as MasterColumn<R>,

@@ -192,6 +192,8 @@ class QuotationController extends Controller
             return $quot->fresh(['items']);
         });
 
+        \App\Support\SalesActivity::salesDoc($user, 'qtn', $row, "Quotation {$row->code} created" . ($row->customer_name ? " for {$row->customer_name}" : ''), "qtn:{$row->id}:created");
+
         return response()->json(['status' => true, 'data' => $row], 201);
     }
 
@@ -362,6 +364,8 @@ class QuotationController extends Controller
             }
             return $copy->fresh(['items']);
         });
+
+        \App\Support\SalesActivity::salesDoc($user, 'qtn', $clone, "Quotation {$clone->code} created (copy of {$src->code})", "qtn:{$clone->id}:created");
 
         return response()->json(['status' => true, 'data' => $clone], 201);
     }

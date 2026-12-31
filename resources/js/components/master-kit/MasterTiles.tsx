@@ -9,25 +9,33 @@ const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boo
 
 export type MasterKpiTone = 'teal' | 'sky' | 'amber' | 'rose' | 'green';
 
-/** Count card: accent rail on the left, icon tile on the right, count-up value. With `onClick` it filters the list. */
-export function MasterKpi({ tone, icon, label, value, tag, sub, title, active, onClick }: {
+/** Count card: accent rail on the left, icon tile on the right, count-up value. With `onClick` it filters the list.
+ *  `stacked`: accent strip on top, icon and value in one line, label and text under them. */
+export function MasterKpi({ tone, icon, label, value, tag, sub, title, active, stacked, onClick }: {
   tone: MasterKpiTone; icon: ReactNode; label: string;
-  /** null while loading. */
-  value: number | null;
+  /** null while loading; a text ("1 day") is shown as it is. */
+  value: number | string | null; stacked?: boolean;
   /** Small pill after the value ("40%"). */
   tag?: ReactNode; sub: string; title?: string; active?: boolean; onClick?: () => void;
 }) {
-  const body = (
+  const shown = value === null ? '—' : typeof value === 'string' ? value : <AnimatedNumber value={value} />;
+  const body = stacked ? (
+    <>
+      <span className="mk-kpi__v"><span className="mk-kpi__ico">{icon}</span><b>{shown}</b>{tag && <em>{tag}</em>}</span>
+      <span className="mk-kpi__l">{label}</span>
+      <span className="mk-kpi__s" title={sub}>{sub}</span>
+    </>
+  ) : (
     <>
       <span className="mk-kpi__t">
         <small>{label}</small>
-        <span className="mk-kpi__v"><b>{value === null ? '—' : <AnimatedNumber value={value} />}</b>{tag && <em>{tag}</em>}</span>
+        <span className="mk-kpi__v"><b>{shown}</b>{tag && <em>{tag}</em>}</span>
         <span className="mk-kpi__s">{sub}</span>
       </span>
       <span className="mk-kpi__ico">{icon}</span>
     </>
   );
-  const cls = cx('mk-kpi', `mk-kpi--${tone}`, active && 'is-active');
+  const cls = cx('mk-kpi', `mk-kpi--${tone}`, stacked && 'is-stacked', active && 'is-active');
   return onClick
     ? <button type="button" className={cls} title={title} aria-pressed={active} onClick={onClick}>{body}</button>
     : <div className={cls} title={title}>{body}</div>;

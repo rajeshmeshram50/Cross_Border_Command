@@ -50,7 +50,7 @@ export default function TypePicker({ meta, onPick, onClose }: { meta: Meta | nul
   const any = shown.some(g => g.hits.length > 0);
 
   useEffect(() => {
-    const box = () => pick.current?.querySelector<HTMLInputElement>('.mk-pop-search input');
+    const box = () => pick.current?.closest('.mk-pop')?.querySelector<HTMLInputElement>('.mk-pop-search input');
     const t = setTimeout(() => box()?.focus(), 30);
     const k = (e: KeyboardEvent) => {
       if (e.key === '/' && document.activeElement !== box()) { e.preventDefault(); box()?.focus(); }
@@ -111,21 +111,21 @@ export default function TypePicker({ meta, onPick, onClose }: { meta: Meta | nul
   return (
     <CvPopup size="form" width={1240} icon="plus" title="What would you like to add?" onClose={onClose}
       sub="Choose a credential type — every type is stored under one policy engine and audit trail"
-      footerStart={<MasterPopupNote>Pick a type to open its form — only the fields that type needs are shown</MasterPopupNote>}
+      headerActions={<MasterPopupSearch value={q} onChange={setQ} placeholder="Search type — e.g. card, server, Aadhaar, Wi-Fi…" shortcut="/" />}
+      footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Pick a type to open its form — only the fields that type needs are shown</MasterPopupNote>}
       footer={<MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>}>
       <div className="crd-pick" ref={pick}>
         <MasterSideNav title="Categories" active={nav} onSelect={go}
-          top={<MasterPopupSearch block value={q} onChange={setQ} placeholder="Search type — e.g. card, server…" />}
           items={loading ? null : [
             { key: 'all', label: 'All types', icon: MasterIcon.grid(14), count: term ? shown.reduce((s, g) => s + g.hits.length, 0) : total },
             ...shown.map(g => ({ key: gid(g.name), label: g.name, icon: <Svg icon={g.icon || 'folder'} size={14} />, count: g.hits.length, dim: !g.hits.length })),
           ]}
           tip={<><Svg icon="lock" size={14} /><div><b>Zero-knowledge vault</b>Secrets are encrypted before they are saved and every view is audit-logged.</div></>} />
-        <div className="crd-pickbody" ref={body} onScroll={spy} aria-busy={loading || undefined}>
+        <div className="crd-pickbody mk-scrollbar" ref={body} onScroll={spy} aria-busy={loading || undefined}>
           {loading && <ShimSections />}
           {shown.map(g => (
             <section key={g.name} id={gid(g.name)} hidden={!g.hits.length}>
-              <MasterPopupCard icon={<Svg icon={g.icon || 'folder'} />} title={g.name} sub={g.description}
+              <MasterPopupCard icon={<Svg icon={g.icon || 'folder'} />} title={g.name} sub={g.description} subInline
                 actions={<MasterPopupCount>{term ? `${g.hits.length} of ${g.items.length}` : g.items.length} type{g.items.length === 1 ? '' : 's'}</MasterPopupCount>}>
                 <MasterTypeTiles>
                   {g.hits.map(t => (

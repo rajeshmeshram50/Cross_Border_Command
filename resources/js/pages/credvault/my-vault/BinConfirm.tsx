@@ -38,6 +38,7 @@ export default function BinConfirm({ row, onClose, onDone }: BinConfirmProps) {
   if (shared) {
     return (
       <ConfirmModal
+        danger
         title="Remove from your vault?"
         sub="The original stays with its owner"
         icon={BIN}
@@ -60,6 +61,7 @@ export default function BinConfirm({ row, onClose, onDone }: BinConfirmProps) {
 
   return (
     <ConfirmModal
+      danger
       title="Move to Recycle Bin"
       sub={`You can restore it any time within ${days} days`}
       icon={BIN}
@@ -73,7 +75,7 @@ export default function BinConfirm({ row, onClose, onDone }: BinConfirmProps) {
         { icon: PT_RESTORE, title: `Restorable for ${days} days`, text: critical
           ? 'From the Recycle Bin, by the Branch Admin only, with all its details'
           : 'From the Recycle Bin, with all its details' },
-        { icon: PT_CLOCK, title: `Permanently deleted on ${until}`, text: 'Unless you restore it before then' },
+        { icon: PT_CLOCK, title: `Permanently deleted on ${until}`, text: 'Unless you restore it before then', amber: true },
       ]}
       ackLabel={<>Yes, move <b>{row.name}</b> to the recycle bin</>}
       confirmLabel="Move to Bin"

@@ -194,7 +194,7 @@ export function TwofaPicker({ method, readOnly, locked, authBox, onMethod, gmail
         <MasterFormGrid cols={2}>
           <MasterPopupCard icon={<Svg d={CP_I.mail} />} title="Gmail" sub="The inbox that receives the codes">
             <div className="cv-pop">
-              <MasterField label="Gmail address" required error={gmailErr} fieldKey="twofa_email">
+              <MasterField label="Gmail address" required icon={<Svg icon="mail" size={14} />} error={gmailErr} fieldKey="twofa_email">
                 <div className="d-flex gap-2">
                   <MasterInput id="k2Gmail" type="email" lowercase placeholder="name@company.com" autoComplete="off" maxLength={191}
                     value={gmail} onChange={e => onGmail(e.target.value)} />

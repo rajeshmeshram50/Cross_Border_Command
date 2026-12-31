@@ -30,7 +30,7 @@ type SourcingRow = LeadProductBase & {
   rfq: { id: number; code: string } | null;
   vendor_count: number;
 };
-type RfqRef = { key: string; id: number | null; code: string };
+type RfqRef = { key: string; id: number | null; code: string | null };
 type NewRfq = { path: RfqPath; deal: Deal; picks: { itemId: number; qty: string }[] };
 
 type Tab = 'all' | 'required' | 'not_required';
@@ -49,7 +49,8 @@ const ALL_ICON = svg(<><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12"
 const DECISION_LABEL: Record<Decision, string> = { required: 'Sourcing Required', not_required: 'Sourcing Not Required' };
 
 const rfqOf = (r: SourcingRow): RfqRef | null => (r.rfq ? { key: `rfq-${r.rfq.id}`, id: r.rfq.id, code: r.rfq.code }
-  : r.procurement_id != null ? { key: `proc-${r.procurement_id}`, id: null, code: `PROC-${String(r.procurement_id).padStart(3, '0')}` } : null);
+  : r.procurement_id != null ? { key: `proc-${r.procurement_id}`, id: null, code: null } : null);
+const madeText = (rfq: RfqRef) => (rfq.code ? `RFQ already created (${rfq.code})` : 'Sourcing already started');
 const products = (n: number) => `${n} product${n === 1 ? '' : 's'}`;
 const errorText = (e: any, fallback: string) => e?.response?.data?.message ?? fallback;
 
@@ -228,7 +229,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
       toast.error('Mark failed', failure);
       void fetchRows();
     } else {
-      toast.success(`${rfq.code} marked as complete`, products(done.size));
+      toast.success(`${rfq.code ?? 'Sourcing'} marked as complete`, products(done.size));
     }
     setCompleting(null);
   };
@@ -280,7 +281,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     const inactive = !isActiveStatus(r.product_status);
     const choices: Decision[] = inactive ? ['required'] : ['required', 'not_required'];
     const rfq = rfqOf(r);
-    const lock = frozen || (rfq && r.sourcing_status === 'required' ? `RFQ already created (${rfq.code}) — status can’t be changed` : undefined);
+    const lock = frozen || (rfq && r.sourcing_status === 'required' ? `${madeText(rfq)} — status can’t be changed` : undefined);
     return (
       <MkStack>
         <Tooltip label={lock} disabled={!lock}>
@@ -299,9 +300,9 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
 
   const columns = (start: number): MasterColumn<SourcingRow>[] => {
     const base = leadProductColumns<SourcingRow>(info);
-    const c = { ...base, product: { ...base.product, width: 290 } };
+    const c = { ...base, product: { ...base.product, width: 280 }, quantity: { ...base.quantity, width: 76 } };
     const facts = [c.segment, c.status, c.quantity, c.uom, c.target, c.currency];
-    const sr: MasterColumn<SourcingRow> = { key: 'sr', label: 'Sr. No', width: 66, render: (_, i) => <MkSr n={start + i + 1} /> };
+    const sr: MasterColumn<SourcingRow> = { key: 'sr', label: 'Sr. No', width: 60, render: (_, i) => <MkSr n={start + i + 1} /> };
     if (tab === 'all') return [sr, c.product, ...facts, { key: 'decision', label: 'Sourcing Status', width: 230, render: decisionCell }];
 
     const allTicked = tickable.length > 0 && ticked.length === tickable.length;
@@ -310,7 +311,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
       label: <VaultCheck checked={allTicked} indeterminate={ticked.length > 0} disabled={!tickable.length} label="Select all products" onChange={() => tick(tickable, !allTicked)} />,
       render: r => {
         const made = tab === 'required' ? rfqOf(r) : null;
-        return <VaultCheck checked={!made && picked.has(r.id)} disabled={!!made || !!frozen} label={made ? `RFQ already created (${made.code})` : `Select ${r.product_name ?? 'product'}`} onChange={on => tick([r], on)} />;
+        return <VaultCheck checked={!made && picked.has(r.id)} disabled={!!made || !!frozen} label={made ? madeText(made) : `Select ${r.product_name ?? 'product'}`} onChange={on => tick([r], on)} />;
       },
     };
     const supplierCount: MasterColumn<SourcingRow> = {
@@ -324,8 +325,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     const rfq: MasterColumn<SourcingRow> = {
       key: 'rfq', label: 'RFQ ID', width: 92, merge: true, render: r => {
         const made = rfqOf(r);
-        if (!made) return <MkDash />;
-        return made.id == null ? <MkCodeChip>{made.code}</MkCodeChip> : (
+        return made?.id == null ? <MkDash /> : (
           <Tooltip label="View RFQ report">
             <button type="button" className="so-plain-btn" disabled={opening !== null} aria-busy={opening === made.key} onClick={() => void openReport(made)}><MkCodeChip>{made.code}</MkCodeChip></button>
           </Tooltip>

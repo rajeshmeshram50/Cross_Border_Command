@@ -47,7 +47,7 @@ body.sct-page-on .supch-ov { background: rgba(20,10,40,.68); }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-glow { display: none; }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-check { border: 0; }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-card.is-selected .supch-check {
-  background: linear-gradient(135deg, var(--avmv-22d3ee, #22d3ee), var(--avmv-0891b2, #0891b2)); color: #fff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff;
   box-shadow: 0 3px 8px rgba(var(--avmv-rgb-0891b2, 8, 145, 178),.4);
 }
 :is(body.sup-list-on, body.sct-page-on, body.apm-supplier-wizard-open) .supch-iconbox {

@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import api from '../../api';
 import { useToast } from '../../contexts/ToastContext';
+import { MkPill } from '../master-kit/MasterCells';
 import { MasterPopupButton, MasterPopupCard, MasterPopupNote } from '../master-kit/MasterPopup';
 import { MasterIcon } from '../master-kit/MasterIcon';
 import { formatDmy } from '../../utils/formatDmy';
 import Tooltip from '../ui/Tooltip';
 import { VAULT_ICON } from './vaultIcons';
-import { VaultPopFrame, VaultPopTile, type VaultPopTone } from './VaultPopFrame';
+import { VAULT_POP_TONE, VaultPopFrame, VaultPopTile, type VaultPopTone } from './VaultPopFrame';
 import type { VaultShipmentDoc } from './vaultTypes';
 
 type Signer = { name?: string | null; email?: string | null; viewed_at?: string | null; signed_at?: string | null; delivery_failed?: boolean; delivery_failed_at?: string | null };
@@ -41,7 +42,7 @@ type Props = {
   onSettled?: () => void;
 };
 
-const STATUS_STATE: Record<VaultShipmentDoc['status'], string> = { Signed: 'ok', Pending: 'warn', Declined: 'dec', Recalled: 'dec', Expired: 'bad', Draft: 'bad' };
+const STATUS_STATE: Record<VaultShipmentDoc['status'], VaultPopTone> = { Signed: 'ok', Pending: 'warn', Declined: 'dec', Recalled: 'dec', Expired: 'bad', Draft: 'bad' };
 
 const ms = (v?: string | null) => { const t = v ? Date.parse(v) : NaN; return Number.isNaN(t) ? null : t; };
 const two = (n: number) => String(n).padStart(2, '0');
@@ -211,7 +212,7 @@ export default function VaultTrackTimeline(p: Props) {
     >
       <MasterPopupCard icon={VAULT_ICON.file} title="Document Summary" sub={`${p.agreement ? 'Agreement' : 'Trade Document'} · ${p.optional ? 'Not Necessary' : 'Necessary'} · signing workflow status`}>
         <div className="evv-trk-sum">
-          {tile(VAULT_ICON.file, 'Status', <span className={`evv-trk-st is-${STATUS_STATE[d.status] ?? 'bad'}`}><i />{d.status}</span>, p.optional ? 'Not Necessary' : 'Necessary')}
+          {tile(VAULT_ICON.file, 'Status', <MkPill tone={VAULT_POP_TONE[STATUS_STATE[d.status] ?? 'bad']} dot>{d.status}</MkPill>, p.optional ? 'Not Necessary' : 'Necessary')}
           {tile(prior.length ? VAULT_ICON.resend : VAULT_ICON.send, prior.length ? 'Resent on' : 'Sent on', live(sent && lastSent !== null ? dOnly(lastSent) : '—', 'v'), live(sent && lastSent !== null ? tOnly(lastSent) : 'Not sent yet', 's'))}
           {tile(VAULT_ICON.bell, 'Reminders', live(String(rem), 'v'), live(rem && lastRem !== null ? `Last ${dOnly(lastRem)}` : 'None sent', 's'))}
           {declined && declinedAt !== null
@@ -225,7 +226,7 @@ export default function VaultTrackTimeline(p: Props) {
       </MasterPopupCard>
 
       <MasterPopupCard icon={VAULT_ICON.clock} title="Tracking Timeline" sub="Sequential signing workflow — each step in the order it happens"
-        actions={loading ? sk('count') : <span className="evv-trk-count">{doneCount} / {steps.length} steps completed</span>}>
+        actions={loading ? sk('count') : <MkPill tone="teal">{doneCount} / {steps.length} steps completed</MkPill>}>
         {loading ? (
           <TrackSkeleton count={steps.length} />
         ) : (
@@ -244,9 +245,9 @@ export default function VaultTrackTimeline(p: Props) {
                   <div className="evv-trk-card">
                     <div className="evv-trk-hd">
                       <div className="evv-trk-ttl"><span className={`evv-trk-step${s.follow ? ' is-follow' : ''}`}>{s.follow ? 'Follow-up' : `Step ${num}`}</span><span className="evv-trk-t" title={s.title}>{s.title}</span></div>
-                      {s.state === 'done' ? <span className="evv-trk-chip is-ok">{VAULT_ICON.tick}Completed</span>
-                        : s.state === 'cur' ? <span className="evv-trk-chip is-cur"><i />{curLabel}</span>
-                        : <span className="evv-trk-chip">Pending</span>}
+                      {s.state === 'done' ? <MkPill tone={s.tone === 'red' ? 'crimson' : 'green'} icon={VAULT_ICON.tick}>Completed</MkPill>
+                        : s.state === 'cur' ? <MkPill tone="amber" dot>{curLabel}</MkPill>
+                        : <MkPill tone="grey">Pending</MkPill>}
                     </div>
                     {s.full
                       ? <ClampDesc full={s.full}>{s.desc}</ClampDesc>

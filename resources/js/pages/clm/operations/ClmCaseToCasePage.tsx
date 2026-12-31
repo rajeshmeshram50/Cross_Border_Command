@@ -272,10 +272,10 @@ export default function ClmCaseToCasePage() {
   };
 
   const columns: MasterColumn<Row>[] = [
-    { key: 'sr', label: 'Sr. No', width: 56, align: 'left', render: (_r, i) => <MkSr n={pg.start + i + 1} /> },
-    { key: 'code', label: 'CTC ID', width: 104,
+    { key: 'sr', label: 'Sr. No', width: 58, align: 'left', render: (_r, i) => <MkSr n={pg.start + i + 1} /> },
+    { key: 'code', label: 'CTC ID', width: 86,
       render: r => <MkCode code={r.id} date={isSent(r) ? dashDate(r.date) : 'Draft'} dateTitle={isSent(r) ? 'Sent for internal approval on' : undefined} /> },
-    { key: 'title', label: 'Contract Title', width: 290, align: 'left',
+    { key: 'title', label: 'Contract Title', width: 426, align: 'left',
       render: r => {
         const v = r.dbId ? extra[r.dbId]?.version : undefined;
         return (
@@ -286,14 +286,14 @@ export default function ClmCaseToCasePage() {
           </MkEntity>
         );
       } },
-    { key: 'type', label: 'Agreement Type', width: 210, align: 'left',
+    { key: 'type', label: 'Agreement Type', width: 170, align: 'left',
       render: r => <CtcTypeCell type={r.type} code={r.type ? typeCodes[r.type.trim().toLowerCase()] : undefined} /> },
-    { key: 'cps', label: 'Counterparties', width: 270, align: 'left',
+    { key: 'cps', label: 'Counterparties', width: 259, align: 'left',
       render: r => ((r.cp ?? []).some(n => n && n !== '—')
         ? <CtcPartyCell names={r.cp} labeled={r.cpLabeled} extra={r.dbId ? extra[r.dbId] : undefined} onMore={() => setCpsFor(r)} />
         : <span className="ctl-na">No counterparty yet</span>) },
-    { key: 'org', label: 'Our Organization', width: 200, align: 'left', render: r => <CtcOrgCell org={r.org} /> },
-    { key: 'term', label: 'Effective From & End Date', width: 170,
+    { key: 'org', label: 'Our Organization', width: 224, align: 'left', render: r => <CtcOrgCell org={r.org} /> },
+    { key: 'term', label: 'Effective From & End Date', width: 167,
       render: r => {
         const term = termOf(r.effDate, r.endDate);
         return (
@@ -303,9 +303,9 @@ export default function ClmCaseToCasePage() {
           </span>
         );
       } },
-    { key: 'appr', label: 'Internal Approval Status', width: 200, render: approvalBox },
-    { key: 'sign', label: 'Counterparty Signing Status', width: 200, render: signingBox },
-    { key: 'act', label: 'Action', width: 330,
+    { key: 'appr', label: 'Internal Approval Status', width: 210, render: approvalBox },
+    { key: 'sign', label: 'Counterparty Signing Status', width: 210, render: signingBox },
+    { key: 'act', label: 'Action', width: 324,
       render: r => {
         const signed = isSigned(r);
         const locked = signed;

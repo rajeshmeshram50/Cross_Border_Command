@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useState, useMemo, useRef, type ReactNode } from 'react';
 import { useParams, useLocation } from 'react-router-dom';
+import { useAuth } from '../../../../contexts/AuthContext';
 import { useNavigateContext } from '../../../../components/App';
 import api from '../../../../api';
 import { decodeOppId, decodeStage } from '../../../../utils/oppCrypto';
@@ -31,7 +32,7 @@ import { lazyPage } from '../../../../utils/lazyPage';
 import AssignLeadsModal from '../AssignLeadsModal';
 import type { Lead, Salesperson, ServerLead } from '../SalesLeadWorksheet';
 import type { LeadPerson } from '../LeadActivityModal';
-import { countryName, toLead, whatsAppIcon, isSameParty } from '../leadMeta';
+import { countryIso, countryName, toLead, whatsAppIcon, isSameParty } from '../leadMeta';
 import LeadAgreementSendModal, { caseDocs, type ApplicablePayload as AgreementApplicablePayload } from './LeadAgreementSendModal';
 import { isAgreement, isOptional } from '../../../../components/evidence-vault/VaultDealDocs';
 import '../salesOpportunities.css';
@@ -77,7 +78,7 @@ export type StageAcknowledgement = {
 
 const sameTask = (a?: StageTaskManager | null, b?: StageTaskManager | null) => JSON.stringify({ ...a, attachment_url: '' }) === JSON.stringify({ ...b, attachment_url: '' });
 
-type Badges = { remarks: number; upcoming_meetings: number };
+type Badges = { remarks: number };
 
 export type OppHeaderData = {
   leadId?: number;
@@ -522,13 +523,17 @@ export default function SalesMatrixDetail() {
     toast.warning('PI is signed', 'You cannot edit anything — this opportunity is read-only.');
   }, [toast]);
 
-  const isReadOnlyLead = !!serverHeader.readOnly;
+  const { user } = useAuth();
+  const noEditRight = !!user && user.user_type !== 'super_admin' && !user.permissions?.['sales.workplace']?.can_edit;
+  const isReadOnlyLead = !!serverHeader.readOnly || noEditRight;
   const onReadOnlyClick = useCallback(() => {
     toast.warning(
       'View only',
-      'This opportunity has been reassigned to another user. You can still follow its history and progress, but not change it.',
+      noEditRight
+        ? 'You do not have permission to edit opportunities. Ask your admin for the edit right on this module.'
+        : 'This opportunity has been reassigned to another user. You can still follow its history and progress, but not change it.',
     );
-  }, [toast]);
+  }, [toast, noEditRight]);
 
   const writeLocked   = isSigned || isReadOnlyLead;
   const onWriteLocked = isReadOnlyLead ? onReadOnlyClick : onLockedClick;
@@ -740,7 +745,7 @@ export default function SalesMatrixDetail() {
   const customerName = (customerRow?.company_name as string | undefined)?.trim() || (serverHeader.customerId ? header.customer : '');
   const consigneeName = (consigneeRow?.company_name as string | undefined) ?? '';
   const country = customerCountry ? countryName(customerCountry) : leadRow?.country ?? '';
-  const iso = leadRow?.iso && countryName(leadRow.iso).toLowerCase() === country.toLowerCase() ? leadRow.iso : '';
+  const iso = leadRow?.iso && countryName(leadRow.iso).toLowerCase() === country.toLowerCase() ? leadRow.iso : countryIso(country);
   const ownerRole = staff.get(Number(serverHeader.salespersonId))?.role || (location.state as { row?: { ownerRole?: string } } | null)?.row?.ownerRole || '';
   const hasPi = !!agreementApplicable?.pi;
   const relation = hasPi && consigneeRow ? (sameParty ? 'Same Party' : 'Different Parties') : '';
@@ -774,7 +779,7 @@ export default function SalesMatrixDetail() {
               { label: 'Customer', value: customerName, chip: customerCode, title: customerName, shrink: true },
               { label: 'Consignee', value: consigneeName, chip: consigneeRow?.consignee_code as string | undefined, title: consigneeName, shrink: true },
               { label: 'Country', value: country, chip: iso, title: country },
-              { label: 'Party Relation', value: hasPi ? relation : <i>Awaiting PI</i> },
+              { label: 'Party Relation', value: !hasPi ? <i>Awaiting PI</i> : relation && <MkPill dot tone={sameParty ? 'green' : 'cyan'}>{relation}</MkPill>, title: relation ? (sameParty ? 'Customer = Consignee' : 'Customer ≠ Consignee') : undefined },
             ]}
           tools={<>
             <Tooltip label={waTip}><MasterHeaderButton icon className={waDone ? 'smd-wa is-done' : 'smd-wa'} aria-label="WhatsApp communication" disabled={loading || isReadOnlyLead} onClick={() => setWhatsappOpen(true)}>{whatsAppIcon(17)}</MasterHeaderButton></Tooltip>
@@ -791,7 +796,7 @@ export default function SalesMatrixDetail() {
             <ActionBtn icon={IconOwner} label="Change Owner" off={ownerLocked} onOff={onOwnerLocked} onClick={openChangeOwner} />
             <ActionBtn icon={IconStar} label="Key Opportunity" on={isKeyOpportunity} off={isReadOnlyLead} onOff={onReadOnlyClick} onClick={() => void toggleKey()} />
             <ActionBtn icon={IconBell} label="Reminders" onClick={() => setRemindersOpen(true)} />
-            <ActionBtn icon={IconCalendar} label="Meetings" count={serverHeader.badges?.upcoming_meetings} onClick={() => setMeetingsOpen(true)} />
+            <ActionBtn icon={IconCalendar} label="Meetings" onClick={() => setMeetingsOpen(true)} />
             <ActionBtn icon={IconMsg} label="Remark" count={serverHeader.badges?.remarks} onClick={() => setRemarksOpen(true)} />
           </>}
         />
@@ -916,7 +921,7 @@ export default function SalesMatrixDetail() {
               : `This opportunity is in ${serverHeader.lockedCurrency} — customers outside India only`}
           leadType={leadKind}
           linkedId={serverHeader.customerId ?? null}
-          lock={isReadOnlyLead ? 'View only — this opportunity is assigned to another user.' : isSigned ? 'The PI is signed — the customer can no longer be changed.' : undefined}
+          lock={isReadOnlyLead ? (noEditRight ? 'View only — you do not have permission to edit opportunities.' : 'View only — this opportunity is assigned to another user.') : isSigned ? 'The PI is signed — the customer can no longer be changed.' : undefined}
           keepReason={customerWork ? `This opportunity already carries ${customerWork} for this customer.` : undefined}
           options={customerOpts}
           rowOf={value => customerRows[value] as CustomerRow | undefined}

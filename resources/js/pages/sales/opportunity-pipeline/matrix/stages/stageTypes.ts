@@ -6,7 +6,7 @@ export type CurrencyStore = MutableRefObject<Promise<Currency[]> | null>;
 
 type PiDocGate = 'ok' | 'incomplete' | 'checking' | 'error';
 
-export const VIEW_ONLY = 'View only — this opportunity is assigned to another user';
+export const VIEW_ONLY = 'View only — you cannot change this opportunity';
 
 export type StageProps = {
   header: OppHeaderData;
