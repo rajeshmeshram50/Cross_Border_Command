@@ -339,6 +339,7 @@ html:root .so-slw-customer-code { order: -1; flex-shrink: 0; display: inline-fle
 html:root .so-slw-customer-part { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 html:root .so-slw-cyan { display: inline-flex; flex-shrink: 0; color: var(--mk-teal-600); }
 html:root .so-slw-cut { overflow: hidden; text-overflow: ellipsis; }
+html:root .so-slw-contact { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
 html:root .so-slw-one-line-box { display: flex; flex: 0 1 auto; min-width: 0; }
 html:root .so-slw-one-line-text { display: block; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
 html:root .so-slw-ctq { display: inline-flex; }

@@ -604,7 +604,7 @@ export default function SalesLeadWorksheet() {
         </MkStack>
       ),
     },
-    { key: 'owner', label: 'Assigned To', width: 160, grow: true, align: 'left', render: l => (!l.owner ? <MkPill tone="grey" icon={UNASSIGNED_ICON}>Unassigned</MkPill> : (
+    { key: 'owner', label: 'Assigned To', width: 160, share: 10.5, align: 'left', render: l => (!l.owner ? <MkPill tone="grey" icon={UNASSIGNED_ICON}>Unassigned</MkPill> : (
       <MkEntity icon={initialsOf(l.owner)} title={l.owner} fit>{!!l.ownerLine && <MkSubLine grey title={l.ownerLine}>{l.ownerLine}</MkSubLine>}</MkEntity>
     )) },
     {
@@ -625,12 +625,12 @@ export default function SalesLeadWorksheet() {
       )),
     },
     {
-      key: 'contact', label: 'Contact Details', width: 180, align: 'left',
+      key: 'contact', label: 'Contact Details', width: 205, share: 13, align: 'left',
       render: l => (!l.phone && !l.email ? <MkDash /> : (
-        <>
+        <div className="so-slw-contact">
           {l.phone && <MkLine icon={<span className="so-slw-cyan">{I.phone(12)}</span>} title={l.phone}><span className="tnc-kit"><a className="tnc-txt" href={`tel:${l.phone}`} onClick={e => e.stopPropagation()}>{l.phone}</a></span></MkLine>}
           {l.email && <MkLine icon={<span className="so-slw-cyan">{MAIL_ICON}</span>}><span className="tnc-kit so-slw-one-line-box"><Tooltip label={l.email}><a className="tnc-txt so-slw-one-line-text" href={`mailto:${l.email}`} onClick={e => e.stopPropagation()}>{l.email}</a></Tooltip></span></MkLine>}
-        </>
+        </div>
       )),
     },
     { key: 'company', label: 'Company', width: 142, share: 9.6, align: 'left', render: l => line(l.company) },
