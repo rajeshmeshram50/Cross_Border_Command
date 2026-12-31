@@ -8,8 +8,8 @@
   background: var(--wl-pg-band, linear-gradient(180deg, #f7fdfe, #fff));
   transition: opacity .14s ease;
 }
-.wl-pg__info { font-size: 12px; font-weight: 700; color: #64748b; }
-.wl-pg__info b { font-weight: 800; color: var(--tcwl-text, #0e7490); }
+.wl-pg__info { font-size: 10.5px; font-weight: 700; color: #64748b; }
+.wl-pg__info b { font-size: 12px; font-weight: 700; color: var(--tcwl-text, #0e7490); }
 .wl-pg__ctrls { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .wl-pg__btn, .wl-pg__num {
