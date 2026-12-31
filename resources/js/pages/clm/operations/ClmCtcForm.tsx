@@ -335,7 +335,8 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   /* Draft Quality scores the content as of the last Save Draft (or as loaded from the server), not the live editor. */
   const [qualityDraft, setQualityDraft] = useState('');
   const formSaved = !!draftSavedAt && savedDraft === draft;
-  const saveDraft = async (mark = false): Promise<boolean> => {
+  // Every Save Draft (editor, Ctrl+S, footer) records the saved time, so step 3 turns green.
+  const saveDraft = async (mark = true): Promise<boolean> => {
     if (!editing?.dbId) {
       if (mark) markSaved();
       setQualityDraft(draft);
@@ -828,7 +829,7 @@ function Stage1(p: {
   }
   const [navBusy, setNavBusy] = useState(false);
   const [draftSaving, setDraftSaving] = useState(false);
-  const saveDraftClick = async (mark = false): Promise<boolean> => {
+  const saveDraftClick = async (mark = true): Promise<boolean> => {
     if (draftSaving) return false;
     if (!htmlTextLength(p.draft ?? '')) { toast.error('Nothing to save', 'Write the contract content in the full page editor first.'); return false; }
     setDraftSaving(true);
@@ -895,7 +896,8 @@ function Stage1(p: {
                 const filled = s.n === 1 ? p.cps.length > 0
                   : s.n === 2 ? !!(p.agTitle.trim() && p.agType && p.effDate)
                   : (editorLen ?? htmlTextLength(p.draft ?? '')) > 0 && (!!p.draftSavedAt || !!p.contractId);
-                const on = midStep === s.n, done = p.contractId ? filled : midStep > s.n;
+                // Step 3 has no step after it: it is done once the draft content is saved.
+                const on = midStep === s.n, done = s.n === 3 || p.contractId ? filled : midStep > s.n;
                 const [label, sub] = SUB_TEXT[s.n];
                 return (
                   <Fragment key={s.n}>
