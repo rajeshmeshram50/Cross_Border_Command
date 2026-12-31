@@ -211,7 +211,7 @@ export default function LeadDistribution() {
       />
 
       <MasterPanel>
-        <MasterToolbar tabs={<MasterToolbarTitle icon={I.users(18, 2.2)} title="Sales Person wise Lead Distribution Details" sub="Leads currently assigned to each salesperson, with their reporting manager" count={loading ? null : found.length} />}>
+        <MasterToolbar tabs={<><MasterToolbarTitle icon={I.users(18, 2.2)} title="Sales Person wise Lead Distribution Details" sub="Leads currently assigned to each salesperson, with their reporting manager" />{!loading && <span className="mk-tbtitle__n">{found.length}</span>}</>}>
           <MasterSearch name="lead-distribution-search" value={search} onSearch={v => { setSearch(v); setPage(1); }} placeholder="Search by salesperson, employee code, role or reporting manager..." />
         </MasterToolbar>
         <MasterScrollArea followHeader>
