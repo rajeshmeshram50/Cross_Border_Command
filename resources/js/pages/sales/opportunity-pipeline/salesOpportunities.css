@@ -380,6 +380,8 @@ html:root .so-slw-export-text { flex: 1; min-width: 0; display: flex; flex-direc
 html:root .so-slw-export-name { font: 700 12.5px/1.25 var(--mk-font); color: var(--mk-ink-strong); }
 html:root .so-slw-convert-arrow { display: inline-flex; flex: 0 0 auto; color: #94a3b8; }
 html:root .so-slw-convert-consent { --mk-check-bg: #f0fdff; --mk-check-line: #a5e8f2; --mk-2l-title: #0c4a6e; --mk-2l-sub: #4a6b7c; }
+html:root .so-slw-convert-consent .mk-check { align-items: flex-start; }
+html:root .so-slw-convert-consent .mk-check__box { margin-top: -2px; }
 html:root .so-tabs-row { display: flex; margin-bottom: 8px; }
 .mk-stm-ref .so-ref-rel { gap: 6px; border-radius: 999px; background: #fff; }
 .mk-stm-ref .so-ref-rel::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
