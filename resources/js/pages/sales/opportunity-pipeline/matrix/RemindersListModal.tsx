@@ -54,7 +54,7 @@ function Summary({ r, oppId }: { r: Reminder; oppId: string }) {
   );
 }
 
-function ReschedulePopup({ r, oppId, onClose, onSaved }: { r: Reminder; oppId: string; onClose: () => void; onSaved: () => void }) {
+function ReschedulePopup({ r, oppId, onClose, onSaved }: { r: Reminder; oppId: string; onClose: () => void; onSaved: (r: Reminder) => void }) {
   const toast = useToast();
   const today = istNow().date;
   const early0 = String(r.early_alert_minutes || '');
@@ -73,10 +73,10 @@ function ReschedulePopup({ r, oppId, onClose, onSaved }: { r: Reminder; oppId: s
     if (next.date || next.time) return;
     setBusy(true);
     try {
-      await api.post(`/sales/reminders/${r.id}/reschedule`, { set_date: date, due_time: time, early_alert_minutes: Number(early), note: note.trim() || null });
+      const { data } = await api.post<Reminder>(`/sales/reminders/${r.id}/reschedule`, { set_date: date, due_time: time, early_alert_minutes: Number(early), note: note.trim() || null });
       toast.success(`Reminder ${r.code ? `${r.code} ` : ''}rescheduled`, `${dmy(date)} · ${hm12(time)}`);
       remindersChanged();
-      onSaved();
+      onSaved(data);
     } catch (e) {
       const bad = apiErrors(e) as { set_date?: string; due_time?: string };
       if (bad.set_date || bad.due_time) setErrors({ date: bad.set_date, time: bad.due_time });
@@ -113,7 +113,7 @@ function ReschedulePopup({ r, oppId, onClose, onSaved }: { r: Reminder; oppId: s
   );
 }
 
-function DonePopup({ r, oppId, onClose, onSaved }: { r: Reminder; oppId: string; onClose: () => void; onSaved: () => void }) {
+function DonePopup({ r, oppId, onClose, onSaved }: { r: Reminder; oppId: string; onClose: () => void; onSaved: (r: Reminder) => void }) {
   const toast = useToast();
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -121,10 +121,10 @@ function DonePopup({ r, oppId, onClose, onSaved }: { r: Reminder; oppId: string;
   const save = async () => {
     setBusy(true);
     try {
-      await api.patch(`/sales/reminders/${r.id}/done`, { note: note.trim() || null });
+      const { data } = await api.patch<Reminder>(`/sales/reminders/${r.id}/done`, { note: note.trim() || null });
       toast.success(`Reminder ${r.code ? `${r.code} ` : ''}marked as done`, r.subject);
       remindersChanged();
-      onSaved();
+      onSaved(data);
     } catch (e) {
       toast.error('Update failed', apiMessage(e, 'Could not mark the reminder as done'));
       setBusy(false);
@@ -221,7 +221,7 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
   useEffect(() => { if (!first) void load(); return () => { req.current++; }; }, [oppId]);
 
   const close = () => { if (first) onClose(); else setDialog(null); };
-  const saved = () => { close(); if (!first) void load(); };
+  const saved = (r: Reminder) => { close(); if (first) return; setRows(p => p && p.map(x => (x.id === r.id ? r : x))); void load(); };
 
   const all = rows ?? [];
   const list = tab === 'all' ? all : all.filter(r => stateOf(r) === tab);

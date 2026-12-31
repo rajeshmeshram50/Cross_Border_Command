@@ -20,7 +20,7 @@ export default function RemindersForLeadModal({ oppId, oppDate, editing, onClose
   oppDate?: string;
   editing?: Reminder | null;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (r: Reminder) => void;
 }) {
   const toast = useToast();
   const today = istNow().date;
@@ -66,10 +66,10 @@ export default function RemindersForLeadModal({ oppId, oppDate, editing, onClose
 
     setSaving(true);
     try {
-      await api.post(editing ? `/sales/reminders/${editing.id}` : '/sales/reminders', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const { data } = await api.post<Reminder>(editing ? `/sales/reminders/${editing.id}` : '/sales/reminders', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       toast.success(editing ? 'Reminder updated' : 'Reminder saved', `${dmy(date)} · ${hm12(time)}`);
       remindersChanged();
-      onSaved();
+      onSaved(data);
     } catch (e) {
       const bad = apiErrors(e) as Errors;
       setErrors(bad);
