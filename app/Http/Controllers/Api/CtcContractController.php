@@ -1808,7 +1808,16 @@ class CtcContractController extends Controller
             throw ValidationException::withMessages(['end_date' => 'The end date cannot be before the effective date.']);
         }
 
-        if (!empty($data['approvers'])) $this->assertApprovers($data['approvers'], (int) $row->client_id, (int) $row->created_by);
+        if (!empty($data['approvers'])) {
+            $this->assertApprovers($data['approvers'], (int) $row->client_id, (int) $row->created_by);
+            // Approvers of the earlier round stay on a resubmit: new ones can be added, old ones cannot be removed.
+            $sent    = collect($data['approvers'])->map(fn($a) => strtolower((string) ($a['email'] ?? '')))->all();
+            $missing = collect($row->approvers ?? [])->map(fn($a) => strtolower((string) (((array) $a)['email'] ?? '')))
+                ->filter()->reject(fn($e) => in_array($e, $sent, true))->values();
+            if ($missing->isNotEmpty()) {
+                throw ValidationException::withMessages(['approvers' => 'Approvers of the earlier round cannot be removed.']);
+            }
+        }
         if (array_key_exists('counterparties', $data)) $this->assertNoSameAsCustomerConsignee($data['counterparties'], (int) $row->client_id);
         if (array_key_exists('content', $data))         $row->content = \App\Support\PdfHtml::stripScripts($data['content']);
         if (array_key_exists('title', $data))           $row->title = $data['title'];
