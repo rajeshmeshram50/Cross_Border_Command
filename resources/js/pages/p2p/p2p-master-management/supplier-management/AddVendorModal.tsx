@@ -51,7 +51,7 @@ import { KycTabRail } from '../../../sales/core-masters/customer/PartyStage2Kyc'
 import { LocationSubModal, Stage1AddressContacts } from '../../../sales/core-masters/customer/PartyStage1';
 /* Re-exported so existing imports (list, View drawer, Purchase History, Vault) still load this module's CSS. */
 export { SegmentRefUploadPopup } from './SegmentDocUploadPopup';
-export { MappedServicesPopup, MapCard, MappedProductsViewPopup, MappedProductsServicesPopup, SupplierInfoPopup } from './SupplierMapPopups';
+export { MappedServicesPopup, MapCard, MappedProductsViewPopup, MappedProductsServicesPopup } from './SupplierMapPopups';
 export type { ProductMappingRow, ProductMappingDraft, ProductMappingOpt } from './supplier-map-kit';
 export type { DueDiligenceRow, OwnerKycRow, TradeLicenseRow, BankRow, GstStatus, GstScrutinyRow } from './SupplierKycTables';
 

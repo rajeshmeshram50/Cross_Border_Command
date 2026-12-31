@@ -1,6 +1,4 @@
-import type { ReactNode } from 'react';
-import Tooltip from '../../../../components/ui/Tooltip';
-import { MkSr, MkCodeChip, MkTag, MkPill, MkDash } from '../../../../components/master-kit';
+import type { MkTone } from '../../../../components/master-kit';
 
 /* Supplier Type helpers for the list and View: kind, badge colour, group and Supplier Types popup rows. */
 
@@ -31,15 +29,11 @@ const TYPE_GROUP: Record<TypeTone, string> = {
 };
 export const typeGroupOf = (type: string) => TYPE_GROUP[typeTone(type)];
 
-/** Rows of the Supplier Types popup: Sr. No, the type pill, its group (cut at 25 characters, whole in the tooltip). */
-export function supplierTypeRows(types: string[]): ReactNode[][] {
-  const clip25 = (text: string) => (text.length > 25 ? <Tooltip label={text}><span>{text.slice(0, 25).trimEnd()}…</span></Tooltip> : text);
-  return types.map((t, i) => [
-    <MkSr n={i + 1} />,
-    <span className={`sup-type sup-type--${typeTone(t)}`}><i />{t}</span>,
-    clip25(typeGroupOf(t)),
-  ]);
-}
+const TYPE_PILL: Record<TypeTone, MkTone> = { mat: 'teal', ffd: 'sky', soft: 'green', self: 'red', other: 'amber' };
+
+/** The Supplier Types "+N" popup's rows: the type, its pill colour and its group. */
+export const supplierTypeItems = (types: string[]) =>
+  types.map(name => ({ name, group: typeGroupOf(name), tone: TYPE_PILL[typeTone(name)] }));
 
 /** A supplier's segment, as the list and the View hold it. */
 export type SupplierSegmentItem = { id?: number; name: string; code?: string | null; reg?: string | null };
@@ -47,16 +41,10 @@ export type SupplierSegmentItem = { id?: number; name: string; code?: string | n
 /** The segment's code (SG-001): GET /vendors and GET /vendors/{id} send it on every segment. */
 export const segmentCodeOf = (g: SupplierSegmentItem): string | null => g.code || null;
 
-/** Rows of the Supplier Segments popup: Sr. No, Segment ID, Name, High / Low Regulatory. */
-export function supplierSegmentRows(items: SupplierSegmentItem[]): ReactNode[][] {
-  return items.map((g, i) => {
-    const high = (g.reg ?? '').trim().toLowerCase().startsWith('high');
-    const code = segmentCodeOf(g);
-    return [
-      <MkSr n={i + 1} />,
-      code ? <MkCodeChip>{code}</MkCodeChip> : <MkDash />,
-      <MkTag title={g.name}>{g.name}</MkTag>,
-      g.reg ? <MkPill tone={high ? 'red' : 'green'} dot>{high ? 'High' : 'Low'} Regulatory</MkPill> : <MkDash />,
-    ];
-  });
-}
+/** The Supplier Segments "+N" popup's rows: code, name and High / Low Regulatory. */
+export const supplierSegItems = (items: SupplierSegmentItem[]) =>
+  items.map(g => ({
+    name: g.name,
+    code: segmentCodeOf(g) ?? '',
+    reg: g.reg ? ((g.reg.trim().toLowerCase().startsWith('high') ? 'hi' : 'lo') as 'hi' | 'lo') : null,
+  }));

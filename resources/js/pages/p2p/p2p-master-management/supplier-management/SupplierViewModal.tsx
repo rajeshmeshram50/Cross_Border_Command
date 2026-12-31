@@ -8,7 +8,7 @@ import api from '../../../../api';
 import { lazyPage } from '../../../../utils/lazyPage';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { mapBooksOf } from './serviceMapping';
-import { supplierTypeRows, supplierSegmentRows, segmentCodeOf } from './supplierTypes';
+import { supplierTypeItems, supplierSegItems, segmentCodeOf } from './supplierTypes';
 import '../product-management/product-list.css';
 import type { Vendor } from './Vendors';
 import { CategoryChip, supplierCategory } from './supplierCategory';
@@ -55,7 +55,7 @@ const riskTone = (risk: string) => (/high|critical/i.test(risk) ? 'bad' : /mediu
 const MappedProductsCard = lazyPage(() => import('./AddVendorModal').then(m => ({ default: m.MappedProductsViewPopup })));
 const MappedServicesCard = lazyPage(() => import('./AddVendorModal').then(m => ({ default: m.MappedServicesPopup })));
 const PurchaseHistory = lazyPage(() => import('./SupplierPurchaseHistory'));
-const SupplierInfoPopup = lazyPage(() => import('./AddVendorModal').then(m => ({ default: m.SupplierInfoPopup })));
+const PartyInfoPopup = lazyPage(() => import('../../../sales/core-masters/PartyListKit').then(m => ({ default: m.PartyInfoPopup })));
 /* Supplier Type and Supplier Segment show two chips, then "+N more" (opens the full list). */
 const CHIPS_SHOWN = 2;
 /* A segment chip shows at most 10 characters of the name ("…" after); the full name is on hover. */
@@ -425,30 +425,14 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
       </MasterViewDrawer>
       {typesOpen && (
         <Suspense fallback={null}>
-          <SupplierInfoPopup
-            title={`Supplier Types · ${s.code}`}
-            sub={`${s.companyName} — ${types.length} types mapped`}
-            icon="tag"
-            cardTitle="Mapped Supplier Types"
-            head={['Sr. No', 'Supplier Type', 'Type Group']}
-            rows={supplierTypeRows(types)}
-            alignLeft
-            onClose={() => setTypesOpen(false)}
-          />
+          <PartyInfoPopup kind="type" who="Supplier" code={s.code} name={s.companyName} domestic={!intl}
+            segs={[]} contacts={[]} types={supplierTypeItems(types)} onClose={() => setTypesOpen(false)} />
         </Suspense>
       )}
       {segmentsOpen && (
         <Suspense fallback={null}>
-          <SupplierInfoPopup
-            title={`Supplier Segments · ${s.code}`}
-            sub={`${s.companyName} — ${segments.length} segment${segments.length === 1 ? '' : 's'} mapped`}
-            icon="layers"
-            cardTitle="Mapped Segments"
-            head={['Sr. No', 'Segment ID', 'Segment Name', 'Regulatory Type']}
-            rows={supplierSegmentRows(segments)}
-            alignLeft
-            onClose={() => setSegmentsOpen(false)}
-          />
+          <PartyInfoPopup kind="seg" who="Supplier" code={s.code} name={s.companyName} domestic={!intl}
+            segs={supplierSegItems(segments)} contacts={[]} onClose={() => setSegmentsOpen(false)} />
         </Suspense>
       )}
     </>

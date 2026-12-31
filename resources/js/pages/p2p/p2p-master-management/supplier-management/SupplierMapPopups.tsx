@@ -1,7 +1,7 @@
 /* Map Product / Map Service popups, the Supplier Info popup and the product-mapping form. */
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MasterPopupTable, MasterInput,
+  MasterPopupCard, MasterInput,
   MasterPopupSearch, MasterPopupAction, MasterMapCard, MasterMapFrame, type MasterColumn, MkSr, MkDash, MkPill, MkClip,
   MkEntity, MkLine, MkLineSep, MkCodeChip,
   MasterFormWait, MasterField, MasterSelectField, MasterIcon,
@@ -775,32 +775,6 @@ export function MappedProductsServicesPopup(props: {
           code={props.code} name={props.name} onChanged={props.onChanged} onBusy={setSvcBusy} />
       </div>
     </MasterMapFrame>
-  );
-}
-
-/** Read-only "+N" list (Supplier Types / Segments); .sup-info-tbl keeps the type pill colours. */
-export function SupplierInfoPopup(props: {
-  title: string;
-  sub: string;
-  icon: 'tag' | 'layers';
-  cardTitle: string;
-  head: string[];
-  rows: ReactNode[][];
-  /** Text columns left-aligned (all but Sr. No) - the Supplier Types / Segments lists. */
-  alignLeft?: boolean;
-  onClose: () => void;
-}) {
-  const icon = props.icon === 'tag' ? MAP_ICO.tag : MAP_ICO.layers;
-  return (
-    <MasterPopup size="narrow" width={760} icon={icon} title={props.title} sub={props.sub} onClose={props.onClose}
-      footerStart={<MasterPopupNote icon={MAP_ICO.info}>Read-only · edit from Edit Supplier</MasterPopupNote>}
-      footer={<MasterPopupButton primary onClick={props.onClose}>Close</MasterPopupButton>}>
-      <MasterPopupCard icon={icon} title={props.cardTitle} count={props.rows.length}>
-        <div className="sup-info-tbl">
-          <MasterPopupTable alignLeft={props.alignLeft} maxRows={5} head={props.head} rows={props.rows} />
-        </div>
-      </MasterPopupCard>
-    </MasterPopup>
   );
 }
 
