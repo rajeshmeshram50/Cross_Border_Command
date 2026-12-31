@@ -36,13 +36,20 @@ const TABS: { key: Tab; label: string; icon: ReturnType<typeof I.list> }[] = [
 const metaOf = (map: Record<string, [string, MkTone]>, key: string): [string, MkTone] => map[key] ?? [key || '—', 'grey'];
 const errorText = (e: any, fallback: string) => e?.response?.data?.message ?? fallback;
 
+const clock = (d: Date) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const dateText = (iso: string | null) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? `${formatDmy(d)} ${clock(d)}` : '';
+};
+const remindersText = (n: number) => (n > 0 ? `${n} reminder${n === 1 ? '' : 's'} sent` : '');
+
 const dateCell = (iso: string | null) => {
   const d = iso ? new Date(iso) : null;
   if (!d || Number.isNaN(d.getTime())) return <MkDash />;
   return (
     <MkStack>
       <MkLine strong>{formatDmy(d)}</MkLine>
-      <MkLine icon={I.clock(11)}>{d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</MkLine>
+      <MkLine icon={I.clock(11)}>{clock(d)}</MkLine>
     </MkStack>
   );
 };
@@ -53,10 +60,13 @@ const toRow = (d: ApiRow): Row => {
   const type = d.document_type ?? '';
   const status = String(d.status ?? '').toLowerCase();
   const recipients = [...new Set(signers.map(s => s.email ?? s.name ?? '').filter(Boolean))];
+  const sentAt = d.created_at ?? null;
+  const viewedAt = signers.map(s => s.viewed_at).filter((v): v is string => !!v).sort()[0] ?? null;
+  const reminders = Number(d.reminder_count ?? 0);
   return {
-    id: Number(d.id), code, type, recipients, status, sentAt: d.created_at ?? null, viewedAt: signers.map(s => s.viewed_at).filter((v): v is string => !!v).sort()[0] ?? null,
-    reminders: Number(d.reminder_count ?? 0), signed: !!(d.signed_document_url || d.signed_document_paths?.length), certificate: !!d.certificate_url,
-    search: [code, metaOf(TYPES, type)[0], status, metaOf(STATUSES, status)[0], ...recipients].join(' ').toLowerCase(),
+    id: Number(d.id), code, type, recipients, status, sentAt, viewedAt,
+    reminders, signed: !!(d.signed_document_url || d.signed_document_paths?.length), certificate: !!d.certificate_url,
+    search: [code, metaOf(TYPES, type)[0], status, metaOf(STATUSES, status)[0], remindersText(reminders), dateText(sentAt), viewedAt ? dateText(viewedAt) : 'not opened', ...recipients].join(' ').toLowerCase(),
   };
 };
 
@@ -132,7 +142,7 @@ export default function SalesSignTracker() {
     {
       key: 'status', label: 'Status', width: 150, render: r => {
         const [label, tone] = metaOf(STATUSES, r.status);
-        return <MkStack><MkPill tone={tone} dot>{label}</MkPill>{r.reminders > 0 && <MkLine>{r.reminders} reminder{r.reminders === 1 ? '' : 's'} sent</MkLine>}</MkStack>;
+        return <MkStack><MkPill tone={tone} dot>{label}</MkPill>{r.reminders > 0 && <MkLine>{remindersText(r.reminders)}</MkLine>}</MkStack>;
       },
     },
     { key: 'sent', label: 'Sent On', width: 130, render: r => dateCell(r.sentAt) },

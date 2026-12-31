@@ -77,7 +77,7 @@ export default function AssignLeadsModal({ mode, leads, accountLabels, totalLead
       value: String(p.id), title: p.name, code: p.code,
       meta: [{ icon: DEPT_ICON, text: p.department || '—' }, { icon: MasterIcon.user(11), text: p.designation || '—' }, { icon: ROLE_ICON, text: p.primary_role || '—' }],
       end: String(p.id) === spId ? undefined : <i className="so-asg-radio" />,
-      tag: current ? { label: 'Current owner' } : undefined,
+      tag: current ? { label: 'Current owner', tone: 'amber' as const, className: 'so-asg-owner' } : undefined,
     };
   });
   const nobodyElse = !loadingPeople && !options.some(o => o.value !== ownerId);
@@ -174,7 +174,7 @@ export default function AssignLeadsModal({ mode, leads, accountLabels, totalLead
     <div className="so-asg-ink">
       <MasterField label={<span className="so-asg-with-icon">{mode !== 'filters' && MasterIcon.user(12)}Select Salesperson</span>} required error={errors.sp}>
         <MasterPicker
-          single fullPick flat softCode snug rows={5}
+          single fullPick flat softCode snug rows={5} menuClassName="so-asg-menu"
           options={options} selected={spId ? [spId] : []} onChange={v => put('sp', setPicked)(v[0] ?? '')}
           placeholder={<span className="so-asg-with-icon">{MasterIcon.user(14)}{loadingPeople ? 'Loading salespeople…' : 'Select salesperson'}</span>} loading={loadingPeople} disabled={busy}
           groupTitle="Sales Team" groupHint="Department · Designation · Role" noun="member"

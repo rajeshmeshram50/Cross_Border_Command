@@ -228,7 +228,7 @@ export default function MeetingFormPopup({ preset, editing, preDate, opp, onClos
       busy={saving} onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
       footer={<>
-        {!editing && <MasterPopupButton onClick={() => setStep(opp ? 'mode' : 'link')}>{MasterIcon.chevronLeft(14, 2.4)}Back</MasterPopupButton>}
+        {!editing && !opp && <MasterPopupButton onClick={() => setStep('link')}>{MasterIcon.chevronLeft(14, 2.4)}Back</MasterPopupButton>}
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
         <MasterPopupButton primary busy={saving} onClick={() => void save()}>
           {!saving && MasterIcon.check(14, 2.6)}

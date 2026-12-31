@@ -234,21 +234,21 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
   ];
 
   const columns: MasterColumn<Reminder>[] = [
-    { key: 'sr', label: 'Sr. No', width: 64, render: (_r, i) => <MkSr n={start + i + 1} /> },
-    { key: 'code', label: 'Reminder ID', width: 120, render: r => (r.code ? <MkCode code={r.code} date={dmy(r.created_at)} /> : <MkDash />) },
+    { key: 'sr', label: 'Sr. No', width: 60, render: (_r, i) => <MkSr n={start + i + 1} /> },
+    { key: 'code', label: 'Reminder ID', width: 112, render: r => (r.code ? <MkCode code={r.code} date={dmy(r.created_at)} /> : <MkDash />) },
     ...(everyLead ? [
-      { key: 'opp', label: 'Opportunity ID', width: 120, render: r => (r.opp_id ? <MkCode code={r.opp_id} /> : <MkDash />) },
-      { key: 'customer', label: 'Customer', width: 170, align: 'left', render: r => (r.display_name ? <MkTwoLine title={<MkClip text={r.display_name} max={26} />} /> : <MkDash />) },
+      { key: 'opp', label: 'Opportunity ID', width: 112, render: r => (r.opp_id ? <MkCode code={r.opp_id} /> : <MkDash />) },
+      { key: 'customer', label: 'Customer', width: 187, align: 'left', render: r => (r.display_name ? <MkTwoLine title={<MkClip text={r.display_name} max={26} />} /> : <MkDash />) },
     ] as MasterColumn<Reminder>[] : []),
-    { key: 'title', label: 'Reminder Title', width: everyLead ? 190 : 260, grow: true, align: 'left', render: r => (
+    { key: 'title', label: 'Reminder Title', width: everyLead ? 135 : 260, grow: true, align: 'left', render: r => (
       <MkTwoLine title={<MkClip text={r.subject} max={60} />} sub={notesOf(r) ? <MkClip text={notesOf(r)} max={70} /> : undefined} />
     ) },
     { key: 'date', label: 'Reminder Date & Time', width: 150, render: r => (
       <MkStack><MkTwoLine center title={dayText(r)} sub={timeText(r) || undefined} />{r.status !== 'Done' && movesOf(r) > 0 && <MkPill tone="cyan">Rescheduled</MkPill>}</MkStack>
     ) },
-    { key: 'early', label: 'Early Alert', width: 120, render: r => (r.early_alert_minutes ? <MkPill tone="cyan" icon={ALARM}>{earlyText(r.early_alert_minutes).replace(' before', '')}</MkPill> : <MkDash />) },
+    { key: 'early', label: 'Early Alert', width: 150, render: r => (r.early_alert_minutes ? <MkPill tone="cyan" icon={ALARM}>{earlyText(r.early_alert_minutes).replace(' before', '')}</MkPill> : <MkDash />) },
     { key: 'status', label: 'Status', width: 130, render: r => <StatePill r={r} /> },
-    { key: 'act', label: 'Action', width: 204, render: r => {
+    { key: 'act', label: 'Action', width: 210, render: r => {
       const done = r.status === 'Done', stop = done || !canEdit;
       const say = (label: string) => (done ? 'Locked — reminder is done' : canEdit ? label : 'You do not have permission to change reminders');
       return (

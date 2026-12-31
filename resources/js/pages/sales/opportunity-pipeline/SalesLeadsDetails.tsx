@@ -50,6 +50,7 @@ type Lead = {
   customerCode: string;
   place: string;
   consignee: string;
+  consigneeId: number | null;
   iso: string;
   country: string;
   pi: string;
@@ -65,8 +66,10 @@ type Profile = {
   salesperson_code: string;
   department: string | null;
   designation: string | null;
+  primary_role: string | null;
   reporting_manager: string | null;
 };
+type ConsigneeInfo = { code: string; place: string };
 type Kpi = ComponentProps<typeof VaultStatCard>;
 
 const FETCH_SIZE = 200;
@@ -107,6 +110,7 @@ const toLead = (r: ServerLead): Lead => {
     customerCode: c?.customer_code ?? '',
     place: [c?.primary_address?.city || r.sender_city, country].filter(Boolean).join(', '),
     consignee: r.consignee?.company_name ?? '',
+    consigneeId: r.consignee?.id ?? null,
     iso,
     country,
     pi: r.pi_number ?? '',
@@ -119,7 +123,7 @@ const toLead = (r: ServerLead): Lead => {
     ...lead,
     search: [
       lead.oppId, lead.date, lead.type, lead.source, lead.customer, lead.customerCode, lead.place, lead.consignee, iso, country, lead.pi, lead.shipment,
-      `stage ${stage}`, STAGES[stage - 1], STATE[state].label, lead.qualified ? 'qualified' : '', r.sender_name, r.sender_company, r.sender_mobile, r.sender_email, r.query_product_name,
+      `stage ${stage} of 6`, STAGES[stage - 1], STATE[state].label, lead.qualified ? 'qualified' : '', r.sender_name, r.sender_company, r.sender_mobile, r.sender_email, r.query_product_name,
     ].filter(Boolean).join(' ').toLowerCase(),
   };
 };
@@ -134,6 +138,17 @@ const fetchLeads = async (salespersonId: string, isLive: () => boolean) => {
     last = data.pagination?.last_page ?? 1;
   }
   return rows.map(toLead);
+};
+
+const fetchConsignees = async (ids: number[], isLive: () => boolean) => {
+  const map = new Map<number, ConsigneeInfo>();
+  for (let from = 0; from < ids.length && isLive(); from += FETCH_SIZE) {
+    const { data } = await api.get<{ data?: { id: string; db_id: number; city?: string | null; country?: string | null }[] }>('/consignees', {
+      params: { ids: ids.slice(from, from + FETCH_SIZE).join(','), page: 1, per_page: FETCH_SIZE },
+    });
+    for (const c of data.data ?? []) map.set(Number(c.db_id), { code: c.id, place: [c.city, c.country].filter(Boolean).join(', ') });
+  }
+  return map;
 };
 
 const stageCell = (l: Lead) => {
@@ -174,7 +189,7 @@ const partyCell = (tile: ReactNode, name: string, code: string, detail: string, 
 const reference = (name: string, code: string | undefined, role: string, roleIcon: ReactNode, profile?: Profile) => (
   <MasterPersonLine avatar={initialsOf(name)}
     name={<MkRow><MkClip text={name} max={22} />{code && <MkTag>{code}</MkTag>}<MkPill tone="cyan" icon={roleIcon}>{role}</MkPill></MkRow>}
-    sub={[profile?.designation, profile?.department].filter(Boolean).join(' · ') || undefined} />
+    sub={[profile?.designation || profile?.primary_role, profile?.department].filter(Boolean).join(' · ') || undefined} />
 );
 
 export default function SalesLeadsDetails() {
@@ -186,6 +201,7 @@ export default function SalesLeadsDetails() {
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [consignees, setConsignees] = useState<Map<number, ConsigneeInfo>>(new Map());
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
@@ -219,18 +235,32 @@ export default function SalesLeadsDetails() {
     return () => { live = false; };
   }, []);
 
+  useEffect(() => {
+    const ids = [...new Set(leads.flatMap(l => l.consigneeId ?? []))];
+    if (!ids.length) return;
+    let live = true;
+    fetchConsignees(ids, () => live).then(map => { if (live) setConsignees(map); }).catch(() => {});
+    return () => { live = false; };
+  }, [leads]);
+
   const person = profiles.find(p => String(p.salesperson_id) === spId);
   const name = person?.salesperson_name || params.get('sp_name') || 'Sales Person';
   const code = person?.salesperson_code || params.get('sp_emp') || '';
   const manager = person?.reporting_manager || params.get('sp_mgr') || '';
   const managerMatches = manager ? profiles.filter(p => keyOf(p.salesperson_name) === keyOf(manager)) : [];
   const managerProfile = managerMatches.length === 1 ? managerMatches[0] : undefined;
+  const role = person?.designation || person?.primary_role || '';
   const firstName = name.split(' ')[0];
 
   const found = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q ? leads.filter(l => l.search.includes(q)) : leads;
-  }, [leads, search]);
+    if (!q) return leads;
+    const owner = `${name} ${code} ${role}`.toLowerCase();
+    return leads.filter(l => {
+      const c = l.consigneeId ? consignees.get(l.consigneeId) : undefined;
+      return l.search.includes(q) || owner.includes(q) || (!!c && `${c.code} ${c.place}`.toLowerCase().includes(q));
+    });
+  }, [leads, consignees, search, name, code, role]);
   const pages = Math.max(1, Math.ceil(found.length / pageSize));
   const current = Math.min(page, pages);
   const start = (current - 1) * pageSize;
@@ -270,10 +300,10 @@ export default function SalesLeadsDetails() {
 
   const doc = (v: string) => (v ? <MkCode code={v} /> : <MkDash />);
   const columns: MasterColumn<Lead>[] = [
-    { key: 'sr', label: 'Sr. No', width: 66, render: (_, i) => <MkSr n={start + i + 1} /> },
-    { key: 'id', label: 'Opportunity ID', width: 122, render: l => <MkCode code={l.oppId} date={l.date} /> },
+    { key: 'sr', label: 'Sr. No', width: 60, render: (_, i) => <MkSr n={start + i + 1} /> },
+    { key: 'id', label: 'Opportunity ID', width: 127, render: l => <MkCode code={l.oppId} date={l.date} /> },
     {
-      key: 'type', label: 'Lead Type & Source', width: 156,
+      key: 'type', label: 'Lead Type & Source', width: 165,
       render: l => (
         <MkStack>
           <MkPill tone="cyan" icon={LEAD_TYPE_ICON[l.type] ?? I.tag(11)} title={l.type}><span>{l.type}</span></MkPill>
@@ -281,16 +311,19 @@ export default function SalesLeadsDetails() {
         </MkStack>
       ),
     },
-    { key: 'owner', label: 'Assigned To', width: 226, grow: true, align: 'left', render: () => partyCell(icon(ASSIGNED, 15), name, code, person?.designation ?? '', CASE_ICON) },
-    { key: 'customer', label: 'Customer', width: 240, grow: true, align: 'left', render: l => (l.customer ? partyCell(I.user(15, 2.2), l.customer, l.customerCode, l.place, I.mapPin(11)) : <MkDash />) },
-    { key: 'consignee', label: 'Consignee', width: 200, grow: true, align: 'left', render: l => (l.consignee ? partyCell(HOUSE_ICON, l.consignee, '', '', null) : <MkDash />) },
+    { key: 'owner', label: 'Assigned To', width: 239, align: 'left', render: () => partyCell(icon(ASSIGNED, 15), name, code, role, CASE_ICON) },
+    { key: 'customer', label: 'Customer', width: 203, align: 'left', render: l => (l.customer ? partyCell(I.user(15, 2.2), l.customer, l.customerCode, l.place, I.mapPin(11)) : <MkDash />) },
+    { key: 'consignee', label: 'Consignee', width: 313, align: 'left', render: l => {
+      const c = l.consigneeId ? consignees.get(l.consigneeId) : undefined;
+      return l.consignee ? partyCell(HOUSE_ICON, l.consignee, c?.code ?? '', c?.place ?? '', I.mapPin(11)) : <MkDash />;
+    } },
     {
-      key: 'country', label: 'Country', width: 240, align: 'left',
+      key: 'country', label: 'Country', width: 186, align: 'left',
       render: l => (l.country ? <MkPlace icon={I.globe(15, 2.2)} title={l.country} maxChars={40} extra={l.iso && l.iso !== l.country ? <MkBadge title={l.country}>{l.iso}</MkBadge> : undefined} /> : <MkDash />),
     },
-    { key: 'pi', label: 'PI Number', width: 140, render: l => doc(l.pi) },
-    { key: 'shipment', label: 'Shipment ID', width: 130, render: l => doc(l.shipment) },
-    { key: 'stage', label: 'Current Stage', width: 236, render: stageCell },
+    { key: 'pi', label: 'PI Number', width: 176, render: l => doc(l.pi) },
+    { key: 'shipment', label: 'Shipment ID', width: 218, render: l => doc(l.shipment) },
+    { key: 'stage', label: 'Current Stage', width: 199, render: stageCell },
   ];
 
   return (

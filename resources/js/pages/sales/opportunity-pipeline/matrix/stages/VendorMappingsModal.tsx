@@ -37,8 +37,13 @@ const supplierCode = (raw: string | null) => {
   const m = String(raw ?? '').match(/(\d+)\s*$/);
   return m ? `S-${m[1].padStart(3, '0')}` : raw ?? '';
 };
-const matches = (v: SupplierRow, q: string) => [v.vendor_name, v.vendor_code, supplierCode(v.vendor_code), v.place?.state, v.place?.country, v.place?.city, v.contact_person, isIntl(v) ? 'international' : 'domestic']
-  .some(x => String(x ?? '').toLowerCase().includes(q));
+const matches = (v: SupplierRow, q: string) => [
+  v.vendor_name, v.vendor_code, supplierCode(v.vendor_code), v.place?.state, v.place?.country, v.place?.city, v.contact_person, isIntl(v) ? 'international' : 'domestic',
+  money(v, v.purchase_price), v.purchase_price, money(v, v.total_amount), v.total_amount,
+  ...(isIntl(v)
+    ? ['no gst', Number(v.exchange_rate) > 0 && `@ ₹${Number(v.exchange_rate)} / ${v.currency_code}`, v.inr_amount != null && inr(v.inr_amount), v.inr_amount]
+    : [v.gst_percentage != null && `${Number(v.gst_percentage)}%`, inr(v.gst_amount), v.gst_amount]),
+].some(x => String(x || '').replace(/\u00a0/g, ' ').toLowerCase().includes(q));
 const clip = (text: string | null | undefined, max: number) => (text ? <MkClip text={text} max={max} /> : '—');
 
 const columns = (start: number): MasterColumn<SupplierRow>[] => [

@@ -19,6 +19,7 @@ type Props = {
   /** Pre-selected contact index per party key. */
   initial?: Record<string, number>;
   busy?: boolean;
+  email?: boolean;
   zIndex?: number;
   onClose: () => void;
   onSend: (picked: Record<string, CtcSignContact>) => void;
@@ -40,12 +41,12 @@ const cpCode = (p: CtcSignatoryParty, j: number) => `${p.code || 'CP'}-CP${j + 1
 const Meta = ({ c }: { c: CtcSignContact }) => (
   <span className="esp-meta">
     <span>{I.brief}{c.title || 'Authorised Signatory'}</span><i />
-    <span>{I.mail}{c.email || '—'}</span>
+    <span title={c.email || undefined}>{I.mail}{c.email || '—'}</span>
     {c.phone && <><i /><span>{I.phone}{c.phone}</span></>}
   </span>
 );
 
-export default function CtcSignatoryPicker({ code, title, typeName, parties, initial, busy, zIndex = 9100, onClose, onSend }: Props) {
+export default function CtcSignatoryPicker({ code, title, typeName, parties, initial, busy, email, zIndex = 9100, onClose, onSend }: Props) {
   const [sel, setSel] = useState<Record<string, number>>(() => {
     const out: Record<string, number> = { ...(initial ?? {}) };
     parties.forEach(p => { if (out[p.key] === undefined && p.contacts.length === 1) out[p.key] = 0; });
@@ -65,18 +66,18 @@ export default function CtcSignatoryPicker({ code, title, typeName, parties, ini
 
   return (
     <MasterPopup formHeader width={parties.length > 1 ? 1040 : 640} zIndex={zIndex} busy={busy} className="ctc-pop esp"
-      icon={I.user} title={`Select Signatories · ${code}`}
-      sub={<>Choose one contact person per counterparty for <MkClip text={title || 'this contract'} max={40} />{typeName ? <> · <MkClip text={typeName} max={30} /></> : null}</>}
+      icon={email ? I.mail : I.user} title={`${email ? 'Select Contact Person' : 'Select Signatories'} · ${code}`}
+      sub={<>{email ? 'Choose who receives the email for' : 'Choose one contact person per counterparty for'} <MkClip text={title || 'this contract'} max={40} />{typeName ? <> · <MkClip text={typeName} max={30} /></> : null}</>}
       onClose={onClose}
-      footerStart={<MasterPopupNote><span className="esp-note">{all ? I.check : I.info}{chosen.length} of {parties.length} counterpart{parties.length === 1 ? 'y' : 'ies'} · signatory selected</span></MasterPopupNote>}
+      footerStart={<MasterPopupNote><span className="esp-note">{all ? I.check : I.info}{chosen.length} of {parties.length} counterpart{parties.length === 1 ? 'y' : 'ies'} · {email ? 'recipient' : 'signatory'} selected</span></MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onClose} disabled={busy}>Cancel</MasterPopupButton>
-        <MasterPopupButton primary busy={busy} onClick={go} className={all ? undefined : 'is-off'}>{!busy && I.send}Send for Signature</MasterPopupButton>
+        <MasterPopupButton primary busy={busy} onClick={go} className={all ? undefined : 'is-off'}>{!busy && (email ? I.mail : I.send)}{email ? 'Send Email' : 'Send for Signature'}</MasterPopupButton>
       </>}>
       <div className="esp-card">
         <div className="esp-sec">
           <span className="esp-sec__ic">{I.user}</span>
-          <div><b>Counterparty Signatories</b><small>{parties.length} counterpart{parties.length === 1 ? 'y' : 'ies'} · select one contact person each to receive the e-sign link</small></div>
+          <div><b>{email ? 'Email Recipient' : 'Counterparty Signatories'}</b><small>{parties.length} counterpart{parties.length === 1 ? 'y' : 'ies'} · select one contact person each to receive the {email ? 'email' : 'e-sign link'}</small></div>
         </div>
 
         <div className={`esp-fg${parties.length > 1 ? ' is-two' : ''}`}>
@@ -107,7 +108,7 @@ export default function CtcSignatoryPicker({ code, title, typeName, parties, ini
 
         <div className="esp-prev">
           {chosen.length ? <>
-            <div className="esp-prev__hd">{chosen.length} of {parties.length} signator{parties.length === 1 ? 'y' : 'ies'} selected</div>
+            <div className="esp-prev__hd">{chosen.length} of {parties.length} {email ? 'recipient' : `signator${parties.length === 1 ? 'y' : 'ies'}`} selected</div>
             <div className="esp-sel">
               {chosen.map(p => {
                 const jj = sel[p.key], c = p.contacts[jj];

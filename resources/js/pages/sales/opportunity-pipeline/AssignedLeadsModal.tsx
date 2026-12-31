@@ -47,7 +47,9 @@ const CASE_ICON = icon(<><rect x="2" y="7" width="20" height="14" rx="2" /><path
 const OFFICE_ICON = icon(<><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01" /></>, 11);
 
 
-const LEADER = /\b(lead|leader|head)\b/i;
+const LEADER = /\b(lead|leader|head|hod|chief|director|ceo|(?<!account )manager)\b/i;
+const LEADER_LEVEL = /\b(leader|head|hod|director|ceo)\b/i;
+const isLeader = (p: Person) => LEADER.test(p.role ?? '') || LEADER_LEVEL.test(p.designation ?? '');
 const share = (part: number, whole: number) => (whole > 0 ? Math.round((100 * part) / whole) : 0);
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
@@ -58,7 +60,7 @@ function personCell(p: Person) {
         extra={
           <>
             {p.code && <MkTag>{p.code}</MkTag>}
-            {p.role && <MkPill tone="cyan" icon={LEADER.test(p.role) ? I.star(11, 2.3) : I.user(11, 2.3)} title={p.ancillary ? `Ancillary role: ${p.ancillary}` : undefined}>{p.role}</MkPill>}
+            {p.role && <MkPill tone="cyan" icon={isLeader(p) ? I.star(11, 2.3) : I.user(11, 2.3)} title={p.ancillary ? `Ancillary role: ${p.ancillary}` : undefined}>{p.role}</MkPill>}
             {p.active === false && <MkPill tone="red" title="This user is deactivated. Reassign their leads.">Inactive</MkPill>}
           </>
         }>
@@ -130,7 +132,8 @@ export default function LeadDistribution() {
     if (!q) return rows;
     return rows.filter(r => {
       const m = r.reporting_manager ? managers.get(r.reporting_manager) : undefined;
-      return [r.salesperson_name, r.salesperson_code, r.primary_role, r.ancillary_role, r.designation, r.department, m?.name, m?.code, m?.role, m?.designation]
+      return [r.salesperson_name, r.salesperson_code, r.primary_role, r.ancillary_role, r.designation, r.department, r.is_active === false && 'inactive', plural(r.total_assigned_leads, 'lead'),
+        m?.name, m?.code, m?.role, m?.ancillary, m?.designation, m?.department, m?.active === false && 'inactive']
         .filter(Boolean).join(' ').toLowerCase().includes(q);
     });
   }, [rows, managers, search]);
@@ -192,8 +195,8 @@ export default function LeadDistribution() {
       key: 'manager', label: 'Reporting Manager', width: 430, grow: true, align: 'left',
       render: r => (r.reporting_manager ? personCell(managers.get(r.reporting_manager) ?? { name: r.reporting_manager }) : <MkDash />),
     },
-    { key: 'leads', label: 'Total Assigned Leads', width: 200, render: r => <MkCount value={r.total_assigned_leads} label={plural(r.total_assigned_leads, 'lead')} /> },
-    { key: 'action', label: 'Action', width: 120, render: r => <MkActions><MkAction soft icon={I.eye(15, 2.1)} label="View Leads" onClick={() => viewLeads(r)} /></MkActions> },
+    { key: 'leads', label: 'Total Assigned Leads', width: 240, render: r => <MkCount value={r.total_assigned_leads} label={plural(r.total_assigned_leads, 'lead')} /> },
+    { key: 'action', label: 'Action', width: 160, render: r => <MkActions><MkAction soft icon={I.eye(15, 2.1)} label="View Leads" onClick={() => viewLeads(r)} /></MkActions> },
   ];
 
   return (
@@ -211,7 +214,7 @@ export default function LeadDistribution() {
       />
 
       <MasterPanel>
-        <MasterToolbar tabs={<MasterToolbarTitle icon={I.users(18, 2.2)} title="Sales Person wise Lead Distribution Details" sub="Leads currently assigned to each salesperson, with their reporting manager" count={loading ? null : found.length} />}>
+        <MasterToolbar tabs={<><MasterToolbarTitle icon={I.users(18, 2.2)} title="Sales Person wise Lead Distribution Details" sub="Leads currently assigned to each salesperson, with their reporting manager" />{!loading && <span className="mk-tbtitle__n">{found.length}</span>}</>}>
           <MasterSearch name="lead-distribution-search" value={search} onSearch={v => { setSearch(v); setPage(1); }} placeholder="Search by salesperson, employee code, role or reporting manager..." />
         </MasterToolbar>
         <MasterScrollArea followHeader>
