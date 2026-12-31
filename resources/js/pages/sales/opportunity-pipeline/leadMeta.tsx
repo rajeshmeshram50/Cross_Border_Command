@@ -27,6 +27,26 @@ export const isSameParty = (consignee: { same_as_customer?: unknown; customer_id
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
 export const countryName = (iso: string) => (/^[A-Za-z]{2}$/.test(iso) ? regionNames.of(iso.toUpperCase()) ?? iso : iso);
 
+const plainName = (name: string) => name.normalize('NFD').replace(/[^A-Za-z&]/g, '').toLowerCase().replace(/&/g, 'and').replace(/^saint/, 'st');
+const ISO_ALIASES: Record<string, string> = {
+  bruneidarussalam: 'BN', caboverde: 'CV', congo: 'CG', congodemocraticrepublicofthe: 'CD', hongkong: 'HK', koreanorth: 'KP', koreasouth: 'KR', macao: 'MO',
+  myanmar: 'MM', palestinestateof: 'PS', russianfederation: 'RU', syrianarabrepublic: 'SY', turkey: 'TR', vietnam: 'VN', uae: 'AE', uk: 'GB', usa: 'US',
+};
+let isoByName: Map<string, string> | null = null;
+export const countryIso = (name: string): string => {
+  if (!name) return '';
+  if (!isoByName) {
+    isoByName = new Map(Object.entries(ISO_ALIASES));
+    const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+    for (const a of letters) for (const b of letters) {
+      const iso = a + b;
+      const label = regionNames.of(iso);
+      if (label && label !== iso && Intl.getCanonicalLocales(`und-${iso}`)[0] === `und-${iso}`) isoByName.set(plainName(label), iso);
+    }
+  }
+  return isoByName.get(plainName(name)) ?? '';
+};
+
 export const toLead = (r: ServerLead): Lead => {
   const type = leadTypeLabel(r.query_type);
   const c = type === 'Manual' ? r.customer : null;

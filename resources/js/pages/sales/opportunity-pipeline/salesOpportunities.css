@@ -729,3 +729,9 @@ html:root:not([data-bs-theme="dark"]) .so-rfq-emp .mk-pick__opt.is-on { border-c
 html:root[data-bs-theme="dark"] .so-rfq-emp { border-color: rgba(34, 211, 238, .25); }
 html:root[data-bs-theme="dark"] .so-rfq-emp .mk-pick__m > span:first-child { color: #a3bfcb; }
 html:root[data-bs-theme="dark"] .so-rfq-emp .mk-pick__m > i + span { color: #a3bfcb; background: rgba(255, 255, 255, .08); }
+html:root .smd-root .cfh-ref b:has(> .mk-pill) { max-width: none; overflow: visible; line-height: 1; }
+html:root .smd-root .cfh-ref .mk-pill { height: 20px; padding: 0 9px 0 7px; font-size: 10px; font-weight: 800; }
+html:root .smd-root .cfh-ref .mk-pill > i { padding: 0; color: inherit; }
+html:root:not([data-bs-theme="dark"]) .smd-root .cfh-ref .mk-pill.is-green { background: #ecfdf5; }
+html:root:not([data-bs-theme="dark"]) .smd-root .cfh-ref .mk-pill.is-green > i { background: currentColor; box-shadow: 0 0 0 2.5px #bbf7d0; }
+html:root:not([data-bs-theme="dark"]) .smd-root .cfh-ref .mk-pill.is-cyan > i { background: currentColor; box-shadow: 0 0 0 2.5px #cdeef5; }

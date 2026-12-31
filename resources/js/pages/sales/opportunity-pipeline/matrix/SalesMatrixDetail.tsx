@@ -32,7 +32,7 @@ import { lazyPage } from '../../../../utils/lazyPage';
 import AssignLeadsModal from '../AssignLeadsModal';
 import type { Lead, Salesperson, ServerLead } from '../SalesLeadWorksheet';
 import type { LeadPerson } from '../LeadActivityModal';
-import { countryName, toLead, whatsAppIcon, isSameParty } from '../leadMeta';
+import { countryIso, countryName, toLead, whatsAppIcon, isSameParty } from '../leadMeta';
 import LeadAgreementSendModal, { caseDocs, type ApplicablePayload as AgreementApplicablePayload } from './LeadAgreementSendModal';
 import { isAgreement, isOptional } from '../../../../components/evidence-vault/VaultDealDocs';
 import '../salesOpportunities.css';
@@ -745,7 +745,7 @@ export default function SalesMatrixDetail() {
   const customerName = (customerRow?.company_name as string | undefined)?.trim() || (serverHeader.customerId ? header.customer : '');
   const consigneeName = (consigneeRow?.company_name as string | undefined) ?? '';
   const country = customerCountry ? countryName(customerCountry) : leadRow?.country ?? '';
-  const iso = leadRow?.iso && countryName(leadRow.iso).toLowerCase() === country.toLowerCase() ? leadRow.iso : '';
+  const iso = leadRow?.iso && countryName(leadRow.iso).toLowerCase() === country.toLowerCase() ? leadRow.iso : countryIso(country);
   const ownerRole = staff.get(Number(serverHeader.salespersonId))?.role || (location.state as { row?: { ownerRole?: string } } | null)?.row?.ownerRole || '';
   const hasPi = !!agreementApplicable?.pi;
   const relation = hasPi && consigneeRow ? (sameParty ? 'Same Party' : 'Different Parties') : '';
@@ -779,7 +779,7 @@ export default function SalesMatrixDetail() {
               { label: 'Customer', value: customerName, chip: customerCode, title: customerName, shrink: true },
               { label: 'Consignee', value: consigneeName, chip: consigneeRow?.consignee_code as string | undefined, title: consigneeName, shrink: true },
               { label: 'Country', value: country, chip: iso, title: country },
-              { label: 'Party Relation', value: hasPi ? relation : <i>Awaiting PI</i> },
+              { label: 'Party Relation', value: !hasPi ? <i>Awaiting PI</i> : relation && <MkPill dot tone={sameParty ? 'green' : 'cyan'}>{relation}</MkPill>, title: relation ? (sameParty ? 'Customer = Consignee' : 'Customer ≠ Consignee') : undefined },
             ]}
           tools={<>
             <Tooltip label={waTip}><MasterHeaderButton icon className={waDone ? 'smd-wa is-done' : 'smd-wa'} aria-label="WhatsApp communication" disabled={loading || isReadOnlyLead} onClick={() => setWhatsappOpen(true)}>{whatsAppIcon(17)}</MasterHeaderButton></Tooltip>
