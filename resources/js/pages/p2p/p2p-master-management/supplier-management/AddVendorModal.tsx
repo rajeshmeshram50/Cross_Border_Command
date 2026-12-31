@@ -1043,7 +1043,7 @@ export default function AddVendorModal(props: {
                       international={isInternational}
                       gstApplies={gstApplicable === 'Yes'}
                       options={{ segments: sortedSegmentOpts, riskLevels: riskLevelOpts, behaviours: supplierBehaviourOptions, categories: SUPPLIER_CATEGORY_OPTS }}
-                      segmentPicker={{ disabledIds: disabledSegmentIds, disabledHint: segmentDisabledHint, typesById: segTypesById, addLoading: segAddLoading, onAdd: openSegmentAdd }}
+                      segmentPicker={{ disabledIds: disabledSegmentIds, disabledHint: segmentDisabledHint, addLoading: segAddLoading, onAdd: openSegmentAdd }}
                       locks={{ type: !!typeLock, heldTypes: heldTypeHints, tax: stateLocked, onTypeLockClick: typeLockToast, onTaxLockClick: lockToast }}
                       onChange={companyCardChange}
                     />

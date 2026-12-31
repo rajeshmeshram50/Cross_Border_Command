@@ -643,8 +643,6 @@ export function SegmentPicker(props: {
   /** Segments that cannot be added (no matching document rule); a picked one can still be removed. */
   disabledValues?: string[];
   disabledHint?: string;
-  /** Extra badges after the name (the Domestic / International rule tags). */
-  extraBadges?: (value: string) => ReactNode;
   invalid?: boolean;
 }) {
   const { open, pos, trigRef, panelRef, show, close } = usePickerPanel(SEG_PANEL_MAX_H, SEG_PANEL_MIN_W);
@@ -718,7 +716,6 @@ export function SegmentPicker(props: {
                     <span className="sup-seg-box">{MAP_ICO.check}</span>
                     {o.code && <span className="sup-seg-code">{o.code}</span>}
                     <span className="sup-seg-opt__t">{o.label}</span>
-                    {props.extraBadges?.(o.value)}
                     {o.reg && <MkPill tone={isHighReg(o.reg) ? 'red' : 'green'} dot className="sup-pick-opt__st">{isHighReg(o.reg) ? 'High' : 'Low'} Regulatory</MkPill>}
                   </button>
                 );

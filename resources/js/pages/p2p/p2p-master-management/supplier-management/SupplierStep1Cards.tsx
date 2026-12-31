@@ -1,11 +1,9 @@
 /* Supplier Step 1, Identification tab: the two cards, "Basic Company Details" and "Supplier Address Details".
  * The cards only show the fields and report changes (onChange.<field>); AddVendorModal holds the values and
  * decides what a change does (cleaning, clearing errors, the segment rules). */
-import { useState, type ComponentProps } from 'react';
+import type { ComponentProps } from 'react';
 import { MasterField, MasterInput, MasterSelectField } from '../../../../components/master-kit';
-import { SegmentTypeBadge } from '../../../../components/ui/SegmentBadge';
 import { useToast } from '../../../../contexts/ToastContext';
-import type { SegDocType } from '../../../../hooks/useRuledSegments';
 import { TIN_MAX } from '../../../../utils/fieldValidators';
 import { SegmentPicker } from './supplier-map-kit';
 import { CityField, LockField, SupplierTypeSelect } from './supplier-wizard-fields';
@@ -37,8 +35,6 @@ export type CompanyCardProps = {
     /** Segments that cannot be added (no document rule for this supplier), and the hint shown on them. */
     disabledIds: string[];
     disabledHint: string;
-    /** Segment id -> the origins its DCP rule covers (the DOM / INT badges). */
-    typesById: Map<string, Set<SegDocType>>;
     addLoading: boolean;
     onAdd: () => void;
   };
@@ -64,31 +60,8 @@ export type CompanyCardProps = {
   };
 };
 
-/** The DOM / INT rule badges after a segment's name; a segment with both shows "+2" until clicked. */
-function useSegmentRuleBadges(typesById: Map<string, Set<SegDocType>>) {
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const expand = (id: string) => setExpanded(prev => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
-  return (id: string) => {
-    const t = typesById.get(String(id));
-    if (!t || t.size === 0) return null;
-    const intl = <SegmentTypeBadge tag="INT" title="International rule" />;
-    const dom = <SegmentTypeBadge tag="DOM" title="Domestic rule" />;
-    if (t.has('international') && t.has('domestic')) {
-      return expanded.has(String(id))
-        ? <>{intl}{dom}</>
-        : <SegmentTypeBadge tag="+2" title="Both International & Domestic — click to show" onClick={e => { e.stopPropagation(); expand(String(id)); }} />;
-    }
-    return t.has('international') ? intl : dom;
-  };
-}
-
 export function CompanyDetailsCard({ values: v, errors, international, gstApplies, options, segmentPicker, locks, onChange }: CompanyCardProps) {
   const toast = useToast();
-  const segmentBadges = useSegmentRuleBadges(segmentPicker.typesById);
   return (
     <SectionCard icon={<i className="ri-home-line" />} title="Basic Company Details" subtitle="Supplier identity, type, and risk classification">
       <div className="avm-grid-3">
@@ -122,7 +95,6 @@ export function CompanyDetailsCard({ values: v, errors, international, gstApplie
             invalid={!!errors.segment}
             disabledValues={segmentPicker.disabledIds}
             disabledHint={segmentPicker.disabledHint}
-            extraBadges={segmentBadges}
             onChange={onChange.segment}
           />
         </MasterField>
