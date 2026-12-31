@@ -4,6 +4,7 @@ import {
   MasterHeader, MasterHeaderButton, MasterIcon, MasterListEmpty, MasterPage, MasterPanel, MasterScrollArea, MasterSearch, MasterTable, MasterTabs, MasterToolbar,
   MkAction, MkActions, MkCode, MkDash, MkLine, MkPill, MkSr, MkStack, TableFooter, type MasterColumn, type MkTone,
 } from '../../../components/master-kit';
+import { useAuth } from '../../../contexts/AuthContext';
 import { useToast } from '../../../contexts/ToastContext';
 import { assertApiBlob, saveApiBlob } from '../../../utils/downloadFile';
 import { formatDmy } from '../../../utils/formatDmy';
@@ -71,6 +72,8 @@ const toRow = (d: ApiRow): Row => {
 };
 
 export default function SalesSignTracker() {
+  const { user } = useAuth();
+  const canEdit = user?.user_type === 'super_admin' || !!user?.permissions?.['sales.sign_tracker']?.can_edit;
   const toast = useToast();
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
@@ -156,7 +159,7 @@ export default function SalesSignTracker() {
             <MkAction icon={I.eye(15)} label="View signed PDF" {...props('view', !r.signed)} onClick={() => void viewSigned(r)} />
             <MkAction icon={I.download(15)} label="Download signed PDF" {...props('signed', !r.signed)} onClick={() => void download(r, 'signed')} />
             <MkAction icon={I.fileCheck(15)} label="Download completion certificate" {...props('certificate', !r.certificate)} onClick={() => void download(r, 'certificate')} />
-            <MkAction icon={I.send(15)} label={waiting ? 'Send signing reminder' : 'Reminders apply only while awaiting signature'} {...props('remind', !waiting)} onClick={() => void remind(r)} />
+            <MkAction icon={I.send(15)} label={!canEdit ? 'You do not have permission to send reminders' : waiting ? 'Send signing reminder' : 'Reminders apply only while awaiting signature'} {...props('remind', !waiting || !canEdit)} onClick={() => void remind(r)} />
             <MkAction icon={I.clock(15)} label="Track signing activity" disabled={!!acting} onClick={() => setTracking({ sigId: r.id, code: r.code })} />
           </MkActions>
         );
