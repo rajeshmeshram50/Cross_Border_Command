@@ -164,8 +164,6 @@
 [data-bs-theme="dark"] .qpi-pskel__tbl, [data-bs-theme="dark"] .qpi-pskel__tot { border-color: rgba(34,211,238,.2); }
 [data-bs-theme="dark"] .qpi-pskel__row { border-top-color: rgba(34,211,238,.1); }
 
-.qpi-warn { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 7px 12px 7px 7px; border: 1px solid #fecaca; border-radius: 12px; background: #fef2f2; color: #b91c1c; font-size: 11.5px; font-weight: 600; line-height: 1.45; }
-.qpi-warn__ic { flex-shrink: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #fff; color: #dc2626; box-shadow: 0 2px 6px -2px rgba(220,38,38,.3); }
 
 .qpi-legend { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: #5f7d8b; font-size: 11px; font-weight: 600; }
 .qpi-legend__sw { flex-shrink: 0; width: 22px; height: 13px; border: 1px solid rgba(34,211,238,.45); border-radius: 4px; background: rgba(34,211,238,.14); }
@@ -177,6 +175,7 @@
 .qpi-pt__grp th:first-child { box-shadow: none; }
 .qpi-pt th.is-ed { background: rgba(255,255,255,.16); box-shadow: inset 0 -2px 0 rgba(165,243,252,.85); }
 .qpi-pt th.is-final { background: rgba(255,255,255,.16); box-shadow: inset 1px 0 0 rgba(255,255,255,.45), inset -1px 0 0 rgba(255,255,255,.45); }
+.qpi-pt td.is-invalid .sup-pick:not(.is-open) { border-color: #f87171; }
 .qpi-pt :is(th, td).is-left { text-align: left; }
 .qpi-pt th > .mk-pill { display: flex; width: max-content; margin: 5px auto 0; }
 .qpi-pt .mk-line > .mk-tag { flex: none; }
@@ -241,8 +240,6 @@
 [data-bs-theme="dark"] .qpi-tot__row b { color: #e2e8f0; }
 [data-bs-theme="dark"] .qpi-tot__row.is-grand :is(span, b) { color: #fff; }
 [data-bs-theme="dark"] .qpi-drawer { color: #e2e8f0; }
-[data-bs-theme="dark"] .qpi-warn { border-color: rgba(239,68,68,.32); background: rgba(239,68,68,.1); color: #fca5a5; }
-[data-bs-theme="dark"] .qpi-warn__ic { background: rgba(239,68,68,.16); color: #f87171; box-shadow: none; }
 [data-bs-theme="dark"] .qpi-pt thead, [data-bs-theme="dark"] .qpi-pt thead :is(.is-st1, .is-st2) { background: #123c48; }
 [data-bs-theme="dark"] .qpi-pt th.is-ed, [data-bs-theme="dark"] .qpi-pt th.is-final { background: rgba(34,211,238,.14); }
 [data-bs-theme="dark"] .qpi-pt__grp th { border-bottom-color: rgba(34,211,238,.18); color: #a5f3fc; }
