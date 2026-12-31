@@ -880,6 +880,8 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::get   ('/sales/leads/salesperson-summary',    [SalesLeadController::class, 'salespersonSummary']);
     Route::get   ('/sales/leads/filter-options',         [SalesLeadController::class, 'filterOptions']);
     Route::get   ('/sales/leads/{id}/activity', [SalesLeadController::class, 'activity'])->whereNumber('id');
+    Route::get   ('/sales/activity-logs',        [\App\Http\Controllers\Api\SalesActivityLogController::class, 'index']);
+    Route::get   ('/sales/activity-logs/export', [\App\Http\Controllers\Api\SalesActivityLogController::class, 'export']);
     Route::get   ('/sales/leads/{id}/remarks',  [SalesLeadController::class, 'listRemarks'])->whereNumber('id');
     Route::post  ('/sales/leads/{id}/remarks',  [SalesLeadController::class, 'storeRemark'])->whereNumber('id');
     Route::get   ('/sales/leads/{id}',          [SalesLeadController::class, 'show'])->whereNumber('id');
