@@ -18,7 +18,6 @@ type Props = {
   parties: CtcSignatoryParty[];
   /** Pre-selected contact index per party key. */
   initial?: Record<string, number>;
-  locked?: string[];
   busy?: boolean;
   zIndex?: number;
   onClose: () => void;
@@ -33,7 +32,6 @@ const I = {
   phone: svg(<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" />),
   check: svg(<polyline points="20 6 9 17 4 12" />, 3),
   info: svg(<><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></>),
-  lock: svg(<><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>),
   send: svg(<><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></>),
 };
 const ini = (s: string) => String(s || '').trim().split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '—';
@@ -47,7 +45,7 @@ const Meta = ({ c }: { c: CtcSignContact }) => (
   </span>
 );
 
-export default function CtcSignatoryPicker({ code, title, typeName, parties, initial, locked = [], busy, zIndex = 9100, onClose, onSend }: Props) {
+export default function CtcSignatoryPicker({ code, title, typeName, parties, initial, busy, zIndex = 9100, onClose, onSend }: Props) {
   const [sel, setSel] = useState<Record<string, number>>(() => {
     const out: Record<string, number> = { ...(initial ?? {}) };
     parties.forEach(p => { if (out[p.key] === undefined && p.contacts.length === 1) out[p.key] = 0; });
@@ -55,7 +53,6 @@ export default function CtcSignatoryPicker({ code, title, typeName, parties, ini
   });
   const [err, setErr] = useState(false);
   const pick = (key: string, j: number) => setSel(s => ({ ...s, [key]: j }));
-  const allLocked = parties.length > 0 && parties.every(p => locked.includes(p.key));
   const chosen = parties.filter(p => sel[p.key] !== undefined && p.contacts[sel[p.key]]);
   const all = chosen.length === parties.length;
   const noEmail = chosen.filter(p => !p.contacts[sel[p.key]].email);
@@ -69,7 +66,7 @@ export default function CtcSignatoryPicker({ code, title, typeName, parties, ini
   return (
     <MasterPopup formHeader width={parties.length > 1 ? 1040 : 640} zIndex={zIndex} busy={busy} className="ctc-pop esp"
       icon={I.user} title={`Select Signatories · ${code}`}
-      sub={<>{allLocked ? 'Contact person already selected for' : 'Choose one contact person per counterparty for'} <MkClip text={title || 'this contract'} max={40} />{typeName ? <> · <MkClip text={typeName} max={30} /></> : null}</>}
+      sub={<>Choose one contact person per counterparty for <MkClip text={title || 'this contract'} max={40} />{typeName ? <> · <MkClip text={typeName} max={30} /></> : null}</>}
       onClose={onClose}
       footerStart={<MasterPopupNote><span className="esp-note">{all ? I.check : I.info}{chosen.length} of {parties.length} counterpart{parties.length === 1 ? 'y' : 'ies'} · signatory selected</span></MasterPopupNote>}
       footer={<>
@@ -79,7 +76,7 @@ export default function CtcSignatoryPicker({ code, title, typeName, parties, ini
       <div className="esp-card">
         <div className="esp-sec">
           <span className="esp-sec__ic">{I.user}</span>
-          <div><b>Counterparty Signatories</b><small>{parties.length} counterpart{parties.length === 1 ? 'y' : 'ies'} · {allLocked ? 'the e-sign link goes to the same contact person as before' : 'select one contact person each to receive the e-sign link'}</small></div>
+          <div><b>Counterparty Signatories</b><small>{parties.length} counterpart{parties.length === 1 ? 'y' : 'ies'} · select one contact person each to receive the e-sign link</small></div>
         </div>
 
         <div className={`esp-fg${parties.length > 1 ? ' is-two' : ''}`}>
@@ -99,10 +96,9 @@ export default function CtcSignatoryPicker({ code, title, typeName, parties, ini
                   }))}
                   selected={j !== undefined ? [String(j)] : []}
                   onChange={v => { if (v[0] !== undefined) pick(p.key, Number(v[0])); }}
-                  disabled={!p.contacts.length || locked.includes(p.key)}
+                  disabled={!p.contacts.length}
                   placeholder={p.contacts.length ? 'Select contact person' : 'No contact person in the master'}
                   groupTitle="Contact Persons" groupIcon={I.user} searchPlaceholder="Search by name, designation, email or phone…" />
-                {locked.includes(p.key) && <span className="esp-lock">{I.lock}Already used in this opportunity — cannot be changed</span>}
                 {bad && <span className="esp-err">{c && !c.email ? 'This contact has no email — pick another' : 'Select a contact person'}</span>}
               </div>
             );

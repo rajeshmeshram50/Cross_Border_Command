@@ -192,7 +192,7 @@ export default function VaultESignRequest(p: Props) {
   const mailOf = (v?: string) => String(v || '').trim().toLowerCase();
   const ownKey = targets.flatMap(d => d.roles).find(k => p.parties[k]?.isOrg);
   const ownMail = ownKey ? mailOf(emails[ownKey]) : '';
-  const pickLocked = Object.fromEntries(pickParties.flatMap(x => {
+  const lastPicked = Object.fromEntries(pickParties.flatMap(x => {
     const to = p.parties[x.key].sentTo;
     if (!to?.email || mailOf(to.email) === ownMail) return [];
     const exact = x.contacts.findIndex(c => mailOf(c.email) === mailOf(to.email) && mailOf(c.name) === mailOf(to.name));
@@ -200,7 +200,7 @@ export default function VaultESignRequest(p: Props) {
     return at >= 0 ? [[x.key, at]] : [];
   }));
   const pickInitial = Object.fromEntries(pickParties.flatMap(x => {
-    if (pickLocked[x.key] !== undefined) return [[x.key, pickLocked[x.key]]];
+    if (lastPicked[x.key] !== undefined) return [[x.key, lastPicked[x.key]]];
     const main = x.contacts.findIndex(c => c.primary && c.email);
     const at = main >= 0 ? main : x.contacts.findIndex(c => c.email);
     return at >= 0 ? [[x.key, at]] : [];
@@ -500,7 +500,7 @@ export default function VaultESignRequest(p: Props) {
           onResend={ready ? () => { setReasonOpen(false); startSend(); } : undefined} />
       )}
       {pickOpen && (
-        <CtcSignatoryPicker code={r.opportunity || r.shipment || ''} title={targets.length === 1 ? targets[0].title : `${targets.length} documents`} parties={pickParties} initial={pickInitial} locked={Object.keys(pickLocked)}
+        <CtcSignatoryPicker code={r.opportunity || r.shipment || ''} title={targets.length === 1 ? targets[0].title : `${targets.length} documents`} parties={pickParties} initial={pickInitial}
           busy={sending} zIndex={(p.zIndex ?? 9080) + 40} onClose={() => { if (!sending) setPickOpen(false); }} onSend={sendPicked} />
       )}
     </ESignRequest>
