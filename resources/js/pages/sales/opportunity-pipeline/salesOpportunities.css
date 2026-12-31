@@ -340,7 +340,14 @@ html:root .so-sld-stage-text { display: flex; flex-direction: column; align-item
 html:root .so-sld-stage-small { font: 800 8.5px/1.1 var(--mk-font); letter-spacing: .6px; text-transform: uppercase; color: var(--mk-muted); }
 html:root .so-sld-stage-name { font: 700 11.5px/1.25 var(--mk-font); color: var(--mk-ink); }
 html:root .so-sld-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; max-width: calc(100vw - 64px); }
-html:root .so-sld-refs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 8px; border-radius: 12px; border: 1px solid var(--mk-line); background: var(--mk-surface); }
+html:root .so-sld-refs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 44px; padding: 1px 8px; border-radius: 12px; border: 1px solid var(--mk-line); background: var(--mk-surface); }
+html:root .so-sld-refs .mk-pl__av { width: 32px; height: 32px; border-radius: 10px; font-size: 11px; }
+html:root .so-sld-refs .mk-pl__t b { font-size: 12.5px; }
+html:root .so-sld-refs .mk-pl__t small { font-size: 10.5px; line-height: 1.15; color: var(--mk-label); }
+html:root .so-page .mk-tbtitle__txt { display: grid; grid-template-columns: minmax(0, auto) auto; align-items: center; column-gap: 12px; }
+html:root .so-page .mk-tbtitle__txt b { display: contents; }
+html:root .so-page .mk-tbtitle__txt small { grid-column: 1; }
+html:root .so-page .mk-tbtitle__n { grid-column: 2; grid-row: 1 / span 2; }
 html:root .so-sld-ref-line { width: 1px; height: 26px; background: var(--mk-line); }
 html:root .so-slw-export-tile { flex: 0 0 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; border: 1px solid var(--mk-line); background: color-mix(in srgb, var(--mk-teal-400) 10%, var(--mk-surface)); color: var(--mk-label); }
 html:root .so-slw-export-chevron { display: inline-flex; margin-left: 2px; transition: transform .18s; }

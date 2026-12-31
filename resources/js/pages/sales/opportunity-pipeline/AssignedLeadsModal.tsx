@@ -132,7 +132,8 @@ export default function LeadDistribution() {
     if (!q) return rows;
     return rows.filter(r => {
       const m = r.reporting_manager ? managers.get(r.reporting_manager) : undefined;
-      return [r.salesperson_name, r.salesperson_code, r.primary_role, r.ancillary_role, r.designation, r.department, m?.name, m?.code, m?.role, m?.designation]
+      return [r.salesperson_name, r.salesperson_code, r.primary_role, r.ancillary_role, r.designation, r.department, r.is_active === false && 'inactive', plural(r.total_assigned_leads, 'lead'),
+        m?.name, m?.code, m?.role, m?.ancillary, m?.designation, m?.department, m?.active === false && 'inactive']
         .filter(Boolean).join(' ').toLowerCase().includes(q);
     });
   }, [rows, managers, search]);
