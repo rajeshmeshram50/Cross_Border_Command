@@ -633,6 +633,7 @@ class SalesLeadController extends Controller
         }
 
         $before = $lead->only(['customer_id', 'consignee_id', 'key_opportunity', 'lead_stage_id', 'remark', 'whatsapp_status']);
+        $wasDisqualified = (bool) $lead->disqualified;
         $oldCustomerId = $lead->customer_id ? (int) $lead->customer_id : null;
 
         /* Customer removed or changed: only while no quotation / PI exists and the PI is not out for signature. */
@@ -774,7 +775,17 @@ class SalesLeadController extends Controller
         $this->logLeadChanges($user, $lead, $before, $data);
 
         if (!empty($data['won_by'])) {
-            \App\Support\SalesActivity::log($user, 'won', ['lead' => $lead, 'detail' => 'Deal won (Victory)']);
+            \App\Support\SalesActivity::log($user, 'won', ['lead' => $lead, 'detail' => 'Deal won (Victory)',
+                'source_key' => "lead:{$lead->id}:won:" . \App\Support\SalesActivity::ts($lead->won_at)]);
+        }
+        // Disqualified from the opportunity form (no acknowledgement row): Disqualified + Lead closed.
+        if (!$wasDisqualified && !empty($data['disqualified'])) {
+            $reason = !empty($data['lead_ack_reason_id']) ? LeadAckReason::whereKey($data['lead_ack_reason_id'])->value('reason') : null;
+            $t = now()->timestamp;
+            \App\Support\SalesActivity::log($user, 'disq', ['lead' => $lead, 'detail' => 'Disqualified' . ($reason ? ": {$reason}" : ''),
+                'source_key' => "lead:{$lead->id}:disq:{$t}"]);
+            \App\Support\SalesActivity::log($user, 'lost', ['lead' => $lead, 'detail' => 'Closed as lost' . ($reason ? ": {$reason}" : ''),
+                'source_key' => "lead:{$lead->id}:lost:{$t}"]);
         }
 
         if (!empty($data['customer_id'])) {
@@ -1489,7 +1500,7 @@ class SalesLeadController extends Controller
         // The first price for a product is "shared"; a later one revises it.
         $again = LeadProductSharedPrice::where('lead_product_id', $row->id)->where('id', '<', $entry->id)->exists();
         $productName = \App\Models\Product::whereKey($row->product_id)->value('name');
-        \App\Support\SalesActivity::log($user, $again ? 'reprice' : 'price', ['lead' => $lead,
+        \App\Support\SalesActivity::log($user, $again ? 'reprice' : 'price', ['lead' => $lead, 'source_key' => "lpsp:{$entry->id}",
             'detail' => ($again ? 'Price revised' : 'Price shared') . ($productName ? " for {$productName}" : '') . ': ' . ($row->currency ? "{$row->currency} " : '') . $entry->quoted_price]);
 
         return response()->json([
@@ -1774,7 +1785,7 @@ class SalesLeadController extends Controller
         ]);
 
         $productName = \App\Models\Product::whereKey($row->product_id)->value('name');
-        \App\Support\SalesActivity::log($user, 'product', ['lead' => $lead,
+        \App\Support\SalesActivity::log($user, 'product', ['lead' => $lead, 'source_key' => "lp:{$row->id}:created",
             'detail' => 'Product added: ' . ($productName ?: "#{$row->product_id}") . ($row->quantity ? " (qty {$row->quantity})" : '')]);
 
         return response()->json(['status' => true, 'data' => $row->fresh([

@@ -61,7 +61,20 @@ class LeadActivity
         }
 
         if ($feed = SalesActivity::LEAD_HISTORY_MAP[$action] ?? null) {
-            SalesActivity::logMany($actor, $leads, $feed, $describe);
+            // The history ids give each feed row the import's source_key (lah:{id}).
+            $ids = [];
+            try {
+                $ids = LeadAssignmentHistory::query()
+                    ->whereIn('lead_id', array_column($rows, 'lead_id'))
+                    ->where('action', $action)
+                    ->where('assigned_by_user_id', $actor->id)
+                    ->where('created_at', $now)
+                    ->pluck('id', 'lead_id')->all();
+            } catch (\Throwable $e) {
+                Log::warning('LeadActivity bulk ids lookup failed: ' . $e->getMessage());
+            }
+            SalesActivity::logMany($actor, $leads, $feed, $describe,
+                fn ($lead) => isset($ids[$lead->id]) ? "lah:{$ids[$lead->id]}" : null);
         }
     }
 
@@ -78,8 +91,9 @@ class LeadActivity
         $clientId = $isModel ? $lead->client_id : $actor->client_id;
         $branchId = $isModel ? $lead->branch_id : $actor->branch_id;
 
+        $history = null;
         try {
-            LeadAssignmentHistory::create([
+            $history = LeadAssignmentHistory::create([
                 'client_id'           => $clientId,
                 'branch_id'           => $branchId,
                 'lead_id'             => $leadId,
@@ -101,7 +115,7 @@ class LeadActivity
         }
 
         // Same event in the Sales Matrix Activity Logs feed (when the page has an action for it).
-        SalesActivity::fromLeadHistory($actor, $lead, $action, $description);
+        SalesActivity::fromLeadHistory($actor, $lead, $action, $description, $history?->id ? (int) $history->id : null);
     }
 
     public static function feed(int $leadId, int $limit = 200): array

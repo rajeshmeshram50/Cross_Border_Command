@@ -148,39 +148,69 @@ class SalesActivity
         }
     }
 
-    /** The same event for many leads in one insert (bulk convert / assign). $detail(Lead): string. */
-    public static function logMany(?User $actor, iterable $leads, string $action, callable $detail): void
+    /**
+     * The same event for many leads in one insert (bulk convert / assign).
+     * $detail(Lead): string; $key(Lead): ?string gives each row its source_key.
+     */
+    public static function logMany(?User $actor, iterable $leads, string $action, callable $detail, ?callable $key = null): void
     {
         try {
             $rows = [];
             foreach ($leads as $lead) {
-                $row = self::buildRow($actor, $action, ['lead' => $lead, 'detail' => $detail($lead)]);
+                $row = self::buildRow($actor, $action, ['lead' => $lead, 'detail' => $detail($lead), 'source_key' => $key ? $key($lead) : null]);
                 if ($row) $rows[] = self::encodeJson($row);
             }
             \Illuminate\Support\Facades\DB::transaction(function () use ($rows) {
-                foreach (array_chunk($rows, 500) as $chunk) SalesActivityLog::query()->insert($chunk);
+                foreach (array_chunk($rows, 500) as $chunk) SalesActivityLog::query()->insertOrIgnore($chunk);
             });
         } catch (\Throwable $e) {
             Log::warning("SalesActivity bulk log failed ({$action}): " . $e->getMessage());
         }
     }
 
-    /** Mirror of a LeadActivity event into the feed, when the page has an action for it. */
-    public static function fromLeadHistory(?User $actor, $lead, string $historyAction, ?string $description): void
+    /**
+     * Mirror of a LeadActivity event into the feed, when the page has an action for it.
+     * $historyId is the lead_assignment_histories row: its source_key (lah:{id}) is the
+     * one the import uses, so importing later adds no duplicate.
+     */
+    public static function fromLeadHistory(?User $actor, $lead, string $historyAction, ?string $description, ?int $historyId = null): void
     {
         $action = self::LEAD_HISTORY_MAP[$historyAction] ?? null;
-        if ($action) self::log($actor, $action, ['lead' => $lead, 'detail' => $description]);
+        if (!$action) return;
+        self::log($actor, $action, ['lead' => $lead, 'detail' => $description, 'source_key' => $historyId ? "lah:{$historyId}" : null]);
+
+        // A disqualified lead is closed as lost (Activity Logs "Lead closed").
+        if ($historyAction === self::HISTORY_DISQUALIFIED) {
+            self::log($actor, 'lost', ['lead' => $lead, 'detail' => self::lostDetail($description),
+                'source_key' => $historyId ? "lost:lah:{$historyId}" : null]);
+        }
+    }
+
+    public const HISTORY_DISQUALIFIED = 'ack_disqualified';
+
+    /** "Closed as lost: <reason>" from a disqualify description such as "Acknowledged as Disqualified: Price too high". */
+    public static function lostDetail(?string $description): string
+    {
+        $reason = trim((string) preg_replace('/^.*?Disqualified:?\s*/i', '', (string) $description));
+        return 'Closed as lost' . ($reason !== '' ? ": {$reason}" : '');
     }
 
     /** A quotation / PI event: on its opportunity (opp_id), else on the document itself. */
-    public static function salesDoc(?User $actor, string $action, $doc, string $detail): void
+    public static function salesDoc(?User $actor, string $action, $doc, string $detail, ?string $sourceKey = null): void
     {
         $lead = $doc->opp_id ? Lead::query()->where('client_id', $doc->client_id)->find($doc->opp_id) : null;
-        self::log($actor, $action, $lead
+        self::log($actor, $action, ($lead
             ? ['lead' => $lead, 'detail' => $detail]
             : ['client_id' => $doc->client_id, 'branch_id' => $doc->branch_id,
                'record_type' => $doc instanceof \App\Models\Quotation ? 'quotation' : 'proforma_invoice',
-               'record_id' => $doc->id, 'record_code' => $doc->code, 'record_name' => $doc->customer_name, 'detail' => $detail]);
+               'record_id' => $doc->id, 'record_code' => $doc->code, 'record_name' => $doc->customer_name, 'detail' => $detail])
+            + ['source_key' => $sourceKey]);
+    }
+
+    /** Unix seconds of a stored time, for source keys of events that can repeat (meeting done / cancelled, won). */
+    public static function ts($at): int
+    {
+        return $at ? \Illuminate\Support\Carbon::parse($at)->timestamp : now()->timestamp;
     }
 
     /** PartyListKit compliantOf(): a non-compliant classification, or a High risk level. */

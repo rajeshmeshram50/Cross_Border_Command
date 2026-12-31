@@ -303,7 +303,7 @@ class CustomerController extends Controller
 
         $row = CustomerForm::create($data, $user, $clientId, $branchId);
 
-        \App\Support\SalesActivity::log($user, 'custadd', ['record' => $row, 'detail' => "Customer {$row->company_name} added"]);
+        \App\Support\SalesActivity::log($user, 'custadd', ['record' => $row, 'detail' => "Customer {$row->company_name} added", 'source_key' => "cust:{$row->id}:created"]);
         if (\App\Support\SalesActivity::isNonCompliant($row)) {
             \App\Support\SalesActivity::log($user, 'noncomp', ['record' => $row,
                 'detail' => trim('Non Compliant: ' . implode(', ', array_filter([$row->classification, $row->risk_level ? "{$row->risk_level} risk" : null])))]);

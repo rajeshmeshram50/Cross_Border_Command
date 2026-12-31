@@ -173,13 +173,19 @@ class ImportSalesActivityLogs extends Command
         ];
     }
 
+    /** source_key => the key an earlier version of this command used for the same event. */
+    private array $legacyKeys = [];
+
     private function write(string $source, array $rows, int $skipped = 0, ?string $note = null): void
     {
         $new = 0;
         foreach (array_chunk($rows, 500) as $chunk) {
             $keys = array_column($chunk, 'source_key');
-            $existing = SalesActivityLog::query()->whereIn('source_key', $keys)->pluck('source_key')->flip();
-            $fresh = array_values(array_filter($chunk, fn ($r) => !isset($existing[$r['source_key']])));
+            $legacy = array_values(array_filter(array_map(fn ($k) => $this->legacyKeys[$k] ?? null, $keys)));
+            $existing = SalesActivityLog::query()->whereIn('source_key', array_merge($keys, $legacy))->pluck('source_key')->flip();
+            // Already saved (live, or by an earlier run under the old key): not added again.
+            $fresh = array_values(array_filter($chunk, fn ($r) => !isset($existing[$r['source_key']])
+                && !isset($existing[$this->legacyKeys[$r['source_key']] ?? ''])));
             $new += count($fresh);
             if (!$this->dry && $fresh) {
                 DB::table('sales_activity_logs')->insertOrIgnore($fresh);
@@ -206,6 +212,13 @@ class ImportSalesActivityLogs extends Command
                 $h->assigned_by_user_id ? (int) $h->assigned_by_user_id : null,
                 $this->leadRecord((int) $h->lead_id), $detail, $h->created_at,
                 $h->assigned_by_user_id ? null : ($h->assigned_by_name ?: 'System'));
+            // A disqualified lead is closed as lost (same key as the live event).
+            if ($h->action === SalesActivity::HISTORY_DISQUALIFIED) {
+                $rows[] = $this->row("lost:lah:{$h->id}", 'lost', (int) $h->client_id, $h->branch_id, (int) $h->lead_id,
+                    $h->assigned_by_user_id ? (int) $h->assigned_by_user_id : null,
+                    $this->leadRecord((int) $h->lead_id), SalesActivity::lostDetail($h->description), $h->created_at,
+                    $h->assigned_by_user_id ? null : ($h->assigned_by_name ?: 'System'));
+            }
         }
         $note = $skipped ? 'No Activity Logs action for: ' . implode(', ', array_map(fn ($a, $n) => "{$a} ({$n})", array_keys($skipped), $skipped)) : null;
         $this->write('Lead history', $rows, array_sum($skipped), $note);
@@ -335,14 +348,18 @@ class ImportSalesActivityLogs extends Command
 
             // Who marked it done is not stored: the meeting's owner is used.
             if ($m->done_at && $m->status === \App\Models\SalesMeeting::STATUS_DONE) {
-                $done[] = $this->row("meet:{$m->id}:done", 'meetdone', $cid, $m->branch_id, $leadId,
+                $key = "meet:{$m->id}:done:" . SalesActivity::ts($m->done_at);
+                $this->legacyKeys[$key] = "meet:{$m->id}:done";
+                $done[] = $this->row($key, 'meetdone', $cid, $m->branch_id, $leadId,
                     $m->created_by_user_id ? (int) $m->created_by_user_id : null, $record,
                     trim('Meeting completed' . ($m->outcome ? ": {$m->outcome}" : '')), $m->done_at);
             }
 
             if ($m->cancelled_at) {
                 $uid = $m->cancelled_by_user_id ? (int) $m->cancelled_by_user_id : $this->userIdForName($cid, $m->cancelled_by);
-                $cancelled[] = $this->row("meet:{$m->id}:cancelled", 'meetcx', $cid, $m->branch_id, $leadId, $uid, $record,
+                $key = "meet:{$m->id}:cancelled:" . SalesActivity::ts($m->cancelled_at);
+                $this->legacyKeys[$key] = "meet:{$m->id}:cancelled";
+                $cancelled[] = $this->row($key, 'meetcx', $cid, $m->branch_id, $leadId, $uid, $record,
                     trim('Meeting cancelled' . ($m->cancel_reason ? ". Reason: {$m->cancel_reason}" : '') . ($m->cancel_note ? " ({$m->cancel_note})" : '')),
                     $m->cancelled_at, $uid ? null : $m->cancelled_by);
             }
@@ -404,7 +421,9 @@ class ImportSalesActivityLogs extends Command
         $rows = [];
         foreach ($this->leads as $l) {
             if (!$l->won_at) continue;
-            $rows[] = $this->row("lead:{$l->id}:won", 'won', (int) $l->client_id, $l->branch_id, (int) $l->id,
+            $key = "lead:{$l->id}:won:" . SalesActivity::ts($l->won_at);
+            $this->legacyKeys[$key] = "lead:{$l->id}:won";
+            $rows[] = $this->row($key, 'won', (int) $l->client_id, $l->branch_id, (int) $l->id,
                 ($l->won_by ?: $l->salesperson_id) ? (int) ($l->won_by ?: $l->salesperson_id) : null, $this->leadRecord((int) $l->id),
                 'Deal won (Victory)', $l->won_at);
         }

@@ -143,6 +143,7 @@ class IndiaMartLeadSyncService
                         'detail'     => 'Lead generated (' . ($created->query_type ?: 'Manual') . ' · ' . ($created->platform ?: 'IndiaMart') . ' sync)',
                         'actor_name' => $triggeredBy ? null : 'System',
                         'actor_role' => $triggeredBy ? null : 'IndiaMart sync',
+                        'source_key' => "lead:{$created->id}:created",
                     ]);
                     $stats['created']++;
                 }

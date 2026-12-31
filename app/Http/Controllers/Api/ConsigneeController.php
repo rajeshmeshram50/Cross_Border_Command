@@ -283,7 +283,7 @@ class ConsigneeController extends Controller
 
         $row = ConsigneeForm::create($data, $user, $clientId, $branchId);
 
-        \App\Support\SalesActivity::log($user, 'cnadd', ['record' => $row, 'detail' => "Consignee {$row->company_name} added"]);
+        \App\Support\SalesActivity::log($user, 'cnadd', ['record' => $row, 'detail' => "Consignee {$row->company_name} added", 'source_key' => "cons:{$row->id}:created"]);
 
         return response()->json(['data' => $this->shape($row)], 201);
     }
