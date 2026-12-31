@@ -90,6 +90,7 @@ export type OppHeaderData = {
   disqualified?: boolean;
   downstreamWork?: string[];
   taskManager?: StageTaskManager | null;
+  inquiry?: { name: string | null; email: string | null; phone: string | null };
   acknowledgements?: StageAcknowledgement[];
   customerId?:        number | null;
   customerRow?:       Record<string, unknown> | null;
@@ -258,6 +259,7 @@ export default function SalesMatrixDetail() {
     readOnly?:            boolean;
     keyOpportunity?:      boolean;
     taskManager?:         StageTaskManager | null;
+    inquiry?:             OppHeaderData['inquiry'];
     acknowledgements?:    StageAcknowledgement[];
     salespersonId?:       number | null;
     salespersonName?:     string;
@@ -332,6 +334,8 @@ export default function SalesMatrixDetail() {
       opportunity_date_iso: string | null;
       locked_currency: string | null;
       sender_name: string | null;
+      sender_email: string | null;
+      sender_mobile: string | null;
       sender_company: string | null;
       sender_country_iso: string | null;
       sender_country_name: string | null;
@@ -364,6 +368,7 @@ export default function SalesMatrixDetail() {
           piSentForSignatureAt: d.pi_sent_for_signature_at,
           oppDateIso:          d.opportunity_date_iso,
           leadSenderName:      d.sender_name,
+          inquiry:             { name: d.sender_name, email: d.sender_email, phone: d.sender_mobile },
           leadSenderCompany:   d.sender_company,
           leadCountry:         d.sender_country_iso || d.sender_country_name,
         }));
@@ -565,6 +570,7 @@ export default function SalesMatrixDetail() {
     downstreamWork:     serverHeader.downstreamWork ?? [],
     lockedCurrency:     serverHeader.lockedCurrency,
     taskManager:        serverHeader.taskManager,
+    inquiry:            serverHeader.inquiry,
     acknowledgements:   serverHeader.acknowledgements,
     customerId:         serverHeader.customerId,
     customerRow:        serverHeader.customerRow,
