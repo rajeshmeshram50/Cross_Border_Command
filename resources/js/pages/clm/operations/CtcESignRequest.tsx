@@ -36,6 +36,7 @@ const SIG_W = 240;
 const SIG_H = 55;
 const GAP = 8;
 const DRAG_MIME = 'application/x-ctc-signer';
+const APPROVED_OUTCOMES = ['approved', 'sent for signing', 'signed', 'declined'];
 
 export type ESignBox = { x: number; y: number; page: number; width: number; height: number };
 export type ESignBoxes = Record<string, ESignBox[]>;
@@ -610,7 +611,9 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
   const [vhOpen, setVhOpen] = useState(false);
   const [viewNo, setViewNo] = useState<number | null>(null);
   const [dlV, setDlV] = useState<number | null>(null);
-  const vRows = rowsOf(p.versions ?? []);
+  /* Only versions the internal approvers approved can go for counterparty signature. A version sent for
+   * signing, signed or declined by the counterparty was approved first, so it counts as approved too. */
+  const vRows = rowsOf(p.versions ?? []).filter(r => APPROVED_OUTCOMES.includes((r.outcome || '').toLowerCase()));
   const latestNo = vRows[0]?.no ?? (p.version || 1);
   const shownRow: CtcVersionRow | undefined = viewNo !== null ? vRows.find(r => r.no === viewNo) : undefined;
   const readOnly = !!shownRow;
@@ -718,7 +721,7 @@ export default function CtcESignRequest(p: CtcESignRequestProps) {
             <span className="esr-pill"><i />v{shownNo} · Current</span>
             {!readOnly && <span className="esr-pill is-ok"><i />Latest</span>}
             <ESignVersions count={vRows.length || version} total={vRows.length} open={vhOpen} setOpen={setVhOpen}>
-              {!vRows.length && <div className="esr-vhm__none">{I.info}No saved version yet</div>}
+              {!vRows.length && <div className="esr-vhm__none">{I.info}No approved version yet</div>}
               {vRows.map(r => {
                 const isLatest = r.no === latestNo, on = r.no === shownNo;
                 return (
