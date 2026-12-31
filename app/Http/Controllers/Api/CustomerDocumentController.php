@@ -68,6 +68,8 @@ class CustomerDocumentController extends Controller
 
         $doc = CustomerDocument::create($data);
         $this->resyncMirrors($customer, $request);
+        \App\Support\SalesActivity::log($request->user(), 'kyc', ['record' => $customer,
+            'detail' => 'Document uploaded: ' . ($doc->name ?: 'Standard document')]);
         return response()->json(['data' => $this->shape($doc)], 201);
     }
 

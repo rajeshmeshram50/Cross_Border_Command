@@ -28,57 +28,79 @@ class SalesActivity
     public const MOD_SRC    = 'src';
     public const MOD_CLOSED = 'closed';
 
+    /** Module keys and names as the Activity Logs page shows them (Kryptone V4). */
     public const MODULES = [
-        self::MOD_OPP    => 'Opportunity',
-        self::MOD_CUST   => 'Customer',
-        self::MOD_CONS   => 'Consignee',
-        self::MOD_QPI    => 'Quotation & PI',
-        self::MOD_MEET   => 'Meeting',
-        self::MOD_SRC    => 'Sourcing',
-        self::MOD_CLOSED => 'Closed',
+        self::MOD_OPP    => 'My Sales Opportunities',
+        self::MOD_CUST   => 'Customers',
+        self::MOD_CONS   => 'Consignees',
+        self::MOD_QPI    => 'Quotation to PI',
+        self::MOD_MEET   => 'Sales Meeting Planner',
+        self::MOD_SRC    => 'Sourcing Summary Tracker',
+        self::MOD_CLOSED => 'Closed Leads',
     ];
 
-    /** action => [module, label, severity]. */
+    /** action => [module, label, severity], as the Activity Logs page defines them (Kryptone V4). */
     public const ACTIONS = [
         'lead'     => [self::MOD_OPP, 'Lead created', 'info'],
-        'assign'   => [self::MOD_OPP, 'Lead assigned', 'info'],
+        'assign'   => [self::MOD_OPP, 'Owner assigned', 'info'],
+        'owner'    => [self::MOD_OPP, 'Owner changed', 'warn'],
         'qual'     => [self::MOD_OPP, 'Qualified', 'info'],
         'disq'     => [self::MOD_OPP, 'Disqualified', 'critical'],
         'clar'     => [self::MOD_OPP, 'Clarity pending', 'warn'],
         'key'      => [self::MOD_OPP, 'Key opportunity', 'info'],
         'product'  => [self::MOD_OPP, 'Product added', 'info'],
         'price'    => [self::MOD_OPP, 'Price shared', 'info'],
-        'reprice'  => [self::MOD_OPP, 'Price re-shared', 'warn'],
+        'reprice'  => [self::MOD_OPP, 'Price revised', 'warn'],
+        'remind'   => [self::MOD_OPP, 'Reminder set', 'info'],
         'remark'   => [self::MOD_OPP, 'Remark added', 'info'],
-        'remind'   => [self::MOD_OPP, 'Reminder', 'info'],
 
         'custadd'  => [self::MOD_CUST, 'Customer added', 'info'],
         'custupd'  => [self::MOD_CUST, 'Customer updated', 'info'],
-        'kyc'      => [self::MOD_CUST, 'KYC document uploaded', 'info'],
-        'noncomp'  => [self::MOD_CUST, 'Non-compliant', 'warn'],
+        'kyc'      => [self::MOD_CUST, 'Document uploaded', 'info'],
+        'noncomp'  => [self::MOD_CUST, 'Non compliant', 'warn'],
 
         'cnadd'    => [self::MOD_CONS, 'Consignee added', 'info'],
-        'cnupd'    => [self::MOD_CONS, 'Consignee updated', 'info'],
         'cnmap'    => [self::MOD_CONS, 'Consignee mapped', 'info'],
+        'cnupd'    => [self::MOD_CONS, 'Consignee updated', 'info'],
 
         'qtn'      => [self::MOD_QPI, 'Quotation created', 'info'],
         'qtnsent'  => [self::MOD_QPI, 'Quotation sent', 'info'],
-        'pi'       => [self::MOD_QPI, 'PI created', 'info'],
-        'pisent'   => [self::MOD_QPI, 'PI sent for signature', 'info'],
+        'pi'       => [self::MOD_QPI, 'Converted to PI', 'info'],
+        'pisent'   => [self::MOD_QPI, 'Sent for signature', 'info'],
         'pisign'   => [self::MOD_QPI, 'PI signed', 'info'],
         'pidecl'   => [self::MOD_QPI, 'PI declined', 'critical'],
 
         'meet'     => [self::MOD_MEET, 'Meeting scheduled', 'info'],
-        'meetdone' => [self::MOD_MEET, 'Meeting done', 'info'],
+        'meetdone' => [self::MOD_MEET, 'Meeting completed', 'info'],
         'meetpp'   => [self::MOD_MEET, 'Meeting postponed', 'warn'],
         'meetcx'   => [self::MOD_MEET, 'Meeting cancelled', 'critical'],
 
         'src'      => [self::MOD_SRC, 'Sourcing requested', 'info'],
-        'srcq'     => [self::MOD_SRC, 'Sourcing quote', 'info'],
+        'srcq'     => [self::MOD_SRC, 'Supplier quote received', 'info'],
 
         'won'      => [self::MOD_CLOSED, 'Deal won', 'info'],
-        'lost'     => [self::MOD_CLOSED, 'Deal lost', 'critical'],
+        'lost'     => [self::MOD_CLOSED, 'Lead closed', 'critical'],
     ];
+
+    /**
+     * lead_assignment_histories action => feed action. Actions not listed (key removed,
+     * customer / consignee mapped on a lead, stage completed, WhatsApp) have no action on
+     * the page and are not written to the feed.
+     */
+    public const LEAD_HISTORY_MAP = [
+        'generated'              => 'lead',
+        'assigned'               => 'assign',
+        'reassigned'             => 'owner',
+        'key_opportunity_marked' => 'key',
+        'converted_qualified'    => 'qual',
+        'ack_qualified'          => 'qual',
+        'ack_disqualified'       => 'disq',
+        'ack_clarity_pending'    => 'clar',
+        'remark_added'           => 'remark',
+    ];
+
+    /** Classifications that make a customer / consignee Non Compliant (PartyListKit); High risk does too. */
+    private const NON_COMPLIANT_FLAGS = ['watchlist', 'credit hold', 'blacklisted', 'new / probation'];
 
     /** Keys whose values are never stored in old_values / new_values. */
     private const SECRET_KEY_PATTERN = '/pass(word)?|token|secret|otp|pin_code|api_key|bank_account|account_number|account_no|acc_no|iban|ifsc|swift|routing/i';
@@ -112,14 +134,69 @@ class SalesActivity
             $row = self::buildRow($actor, $action, $opts);
             if ($row === null) return;
 
-            if (!empty($row['source_key'])) {
-                SalesActivityLog::query()->insertOrIgnore([self::encodeJson($row)]);
-            } else {
-                SalesActivityLog::query()->insert([self::encodeJson($row)]);
-            }
+            // Own (nested) transaction = a savepoint inside the caller's one: a failed insert
+            // rolls back only itself, so Postgres does not abort the user's save.
+            \Illuminate\Support\Facades\DB::transaction(function () use ($row) {
+                if (!empty($row['source_key'])) {
+                    SalesActivityLog::query()->insertOrIgnore([self::encodeJson($row)]);
+                } else {
+                    SalesActivityLog::query()->insert([self::encodeJson($row)]);
+                }
+            });
         } catch (\Throwable $e) {
             Log::warning("SalesActivity log failed ({$action}): " . $e->getMessage());
         }
+    }
+
+    /** The same event for many leads in one insert (bulk convert / assign). $detail(Lead): string. */
+    public static function logMany(?User $actor, iterable $leads, string $action, callable $detail): void
+    {
+        try {
+            $rows = [];
+            foreach ($leads as $lead) {
+                $row = self::buildRow($actor, $action, ['lead' => $lead, 'detail' => $detail($lead)]);
+                if ($row) $rows[] = self::encodeJson($row);
+            }
+            \Illuminate\Support\Facades\DB::transaction(function () use ($rows) {
+                foreach (array_chunk($rows, 500) as $chunk) SalesActivityLog::query()->insert($chunk);
+            });
+        } catch (\Throwable $e) {
+            Log::warning("SalesActivity bulk log failed ({$action}): " . $e->getMessage());
+        }
+    }
+
+    /** Mirror of a LeadActivity event into the feed, when the page has an action for it. */
+    public static function fromLeadHistory(?User $actor, $lead, string $historyAction, ?string $description): void
+    {
+        $action = self::LEAD_HISTORY_MAP[$historyAction] ?? null;
+        if ($action) self::log($actor, $action, ['lead' => $lead, 'detail' => $description]);
+    }
+
+    /** A quotation / PI event: on its opportunity (opp_id), else on the document itself. */
+    public static function salesDoc(?User $actor, string $action, $doc, string $detail): void
+    {
+        $lead = $doc->opp_id ? Lead::query()->where('client_id', $doc->client_id)->find($doc->opp_id) : null;
+        self::log($actor, $action, $lead
+            ? ['lead' => $lead, 'detail' => $detail]
+            : ['client_id' => $doc->client_id, 'branch_id' => $doc->branch_id,
+               'record_type' => $doc instanceof \App\Models\Quotation ? 'quotation' : 'proforma_invoice',
+               'record_id' => $doc->id, 'record_code' => $doc->code, 'record_name' => $doc->customer_name, 'detail' => $detail]);
+    }
+
+    /** PartyListKit compliantOf(): a non-compliant classification, or a High risk level. */
+    public static function isNonCompliant($party): bool
+    {
+        $flag = mb_strtolower(trim((string) ($party->classification ?? '')));
+        $risk = mb_strtolower(trim(preg_replace('/\s*risk\s*$/i', '', (string) ($party->risk_level ?? ''))));
+        return in_array($flag, self::NON_COMPLIANT_FLAGS, true) || $risk === 'high';
+    }
+
+    /** Lead for an opportunity code (sales_meetings / sales_reminders keep opp_id as the code). */
+    public static function leadForCode(?int $clientId, $code): ?Lead
+    {
+        $code = trim((string) $code);
+        if ($code === '' || !$clientId) return null;
+        return Lead::query()->where('client_id', $clientId)->where('opp_code', $code)->first();
     }
 
     /** The row log() would save, or null when it lacks a client. Used by the import command too. */

@@ -531,7 +531,7 @@ class SalesPdfController extends Controller
 
         RateLimiter::hit($rateLimitKey, $decaySeconds);
 
-        return $this->sendSalesDocumentEmail(
+        $response = $this->sendSalesDocumentEmail(
             $request,
             $quot,
             kind: 'Quotation',
@@ -539,6 +539,10 @@ class SalesPdfController extends Controller
             docLabel: 'QT',
             filenamePrefix: 'Quotation',
         );
+        if ($response->isSuccessful()) {
+            \App\Support\SalesActivity::salesDoc($user, 'qtnsent', $quot, "Quotation {$quot->code} sent by email");
+        }
+        return $response;
     }
 
     public function emailProformaInvoice(Request $request, int $id): JsonResponse

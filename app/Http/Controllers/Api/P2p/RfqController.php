@@ -144,6 +144,12 @@ class RfqController extends Controller
 
         $this->notifyAssignee($rfq);
 
+        // Sales Matrix Activity Logs (Sourcing Summary Tracker): an RFQ raised for an opportunity.
+        if ($rfq->opportunity_id) {
+            \App\Support\SalesActivity::log($user, 'src', ['lead' => (int) $rfq->opportunity_id,
+                'detail' => "RFQ {$rfq->code} raised for " . count($prep['items']) . ' item(s)']);
+        }
+
         return $this->ok(['id' => $rfq->id, 'code' => $rfq->code]);
     }
 

@@ -102,6 +102,9 @@ class SalesTodoController extends Controller
             $row->update(['attachment_path' => $path, 'attachment_original_name' => $orig]);
         }
 
+        $this->logTodoActivity($user, $row, 'remind', 'reminder', trim('Reminder set: ' . $row->subject
+            . ' for ' . \Illuminate\Support\Carbon::parse($row->set_date)->format('d M Y') . ($row->due_time ? ' ' . substr((string) $row->due_time, 0, 5) : '')));
+
         return response()->json($this->reminderResponse($row), 201);
     }
 
@@ -413,6 +416,9 @@ class SalesTodoController extends Controller
 
             $row->refresh()->load('creator:id,name,email');
             $this->withManage($user, [$row]);
+            $with = $row->person_name ?: $row->customer;
+            $this->logTodoActivity($user, $row, 'meet', 'meeting', trim(ucfirst((string) $row->type) . ' meeting'
+                . ($with ? " with {$with}" : '') . ($row->agenda ? ": {$row->agenda}" : '')));
             return response()->json(['status' => true, 'data' => $row], 201);
         });
     }
@@ -536,7 +542,28 @@ class SalesTodoController extends Controller
         }
 
         $row->save();
+
+        if ($target === SalesMeeting::STATUS_DONE) {
+            $this->logTodoActivity($user, $row, 'meetdone', 'meeting', 'Meeting completed' . ($row->outcome ? ": {$row->outcome}" : ''));
+        } elseif ($target === SalesMeeting::STATUS_CANCELLED) {
+            $this->logTodoActivity($user, $row, 'meetcx', 'meeting', 'Meeting cancelled. Reason: ' . $row->cancel_reason . ($row->cancel_note ? " ({$row->cancel_note})" : ''));
+        } else {
+            $h = collect($row->history ?? [])->last() ?: [];
+            $this->logTodoActivity($user, $row, 'meetpp', 'meeting', trim('Postponed from ' . ($h['from_date'] ?? '') . ' ' . ($h['from_start'] ?? '')
+                . ' to ' . ($h['to_date'] ?? '') . ' ' . ($h['to_start'] ?? '') . (!empty($h['reason']) ? ". Reason: {$h['reason']}" : '') . (!empty($h['note']) ? " ({$h['note']})" : '')));
+        }
+
         return $this->meetingResponse($row);
+    }
+
+    /** Activity Logs: a reminder / meeting event, on its opportunity when opp_id names one. */
+    private function logTodoActivity($user, $row, string $action, string $type, string $detail): void
+    {
+        $lead = \App\Support\SalesActivity::leadForCode((int) $row->client_id, $row->opp_id);
+        \App\Support\SalesActivity::log($user, $action, $lead
+            ? ['lead' => $lead, 'detail' => $detail]
+            : ['client_id' => $row->client_id, 'branch_id' => $row->branch_id, 'record_type' => $type, 'record_id' => $row->id,
+               'record_code' => $row->code, 'record_name' => $row->customer ?? null, 'detail' => $detail]);
     }
 
     private function postponeMeeting(SalesMeeting $row, array $data, $user): void

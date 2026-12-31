@@ -255,6 +255,8 @@ class ProformaInvoiceController extends Controller
             return $pi->fresh(['items']);
         });
 
+        \App\Support\SalesActivity::salesDoc($user, 'pi', $row, "PI {$row->code} created" . ($row->customer_name ? " for {$row->customer_name}" : ''));
+
         return response()->json(['status' => true, 'data' => $row], 201);
     }
 
@@ -677,6 +679,8 @@ class ProformaInvoiceController extends Controller
 
             return $pi->fresh(['items']);
         });
+
+        \App\Support\SalesActivity::salesDoc($user, 'pi', $pi, "Quotation {$qt->code} converted to PI {$pi->code}");
 
         return response()->json(['status' => true, 'data' => $pi], 201);
     }

@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
  * Every row carries a source_key (e.g. "lah:12", "sig:5:signed"), and rows are
  * inserted with ON CONFLICT DO NOTHING, so running it again adds no duplicates.
  * Names and roles are the current ones (old values were never stored).
+ * Key removed and reminder reschedules have no action on the page and are not imported.
  */
 class ImportSalesActivityLogs extends Command
 {
@@ -22,20 +23,6 @@ class ImportSalesActivityLogs extends Command
         {--client= : Only this client id}';
 
     protected $description = 'Import old sales events into the Activity Logs feed (safe to run more than once)';
-
-    /** lead_assignment_histories.action => feed action. Others have no Activity Logs action and are skipped. */
-    private const HISTORY_MAP = [
-        'generated'               => 'lead',
-        'assigned'                => 'assign',
-        'reassigned'              => 'assign',
-        'key_opportunity_marked'  => 'key',
-        'key_opportunity_removed' => 'key',
-        'converted_qualified'     => 'qual',
-        'ack_qualified'           => 'qual',
-        'ack_disqualified'        => 'disq',
-        'ack_clarity_pending'     => 'clar',
-        'remark_added'            => 'remark',
-    ];
 
     private ?int $clientId = null;
     private bool $dry = false;
@@ -68,7 +55,6 @@ class ImportSalesActivityLogs extends Command
         $this->importSharedPrices();
         $this->importMeetings();
         $this->importReminders();
-        $this->importReminderReschedules();
         $this->importPiSignatures();
         $this->importWon();
 
@@ -209,7 +195,7 @@ class ImportSalesActivityLogs extends Command
         $rows = [];
         $skipped = [];
         foreach ($this->scoped('lead_assignment_histories')->orderBy('id')->cursor() as $h) {
-            $action = self::HISTORY_MAP[$h->action] ?? null;
+            $action = SalesActivity::LEAD_HISTORY_MAP[$h->action] ?? null;
             if (!$action || !$h->client_id) { $skipped[$h->action] = ($skipped[$h->action] ?? 0) + 1; continue; }
 
             $detail = $h->description;
@@ -326,7 +312,7 @@ class ImportSalesActivityLogs extends Command
 
     private function importMeetings(): void
     {
-        $created = $postponed = $cancelled = [];
+        $created = $postponed = $cancelled = $done = [];
         foreach ($this->live('sales_meetings')->orderBy('id')->cursor() as $m) {
             $cid = (int) $m->client_id;
             $leadId = $this->leadIdForCode($cid, $m->opp_id);
@@ -347,6 +333,13 @@ class ImportSalesActivityLogs extends Command
                     \Illuminate\Support\Carbon::parse($h['at'])->utc(), $this->userIdForName($cid, $by) ? null : $by);
             }
 
+            // Who marked it done is not stored: the meeting's owner is used.
+            if ($m->done_at && $m->status === \App\Models\SalesMeeting::STATUS_DONE) {
+                $done[] = $this->row("meet:{$m->id}:done", 'meetdone', $cid, $m->branch_id, $leadId,
+                    $m->created_by_user_id ? (int) $m->created_by_user_id : null, $record,
+                    trim('Meeting completed' . ($m->outcome ? ": {$m->outcome}" : '')), $m->done_at);
+            }
+
             if ($m->cancelled_at) {
                 $uid = $m->cancelled_by_user_id ? (int) $m->cancelled_by_user_id : $this->userIdForName($cid, $m->cancelled_by);
                 $cancelled[] = $this->row("meet:{$m->id}:cancelled", 'meetcx', $cid, $m->branch_id, $leadId, $uid, $record,
@@ -355,6 +348,7 @@ class ImportSalesActivityLogs extends Command
             }
         }
         $this->write('Meetings created', $created);
+        $this->write('Meetings completed', $done);
         $this->write('Meetings postponed', $postponed);
         $this->write('Meetings cancelled', $cancelled);
     }
@@ -372,26 +366,6 @@ class ImportSalesActivityLogs extends Command
                 $r->created_at);
         }
         $this->write('Reminders created', $rows);
-    }
-
-    private function importReminderReschedules(): void
-    {
-        $q = DB::table('sales_reminder_reschedules as x')
-            ->join('sales_reminders as r', 'r.id', '=', 'x.sales_reminder_id')
-            ->select('x.*', 'r.client_id', 'r.branch_id', 'r.opp_id', 'r.code', 'r.subject');
-        if ($this->clientId) $q->where('r.client_id', $this->clientId);
-
-        $rows = [];
-        foreach ($q->orderBy('x.id')->cursor() as $x) {
-            $cid = (int) $x->client_id;
-            $leadId = $this->leadIdForCode($cid, $x->opp_id);
-            $record = $leadId ? $this->leadRecord($leadId) : ['reminder', (int) $x->sales_reminder_id, $x->code, null, null];
-            $rows[] = $this->row("remrs:{$x->id}", 'remind', $cid, $x->branch_id, $leadId,
-                $x->created_by ? (int) $x->created_by : null, $record,
-                trim("Reminder rescheduled: {$x->subject}, from {$x->from_date} " . substr((string) $x->from_time, 0, 5) . " to {$x->to_date} " . substr((string) $x->to_time, 0, 5) . ($x->note ? " ({$x->note})" : '')),
-                $x->created_at);
-        }
-        $this->write('Reminder reschedules', $rows);
     }
 
     private function importPiSignatures(): void

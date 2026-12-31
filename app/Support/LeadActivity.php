@@ -59,6 +59,10 @@ class LeadActivity
         } catch (\Throwable $e) {
             Log::warning('LeadActivity bulk log failed: ' . $e->getMessage());
         }
+
+        if ($feed = SalesActivity::LEAD_HISTORY_MAP[$action] ?? null) {
+            SalesActivity::logMany($actor, $leads, $feed, $describe);
+        }
     }
 
     public static function log(
@@ -95,6 +99,9 @@ class LeadActivity
         } catch (\Throwable $e) {
             Log::warning('LeadActivity log failed for lead ' . $leadId . ': ' . $e->getMessage());
         }
+
+        // Same event in the Sales Matrix Activity Logs feed (when the page has an action for it).
+        SalesActivity::fromLeadHistory($actor, $lead, $action, $description);
     }
 
     public static function feed(int $leadId, int $limit = 200): array

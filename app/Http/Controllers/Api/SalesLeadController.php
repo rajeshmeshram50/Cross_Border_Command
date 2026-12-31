@@ -773,6 +773,10 @@ class SalesLeadController extends Controller
         $lead->update($data);
         $this->logLeadChanges($user, $lead, $before, $data);
 
+        if (!empty($data['won_by'])) {
+            \App\Support\SalesActivity::log($user, 'won', ['lead' => $lead, 'detail' => 'Deal won (Victory)']);
+        }
+
         if (!empty($data['customer_id'])) {
             \App\Models\Customer::markMappedToLead((int) $data['customer_id']);
         }
@@ -1091,7 +1095,7 @@ class SalesLeadController extends Controller
         $q = Lead::query()->whereIn('id', $data['lead_ids']);
         $this->applyScope($q, $user);
         $leads = (clone $q)->where(fn ($w) => $w->where('qualified', false)->orWhere('disqualified', true))
-            ->get(['id', 'client_id', 'branch_id', 'opp_code', 'platform', 'query_type']);
+            ->get(['id', 'client_id', 'branch_id', 'opp_code', 'platform', 'query_type', 'sender_company', 'sender_name', 'sender_country_name']);
 
         $touched = $q->update([
             'qualified'    => true,
@@ -1482,6 +1486,12 @@ class SalesLeadController extends Controller
             'created_by'      => $user->id,
         ]);
 
+        // The first price for a product is "shared"; a later one revises it.
+        $again = LeadProductSharedPrice::where('lead_product_id', $row->id)->where('id', '<', $entry->id)->exists();
+        $productName = \App\Models\Product::whereKey($row->product_id)->value('name');
+        \App\Support\SalesActivity::log($user, $again ? 'reprice' : 'price', ['lead' => $lead,
+            'detail' => ($again ? 'Price revised' : 'Price shared') . ($productName ? " for {$productName}" : '') . ': ' . ($row->currency ? "{$row->currency} " : '') . $entry->quoted_price]);
+
         return response()->json([
             'status' => true,
             'data'   => $entry->load('creator:id,name'),
@@ -1762,6 +1772,10 @@ class SalesLeadController extends Controller
             'notes'        => $data['notes']        ?? null,
             'created_by'   => $user->id,
         ]);
+
+        $productName = \App\Models\Product::whereKey($row->product_id)->value('name');
+        \App\Support\SalesActivity::log($user, 'product', ['lead' => $lead,
+            'detail' => 'Product added: ' . ($productName ?: "#{$row->product_id}") . ($row->quantity ? " (qty {$row->quantity})" : '')]);
 
         return response()->json(['status' => true, 'data' => $row->fresh([
             'product:id,product_code,name,status,segment_id',

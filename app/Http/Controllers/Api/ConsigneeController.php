@@ -283,6 +283,8 @@ class ConsigneeController extends Controller
 
         $row = ConsigneeForm::create($data, $user, $clientId, $branchId);
 
+        \App\Support\SalesActivity::log($user, 'cnadd', ['record' => $row, 'detail' => "Consignee {$row->company_name} added"]);
+
         return response()->json(['data' => $this->shape($row)], 201);
     }
 
@@ -363,6 +365,8 @@ class ConsigneeController extends Controller
             return $consignee->load(['primaryAddress', 'addresses', 'customer', 'customers.primaryAddress'])
                 ->loadCount(['customers', 'bankAccounts', 'gstScrutiny']);
         });
+
+        \App\Support\SalesActivity::log($user, 'cnupd', ['record' => $row, 'detail' => "Consignee {$row->company_name} updated"]);
 
         return response()->json(['data' => $this->shape($row)]);
     }
@@ -494,6 +498,9 @@ class ConsigneeController extends Controller
         DB::transaction(function () use ($consignee, $customers) {
             foreach ($customers as $customer) ConsigneeLinks::map($consignee, $customer);
         });
+        foreach ($customers as $customer) {
+            \App\Support\SalesActivity::log($user, 'cnmap', ['record' => $consignee, 'detail' => "Consignee {$consignee->company_name} mapped to {$customer->company_name}"]);
+        }
 
         return $this->linkedResponse($consignee, $customers->count() . ' customer(s) mapped to ' . $consignee->company_name . '.');
     }

@@ -2,7 +2,7 @@
     "info": {
         "name": "Sales Activity Logs",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-        "description": "Sales Matrix > Activity Logs: list with All / Mine / Team counts, time range (1 / 7 / 30 days, all, custom from-to in IST), search, day totals, paging, and CSV export.\n\nBEFORE YOU START\nFill baseUrl, email and password (a client admin, or a sales user with sales.workplace can_view). Run 00 first, then the folders in order.\n\nOld data comes from: php artisan sales:activity-import --dry-run (then without --dry-run once approved)."
+        "description": "Sales Matrix > Activity Logs: list with All / Mine / Team counts, time range (1 / 7 / 30 days, all, custom from-to in IST), search, day totals, paging, and CSV export.\n\nBEFORE YOU START\nFill baseUrl, email and password of a sales employee with sales.workplace can_view (the app does not open Sales pages for a client admin, so test with the login the page uses). Run 00 first, then the folders in order.\n\nOld data comes from: php artisan sales:activity-import --dry-run (then without --dry-run once approved)."
     },
     "auth": {
         "type": "bearer",

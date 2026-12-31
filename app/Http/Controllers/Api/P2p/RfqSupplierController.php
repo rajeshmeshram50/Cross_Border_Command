@@ -70,6 +70,13 @@ class RfqSupplierController extends Controller
         }
         $map->save();
 
+        if ($rfq->opportunity_id) {
+            $itemName = $row->product_id ? \App\Models\Product::whereKey($row->product_id)->value('name') : null;
+            \App\Support\SalesActivity::log($user, 'srcq', ['lead' => (int) $rfq->opportunity_id,
+                'detail' => 'Supplier quote from ' . ($vendor->company_name ?? $vendor->name ?? 'a supplier')
+                    . ($itemName ? " for {$itemName}" : '') . ": " . trim(($map->currency_code ?? "") . " {$map->price}") . " (RFQ {$rfq->code})"]);
+        }
+
         return $this->ok($this->mappedRow($map->fresh(), $vendor, $this->targetInr($row, $user)) + ['itemId' => $row->id]);
     }
 
