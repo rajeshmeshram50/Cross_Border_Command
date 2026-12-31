@@ -274,6 +274,7 @@
 .c2c-paybtn.idims-qbtn:hover:where(:not(:disabled)) { background: linear-gradient(135deg, #0891b2 0%, #0e7490 50%, #155e75 100%); box-shadow: 0 8px 24px rgba(8,145,178,.6), 0 2px 6px rgba(14,116,144,.35), 0 1px 0 rgba(255,255,255,.2) inset; }
 .c2c-paybtn.idims-qbtn::before { background: linear-gradient(180deg,rgba(255,255,255,.18),transparent); }
 .idims-qbtn .c2c-paybtn-ico { width: 22px; height: 22px; }
+.idims-dd-cv .idims-dd-topbar { background: linear-gradient(90deg,#0e7490 0%,#0891b2 50%,#22d3ee 100%); }
 .idims-dark .c2c-paybtn.idims-qbtn { background: linear-gradient(135deg,#0b4f63,#0e7490 55%,#0891b2); box-shadow: 0 8px 20px -12px rgba(8,145,178,.6), inset 0 1px 0 rgba(255,255,255,.14); }
 .idims-dark .c2c-paybtn.idims-qbtn:hover { box-shadow: 0 10px 22px -10px rgba(8,145,178,.7), inset 0 1px 0 rgba(255,255,255,.18); }
 .idims-dark .c2c-paybtn.idims-qbtn::before { opacity: .35; }
@@ -372,6 +373,8 @@
 .idims-dd-item-text { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .idims-dd-item-label { white-space: nowrap; transition: color .13s; }
 .idims-dd-item-desc { white-space: normal; }
+.idims-dd-tag { display: inline-flex; align-items: center; height: 18px; margin: -3px 0 -3px 6px; padding: 0 7px; border: 1px solid #fecdd3; border-radius: 999px; background: linear-gradient(180deg,#fff1f2,#ffe4e6); color: #be123c; font-size: 8.5px; font-style: normal; font-weight: 700; line-height: 1; letter-spacing: .07em; text-transform: uppercase; vertical-align: middle; }
+.idims-dark .idims-dd-tag { border-color: rgba(244,63,94,.35); background: rgba(244,63,94,.14); color: #fda4af; }
 .idims-dd-item-lg { padding: 10px 12px; gap: 13px; margin-bottom: 6px; }
 .idims-dd-item-lg .idims-dd-item-ico { width: 38px; height: 38px; border-radius: 11px; }
 .idims-dd-item-sm .idims-dd-item-ico { width: 30px; height: 30px; border-radius: 8px; }

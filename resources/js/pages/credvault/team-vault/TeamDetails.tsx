@@ -4,7 +4,7 @@ import { Shimmer } from '../../../components/ui/Shimmer';
 import type { Loose } from '../cvApi';
 import {
   MasterBanner, MasterGroupCard, MasterGroupChip, MasterListEmptyAction, MasterPopupSearch, MasterSegment, MasterMiniLabel, MasterPopupEmpty, MkPill,
-  MkRow, type MkTone,
+  type MkTone,
 } from '../../../components/master-kit';
 import { errMsg, initials, Svg } from '../shared';
 import { TV_DUMMY, tvData } from './tvData';
@@ -186,12 +186,16 @@ export default function TeamDetails({ dept, onOpenDept, selected, onSelect }: {
     const showAdm = !scoped && (!t || 'admin administrator'.includes(t) || adminName.toLowerCase().includes(t));
     const showSelf = scoped && (branch?.length ?? 0) > 0 && (!t || 'you my team your'.includes(t) || selfName.toLowerCase().includes(t));
     const adm = list.admin ?? {};
+    const memberCount = Number(scoped ? branch?.length ?? 0 : adm.members ?? 0);
     if (scoped && !branch?.length) {
       return <MasterPopupEmpty>You are not in the team hierarchy yet. Your department and reporting manager come from HR.</MasterPopupEmpty>;
     }
     return (
       <>
-        <MkRow><MkPill dot>{filtered.length} Departments</MkPill><MkPill dot>{scoped ? branch?.length ?? 0 : adm.members ?? 0} Members</MkPill></MkRow>
+        <div className="d-flex align-items-center justify-content-between gap-2 px-1">
+          <MasterMiniLabel>{filtered.length} {filtered.length === 1 ? 'Department' : 'Departments'}</MasterMiniLabel>
+          <MasterMiniLabel>{memberCount} {memberCount === 1 ? 'Member' : 'Members'}</MasterMiniLabel>
+        </div>
         <div className="cv-pop">
           {showSelf && (
             <MasterGroupCard hero icon={initials(selfName)} eyebrow="You" title={selfName} sub="Your team · everyone reporting to you" count={branch?.length ?? 0} countLabel="Members" go="View all"
@@ -245,7 +249,7 @@ export default function TeamDetails({ dept, onOpenDept, selected, onSelect }: {
           after={<Dist cnt={cnt} cls="tvx-dist tvx-dist--hero" />} />
         <div className="d-flex flex-wrap gap-2">{lvls.map(l => <MkPill key={l} dot tone={LV_TONE[l]}>{cnt[l]} {LV_SHORT[l]}</MkPill>)}</div>
         <div className="d-flex align-items-center justify-content-between gap-2">
-          <MasterMiniLabel>Team Hierarchy</MasterMiniLabel>
+          <MasterMiniLabel><Svg d={TV_IC.tree} size={14} sw={2.2} />Team Hierarchy</MasterMiniLabel>
           <MasterSegment ariaLabel="Team hierarchy" value={exp === 'col' ? 'col' : 'all'} onChange={k => expandAll(k === 'all')} options={[
             { value: 'all', label: 'Expand', icon: <Svg d={TV_IC.expand} size={12} sw={2.6} /> }, { value: 'col', label: 'Collapse', icon: <Svg d={TV_IC.collapse} size={12} sw={2.6} /> },
           ]} />

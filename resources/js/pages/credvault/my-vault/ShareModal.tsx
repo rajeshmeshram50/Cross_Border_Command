@@ -165,7 +165,7 @@ export default function ShareModal({ credentialId, previewRow, previewRecipients
   const lv = PERM_LV[perm];
 
   return (
-    <CvPopup size="form" width={1120} icon="share" title="Share Credential" busy={busy} onClose={onClose}
+    <CvPopup size="form" width={1180} icon="share" title="Share Credential" busy={busy} onClose={onClose}
       sub="Control who can access this credential, how, and for how long."
       footerStart={<MasterPopupNote icon={<Svg icon="shield" size={12} />}>Every share is audit-logged and can be revoked any time</MasterPopupNote>}
       footer={<>
@@ -186,7 +186,7 @@ export default function ShareModal({ credentialId, previewRow, previewRecipients
                 <MasterPopupCard icon={<Svg icon="user" />} title="Recipient" sub="A person or a whole team inside your organisation">
                   <MasterSegment block ariaLabel="Share with" value={type} onChange={t => { setType(t); setWho(''); }}
                       options={[{ value: 'user', label: 'Individual', icon: <Svg icon="user" size={12} /> }, { value: 'team', label: 'Team', icon: <Svg icon={TEAM_ICO} size={12} /> }]} />
-                  <MasterField label="Share With" required error={errs.who} fieldKey="who">
+                  <MasterField label="Share With" required error={errs.who} fieldKey="who" icon={<Svg icon="user" size={14} />}>
                     <CrdSelect id="crdF_shwho" value={who} options={options.map(x => ({ value: x.id, label: x.label }))}
                       placeholder={`Select ${type === 'team' ? 'a team' : 'a person'}…`} onChange={v => { setWho(v); clr('who'); }} />
                     {existing && !errs.who && (
@@ -203,15 +203,15 @@ export default function ShareModal({ credentialId, previewRow, previewRecipients
                   </MasterField>
                   <MasterFieldNote icon={<Svg icon="shield" />}>External sharing is off by policy — use Secure Send or Vendor access for outsiders.</MasterFieldNote>
                 </MasterPopupCard>
-                <MasterPopupCard icon={<Svg icon="note" />} title="Reason for Sharing" sub="The reason is recorded in the audit log">
-                  <MasterField label="Reason for Sharing" required={meta.policy.share_reason} error={errs.reason} fieldKey="reason" count={{ len: reason.length, max: 500 }}>
-                    <MasterTextarea id="shReason" rows={3} maxLength={500} placeholder="Why is this credential being shared?"
+                <MasterPopupCard className="flex-grow-1" icon={<Svg icon="note" />} title="Reason for Sharing" sub="The reason is recorded in the audit log">
+                  <MasterField label="Reason for Sharing" required={meta.policy.share_reason} error={errs.reason} fieldKey="reason" icon={<Svg icon="note" size={14} />} count={{ len: reason.length, max: 500 }}>
+                    <MasterTextarea id="shReason" rows={5} maxLength={500} placeholder="Why is this credential being shared?"
                       value={reason} onChange={e => { setReason(e.target.value); clr('reason'); }} />
                   </MasterField>
                 </MasterPopupCard>
               </div>
               <MasterPopupCard icon={<Svg icon="key" />} title="Permission & Duration" sub={crit ? 'Critical credential — Full Access and No expiry are disabled' : 'What the recipient can do, and until when'}>
-                <MasterChoices>
+                <MasterChoices row>
                   {meta.permissions.map(p => {
                     const dis = crit && p.key === 'full';
                     return (
@@ -222,21 +222,23 @@ export default function ShareModal({ credentialId, previewRow, previewRecipients
                 </MasterChoices>
                 {errs.perm && <MasterFieldNote tone="error">{errs.perm}</MasterFieldNote>}
                 <MasterField label="Access Duration" error={errs.dur}>
+                  <div className="d-flex flex-wrap gap-2">
                   <MasterSegment ariaLabel="Access duration" value={dur} onChange={k => { setDur(k); clr('dur'); }}
                     options={meta.share_durations.map(d => {
                       const dis = crit && !d.critical_allowed;
                       return { value: String(d.days ?? 0), label: d.label, disabled: dis, title: dis ? 'Critical credentials must expire' : undefined };
                     })} />
-                  <MasterDateField popupClassName="crd-cal" value={dur.startsWith('date:') ? dur.slice(5) : ''} minDate={isoDay(new Date(Date.now() + 864e5))}
+                  <MasterDateField chevron popupClassName="crd-cal" value={dur.startsWith('date:') ? dur.slice(5) : ''} minDate={isoDay(new Date(Date.now() + 864e5))}
                     placeholder="Pick an end date" invalid={!!errs.dur} onChange={v => { if (v) { setDur(`date:${v}`); clr('dur'); } }} />
+                  </div>
                 </MasterField>
                 <MasterPopupInfo title="What the recipient can do">
                   <MasterFormGrid cols={2}>
-                    {CAPS.map(([l, need]) => <MasterPopupInfoItem key={l} tone={lv >= need ? 'ok' : 'no'} label={lv >= need ? 'Yes' : 'No'}>{l}</MasterPopupInfoItem>)}
+                    {CAPS.map(([l, need]) => <MasterPopupInfoItem key={l} round tone={lv >= need ? 'ok' : 'no'} label={lv >= need ? 'Yes' : 'No'}>{l}</MasterPopupInfoItem>)}
                   </MasterFormGrid>
                 </MasterPopupInfo>
-                <MasterFieldNote icon={<Svg icon={CLOCK} />}>
-                  {permDef?.label ?? cap(perm)} access {end ? `until ${longDay(end)}, then revoked automatically` : 'with no expiry — revoke it any time from Shared By Me'}.
+                <MasterFieldNote box icon={<Svg icon={CLOCK} />}>
+                  <span><b>{(permDef?.label ?? cap(perm)).replace(/ access$/i, '')}</b> access {end ? <>until <b>{longDay(end)}</b>, then revoked automatically</> : <>with <b>no expiry</b> — revoke it any time from Shared By Me</>}.</span>
                 </MasterFieldNote>
               </MasterPopupCard>
             </MasterFormGrid>

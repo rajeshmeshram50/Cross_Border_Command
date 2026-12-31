@@ -160,7 +160,8 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
     const row = rowHints.get(credentialId);
     const T0 = typeOf(row?.type);
     return (
-      <MasterViewDrawer className="mk-std" icon={T0 ? <Svg icon={T0.icon} size={24} /> : <Svg icon="lock" size={24} />} code={row?.code ?? '…'} title={row?.name ?? 'Opening credential…'}
+      <MasterViewDrawer stacked className="mk-std" icon={T0 ? <Svg icon={T0.icon} size={24} /> : <Svg icon="lock" size={24} />} code={row?.code ?? '…'} title={row?.name ?? 'Opening credential…'}
+        chips={row && <MasterViewStatus glass>{row.code}</MasterViewStatus>}
         footerMeta={null} width={WIDTH} onClose={onClose}>
         <div className="cvx"><div className="vd-pane" role="status" aria-label="Opening credential">
           <Shimmer width="100%" height={64} radius={16} /><Shimmer width="100%" height={360} radius={16} />
@@ -350,25 +351,23 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
           <MasterPopupEmpty icon={<Svg icon={T?.icon ?? 'lock'} size={20} />} title="No details added">Edit this credential to add {d.type_label} details.</MasterPopupEmpty>
         )}
         {hasXt && (
-          <>
-            <MasterDetails title={<>Recovery &amp; Proof</>} icon={<Svg icon={I.shieldOk} size={13} />}>
-              {extras?.reg_email && kv('Registered email', rec?.reg_email ? <b>{rec.reg_email}</b> : '', copyBtn(() => copyPlain(rec!.reg_email!, 'reg_email', 'Registered email'), 'Registered email'))}
-              {extras?.reg_phone && kv('Registered phone', rec?.reg_phone ? <b>{rec.reg_phone}</b> : '', copyBtn(() => copyPlain(rec!.reg_phone!, 'reg_phone', 'Registered phone'), 'Registered phone'))}
-              {extras?.recovery_key && kv('Secret / recovery key', rec?.has_recovery_key ? <MasterDetailText masked>{shown.recovery_key ?? mask(14)}</MasterDetailText> : '', (
-                <>{revealBtn('recovery_key', !!can?.reveal)}{can?.copy && copyBtn(() => copySecret('recovery_key'), 'Recovery key')}</>
-              ))}
-            </MasterDetails>
-            {extras?.attachments && (
+          <MasterDetails boxed title={<>Recovery &amp; Proof</>} icon={<Svg icon={I.shieldOk} size={13} />}
+            foot={extras?.attachments && (
               <>
                 <MasterMiniLabel>Attachments · {att.length}</MasterMiniLabel>
                 {att.length ? (
                   <MasterFileList>
                     {att.map(f => <MasterFileRow key={f.key} name={f.name} meta={`${bytes(f.size)}${f.at ? ` · ${fmtDay(f.at)}` : ''}`} actions={dlBtn(f.key, f.name)} />)}
                   </MasterFileList>
-                ) : <MasterDetailNote>No files attached — edit the credential to add proof</MasterDetailNote>}
+                ) : <MasterDetailNote none>No files attached — edit the credential to add proof</MasterDetailNote>}
               </>
-            )}
-          </>
+            )}>
+            {extras?.reg_email && kv('Registered email', rec?.reg_email ? <b>{rec.reg_email}</b> : '', copyBtn(() => copyPlain(rec!.reg_email!, 'reg_email', 'Registered email'), 'Registered email'))}
+            {extras?.reg_phone && kv('Registered phone', rec?.reg_phone ? <b>{rec.reg_phone}</b> : '', copyBtn(() => copyPlain(rec!.reg_phone!, 'reg_phone', 'Registered phone'), 'Registered phone'))}
+            {extras?.recovery_key && kv('Secret / recovery key', rec?.has_recovery_key ? <MasterDetailText masked>{shown.recovery_key ?? mask(14)}</MasterDetailText> : '', (
+              <>{revealBtn('recovery_key', !!can?.reveal)}{can?.copy && copyBtn(() => copySecret('recovery_key'), 'Recovery key')}</>
+            ))}
+          </MasterDetails>
         )}
       </>
     );
@@ -384,19 +383,19 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
             avatar={s.recipient.type === 'team' ? MasterIcon.users(13) : s.recipient.initials}
             sub={`${s.recipient.branch ? `${s.recipient.name} · ` : ''}${s.expires_at ? `Until ${fmtDay(s.expires_at)}` : 'No expiry'}${s.reason ? ` · ${s.reason}` : ''}`} />
         )) : !shared && (
-          <>
-            <MasterPopupEmpty icon={<Svg icon="share" size={20} />} title="Not shared yet">Only the owner has access to this credential.</MasterPopupEmpty>
-            {can?.share && onShare && <MasterViewButton primary onClick={() => onShare(d.id)}><Svg icon="share" size={13} />Share credential</MasterViewButton>}
-          </>
+          <MasterPopupEmpty icon={<Svg icon="share" size={20} />} title="Not shared yet"
+            action={can?.share && onShare && <MasterViewButton primary onClick={() => onShare(d.id)}><Svg icon="share" size={14} />Share credential</MasterViewButton>}>
+            Only the owner has access to this credential.
+          </MasterPopupEmpty>
         )}
       </>
     );
   } else {
     body = acts.loading && !acts.rows.length ? (
-      <MasterTimeline>{Array.from({ length: 5 }, (_, i) => <Shimmer key={i} width="100%" height={56} radius={12} />)}</MasterTimeline>
+      <MasterTimeline plain>{Array.from({ length: 5 }, (_, i) => <Shimmer key={i} width="100%" height={56} radius={12} />)}</MasterTimeline>
     ) : acts.rows.length ? (
       <>
-        <MasterTimeline>
+        <MasterTimeline plain>
           {acts.rows.map(a => (
             <MasterTimelineItem key={a.id} icon={<Svg icon={ACT_ICO[a.action] ?? I.clock} size={14} />} title={a.detail || a.label} by={a.actor.is_me ? 'You' : a.actor.name} at={dt(a.at)} />
           ))}
@@ -414,18 +413,20 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
 
   return (
     <>
-      <MasterViewDrawer<Tab> className="mk-std" icon={<Svg icon={T?.icon ?? 'lock'} size={24} />} code={d.code} title={d.name}
+      <MasterViewDrawer<Tab> stacked className="mk-std" icon={<Svg icon={T?.icon ?? 'lock'} size={24} />} code={d.code} title={d.name}
         subline={url ? <a className="vd-link" href={url} target="_blank" rel="noopener noreferrer" onClick={() => api.event(d.id, 'launch').catch(() => {})}>{d.url}</a> : `${d.type_label} · ${d.category_group}`}
         chips={<>
-          <MasterViewStatus tone={d.risk === 'low' ? 'ok' : d.risk === 'medium' ? 'warn' : 'bad'}>{cap(d.risk)} risk</MasterViewStatus>
-          <MasterViewStatus tone="ok">{vault}</MasterViewStatus>
+          <MasterViewStatus glass>{d.code}</MasterViewStatus>
+          <MasterViewStatus glass>{d.type_label}</MasterViewStatus>
+          <MasterViewStatus glass tone={d.risk === 'low' ? 'ok' : d.risk === 'medium' ? 'warn' : d.risk === 'high' ? 'high' : 'bad'}>{cap(d.risk)} risk</MasterViewStatus>
+          <MasterViewStatus glass>{vault}</MasterViewStatus>
         </>}
         tabs={tabs.map(([key, label, ico, count]) => ({ key, label, count, icon: <Svg icon={ico} size={13} /> }))} tab={tab} onTab={setTab}
         footerIcon={<Svg icon="shield" size={14} />} footerMeta={`Updated ${dt(d.updated_at)}`} width={WIDTH}
         onClose={close}
         panels={hasActs && <div className="vd-acts">
           {(fieldLabels || url) && (
-            <MasterViewButton disabled={!launchTo} onClick={fieldLabels ? launch : openLaunch}
+            <MasterViewButton primary disabled={!launchTo} onClick={fieldLabels ? launch : openLaunch}
               title={launchTo ? `Open ${launchTo}${fieldLabels && launchRisky ? ` (asks first — ${cap(d.risk)} risk)` : ''}` : `No website or link is saved for this ${d.type_label}`}>
               <Svg icon={I.launch} size={14} />Launch
             </MasterViewButton>
@@ -442,7 +443,7 @@ export default function ViewDrawer({ credentialId, onClose, onChanged, onEdit, o
           )}
           {can?.share && onShare && <MasterViewButton onClick={() => onShare(d.id)}><Svg icon="share" size={14} />Share</MasterViewButton>}
           {(can?.delete || can?.remove) && (
-            <MasterViewButton title={can?.remove ? 'Remove from your vault' : 'Move to Bin'} onClick={() => setBinAsk(true)}><Svg icon={I.bin} size={14} />{can?.remove ? 'Remove' : 'Move to Bin'}</MasterViewButton>
+            <MasterViewButton className="is-del" title={can?.remove ? 'Remove from your vault' : 'Move to Bin'} aria-label={can?.remove ? 'Remove from your vault' : 'Move to Bin'} onClick={() => setBinAsk(true)}><Svg icon={I.bin} size={14} /></MasterViewButton>
           )}
         </div>}
         actions={can?.edit && onEdit && (

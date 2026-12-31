@@ -24,6 +24,21 @@
 [data-bs-theme="dark"] .mk-seg__b:not(.is-on) { color: #8fb3c2; }
 [data-bs-theme="dark"] .mk-seg__b:hover:not(.is-on, :disabled) { background: rgba(34, 211, 238, .12); color: #a5f3fc; }
 
+/* ── Period (segment + custom range box) ── */
+.mk-period { flex-shrink: 0; max-width: 100%; }
+.mk-period .mk-seg.mk-seg { gap: 3px; height: 50px; padding: 4px; border-width: 1.5px; border-radius: 12px; box-shadow: none; overflow-x: auto; scrollbar-width: none; }
+.mk-period .mk-seg .mk-seg__b.mk-seg__b { flex-shrink: 0; height: 40px; padding: 0 12px; border-radius: 9px; font-size: 11.5px; font-weight: 800; letter-spacing: normal; }
+/* z-index: over the app header, under the calendar its date fields open. */
+.mk-period__pop {
+  position: fixed; z-index: 1090; display: flex; flex-direction: column; gap: var(--mk-gap); box-sizing: border-box; padding: 12px;
+  border: 1px solid #cdeef5; border-radius: 16px; background: var(--mk-surface); box-shadow: 0 24px 48px -16px rgba(8, 79, 99, .45); font-family: var(--mk-font);
+}
+.mk-period__hd { display: flex; align-items: center; gap: var(--mk-gap); color: var(--mk-teal-600); }
+.mk-period__hd b { font-size: 11.5px; font-weight: 700; color: var(--mk-ink-strong); }
+.mk-period__a { display: flex; gap: var(--mk-gap); }
+.mk-period__a > * { flex: 1; }
+[data-bs-theme="dark"] .mk-period__pop { border-color: rgba(34, 211, 238, .2); background: #0f2530; box-shadow: 0 14px 30px rgba(0, 0, 0, .45); }
+
 /* ── Value tiles ── */
 .mk-vt { display: grid; grid-template-columns: repeat(var(--mk-cols, 4), minmax(0, 1fr)); gap: 8px; }
 .mk-vt__b {
@@ -247,10 +262,17 @@
 .mk-std .mk-ctile b { font-size: 11.5px; }
 .mk-std .mk-nav__b :is(b, .mk-nav__t) { font-size: 11.5px; }
 .mk-std .mk-nav__b { padding-block: 0; }
-.mk-std .mk-seg { height: auto; }
+/* Segments: the same box as the main tabs (54px outside, 40px inside). */
+.mk-std .mk-seg { gap: 5px; height: 54px; padding: 6px; border-width: 1px; border-radius: 16px; }
+.mk-std .mk-seg__b { border-radius: 11px; }
 .mk-std .mk-copy__b { padding: 0 14px; }
 .mk-std .mk-ban__btn { padding: 0 14px; }
 .mk-std .mk-ban__back { width: 40px; height: 40px; }
+/* Banner with a button: it sits in the corner, so the title and text keep their place. */
+.mk-std .mk-ban__top:has(.mk-ban__l > .mk-ban__btn) { flex: 1; gap: 14px; }
+.mk-std .mk-ban__l > .mk-ban__btn { position: absolute; top: -2px; right: -4px; padding: 0 10px; }
+.mk-std .mk-ban__l > .mk-ban__btn svg { width: 11px; height: 11px; }
+.mk-std .mk-ban__l:has(> .mk-ban__btn) small { padding-right: 120px; }
 .mk-std .mk-ib--md { width: 40px; height: 40px; }
 .mk-std :is(.wl-pg__btn, .wl-pg__num) { font-size: 11.5px; }
 .mk-std .wl-pg__rows :is(.rpp-btn, .rpp-btn:hover, .rpp-btn.is-open) { font-size: 11.5px; }
@@ -261,6 +283,89 @@
 .mk-std .mk-ban.is-compact .mk-ban__top { gap: var(--mk-gap); }
 .mk-std .mk-nav { gap: var(--mk-gap); padding: var(--mk-gap); }
 .mk-std .mk-nav :is(.mk-nav__h, .mk-pop-search) { margin-bottom: 0; }
+.mk-std :is(.mk-stack, .mk-meter--card) { gap: 4px; }   /* two-line table cells: same as the ID and name cells */
+/* Table text and badges: main text 11.5px; every badge 24px / 10.5px, a dotted one 8px padding and 6px after its dot. */
+.mk-std .mk-id { font-size: 11.5px; }
+.mk-std :is(.mk-badge:has(> i), .mk-pill, .mk-grp__chip) { gap: 6px; padding: 0 8px; }
+.mk-std :is(.mk-choice__tag, .mk-ban__t > em, .mk-tbtitle__n) { box-sizing: border-box; height: 24px; padding-block: 0; font-size: 10.5px; font-weight: 700; }
+.mk-std .mk-pop-cnt { height: 24px; border: 1px solid #bfeef4; background: #ecfeff; color: #0e7490; font-weight: 700; box-shadow: none; }
+[data-bs-theme="dark"] .mk-std .mk-pop-cnt { border-color: rgba(34, 211, 238, .35); background: rgba(8, 145, 178, .24); color: #a5f3fc; }
+/* "Optional" after a label is a small chip; an open dropdown's arrow is solid teal. */
+.mk-std .mk-f__hint:not(.is-req) { display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border: 1px solid #c9eef5; border-radius: 999px; background: #ecfeff; color: #0e7490; font-size: 8.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+[data-bs-theme="dark"] .mk-std .mk-f__hint:not(.is-req) { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .12); color: #67e8f9; }
+:is(html, [data-bs-theme="dark"]) .mk-std .mk-select .master-select-wrap.show .master-select-toggle .master-select-chev { background: var(--mk-grad-btn); color: #fff; }
+/* A thin line between the buttons inside an input (not before the solid one, nor next to a hovered one). */
+.mk-std .mk-ina__b { position: relative; }
+.mk-std .mk-ina__b + .mk-ina__b:not(.is-primary)::before { content: ''; position: absolute; top: 7px; bottom: 7px; left: 0; width: 1px; background: #a5dfeb; }
+.mk-std :is(.mk-ina__b:is(:hover, .is-on)::before, .mk-ina__b:is(:hover, .is-on) + .mk-ina__b::before) { opacity: 0; }
+[data-bs-theme="dark"] .mk-std .mk-ina__b::before { background: rgba(34, 211, 238, .35); }
+/* Footer note: a date in teal, what changed in amber. */
+.mk-std .mk-pop-note strong { color: #0e7490; font-weight: 700; }
+.mk-std .mk-pop-note em { color: #b45309; font-style: normal; font-weight: 700; }
+[data-bs-theme="dark"] .mk-std .mk-pop-note strong { color: #67e8f9; }
+[data-bs-theme="dark"] .mk-std .mk-pop-note em { color: #fbbf24; }
+/* Popup and drawer scrollbar: the thin teal bar of the kit's tables (tokens.css, .mk-scrollbar). */
+.mk-std :is(.mk-pop-bd, .mk-vw-tabbody) { scrollbar-width: auto; scrollbar-color: auto; }
+.mk-std :is(.mk-pop-bd, .mk-vw-tabbody)::-webkit-scrollbar { width: 6px; }
+.mk-std :is(.mk-pop-bd, .mk-vw-tabbody)::-webkit-scrollbar-thumb { border-radius: 99px; background: #a9d3e0; }
+.mk-std :is(.mk-pop-bd, .mk-vw-tabbody)::-webkit-scrollbar-thumb:hover { background: #7f9ca6; }
+.mk-std :is(.mk-pop-bd, .mk-vw-tabbody)::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+[data-bs-theme="dark"] .mk-std :is(.mk-pop-bd, .mk-vw-tabbody) { scrollbar-width: auto; scrollbar-color: auto; }
+[data-bs-theme="dark"] .mk-std :is(.mk-pop-bd, .mk-vw-tabbody)::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, .3); }
+.mk-std .mk-select .master-select-placeholder { font-weight: 500; }
+/* Strength card: the bar goes from light to dark and ends in a round knob. */
+.mk-std .mk-meter--card { --mk-mg: linear-gradient(90deg, #6ee7b7, #10b981 55%, #059669); box-shadow: 0 6px 14px -10px var(--mk-mc); }
+.mk-std .mk-meter--card:is(.is-crimson, .is-red) { --mk-mg: linear-gradient(90deg, #fb7185, #e11d48); }
+.mk-std .mk-meter--card.is-amber { --mk-mg: linear-gradient(90deg, #fcd34d, #f59e0b); }
+.mk-std .mk-meter--card:is(.is-cyan, .is-teal, .is-sky) { --mk-mg: linear-gradient(90deg, #67e8f9, #0891b2); }
+.mk-std .mk-meter--card .mk-meter__track { overflow: visible; }
+.mk-std .mk-meter--card .mk-meter__track i { position: relative; min-width: 11px; }
+.mk-std .mk-meter--card .mk-meter__track i::after { content: ''; position: absolute; top: 50%; right: 0; box-sizing: border-box; width: 11px; height: 11px; border: 2.5px solid var(--mk-mc); border-radius: 50%; background: #fff; box-shadow: 0 2px 5px -1px color-mix(in srgb, var(--mk-mc) 70%, transparent); transform: translateY(-50%); }
+.mk-std .mk-meter__top small { color: #94a3b8; }
+/* Help box: solid light border, small grey title. */
+.mk-std .mk-pop-info { margin-top: 0; border: 1px solid #e3eff4; background: #f8fcfd; }
+.mk-std .mk-pop-info__t { font-size: 9.5px; color: #45707f; }
+[data-bs-theme="dark"] .mk-std .mk-pop-info { border-color: rgba(34, 211, 238, .2); background: rgba(34, 211, 238, .05); }
+[data-bs-theme="dark"] .mk-std .mk-pop-info__t { color: #8fb3c2; }
+/* Section icons are solid teal; the search in the popup header is a white 40px box. */
+.mk-std .mk-pop-card__ico { border-color: transparent; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn) border-box; color: #fff; }
+.mk-std .mk-pop-hd__acts:has(> .mk-pop-search) { flex: 0 1 460px; min-width: 0; }
+.mk-std .mk-pop-hd .mk-pop-search { flex: 1 1 auto; }
+@media (max-width: 900px) {
+  .mk-std .mk-pop-hd:has(.mk-pop-search) { flex-wrap: wrap; }
+  .mk-std .mk-pop-hd__acts:has(> .mk-pop-search) { order: 1; flex: 1 1 100%; }
+}
+/* Type tile: a teal strip on the left on hover. */
+.mk-std button.mk-type::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 4px; background: linear-gradient(180deg, #22d3ee, #0891b2); opacity: 0; transition: opacity .18s; }
+.mk-std button.mk-type:is(:hover, :focus-visible)::before { opacity: 1; }
+.mk-std :is(.mk-nav__c, .mk-ctile i) { font-weight: 600; }   /* counts: as on the tabs */
+.mk-std .mk-meter--card :is(b, em) { font-size: 10.5px; }
+.mk-std .mk-filerow__t b { font-weight: 700; }
+.mk-std .mk-pop-empty > .mk-vw-btn { margin-top: 6px; }
+.mk-std .mk-2l > b, .mk-std .mk-pl__t b { font-size: 11.5px; font-weight: 700; }
+.mk-std .mk-2l > small, .mk-std .mk-pl__t small { font-size: 10.5px; font-weight: 500; }
+/* Icons: 14px in a text button, 15.5px in a 40px icon button (as in the table), 15px in a 40px choice tile. */
+.mk-std :is(.mk-pop-btn, .mk-seg__b, .mk-vw-btn, .mk-copy__b, .mk-ban__btn, .mk-fbar__x, .mk-ib) svg { width: 14px; height: 14px; }
+.mk-std .mk-ib--md svg { width: 15.5px; height: 15.5px; }
+.mk-std .mk-choice__top { height: 40px; }
+.mk-std :is(.mk-choice__ico, .mk-grp__ico, .mk-ban.is-compact .mk-ban__ico) { width: 40px; height: 40px; }
+.mk-std :is(.mk-choice__ico, .mk-grp__ico, .mk-ban.is-compact .mk-ban__ico, .mk-secret__ico) > svg { width: 15px; height: 15px; }
+.mk-std :is(.mk-type__ico, .mk-drop__ico) > svg { width: 17px; height: 17px; }   /* 38px tile */
+.mk-std :is(.mk-tab__ico, .mk-nav__i, .mk-pl__av) > svg { width: 14px; height: 14px; }   /* 28px tile */
+/* Panel title ("Team Details"): the same as a section card's title. */
+.mk-std .mk-tbtitle { gap: 10px; }
+.mk-std .mk-tbtitle__ico { width: 34px; height: 34px; border-radius: 10px; }
+.mk-std .mk-tbtitle__ico svg { width: 14px; height: 14px; }
+.mk-std .mk-tbtitle__txt b { font-size: 11.5px; font-weight: 700; letter-spacing: .8px; }
+.mk-std .mk-tbtitle__txt small { font-size: 10.5px; }
+.mk-std .mk-mini { font-size: 10px; font-weight: 700; letter-spacing: .8px; }
+.mk-std .mk-mini:has(> svg) { display: inline-flex; align-items: center; gap: 6px; }
+.mk-std .mk-mini > svg { flex-shrink: 0; width: 14px; height: 14px; color: #0891b2; }
+[data-bs-theme="dark"] .mk-std .mk-mini > svg { color: #67e8f9; }
+/* Main button not ready yet: the same teal, faded (was grey). */
+.mk-std .mk-pop-btn--primary:is(:disabled, [aria-disabled="true"]):not(.is-busy) { border: 0 !important; background: var(--mk-grad-btn) !important; color: #fff !important; box-shadow: none !important; opacity: .45 !important; }
+.mk-std .mk-pop-btn--primary:is(:disabled, [aria-disabled="true"]):not(.is-busy) svg { color: inherit; }
+.mk-std .mk-type__m .mk-pill { font-size: 10.5px; }
 .mk-std .mk-dts-sec { margin-top: 0; }
 .mk-std .mk-f > .mk-seg + *, .mk-std .mk-f > .mk-drop + .mk-files { margin-top: 3px; }
 

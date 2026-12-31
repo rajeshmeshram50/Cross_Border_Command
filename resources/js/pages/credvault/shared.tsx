@@ -232,12 +232,13 @@ export function ShimCredForm({ sections = [4, 6, 3, 4] }: { sections?: number[] 
 }
 
 /** Kit popup whose body still takes CredVault's own (.cvx / #crd-host) field styles. */
-export function CvPopup({ icon, bodyClass, children, ...rest }: {
-  icon: string; title: string; titleTag?: ReactNode; sub?: ReactNode; size?: MasterPopupSize; width?: number; zIndex?: number; busy?: boolean; onClose: () => void;
-  stages?: ReactNode; footerStart?: ReactNode; footer?: ReactNode; bodyClass?: string; children: ReactNode;
+export function CvPopup({ icon, bodyClass, danger, children, ...rest }: {
+  /** Red popup, for a delete. */ danger?: boolean;
+  icon: string; title: string; sub?: ReactNode; size?: MasterPopupSize; width?: number; zIndex?: number; busy?: boolean; onClose: () => void;
+  stages?: ReactNode; headerActions?: ReactNode; footerStart?: ReactNode; footer?: ReactNode; bodyClass?: string; children: ReactNode;
 }) {
   return (
-    <MasterPopup {...rest} className="mk-std" icon={<Svg icon={icon} />}>
+    <MasterPopup {...rest} className={danger ? 'mk-std is-danger' : 'mk-std'} icon={<Svg icon={icon} />}>
       <div className="cvx"><div id="crd-host"><div className={`cv-pop ${bodyClass ?? ''}`}>{children}</div></div></div>
     </MasterPopup>
   );
@@ -251,16 +252,17 @@ export function CredLine({ icon, name, code, meta, risk }: { icon?: string; name
   );
 }
 
-export function ConfirmModal({ title, sub, icon, cred, points, ackLabel, confirmLabel, confirmIcon, busy, busyLabel, onConfirm, onClose, children }: {
+export function ConfirmModal({ title, sub, icon, cred, points, ackLabel, confirmLabel, confirmIcon, busy, busyLabel, danger, onConfirm, onClose, children }: {
+  /** Red, for a delete. */ danger?: boolean;
   title: string; sub?: ReactNode; icon: string;
   cred?: { icon?: string; name: string; code: string; meta?: string; risk?: Risk };
-  points?: { icon: string; title: ReactNode; text: ReactNode }[];
+  points?: { icon: string; title: ReactNode; text: ReactNode; amber?: boolean }[];
   ackLabel?: ReactNode; confirmLabel: string; confirmIcon?: string; busy?: boolean; busyLabel?: string;
   onConfirm: () => void; onClose: () => void; children?: ReactNode;
 }) {
   const [ack, setAck] = useState(!ackLabel);
   return (
-    <CvPopup size="narrow" icon={icon} title={title} sub={sub} busy={busy} onClose={onClose}
+    <CvPopup size="narrow" danger={danger} icon={icon} title={title} sub={sub} busy={busy} onClose={onClose}
       footer={<>
         <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
         <MasterPopupButton primary busy={busy} disabled={!ack} onClick={onConfirm}>
@@ -268,10 +270,14 @@ export function ConfirmModal({ title, sub, icon, cred, points, ackLabel, confirm
         </MasterPopupButton>
       </>}>
       {cred && <CredLine {...cred} />}
-      {points?.map((p, i) => <MasterPersonLine key={i} card avatar={<Svg d={p.icon} size={13} />} name={p.title} sub={p.text} />)}
+      {!!points?.length && (
+        <div className="mk-pls">
+          {points.map((p, i) => <MasterPersonLine key={i} amber={p.amber} avatar={<Svg d={p.icon} size={13} />} name={p.title} sub={p.text} />)}
+        </div>
+      )}
       {children}
       {ackLabel && (
-        <MasterCheck checked={ack} onChange={setAck}>{ackLabel}</MasterCheck>
+        <MasterCheck danger={danger} checked={ack} onChange={setAck}>{ackLabel}</MasterCheck>
       )}
     </CvPopup>
   );
@@ -303,7 +309,7 @@ export async function copyText(text: string, clearAfter = 0): Promise<void> {
 const RISK_TONE: Record<string, MkTone> = { low: 'green', medium: 'amber', high: 'red', critical: 'crimson' };
 
 export function RiskFlag({ risk, label }: { risk: string; label?: string }) {
-  return <span className="cv-risk"><MkPill dot tone={RISK_TONE[risk] ?? 'grey'}>{label ?? cap(risk)}</MkPill></span>;
+  return <MkPill dot tone={RISK_TONE[risk] ?? 'grey'}>{label ?? cap(risk)}</MkPill>;
 }
 
 export function StrengthCell({ row }: { row: Pick<CredentialRow, 'has_password' | 'strength' | 'strength_level'> }) {

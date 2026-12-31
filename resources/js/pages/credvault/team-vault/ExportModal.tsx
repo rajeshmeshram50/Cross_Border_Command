@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, type ExportSelection } from '../cvApi';
 import {
-  MasterCheck, MasterCheckTile, MasterCheckTiles, MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterInput, MasterPopupAction,
+  MasterCheck, MasterCheckTile, MasterCheckTiles, MasterChoice, MasterChoices, MasterField, MasterFieldNote, MasterFormGrid, MasterInput, MasterPopupAction,
   MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterSwitchRow,
 } from '../../../components/master-kit';
 import { Shimmer } from '../../../components/ui/Shimmer';
@@ -12,7 +12,7 @@ import { TV_IC } from './tvShared';
 /**
  * Team Vault · "Export Credentials" popup: exports what the table lists (its tab,
  * department and search), narrowed to the ticked categories (counts from
- * /exports/preview), as CSV, with or without notes and passwords. Readable passwords take
+ * /exports/preview), as CSV or JSON, with or without notes and passwords. Readable passwords take
  * the risk acknowledgement and the account password; the server builds the
  * file and logs the export.
  */
@@ -21,6 +21,7 @@ const FOLDER = '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l
 const SUM = '<path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>';
 const FILE = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6"/>';
 const CSV = '<path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18"/>';
+const JSON_ICO = '<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/>';
 const WARN = '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/>';
 
 interface Group { group: string; count: number }
@@ -53,8 +54,8 @@ export default function ExportModal({ selection, teamName, onClose, preview = fa
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [cats, setCats] = useState<Record<string, boolean>>({});
-  const fmt = 'csv';
-  const notes = true;   // no longer a choice in the popup — notes are always exported
+  const [fmt, setFmt] = useState<'csv' | 'json'>('csv');
+  const [notes, setNotes] = useState(true);
   const [pw, setPw] = useState(false);
   const [ack, setAck] = useState(false);
   const [password, setPassword] = useState('');
@@ -120,7 +121,7 @@ export default function ExportModal({ selection, teamName, onClose, preview = fa
 
 
   return (
-    <CvPopup size="narrow" width={760} icon={TV_IC.download} title="Export Credentials" busy={busy} onClose={onClose}
+    <CvPopup size="narrow" width={640} icon={TV_IC.download} title="Export Credentials" busy={busy} onClose={onClose}
       sub={`Download ${tab === 'mine' ? 'your credentials' : `${teamName ? `${teamName} ` : ''}team credentials`}${q ? ` matching “${q}”` : ''} as a file.`}
       footerStart={<MasterPopupNote icon={<Svg icon="lock" size={12} />}>Every export is recorded in the audit log</MasterPopupNote>}
       footer={<>
@@ -131,7 +132,7 @@ export default function ExportModal({ selection, teamName, onClose, preview = fa
       </>}>
       {!groups && !loadErr ? <ExportShimmer /> : <>
         <MasterPopupCard icon={<Svg d={FOLDER} size={14} sw={2.1} />} title="What to export" sub="Choose the categories to include" actions={<>{groups && groups.length > 0 && (
-          <MasterPopupAction onClick={() => setAll(!allOn)}>{allOn ? 'Clear all' : 'Select all'}</MasterPopupAction>
+          <MasterPopupAction soft onClick={() => setAll(!allOn)}>{allOn ? 'Clear all' : 'Select all'}</MasterPopupAction>
         )}</>}>
           {loadErr || !groups ? (
             <MasterFieldNote tone="error" icon={<Svg d={WARN} />}>{loadErr}</MasterFieldNote>
@@ -142,23 +143,24 @@ export default function ExportModal({ selection, teamName, onClose, preview = fa
               <MasterCheckTiles>
                 {groups.map(g => <MasterCheckTile key={g.group} on={!!cats[g.group]} label={g.group} count={g.count} onToggle={() => setCats(c => ({ ...c, [g.group]: !c[g.group] }))} />)}
               </MasterCheckTiles>
-              <MasterFieldNote icon={<Svg d={SUM} />}>{sel} of {all} credentials selected</MasterFieldNote>
+              <MasterFieldNote box icon={<Svg d={SUM} />}><span><b>{sel}</b> of {all} credentials selected</span></MasterFieldNote>
               {otherErr && <MasterFieldNote tone="error">{otherErr}</MasterFieldNote>}
             </>
           )}
         </MasterPopupCard>
 
-        <MasterPopupCard icon={<Svg d={FILE} size={14} sw={2.1} />} title={<>File format &amp; contents</>} sub="A CSV file · choose what each row contains">
-          {/* CSV only (JSON removed on request); the one option spans the row. */}
-          <MasterChoices cols={1}>
-            <MasterChoice icon={<Svg d={CSV} />} tag=".csv" title="CSV" desc="Opens in Excel or Sheets" selected onSelect={() => { }} />
+        <MasterPopupCard icon={<Svg d={FILE} size={14} sw={2.1} />} title={<>File format &amp; contents</>} sub="Pick a format and what each row contains">
+          <MasterChoices plain>
+            <MasterChoice icon={<Svg d={CSV} />} title="CSV" desc="Opens in Excel or Sheets" selected={fmt === 'csv'} onSelect={() => setFmt('csv')} />
+            <MasterChoice icon={<Svg d={JSON_ICO} />} title="JSON" desc="For import into other tools" selected={fmt === 'json'} onSelect={() => setFmt('json')} />
           </MasterChoices>
-          {/* "Include notes" removed on request: notes stay in the file (include_notes: true, as the
-              old default), and Include passwords spans the row on its own. */}
-          <MasterSwitchRow on={pw} text="Include passwords" sub="Exported as plain, readable text" onChange={v => { setPw(v); setAck(false); setPassword(''); setErr(null); }} />
+          <MasterFormGrid cols={2}>
+            <MasterSwitchRow on={notes} text="Include notes" sub="Remarks saved with each credential" onChange={setNotes} />
+            <MasterSwitchRow on={pw} text="Include passwords" sub="Exported as plain, readable text" onChange={v => { setPw(v); setAck(false); setPassword(''); setErr(null); }} />
+          </MasterFormGrid>
           {pw && (
             <>
-              <MasterFieldNote tone="error" icon={<Svg d={WARN} />}>Passwords will be readable by anyone with the file. Store it safely and delete it once you are done.{!preview && ' Protected credentials are written as a placeholder.'}</MasterFieldNote>
+              <MasterFieldNote title="Passwords will be readable by anyone with the file" icon={<Svg d={WARN} />}>Store it safely and delete it once you are done.{!preview && ' Protected credentials are written as a placeholder.'}</MasterFieldNote>
               <MasterCheck danger checked={ack} onChange={setAck}>I understand the risk and want to export passwords.</MasterCheck>
               {fieldErr('acknowledge') && <MasterFieldNote tone="error">{fieldErr('acknowledge')}</MasterFieldNote>}
               {!preview && (

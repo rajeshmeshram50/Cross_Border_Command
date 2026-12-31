@@ -101,16 +101,20 @@
    text-transform: none;
    color: #b45309;
    background: #fef3c7;
+   box-shadow: inset 0 0 0 1px #fde68a;
 }
 
 .cvx .mk-f.is-edited:not(.has-error) :is(.mk-input, .cv-sw, .mk-file, .master-select-toggle, .master-datepicker-toggle) {
-   border-color: #f59e0b;
+   /* Also while focused or open: one amber border, no teal ring over it. */
+   border-color: #f59e0b !important;
    background-color: #fffbeb;
+   box-shadow: 0 0 0 3px rgba(245, 158, 11, .14) !important;
 }
 
 [data-bs-theme="dark"] .cvx .mk-f.is-edited .mk-f__label::after {
    color: #fbbf24;
    background: rgba(245, 158, 11, .16);
+   box-shadow: inset 0 0 0 1px rgba(245, 158, 11, .35);
 }
 
 [data-bs-theme="dark"] .cvx .mk-f.is-edited:not(.has-error) :is(.mk-input, .cv-sw, .mk-file, .master-select-toggle, .master-datepicker-toggle) {
@@ -155,15 +159,6 @@
    max-height: calc(100vh - 340px);
 }
 
-/* Risk badge (Low / Medium / High / Critical): 10px, the kit pill is 10.5px. */
-.cv-risk {
-   display: contents;
-}
-
-.cv-risk > .mk-pill {
-   font-size: 10px;
-}
-
 /* Kit switch with its text (CvSwitch). */
 
 /* Kit choice cards in one or three columns (the kit has two). */
@@ -190,16 +185,16 @@
 
 /* Team Vault, "Showing credentials owned by": the level tag and job title after the name. */
 .cvx .tvc-fil__lv {
-   padding: 1px 7px;
+   height: 20px;
+   padding: 0 6px;
    border: 1px solid var(--lr);
    border-radius: 999px;
    background: var(--lb);
    color: var(--lc);
-   font-size: 8.5px;
+   font-size: 10px;
    font-style: normal;
-   font-weight: 800;
-   letter-spacing: .05em;
-   text-transform: uppercase;
+   font-weight: 700;
+   line-height: 18px;
 }
 
 .cvx .tvc-fil__dg {

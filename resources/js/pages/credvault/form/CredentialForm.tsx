@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useToast } from '../../../contexts/ToastContext';
 import { cvApi, CvApiError, type Attachment, type CredentialDetail, type FieldDef, type Loose, type Meta, type Risk, type TypeDef } from '../cvApi';
 import {
@@ -6,7 +6,8 @@ import {
   MasterIconButton, MasterInput, MasterInputAction, MasterInputActions, MasterMonthField, MasterPopupButton, MasterPopupCard, MasterPopupNote,
   MasterRequiredMark, MasterSwitchRow, MasterTextarea, MkMeter,
 } from '../../../components/master-kit';
-import { CvPopup, RiskFlag, Svg, bytes, copyText, errMsg } from '../shared';
+import AttachPicker from '../../../components/attach-picker/AttachPicker';
+import { CvPopup, Svg, bytes, copyText, errMsg } from '../shared';
 import CrdSelect, { type CrdOption } from './CrdSelect';
 import {
   DOMAIN_CHARS, HOLDER_CHARS, HOST_CHARS, PHONE_CHARS, STR_LBL, checkField, emailError, fieldMax, fieldSpan, fillRows, hasTwofaSwitch, phoneError,
@@ -88,6 +89,9 @@ const ID_RULES: Record<string, IdRule> = {
 };
 const idRuleFor = (type: string, key: string, idtype?: string): IdRule | null =>
   key !== 'number' ? null : type === 'driver' ? ID_RULES.driver : type === 'govid' && idtype ? ID_RULES[idtype] ?? null : null;
+
+/** Icon inside a field's box. */
+const ico = (name: string | null) => <Svg icon={name || 'tag'} size={14} />;
 
 const Err = ({ msg }: { msg?: string }) => (msg ? <MasterFieldNote tone="error">{msg}</MasterFieldNote> : null);
 const SPAN = ['', '', 'mk-span-2', 'mk-span-3', 'mk-span-full'];
@@ -184,7 +188,9 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
 
   const bodyRef = useRef<HTMLDivElement>(null);
 
+  // A new credential starts at its name; Edit opens with no field picked, so nothing is changed by accident.
   useEffect(() => {
+    if (editing) return;
     const t = setTimeout(() => bodyRef.current?.querySelector<HTMLInputElement>('[data-field="name"] input')?.focus(), 30);
     return () => clearTimeout(t);
   }, []);
@@ -364,7 +370,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
           const other = paired ? vals[f.key === 'issue' ? 'expiry' : 'issue'] ?? '' : '';
           const bound = ISO_DAY.test(other) ? shiftDay(other, f.key === 'issue' ? -1 : 1) : undefined;
           const dob = !inCritical && f.key === 'dob';
-          ctl = <MasterDateField value={val} placeholder={ph || 'Select date'} invalid={!!errors[k]} popupClassName="crd-cal"
+          ctl = <MasterDateField value={val} placeholder={ph || 'mm/dd/yyyy'} invalid={!!errors[k]} popupClassName="crd-cal"
             minDate={paired && f.key === 'expiry' ? bound : undefined}
             maxDate={dob ? adultCutoff() : paired && f.key === 'issue' ? bound : undefined}
             onChange={v => {
@@ -386,7 +392,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
           );
         }
         return (
-          <MasterField {...ff(k, cls, generated.has(f.key) ? ' gp-filled' : '')} label={f.label} required={req}
+          <MasterField {...ff(k, cls, generated.has(f.key) ? ' gp-filled' : '')} label={f.label} required={req} icon={ico(f.icon)}
             badge={generated.has(f.key) && f.key === prefillKey ? 'Generated' : undefined}>
             {ctl}
             {meter}
@@ -396,15 +402,15 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
     };
   };
 
-  const frozen = (label: string, value: string): Item => ({
-    span: 1, render: cls => <MasterField label={label} className={cls}><MasterAutoInput value={value} label={label} /></MasterField>,
+  const frozen = (label: string, icon: string, value: string): Item => ({
+    span: 1, render: cls => <MasterField label={label} className={cls} icon={ico(icon)} auto><MasterAutoInput value={value} label={label} /></MasterField>,
   });
 
-  const selItem = (k: string, lbl: string, req: boolean, value: string, options: CrdOption[], onChange: (v: string) => void, span = 1, lockedSel = false,
+  const selItem = (k: string, lbl: string, icon: string, req: boolean, value: string, options: CrdOption[], onChange: (v: string) => void, span = 1, lockedSel = false,
     onBlocked?: (o: { value: string; label: string }) => void) => ({
     span,
       render: (cls: string) => (
-        <MasterField {...ff(k, cls)} label={lbl} required={req}>
+        <MasterField {...ff(k, cls)} label={lbl} required={req} icon={ico(icon)}>
           <CrdSelect id={`crdF_${k}`} value={value} options={options} onChange={v => { onChange(v); clr(k); }} disabled={lockedSel} onBlocked={onBlocked} rich={richSel} />
           {lockedSel && <MasterFieldNote>{PROTECT_HINT}</MasterFieldNote>}
         </MasterField>
@@ -412,24 +418,27 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
   });
 
   const s1: Item[] = [
-    frozen('Credential ID', code || '…'),
+    frozen('Credential ID', 'hash', code || '…'),
     {
       span: 1,
       render: (cls: string) => (
-        <MasterField {...ff('name', cls)} label="Credential Name" required>
+        <MasterField {...ff('name', cls)} label="Credential Name" required icon={ico('tag')}>
           <MasterInput value={name} maxLength={150} autoComplete="off" placeholder={`e.g. ${T.key === 'login' ? 'Zoho Books Admin' : `${T.label} — ${T.key === 'bank' ? 'ICICI Current A/c' : 'Main'}`}`}
             onChange={e => { setName(e.target.value); clr('name'); }} />
         </MasterField>
       ),
     },
-    frozen('Credential Category', T.label),
-    frozen('Owner', editing ? (detail!.owner.is_me ? meta.me.name : detail!.owner.name ?? '—') : meta.me.name),
+    frozen('Credential Category', 'folder', T.label),
+    frozen('Owner', 'user', editing ? (detail!.owner.is_me ? meta.me.name : detail!.owner.name ?? '—') : meta.me.name),
   ];
 
+  // The attachment box opens a small menu: Upload file or Take photo.
+  const attBox = useRef<HTMLButtonElement>(null);
+  const [attMenu, setAttMenu] = useState(false);
+  const closeAttMenu = useCallback(() => setAttMenu(false), []);
   const maxAtt = meta.file_types.max_attachments;
   const attCount = attKeep.length + attNew.length;
-  const addFiles = (list: FileList | null) => {
-    if (!list) return;
+  const addFiles = (list: FileList | File[]) => {
     clr('attachments');
     let count = attCount;
     const next: { file: File; url: string }[] = [];
@@ -450,7 +459,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
   const xtInp = (k: string, lbl: string, type: string, ph: string, span: number, hint: string, value: string, set: (v: string) => void) => ({
     span,
     render: (cls: string) => (
-      <MasterField {...ff(k, cls)} label={lbl} hint="Optional">
+      <MasterField {...ff(k, cls)} label={lbl} hint="Optional" icon={ico(type === 'tel' ? 'phone' : 'mail')}>
         <MasterInput type={type} lowercase={type === 'email'} value={value} placeholder={ph} autoComplete="off"
             maxLength={type === 'tel' ? 16 : 191} inputMode={type === 'tel' ? 'tel' : 'email'}
             onChange={e => {
@@ -477,7 +486,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
     xtItems.push({
       span: 4,
       render: (cls) => (
-        <MasterField {...ff('recovery_key', cls)} label="Secret / Recovery Key" hint="Optional">
+        <MasterField {...ff('recovery_key', cls)} label="Secret / Recovery Key" hint="Optional" icon={ico('key')}>
           <MasterInputActions count={2} actions={<>{eyeBtn('_rkey', vis, 'recovery key')}{copyAct(rkey, 'Recovery key')}</>}>
             <MasterInput type={vis ? 'text' : 'password'} className="crd-mono" value={rkey} autoComplete="new-password"
               placeholder={editing && (detail!.recovery?.has_recovery_key || locked) ? KEEP : 'Recovery key, backup code or security answer'}
@@ -493,8 +502,11 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
       span: 4,
       render: () => (
         <MasterField {...ff('attachments', 'mk-span-full')} label="Attachments" hint={attCount ? `${attCount} of ${maxAtt} files` : `Optional · up to ${maxAtt} files`}>
-          <MasterDropzone title="Drop files or click to attach proof" accept={meta.file_types.attachments} onFiles={addFiles}
+          <MasterDropzone title="Drop files or click to attach proof" onFiles={addFiles}
+            menu={{ ref: attBox, open: attMenu, onToggle: () => setAttMenu(o => !o) }}
             sub={`Screenshots, account letters, invoices or agreements · PDF, image, Word or Excel · up to ${meta.file_types.max_mb} MB each`} />
+          <AttachPicker anchorRef={attBox} open={attMenu} onClose={closeAttMenu} multiple onFiles={addFiles}
+            accept={meta.file_types.attachments.map(x => `.${x}`).join(',')} camera={{ title: 'Take attachment photo', subject: name.trim() || T.label, namePrefix: 'proof' }} />
           <MasterFileList>
             {attKeep.map(a => (
               <MasterFileRow key={a.key} name={a.name} meta={`${bytes(a.size)} · saved`} actions={<>
@@ -521,14 +533,14 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
 
   const nSec = 1 + (T.twofa ? 1 : 0) + (isPw ? 1 : 0);
   const s3: Item[] = [
-    selItem('risk', 'Risk Level', true, risk,
+    selItem('risk', 'Risk Level', 'shield', true, risk,
       meta.risks
         .filter(r => (inCritical ? true : r.key !== 'critical'))
         .map(r => ({ value: r.key, label: r.label, dot: r.key })),
       v => setRisk(v as Risk), 1, !canProtect),
   ];
   if (isPw) {
-    s3.push(selItem('rotation_days', 'Password Rotation', false, rotation,
+    s3.push(selItem('rotation_days', 'Password Rotation', 'cal', false, rotation,
       meta.rotations.map(r => ({ value: String(r.days ?? ''), label: r.label })), setRotation));
   }
   if (T.twofa) {
@@ -546,7 +558,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
     s3.push({
       span: sp,
       render: (cls) => (
-        <MasterField {...ff('notes', cls)} label="Remark">
+        <MasterField {...ff('notes', cls)} label="Remark" icon={ico('note')}>
           <MasterTextarea className="crd-ta--notes" rows={1} value={notes} maxLength={5000}
             placeholder={locked ? KEEP : 'Add a remark…'} onChange={e => { setNotes(e.target.value); clr('notes'); }} />
         </MasterField>
@@ -854,12 +866,12 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
     : '—';
 
   return (
-    <CvPopup size="form" width={1240} icon={T.icon} title={`${editing ? 'Edit' : 'Add'} ${formNoun}`} titleTag={<RiskFlag risk={risk} />} busy={saving} onClose={onClose}
+    <CvPopup size="form" width={1240} icon={T.icon} title={`${editing ? 'Edit' : 'Add'} ${formNoun}`} busy={saving} onClose={onClose}
       sub={editing
-        ? <>Update <b>{detail!.name}</b> <b>{detail!.code}</b> — every field is pre-filled, change only what you need.</>
+        ? <>Update <b>{detail!.name}</b> <code>{detail!.code}</code> — every field is pre-filled, change only what you need.</>
         : <>Save {subPhrase} securely in your vault with its details, risk level and remark.</>}
       footerStart={editing
-        ? <MasterPopupNote icon={<Svg d={CP_I.clock} size={12} />}>Last updated {updated} <b>{changedCount ? `${changedCount} field${changedCount === 1 ? '' : 's'} changed` : 'No changes yet'}</b></MasterPopupNote>
+        ? <MasterPopupNote icon={<Svg d={CP_I.clock} size={12} />}><span>Last updated <strong>{updated}</strong> · {changedCount ? <em>{changedCount} field{changedCount === 1 ? '' : 's'} changed</em> : 'No changes yet'}</span></MasterPopupNote>
         : <MasterPopupNote>Adding a {T.label} to {inCritical ? 'Critical Vault' : canProtect && scope === 'team' ? 'Team Vault' : 'My Vault'} · fields marked <MasterRequiredMark /> are required</MasterPopupNote>}
       footer={<>
         {!editing && onChangeType && <MasterPopupButton onClick={onChangeType}><Svg icon="swap" />Change type</MasterPopupButton>}

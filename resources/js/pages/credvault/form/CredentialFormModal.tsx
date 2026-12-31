@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MasterPopupButton, MasterPopupEmpty } from '../../../components/master-kit';
 import { cvApi, recentDetail, rowHints, type CredentialDetail, type CredentialRow, type TypeDef } from '../cvApi';
-import { CvPopup, RiskFlag, ShimCredForm, Svg, errMsg, useCvMeta } from '../shared';
+import { CvPopup, ShimCredForm, Svg, errMsg, useCvMeta } from '../shared';
 import CredentialForm from './CredentialForm';
 import TypePicker from './TypePicker';
 import './form.css';
@@ -48,13 +48,13 @@ function previewDetail(row: CredentialRow, T: TypeDef): CredentialDetail {
 
 /* What the loaded form's header will show, known up front from the list row,
    so the header does not change once the detail arrives. */
-interface WaitHead { T: TypeDef; noun: string; name: string; code: string; risk: string }
+interface WaitHead { T: TypeDef; noun: string; name: string; code: string }
 
 function Wait({ title, text, onClose, error, onRetry, head }: { title: string; text: string; onClose: () => void; error?: boolean; onRetry?: () => void; head?: WaitHead }) {
   const h = !error ? head : undefined;
   return (
-    <CvPopup size="form" width={1240} icon={h ? h.T.icon : 'lock'} title={h ? `Edit ${h.noun}` : title} titleTag={h && <RiskFlag risk={h.risk} />} onClose={onClose}
-      sub={h && <>Update <b>{h.name}</b> <b>{h.code}</b> — every field is pre-filled, change only what you need.</>}
+    <CvPopup size="form" width={1240} icon={h ? h.T.icon : 'lock'} title={h ? `Edit ${h.noun}` : title} onClose={onClose}
+      sub={h && <>Update <b>{h.name}</b> <code>{h.code}</code> — every field is pre-filled, change only what you need.</>}
       footer={<>
         <MasterPopupButton onClick={onClose}>Close</MasterPopupButton>
         {onRetry && <MasterPopupButton primary onClick={onRetry}>Try again</MasterPopupButton>}
@@ -111,7 +111,7 @@ export default function CredentialFormModal({ credentialId, initialType, critica
   const head: WaitHead | undefined = hint && hintT ? {
     T: hintT,
     noun: (critical || !!hint.critical_code) && /\bcredentials?$/i.test(hintT.label) ? hintT.label : `${hintT.label} Credentials`,
-    name: hint.name, code: hint.code, risk: hint.risk,
+    name: hint.name, code: hint.code,
   } : undefined;
 
   if (failed) return <Wait title={title} text={failed} onClose={onClose} error />;

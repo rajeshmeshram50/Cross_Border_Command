@@ -6,7 +6,7 @@ export { MasterPage, MasterHeader, MasterHeaderButton, useMasterPageLock } from 
 export type { MasterHeaderProps, MasterBrief, MasterStep } from './MasterHeader';
 export { MasterToolbar, MasterToolbarTitle, MasterTabs, MasterSubTabs, MasterFilterButton, MasterSearch } from './MasterToolbar';
 export type { MasterTab } from './MasterToolbar';
-export { MasterPanel, MasterTable, MasterScrollArea, MasterListEmpty, MasterListEmptyAction } from './MasterTable';
+export { MasterPanel, MasterTable, MasterScrollArea, MasterListEmpty, MasterListEmptyAction, MasterDays, MasterDay, MasterDayEvent } from './MasterTable';
 export type { MasterColumn } from './MasterTable';
 export {
   MkSr, MkCode, MkCodeChip, MkTwoLine, MkTotal, MkTag, MkStars, MkSubLine, MkSubLines, MkStack, MkId, MkRow, MkPill, MkBadge,
@@ -37,10 +37,10 @@ export type { MasterPickOption, MasterRadioOption } from './MasterPicker';
 export { MasterIcon } from './MasterIcon';
 export type { MasterIconFn, MasterIconName } from './MasterIcon';
 export {
-  MasterSegment, MasterValueTiles, MasterSlider, MasterMiniLabel, MasterSwitchRow, MasterCheck, MasterCheckTiles, MasterCheckTile, MasterCodeInput,
+  MasterSegment, MasterPeriod, MasterValueTiles, MasterSlider, MasterMiniLabel, MasterSwitchRow, MasterCheck, MasterCheckTiles, MasterCheckTile, MasterCodeInput,
   MasterIconButton, MasterInputActions, MasterActionGroup, MasterInputAction, MasterCopyBar, MasterFilterChips, MasterFilterChip, MasterMore, MasterMonthField,
 } from './MasterControls';
-export type { MasterSegmentOption } from './MasterControls';
+export type { MasterSegmentOption, MasterPeriodValue } from './MasterControls';
 export { MasterDropzone, MasterFileList, MasterFileRow } from './MasterFiles';
 export { MasterDetails, MasterDetail, MasterDetailText, MasterDetailNote, MasterSecretBox, MasterPersonLine } from './MasterDetails';
 export {

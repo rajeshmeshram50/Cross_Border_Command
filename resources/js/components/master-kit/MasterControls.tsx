@@ -8,7 +8,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { MkSpin, MkSwitch } from './MasterCells';
-import { MasterInput } from './MasterField';
+import { MasterDateField, MasterField, MasterInput } from './MasterField';
+import { MasterPopupButton } from './MasterPopup';
 import { MasterIcon } from './MasterIcon';
 import './MasterControls.css';
 
@@ -34,6 +35,83 @@ export function MasterSegment<K extends string>({ options, value, onChange, size
         <button key={o.value} type="button" className={cx('mk-seg__b', o.value === value && 'is-on')} aria-pressed={o.value === value}
           disabled={o.disabled} title={o.title} onClick={() => onChange(o.value)}>{o.icon}{o.label}</button>
       ))}
+    </div>
+  );
+}
+
+/* ── Period: ready ranges and a custom one ── */
+const PERIOD_W = 300;
+const localYmd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dayMonth = (ymd: string) => new Date(`${ymd}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+
+export type MasterPeriodValue<K extends string = string> = { key: K | 'custom'; /** Only for 'custom', YYYY-MM-DD. */ from?: string; to?: string };
+
+/** MasterSegment of ready periods plus "Custom", which opens a small From / To box under it. */
+export function MasterPeriod<K extends string>({ options, value, onChange }: {
+  options: { value: K; label: string }[]; value: MasterPeriodValue<K>; onChange: (value: MasterPeriodValue<K>) => void;
+}) {
+  const bar = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [error, setError] = useState('');
+  const today = localYmd(new Date());
+  const open = !!pos;
+
+  const toggle = () => {
+    const r = bar.current?.getBoundingClientRect();
+    if (open || !r) { setPos(null); return; }
+    // Starts on the last 30 days.
+    setFrom(value.from || localYmd(new Date(Date.now() - 29 * 864e5))); setTo(value.to || today); setError('');
+    setPos({ top: r.bottom + 8, left: Math.max(8, Math.min(r.right - PERIOD_W, window.innerWidth - PERIOD_W - 8)) });
+  };
+  const apply = () => {
+    if (!from || !to) { setError('Select both dates.'); return; }
+    if (from > to) { setError('“From” must be on or before “To”.'); return; }
+    onChange({ key: 'custom', from, to });
+    setPos(null);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const away = () => setPos(null);
+    const down = (e: Event) => {
+      const el = e.target as Element;
+      if (!pop.current?.contains(el) && !bar.current?.contains(el) && !el.closest?.('.master-datepicker-popup')) away();
+    };
+    // The calendar closes first, then this box.
+    const key = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.master-datepicker-popup')) away(); };
+    document.addEventListener('mousedown', down, true);
+    document.addEventListener('keydown', key, true);
+    window.addEventListener('resize', away);
+    return () => {
+      document.removeEventListener('mousedown', down, true);
+      document.removeEventListener('keydown', key, true);
+      window.removeEventListener('resize', away);
+    };
+  }, [open]);
+
+  return (
+    <div ref={bar} className="mk-period">
+      <MasterSegment<K | 'custom'> ariaLabel="Period" value={value.key} onChange={k => { if (k === 'custom') toggle(); else { setPos(null); onChange({ key: k }); } }}
+        options={[...options, {
+          value: 'custom', icon: MasterIcon.calendar(12),
+          label: value.key !== 'custom' || !value.from || !value.to ? 'Custom'
+            : value.from === value.to ? dayMonth(value.from) : `${dayMonth(value.from)} – ${dayMonth(value.to)}`,
+        }]} />
+      {pos && createPortal(
+        <div ref={pop} className="mk-period__pop mk-std" role="dialog" aria-label="Custom date range" style={{ ...pos, width: PERIOD_W }}>
+          <div className="mk-period__hd">{MasterIcon.calendar(14)}<b>Custom date range</b></div>
+          <MasterField label="From"><MasterDateField maxDate={today} value={from} onChange={v => { setFrom(v); setError(''); }} /></MasterField>
+          <MasterField label="To" error={error}><MasterDateField maxDate={today} value={to} invalid={!!error} onChange={v => { setTo(v); setError(''); }} /></MasterField>
+          <div className="mk-period__a">
+            <MasterPopupButton onClick={() => setPos(null)}>Cancel</MasterPopupButton>
+            <MasterPopupButton primary onClick={apply}>Apply</MasterPopupButton>
+          </div>
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }
