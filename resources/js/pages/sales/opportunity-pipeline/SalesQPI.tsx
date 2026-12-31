@@ -36,9 +36,11 @@ import type { BasicFormState } from './qpiFormModel';
 import { IconZohoSync } from './qpiIcons';
 import { fetchSignedPdf, openPdf, salesDocUrl, type SalesDocKind } from './salesDocActions';
 import { useDocEmail, useSignerReminder } from './salesDocHooks';
+import type { QpiMailTarget } from './QpiMailPicker';
 import './qpi.css';
 
 const ShipmentDocSendForSignature = lazy(() => import('../core-masters/customer/CustomerEvidenceVaultModal').then(m => ({ default: m.ShipmentDocSendForSignature })));
+const QpiMailPicker = lazy(() => import('./QpiMailPicker'));
 
 const partyId = (v: unknown): number | null => (v != null && Number(v) > 0 ? Number(v) : null);
 type Place = { city?: string | null; state?: string | null; country?: string | null } | null | undefined;
@@ -268,8 +270,8 @@ export default function SalesQPI() {
 
   const email = useDocEmail();
   const { isEmailing, cooldownLeft } = email;
-  const sendDocEmail = (kind: SalesDocKind, id: number, code: string) => email.send(kind, id, {
-    body: { signature: true },
+  const sendDocEmail = (kind: SalesDocKind, id: number, code: string, to?: string) => email.send(kind, id, {
+    body: { signature: true, ...(to ? { to } : {}) },
     success: data => `${code} → ${data?.to ?? 'customer'}`,
     failText: 'Could not send email. Check the customer has a primary email.',
     onSent: data => {
@@ -279,6 +281,18 @@ export default function SalesQPI() {
       else                       setPis(rows => rows.map(patch));
     },
   });
+
+  const [mailFor, setMailFor] = useState<QpiMailTarget | null>(null);
+  const openMail = (kind: SalesDocKind, r: Quotation | PI, code: string) => {
+    if (!r.id) return;
+    if (cooldownLeft(kind, r.id) > 0) { void sendDocEmail(kind, r.id, code); return; }
+    setMailFor({ kind, id: r.id, code, label: docCode(code), customer: r.customer || 'Customer', customerCode: r.customerCode });
+  };
+  const onMailSend = async (to?: string) => {
+    if (!mailFor) return;
+    await sendDocEmail(mailFor.kind, mailFor.id, mailFor.code, to);
+    setMailFor(null);
+  };
 
   const [deleteTarget, setDeleteTarget] = useState<{ kind: SalesDocKind; id: number; code: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -461,7 +475,7 @@ export default function SalesQPI() {
                 setCreateQtOpen(true);
               }} />
             <MkAction soft icon={MasterIcon.mail(15)} label={mailTip} disabled={readOnly} busy={sending} locked={cool > 0}
-              onClick={() => { if (r.id) sendDocEmail('quotation', r.id, r.qtNo); }} />
+              onClick={() => openMail('quotation', r, r.qtNo)} />
             <MkAction soft icon={MasterIcon.trash(15)} label={delTip} disabled={readOnly} locked={converted || signed}
               onClick={() => {
                 if (converted || signed) { toast.error('Locked', delTip); return; }
@@ -565,7 +579,7 @@ export default function SalesQPI() {
                 setCreatePiOpen(true);
               }} />
             <MkAction soft icon={MasterIcon.mail(15)} label={mailTip} disabled={readOnly} busy={sending} locked={cool > 0}
-              onClick={() => { if (r.id) sendDocEmail('pi', r.id, r.piNo); }} />
+              onClick={() => openMail('pi', r, r.piNo)} />
             <MkAction soft icon={MasterIcon.eye(15)} label="View Draft" busy={prep === 'view'} onClick={() => viewDraft(r)} />
             <MkAction soft icon={VAULT_ICON.clock} label={sig ? 'Document Tracking Timeline' : 'No signing activity yet'} locked={!sig}
               onClick={() => { if (sig) setTrackerFor({ row: r, sigId: sig.id, doc: piShipDoc(r, sig) }); else toast.info('No signing activity yet', `${r.piNo} has not been sent for signature.`); }} />
@@ -789,6 +803,12 @@ export default function SalesQPI() {
             if (piSourceQuotation) reloadQuotations();
           }}
         />
+      )}
+
+      {mailFor && (
+        <Suspense fallback={null}>
+          <QpiMailPicker target={mailFor} busy={isEmailing(mailFor.kind, mailFor.id)} onClose={() => setMailFor(null)} onSend={onMailSend} />
+        </Suspense>
       )}
 
       {signFor && (
