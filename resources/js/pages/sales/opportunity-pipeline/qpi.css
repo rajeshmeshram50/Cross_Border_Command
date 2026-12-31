@@ -109,6 +109,7 @@
 .qpi-box__tg { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1.5px solid rgba(8,145,178,.22); border-radius: 8px; background: rgba(255,255,255,.8); color: var(--mk-teal-600); box-shadow: 0 1px 4px rgba(8,145,178,.1), inset 0 1px 0 rgba(255,255,255,.9); transition: transform .24s cubic-bezier(.22,1,.36,1); }
 .qpi-box.is-collapsed .qpi-box__tg { transform: rotate(-90deg); }
 .qpi-box__bd { padding: 12px 16px 14px; }
+:root:not([data-bs-theme="dark"]) .qpi-box__bd { background: linear-gradient(180deg, #f0fdff 0, #f8fafc 100%); }
 .qpi-box.is-collapsed .qpi-box__bd { display: none; }
 .qpi-box textarea.qpi-terms-ta { padding: 14px 16px; color: var(--vz-heading-color, var(--vz-body-color)); }
 [data-bs-theme="dark"] .qpi-box__hd::before { opacity: .3; }
