@@ -60,7 +60,7 @@
 .mk-f__note.is-box { display: flex; gap: 7px; margin-top: 0; padding: 10px 12px; border: 1px dashed #c9e6ee; border-radius: 10px; background: #f6fbfd; font-size: 11px; font-weight: 500; letter-spacing: normal; color: #45707f; }
 .mk-f__note.is-box svg { width: 13px; height: 13px; color: #0891b2; }
 .mk-f__note.is-box b { font-weight: 700; color: #0e7490; }
-[data-bs-theme="dark"] .mk-date.is-chev .master-datepicker-wrap::after { border-color: rgba(34, 211, 238, .3); }
+[data-bs-theme="dark"] .mk-date .master-datepicker-wrap::after { border-color: rgba(34, 211, 238, .3); }
 .mk-f__alert { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1.5px solid #fecdd3; border-radius: 12px; background: linear-gradient(120deg, #fff1f2, #fff7f8); font: 500 11px/1.4 var(--mk-font); color: #9f1239; }
 .mk-f__alert b { display: block; font-size: 12px; font-weight: 700; color: #881337; }
 .mk-f__alert-ico { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, #e11d48, #fb7185); color: #fff; }
@@ -109,9 +109,12 @@ textarea.mk-input::placeholder { font-size: 11.5px; color: #94a3b8; }
 .mk-date.is-start .master-datepicker-clear { display: none; }
 .mk-date.is-chev { flex: 1 1 190px; min-width: 0; }
 .mk-date.is-chev .master-datepicker-toggle { height: 54px; border-radius: 14px; }
-.mk-date.is-chev :is(.master-datepicker-value, .master-datepicker-placeholder) { flex: 1; min-width: 0; }
-.mk-date.is-chev .master-datepicker-toggle::after { content: ''; flex: 0 0 26px; height: 26px; border-radius: 8px; background: linear-gradient(#0891b2, #0891b2); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 14px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 14px no-repeat; }
-.mk-date.is-chev .master-datepicker-wrap::after { content: ''; position: absolute; top: 14px; right: 12px; z-index: 0; box-sizing: border-box; width: 26px; height: 26px; border: 1px solid #a5e6f1; border-radius: 8px; background: rgba(34, 211, 238, .12); pointer-events: none; }
+.mk-date :is(.master-datepicker-value, .master-datepicker-placeholder) { flex: 1; min-width: 0; }
+.mk-date .master-datepicker-toggle::after { content: ''; flex: 0 0 26px; transition: transform .15s; height: 26px; border-radius: 8px; background: linear-gradient(#0891b2, #0891b2); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 14px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.mk-date .master-datepicker-toggle.open::after { transform: rotate(180deg); }
+.mk-date .master-datepicker-wrap::after { content: ''; position: absolute; top: 8px; right: 12px; z-index: 0; box-sizing: border-box; width: 26px; height: 26px; border: 1px solid #a5e6f1; border-radius: 8px; background: rgba(34, 211, 238, .12); pointer-events: none; }
+
+.mk-date.is-chev .master-datepicker-wrap::after { top: 14px; }
 
 /* Input with a fixed prefix */
 .mk-input-pre { display: flex; align-items: stretch; width: 100%; }

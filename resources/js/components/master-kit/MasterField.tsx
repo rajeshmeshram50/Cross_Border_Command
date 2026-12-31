@@ -151,10 +151,10 @@ export function MasterPriceInput({ currency, currencies, onCurrency, ...rest }: 
   );
 }
 
-/** `iconStart`: the calendar icon before the date, and no clear button (for a required date).
- *  `chevron`: also a dropdown arrow at the end; as tall as a MasterSegment beside it. */
+/** Calendar icon before the date and a dropdown arrow at the end (clear from the calendar footer).
+ *  `chevron`: as tall as a MasterSegment beside it. `iconStart` is kept for old call sites. */
 export function MasterDateField({ iconStart, chevron, ...props }: ComponentProps<typeof MasterDatePicker> & { iconStart?: boolean; chevron?: boolean }) {
-  return <div className={cx('mk-date', (iconStart || chevron) && 'is-start', chevron && 'is-chev')}><MasterDatePicker {...props} /></div>;
+  return <div className={cx('mk-date is-start', chevron && 'is-chev')}><MasterDatePicker {...props} /></div>;
 }
 
 const DOCS = {
