@@ -285,7 +285,7 @@ export function ProductsStep(props: {
     );
   }
 
-  const noProducts = products.length === 0 && !anyProductsLoading;
+  const noProducts = products.length === 0 && !anyProductsLoading && !draft.name;
 
   return (
     <>
