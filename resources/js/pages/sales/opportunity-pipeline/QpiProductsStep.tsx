@@ -372,7 +372,7 @@ export function ProductsStep(props: {
                   <AmtCell text={money(c.rateWithTax)} />
                   <AmtCell className="is-cost" text={money(c.amount)} />
                   <td>
-                    <MkAction soft icon={MasterIcon.trash(15)} label={lastLocked ? 'At least one product is required' : 'Remove this product'} locked={lastLocked}
+                    <MkAction soft icon={MasterIcon.trashBin(15, 2.2)} label={lastLocked ? 'At least one product is required' : 'Remove this product'}
                       onClick={() => { if (lastLocked) toast.error('Cannot remove', 'At least one product is required.'); else removeProduct(p.id); }} />
                   </td>
                 </tr>
