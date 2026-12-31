@@ -268,7 +268,7 @@ export default function ClmCaseToCasePage() {
         foot={r.cpSignedDate && r.cpSignedDate !== '—' ? dashDate(r.cpSignedDate) : 'Signed by all'} footIcon={IC.calendar}
         tip={n ? `Signed by all ${n} parties` : undefined} />;
     }
-    return <CtcStatusBox tone="p" icon="p" label="Awaiting" value={val} segs={segs} foot={`${n - ok} signature${n - ok === 1 ? '' : 's'} awaited`} footIcon={IC.send} />;
+    return <CtcStatusBox tone="p" icon="p" label="Awaiting…" value={val} segs={segs} foot={`${n - ok} signature${n - ok === 1 ? '' : 's'} awaited`} footIcon={IC.send} />;
   };
 
   const columns: MasterColumn<Row>[] = [

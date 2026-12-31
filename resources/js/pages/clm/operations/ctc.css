@@ -1548,3 +1548,8 @@ body:has(.ctc-form) .mk-pop-ov:not([style*="z-index"]) { z-index: 9100; }
 /* Close buttons rotate on hover, as the kit popup close */
 .mk-strip__btn.cfh-x, .ccd-x, .cal-x { transition: background .15s, transform .12s; }
 .mk-strip__btn.cfh-x:hover:not(:disabled), .ccd-x:hover:not(:disabled), .cal-x:hover:not(:disabled) { transform: rotate(90deg); }
+
+/* Reject popup - the "Rejecting marks this contract as Rejected" warning as a red box (as per HTML) */
+.ctca .mk-f__note.is-error { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px; border: 1px solid #fecaca; border-radius: 10px; background: #fef2f2; font: 600 11.5px/1.4 'DM Sans', system-ui, sans-serif; letter-spacing: 0; text-transform: none; color: #b91c1c; }
+.ctca .mk-f__note.is-error > svg { flex: none; width: 13px; height: 13px; }
+[data-bs-theme="dark"] .ctca .mk-f__note.is-error { border-color: rgba(248, 113, 113, .35); background: rgba(239, 68, 68, .1); color: #fca5a5; }
