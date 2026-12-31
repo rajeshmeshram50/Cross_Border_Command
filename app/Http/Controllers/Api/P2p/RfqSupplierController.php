@@ -170,6 +170,10 @@ class RfqSupplierController extends Controller
                 'map_date' => now()->toDateString(),
             ]
         );
+
+        // Same as mapping in the product module: a product with a supplier is active.
+        \App\Models\Product::whereKey($row->product_id)->update(['status' => 'active']);
+        \App\Models\Product::whereKey($row->product_id)->where('step_completed', '<', 4)->update(['step_completed' => 4]);
     }
 
     private function vendorFor(Request $request, int $vendorId): Vendor
