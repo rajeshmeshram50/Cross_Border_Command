@@ -40,7 +40,7 @@
         .hr { height: 1px; background: #e3e8ee; margin: 14px 0; }
         .thead { border-radius: 6px; }
         .thead th { font-size: 8.3px; line-height: 11px; font-weight: bold; padding: 9px 5px; }
-        .prod td { font-size: 9px; padding: 11px 5px 10px; vertical-align: top; color: #3a4150; }
+        .prod td { font-size: 9px; word-wrap: break-word; padding: 11px 5px 10px; vertical-align: top; color: #3a4150; }
         .l { text-align: left; } .c { text-align: center; } .r { text-align: right; }
         .pname { font-weight: bold; color: #1f2633; font-size: 9.5px; }
         .psub { font-size: 7.8px; color: #8a94a3; }
@@ -129,7 +129,7 @@
                 <div class="pname">{{ $row['name'] }}</div>
                 @if ($row['sub'])<div class="psub">{{ $row['sub'] }}</div>@endif
             </td>
-            <td class="c" style="width:9%;">{{ $row['segment'] }}</td>
+            <td class="c" style="width:9%;">{{ \Illuminate\Support\Str::limit($row['segment'], 40, '…') }}</td>
             <td class="c" style="width:8%;">{{ $qty($row['quantity']) }}</td>
             <td class="c" style="width:6%;">{{ $row['uom'] }}</td>
             <td class="c" style="width:11%;">{{ $num($row['rate']) }}</td>

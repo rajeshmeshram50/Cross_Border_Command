@@ -225,7 +225,7 @@ class SalesPdfController extends Controller
         return [
             'start'    => $start,
             'end'      => $end,
-            'accent'   => $this->mixHex($start, $end, 0.3),
+            'accent'   => $start,
             'on'       => $this->contrastColor($start),
             'gradient' => $this->gradientDataUri($start, $end),
         ];
