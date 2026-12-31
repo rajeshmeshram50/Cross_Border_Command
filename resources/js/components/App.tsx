@@ -73,6 +73,7 @@ const Vendors = lazyPage(() => import('../pages/p2p/p2p-master-management/suppli
 const SalesDiagnosis = lazyPage(() => import('../pages/sales/insights-productivity/SalesDiagnosis'));
 const SalesResolutionCenter = lazyPage(() => import('../pages/sales/insights-productivity/SalesResolutionCenter'));
 const SalesAnalytics = lazyPage(() => import('../pages/sales/insights-productivity/SalesAnalytics'));
+const SalesActivityLogs = lazyPage(() => import('../pages/sales/insights-productivity/SalesActivityLogs'));
 const SalesPerformance = lazyPage(() => import('../pages/sales/insights-productivity/SalesPerformance'));
 const ClmStubPage = lazyPage(() => import('../pages/clm/shared/ClmStubPage'));
 const ClmAnalyticsPage = lazyPage(() => import('../pages/clm/command-center/ClmAnalyticsPage'));
@@ -792,6 +793,7 @@ function DashboardRoutesInner({ user }: { user: any }) {
               <Route path="/sales/diagnosis" element={<SalesDiagnosis />} />
               <Route path="/sales/resolution-center" element={<SalesResolutionCenter />} />
               <Route path="/sales/analytics" element={<SalesAnalytics />} />
+              <Route path="/sales/activity-logs" element={<SalesActivityLogs />} />
               <Route path="/sales/performance" element={<SalesPerformance />} />
               <Route path="/clm" element={<ClmStubPage />} />
               <Route path="/clm/segment"          element={<ClmSegmentPage />} />

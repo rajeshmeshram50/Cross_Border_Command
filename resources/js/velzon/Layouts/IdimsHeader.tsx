@@ -1351,7 +1351,7 @@ const SALES_MENU: { quick: SalesEntry[]; columns: SalesColumn[] } = {
         { label: 'Sales Meeting Planner', desc: 'Schedule and track virtual and in-person meetings.', Icon: CalendarCheck, leaf: 'sales.productivity_tracker' },
         { label: 'Quotation to PI Conversion History', desc: 'View converted quotations and their PIs.', Icon: Repeat, leaf: 'sales.quotation_vs_pi' },
         { label: 'Closed Leads', desc: 'Review previously closed leads.', Icon: CircleCheckBig },
-        { label: 'Activity Logs', desc: 'See who did what and when.', Icon: History },
+        { label: 'Activity Logs', desc: 'See who did what and when.', Icon: History, leaf: 'sales.workplace', path: '/sales/activity-logs' },
       ],
     },
   ],
