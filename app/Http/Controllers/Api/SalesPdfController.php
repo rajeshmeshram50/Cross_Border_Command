@@ -603,8 +603,9 @@ class SalesPdfController extends Controller
         }
 
         $withSignature = $request->boolean('signature', true);
+        $buyerContactEmail = trim((string) $request->input('contact_email', '')) ?: null;
 
-        $viewData = $this->buildQuotationViewData($record, $withSignature, $pdfTitle, $docLabel);
+        $viewData = $this->buildQuotationViewData($record, $withSignature, $pdfTitle, $docLabel, $buyerContactEmail);
         @set_time_limit(180);
         @ini_set('memory_limit', '1024M');
         $pdf = Pdf::loadView('pdf.proforma-invoice', $viewData)
@@ -1073,8 +1074,9 @@ class SalesPdfController extends Controller
         }
 
         $withSignature = $request->boolean('signature', true);
+        $buyerContactEmail = trim((string) $request->input('contact_email', '')) ?: null;
 
-        $viewData = $this->buildQuotationViewData($record, $withSignature, $pdfTitle, $docLabel);
+        $viewData = $this->buildQuotationViewData($record, $withSignature, $pdfTitle, $docLabel, $buyerContactEmail);
         @set_time_limit(180);
         @ini_set('memory_limit', '1024M');
         $pdf = Pdf::loadView('pdf.proforma-invoice', $viewData)
@@ -1191,7 +1193,7 @@ class SalesPdfController extends Controller
         return $bytes;
     }
 
-    private function buildQuotationViewData($q, bool $withSignature, string $pdfTitle = 'QUOTATION DOCUMENT', string $docLabelShort = 'QT'): array
+    private function buildQuotationViewData($q, bool $withSignature, string $pdfTitle = 'QUOTATION DOCUMENT', string $docLabelShort = 'QT', ?string $buyerContactEmail = null): array
     {
         $branch = $q->branch;
         $client = !empty($q->client_id) ? \App\Models\Client::find($q->client_id) : null;
@@ -1242,6 +1244,13 @@ class SalesPdfController extends Controller
 
         $cust = $q->customer;
         $custAddr = $cust?->primaryAddress;
+        if ($buyerContactEmail && $cust) {
+            // Buyer block shows the contact chosen in the email popup; falls back to the primary contact.
+            $matchedContact = $cust->addresses()
+                ->whereRaw('LOWER(cp_email) = ?', [mb_strtolower($buyerContactEmail)])
+                ->first();
+            $custAddr = $matchedContact ?: $custAddr;
+        }
         $buyerDetails = (object) [
             'name'       => $cust?->company_name ?: ($q->customer_name ?: 'Customer'),
             'address'    => $this->composeAddress(
