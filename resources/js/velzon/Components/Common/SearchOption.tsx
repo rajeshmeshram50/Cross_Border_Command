@@ -53,7 +53,6 @@ function pathForId(id: string): string {
         case 'hr-employee-onboarding': return '/hr/employee-onboarding';
         case 'sales.customers':       return '/sales/customers';
         case 'sales.consignee':       return '/sales/consignee';
-        case 'sales.lead_ack_master': return '/sales/lead-ack-master';
         case 'sales.lead_worksheet':  return '/sales/lead-worksheet';
         // "My Workplace" alias — same backing page as Lead Worksheet.
         case 'sales.workplace':       return '/sales/lead-worksheet';

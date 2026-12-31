@@ -441,7 +441,7 @@ export default function MasterDashboard() {
     }
     if (leaf.id === 'sales.lead_ack_master') {
       // Its own page and endpoint: warm both, as the generic masters' cards do.
-      import('./sales/core-masters/lead-ack/SalesLeadAckMaster').then(m => m.prefetchLeadAckReasons()).catch(() => {});
+      import('./master/LeadAckMaster').then(m => m.prefetchLeadAckReasons()).catch(() => {});
       return;
     }
     if (INVENTORY_MASTER_PAGES[leaf.id] || !leaf.id.startsWith('master.')) return;

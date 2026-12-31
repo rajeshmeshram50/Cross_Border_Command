@@ -107,7 +107,6 @@ const ROUTES: Record<string, () => Promise<unknown>> = {
   '/sales/consignee':                       () => import('../pages/sales/core-masters/consignee/SalesConsignee'),
   '/sales/customers':                       () => import('../pages/sales/core-masters/customer/SalesCustomers'),
   '/sales/diagnosis':                       () => import('../pages/sales/insights-productivity/SalesDiagnosis'),
-  '/sales/lead-ack-master':                 () => import('../pages/sales/core-masters/lead-ack/SalesLeadAckMaster'),
   '/sales/lead-distribution':               () => import('../pages/sales/opportunity-pipeline/AssignedLeadsModal'),
   '/sales/lead-worksheet':                  () => import('../pages/sales/opportunity-pipeline/SalesLeadWorksheet'),
   '/sales/leads-details':                   () => import('../pages/sales/opportunity-pipeline/SalesLeadsDetails'),

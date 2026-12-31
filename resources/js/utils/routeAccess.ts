@@ -143,7 +143,7 @@ export function canAccessPath(pathname: string, user: GuardUser | null | undefin
       const slug = path.slice('/master/'.length);
       return CLIENT_TIER_MASTERS.has('master.' + slug) && (isClientAdmin || leaf('master.' + slug));
     }
-    return isSuper || isClientAdmin || group('master.');
+    return isSuper || isClientAdmin || group('master.') || ((path === '/master' || path === '/master/lead-ack') && leaf('sales.lead_ack_master'));
   }
 
   if (path === '/hr') return isBiz && group('hr.');
