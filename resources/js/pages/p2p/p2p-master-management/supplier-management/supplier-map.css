@@ -1,7 +1,5 @@
 /* Supplier Map Product / Map Service popups: only what differs from the Product module's .apm-sup-* popup. */
 
-/* A header icon given as an icon-font glyph. */
-.sup-map .mk-pop-hd__ico i { font-size: 20px; line-height: 1; }
 /* Its first field spans the row. */
 .sup-map--form .sup-map-span { grid-column: 1 / -1; min-width: 0; }
 

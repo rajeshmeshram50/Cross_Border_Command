@@ -185,7 +185,6 @@
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-auto:has(.avm-auto-input:placeholder-shown) .avm-auto-pill { background: rgba(255, 255, 255, .14); }
 
 /* ══ Section cards ══ */
-.avm-body .mk-pop-card__ico i { font-size: 14px; line-height: 1; }
 .svw-sec-body { display: flex; flex-direction: column; gap: 8px; }
 
 

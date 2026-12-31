@@ -858,10 +858,7 @@ export function AddProductMappingPopup(props: {
         : 'Enter the purchase price — GST amount and total are calculated'}>
         <div className="avm-grid-4">
           <MasterField label={`Purchase Price (${cur})`} required>
-            <div className={`avm-rs${cur.length > 1 ? ' is-code' : ''}`}>
-              <span className="avm-rs-sym" aria-hidden>{cur}</span>
-              <MasterInput type="number" min="0" step="0.01" placeholder="Enter purchase price" value={draft.purchasePrice} onChange={e => setDraft(recompute({ ...draft, purchasePrice: e.target.value }))} />
-            </div>
+            <MasterInput prefix={cur} type="number" min="0" step="0.01" placeholder="Enter purchase price" value={draft.purchasePrice} onChange={e => setDraft(recompute({ ...draft, purchasePrice: e.target.value }))} />
           </MasterField>
           <MasterField label="GST %">
             {pricing
