@@ -144,7 +144,7 @@ html .smd-doc__row > span:first-child { margin-right: auto; white-space: nowrap;
 html .smd-doc__end { display: inline-flex; align-items: center; gap: 8px; }
 html .smd-doc__row b { font-size: 12px; font-weight: 800; color: #0c2c3a; }
 html .smd-doc__go { flex: 0 0 22px; width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 1px solid #cdeef5; border-radius: 7px; background: #fff; color: var(--mk-teal-700); transition: background .15s, color .15s; }
-html button.smd-doc:hover:not(:disabled) .smd-doc__go, html button.smd-doc__go:hover { border-color: transparent; background: linear-gradient(140deg, var(--a2), var(--a)); color: #fff; }
+html button.smd-doc:hover:not(:disabled) .smd-doc__go, html button.smd-doc__go:hover { border-color: transparent; background: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600)); color: #fff; }
 html .smd-doc.is-none { cursor: default; }
 html .smd-doc.is-none .smd-doc__hd { padding-bottom: 0; border-bottom: 0; }
 html .smd-doc.is-none .smd-doc__ic { background: #e2e8f0; box-shadow: none; color: #64748b; }

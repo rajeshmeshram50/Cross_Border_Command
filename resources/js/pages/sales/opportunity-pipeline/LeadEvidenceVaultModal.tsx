@@ -1,6 +1,4 @@
 import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import JSZip from 'jszip';
-import { saveAs } from 'file-saver';
 import api from '../../../api';
 import { LeadTableSkeleton } from './leadMeta';
 import { useToast } from '../../../contexts/ToastContext';
@@ -57,9 +55,6 @@ const errorOf = (e: unknown, fallback: string) => {
   const d = (e as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response?.data;
   return d?.errors?.attachment?.[0] || d?.message || fallback;
 };
-const sameOrigin = (url: string) => {
-  try { return resolveFileUrl(new URL(url, window.location.origin).pathname); } catch { return resolveFileUrl(url) || url; }
-};
 
 export const docRefs = (refs: Ref[]) => (
   <div className="mk-stm-refs so-refs">
@@ -91,7 +86,6 @@ export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCusto
   const [q, setQ] = useState('');
   const [upload, setUpload] = useState<VaultDoc | null>(null);
   const [saving, setSaving] = useState(false);
-  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
     const params = { docs: 1, ...(ownerType === 'consignee' && scopeCustomerId ? { scope_customer_id: scopeCustomerId } : {}) };
@@ -138,37 +132,6 @@ export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCusto
     }
   };
 
-  const exportAll = async () => {
-    if (!data) return;
-    setExporting(true);
-    try {
-      const zip = new JSZip();
-      let added = 0, failedFiles = 0;
-      for (const t of TABS) {
-        const dir = zip.folder(t.label)!;
-        for (const d of data[t.rows]) {
-          if (!d.attachment_url) continue;
-          try {
-            const res = await fetch(sameOrigin(d.attachment_url));
-            if (!res.ok) throw new Error(String(res.status));
-            added++;
-            dir.file(`${String(added).padStart(2, '0')}_${(d.attachment || `${d.name}.pdf`).replace(/[\\/:*?"<>|]+/g, '_')}`, await res.blob());
-          } catch { failedFiles++; }
-        }
-      }
-      if (!added) {
-        toast.warning('Nothing to export', failedFiles ? `${failedFiles} file(s) could not be downloaded.` : 'No documents have been uploaded yet.');
-        return;
-      }
-      saveAs(await zip.generateAsync({ type: 'blob' }), `StandardDocuments_${code.replace(/[^\w-]/g, '_')}.zip`);
-      toast.success('Exported', `${added} file(s) saved in one ZIP${failedFiles ? ` · ${failedFiles} skipped` : ''}.`);
-    } catch {
-      toast.error('Export failed', 'Could not build the ZIP file.');
-    } finally {
-      setExporting(false);
-    }
-  };
-
   const actions = (d: VaultDoc) => (
     <MkActions>
       {d.attachment_url && <MkAction icon={MasterIcon.eyeWide(null)} label={`View ${d.name}`} onClick={() => window.open(d.attachment_url!, '_blank', 'noopener')} />}
@@ -185,7 +148,6 @@ export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCusto
         footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Documents of <MkCode code={code} /> · managed in the {noun} Master</MasterPopupNote>}
         footer={<>
           {onBack && <MasterPopupButton onClick={onBack}>{svg(BACK)}Back to Consignees</MasterPopupButton>}
-          <MasterPopupButton busy={exporting} disabled={!data} onClick={() => void exportAll()}>{!exporting && MasterIcon.download(14, 2.2)}{exporting ? 'Exporting…' : 'Export All'}</MasterPopupButton>
           <MasterPopupButton primary onClick={onClose}>{MasterIcon.check(14, 2.6)}Done</MasterPopupButton>
         </>}>
         <div className="so-std-bar">
