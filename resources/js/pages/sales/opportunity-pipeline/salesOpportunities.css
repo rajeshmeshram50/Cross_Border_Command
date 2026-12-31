@@ -435,6 +435,7 @@ html:root[data-bs-theme="dark"] .so-rmk-list .mk-mt-hist__it { background: var(-
 html:root[data-bs-theme="dark"] .so-rmk-at { border-left-color: var(--mk-d-line); }
 html:root[data-bs-theme="dark"] .so-rmk-at > b { color: #e2f3f7; }
 html:root .so-rem-ic svg { width: 13px; height: 13px; }
+html:root .so-rem-cut .mk-2l > :is(b, small) { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-bs-theme="dark"] .so-hist .mk-mt-hist__ic { color: var(--mk-label); background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }
 html[data-bs-theme="dark"] .so-hist .mk-mt-hist__ic.is-ok { color: #6ee7b7; background: rgba(16, 185, 129, .12); border-color: rgba(52, 211, 153, .35); }
 html[data-bs-theme="dark"] .so-hist :is(.mk-mt-hist__b small, .mk-mt-hist__at) { color: #94a3b8; }

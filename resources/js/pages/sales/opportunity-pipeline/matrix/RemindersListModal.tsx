@@ -3,7 +3,7 @@ import api from '../../../../api';
 import { LeadTableSkeleton } from '../leadMeta';
 import {
   MasterDateField, MasterField, MasterFormGrid, MasterIcon, MasterPopup, MasterPopupAction, MasterPopupButton, MasterPopupCard, MasterPopupEmpty,
-  MasterPopupNote, MasterPopupTableBox, MasterSelectField, MasterTable, MasterTabs, MkAction, MkActions, MkClip, MkCode, MkDash, MkPill, MkSr, MkStack,
+  MasterPopupNote, MasterPopupTableBox, MasterSelectField, MasterTable, MasterTabs, MkAction, MkActions, MkCode, MkDash, MkPill, MkSr, MkStack,
   MkTwoLine, MasterTextarea, TableFooter, type MasterColumn, type MkTone,
 } from '../../../../components/master-kit';
 import { useAuth } from '../../../../contexts/AuthContext';
@@ -238,10 +238,10 @@ export default function RemindersListModal({ oppId, oppDate, leadType, customer,
     { key: 'code', label: 'Reminder ID', width: 112, render: r => (r.code ? <MkCode code={r.code} date={dmy(r.created_at)} /> : <MkDash />) },
     ...(everyLead ? [
       { key: 'opp', label: 'Opportunity ID', width: 112, render: r => (r.opp_id ? <MkCode code={r.opp_id} /> : <MkDash />) },
-      { key: 'customer', label: 'Customer', width: 187, align: 'left', render: r => (r.display_name ? <MkTwoLine title={<MkClip text={r.display_name} max={26} />} /> : <MkDash />) },
+      { key: 'customer', label: 'Customer', width: 187, align: 'left', render: r => (r.display_name ? <div className="so-rem-cut"><MkTwoLine title={<span title={r.display_name}>{r.display_name}</span>} /></div> : <MkDash />) },
     ] as MasterColumn<Reminder>[] : []),
     { key: 'title', label: 'Reminder Title', width: everyLead ? 135 : 260, grow: true, align: 'left', render: r => (
-      <MkTwoLine title={<MkClip text={r.subject} max={60} />} sub={notesOf(r) ? <MkClip text={notesOf(r)} max={70} /> : undefined} />
+      <div className="so-rem-cut"><MkTwoLine title={<span title={r.subject}>{r.subject}</span>} /></div>
     ) },
     { key: 'date', label: 'Reminder Date & Time', width: 150, render: r => (
       <MkStack><MkTwoLine center title={dayText(r)} sub={timeText(r) || undefined} />{r.status !== 'Done' && movesOf(r) > 0 && <MkPill tone="cyan">Rescheduled</MkPill>}</MkStack>
