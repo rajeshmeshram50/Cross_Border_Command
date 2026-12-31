@@ -24,6 +24,10 @@ class Employee extends Model
     protected static function booted(): void
     {
         static::saving(function (self $employee) {
+            // The Yes/No flag follows the assigned laptop, so an asset assignment shows in the edit form.
+            if ($employee->isDirty('laptop_master_asset_id')) {
+                $employee->laptop_assigned = $employee->laptop_master_asset_id ? 'Yes' : 'No';
+            }
             if (!$employee->exists || !$employee->isDirty('designation_id')) return;
 
             $before = $employee->getOriginal('designation_id');
@@ -367,6 +371,9 @@ class Employee extends Model
             'designation_id',
             'primary_role_id',
             'date_of_joining',
+            'work_type',
+            'notice_period',
+            'probation_policy',
         ];
         $hit = 0;
         foreach ($fields as $f) {
@@ -376,7 +383,9 @@ class Employee extends Model
         $dataPart  = ($hit / count($fields)) * 50;
         $stage     = max(0, min(6, (int) ($this->onboarding_stage_completed ?? 0)));
         $stagePart = ($stage / 6) * 50;
-        return (int) round($dataPart + $stagePart);
+        $pct = (int) round($dataPart + $stagePart);
+        // Not 100% while a mandatory field is still empty.
+        return $hit < count($fields) ? min($pct, 99) : $pct;
     }
 
     public function getEncryptedIdAttribute(): ?string
