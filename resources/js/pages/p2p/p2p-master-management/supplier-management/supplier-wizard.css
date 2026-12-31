@@ -129,8 +129,7 @@
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
 }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) textarea.avm-input { height: auto; min-height: 74px; padding: 10px 13px; line-height: 1.5; resize: vertical; }
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) :is(.avm-input, .avm-modal input, .avm-modal textarea)::placeholder,
-:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .master-select-placeholder,
+:is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-input::placeholder,
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .mk-date .master-datepicker-placeholder { color: #9fb0bf; font-size: 11.5px; font-weight: 700; opacity: 1; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .mk-date .master-datepicker-toggle { font-weight: 700; }
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .avm-input:hover:not(:disabled):not([readonly]):not(:focus) { border-color: var(--mk-field-hover); background: #fff; }

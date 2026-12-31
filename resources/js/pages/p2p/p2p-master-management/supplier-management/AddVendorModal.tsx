@@ -21,6 +21,7 @@ import '../product-management/product-form.css';
 import '../product-management/product-list.css';
 import './supplier-map.css';
 import './supplier-wizard.css';
+import '../../../sales/core-masters/PartyListKit.css';
 /* Supplier form pieces: one file per job (see each file's header). */
 import { serviceBucketOf } from './serviceMapping';
 import { squashType, type ProductMappingRow } from './supplier-map-kit';
@@ -942,7 +943,7 @@ export default function AddVendorModal(props: {
   }, [step, idTab, kycTab]);
 
   return createPortal((
-    <MasterFormOverlay className="avm-backdrop">
+    <MasterFormOverlay className="avm-backdrop pty-grad">
       <MasterFormBox ref={modalRef} className="avm-modal" onClick={(e) => e.stopPropagation()}>
         {(saving || segAddLoading) && <div className="avm-busy-veil" aria-hidden />}
         {/* Master Kit header and footer; the stage strip and previous-stages summary stay the Supplier's own. */}
