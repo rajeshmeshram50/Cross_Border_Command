@@ -274,8 +274,6 @@
 .mk-std .mk-ban__l > .mk-ban__btn svg { width: 11px; height: 11px; }
 .mk-std .mk-ban__l:has(> .mk-ban__btn) small { padding-right: 120px; }
 .mk-std .mk-ib--md { width: 40px; height: 40px; }
-.mk-std :is(.wl-pg__btn, .wl-pg__num) { font-size: 11.5px; }
-.mk-std .wl-pg__rows :is(.rpp-btn, .rpp-btn:hover, .rpp-btn.is-open) { font-size: 11.5px; }
 
 /* Every gap between blocks is the kit's 8px. A field already puts 5px between its own parts, hence the 3px. */
 .mk-std :is(.mk-choices, .mk-types, .mk-secret, .mk-pl.is-card, .mk-ban, .mk-ban__top, .mk-ban__stats) { gap: var(--mk-gap); }
