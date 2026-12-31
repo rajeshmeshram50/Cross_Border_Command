@@ -376,9 +376,9 @@
     color: #0e7490;
     font-size: 12px;
     font-weight: 800;
-    transition: background .15s ease;
+    transition: background .15s ease, color .15s ease, border-color .15s ease;
   }
-  .master-datepicker-footer .today-btn:hover:not(:disabled) { background: #e0f7fb; }
+  .master-datepicker-footer .today-btn:hover:not(:disabled) { background: linear-gradient(135deg, #22d3ee, #0891b2); color: #fff; border-color: transparent; }
   .master-datepicker-footer .today-btn:disabled { opacity: .45; cursor: not-allowed; }
   [data-bs-theme="dark"] .master-datepicker-footer .today-btn { border-color: rgba(34,211,238,.35); background: rgba(34,211,238,.1); color: #67e8f9; }
-  [data-bs-theme="dark"] .master-datepicker-footer .today-btn:hover:not(:disabled) { background: rgba(34,211,238,.18); }
+  [data-bs-theme="dark"] .master-datepicker-footer .today-btn:hover:not(:disabled) { background: linear-gradient(135deg, #0891b2, #0e7490); color: #fff; border-color: transparent; }
