@@ -13,6 +13,7 @@ import { formatProductCode } from '../../../../utils/formatProductCode';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { coldChainPreset } from '../../../p2p/p2p-master-management/product-management/coldChain';
 import { LeadTableSkeleton } from '../leadMeta';
+import { AMOUNT_MAX, QTY_RATE_MAX } from '../qpiFormModel';
 import '../salesOpportunities.css';
 
 export type ProductInfo = {
@@ -75,6 +76,10 @@ export const sanitizeDecimal = (raw: string): string => {
   const [whole, ...rest] = cleaned.split('.');
   return rest.length ? `${whole}.${rest.join('')}` : whole;
 };
+export const withinLimit = (next: string, prev: string) => Number(next) <= QTY_RATE_MAX || Number(next) < Number(prev);
+export const amountTooBig = (quantity: number | string | null | undefined, price: number | string) => (Number(quantity) || 0) * (Number(price) || 0) > AMOUNT_MAX;
+export const AMOUNT_LIMIT_TEXT = `Quantity × price cannot be above ${AMOUNT_MAX.toLocaleString('en-IN')}.`;
+export const limitText = (what: string) => `${what} cannot be above ${QTY_RATE_MAX.toLocaleString('en-IN', { maximumFractionDigits: 4 })}.`;
 const DECIMAL_RE = /^\d*\.?\d+$/;
 
 export const uomOf = (p?: ProductInfo) => p?.uom?.title || p?.uom?.short_code || '';
@@ -261,7 +266,8 @@ type DraftErrors = { product?: string; quantity?: string; target_price?: string;
 const decimalError = (raw: string, what: string) => {
   const v = raw.trim();
   if (v && !DECIMAL_RE.test(v)) return `${capital(what)} should only include digits and decimal values.`;
-  return !v || Number(v) <= 0 ? `Enter a ${what} greater than 0.` : undefined;
+  if (!v || Number(v) <= 0) return `Enter a ${what} greater than 0.`;
+  return Number(v) > QTY_RATE_MAX ? limitText(capital(what)) : undefined;
 };
 
 const isIndia = (c?: string | null) => ['india', 'in', 'ind'].includes((c ?? '').trim().toLowerCase());
@@ -394,17 +400,23 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
     setErrors(e => (e[key] ? { ...e, [key]: undefined } : e));
   };
 
+  const changeNumber = (key: 'quantity' | 'target_price', raw: string) => {
+    const next = sanitizeDecimal(raw);
+    if (withinLimit(next, draft[key])) change({ [key]: next }, key);
+    else setErrors(e => ({ ...e, [key]: limitText(key === 'quantity' ? 'Quantity' : 'Target price') }));
+  };
+
   const save = async () => {
     if (!leadId || saving) return;
     const errs: DraftErrors = {
       product: draft.product_id ? undefined : 'Select a product first.',
       quantity: decimalError(draft.quantity, 'quantity'),
-      target_price: decimalError(draft.target_price, 'target price'),
+      target_price: decimalError(draft.target_price, 'target price') ?? (amountTooBig(draft.quantity, draft.target_price) ? AMOUNT_LIMIT_TEXT : undefined),
       currency: draft.currency ? undefined : currencies && !allowedCurrencies.length ? 'Add a currency in the Currency master first.' : 'Select a currency.',
     };
     setErrors(errs);
     if (Object.values(errs).some(Boolean)) {
-      toast.warning('Required information is not filled', 'Please complete the highlighted fields.');
+      toast.warning('Please check the highlighted fields', 'Fill the required details and keep the values within the limit.');
       return;
     }
     const values = {
@@ -601,7 +613,7 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
             <MasterFormGrid cols={3}>
               <MasterField label="Quantity" required error={errors.quantity}>
                 <MasterInput {...STEPPER} placeholder="Enter quantity" value={draft.quantity}
-                  onChange={e => change({ quantity: sanitizeDecimal(e.target.value) }, 'quantity')} />
+                  onChange={e => changeNumber('quantity', e.target.value)} />
               </MasterField>
               <MasterField label="UOM"><MasterAutoInput label="UOM" value={picked ? uomOf(picked) || '—' : ''} placeholder={auto} /></MasterField>
               <MasterField label="Target Price" required error={errors.target_price ?? errors.currency}>
@@ -616,11 +628,11 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
                       onChange={v => { if (v[0]) change({ currency: v[0] }, 'currency'); }} />
                     </div>
                     <MasterInput {...STEPPER} placeholder="Target price per unit" value={draft.target_price}
-                      onChange={e => change({ target_price: sanitizeDecimal(e.target.value) }, 'target_price')} />
+                      onChange={e => changeNumber('target_price', e.target.value)} />
                   </div>
                 ) : (
                   <MasterInput prefix={draft.currency} {...STEPPER} placeholder="Target price per unit" value={draft.target_price}
-                    onChange={e => change({ target_price: sanitizeDecimal(e.target.value) }, 'target_price')} />
+                    onChange={e => changeNumber('target_price', e.target.value)} />
                 )}
               </MasterField>
             </MasterFormGrid>
