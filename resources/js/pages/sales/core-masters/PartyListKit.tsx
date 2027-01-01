@@ -349,6 +349,7 @@ export function PartyInfoPopup(props: {
   onClose: () => void;
   /** Over another full-screen layer (e.g. the consignee form), pass a higher stacking order. */
   zIndex?: number;
+  className?: string;
 }) {
   const [page, setPage] = useState(1);
   const cfg = INFO_KIND[props.kind];
@@ -387,7 +388,7 @@ export function PartyInfoPopup(props: {
     <MasterPopup
       size={narrow ? 'narrow' : 'medium'}
       width={narrow ? 760 : undefined}
-      className="pty-info-pop pty-grad mk-std"
+      className={`pty-info-pop pty-grad mk-std${props.className ? ` ${props.className}` : ''}`}
       zIndex={props.zIndex}
       icon={sv(cfg.ico, 22)}
       title={`${props.who} ${cfg.title} · ${props.code}`}

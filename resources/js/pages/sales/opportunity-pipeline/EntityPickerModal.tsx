@@ -178,7 +178,7 @@ export default function EntityPickerModal({ oppId, leadType, linkedId, lock, kee
         </MasterPopup>
         {info && row && (
           <PartyInfoPopup kind={info} who="Customer" code={row.id} name={row.company} domestic={isDomesticCountry(row.country)}
-            segs={segmentsOf(row).map(segInfo)} contacts={contactsOf(row)} onClose={() => setInfo(null)} zIndex={1120} />
+            segs={segmentsOf(row).map(segInfo)} contacts={contactsOf(row)} onClose={() => setInfo(null)} zIndex={1120} className="so-info" />
         )}
       </>
     );
