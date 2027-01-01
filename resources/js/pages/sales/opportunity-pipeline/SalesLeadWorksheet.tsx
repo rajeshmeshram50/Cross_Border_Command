@@ -664,7 +664,7 @@ export default function SalesLeadWorksheet() {
     .map(([key, icon]) => ({ key, icon, label: TAB_LABEL[key], count: counts[key] }));
 
   return (
-    <MasterPage className="so-page so-leads">
+    <MasterPage className="so-page">
       <MasterHeader
         icon={I.target(17)} title="My Sales Opportunities" subtitle="Track and manage your sales leads from enquiry to closure."
         actions={(
