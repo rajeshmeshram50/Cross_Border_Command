@@ -21,7 +21,7 @@ import {
   CtcTypeCell, CtcPartyCell, CtcOrgCell, CtcTermCell, CtcApprovalBar, CtcCounterpartiesPopup, CtcApproversPopup, CtcDownloadMenu,
   type CtcState, type DraftRound,
 } from './ctcListKit';
-import CtcClarificationDrawer, { type CtcNote, fetchCtcMessages } from './CtcClarificationDrawer';
+import CtcClarificationDrawer, { type CtcNote, fetchCtcMessages, chatUnseen, markChatSeen } from './CtcClarificationDrawer';
 import './ctc.css';
 import TableFooter from '../../../components/ui/TableFooter';
 import { clmApiProblem, paginate } from '../shared/clmShared';
@@ -29,6 +29,8 @@ import { clmApiProblem, paginate } from '../shared/clmShared';
 type AtaRow = AtaContract & {
   dbId: number; notes?: CtcNote[]; agreementTypeCode?: string | null;
   counterparties?: { code?: string | null; referredAs?: string | null }[];
+  /** When it was last sent for approval (set again on every resend). */
+  submittedAt?: string | null;
 };
 
 const dateTimeParts = (s: string): { date: string; time: string } => {
@@ -144,6 +146,10 @@ export default function ClmAgreementsToApprovePage() {
      (if the fetch fails the drawer still opens and loads the chat itself). */
   const [clarBusy, setClarBusy] = useState<string | null>(null);
   const [clarPre, setClarPre] = useState<unknown>(undefined);
+  // Opening the chat marks its messages seen: the badge then counts only what comes after.
+  const [, setSeenTick] = useState(0);
+  const seen = (r: { dbId?: number } | null | undefined) => { if (r) { markChatSeen(r as never, user?.id, r.dbId); setSeenTick(t => t + 1); } };
+  const unseenOf = (r: { dbId?: number }) => chatUnseen('approver', r as never, user?.id, r.dbId, user?.email);
   const openClar = async (r: { id: string; dbId?: number }) => {
     if (clarBusy) return;
     if (!r.dbId) { setClarPre(undefined); setClarId(r.id); return; }
@@ -153,8 +159,9 @@ export default function ClmAgreementsToApprovePage() {
     setClarPre(pre);
     setClarId(r.id);
     setClarBusy(null);
+    seen(r);
   };
-  const closeClar = () => { setClarId(null); setClarPre(undefined); };
+  const closeClar = () => { seen(clarRow); setClarId(null); setClarPre(undefined); };
   const rejectRow = ata.find(c => c.id === rejectId) ?? null;
   const approveRow = ata.find(c => c.id === approveId) ?? null;
   const reviewContract = ata.find(c => c.id === reviewId) || null;
@@ -282,14 +289,16 @@ export default function ClmAgreementsToApprovePage() {
     };
   };
   /* Search first, then the tab: the tab counts are of the rows that match the search (as the CTC list counts). */
-  const matched = useMemo(() => ata.filter(r => {
+  // Latest first: the contract most recently sent (or resent) for approval is on the first row.
+  const sorted = useMemo(() => [...ata].sort((a, b) => (Date.parse(b.submittedAt ?? '') || 0) - (Date.parse(a.submittedAt ?? '') || 0) || b.dbId - a.dbId), [ata]);
+  const matched = useMemo(() => sorted.filter(r => {
     if (!q) return true;
     const b = basics[r.dbId];
     const hay = [r.id, r.title, r.createdBy, r.approver, b?.type, r.agreementTypeCode || (b?.type ? typeCodes[b.type.trim().toLowerCase()] : ''), b?.org,
       ...(b?.cpLabeled ?? b?.cp ?? []), ...(r.counterparties ?? []).flatMap(c => [c.code, c.referredAs]), ...(r.approvers ?? []).map(a => a.name), dateSearchText(r.date), r.rejReason]
       .filter(Boolean).join(' ').toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
-  }), [ata, q, basics, typeCodes]);
+  }), [sorted, q, basics, typeCodes]);
   const shown = useMemo(() => (tab === 'all' ? matched : matched.filter(r => myTab(r) === tab)), [matched, tab]);
   const pg = paginate(shown, page, rpp);
   const extra = useCtcExtras(pg.slice.map(r => r.dbId));
@@ -351,9 +360,9 @@ export default function ClmAgreementsToApprovePage() {
       render: r => {
         const open = r.status === 'pending' || r.status === 'clarification';
         const n = (r.clarifications ?? []).length;
-        const fresh = (r.clarifications ?? []).filter(c => c.response && !c.resolved).length;
+        const fresh = unseenOf(r);
         const clarLabel = open
-          ? (n ? `Clarifications (${n})${fresh ? ` · ${fresh} new response${fresh === 1 ? '' : 's'}` : ''}` : 'Raise Clarification')
+          ? (n ? `Clarifications (${n})${fresh ? ` · ${fresh} new message${fresh === 1 ? '' : 's'}` : ''}` : 'Raise Clarification')
           : 'View Clarifications';
         return (
           <MkActions>
@@ -361,7 +370,7 @@ export default function ClmAgreementsToApprovePage() {
             <MkAction soft icon={IC.history} label={extra[r.dbId]?.round && extra[r.dbId]?.version ? `Document Version History · Round ${extra[r.dbId].round} · V${extra[r.dbId].version}` : 'Document Version History'} busy={verBusy === r.id} disabled={!!verBusy && verBusy !== r.id} onClick={() => void openVersions(r)} />
             <span className={`aws-clar is-ata${fresh ? ' is-new' : ''}`}>
               <MkAction soft icon={IC.bubble} label={clarLabel} busy={clarBusy === r.id} disabled={(!open && !n) || (!!clarBusy && clarBusy !== r.id)} onClick={() => void openClar(r)} />
-              {n > 0 && <em>{n}</em>}
+              {fresh > 0 && <em>{fresh}</em>}
             </span>
             <MkAction soft icon={IC.ok} label={open ? 'Approve Contract' : 'Approve Contract · only a contract awaiting your decision can be approved'} disabled={!open}
               onClick={() => setApproveId(r.id)} />

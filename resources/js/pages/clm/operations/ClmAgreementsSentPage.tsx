@@ -20,7 +20,7 @@ import {
   CtcTypeCell, CtcPartyCell, CtcOrgCell, CtcTermCell, CtcApprovalBar, CtcCounterpartiesPopup, CtcApproversPopup, CtcDownloadMenu,
   type Approver, type Detail,
 } from './ctcListKit';
-import CtcClarificationDrawer, { type CtcNote, fetchCtcMessages } from './CtcClarificationDrawer';
+import CtcClarificationDrawer, { type CtcNote, fetchCtcMessages, chatUnseen, markChatSeen } from './CtcClarificationDrawer';
 import CtcDocPreview from './CtcDocPreview';
 import './ctc.css';
 
@@ -208,6 +208,10 @@ export default function ClmAgreementsSentPage() {
      (if the fetch fails the drawer still opens and loads the chat itself). */
   const [clarBusy, setClarBusy] = useState<string | null>(null);
   const [clarPre, setClarPre] = useState<unknown>(undefined);
+  // Opening the chat marks its messages seen: the badge then counts only what comes after.
+  const [, setSeenTick] = useState(0);
+  const seen = (r: { dbId?: number } | null | undefined) => { if (r) { markChatSeen(r as never, user?.id, r.dbId); setSeenTick(t => t + 1); } };
+  const unseenOf = (r: { dbId?: number }) => chatUnseen('owner', r as never, user?.id, r.dbId, user?.email);
   const openClar = async (r: { id: string; dbId?: number }) => {
     if (clarBusy) return;
     if (!r.dbId) { setClarPre(undefined); setClarId(r.id); return; }
@@ -217,8 +221,9 @@ export default function ClmAgreementsSentPage() {
     setClarPre(pre);
     setClarId(r.id);
     setClarBusy(null);
+    seen(r);
   };
-  const closeClar = () => { setClarId(null); setClarPre(undefined); };
+  const closeClar = () => { seen(clarRow); setClarId(null); setClarPre(undefined); };
   const viewType = viewFor ? (viewFor.type ?? basics[viewFor.dbId]?.type ?? extra[viewFor.dbId]?.type) : undefined;
   const clarType = clarRow ? (clarRow.type ?? basics[clarRow.dbId]?.type ?? extra[clarRow.dbId]?.type) : undefined;
 
@@ -275,7 +280,7 @@ export default function ClmAgreementsSentPage() {
             <MkAction soft icon={MasterIcon.eye()} label="View Contract" onClick={() => setViewFor(r)} />
             <span className="aws-clar">
               <MkAction soft icon={IC.chat} label={clarLabel} busy={clarBusy === r.id} disabled={(!n && !noteOnly) || (!!clarBusy && clarBusy !== r.id)} onClick={() => void openClar(r)} />
-              {wait > 0 && <em>{wait}</em>}
+              {unseenOf(r) > 0 && <em>{unseenOf(r)}</em>}
             </span>
             <span onClickCapture={(e) => {
               if (busyId) return;

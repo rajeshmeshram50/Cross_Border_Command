@@ -38,6 +38,8 @@ export type RowExtra = {
   referred?: string; code?: string; version?: number; round?: number; rejectedRounds?: number;
   names?: string[]; labeled?: string[]; org?: string; type?: string; effDate?: string; endDate?: string;
   approvers?: Approver[]; signers?: { name: string; state: SegState }[]; declined?: boolean; clarN?: number; clarWait?: number; sentAt?: string;
+  /** Clarifications and notes, for the Share Response unseen count. */
+  chat?: { clarifications?: unknown[]; notes?: unknown[] };
 };
 export type SegState = 'ok' | 'x' | 'p' | 'c' | 'n';
 type RowBasics = { type?: string; cp?: string[]; cpLabeled?: string[]; org?: string; effDate?: string; endDate?: string };
@@ -148,14 +150,16 @@ export function useCtcLookups(): { typeCodes: Record<string, string>; basics: Re
   return { typeCodes, basics };
 }
 
-export function useCtcExtras(ids: number[]): Record<number, RowExtra> {
+/** stamps: a value per id that changes when the contract does (e.g. its last message time): the row is then read again. */
+export function useCtcExtras(ids: number[], stamps?: Record<number, string>): Record<number, RowExtra> {
   const [extra, setExtra] = useState<Record<number, RowExtra>>({});
-  const asked = useRef<Set<number>>(new Set());
-  const key = ids.join(',');
+  const asked = useRef<Map<number, string>>(new Map());
+  const stampOf = (id: number) => stamps?.[id] ?? '';
+  const key = ids.map(id => `${id}:${stampOf(id)}`).join(',');
   useEffect(() => {
-    const todo = ids.filter(id => id && !asked.current.has(id));
+    const todo = ids.filter(id => id && asked.current.get(id) !== stampOf(id));
     if (!todo.length) return;
-    todo.forEach(id => asked.current.add(id));
+    todo.forEach(id => asked.current.set(id, stampOf(id)));
     let alive = true;
     (async () => {
       for (let i = 0; i < todo.length; i += 3) {
@@ -183,6 +187,7 @@ export function useCtcExtras(ids: number[]): Record<number, RowExtra> {
               signers: (d.signing_recipients ?? []).map(s => ({ name: s.name ?? 'Signer', state: (s.signed ? 'ok' : s.declined ? 'x' : 'p') as SegState })),
               declined: !!d.signature_declined_at || (d.signing_recipients ?? []).some(s => !!s.declined),
               clarN: (d.clarifications ?? []).length, clarWait: (d.clarifications ?? []).filter(q => !q.response).length,
+              chat: { clarifications: d.clarifications ?? [], notes: d.notes ?? [] },
               referred: cps[0]?.referred, code: cps[0]?.source_id, sentAt: sentStamp(d.submitted_at),
               /* Contract V-number = drafts sent for review (as the form and Version History count them); the
                  history also logs every decision (approved / rejected / sent for signing) as its own entry. */
