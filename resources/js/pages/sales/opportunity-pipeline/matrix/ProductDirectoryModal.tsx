@@ -6,6 +6,7 @@ import {
   type MasterColumn, type MasterPickOption,
 } from '../../../../components/master-kit';
 import api from '../../../../api';
+import Tooltip from '../../../../components/ui/Tooltip';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { useToast } from '../../../../contexts/ToastContext';
 import { formatProductCode } from '../../../../utils/formatProductCode';
@@ -166,12 +167,14 @@ export function useProductMaster(active: boolean, neededIds: number[]) {
   return { info, list, total, loading, failed, search, more };
 }
 
+const uomLine = (uom: string, text = uom) => <MkLine><Tooltip label={uom}><span className="so-uom">{text}</span></Tooltip></MkLine>;
+
 export function leadProductColumns<R extends LeadProductBase>(info: Map<number, ProductInfo>) {
   const of = (r: R) => (r.product_id != null ? info.get(r.product_id) : undefined);
   const priceCell = (value: number | string | null | undefined, r: R) => {
     const text = moneyText(value, r.currency);
     const uom = uomOf(of(r));
-    return text ? <MkStack><MkId>{text}</MkId>{uom && <MkLine>per {uom}</MkLine>}</MkStack> : <MkDash />;
+    return text ? <MkStack><MkId>{text}</MkId>{uom && uomLine(uom, `per ${uom}`)}</MkStack> : <MkDash />;
   };
   return {
     priceCell,
@@ -242,7 +245,7 @@ export function leadProductColumns<R extends LeadProductBase>(info: Map<number, 
       render: r => (r.quantity != null && r.quantity !== '' ? <MkId>{Number(r.quantity).toLocaleString('en-IN')}</MkId> : <MkDash />),
     } as MasterColumn<R>,
     uom: {
-      key: 'uom', label: 'UOM', width: 62, render: r => (uomOf(of(r)) ? <MkLine>{uomOf(of(r))}</MkLine> : <MkDash />),
+      key: 'uom', label: 'UOM', width: 62, render: r => (uomOf(of(r)) ? uomLine(uomOf(of(r))) : <MkDash />),
     } as MasterColumn<R>,
     target: { key: 'target', label: 'Target Price', width: 104, render: r => priceCell(r.target_price, r) } as MasterColumn<R>,
     currency: {

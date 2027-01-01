@@ -377,6 +377,7 @@ html:root .so-slw-cyan { display: inline-flex; flex-shrink: 0; color: var(--mk-t
 html:root .so-slw-cut { overflow: hidden; text-overflow: ellipsis; }
 html:root .so-slw-contact { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
 html:root .so-slw-one-line-box { display: flex; flex: 0 1 auto; min-width: 0; }
+.so-uom { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 html:root .so-slw-one-line-text { display: block; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
 html:root .so-slw-ctq { display: inline-flex; }
 html:root .so-slw-wa-done { display: inline-flex; --mk-act-bg: linear-gradient(135deg, #047857 0, #059669 45%, #10b981 80%, #34d399 100%); --mk-act-shadow: 0 6px 14px -6px rgba(5, 150, 105, .6); }
