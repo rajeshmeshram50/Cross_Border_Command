@@ -106,6 +106,16 @@
   background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, linear-gradient(135deg, #7c3aed, #a855f7);
 }
 
+.sta-att.is-compact { padding: 6px; border-radius: 10px; }
+.sta-att.is-compact::before { left: 20px; }
+.sta-att.is-compact .sta-att__hd { padding: 2px 6px 6px; }
+.sta-att.is-compact .sta-att__opt { gap: 8px; padding: 6px; border-radius: 8px; }
+.sta-att.is-compact .sta-att__opt + .sta-att__opt { border-radius: 0 0 8px 8px; }
+.sta-att.is-compact .sta-att__opt > span:not(.sta-att__ico) { gap: 2px; }
+.sta-att.is-compact .sta-att__opt b { font-size: 11.5px; }
+.sta-att.is-compact .sta-att__opt i { font-size: 10px; font-weight: 500; }
+.sta-att.is-compact .sta-att__ico { width: 28px; height: 28px; border-radius: 8px; }
+
 /* Dark: teal-tinted panel; the arrow inherits the same solid background. */
 [data-bs-theme="dark"] .sta-att {
   background: #0c1a22;

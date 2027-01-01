@@ -105,7 +105,7 @@ export function ImageDrop({ label, items, mainIndex = -1, mainSub, onRemove, onM
 
   return (
     <>
-      <AttachPicker anchorRef={boxRef} open={pickOpen} onClose={() => setPickOpen(false)} accept={accept} multiple onFiles={onPick} camera={camera} />
+      <AttachPicker anchorRef={boxRef} open={pickOpen} onClose={() => setPickOpen(false)} accept={accept} multiple onFiles={onPick} camera={camera} compact />
       {!total ? <EmptyDrop boxRef={boxRef} open={pickOpen} toggle={toggle} hint={hint} sub={sub} /> : (
         <div ref={boxRef} className="apm-dropzone has-imgs">
           <div className="apm-thumbs">
@@ -185,7 +185,7 @@ export function FileDrop({ file, busy, onRemove, hint, sub, accept, camera, onPi
 
   return (
     <>
-      <AttachPicker anchorRef={boxRef} open={pickOpen} onClose={() => setPickOpen(false)} accept={accept} multiple={false} onFiles={onPick} camera={camera} />
+      <AttachPicker anchorRef={boxRef} open={pickOpen} onClose={() => setPickOpen(false)} accept={accept} multiple={false} onFiles={onPick} camera={camera} compact />
       {!file ? <EmptyDrop boxRef={boxRef} open={pickOpen} toggle={toggle} hint={hint} sub={sub} /> : (
         <div ref={boxRef} className="apm-dropzone is-file">
           <span className="apm-file-th" aria-hidden="true">{MasterIcon.clip(14, 2.1)}</span>
