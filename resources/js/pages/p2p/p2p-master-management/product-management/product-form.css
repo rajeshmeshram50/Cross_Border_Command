@@ -740,3 +740,5 @@ body.apm-map-gate-open .supch-ov {
 .apm-mapgate.mk-std .mk-choice .mk-choice__top > .mk-choice__ico { width: 50px; height: 50px; }
 .apm-mapgate.mk-std .mk-choice .mk-choice__top > .mk-choice__ico > svg { width: 22px; height: 22px; }
 .apm-mapgate.mk-std .mk-choice .mk-choice__tag { height: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+.apm-f .mk-pick__one.is-code1 { flex: 1 1 auto; }
+.apm-seg-menu .mk-pick__t > .mk-pick__code { order: -1; }

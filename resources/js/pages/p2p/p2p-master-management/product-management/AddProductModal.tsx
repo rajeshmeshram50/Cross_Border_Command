@@ -1053,6 +1053,7 @@ export default function AddProductModal(props: {
       );
     };
 
+    loadSegmentCodes().then(setSegCodes).catch(() => {});
     const cached = readProductMasterBundle<Bundle>();
     if (cached) {
       hydrate(cached);
@@ -1061,7 +1062,6 @@ export default function AddProductModal(props: {
       if (isProductMasterBundleJustFetched()) return;
     }
 
-    loadSegmentCodes().then(setSegCodes).catch(() => {});
     (async () => {
       try {
         hydrate(await fetchProductBundle<Bundle>());
@@ -1705,8 +1705,15 @@ export default function AddProductModal(props: {
                       <MasterInput placeholder="Enter generic name" maxLength={GENERIC_NAME_MAX} value={genericName} onChange={e => handleProductNameChange(e.target.value, 'genericName', setGenericName)} />
                     </Field>
                     <Field label="Segment" required addNew onAdd={() => setQuickAdd('segments')} error={fieldErrors.segmentId}>
-                      <SelectInput value={segmentId} onChange={(v) => { void requestSegmentChange(v); }} placeholder="Select Segment" searchPlaceholder="Search segment ID or name" disabled={segChecking}
-                        options={optSegments.map(o => { const reg = segmentReg(o.extra?.regulatory_status as string); return { value: o.value, label: String(o.extra?.name ?? o.label), code: segCodes[o.value] || undefined, ...(reg ? { badges: [{ text: reg === 'highly' ? 'High Regulatory' : 'Low Regulatory', pillText: reg === 'highly' ? 'High' : 'Low', tone: reg === 'highly' ? 'red' as const : 'green' as const, listOutline: true }] } : {}), disabled: o.disabled, disabledReason: o.disabledReason }; })} />
+                      <MasterPicker single keys flat softCode codeFirst showEnd rowIcon={false} disabled={segChecking} noun="segment" rows={5.2} menuClassName="apm-seg-menu"
+                        options={optSegments.map(o => {
+                          const reg = segmentReg(o.extra?.regulatory_status as string);
+                          const regLabel = reg ? (reg === 'highly' ? 'High Regulatory' : 'Low Regulatory') : '';
+                          return { value: o.value, title: String(o.extra?.name ?? o.label), code: segCodes[o.value] || undefined, keywords: regLabel, off: o.disabled ? o.disabledReason || 'Not available' : undefined,
+                            end: reg ? <MkPill tone={reg === 'highly' ? 'red' : 'green'} dot>{regLabel}</MkPill> : undefined };
+                        })}
+                        selected={segmentId ? [segmentId] : []} onChange={(v) => { if (v[0] && v[0] !== segmentId) void requestSegmentChange(v[0]); }}
+                        placeholder="Select Segment" groupTitle="Segments" searchPlaceholder="Search segment ID or name" />
                     </Field>
                   </div>
 
