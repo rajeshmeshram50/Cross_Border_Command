@@ -295,6 +295,7 @@ export function BasicForm(props: {
   const ccySign = CCY_SYMBOL[ccy]?.trim() !== ccy ? CCY_SYMBOL[ccy]?.trim() : undefined;
   const consigneeName = form.consignee.split(' – ').slice(1).join(' – ') || form.consignee;
   const pickedConsignee = form.consignee ? masters.consigneesRaw.find(c => `${c.code} – ${c.company}` === form.consignee) : undefined;
+  const sameParty = pickedConsignee && selectedCustomerRow ? isSameParty(pickedConsignee, selectedCustomerRow) : null;
 
   return (
     <MasterFormGrid cols={4}>
@@ -360,8 +361,8 @@ export function BasicForm(props: {
         )}
       </MasterField>
 
-      <MasterField label="Consignee" required={!lockConsignee} error={errorOf('consignee')}
-        badge={pickedConsignee && selectedCustomerRow ? partyRelLabel(isSameParty(pickedConsignee, selectedCustomerRow)) : undefined}>
+      <MasterField label="Consignee" required={!lockConsignee} error={errorOf('consignee')} className={sameParty ? 'qpi-f-same' : undefined}
+        badge={pickedConsignee && selectedCustomerRow ? partyRelLabel(!!sameParty) : undefined}>
         {lockConsignee ? (
           <QpiAuto label="Consignee" value={consigneeName} sub={labelCode(form.consignee)} tile />
         ) : (
