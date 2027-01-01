@@ -288,6 +288,8 @@ button.ccd-to__c:hover .ccd-to__x { opacity: 1; }
 /* Same height as the one-line writer (40px text area + 1px border, top and bottom = 42px). */
 .ccd-send { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 12px 22px -10px rgba(8, 145, 178, .95), inset 0 1px 0 rgba(255, 255, 255, .3); cursor: pointer; color: #fff; }
 .ccd-send:disabled { opacity: .45; box-shadow: none; cursor: not-allowed; }
+/* Sending: the button keeps its look with the spinner, as the list action buttons (View, Version History) do. */
+.ccd-send[aria-busy="true"]:disabled { opacity: 1; box-shadow: 0 12px 22px -10px rgba(8, 145, 178, .95), inset 0 1px 0 rgba(255, 255, 255, .3); cursor: progress; }
 /* The paper plane is drawn up-right in its box: nudge it to the optical centre of the circle. */
 .ccd-send > svg { display: block; width: 17px; height: 17px; transform: translate(-1px, 1px); }
 .ccd-hint { padding-left: 8px; font: 600 11px/1.3 var(--ccd-f); color: #5b7a88; }

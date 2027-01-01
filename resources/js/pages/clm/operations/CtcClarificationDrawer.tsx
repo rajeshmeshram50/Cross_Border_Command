@@ -502,7 +502,7 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
                 onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
               />
             </div>
-            <button type="button" className="ccd-send" onClick={() => void send()} disabled={!canWrite || sending} aria-label="Send" title="Send to group">
+            <button type="button" className="ccd-send" onClick={() => void send()} disabled={!canWrite || sending} aria-busy={sending || undefined} aria-label="Send" title="Send to group">
               {sending ? <span className="mk-spin" aria-hidden="true" /> : IC.send}
             </button>
           </div>
