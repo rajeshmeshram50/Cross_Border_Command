@@ -18,6 +18,8 @@ export type Party = {
   name?: string; referred?: string; badge?: string; source_id?: string; source_type?: string;
   contact?: string; contact_person?: string; category?: string; phone?: string; email?: string;
   city?: string; state?: string; country?: string;
+  /** The contact picked when the counterparty was added to the contract. */
+  contact_name?: string; contact_email?: string; contact_phone?: string; contact_designation?: string;
 };
 export type Detail = {
   counterparties?: Party[]; content_preview?: string | null; content?: string | null;
@@ -317,7 +319,9 @@ export function CtcCounterpartiesPopup({ code, title, dbId, names, labeled, onCl
     : (names ?? []).filter(n => n && n !== '—').map((name, i) => ({ name, badge: partyType(labeled?.[i]) }));
   const loading = !detail && !error;
   const typeOf = (p: Party) => (p.badge ? p.badge.charAt(0) + p.badge.slice(1).toLowerCase() : '');
-  // Contact columns stay empty until the contact person is picked in Stage 3 (Send for Signature).
+  // Contact person: the signer picked in Stage 3 (Send for Signature) once there is one; before that the contact
+  // picked when the counterparty was added, else the primary contact of its customer / supplier master (the detail
+  // fills contact_person, phone, email and the address from the master). Location comes from the master address.
   // Recipients are saved in signing order: our organisation first (when it signs), then the parties.
   const recs = (detail?.signing_recipients ?? []).filter(r => r && (r.name || r.email));
   const skip = Math.max(0, recs.length - list.length);
@@ -330,16 +334,22 @@ export function CtcCounterpartiesPopup({ code, title, dbId, names, labeled, onCl
         sub={<MkRow>{p.source_id && <MkCode code={p.source_id} />}{typeOf(p)}</MkRow>} />,
       p.referred ? <MkPill tone="teal" icon={IC.tag}><MkClip text={p.referred} max={22} /></MkPill> : <MkDash />
     ];
-    if (!rec) return [...party, <MkDash />, <MkDash />, <MkDash />];
-    const person = rec.name || '';
-    // Only the e-mail is saved with the recipient; the phone is known when it is the party's primary contact.
-    const phone = same(rec.email, p.email) ? p.phone : '';
+    const picked = p.contact_name || p.contact_email
+      ? { name: p.contact_name || '', email: p.contact_email || '', phone: p.contact_phone || '', role: p.contact_designation || '' }
+      : null;
+    const person = rec?.name || picked?.name || p.contact_person || '';
+    const email = rec?.email || picked?.email || p.email || '';
+    // Only the e-mail is saved with a signer; its phone is known when it is the picked or the primary contact.
+    const phone = rec
+      ? (same(rec.email, picked?.email) ? picked?.phone : same(rec.email, p.email) ? p.phone : '') || ''
+      : picked ? picked.phone || (same(picked.email, p.email) ? p.phone || '' : '') : p.phone || '';
+    const role = (!rec || same(rec.email, picked?.email)) && picked?.role ? picked.role : p.category;
     // Location as in the prototype: state on top, country below (city only when there is no state).
     const loc = [p.state || p.city, p.country].filter((x, k, arr) => x && arr.indexOf(x) === k) as string[];
     return [
       ...party,
-      person ? <MkTwoLine title={<MkClip text={person} max={20} />} sub={p.category ? <MkClip text={p.category} max={22} /> : undefined} /> : <MkDash />,
-      phone || rec.email ? <MkTwoLine title={phone || '—'} sub={<MkClip text={rec.email || '—'} max={24} />} /> : <MkDash />,
+      person ? <MkTwoLine title={<MkClip text={person} max={20} />} sub={role ? <MkClip text={role} max={22} /> : undefined} /> : <MkDash />,
+      phone || email ? <MkTwoLine title={phone || '—'} sub={<MkClip text={email || '—'} max={24} />} /> : <MkDash />,
       loc.length ? <MkTwoLine title={<MkClip text={loc[0]} max={20} />} sub={loc.slice(1).join(', ') || undefined} /> : <MkDash />,
     ];
   });
