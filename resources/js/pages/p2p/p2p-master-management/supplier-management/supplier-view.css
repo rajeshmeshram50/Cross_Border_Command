@@ -56,21 +56,6 @@
 .spv-legal__t b { display: flex; align-items: center; gap: 8px; color: #fff; font: 800 13px/1.3 'DM Sans', sans-serif; white-space: nowrap; }
 .spv-legal__t > span { overflow: hidden; color: rgba(224, 251, 255, .8); font: 500 10.5px/1.35 'DM Sans', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
 .spv-legal__t > span em { color: #fff; font-style: normal; font-weight: 800; }
-.spv-chip3 {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid rgba(165, 243, 252, .45);
-  border-radius: 999px;
-  background: rgba(165, 243, 252, .18);
-  color: #cffafe;
-  font: 700 10.5px/1 'DM Sans', sans-serif;
-  white-space: nowrap;
-}
-.spv-legal--warn .spv-chip3,
-.spv-legal--bad .spv-chip3 { border-color: #fed7aa; background: #fff7ed; color: #c2410c; }
 .spv-vault-btn {
   flex: 0 0 auto;
   height: 40px;
@@ -126,32 +111,11 @@
 .spv-lc__seg { display: grid; gap: 3px; }
 .spv-lc__seg i { height: 6px; border-radius: 3px; background: #e2eef2; }
 .spv-lc__seg i.on { background: linear-gradient(90deg, #22d3ee, #0891b2); box-shadow: 0 1px 4px rgba(8, 145, 178, .35); }
-.spv-lc__st {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid #a7f3d0;
-  border-radius: 999px;
-  background: #ecfdf5;
-  color: #047857;
-  font: 700 10.5px/1 'DM Sans', sans-serif;
-}
-.spv-lc__st i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.spv-lc--warn .spv-lc__st { border-color: #fde68a; background: #fffbeb; color: #b45309; }
-.spv-lc--bad .spv-lc__st { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+.spv-lc__st { align-self: flex-start; }
 
 .spv-gst { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px dashed rgba(165, 243, 252, .3); }
-.spv-gst > span { color: rgba(224, 251, 255, .85); font: 500 10.5px/1.3 'DM Sans', sans-serif; }
-.spv-gst > span b { color: #fff; font-weight: 700; }
-.spv-gst__d { display: inline-flex; align-items: center; gap: 5px; }
-.spv-gst > .spv-gst__pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; font: 700 10.5px/1 'DM Sans', sans-serif; }
-.spv-gst__pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.spv-gst > .spv-gst__pill--ok { border: 1px solid #a7f3d0; background: #d1fae5; color: #047857; }
-.spv-gst > .spv-gst__pill--bad { border: 1px solid #fecaca; background: #fef2f2; color: #dc2626; }
-.spv-gst > .spv-gst__pill--na { border: 1px solid #e2e8f0; background: #f1f5f9; color: #64748b; }
+.spv-gst__d { display: inline-flex; align-items: center; gap: 5px; color: rgba(224, 251, 255, .85); font: 500 10.5px/1.3 'DM Sans', sans-serif; }
+.spv-gst__d b { color: #fff; font-weight: 700; }
 /* The tab card while its code loads: the card's header bar, then table rows. */
 .spv-cardsh { display: flex; flex-direction: column; gap: 8px; }
 .spv-cardsh__bar { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid #edf5f8; }
@@ -172,14 +136,6 @@
 [data-bs-theme="dark"] :is(.spv-lc__t span em, .spv-lc__pc) { color: #67e8f9; }
 [data-bs-theme="dark"] .spv-legal .spv-lc .shimmer { background-color: var(--mk-shim); }
 [data-bs-theme="dark"] .spv-lc__seg i:not(.on) { background: rgba(255, 255, 255, .1); } /* empty slots only: uploaded ones keep the teal fill */
-[data-bs-theme="dark"] .spv-lc__st { border-color: rgba(16, 185, 129, .3); background: rgba(16, 185, 129, .14); color: #6ee7b7; }
-[data-bs-theme="dark"] .spv-lc--warn .spv-lc__st { border-color: rgba(245, 158, 11, .3); background: rgba(245, 158, 11, .14); color: #fcd34d; }
-[data-bs-theme="dark"] .spv-lc--bad .spv-lc__st { border-color: rgba(239, 68, 68, .3); background: rgba(239, 68, 68, .14); color: #fca5a5; }
-/* No white pills on the teal header: dark glass with a coloured edge. */
-[data-bs-theme="dark"] :is(.spv-legal--warn, .spv-legal--bad) .spv-chip3 { border-color: rgba(251, 146, 60, .45); background: rgba(124, 45, 18, .55); color: #fdba74; }
-[data-bs-theme="dark"] .spv-gst > .spv-gst__pill--ok { border-color: rgba(52, 211, 153, .4); background: rgba(6, 78, 59, .55); color: #6ee7b7; }
-[data-bs-theme="dark"] .spv-gst > .spv-gst__pill--bad { border-color: rgba(248, 113, 113, .4); background: rgba(127, 29, 29, .5); color: #fca5a5; }
-[data-bs-theme="dark"] .spv-gst > .spv-gst__pill--na { border-color: rgba(165, 243, 252, .28); background: rgba(4, 30, 42, .45); color: #cbe4ec; }
 /* Hover lights the edge cyan, never white. */
 [data-bs-theme="dark"] .spv-vault-btn { border-color: rgba(165, 243, 252, .35); background: rgba(4, 30, 42, .35); }
 [data-bs-theme="dark"] .spv-vault-btn:hover { border-color: rgba(103, 232, 249, .65); background: rgba(34, 211, 238, .16); }
