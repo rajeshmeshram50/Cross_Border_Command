@@ -41,7 +41,7 @@ import { MasterFormWait } from '../../../../components/master-kit/MasterForm';
 import { lazyPage } from '../../../../utils/lazyPage';
 import type { VaultESignBox, VaultESignBoxes, VaultESignDoc, VaultESignEdits, VaultESignParty, VaultESignRefs, VaultESignSigner } from '../../../../components/evidence-vault/VaultESignRequest';
 import type { VaultDocBody } from '../../../../components/evidence-vault/VaultDocEditor';
-import { STATUS_TONE, docKey, isAgreement, isOptional, isResend, sendableDoc, sigDocIndex, sigIdOf, vaultDocStem } from '../../../../components/evidence-vault/VaultDealDocs';
+import { STATUS_TONE, docKey, signStatusLabel, isAgreement, isOptional, isResend, sendableDoc, sigDocIndex, sigIdOf, vaultDocStem } from '../../../../components/evidence-vault/VaultDealDocs';
 
 const VaultESignRequest = lazy(() => import('../../../../components/evidence-vault/VaultESignRequest'));
 
@@ -1153,7 +1153,7 @@ export function ShipmentDocSendForSignature({ vault, context, deal, target, pick
             code: d.pi_id ? d.pi_code ?? undefined : isAgreement(d) ? agr?.code ?? undefined : tradeCode.get(d.db_id ?? 0),
             kind: isAgreement(d) ? 'Agreements' : 'Trade Documents',
             tile: d.pi_id ? 'PI' : isAgreement(d) ? 'AGR' : 'TD',
-            status: d.status,
+            status: signStatusLabel(d.status),
             tone: STATUS_TONE[d.status] ?? 'red',
             generated: vaultDay(d.generated_at),
             required: !isOptional(d),

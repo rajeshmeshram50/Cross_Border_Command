@@ -29,6 +29,8 @@ export const STATUS_TONE: Record<VaultShipmentDoc['status'], MkTone> = {
   Recalled: 'grey',
 };
 
+export const signStatusLabel = (status: string) => (status === 'Draft' ? 'Pending' : status === 'Pending' ? 'Sent' : status);
+
 const TAB_EMPTY: Record<PartyTab, string> = {
   buyer: 'No customer documents yet',
   consignee: 'No consignee documents yet',

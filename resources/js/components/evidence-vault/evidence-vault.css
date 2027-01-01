@@ -441,6 +441,7 @@
 
 .evv-esr-doc { cursor: pointer; }
 .evv-esr-doc input:disabled { cursor: not-allowed; }
+.evv-esr-doc .esr-doc__r2 { margin-left: 28px; }
 .evv-esr-bk { display: flex; align-items: center; gap: 5px; padding: 6px 9px; border: 1px solid #a7f3d0; border-radius: 9px; background: #ecfdf5; font: 700 10.5px/1.2 var(--esr-f); color: #047857; }
 .evv-esr-bk.is-bad { border-color: #fde68a; background: #fffbeb; color: #b45309; }
 .evv-esr-bk > svg { flex: 0 0 auto; width: 11px; height: 11px; }
