@@ -1606,7 +1606,7 @@ export default function AddProductModal(props: {
 
   return createPortal((
     <MasterFormOverlay ref={backdropRef} className="apm-backdrop" bare={supplierOnly}>
-      {supplierOnly && (loadingEdit || mastersLoading) && <SupplierSkeleton onClose={onClose} zIndex={aboveFormZ} />}
+      {supplierOnly && !supplierPopupOpen && !supplierPopupFiredRef.current && <SupplierSkeleton onClose={onClose} zIndex={aboveFormZ} />}
       <MasterFormBox className={`apm-modal${supplierOnly ? ' apm-modal-hidden' : ''}`} onClick={(e) => e.stopPropagation()}>
         {saving && <div className="apm-busy-veil" aria-hidden />}
         <MasterPopupHeader form onClose={onClose} busy={saving}
