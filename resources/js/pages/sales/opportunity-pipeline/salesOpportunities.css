@@ -492,13 +492,30 @@ html:root .so-shp-file > .mk-f__label { display: none; }
 html:root .so-shp .mk-drop__t b { color: var(--mk-teal-700); }
 html:root .so-shp .mk-drop__t small { color: #64808f; }
 html:root .so-shp .mk-drop__ico { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, var(--mk-grad-btn) border-box; box-shadow: 0 8px 16px -8px rgba(8, 145, 178, .7); }
-html:root .so-shp .mk-filerow { gap: 8px; padding: 8px; border-color: #a7f3d0; border-radius: 14px; background: linear-gradient(135deg, #f0fdf8, #ecfdf5); }
-html:root .so-shp .mk-filerow__t small { color: #64808f; }
+html:root .so-shp .mk-filerow { gap: 8px; min-height: 64px; box-sizing: border-box; padding: 8px; border: 1.5px solid #a7f3d0; border-radius: 14px; background: linear-gradient(135deg, #f0fdf8, #ecfdf5); }
+html:root .so-shp .mk-filerow__k { width: 40px; height: 40px; margin-right: 4px; border: 0; border-radius: 12px; background: linear-gradient(140deg, #34d399, #059669); box-shadow: 0 8px 16px -8px rgba(5, 150, 105, .7); color: #fff; font-size: 0; }
+html:root .so-shp .mk-filerow__k::before { content: ''; width: 20px; height: 20px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3Cpolyline points='9 15 11 17 15 13'/%3E%3C/svg%3E") center / contain no-repeat; }
+html:root .so-shp .mk-filerow__t { gap: 4px; }
+html:root .so-shp .mk-filerow__t b { font: 800 12.5px/1.2 var(--mk-font); color: #065f46; }
+html:root .so-shp .mk-filerow__t small { font: 500 11px/1.3 var(--mk-font); color: #64808f; }
+html:root .so-shp .mk-filerow .mk-ib { width: 40px; height: 40px; border: 1px solid #bfeef4; border-radius: 10px; background: #fff; box-shadow: 0 3px 10px -6px rgba(8, 145, 178, .4); color: var(--mk-teal-600); }
+html:root .so-shp .mk-filerow .mk-ib:hover { border-color: #67e8f9; background: #ecfeff; }
+html:root .so-shp .mk-filerow .mk-ib.so-shp-re { border-color: #a7f3d0; color: #047857; }
+html:root .so-shp .mk-filerow .mk-ib.so-shp-re:hover { border-color: #6ee7b7; background: #ecfdf5; }
+html:root .so-shp .mk-filerow .mk-ib.is-red { border-color: #fecdd3; background: #fff1f2; color: #be123c; }
+html:root .so-shp .mk-filerow .mk-ib.is-red:hover { border-color: #fda4af; background: #ffe4e6; }
 html:root[data-bs-theme="dark"] .so-shp .mk-pop-hd.is-form { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .6), transparent) -40% 100% / 40% 2px no-repeat, linear-gradient(120deg, #083a48, #0b4f63 38%, var(--mk-teal-700) 70%, var(--mk-teal-600)); }
 html:root[data-bs-theme="dark"] .so-shp .mk-drop__t b { color: var(--mk-label); }
 html:root[data-bs-theme="dark"] .so-shp .mk-drop__t small { color: var(--mk-sub); }
 html:root[data-bs-theme="dark"] .so-shp .mk-filerow { border-color: rgba(52, 211, 153, .3); background: rgba(16, 185, 129, .1); }
+html:root[data-bs-theme="dark"] .so-shp .mk-filerow__t b { color: #a7f3d0; }
 html:root[data-bs-theme="dark"] .so-shp .mk-filerow__t small { color: var(--mk-sub); }
+html:root[data-bs-theme="dark"] .so-shp .mk-filerow .mk-ib { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); box-shadow: none; color: var(--mk-label); }
+html:root[data-bs-theme="dark"] .so-shp .mk-filerow .mk-ib:hover { background: rgba(34, 211, 238, .18); }
+html:root[data-bs-theme="dark"] .so-shp .mk-filerow .mk-ib.so-shp-re { border-color: rgba(52, 211, 153, .35); background: rgba(16, 185, 129, .12); color: #6ee7b7; }
+html:root[data-bs-theme="dark"] .so-shp .mk-filerow .mk-ib.so-shp-re:hover { background: rgba(16, 185, 129, .24); }
+html:root[data-bs-theme="dark"] .so-shp .mk-filerow .mk-ib.is-red { border-color: rgba(248, 113, 113, .35); background: rgba(239, 68, 68, .12); color: #fca5a5; }
+html:root[data-bs-theme="dark"] .so-shp .mk-filerow .mk-ib.is-red:hover { background: rgba(239, 68, 68, .24); }
 @keyframes so-shp-truck { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
 @keyframes so-shp-road { from { background-position: -40% 100%, 0 0; } to { background-position: 140% 100%, 0 0; } }
 @keyframes so-shp-shine { 0% { left: -60%; } 55%, 100% { left: 130%; } }

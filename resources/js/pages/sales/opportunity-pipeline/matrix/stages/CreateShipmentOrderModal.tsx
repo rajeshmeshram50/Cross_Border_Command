@@ -301,7 +301,7 @@ export default function CreateShipmentOrderModal({ leadId, context, onClose, onC
             ? <div ref={rowRef} tabIndex={-1}><MasterFileRow name={file.name} meta={`${fileSize(file.size)} · ready to attach`} actions={<>
               <MasterIconButton size="md" icon={MasterIcon.eye(14)} label="View" href={fileUrl} />
               <MasterIconButton size="md" icon={MasterIcon.download(14)} label="Download" onClick={download} />
-              <MasterIconButton size="md" icon={MasterIcon.replace(14)} label="Re-upload" onClick={() => setAttachOpen(o => !o)} />
+              <MasterIconButton size="md" className="so-shp-re" icon={MasterIcon.replace(14)} label="Re-upload" onClick={() => setAttachOpen(o => !o)} />
               <MasterIconButton size="md" red icon={MasterIcon.trash(14)} label="Delete" onClick={() => pick(null)} />
             </>} /></div>
             : <MasterDropzone browse menu={{ ref: dropRef, open: attachOpen, onToggle: () => setAttachOpen(o => !o) }} multiple={false} accept={FILE_TYPES} title="Click to upload or drag & drop" sub="PDF, JPG, PNG, WEBP · Max 2 MB · Packing list, invoice or shipping docs" onFiles={l => pick(l[0])} />}
