@@ -477,17 +477,20 @@ const C: Record<string, MasterConfig> = {
     fields: [
       { n: 'name', l: 'Port Name', t: 'text', r: true, p: 'e.g. Port Jebel Ali' },
       { n: 'code', l: 'Port Code', t: 'text', r: true, p: 'e.g. AEJEA' },
-      { n: 'country_id', l: 'Country', t: 'select', r: true, ref: 'countries', refL: 'name', refRow: 'country' },
-      { n: 'city', l: 'City', t: 'text', p: 'Port city' },
+      { n: 'address', l: 'Address', t: 'textarea', p: 'Port address', full: true },
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
     ],
-    // List order: Sr. No, Port Code, Port Name, Country, City, Created By, Created Date (status switch in Actions).
-    cols: ['code', 'name', 'country_id', 'city', 'status'],
-    colL: ['Port Code', 'Port Name', 'Country', 'City', 'Status'],
+    // Same form and list as Ports of Loading: Sr. No, Port Code, Port Name, Port Address, Created By (with the date), Actions (Edit + status switch).
+    cols: ['code', 'name', 'address', 'status'],
+    colL: ['Port Code', 'Port Name', 'Port Address', 'Status'],
     entityCol: 'name',
-    colW: { code: 240 },
+    colW: { code: 240, name: 340, address: 360 },
+    growCol: 'address',
+    colMax: { address: 90 },
+    createdCombined: true,
+    rowActions: ['edit'],
     uFields: ['code'],
-    data: [{ id: 1, name: 'Port Jebel Ali', code: 'AEJEA', country_id: 7, city: 'Dubai', status: 'Active' }],
+    data: [{ id: 1, name: 'Port Jebel Ali', code: 'AEJEA', address: 'Jebel Ali Port, Dubai, UAE', status: 'Active' }],
   },
 
   segments: {
