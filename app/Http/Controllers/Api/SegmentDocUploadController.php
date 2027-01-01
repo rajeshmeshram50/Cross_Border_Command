@@ -44,6 +44,14 @@ class SegmentDocUploadController extends Controller
 
     private const CATEGORIES = ['kyc', 'dd', 'tl', 'td', 'qc'];
 
+    private const MASTER_CLASS = [
+        'kyc' => ClmKycDocument::class,
+        'dd'  => ClmDdDocument::class,
+        'tl'  => ClmTradeLicense::class,
+        'td'  => ClmTradeDocLibrary::class,
+        'qc'  => ClmQcDocument::class,
+    ];
+
     private array $segmentLibraryCache = [];
 
     public function index(Request $request, string $type, int $id): JsonResponse
@@ -146,7 +154,16 @@ class SegmentDocUploadController extends Controller
         $requirement = $data['requirement'] ?? 'O';
         $issueDate   = $data['issue_date'] ?? null;
         $expiryDate  = $data['expiry_date'] ?? null;
-        $issueDate   = $data['issue_date'] ?? null;
+
+        // The vault locks inactive documents; refuse them here too so the lock can't be bypassed.
+        $master = $this->fetchMasters(self::MASTER_CLASS[$data['category']], [$data['doc_code']],
+            (int) ($owner->client_id ?? 0), null, $owner->branch_id ?? null)[$data['doc_code']] ?? null;
+        if (($master['status'] ?? 'active') === 'inactive') {
+            return response()->json([
+                'message' => 'This document is inactive in the CLM master, so it cannot be uploaded.',
+                'errors'  => ['doc_code' => ['This document is inactive in the CLM master.']],
+            ], 422);
+        }
 
         $existing = SegmentDocUpload::query()
             ->where('uploadable_type', get_class($owner))
@@ -359,6 +376,7 @@ class SegmentDocUploadController extends Controller
                     'requirement'     => $req,
                     'doc_code'        => $code,
                     'party'           => $master['party'] ?? null,
+                    'doc_status'      => $master['status'] ?? 'active',
                 ];
             }
             return $rows;
@@ -1564,17 +1582,12 @@ class SegmentDocUploadController extends Controller
         }
         if (empty($missingCodesByCat)) return [];
 
-        $masterClass = [
-            'kyc' => ClmKycDocument::class,
-            'dd' => ClmDdDocument::class,
-            'tl'  => ClmTradeLicense::class,
-            'td' => ClmTradeDocLibrary::class,
-            'qc'  => ClmQcDocument::class,
-        ];
         $missing = [];
         foreach ($missingCodesByCat as $cat => $codes) {
-            $masters = $this->fetchMasters($masterClass[$cat], $codes, $cid, null, $owner->branch_id ?? null);
+            $masters = $this->fetchMasters(self::MASTER_CLASS[$cat], $codes, $cid, null, $owner->branch_id ?? null);
             foreach ($codes as $code) {
+                // An inactive document can't be uploaded, so it must not block the PI.
+                if (($masters[$code]['status'] ?? 'active') === 'inactive') continue;
                 $missing[] = [
                     'category' => $cat,
                     'doc_code' => $code,
@@ -1721,9 +1734,16 @@ class SegmentDocUploadController extends Controller
                 'authority' => ClmAuthority::displayNames($attrs['authority'] ?? null, $authMap),
                 'expiry'    => $attrs['expiry'] ?? ($attrs['validity'] ?? null),
                 'party'     => $attrs['party'] ?? null,
+                'status'    => self::masterStatus($attrs['status'] ?? null),
             ];
         }
         return $byCode;
+    }
+
+    /** A CLM master row's status as 'active' / 'inactive'; a row with no status counts as active. */
+    private static function masterStatus($status): string
+    {
+        return strtolower(trim((string) $status)) === 'inactive' ? 'inactive' : 'active';
     }
 
     private function storeUpload($file, string $type, int $ownerId, string $category, string $docCode): string
