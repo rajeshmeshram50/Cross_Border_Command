@@ -51,6 +51,7 @@ const SALES_LEAF: Record<string, string[]> = {
   '/sales/lead-ack-master': ['sales.lead_ack_master'],
   '/sales/lead-worksheet': ['sales.workplace'],
   '/sales/activity-logs': ['sales.workplace'],
+  '/sales/closed-leads': ['sales.closed_leads'],
   '/sales/meeting-planner': ['sales.productivity_tracker'],
   '/sales/todo': ['sales.productivity_tracker'],
   '/sales/qpi': ['sales.quotation_vs_pi'],
@@ -105,7 +106,7 @@ const P2P_LEAF: Record<string, string> = {
 const GUARDED_PREFIXES = [
   '/clients', '/branches', '/plans', '/payments', '/permissions', '/master',
   '/hr', '/sales', '/clm', '/p2p', '/products', '/suppliers', '/vendors',
-  '/gts', '/inventory', '/credentials-vault', '/project-navigator', '/developers',
+  '/gts', '/inventory', '/credentials-vault', '/project-navigator',
 ];
 
 export function canAccessPath(pathname: string, user: GuardUser | null | undefined): boolean {
@@ -179,9 +180,6 @@ export function canAccessPath(pathname: string, user: GuardUser | null | undefin
     return isClientAdmin || (isBiz && leaf('credentials-vault'));
   }
   if (path === '/project-navigator') return isBiz && leaf('project-navigator');
-  if (path === '/developers' || path.startsWith('/developers/')) {
-    return isBiz && leaf('developers.shipment');
-  }
 
   if (path === '/products' || path.startsWith('/products/')) return isBiz;
   if (path === '/suppliers' || path === '/vendors' || path.startsWith('/vendors/')) return isBiz;

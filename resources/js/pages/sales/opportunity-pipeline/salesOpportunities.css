@@ -356,7 +356,7 @@ html:root .so-sld-refs { display: flex; align-items: center; flex-wrap: wrap; ga
 html:root .so-sld-refs .mk-pl__av { width: 32px; height: 32px; border-radius: 10px; font-size: 11px; }
 html:root .so-sld-refs .mk-pl__t b { font-size: 12.5px; }
 html:root .so-sld-refs .mk-pl__t small { font-size: 10.5px; line-height: 1.15; color: var(--mk-label); }
-html:root .so-page .mk-tbl :is(.mk-codechip, .mk-tag, .so-sld-doc .mk-codepill), html:root .so-dist .mk-tbl .mk-pill, html:root .so-sld-refs :is(.mk-tag, .mk-pill) { height: 20px; min-height: 0; line-height: 18px; }
+html:root .so-page .mk-tbl :is(.mk-codechip, .mk-tag, .so-sld-doc .mk-codepill), html:root .so-closed .mk-tbl .mk-tag, html:root .so-dist .mk-tbl .mk-pill, html:root .so-sld-refs :is(.mk-tag, .mk-pill) { height: 20px; min-height: 0; line-height: 18px; }
 html:root .so-page .mk-tbtitle__txt { display: grid; grid-template-columns: minmax(0, auto) auto; align-items: center; column-gap: 12px; }
 html:root .so-page .mk-tbtitle__txt b { display: contents; }
 html:root .so-page .mk-tbtitle__txt small { grid-column: 1; }

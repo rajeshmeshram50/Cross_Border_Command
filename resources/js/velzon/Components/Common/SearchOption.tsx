@@ -61,6 +61,7 @@ function pathForId(id: string): string {
         case 'sales.qpi':             return '/sales/qpi';
         // "Quotation Vs PI History" alias — same backing page as QPI.
         case 'sales.quotation_vs_pi': return '/sales/qpi';
+        case 'sales.closed_leads':    return '/sales/closed-leads';
         case 'sales.p2p_summary':     return '/sales/p2p-summary';
         case 'sales.diagnosis':       return '/sales/diagnosis';
         case 'sales.resolution_center': return '/sales/resolution-center';

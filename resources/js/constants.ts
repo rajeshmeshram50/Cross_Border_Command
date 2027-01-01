@@ -343,6 +343,7 @@ export const SALES_GROUPS: MenuGroup[] = [
     children: [
       { id: 'sales.workplace', icon: 'Activity', label: 'My Workplace' },
       { id: 'sales.quotation_vs_pi', icon: 'FileText', label: 'Quotation Vs PI History' },
+      { id: 'sales.closed_leads', icon: 'BadgeCheck', label: 'Closed Leads' },
     ],
   },
 ];
@@ -452,17 +453,6 @@ export const CLM_GROUPS: MenuGroup[] = [
 
 const ALL_TENANT_ROLES: UserRole[] = ['super_admin', 'client_admin', 'client_user', 'branch_user', 'employee'];
 
-export const DEVELOPERS_GROUPS: MenuGroup[] = [
-  {
-    id: 'developers.ops',
-    label: 'Operations',
-    icon: 'Truck',
-    children: [
-      { id: 'developers.shipment', icon: 'Truck', label: 'Shipment' },
-    ],
-  },
-];
-
 export const MENU_ITEMS: MenuItem[] = [
   { id: 'dashboard', icon: 'LayoutGrid', label: 'Dashboard', roles: ALL_TENANT_ROLES },
 
@@ -503,13 +493,6 @@ export const MENU_ITEMS: MenuItem[] = [
     groups: CLM_GROUPS,
   },
   { id: 'p2p', icon: 'ShoppingBag', label: 'Procure to Pay (P2P)', roles: ALL_TENANT_ROLES },
-  {
-    id: 'developers',
-    icon: 'Truck',
-    label: 'Shipment 360',
-    roles: ALL_TENANT_ROLES,
-    groups: DEVELOPERS_GROUPS,
-  },
   { id: 'gts', icon: 'Globe', label: 'GTS (E-Docs)', roles: ALL_TENANT_ROLES },
   // Temporarily hidden from the menus (route still works) — uncomment to show again.
   // { id: 'inventory', icon: 'Boxes', label: 'Inventory Management System', roles: ALL_TENANT_ROLES },

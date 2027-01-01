@@ -80,6 +80,7 @@ const LEAF_DESC: Record<string, string> = {
   "sales.workplace": "Manage active sales opportunities.",
   "sales.quotation_vs_pi": "Track quotation & PI conversion history.",
   "sales.sign_tracker": "Track all documents sent for e-signature.",
+  "sales.closed_leads": "Review previously closed leads.",
   "clm.analytics": "Track contract KPIs & legal performance.",
   "clm.diagnosis_resolution": "Diagnose contract risks & drive resolution actions.",
   "clm.regulatory_defense": "Read-only regulatory defense file repository.",
@@ -155,7 +156,6 @@ const slugToPath = (slug: string): string => {
     case "project-navigator": return "/project-navigator";
     case "gts":               return "/gts";
     case "inventory":         return "/inventory";
-    case "developers":        return "/developers/shipment";
     default:            return `/${slug}`;
   }
 };
@@ -194,6 +194,7 @@ const salesLeafLink = (leafId: string): string => {
     case "sales.productivity_tracker": return "/sales/meeting-planner";
     case "sales.quotation_vs_pi":     return "/sales/qpi";
     case "sales.sign_tracker":        return "/sales/sign-tracker";
+    case "sales.closed_leads":        return "/sales/closed-leads";
     case "sales.p2p_summary":         return "/sales/p2p-summary";
     case "sales.diagnosis":           return "/sales/diagnosis";
     case "sales.resolution_center":   return "/sales/resolution-center";
@@ -513,17 +514,6 @@ const Navdata = () => {
           subItems,
         });
       }
-      continue;
-    }
-
-    if (m.id === "developers") {
-      if (!isSuperAdmin && (planExpiredOrMissing || !perms["developers.shipment"]?.can_view)) continue;
-      menuItems.push({
-        id: m.id,
-        label: m.label,
-        icon: resolveIcon(m.icon),
-        link: slugToPath(m.id),
-      });
       continue;
     }
 

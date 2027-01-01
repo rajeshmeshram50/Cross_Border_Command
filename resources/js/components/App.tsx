@@ -62,7 +62,7 @@ const LeadDistributionPage = lazyPage(() => import('../pages/sales/opportunity-p
 const SalesLeadsDetails = lazyPage(() => import('../pages/sales/opportunity-pipeline/SalesLeadsDetails'));
 const SalesTodo = lazyPage(() => import('../pages/sales/insights-productivity/SalesTodo'));
 const SalesQPI = lazyPage(() => import('../pages/sales/opportunity-pipeline/SalesQPI'));
-const DeveloperShipments = lazyPage(() => import('../pages/developers/DeveloperShipments'));
+const SalesClosedLeads = lazyPage(() => import('../pages/sales/opportunity-pipeline/SalesClosedLeads'));
 const SalesSignTracker = lazyPage(() => import('../pages/sales/opportunity-pipeline/SalesSignTracker'));
 const SalesP2PSummary = lazyPage(() => import('../pages/sales/opportunity-pipeline/SalesP2PSummary'));
 const SalesMatrixDetail = lazyPage(() => import('../pages/sales/opportunity-pipeline/matrix/SalesMatrixDetail'));
@@ -244,7 +244,6 @@ const getPagePath = (page: string, data?: any): string => {
     case 'project-navigator': return '/project-navigator';
     case 'gts': return '/gts';
     case 'inventory': return '/inventory';
-    case 'developers': return '/developers/shipment';
     case 'permissions': return '/permissions';
     case 'settings': return '/settings';
     case 'profile': return '/profile';
@@ -272,6 +271,7 @@ const getPagePath = (page: string, data?: any): string => {
       if (page === 'sales.qpi')             return '/sales/qpi';
       if (page === 'sales.quotation_vs_pi') return '/sales/qpi';
       if (page === 'sales.sign_tracker')    return '/sales/sign-tracker';
+      if (page === 'sales.closed_leads')    return '/sales/closed-leads';
       if (page === 'sales.p2p_summary')     return '/sales/p2p-summary';
       if (page === 'sales.diagnosis')       return '/sales/diagnosis';
       if (page === 'sales.resolution_center') return '/sales/resolution-center';
@@ -296,7 +296,6 @@ const getPagePath = (page: string, data?: any): string => {
       if (page === 'clm.agreements')            return '/clm/agreements';
       if (page === 'clm.terms_conditions')      return '/clm/terms-conditions';
       if (page === 'clm.clause_library')        return '/clm/clause-library';
-      if (page === 'developers.shipment')       return '/developers/shipment';
       return '/dashboard';
   }
 };
@@ -784,7 +783,6 @@ function DashboardRoutesInner({ user }: { user: any }) {
               <Route path="/inbox/po-approval/:id" element={<PoGstApprovalReview />} />
               <Route path="/p2p/payment-request" element={<PaymentRequestManagement />} />
               <Route path="/p2p/advance-refund-adjustment" element={<AdvanceRefundAdjustment />} />
-              <Route path="/developers/shipment" element={<DeveloperShipments />} />
               <Route path="/products" element={<Products />} />
               <Route path="/products/:id" element={<ProductView />} />
               <Route path="/suppliers" element={<Vendors />} />
@@ -793,6 +791,7 @@ function DashboardRoutesInner({ user }: { user: any }) {
               <Route path="/sales/resolution-center" element={<SalesResolutionCenter />} />
               <Route path="/sales/analytics" element={<SalesAnalytics />} />
               <Route path="/sales/activity-logs" element={<SalesActivityLogs />} />
+              <Route path="/sales/closed-leads" element={<SalesClosedLeads />} />
               <Route path="/sales/performance" element={<SalesPerformance />} />
               <Route path="/clm" element={<ClmStubPage />} />
               <Route path="/clm/segment"          element={<ClmSegmentPage />} />

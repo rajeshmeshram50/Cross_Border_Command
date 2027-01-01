@@ -25,7 +25,6 @@ class ModuleSeeder extends Seeder
             ['name' => 'Credentials Vault',            'slug' => 'credentials-vault', 'icon' => 'KeyRound',    'sort_order' => 14, 'is_default' => false, 'description' => 'Central store for tenant credentials, secrets & access keys'],
             ['name' => 'Project Navigator',            'slug' => 'project-navigator', 'icon' => 'Compass',     'sort_order' => 15, 'is_default' => false, 'description' => 'Cross-module project workspace'],
             ['name' => 'Procure to Pay (P2P)',         'slug' => 'p2p',               'icon' => 'ShoppingBag', 'sort_order' => 16, 'is_default' => false, 'description' => 'Procure-to-pay summary & operations'],
-            ['name' => 'Shipment 360',                 'slug' => 'developers',        'icon' => 'Truck',       'sort_order' => 17, 'is_default' => false, 'description' => 'End-to-end shipment journey — order, dispatch, customs, transit & delivery'],
             ['name' => 'GTS (E-Docs)',                 'slug' => 'gts',               'icon' => 'Globe',       'sort_order' => 18, 'is_default' => false, 'description' => 'Global trade services & electronic trade documents'],
             ['name' => 'Inventory Management System',  'slug' => 'inventory',         'icon' => 'Boxes',       'sort_order' => 19, 'is_default' => false, 'description' => 'Stock, warehouse & movement tracking'],
             ['name' => 'Dev Tools',                    'slug' => 'dev-tools',         'icon' => 'Wrench',      'sort_order' => 20, 'is_default' => false, 'description' => 'Read-only Zoho Books data inspector (items, vendors, POs, vendor credits, bills, payments)'],
@@ -286,6 +285,7 @@ class ModuleSeeder extends Seeder
                 ['name' => 'Lead Detail',              'slug' => 'sales.lead_detail',      'icon' => 'FileSearch',  'description' => 'Full opportunity detail view'],
                 ['name' => 'Enquiries',                'slug' => 'sales.enquiries',        'icon' => 'Mail',        'description' => 'Inbound enquiries log & triage'],
                 ['name' => 'Leads Details',            'slug' => 'sales.leads_details',    'icon' => 'ListChecks',  'description' => 'Per-salesperson leads drill-down'],
+                ['name' => 'Closed Leads',             'slug' => 'sales.closed_leads',     'icon' => 'BadgeCheck',  'description' => 'Closed opportunities that reached shipment'],
             ],
         ];
 
@@ -420,56 +420,6 @@ class ModuleSeeder extends Seeder
                         'sort_order' => $i + 1,
                         'is_active'  => true,
                         'is_default' => false,
-                    ]
-                );
-            }
-        }
-
-        $developers = Module::where('slug', 'developers')->first();
-        $devCat = Module::updateOrCreate(
-            ['slug' => 'developers.ops'],
-            [
-                'name' => 'Operations',
-                'icon' => 'Truck',
-                'description' => 'Business Task (Shipment) operations',
-                'parent_id' => $developers->id,
-                'sort_order' => 1,
-                'is_active' => true,
-                'is_default' => false,
-            ]
-        );
-        $devShip = Module::updateOrCreate(
-            ['slug' => 'developers.shipment'],
-            [
-                'name' => 'Shipment',
-                'icon' => 'Truck',
-                'description' => 'Business Task list — all shipment orders',
-                'parent_id' => $devCat->id,
-                'sort_order' => 1,
-                'is_active' => true,
-                'is_default' => false,
-            ]
-        );
-        $developers->update(['is_default' => false]);
-
-        $devModuleIds = [$developers->id, $devCat->id, $devShip->id];
-        $clientAdmins = \App\Models\User::where('user_type', 'client_admin')->get();
-        foreach ($clientAdmins as $admin) {
-            foreach ($devModuleIds as $mid) {
-                \App\Models\Permission::updateOrCreate(
-                    ['user_id' => $admin->id, 'module_id' => $mid],
-                    [
-                        'client_id'   => $admin->client_id,
-                        'branch_id'   => $admin->branch_id,
-                        'role'        => 'client_admin',
-                        'can_view'    => true,
-                        'can_add'     => true,
-                        'can_edit'    => true,
-                        'can_delete'  => true,
-                        'can_export'  => true,
-                        'can_import'  => true,
-                        'can_approve' => true,
-                        'granted_by'  => $admin->id,
                     ]
                 );
             }

@@ -55,6 +55,7 @@ const LEAF_DESC: Record<string, string> = {
   'sales.workplace': 'Manage active sales opportunities.',
   'sales.quotation_vs_pi': 'Track quotation & PI conversion history.',
   'sales.sign_tracker': 'Track all documents sent for e-signature.',
+  'sales.closed_leads': 'Review previously closed leads.',
   'clm.analytics': 'Contract KPIs & legal performance',
   'clm.diagnosis_resolution': 'Diagnose contract risks & drive resolution actions.',
   'clm.regulatory_defense': 'Audit-ready compliance evidence',
@@ -134,7 +135,6 @@ function topPath(id: string): string {
     case 'p2p':                return '/p2p';
     case 'gts':                return '/gts';
     case 'inventory':          return '/inventory';
-    case 'developers':         return '/developers/shipment';
     case 'hr':                 return '/hr';
     case 'master':             return '/master';
     default:                   return `/${id}`;
@@ -163,6 +163,7 @@ function salesLeafPath(id: string): string {
     case 'sales.productivity_tracker': return '/sales/meeting-planner';
     case 'sales.quotation_vs_pi':      return '/sales/qpi';
     case 'sales.sign_tracker':         return '/sales/sign-tracker';
+    case 'sales.closed_leads':         return '/sales/closed-leads';
     default:                           return '/sales';
   }
 }
@@ -452,7 +453,6 @@ export default function IdimsHeader() {
     if (hasGroupView('sales.')) items.push({ id: 'sales', label: 'Sales Matrix', icon: IC.trend, dd: 'sales' });
     if (hasGroupView('clm.')) items.push({ id: 'clm', label: 'CLM', icon: IC.file, dd: 'clm' });
     if (moduleVisible(perms, 'p2p', isSuperAdmin, planExpired)) items.push({ id: 'p2p', label: 'Procure to Pay (P2P)', icon: IC.cart, dd: 'p2p' });
-    if (can('developers.shipment')) items.push({ id: 'developers', label: 'Shipment 360', icon: IC.truck });
     if (INVENTORY_GROUPS.some(g => g.children.some(l => isSuperAdmin
       || (!planExpired && perms[permSlugFor(l.id)]?.can_view)))) {
       items.push({ id: 'inventory-management', label: 'Inventory Management', icon: IC.warehouse, dd: 'inv' });
@@ -1348,7 +1348,7 @@ const SALES_MENU: { quick: SalesEntry[]; columns: SalesColumn[] } = {
       items: [
         { label: 'Sales Meeting Planner', desc: 'Schedule and track virtual and in-person meetings.', Icon: CalendarCheck, leaf: 'sales.productivity_tracker' },
         { label: 'Quotation to PI Conversion History', desc: 'View converted quotations and their PIs.', Icon: Repeat, leaf: 'sales.quotation_vs_pi' },
-        { label: 'Closed Leads', desc: 'Review previously closed leads.', Icon: CircleCheckBig },
+        { label: 'Closed Leads', desc: 'Review previously closed leads.', Icon: CircleCheckBig, leaf: 'sales.closed_leads' },
         { label: 'Activity Logs', desc: 'See who did what and when.', Icon: History, leaf: 'sales.workplace', path: '/sales/activity-logs' },
       ],
     },
