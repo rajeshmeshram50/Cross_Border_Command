@@ -161,6 +161,7 @@ interface ApiSupplierRow {
   origin: 'domestic' | 'international';
   country: string | null;
   state: string | null;
+  gst_state_code?: string | null;
   city: string | null;
   contact_person: string | null;
   currency: string;
@@ -182,6 +183,7 @@ const supplierFromApi = (s: ApiSupplierRow): MappedSupplier => {
     name: s.vendor_name ?? '',
     type: s.supplier_type ?? '',
     state: (intl ? s.city : s.state) ?? '',
+    stateCode: s.gst_state_code ?? undefined,
     contact: s.contact_person ?? '',
     country: s.country ?? undefined,
     origin: s.origin,

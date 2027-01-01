@@ -750,6 +750,7 @@ class ServiceController extends Controller
             'origin' => $m->origin ?: SupplierPricing::DOMESTIC,
             'country' => $card['country'] ?? null,
             'state' => $card['state'] ?? null,
+            'gst_state_code' => $card['gst_state_code'] ?? null,
             'city' => $card['city'] ?? null,
             'contact_person' => $card['contact_person'] ?? null,
             'currency' => $m->currency_code ?: 'INR',

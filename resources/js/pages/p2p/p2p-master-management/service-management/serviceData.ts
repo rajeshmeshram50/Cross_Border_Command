@@ -12,6 +12,7 @@ export interface MappedSupplier {
   name: string;
   type: string;
   state: string;
+  stateCode?: string;
   contact: string;
   price: number;
   gst: number;

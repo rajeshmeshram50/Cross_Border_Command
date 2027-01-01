@@ -29,7 +29,7 @@ const isTopLayer = (nested: boolean) =>
   !document.querySelector('.avm-backdrop') && (!nested || document.querySelectorAll('.mk-pop-ov').length <= 1);
 
 type VendorOpt = {
-  id: string; code: string; name: string; type: string; state: string; contact: string;
+  id: string; code: string; name: string; type: string; state: string; stateCode: string; contact: string;
   origin: SupplierOrigin; country: string; city: string; currency: string;
 };
 
@@ -41,6 +41,7 @@ const toVendors = (list: BundleVendor[]): VendorOpt[] => list.map(v => ({
   name: String(v.company_name ?? ''),
   type: String(v.supplier_type ?? ''),
   state: String(v.state ?? ''),
+  stateCode: String(v.gst_state_code ?? ''),
   contact: String(v.contact_person ?? ''),
   origin: v.origin === 'international' ? 'international' : 'domestic',
   country: String(v.country ?? ''),
@@ -101,7 +102,7 @@ function Amount({ text }: { text: string }) {
 }
 
 function AutoField({ label, value, placeholder = '—' }: { label: string; value?: string; placeholder?: string }) {
-  return <MasterField label={label} auto><MasterAutoInput value={value ?? ''} placeholder={placeholder} label={label} /></MasterField>;
+  return <MasterField label={label}><MasterAutoInput value={value ?? ''} placeholder={placeholder} label={label} /></MasterField>;
 }
 
 export function SupplierMapPanel({
@@ -181,7 +182,7 @@ export function SupplierMapPanel({
 
   const fromRow: VendorOpt | null = editRow ? {
     id: editRow.vendorId ?? '', code: editRow.code, name: editRow.name, type: editRow.type,
-    state: intl ? '' : editRow.state, contact: editRow.contact, origin,
+    state: intl ? '' : editRow.state, stateCode: editRow.stateCode ?? '', contact: editRow.contact, origin,
     country: editRow.country ?? (intl ? '' : 'India'), city: intl ? editRow.state : '',
     currency: editRow.currency ?? 'INR',
   } : null;
@@ -257,7 +258,7 @@ export function SupplierMapPanel({
       row = {
         ...makeSupplier({
           vendorId: domSel.id, code: domSel.code, name: domSel.name, type: domSel.type || '—',
-          state: domSel.state || '—', contact: domSel.contact || '—',
+          state: domSel.state || '—', stateCode: domSel.stateCode, contact: domSel.contact || '—',
         }, priceNum, gstNum),
         origin: 'domestic', country: 'India',
       };
@@ -368,7 +369,7 @@ export function SupplierMapPanel({
       {step === 'form' && (
         <MasterPopup formHeader width={1120} className="mk-mt-pop mk-stm mk-tight" icon={MasterIcon.userPlus(null)}
           title={`${editRow ? 'Edit Mapped Supplier' : 'Map Supplier'} · ${intl ? 'International' : 'Domestic'}`}
-          sub={<>{intl ? 'Link an overseas supplier with its price in foreign currency for ' : 'Link an Indian supplier with price & GST for '}<b><MkClip text={svc} max={15} /></b></>}
+          sub={<>{intl ? 'Link an overseas supplier with its price in foreign currency for ' : 'Link an Indian supplier with price & GST for '}<b><MkClip text={svc} max={40} /></b></>}
           onClose={() => { if (isTopLayer(false)) close(); }}
           footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are fetched and locked</MasterPopupNote>}
           footer={<>
@@ -407,14 +408,17 @@ export function SupplierMapPanel({
                     <AutoField label="City / Region" value={intlSel?.city} />
                   </>
                 ) : (
-                  <AutoField label="State" value={domSel?.state} />
+                  <>
+                    <AutoField label="State" value={domSel?.state} />
+                    <AutoField label="GST State Code" value={domSel?.stateCode} />
+                  </>
                 )}
                 <AutoField label="Contact Person" value={selVendor?.contact} />
               </MasterFormGrid>
             </MasterPopupCard>
 
             <MasterPopupCard icon={intl ? MasterIcon.globe(null) : MasterIcon.rupee(null)} title={intl ? 'Price & Currency' : 'Price & GST'}
-              sub={intl ? 'Enter the price in the supplier currency — INR equivalent is calculated' : 'Enter the service price — GST amount and total are calculated'}
+              sub={intl ? 'Enter the price in the supplier currency — INR equivalent is calculated' : 'Enter the unit price — GST amount and total are calculated'}
               actions={intl && <span className="mk-stm-chip">No GST — overseas supplier</span>}>
               <MasterFormGrid cols={4}>
                 {intl ? (
@@ -441,9 +445,7 @@ export function SupplierMapPanel({
                         value={price} onChange={e => { setPrice(e.target.value); setErrors(er => ({ ...er, price: undefined })); }} />
                     </MasterField>
                     {defaultGst != null ? (
-                      <MasterField label="GST %" hint="From the service">
-                        <MasterAutoInput value={`${defaultGst}%`} tag="MAPPED" label="GST %" />
-                      </MasterField>
+                      <AutoField label="GST %" value={String(defaultGst)} />
                     ) : (
                       <MasterField label="GST %" required>
                         <MasterSelectField value={gst} onChange={setGst} placeholder="Select GST %" options={gstOpts} fitWidth />
