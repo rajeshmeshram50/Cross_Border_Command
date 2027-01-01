@@ -304,7 +304,7 @@
 [data-bs-theme="dark"] .sup-map .sup-map-gst { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .12); color: #67e8f9; }
 [data-bs-theme="dark"] .sup-map .sup-map-gv { color: #94a8bb; }
 
-:is(.sup-map, .sup-pick-panel) .sup-map-svc-sub { color: #64748b; font: 600 11.5px/1.2 var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:is(.sup-map, .sup-pick-panel) .sup-map-svc-sub { color: #64748b; font: 500 10.5px/1.2 var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 [data-bs-theme="dark"] :is(.sup-map, .sup-pick-panel) .sup-map-svc-sub { color: #94a3b8; }
 
 
@@ -345,17 +345,9 @@
 .sup-pick-opt.sup-pick-opt--svc:hover { border-color: #bfe9f1; background: linear-gradient(135deg, #f5fdff, #ecfeff); box-shadow: 0 10px 22px -16px rgba(8, 145, 178, .6); transform: translateY(-1px); }
 .sup-pick-opt.sup-pick-opt--svc.is-on { border-color: #a5f3fc; background: #ecfeff; }
 .sup-pick-opt.sup-pick-opt--svc:is(:hover, .is-on)::before { opacity: 1; }
-.sup-pick-opt--svc .sup-pick-opt__tx { gap: 4px; }
-.sup-pick-opt--svc .sup-pick-opt__tx b { color: #0b2a36; }
-.sup-pick-opt--svc .sup-pick-opt__meta { gap: 8px; margin-top: 1px; color: #7b8fa3; }
-.sup-pick-opt--svc .sup-pick-opt__meta em { color: #0f172a; }
-.sup-pick-opt--svc .sup-pick-opt__code { padding: 0 7px; border-radius: 6px; background: linear-gradient(135deg, #ecfeff, #cffafe); }
 [data-bs-theme="dark"] .sup-pick-opt.sup-pick-opt--svc { border-bottom-color: rgba(255, 255, 255, .06); }
 [data-bs-theme="dark"] .sup-pick-opt.sup-pick-opt--svc:hover { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .08); box-shadow: 0 10px 22px -16px rgba(0, 0, 0, .8); }
 [data-bs-theme="dark"] .sup-pick-opt.sup-pick-opt--svc.is-on { border-color: rgba(34, 211, 238, .38); background: rgba(34, 211, 238, .12); }
-[data-bs-theme="dark"] .sup-pick-opt--svc .sup-pick-opt__tx b { color: #e2e8f0; }
-[data-bs-theme="dark"] .sup-pick-opt--svc .sup-pick-opt__meta em { color: #cbd5e1; }
-[data-bs-theme="dark"] .sup-pick-opt--svc .sup-pick-opt__code { background: rgba(34, 211, 238, .1); }
 .sup-pick-opt--svc .sup-map-svctype { flex-shrink: 0; }
 
 .sup-seg-ft__clr:hover:not(:disabled) { border-color: #a5e8f2; background: #ecfeff; }

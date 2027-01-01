@@ -522,7 +522,7 @@ export function ServicePicker(props: {
                       <span>SAC <em>{o.hsn_code || '—'}</em></span><i />
                       <span>GST <em>{pct(o.gst_percentage)}%</em></span>
                       {o.tds_percentage != null && o.tds_percentage !== '' && <><i /><span>TDS <em>{pct(o.tds_percentage)}%</em></span></>}
-                      {o.segment && <><i />{o.segment_code && <span className="sup-pick-opt__code">{o.segment_code}</span>}<span>{o.segment}</span></>}
+                      {o.segment && <><i /><span>{o.segment_code && <em>{o.segment_code}</em>} {o.segment}</span></>}
                     </span>
                   </span>
                   {type && <span className={`sup-map-svctype sup-map-svctype--${type.tone}`}><i />{type.label}</span>}
