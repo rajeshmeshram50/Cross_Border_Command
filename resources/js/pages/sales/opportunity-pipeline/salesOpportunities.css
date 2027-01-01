@@ -818,3 +818,19 @@ html:root:not([data-bs-theme="dark"]) .mk-fx-drawer.has-dot-ring :is(.mk-fx-fb.i
 html:root .so-page :is(.mk-fbtn.is-on .mk-fbtn__ico, .mk-fbtn__badge) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, var(--mk-grad-btn) border-box; }
 html:root body:has(.so-page) .mk-afp .mk-act--soft:hover:not(:disabled) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 8px 16px -6px rgba(var(--mk-teal-rgb), .7), inset 0 1px 0 rgba(255, 255, 255, .3); }
 html:root[data-bs-theme="dark"] body:has(.so-page) .mk-afp .mk-act--soft:hover:not(:disabled) { background: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600)); }
+@media (max-width: 1500px) {
+  html body .smd-root .cfh-bar { gap: 5px; }
+  html body .smd-root .cfh-bar > .mk-strip__btn.cfh-bb { gap: 5px; padding: 0 5px; }
+}
+@media (max-width: 1400px) {
+  html body .smd-root .cfh-bar { gap: 4px; }
+  html body .smd-root .cfh-bar > .mk-strip__btn.cfh-bb { gap: 4px; padding: 0 4px; letter-spacing: 0; }
+  html body .smd-root .cfh-bar > .cfh-bb > span:first-child { width: 20px; height: 20px; border-radius: 6px; }
+}
+@media (max-width: 1320px) {
+  html body .smd-root .cfh-bar > .mk-strip__btn.cfh-bb { gap: 3px; padding: 0 3px; }
+}
+@media (max-width: 1260px) {
+  html body .smd-root .cfh-bar { gap: 6px; }
+  html body .smd-root .cfh-bar > .mk-strip__btn.cfh-bb { flex: 1 1 calc((100% - 30px) / 6); min-width: 0; gap: 6px; padding: 0 6px; }
+}
