@@ -387,6 +387,9 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
   const isIntl = form.docType === 'International';
   const oppCode = labelCode(form.opportunity);
   const loading = hydrating || masters.loading;
+  const subline = loading ? 'Loading…' : isEdit
+    ? `Update the ${cfg.lower} details below — saving overwrites the existing record.`
+    : oppCode ? `${cfg.noun} details, product pricing & terms` : `Direct ${cfg.lower} · products, pricing & terms`;
   const section = (k: SectionKey) => ({ open: !shut[k], onToggle: () => setShut(prev => ({ ...prev, [k]: !prev[k] })) });
 
   return (
@@ -394,9 +397,7 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
       icon={docIcon(24)}
       code={docCode}
       title={`${isEdit ? 'Edit' : 'Create'} ${cfg.title}`}
-      subline={loading ? 'Loading…' : isEdit
-        ? `Update the ${cfg.lower} details below — saving overwrites the existing record.`
-        : oppCode ? `${cfg.noun} details, product pricing & terms` : `Direct ${cfg.lower} · products, pricing & terms`}
+      subline={<span className="qpi-hd-sub" title={subline}>{subline}</span>}
       panels={
         <div className="qpi-hd-refs">
           <QpiHeadRef loading={loading} icon={refIco('doc')} label={`${cfg.noun} No`} value={docCode}

@@ -1,23 +1,33 @@
 .mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) { display: flex; align-items: center; gap: 14px; padding: 18px 22px; }
 .mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) > .mk-vw-hd__top { display: contents; }
 .mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) :is(.mk-vw-hd__ico, .mk-vw-hd__t, .mk-vw-x) { position: relative; z-index: 1; }
-.mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-hd__t { flex: 0 0 auto; }
+.mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-hd__t { flex: 0 1 auto; min-width: 220px; }
 .mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-hd__id { display: none; }
 .mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-hd__nm h3 { font-size: 19px; line-height: 1.5; letter-spacing: -.3px; }
 .mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-hd__l2 { margin-top: 3px; }
-.mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-hd__cat { align-items: center; color: rgba(255,255,255,.85); font-weight: 500; line-height: 1.35; white-space: nowrap; }
+.mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-hd__cat { align-items: center; min-width: 0; max-width: 100%; color: rgba(255,255,255,.85); font-weight: 500; line-height: 1.35; white-space: nowrap; }
 .mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-hd__cat::before { content: ""; flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: #67e8f9; box-shadow: 0 0 0 3px rgba(103,232,249,.25); }
-.mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-hwrap { display: block; min-width: 0; margin: 0 0 0 auto; }
+.mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-hwrap { display: block; margin: 0 0 0 auto; }
 .mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-x { order: 1; }
-.qpi-hd-refs { display: flex; align-items: stretch; gap: 8px; overflow-x: auto; scrollbar-width: none; }
-.qpi-hd-refs::-webkit-scrollbar { display: none; }
-.qpi-hd-ref { box-sizing: border-box; display: flex; flex-shrink: 0; align-items: center; gap: 10px; max-width: 240px; min-height: 52px; padding: 8px 14px 8px 8px; border: 1px solid rgba(255,255,255,.28); border-radius: 14px; background: rgba(255,255,255,.12); box-shadow: inset 0 1px 0 rgba(255,255,255,.18); backdrop-filter: blur(6px); }
+.qpi-hd-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.qpi-hd-refs { display: flex; align-items: stretch; gap: 8px; }
+.qpi-hd-ref { box-sizing: border-box; display: flex; flex: 0 1 auto; align-items: center; gap: 10px; min-width: 118px; max-width: 240px; min-height: 52px; padding: 8px 14px 8px 8px; border: 1px solid rgba(255,255,255,.28); border-radius: 14px; background: rgba(255,255,255,.12); box-shadow: inset 0 1px 0 rgba(255,255,255,.18); backdrop-filter: blur(6px); }
 .qpi-hd-ref > div { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
 .qpi-hd-ref__ic { flex-shrink: 0; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #fff; color: #0e7490; box-shadow: 0 4px 10px -4px rgba(0,0,0,.25); }
 .qpi-hd-ref small { font: 800 9.5px/12px 'DM Sans', system-ui, sans-serif; letter-spacing: .09em; text-transform: uppercase; color: rgba(255,255,255,.72); }
 .qpi-hd-ref :is(b, em) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .qpi-hd-ref b { font: 800 11.5px/15px 'DM Sans', system-ui, sans-serif; color: #fff; }
 .qpi-hd-ref em { font: 600 9px/12px 'DM Sans', system-ui, sans-serif; font-style: normal; color: rgba(255,255,255,.72); }
+@media (max-width: 1100px) {
+  .mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) { flex-wrap: wrap; row-gap: 14px; }
+  .mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-hd__t { flex: 1 1 0; }
+  .mk-vw-hd:has(> .mk-vw-hwrap > .qpi-hd-refs) .mk-vw-hwrap { order: 2; flex: 1 0 100%; margin: 0; }
+  .qpi-hd-refs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .qpi-hd-ref { min-width: 0; max-width: none; }
+}
+@media (max-width: 640px) {
+  .qpi-hd-refs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .qpi-cur { display: inline-flex; align-items: center; gap: 9px; width: 126px; max-width: 100%; padding: 6px 12px 6px 6px; border: 1px solid #d7eef4; border-radius: 11px; background: #f4fcfe; text-align: left; vertical-align: middle; }
 .qpi-cur__ico { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(180deg, rgba(255,255,255,.18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 2px 6px -1px rgba(8,145,178,.35); }
 .qpi-cur__ico svg { width: 15px; height: 15px; }
