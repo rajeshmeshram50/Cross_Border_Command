@@ -358,7 +358,7 @@ function MultiField(props: {
             <button type="button" className="mk-fx-fb is-soft" disabled={field.loading && field.options.length === 0} onClick={() => props.onSet(Array.from(new Set([...selected, ...shown.map(o => o.value)])))}>
               {fxSvg(<><polyline points="9 11 12 14 22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></>, 12)}Select All
             </button>
-            <button type="button" className="mk-fx-fb is-ghost" onClick={() => props.onSet([])}>
+            <button type="button" className={`mk-fx-fb is-ghost${n ? '' : ' mk-btn-off'}`} disabled={!n} onClick={() => props.onSet([])}>
               {fxSvg(<><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></>, 12)}Clear
             </button>
             <button type="button" className="mk-fx-fb is-pri" onClick={props.onClose}>{MasterIcon.check(12, 2.1)}Done</button>
