@@ -345,6 +345,29 @@ class ShipmentOrderController extends Controller
             ->get(['id', 'user_id', 'designation_id'])
             ->mapWithKeys(fn ($e) => [(int) $e->user_id => $e->designation?->name]);
 
+        // Signed PI for the Download button: latest completed signature request per PI, as in the vault.
+        $piIds = $rows->pluck('proforma_invoice_id')->filter()->unique()->values()->all();
+        $sigByPi = [];
+        $latestByPi = [];
+        if ($piIds) {
+            \App\Models\ClmSignatureRequest::query()
+                ->when($user->client_id, fn ($r) => $r->where('client_id', $user->client_id))
+                ->where('document_type', \App\Models\ClmSignatureRequest::DOC_PROFORMA_INVOICE)
+                ->whereIn('trade_doc_id', $piIds)
+                ->orderBy('id')
+                ->get(['id', 'trade_doc_id', 'status', 'completed_at', 'signed_document_path', 'signed_document_paths'])
+                ->each(function ($r) use (&$sigByPi, &$latestByPi) {
+                    $latestByPi[(int) $r->trade_doc_id] = $r;
+                    if (strtolower((string) $r->status) === 'completed') $sigByPi[(int) $r->trade_doc_id] = $r;
+                });
+        }
+        $signedUrl = function ($req): ?string {
+            if (!$req) return null;
+            $paths = is_array($req->signed_document_paths) ? $req->signed_document_paths : [];
+            $url = $paths[0]['file_url'] ?? $paths[0]['url'] ?? null;
+            return $url ?: ($req->signed_document_path ? file_url($req->signed_document_path) : null);
+        };
+
         $location = function ($addr): ?string {
             if (!$addr) return null;
             $parts = array_filter([$addr->city, $addr->state, $addr->country], fn ($v) => trim((string) $v) !== '');
@@ -352,13 +375,16 @@ class ShipmentOrderController extends Controller
         };
 
         $rows = $rows
-            ->map(function ($s) use ($hazByPi, $desigByUser, $location) {
+            ->map(function ($s) use ($hazByPi, $desigByUser, $location, $sigByPi, $latestByPi, $signedUrl) {
                 $pi       = $s->proformaInvoice;
                 $lead     = $s->lead;
                 $customer = $lead?->customer;
                 $consignee = $lead?->consignee;
                 $sp       = $lead?->salesperson;
                 $domestic = strtolower(trim((string) $pi?->doc_type)) === 'domestic';
+                $signed   = $pi ? ($sigByPi[(int) $pi->id] ?? null) : null;
+                $latest   = $pi ? ($latestByPi[(int) $pi->id] ?? null) : null;
+                $latestSt = $latest ? strtolower((string) $latest->status) : null;
                 return [
                     'id'                 => $s->id,
                     'shipment_code'      => $s->shipment_code,
@@ -382,6 +408,12 @@ class ShipmentOrderController extends Controller
                     'grand_total'        => $pi?->grand_total,
                     'currency'           => $pi?->currency,
                     'products_count'     => $pi ? $pi->items->count() : 0,
+                    'pi_sign_status'     => $signed ? 'Signed'
+                        : (in_array($latestSt, ['declined', 'rejected'], true) ? 'Declined'
+                            : ($latestSt === 'recalled' ? 'Recalled' : ($latest ? 'Pending' : null))),
+                    'pi_signature_request_id' => $signed?->id,
+                    'pi_signed_at'       => $signed?->completed_at,
+                    'pi_signed_url'      => $signedUrl($signed),
                     'shipping_liability' => $s->shipping_liability,
                     'cold_chain'         => (bool) $s->cold_chain,
                     'hazardous'          => $pi ? ($hazByPi[$pi->id] ?? null) : null,
