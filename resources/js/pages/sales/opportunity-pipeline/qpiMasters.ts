@@ -316,7 +316,8 @@ function shapeQpiMasters(
   return {
     currencies: optByCode(arr(cur)),
     incoterms:  incoOpts,
-    ports:         optByCode(arr(port)),
+    // Only active ports are offered; a port already on the record stays selectable (withCurrent in the forms).
+    ports:         optByCode(arr(port).filter((r: any) => String(r?.status ?? 'Active').toLowerCase() === 'active')),
     countries:  arr(ctry).map((r: any) => ({ value: r.name ?? '', label: r.name ?? '' })).filter((o: MasterOpt) => o.label),
     banks:      bankOptList,
     banksRaw:   bankRawList,
