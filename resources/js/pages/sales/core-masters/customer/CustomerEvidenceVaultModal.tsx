@@ -890,7 +890,7 @@ function VaultDocUploadPopup({ doc, category, partyName, onClose, onSubmit }: {
 }
 
 
-export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, onReload, onBusyChange, withDownload }: {
+export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, onReload, onBusyChange, withDownload, readOnly }: {
   doc: VaultDoc;
   partyName: string;
   ownerType: 'customer' | 'consignee' | 'supplier';
@@ -899,6 +899,7 @@ export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, 
   onReload: () => Promise<void> | void;
   onBusyChange?: (busy: boolean) => void;
   withDownload?: boolean;
+  readOnly?: boolean;
 }) {
   const toast = useToast();
   const lock = useActionLock();
@@ -973,14 +974,16 @@ export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, 
         <MkAction icon={VAULT_ICON.download} label={`Download ${doc.attachment}`} soft
           onClick={() => void downloadFile(doc.attachment_url, doc.attachment || `${doc.name}.pdf`)} />
       )}
-      <MkAction
-        icon={hasFile ? MasterIcon.revert(null) : MasterIcon.upload(null)}
-        label={uploadLabel}
-        soft={hasFile}
-        locked={!canReupload || otherRunning}
-        busy={busy}
-        onClick={() => { if (canReupload && !otherRunning) setUploadOpen(true); }}
-      />
+      {!readOnly && (
+        <MkAction
+          icon={hasFile ? MasterIcon.revert(null) : MasterIcon.upload(null)}
+          label={uploadLabel}
+          soft={hasFile}
+          locked={!canReupload || otherRunning}
+          busy={busy}
+          onClick={() => { if (canReupload && !otherRunning) setUploadOpen(true); }}
+        />
+      )}
       {!!doc.signature_request_id && (
         <MkAction
           icon={VAULT_ICON.history}

@@ -980,7 +980,7 @@ function productColumns({ start, me, canViewSuppliers, booting, onAction }: List
       },
     },
     { key: 'uom', label: 'UOM', width: 60, render: p => textCell(p.uom) },
-    { key: 'condition', label: 'Condition', width: 96, render: p => (p.condition ? <MkPill tone="teal" dot>{p.condition}</MkPill> : <MkDash />) },
+    { key: 'condition', label: 'Condition', width: 96, render: p => (p.condition ? <MkPill tone="teal" dot title={p.condition}><span>{p.condition}</span></MkPill> : <MkDash />) },
     { key: 'packaging', label: 'Packaging Material', width: 146, render: p => textCell(p.packaging) },
     {
       key: 'cold', label: 'Cold Chain', width: 104, render: p => (p.coldChain ? (

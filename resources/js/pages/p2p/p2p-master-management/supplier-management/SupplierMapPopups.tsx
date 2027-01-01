@@ -11,7 +11,6 @@ import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { formatProductCode } from '../../../../utils/formatProductCode';
 import { supplierTypeForBucket, type ServiceBucket } from './serviceMapping';
-import { SVC_ICONS } from '../service-management/serviceIcons';
 import {
   AddProductModal, EMPTY_MAPPING_DRAFT, INR_FMT, MAP_ICO, MAP_LIST_CLASS, MAP_LIST_W, MapFormFrame,
   MapSection, ProductPicker, mapChangesNote, matchProductRow, productMapColumns, SERVICE_BUCKET_LABEL, SVC_TYPE_BADGE,
@@ -310,7 +309,7 @@ export function MappedServicesPopup(props: {
 
   const card = (
     <MasterMapCard
-      icon={SVC_ICONS.wrench}
+      icon={MAP_SVC_ROW_ICON}
       cardTitle="Mapped Services"
       cardSub={bucketLabel}
       action={(
@@ -335,7 +334,7 @@ export function MappedServicesPopup(props: {
         <MasterMapFrame width={MAP_LIST_W} className={MAP_LIST_CLASS}
           title={props.code ? `Map Services · ${props.code}` : 'Map Services'}
           sub={`${props.name ? `${props.name} — ` : ''}link services this supplier can deliver.`}
-          icon={SVC_ICONS.wrench}
+          icon={MAP_SVC_ROW_ICON}
           busy={busyId !== null}
           onClose={() => props.onClose?.()}
           note={mapChangesNote(props.code)}
@@ -349,12 +348,12 @@ export function MappedServicesPopup(props: {
         <MapFormFrame
           title={editRow ? 'Edit Mapped Service' : 'Map Service'}
           sub={<>Link a service with purchase price &amp; GST for {props.name ? <b>{props.name}</b> : 'this supplier'}</>}
-          icon={SVC_ICONS.wrench}
+          icon={MAP_SVC_ROW_ICON}
           saveLabel={editRow ? 'Update Service' : 'Save Service'}
           onClose={closeForm}
           onSave={save}
         >
-          <MapSection icon={SVC_ICONS.wrench} title="Service Details" note="Pick a service — code, SAC, type and GST fill in automatically">
+          <MapSection icon={MAP_SVC_ROW_ICON} title="Service Details" note="Pick a service — code, SAC, type and GST fill in automatically">
             <div className="avm-grid-3">
               <div className="sup-map-span">
                 <MasterField label="Service Name" required error={err('service')}>
@@ -380,7 +379,7 @@ export function MappedServicesPopup(props: {
                     options={currencies.map(c => ({ value: c.code.toUpperCase(), label: c.name ? `${c.code.toUpperCase()} · ${c.name}` : c.code.toUpperCase() }))} />
                 </MasterField>
                 <MasterField label={`Price${currency ? ` (${currency})` : ''}`} required error={err('price')}>
-                  <MasterInput type="number" min="0" step="0.01" placeholder="Enter price" value={price} onChange={e => setPrice(e.target.value)} />
+                  <MasterInput prefix={currency || undefined} type="number" min="0" step="0.01" placeholder="Enter price" value={price} onChange={e => setPrice(e.target.value)} />
                 </MasterField>
                 <MasterField label="Exchange Rate (₹)" required error={err('rate')}>
                   <MasterInput type="number" min="0" step="0.0001" placeholder="₹ per unit" value={rate} onChange={e => setRate(e.target.value)} />
@@ -390,9 +389,9 @@ export function MappedServicesPopup(props: {
             ) : (
               <div className="avm-grid-4">
                 <MasterField label="Purchase Price (₹)" required error={err('price')}>
-                  <MasterInput type="number" min="0" step="0.01" placeholder="Enter purchase price" value={price} onChange={e => setPrice(e.target.value)} />
+                  <MasterInput prefix="₹" type="number" min="0" step="0.01" placeholder="Enter purchase price" value={price} onChange={e => setPrice(e.target.value)} />
                 </MasterField>
-                <MasterField label="GST %" error={err('gst')}>{auto((picked && picked.gst_percentage != null) || editRow ? String(gstPct) : '', 'From service')}</MasterField>
+                <MasterField label="GST %" error={err('gst')}>{auto((picked && picked.gst_percentage != null) || editRow ? `${gstPct}%` : '', 'From service')}</MasterField>
                 <MasterField label="GST Amount (₹)">{auto((picked || editRow) && p ? gstAmt.toFixed(2) : '', 'Auto-computed')}</MasterField>
                 <MasterField label="Total Amount (₹)">{auto((picked || editRow) && p ? total.toFixed(2) : '', 'Auto-computed')}</MasterField>
               </div>

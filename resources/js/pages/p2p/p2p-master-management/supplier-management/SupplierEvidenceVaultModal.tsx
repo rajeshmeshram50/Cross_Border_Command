@@ -1,16 +1,14 @@
-import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { SegmentItemBadge, type SegmentItem } from '../../../../components/ui/SegmentBadge';
+import { Fragment, Suspense, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { SegmentItem } from '../../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
 
 import type JSZipType from 'jszip';
 import api from '../../../../api';
 import Tooltip from '../../../../components/ui/Tooltip';
-import AuthorityBadges from '../../../clm/compliance/AuthorityBadges';
 import { MasterDatePicker } from '../../../../components/ui/MasterDatePicker';
 import { useToast } from '../../../../contexts/ToastContext';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { signatureRequestsToVaultDocs, mergeTradeDocuments, type SigReqRow } from '../../../../utils/vaultSignatureRows';
-import { downloadFile } from '../../../../utils/downloadFile';
 import { ActionLockProvider, useActionLock } from '../../../../hooks/useActionLock';
 import SalesCustomerSendForSignatureModal from '../../../sales/core-masters/customer/SalesCustomerSendForSignatureModal';
 import { poDocumentApi } from '../../purchase-management/order/api/po-api';
@@ -18,7 +16,24 @@ import { poDocumentApi } from '../../purchase-management/order/api/po-api';
 import { SegmentRefUploadPopup } from './AddVendorModal';
 import { SigningTrackerModal } from '../../../sales/opportunity-pipeline/SigningTrackerModal';
 import { isVaultDocUploaded, isVaultDocSigned } from './vaultCounts';
+import { supplierSegItems, supplierTypeItems } from './supplierTypes';
+import { lazyPage } from '../../../../utils/lazyPage';
+import { VaultHeader, type VaultHeaderTile, type VaultRiskTone } from '../../../../components/evidence-vault/VaultHeader';
+import { VaultGroupTabs } from '../../../../components/evidence-vault/VaultGroupTabs';
+import { VaultStats, VaultStatCard } from '../../../../components/evidence-vault/VaultStatCard';
+import { VaultFooter } from '../../../../components/evidence-vault/VaultFooter';
+import { VaultSkeleton } from '../../../../components/evidence-vault/VaultSkeleton';
+import { VAULT_ICON } from '../../../../components/evidence-vault/vaultIcons';
+import { VAULT_POPUP_Z } from '../../../../components/evidence-vault/vaultConfig';
+import { VAULT_UNIT, VaultDocSection, vaultStatusPills } from '../../../../components/evidence-vault/VaultDocSection';
+import { VaultDocTable } from '../../../../components/evidence-vault/VaultDocTable';
+import { VaultStdOverview } from '../../../../components/evidence-vault/VaultStdOverview';
+import { MasterSubTabs } from '../../../../components/master-kit/MasterToolbar';
+import { VaultRowActions as StdRowActions } from '../../../sales/core-masters/customer/CustomerEvidenceVaultModal';
 import './supplier-evidence-vault.css';
+
+const PartyInfoPopup = lazyPage(() => import('../../../sales/core-masters/PartyListKit').then(m => ({ default: m.PartyInfoPopup })));
+const NO_TYPE = /^(pending|-|—|n\/a)$/i;
 
 async function fetchVaultBlob(rawUrl: string): Promise<Blob | null> {
   if (!rawUrl) return null;
@@ -250,6 +265,9 @@ const TABS: { key: TabKey; label: string; sectionTitle?: string; icon: ReactNode
                                                                   icon: VAULT_GLYPHS.file,    countKey: 'trade_documents_count',  group: 'case-to-case' },
 ];
 
+const STD_TAB_ICON: Partial<Record<TabKey, ReactNode>> = { 'company-dd': VAULT_ICON.home, 'owner-kyc': VAULT_ICON.owner, 'trade-licenses': VAULT_ICON.monitor };
+const DOC_CATEGORY: Partial<Record<TabKey, 'kyc' | 'dd' | 'tl'>> = { 'company-dd': 'dd', 'owner-kyc': 'kyc', 'trade-licenses': 'tl' };
+
 const EMPTY_VAULT: VaultData = {
   total_documents:         0,
   verified_signed:         0,
@@ -276,7 +294,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
   const [tab, setTab] = useState<TabKey>('company-dd');
   const [group, setGroup] = useState<GroupKey>('standard');
 
-  const [segPop, setSegPop] = useState<{ items: SegmentItem[]; x: number; y: number } | null>(null);
+  const [infoPop, setInfoPop] = useState<'seg' | 'type' | null>(null);
   // "Sugar · Reg-High" label → its badge status, so chips show name + SegmentBadge.
   const regOf = (label: string) => supplier?.segmentItems?.find(it => label === it.name || label.startsWith(`${it.name} · `))?.reg;
   const nameOf = (label: string) => supplier?.segmentItems?.find(it => label === it.name || label.startsWith(`${it.name} · `))?.name ?? label;
@@ -284,7 +302,6 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
   const [overview, setOverview] = useState<GroupKey | null>(null);
   const [overviewPage, setOverviewPage] = useState(1);
 
-  const [ovDownloadingKey, setOvDownloadingKey] = useState<string | null>(null);
   /* Case to Case overview drill-down: the deal whose documents are on screen
      (null = the shipment / procurement picker), the rows ticked inside it, and
      the signing tracker opened from a row. */
@@ -306,7 +323,6 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
     setOvDeal(null);
     setOvPicked([]);
   }, []);
-  const [ovUpload, setOvUpload] = useState<{ doc: VaultDoc; category: 'dd' | 'kyc' | 'tl' } | null>(null);
 
   const [shipmentIdMode, setShipmentIdMode] = useState<'with' | 'without'>('with');
 
@@ -318,6 +334,14 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
   const selectTab = (t: typeof TABS[number]) => {
     setTab(t.key);
   };
+  const uploadingRef = useRef(0);
+  const [uploading, setUploading] = useState(false);
+  const onRowBusyChange = useCallback((busy: boolean) => {
+    uploadingRef.current = Math.max(0, uploadingRef.current + (busy ? 1 : -1));
+    setUploading(uploadingRef.current > 0);
+  }, []);
+  const openTab = (t: TabKey) => { if (!uploading) setTab(t); };
+  const closeVault = () => { if (!uploading) onClose(); };
 
   const [vaultLive, setVaultLive] = useState<VaultData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -649,32 +673,6 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
     }
   };
 
-  const submitOvUpload = async (f: File, expiryDate?: string, issueDate?: string) => {
-    if (!ovUpload || !supplier?.db_id || !ovUpload.doc.doc_code) return;
-    if (!/\.(pdf|jpe?g|png)$/i.test(f.name)) {
-      toast.error('Unsupported file type', 'Only PDF, JPG or PNG files are allowed. Word / Excel files are not supported.');
-      return;
-    }
-    try {
-      const fd = new FormData();
-      fd.append('category', ovUpload.category);
-      fd.append('doc_code', ovUpload.doc.doc_code);
-      fd.append('doc_name', ovUpload.doc.name || ovUpload.doc.doc_code);
-      if (issueDate) fd.append('issue_date', issueDate);
-      if (expiryDate) fd.append('expiry_date', expiryDate);
-      fd.append('attachment', f);
-      /* The upload response carries the recomputed vault, so the second request
-         is gone. Falls back to reloadVault if the key is not there. */
-      const res = await api.post(`/segment-uploads/supplier/${supplier.db_id}`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      const vault = res.data?.vault as VaultData | null | undefined;
-      if (vault) setVaultLive(vault); else await reloadVault();
-      toast.success('Document uploaded', `${f.name} has been attached.`);
-      setOvUpload(null);
-    } catch (e: any) {
-      toast.error('Upload failed', e?.response?.data?.message || 'The file could not be uploaded. Please try again.');
-    }
-  };
-
   const docsForTab: VaultDoc[] = tab === 'company-dd' ? vault.company_dd
     : tab === 'owner-kyc'      ? vault.owner_kyc
     : tab === 'trade-licenses' ? vault.trade_licenses
@@ -691,10 +689,9 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
 
   /* A category card's ring is its upload progress: uploaded / the category's documents, so it
      fills as documents are uploaded and closes when the category is complete. */
-  const catStat = (rows: VaultDoc[]) => {
-    const up   = upOf(rows);
-    const pend = rows.length - up;
-    return { part: up, whole: rows.length, split: { up, pend } };
+  const catSplit = (rows: VaultDoc[]) => {
+    const up = upOf(rows);
+    return { done: up, open: rows.length - up };
   };
 
   const dealRows  = shipmentIdMode === 'with' ? (vault.vendor_with_shipment ?? []) : (vault.vendor_without_shipment ?? []);
@@ -726,14 +723,6 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
   /** A card's ring and its up / pending line from one split. */
   const progress = (split: { up: number; pend: number; upLabel: string; pendLabel: string }, whole: number) => ({ part: split.up, whole, split });
 
-  const statusTally = {
-    Verified: docsForTab.filter(d => evEffectiveStatus(d) === 'Verified').length,
-    Signed:   docsForTab.filter(d => evEffectiveStatus(d) === 'Signed').length,
-    Expiring: docsForTab.filter(d => evEffectiveStatus(d) === 'Expiring').length,
-    Expired:  docsForTab.filter(d => evEffectiveStatus(d) === 'Expired').length,
-    Pending:  docsForTab.filter(d => evEffectiveStatus(d) === 'Pending').length,
-  };
-
   const tabMeta = TABS.find(t => t.key === tab)!;
 
   const tabCount = (t: typeof TABS[number]): number => {
@@ -745,152 +734,74 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
 
   const showSkeleton = loading && !vaultLive && !data;
 
+  const segNames = (supplier.segments?.length ? supplier.segments : (supplier.segment ? [supplier.segment] : []))
+    .map(s => String(s).trim()).filter(Boolean);
+  const segItems: SegmentItem[] = vaultLive?.segment_rows?.length
+    ? vaultLive.segment_rows
+    : segNames.map(s => ({ name: nameOf(s), regulatory_status: regOf(s) ?? null }));
+  const types = (supplier.type ?? '').split(',').map(t => t.trim()).filter(t => t && !NO_TYPE.test(t));
+  const riskName = (supplier.risk ?? '').replace(/\s*risk$/i, '').trim();
+  const riskTone = (/high|critical/i.test(riskName) ? 'hi' : /med/i.test(riskName) ? 'md' : 'lo') as VaultRiskTone;
+  const location = [...new Set([supplier.contactCity, supplier.country].map(x => (x ?? '').trim()).filter(Boolean))].join(', ');
+  const moreBtn = (n: number, what: string, kind: 'seg' | 'type') => (
+    <button type="button" className="evv-tile__more" title={`${n + 1} ${what} — click to see all`} onClick={() => setInfoPop(kind)}>
+      +{n} more
+    </button>
+  );
+  const headerTiles: VaultHeaderTile[] = [
+    ...(segItems.length ? [{
+      key: 'segment', icon: VAULT_ICON.layers, label: 'Segment', text: segItems[0].name,
+      extra: <>{segItems[0].code && <em>{segItems[0].code}</em>}{segItems.length > 1 && moreBtn(segItems.length - 1, 'segments', 'seg')}</>,
+    }] : []),
+    ...(types.length ? [{
+      key: 'type', icon: VAULT_ICON.tag, label: 'Supplier Type', text: types[0],
+      extra: types.length > 1 ? moreBtn(types.length - 1, 'supplier types', 'type') : undefined,
+    }] : []),
+    ...(supplier.customerId ? [{ key: 'linked', icon: VAULT_ICON.owner, label: 'Linked Customer', text: supplier.customerId }] : []),
+    ...(riskName ? [{ key: 'risk', icon: VAULT_ICON.shield, label: 'Risk Level', tone: riskTone, text: `${riskName} Risk`, lead: <span className="evv-tile__dot" /> }] : []),
+    ...(location ? [{ key: 'loc', icon: VAULT_ICON.mapPin, label: 'Location', text: location }] : []),
+    ...(supplier.contact ? [{ key: 'contact', icon: VAULT_ICON.user, label: 'Contact Person', text: supplier.contact }] : []),
+  ];
+
   return createPortal(
     <VaultViewOnlyCtx.Provider value={viewOnly}>
     <ActionLockProvider>
-    <div className="cev-overlay sev-overlay" role="dialog" aria-modal="true">
-      <div className="cev-card sev spev" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="evv-ov" role="dialog" aria-modal="true">
+      <div className="evv-drawer sev spev" onMouseDown={(e) => e.stopPropagation()}>
 
-        <div className="cev-header">
-          <div className="cev-header-bg" aria-hidden />
-          <span className="cev-header-orb" aria-hidden />
-          <div className="cev-header-content">
-            <div className="cev-header-left">
-              <div className="cev-vault-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="2" y="7" width="20" height="14" rx="2.5" />
-                  <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" />
-                  <line x1="12" y1="12" x2="12" y2="15" />
-                  <circle cx="12" cy="16" r=".5" fill="currentColor" />
-                </svg>
-                <span className="cev-vault-icon-tick" aria-hidden>
-                  <svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round"><polyline points="20 6 9 17 4 12" /></svg>
-                </span>
-              </div>
-              <div className="cev-header-text">
-                <div className="cev-header-eyebrow">SUPPLIER EVIDENCE VAULT</div>
-                <div className="cev-header-title">
-                  <span className="sev-hd-code">{supplier.id}</span>
-                  <span className="sev-hd-dash" aria-hidden>—</span>
-                  {/* Long names cut at 50 characters; the full name is in the tooltip. */}
-                  {(() => {
-                    const nm = String(supplier.company ?? '');
-                    return nm.length > 50
-                      ? <Tooltip label={nm}><span className="sev-hd-nm">{nm.slice(0, 50).trimEnd()}…</span></Tooltip>
-                      : <span className="sev-hd-nm">{nm}</span>;
-                  })()}
-                </div>
+        <VaultHeader
+          eyebrow="Supplier Evidence Vault"
+          code={supplier.id}
+          name={supplier.company}
+          tiles={headerTiles}
+          onClose={closeVault}
+          closeDisabled={uploading}
+          closeTitle={uploading ? 'Please wait — an upload is in progress' : 'Close vault'}
+        />
 
-                {(() => {
-                  const segs = (supplier.segments && supplier.segments.length > 0
-                    ? supplier.segments
-                    : (supplier.segment ? [supplier.segment] : [])
-                  ).map(s => String(s).trim()).filter(Boolean);
-                  /* Segment rows from the vault API (id-exact, with codes) — the
-                     name list off the row is the fallback, as in the Customer vault. */
-                  const segItems: SegmentItem[] = vaultLive?.segment_rows?.length
-                    ? vaultLive.segment_rows
-                    : segs.map(s => ({ name: nameOf(s), regulatory_status: regOf(s) ?? null }));
-                  const type = (supplier.type ?? '').trim();
+        {showSkeleton ? <VaultSkeleton /> : (<>
 
-                  const showType = !!type && !/^(pending|-|—|n\/a)$/i.test(type);
-                  const risk = (supplier.risk ?? '').replace(/\s*risk$/i, '').trim();
-                  /* Same chips, same order as the Customer vault (QA #46):
-                     Contact · City · Type · Segment · Country · Risk. */
-                  return (
-                    <div className="cev-header-chips">
-                      {supplier.contact && (
-                        <span className="cev-chip cev-chip-contact">
-                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                          {supplier.contact}
-                        </span>
-                      )}
-                      {supplier.contactCity && <span className="cev-chip cev-chip-city">{supplier.contactCity}</span>}
-                      {showType && <span className="cev-chip cev-chip-type">{type}</span>}
-                      {/* One badge rather than a chip plus a separate "+N more"
-                          button, as the Customer vault has it: the named segment
-                          carries the count inline and opens the full list. */}
-                      {segItems.length > 0 && (() => {
-                        const first = segItems[0].name;
-                        const extra = segItems.length - 1;
-                        const short = first.length > 20 ? first.slice(0, 20) + '…' : first;
-                        if (extra === 0) {
-                          return <Tooltip label={first} disabled={first.length <= 20}><span className="cev-chip cev-chip-seg" style={{ display: 'inline-flex', alignItems: 'center' }}>{short}<SegmentItemBadge item={segItems[0]} /></span></Tooltip>;
-                        }
-                        return (
-                          <Tooltip label={`${segItems.length} segments — click to see all`}>
-                            <button
-                              type="button"
-                              className="cev-chip cev-chip-seg sev-chip-more"
-                              onClick={e => { const b = e.currentTarget.getBoundingClientRect(); setSegPop(prev => prev ? null : { items: segItems, x: b.left, y: b.bottom + 6 }); }}
-                            >{short}<SegmentItemBadge item={segItems[0]} /><span className="cev-chip-seg-count">+{extra}</span></button>
-                          </Tooltip>
-                        );
-                      })()}
-                      {supplier.country && <span className="cev-chip cev-chip-country">{supplier.country}</span>}
-                      {supplier.customerId && <span className="cev-chip cev-chip-link">↳ {supplier.customerId}</span>}
-                      {risk && <span className="cev-chip cev-chip-risk" data-risk={risk.toLowerCase()}>{risk} Risk</span>}
-                    </div>
-                  );
-                })()}
-              </div>
-            </div>
-            <div className="cev-header-right">
-              <button type="button" className="cev-close" onClick={onClose} aria-label="Close vault">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-              </button>
-            </div>
-          </div>
-        </div>
+        <VaultGroupTabs
+          active={group}
+          onSelect={selectGroup}
+          groups={GROUPS.map(g => ({
+            key: g.key, title: g.title, sub: g.sub, action: g.overview, disabled: g.key === 'case-to-case',
+            icon: g.key === 'standard' ? VAULT_ICON.shieldCheck : VAULT_ICON.clipboardCheck,
+            onAction: () => { setOverview(g.key); setOverviewPage(1); setOvDeal(null); setOvPicked([]); },
+          }))}
+        />
 
-        {showSkeleton ? <VaultSkeleton /> : (<div className="cev-scroll">
-
-        <div className="cev-groups-wrap">
-          <div className="cev-groups">
-            {GROUPS.map(g => (
-              <div key={g.key} className={`cev-group ${group === g.key ? 'is-active' : ''}`}>
-                {/* Tooltip carries the full title: the label truncates with an
-                    ellipsis when the overview button leaves it too little room
-                    (see .sev .cev-group-text in the stylesheet). */}
-                <Tooltip label={`${g.title} — ${g.sub}`}>
-                  <button
-                    type="button"
-                    className="cev-group-main"
-                    onClick={() => selectGroup(g.key)}
-                  >
-                    <span className="cev-group-icon"><Glyph d={g.icon} size={17} sw={2.1} /></span>
-                    <span className="cev-group-text">
-                      <span className="cev-group-title">{g.title}</span>
-                      <span className="cev-group-sub">{g.sub}</span>
-                    </span>
-                  </button>
-                </Tooltip>
-                {/* The hover has to agree with the click: promising "view all
-                    documents" on a button that answers "coming soon" is the
-                    same broken-looking card the gate exists to avoid. */}
-                <Tooltip label="View all documents in one list">
-                  <button
-                    type="button"
-                    className="cev-group-overview"
-                    onClick={() => { setOverview(g.key); setOverviewPage(1); setOvDeal(null); setOvPicked([]); }}
-                  >
-                    <Glyph d={VAULT_GLYPHS.list} size={12} sw={2.3} /> {g.overview}
-                  </button>
-                </Tooltip>
-              </div>
-            ))}
-          </div>
-        </div>
-
+        {group === 'standard' ? (
+          <VaultStats>
+            <VaultStatCard tone="sky"    icon={VAULT_ICON.file}        label="Total Standard Documents" value={stdTotal} total={stdTotal} split={{ done: stdUp, open: stdPend }} />
+            <VaultStatCard tone="green"  icon={VAULT_ICON.checkCircle} label="Verified / Uploaded"      value={stdUp}    total={stdTotal} status={{ text: stdPend ? 'Non-Compliant' : 'Compliant', bad: stdPend > 0 }} />
+            <VaultStatCard tone="rose"   icon={VAULT_ICON.warning}     label="Pending"                  value={stdPend}  total={stdTotal} status={{ text: stdPend ? 'Action needed' : 'All clear', bad: stdPend > 0 }} />
+            <VaultStatCard tone="teal"   icon={VAULT_ICON.home}        label="Company Due Diligence"    value={vault.company_dd.length}     total={stdTotal} split={catSplit(vault.company_dd)}     onClick={() => openTab('company-dd')} />
+            <VaultStatCard tone="violet" icon={VAULT_ICON.owner}       label="Owner KYC"                value={vault.owner_kyc.length}      total={stdTotal} split={catSplit(vault.owner_kyc)}      onClick={() => openTab('owner-kyc')} />
+            <VaultStatCard tone="amber"  icon={VAULT_ICON.monitor}     label="Trade License"            value={vault.trade_licenses.length} total={stdTotal} split={catSplit(vault.trade_licenses)} onClick={() => openTab('trade-licenses')} />
+          </VaultStats>
+        ) : (
         <div className="sev-stats">
-          {group === 'standard' ? (<>
-            <SevStat tone="slate" icon={VAULT_GLYPHS.file}  label="Total Standard Documents" value={stdTotal} part={stdUp} whole={stdTotal} split={{ up: stdUp, pend: stdPend }} />
-            <SevStat tone="green" icon={VAULT_GLYPHS.checkCircle} label="Verified / Uploaded"   value={stdUp}    part={stdUp}    whole={stdTotal} tag="Compliant" />
-            <SevStat tone="red"   icon={VAULT_GLYPHS.warning}   label="Pending"               value={stdPend}  part={stdPend}  whole={stdTotal} tag="Action needed" />
-            <SevStat tone="teal"  icon={VAULT_GLYPHS.home}          label="Company Due Diligence" value={vault.company_dd.length}     {...catStat(vault.company_dd)} />
-            <SevStat tone="teal"  icon={VAULT_GLYPHS.user}          label="Owner KYC"             value={vault.owner_kyc.length}      {...catStat(vault.owner_kyc)} />
-            <SevStat tone="teal"  icon={VAULT_GLYPHS.monitor}        label="Trade License"         value={vault.trade_licenses.length} {...catStat(vault.trade_licenses)} />
-          </>) : (<>
             {/* Rings are progress: complete transactions / all, signed documents / all, so they fill
                 as work is done (they were count / count and always full). */}
             <SevStat tone="slate" icon={VAULT_GLYPHS.box}         label="With Shipment ID Transactions" value={withShipCount}    {...progress(dealSplit(vault.vendor_with_shipment), withShipCount)} />
@@ -900,10 +811,39 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
             <SevStat tone="green" icon={VAULT_GLYPHS.checkCircle} label="Total Signed"                  value={caseSigned}  part={caseSigned}  whole={caseAll.length} tag="Complete" />
             <SevStat tone="amber" icon={VAULT_GLYPHS.clock}            label="Pending for Sign"              value={caseWaiting} part={caseWaiting} whole={caseAll.length} tag="Awaiting" />
             <SevStat tone="red"   icon={VAULT_GLYPHS.send}       label="Not Sent for Signature"        value={caseUnsent}  part={caseUnsent}  whole={caseAll.length} tag="Action needed" />
-          </>)}
         </div>
+        )}
 
-        {group === 'case-to-case' && (
+        {group === 'standard' ? (<>
+          <MasterSubTabs<TabKey>
+            list
+            ariaLabel="Document type"
+            value={tab}
+            onChange={openTab}
+            tabs={TABS.filter(t => t.group === 'standard').map(t => ({ key: t.key, label: t.label, icon: STD_TAB_ICON[t.key], count: tabCount(t), disabled: uploading && t.key !== tab }))}
+          />
+          <div className="evv-body mk-scrollbar">
+            <VaultDocSection
+              icon={STD_TAB_ICON[tab]}
+              title={tabMeta.sectionTitle ?? tabMeta.label}
+              sub={sectionSub(tab)}
+              pills={vaultStatusPills(docsForTab)}
+              count={docsForTab.length}
+              unit={VAULT_UNIT.doc}
+            >
+              <VaultDocTable
+                key={tab}
+                rows={docsForTab}
+                authorityLabel="Issuing Authority"
+                renderActions={d => (
+                  <StdRowActions doc={d} partyName={supplier.company} ownerType="supplier" ownerId={supplier.db_id ?? null} category={DOC_CATEGORY[tab] ?? 'dd'}
+                                   onReload={reloadVault} onBusyChange={onRowBusyChange} readOnly={viewOnly} />
+                )}
+              />
+            </VaultDocSection>
+          </div>
+        </>) : (
+        <div className="cev-scroll">
           <div className="cev-shp-toggle">
             <button type="button" className={shipmentIdMode === 'with' ? 'is-active' : ''} onClick={() => setShipmentIdMode('with')}>
               <i className="ri-time-line" aria-hidden />With Shipment ID Transactions
@@ -912,108 +852,71 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
               <i className="ri-file-list-2-line" aria-hidden />All Other Transactions (With Procurement ID)
             </button>
           </div>
-        )}
 
-        <div className="cev-tabs-wrap">
-          <div className="cev-tabs">
-            {TABS.filter(t => t.group === group).map(t => (
-              <button
-                key={t.key}
-                type="button"
-                className={`cev-tab ${tab === t.key ? 'is-active' : ''}`}
-                onClick={() => selectTab(t)}
-              >
-                <span className="cev-tab-icon"><Glyph d={t.icon} size={13} /></span>
-                <span className="cev-tab-label">{t.label}</span>
-                <span className="cev-tab-count">{tabCount(t)}</span>
-              </button>
-            ))}
+          <div className="cev-tabs-wrap">
+            <div className="cev-tabs">
+              {TABS.filter(t => t.group === group).map(t => (
+                <button
+                  key={t.key}
+                  type="button"
+                  className={`cev-tab ${tab === t.key ? 'is-active' : ''}`}
+                  onClick={() => selectTab(t)}
+                >
+                  <span className="cev-tab-icon"><Glyph d={t.icon} size={13} /></span>
+                  <span className="cev-tab-label">{t.label}</span>
+                  <span className="cev-tab-count">{tabCount(t)}</span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
 
-        <div className={`cev-body ${tab === 'shipment-agreements' ? 'cev-body-ship' : ''}`}>
-
-          <div className="cev-section">
-            <div className="cev-section-left">
-              <div className="cev-section-icon"><Glyph d={tabMeta.icon} size={16} /></div>
-              <div>
-                <div className="cev-section-title">{tabMeta.sectionTitle ?? tabMeta.label}</div>
-                <div className="cev-section-sub">{sectionSub(tab)}</div>
+          <div className="cev-body">
+            <div className="cev-section">
+              <div className="cev-section-left">
+                <div className="cev-section-icon"><Glyph d={tabMeta.icon} size={16} /></div>
+                <div>
+                  <div className="cev-section-title">{tabMeta.sectionTitle ?? tabMeta.label}</div>
+                  <div className="cev-section-sub">{sectionSub(tab)}</div>
+                </div>
+              </div>
+              <div className="cev-section-right">
+                {(() => {
+                  const dr = dealRows;
+                  const done = (r: VendorDealRow) => (r.ratios?.td?.d ?? 0) + (r.ratios?.agr?.d ?? 0);
+                  const all  = (r: VendorDealRow) => (r.ratios?.td?.t ?? 0) + (r.ratios?.agr?.t ?? 0);
+                  const cmpl = dr.filter(r => all(r) > 0 && done(r) === all(r)).length;
+                  const part = dr.filter(r => done(r) > 0 && done(r) < all(r)).length;
+                  const pend = dr.filter(r => done(r) === 0).length;
+                  const spill = (txt: string, bg: string, fg: string, bd: string, dot: string, tone: 'ok' | 'warn' | 'bad') => (
+                    <span className="cev-deal-spill spev-tone" data-tone={tone} style={{ background: bg, color: fg, border: `1px solid ${bd}` }}><span className="cev-deal-dot" style={{ background: dot }} />{txt}</span>
+                  );
+                  return (<>
+                    {cmpl > 0 && spill(`Complete ${cmpl}`, 'linear-gradient(135deg,#ecfdf5,#d1fae5)', '#059669', '#6ee7b7', '#10b981', 'ok')}
+                    {part > 0 && spill(`Partial ${part}`, 'linear-gradient(135deg,#fffbeb,#fef3c7)', '#d97706', '#fcd34d', '#f59e0b', 'warn')}
+                    {pend > 0 && spill(`Pending ${pend}`, 'linear-gradient(135deg,#fef2f2,#fee2e2)', '#dc2626', '#fca5a5', '#ef4444', 'bad')}
+                    <span className="cev-sec-pill cev-sec-pill-docs">{dr.length} purchase order{dr.length === 1 ? '' : 's'}</span>
+                  </>);
+                })()}
               </div>
             </div>
-            <div className="cev-section-right">
-              {group === 'case-to-case' && tab === 'trade-documents' ? (() => {
-                const dr = shipmentIdMode === 'with' ? (vault.vendor_with_shipment ?? []) : (vault.vendor_without_shipment ?? []);
-                // Trade documents and agreements together are the transaction's paperwork.
-                const done = (r: VendorDealRow) => (r.ratios?.td?.d ?? 0) + (r.ratios?.agr?.d ?? 0);
-                const all  = (r: VendorDealRow) => (r.ratios?.td?.t ?? 0) + (r.ratios?.agr?.t ?? 0);
-                const cmpl = dr.filter(r => all(r) > 0 && done(r) === all(r)).length;
-                const part = dr.filter(r => done(r) > 0 && done(r) < all(r)).length;
-                const pend = dr.filter(r => done(r) === 0).length;
-                const spill = (txt: string, bg: string, fg: string, bd: string, dot: string, tone: 'ok' | 'warn' | 'bad') => (
-                  <span className="cev-deal-spill spev-tone" data-tone={tone} style={{ background: bg, color: fg, border: `1px solid ${bd}` }}><span className="cev-deal-dot" style={{ background: dot }} />{txt}</span>
-                );
-                return (<>
-                  {cmpl > 0 && spill(`Complete ${cmpl}`, 'linear-gradient(135deg,#ecfdf5,#d1fae5)', '#059669', '#6ee7b7', '#10b981', 'ok')}
-                  {part > 0 && spill(`Partial ${part}`, 'linear-gradient(135deg,#fffbeb,#fef3c7)', '#d97706', '#fcd34d', '#f59e0b', 'warn')}
-                  {pend > 0 && spill(`Pending ${pend}`, 'linear-gradient(135deg,#fef2f2,#fee2e2)', '#dc2626', '#fca5a5', '#ef4444', 'bad')}
-                  <span className="cev-sec-pill cev-sec-pill-docs">{dr.length} purchase order{dr.length === 1 ? '' : 's'}</span>
-                </>);
-              })() : group === 'case-to-case' && tab === 'shipment-agreements' ? (
-                (() => {
-                  const n = (shipmentIdMode === 'with' ? (vault.vendor_with_shipment ?? []) : (vault.vendor_without_shipment ?? [])).length;
-                  return <span className="cev-sec-pill cev-sec-pill-docs">{n} purchase order{n === 1 ? '' : 's'}</span>;
-                })()
-              ) : tab === 'shipment-agreements' ? (
-                <span className="cev-sec-pill cev-sec-pill-docs">{vault.total_shipments} Shipments</span>
-              ) : (
-                <>
-                  {statusTally.Verified > 0 && <span className="cev-sec-pill cev-sec-pill-ok"><span className="cev-sec-dot" />Verified {statusTally.Verified}</span>}
-                  {statusTally.Signed > 0 && <span className="cev-sec-pill cev-sec-pill-ok"><span className="cev-sec-dot" />Signed {statusTally.Signed}</span>}
-                  {statusTally.Expiring > 0 && <span className="cev-sec-pill sev-sec-pill-warn"><span className="cev-sec-dot" />Expiring {statusTally.Expiring}</span>}
-                  {statusTally.Expired > 0 && <span className="cev-sec-pill cev-sec-pill-bad"><span className="cev-sec-dot" />Expired {statusTally.Expired}</span>}
-                  {statusTally.Pending > 0 && <span className="cev-sec-pill cev-sec-pill-bad"><span className="cev-sec-dot" />Pending {statusTally.Pending}</span>}
-                  <span className="cev-sec-pill cev-sec-pill-docs">{docsForTab.length} Document{docsForTab.length === 1 ? '' : 's'}</span>
-                </>
-              )}
-            </div>
-          </div>
 
-          {group === 'case-to-case' && (tab === 'trade-documents' || tab === 'shipment-agreements')
-            ? <VendorDealTable key={`${shipmentIdMode}-${tab}`} mode={shipmentIdMode} docKind="both"
-                               rows={shipmentIdMode === 'with' ? (vault.vendor_with_shipment ?? []) : (vault.vendor_without_shipment ?? [])}
-                               ownerId={supplier?.db_id ?? null} onReload={reloadVault}
-                               onSendTradeDoc={(d, category) => { if (d.db_id) { setSendKind(category === 'agreement' ? 'agreement' : 'trade'); setSendPoRows(poRowsOf([d])); setSendDocIds([d.db_id]); } }} onRemindTradeDoc={handleRemind} onSendPoDoc={sendPoFromRow} onBulkSend={(rows) => void sendSelection(rows)} />
-            : tab === 'shipment-agreements'
-              ? <ShipmentTable rows={vault.shipment_agreements} />
-              : <DocsTable rows={docsForTab} tab={tab} ownerType="supplier" ownerId={supplier?.db_id ?? null} onReload={reloadVault}
-                           onSendTradeDoc={(d) => { if (d.db_id) { setSendKind('trade'); setSendPoRows(poRowsOf([d])); setSendDocIds([d.db_id]); } }}
-                           onRemindTradeDoc={handleRemind} onSendPoDoc={sendPoFromRow} onBulkSend={(rows) => void sendSelection(rows)} />}
-        </div>
-        </div>)}
-
-        <div className="cev-footer">
-          <div className="cev-footer-meta">
-            {/* Date and time of the latest upload; a vault with no uploads says so instead of a bare dash. */}
-            <span className="sev-foot-upd">Last updated:&nbsp;<strong>{vaultUpdatedLabel(vault)}</strong></span>
-            <span className="sev-foot-div" aria-hidden />
-            <span className="sev-foot-managed"><i className="ri-shield-check-line" aria-hidden /> Vault managed by Compliance Team</span>
-          </div>
-          <div className="cev-footer-actions">
-            <Tooltip label="Download all files as a foldered ZIP">
-              <button type="button" className="cev-btn cev-btn-light" onClick={handleExportAll} disabled={exporting}>
-                {exporting
-                  ? <i className="ri-loader-4-line cev-spin" />
-                  : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>}
-                {exporting ? 'Exporting…' : 'Export All'}
-              </button>
-            </Tooltip>
-            <button type="button" className="cev-btn cev-btn-dark" onClick={onClose}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-              Close Vault
-            </button>
+            <VendorDealTable key={`${shipmentIdMode}-${tab}`} mode={shipmentIdMode} docKind="both"
+                             rows={dealRows}
+                             ownerId={supplier?.db_id ?? null} onReload={reloadVault}
+                             onSendTradeDoc={(d, category) => { if (d.db_id) { setSendKind(category === 'agreement' ? 'agreement' : 'trade'); setSendPoRows(poRowsOf([d])); setSendDocIds([d.db_id]); } }} onRemindTradeDoc={handleRemind} onSendPoDoc={sendPoFromRow} onBulkSend={(rows) => void sendSelection(rows)} />
           </div>
         </div>
+        )}
+        </>)}
+
+        <VaultFooter
+          updated={vaultUpdatedLabel(vault)}
+          exportTip="Download all files as a foldered ZIP"
+          exporting={exporting}
+          uploading={uploading}
+          onExport={handleExportAll}
+          onClose={closeVault}
+        />
       </div>
 
       <SalesCustomerSendForSignatureModal
@@ -1098,16 +1001,26 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
         />
       )}
 
-      {overview && (() => {
-        const isStd = overview === 'standard';
+      {overview === 'standard' && (
+        <VaultStdOverview
+          code={supplier.id}
+          name={supplier.company}
+          rows={[
+            ...vault.company_dd.map(doc => ({ doc, cat: 'dd' as const })),
+            ...vault.owner_kyc.map(doc => ({ doc, cat: 'kyc' as const })),
+            ...vault.trade_licenses.map(doc => ({ doc, cat: 'tl' as const })),
+          ]}
+          renderActions={({ doc, cat }) => (
+            <StdRowActions doc={doc} partyName={supplier.company} ownerType="supplier" ownerId={supplier.db_id ?? null} category={cat}
+                           onReload={reloadVault} onBusyChange={onRowBusyChange} readOnly={viewOnly} withDownload />
+          )}
+          onClose={closeOverview}
+        />
+      )}
+
+      {overview === 'case-to-case' && (() => {
         type OvCat = 'dd' | 'kyc' | 'tl' | 'td' | 'agreement';
         type OvRow = { doc: VaultDoc; cat: OvCat };
-        const stdDocs: OvRow[] = isStd ? [
-          ...vault.company_dd.map(d => ({ doc: d, cat: 'dd' as const })),
-          ...vault.owner_kyc.map(d => ({ doc: d, cat: 'kyc' as const })),
-          ...vault.trade_licenses.map(d => ({ doc: d, cat: 'tl' as const })),
-        ] : [];
-
         /* Case to Case is per deal, so one flat list of every trade document
            went ambiguous the moment a supplier had two shipments — the same
            Purchase Order appeared twice with nothing saying which shipment it
@@ -1120,7 +1033,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
           const t = (v ?? '').trim();
           return t && t !== '—' ? t : '';
         };
-        const deals = (isStd ? [] : [
+        const deals = ([
           ...(vault.vendor_with_shipment ?? []),
           ...(vault.vendor_without_shipment ?? []),
         ]).map((r, i) => {
@@ -1143,19 +1056,14 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
             ] as OvRow[],
           };
         });
-        const deal    = isStd ? null : (deals.find(d => d.key === ovDeal) ?? null);
-        const picking = !isStd && !deal;
-        const docs: OvRow[] = isStd ? stdDocs : (deal?.rows ?? []);
+        const deal    = deals.find(d => d.key === ovDeal) ?? null;
+        const docs: OvRow[] = deal?.rows ?? [];
         const keyed = docs.map((r, i) => ({ ...r, key: `${deal?.key ?? 'std'}-${i}` }));
 
-        const title = isStd
-          ? 'Standard Documents — Overview'
-          : (deal ? `Case to Case — ${deal.code}` : 'Case to Case Documents & Agreements — Overview');
-        const sub = isStd
-          ? 'All Company Due Diligence, Owner KYC & Trade Licenses documents in one list'
-          : (deal
-            ? `Trade Documents & Agreements for ${deal.title}`
-            : 'Select a shipment to view its Trade Documents & Agreements');
+        const title = deal ? `Case to Case — ${deal.code}` : 'Case to Case Documents & Agreements — Overview';
+        const sub = deal
+          ? `Trade Documents & Agreements for ${deal.title}`
+          : 'Select a shipment to view its Trade Documents & Agreements';
 
         /* A row with no db_id was never saved against the deal, so there is
            nothing of it to send; the button stays visible and says why. */
@@ -1175,7 +1083,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
 
         void overviewPage;
         return (
-          <div className={`cev-ov-overlay sev-ov spev-ov${isStd ? ' spev-ov-std' : ''}`} role="dialog" aria-modal="true">
+          <div className="cev-ov-overlay sev-ov spev-ov" role="dialog" aria-modal="true">
             <div className="cev-ov-card">
               <div className="cev-ov-head">
                 <span className="cev-ov-head-icon"><Glyph d={VAULT_GLYPHS.list} size={18} /></span>
@@ -1191,7 +1099,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
                 <button type="button" className="cev-ov-close" onClick={closeOverview} aria-label="Close"><i className="ri-close-line" /></button>
               </div>
 
-              {picking ? (
+              {!deal ? (
                 <div className="cev-ov-body">
                   <div className="sev-ov-pick-cap">Select a Shipment / Procurement to view its Trade Documents &amp; Agreements</div>
                   {deals.length === 0 ? (
@@ -1214,7 +1122,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
                     </ul>
                   )}
                 </div>
-              ) : deal ? (
+              ) : (
                 /* The Customer vault's per-shipment panel (ShipmentDocPanel):
                    same bordered card, teal header row, columns, type tag under
                    the name, Required pill, status pill and .cev-sdp-act buttons. */
@@ -1356,78 +1264,6 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
                     )}
                   </div>
                 </div>
-              ) : (
-                <div className="cev-ov-body">
-                  {/* Figma: Sr No / Document Name / Status / Action (the dates stay in the tab tables). */}
-                  <table className="cev-ov-table">
-                    <colgroup><col style={{ width: 72 }} /><col /><col style={{ width: 130 }} /><col style={{ width: 292 }} /></colgroup>
-                    <thead><tr><th>SR NO</th><th>DOCUMENT NAME</th><th>STATUS</th><th>ACTION</th></tr></thead>
-                    <tbody>
-                      {docs.length === 0 ? (
-                        <tr><td colSpan={4} className="cev-ov-empty">No documents available.</td></tr>
-                      ) : docs.map((row, i) => {
-                        const d = row.doc;
-                        const absIdx = i;
-                        const raw = d.attachment_url;
-                        const url = raw ? resolveFileUrl(raw) : null;
-                        const fname = d.attachment || `${d.name}.pdf`;
-                        const dlKey = `${overview}-${absIdx}`;
-                        const dling = ovDownloadingKey === dlKey;
-                        const canUpload = !viewOnly && row.cat !== 'td' && !!supplier?.db_id && !!d.doc_code;
-                        return (
-                          <tr key={`${overview}-${absIdx}`}>
-                            <td className="cev-ov-num">{absIdx + 1}</td>
-                            <Tooltip label={d.name} disabled={(d.name || '').length <= 35}>
-                              <td className="cev-ov-name">{(d.name || '').length > 35 ? (d.name || '').slice(0, 35) + '…' : d.name}</td>
-                            </Tooltip>
-                            <td><OvStatusPill s={evEffectiveStatus(d)} /></td>
-                            <td>
-                              {/* Figma: Download when a file is on record, Upload when not. Re-upload
-                                  stays beside Download, so a file on record can still be replaced
-                                  from here (QA #138). */}
-                              <span className="cev-ov-acts">
-                                {(url || !canUpload) && <Tooltip label={!url ? 'No file uploaded yet' : (dling ? 'Downloading…' : `Download ${d.name}`)}>
-                                  <button
-                                    type="button"
-                                    className="cev-ov-dl"
-                                    disabled={!url || dling}
-                                    onClick={async () => {
-                                      if (!url) return;
-                                      setOvDownloadingKey(dlKey);
-                                      try { await downloadFile(url, fname); } finally { setOvDownloadingKey(null); }
-                                    }}
-                                  >
-                                    {/* The label stays "Download" while it runs: the
-                                        spinner takes the glyph's place, so the button
-                                        keeps its width and the Action column cannot
-                                        grow mid-click. The tooltip says "Downloading…"
-                                        for anyone who wants the word. */}
-                                    {dling
-                                      ? <><i className="ri-loader-4-line cev-spin" aria-hidden /> Download</>
-                                      : <><i className="ri-download-2-line" aria-hidden /> Download</>}
-                                  </button>
-                                </Tooltip>}
-                                {canUpload && (
-                                  <Tooltip label={url ? `Replace the file on ${d.name}` : `Upload ${d.name}`}>
-                                    <button
-                                      type="button"
-                                      className={url ? 'cev-ov-up cev-ov-reup' : 'cev-ov-up'}
-                                      onClick={() => setOvUpload({ doc: d, category: row.cat as 'dd' | 'kyc' | 'tl' })}
-                                    >
-                                      {url
-                                        ? <><i className="ri-refresh-line" aria-hidden /> Re-upload</>
-                                        : <><i className="ri-upload-2-line" aria-hidden /> Upload</>}
-                                    </button>
-                                  </Tooltip>
-                                )}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
               )}
             </div>
           </div>
@@ -1441,34 +1277,14 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
           onSettled={() => { void reloadVault(); void reloadSignatures(); }} />
       )}
 
-      {ovUpload && (<>
-        <style>{'.avm-cp-backdrop{z-index:13000!important;}html div.master-datepicker-popup{z-index:13100!important;}'}</style>
-        <SegmentRefUploadPopup
-          title={ovUpload.category === 'dd' ? 'DD Document Name' : ovUpload.category === 'kyc' ? 'Owner KYC Document Name' : 'Trade License Document Name'}
-          row={{ code: ovUpload.doc.reference || ovUpload.doc.doc_code || '', name: ovUpload.doc.name, authority: ovUpload.doc.authority, requirement: (ovUpload.doc.requirement as 'M' | 'O') || 'M' }}
-          /* On a re-upload the popup opens on what is stored, as the tab row's does. */
-          existing={ovUpload.doc.attachment ? { file: null, url: ovUpload.doc.attachment_url || '', name: ovUpload.doc.attachment, expiry: evExpiryIso(ovUpload.doc.expiry) || undefined, issue: evExpiryIso(ovUpload.doc.issue_date) || undefined } : undefined}
-          onClose={() => setOvUpload(null)}
-          onSubmit={async (f, expiryDate, issueDate) => { await submitOvUpload(f, expiryDate, issueDate); }}
-        />
-      </>)}
-
-      {segPop && createPortal(
-        <>
-          <div onClick={() => setSegPop(null)} style={{ position: 'fixed', inset: 0, zIndex: 13000 }} />
-          <div className="cev-seg-pop" style={{ position: 'fixed', left: Math.min(segPop.x, window.innerWidth - 298), top: segPop.y, zIndex: 13001, width: 280, maxHeight: 320, overflowY: 'auto' }}>
-            <div className="cev-seg-pop-title">Segments ({segPop.items.length})</div>
-            {segPop.items.map(({ name, ...rest }, i) => (
-              <div key={i} className={`cev-seg-pop-row ${i % 2 ? 'alt' : ''}`}>
-                <Tooltip label={rest.code ? `${rest.code}: ${name}` : name}>
-                  <span className="cev-seg-pop-pill" style={{ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rest.code ? `${rest.code}: ${name}` : name}</span>
-                </Tooltip>
-                <SegmentItemBadge item={{ name, ...rest }} style={{ marginLeft: 'auto', flexShrink: 0 }} />
-              </div>
-            ))}
-          </div>
-        </>,
-        document.body
+      {infoPop && (
+        <Suspense fallback={null}>
+          <PartyInfoPopup kind={infoPop} who="Supplier" code={supplier.id} name={supplier.company}
+            domestic={!supplier.country || /^india$/i.test(supplier.country)} contacts={[]} zIndex={VAULT_POPUP_Z}
+            segs={infoPop === 'seg' ? supplierSegItems(segItems.map(sg => ({ name: sg.name, code: sg.code, reg: sg.regulatory_status }))) : []}
+            types={infoPop === 'type' ? supplierTypeItems(types) : undefined}
+            onClose={() => setInfoPop(null)} />
+        </Suspense>
       )}
     </div>
     </ActionLockProvider>
@@ -1519,130 +1335,6 @@ function SevStat(props: {
   );
 }
 
-function VaultSkeleton() {
-  return (
-    <div className="cev-skel">
-
-      <div className="cev-skel-groups">
-        <div className="cev-skel-group cev-sk" />
-        <div className="cev-skel-group cev-sk" />
-      </div>
-      <div className="cev-skel-kpis">
-        {Array.from({ length: 6 }).map((_, i) => <div key={i} className="cev-skel-kpi cev-sk" />)}
-      </div>
-      <div className="cev-skel-tabs">
-        {Array.from({ length: 3 }).map((_, i) => <div key={i} className="cev-skel-tab cev-sk" />)}
-      </div>
-      <div className="cev-skel-section cev-sk" />
-      <div className="cev-skel-table">
-        <div className="cev-skel-thead cev-sk" />
-        {Array.from({ length: 6 }).map((_, i) => <div key={i} className="cev-skel-row cev-sk" />)}
-      </div>
-    </div>
-  );
-}
-
-function DocsTable({ rows, tab, ownerType, ownerId, onReload, onSendTradeDoc, onRemindTradeDoc, onSendPoDoc, onBulkSend }: {
-  rows: VaultDoc[];
-  tab: TabKey;
-  ownerType: 'customer' | 'consignee' | 'supplier';
-  ownerId: number | null;
-  onReload: () => Promise<void> | void;
-  onSendTradeDoc?: (doc: VaultDoc) => void;
-  onRemindTradeDoc?: (doc: VaultDoc) => void | Promise<void>;
-  onSendPoDoc?: (doc: VaultDoc) => void;
-  onBulkSend?: (rows: { doc: VaultDoc; cat: 'td' | 'agreement' }[]) => void;
-}) {
-  const authorityLbl = tab === 'trade-documents' ? 'Counter Party' : 'Issuing Authority';
-
-  const codeLbl = tab === 'owner-kyc' ? 'Document Number' : tab === 'trade-documents' ? 'Reference' : 'License / Number';
-  const [chipBusy, setChipBusy] = useState<string | null>(null);
-
-  const category: 'kyc' | 'dd' | 'tl' | 'td' = tab === 'company-dd' ? 'dd' : tab === 'owner-kyc' ? 'kyc' : tab === 'trade-licenses' ? 'tl' : 'td';
-  return (
-    <div className="cev-table-wrap">
-      <div className="cev-table-scroll">
-
-      <table className="cev-table">
-        <thead>
-          <tr>
-            {/* The Customer vault's DocsTable headings and widths. */}
-            <th style={{ width: 56 }}>Sr No</th>
-            <th>Document Name</th>
-            <th>{codeLbl}</th>
-            <th>{authorityLbl}</th>
-            <th>Requirement</th>
-            <th style={{ width: 116 }}>Issued Date</th>
-            <th style={{ width: 116 }}>Expired At</th>
-            <th style={{ width: 170 }}>Attachment</th>
-            <th>Status</th>
-            <th style={{ width: 172 }}>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 ? (
-            <tr><td colSpan={10} className="cev-empty">No documents in this bucket yet.</td></tr>
-          ) : rows.map((d, i) => (
-            <tr key={`${d.doc_code ?? 'doc'}-${i}`}>
-              <td>{i + 1}</td>
-              <Tooltip label={d.name} disabled={(d.name || '').length <= 25}>
-                <td className="cev-doc-name">{(d.name || '').length > 25 ? (d.name || '').slice(0, 25) + '…' : d.name}</td>
-              </Tooltip>
-              <td className="cev-mono">{d.reference || d.doc_code || '—'}</td>
-              <td><AuthorityBadges value={d.authority} /></td>
-              <td>
-                {d.requirement === 'M' ? (
-                  <span className="cev-req cev-req-m spev-tone" data-tone="ok" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 800, background: '#dcfce7', color: '#15803d', border: '1px solid #bbf7d0', whiteSpace: 'nowrap' }}>★ Mandatory</span>
-                ) : (
-                  <span className="cev-req cev-req-o spev-tone" data-tone="muted" style={{ display: 'inline-flex', alignItems: 'center', padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, background: '#f1f5f9', color: '#64748b', border: '1px solid #e2e8f0', whiteSpace: 'nowrap' }}>Optional</span>
-                )}
-              </td>
-              <td><VaultDateBadge value={d.issue_date} /></td>
-              <td><VaultDateBadge value={d.expiry} kind="expiry" /></td>
-              <td>
-                {/* The Customer vault's attachment chip: downloads in place with
-                    a spinner, name ellipsised in .cev-attach-name, shared Tooltip. */}
-                {d.attachment_url ? (() => {
-                  const key = String(d.db_id ?? d.doc_code ?? d.name ?? '');
-                  const busy = chipBusy === key;
-                  return (
-                    <Tooltip label={busy ? 'Downloading…' : `Download ${d.attachment || 'attachment'}`}>
-                      <a
-                        href={d.attachment_url}
-                        rel="noreferrer"
-                        className="cev-attach"
-                        aria-busy={busy}
-                        onClick={async (e) => {
-                          e.preventDefault();
-                          if (busy) return;
-                          setChipBusy(key);
-                          try { await downloadFile(d.attachment_url!, d.attachment ?? undefined); }
-                          finally { setChipBusy(null); }
-                        }}
-                      >
-                        <i className={busy ? 'ri-loader-4-line cev-spin' : 'ri-download-2-line'} />{' '}
-                        <span className="cev-attach-name">{d.attachment || 'Download'}</span>
-                      </a>
-                    </Tooltip>
-                  );
-                })() : d.attachment ? (
-                  <Tooltip label={d.attachment}>
-                    <span className="cev-attach cev-attach-muted"><i className="ri-file-line" /> <span className="cev-attach-name">{d.attachment}</span></span>
-                  </Tooltip>
-                ) : <span style={{ color: '#9ca3af' }}>—</span>}
-              </td>
-              <td><VaultStatusPill status={evEffectiveStatus(d)} /></td>
-              <td>
-                <VaultRowActions doc={d} ownerType={ownerType} ownerId={ownerId} category={category} onReload={onReload} onSendTradeDoc={onSendTradeDoc} onRemindTradeDoc={onRemindTradeDoc} onSendPoDoc={onSendPoDoc} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      </div>
-    </div>
-  );
-}
 
 const EV_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function evParseExpiry(s?: string | null): Date | null {
@@ -1715,24 +1407,6 @@ function vaultUpdatedLabel(v: { last_updated?: string; last_updated_at?: string 
     }
   }
   return v.last_updated && v.last_updated !== '—' ? v.last_updated : 'No documents uploaded yet';
-}
-
-function VaultStatusPill({ status }: { status: VaultStatus | 'Expired' }) {
-  const map: Record<VaultStatus | 'Expired', { bg: string; color: string; border: string; dot: string }> = {
-    Verified: { bg: '#dcfce7', color: '#15803d', border: '#bbf7d0', dot: '#22c55e' },
-    Expiring: { bg: '#fef3c7', color: '#b45309', border: '#fde68a', dot: '#f59e0b' },
-    Pending:  { bg: '#fee2e2', color: '#dc2626', border: '#fecaca', dot: '#ef4444' },
-    Signed:   { bg: '#cffafe', color: '#0e7490', border: '#a5f3fc', dot: '#06b6d4' },
-    Expired:  { bg: '#fee2e2', color: '#b91c1c', border: '#fca5a5', dot: '#dc2626' },
-  };
-  const s = map[status] ?? map.Pending;
-  return (
-    /* The class + data-status let dark mode give each status a translucent fill (the inline light
-       fills glared on the dark card); light mode keeps these inline colours. */
-    <span className="spev-status" data-status={status} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, background: s.bg, color: s.color, border: `1px solid ${s.border}`, whiteSpace: 'nowrap' }}>
-      <span style={{ width: 6, height: 6, borderRadius: '50%', background: s.dot, flexShrink: 0 }} /> {status}
-    </span>
-  );
 }
 
 function clipFileName(s: string, max = 42): string {
@@ -1943,12 +1617,6 @@ export function VaultReuploadPopup({ doc, category, busy, onClose, onSubmit, cla
 
 /* The Customer vault's status pills: StatusPill for the standard rows and
    ShipmentStatusPill for the per-deal rows — same colours, same shape. */
-/* Standard overview status (Figma): a bordered pill with a dot — green Verified / Signed,
-   amber Expiring, red for the rest. Styled by .spev-ov in supplier-evidence-vault.css. */
-function OvStatusPill({ s }: { s: VaultStatus | 'Expired' }) {
-  const tone = (s === 'Verified' || s === 'Signed') ? 'ok' : s === 'Expiring' ? 'warn' : 'bad';
-  return <span className={`spev-ov-pill is-${tone}`}><i aria-hidden />{s}</span>;
-}
 function DealStatusPill({ s }: { s: VaultStatus | 'Expired' }) {
   const tone = (s === 'Signed' || s === 'Verified')
     ? { fg: '#059669', bg: '#ecfdf5', bd: '#a7f3d0' }
@@ -2687,57 +2355,6 @@ function VendorDealTable({ mode, rows, ownerId, onReload, onSendTradeDoc, onRemi
 /* The Customer vault's RATIO_COL. */
 const DEAL_RATIO_COL: React.CSSProperties = { width: 132, textAlign: 'center', whiteSpace: 'normal' };
 
-function ShipmentTable({ rows }: { rows: VaultShipmentRow[] }) {
-  const filtered = rows;
-  return (
-    <>
-      <div className="cev-table-wrap">
-        <div className="cev-table-scroll">
-        <table className="cev-table">
-          <thead>
-            <tr>
-              <th style={{ width: 56 }}>SR</th>
-              <th>Shipment ID</th>
-              <th>Opportunity ID</th>
-              {/* No Customer column — a supplier vault does not name the
-                  buyer side (QA #40). */}
-              <th>Country</th>
-              <th>Due Dil.</th>
-              <th>KYC</th>
-              <th>Trade Lic.</th>
-              <th>Trade Docs</th>
-              <th>Agreement</th>
-              <th>Risk</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.length === 0 ? (
-              <tr><td colSpan={10} className="cev-empty">No shipments match the filter.</td></tr>
-            ) : filtered.map((r, i) => (
-              <tr key={r.id}>
-                <td>{i + 1}</td>
-                <td><span className="cev-chip-pill">● {r.shipment_id}</span></td>
-                <td><span className="cev-chip-pill cev-chip-pill-warm">● {r.opportunity_id}</span></td>
-                <td>{r.country}</td>
-                <td><Ratio r={r.due_dil} /></td>
-                <td><Ratio r={r.kyc} /></td>
-                <td><Ratio r={r.trade_lic} /></td>
-                <td><Ratio r={r.trade_docs} /></td>
-                <td><Ratio r={r.agreement} /></td>
-                <td>
-                  <span className={`cev-pill cev-risk-${r.risk.toLowerCase()}`}>
-                    {r.risk === 'Compliant' ? '✓' : '⚠'} {r.risk}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        </div>
-      </div>
-    </>
-  );
-}
 
 function Ratio({ r }: { r: { ratio: string; pct: number } }) {
 

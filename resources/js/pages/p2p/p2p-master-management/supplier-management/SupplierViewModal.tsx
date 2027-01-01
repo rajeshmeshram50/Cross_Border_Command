@@ -2,13 +2,13 @@
 import { Suspense, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   MasterViewDrawer, MasterViewPanel, MasterViewItem, MasterViewChips, MasterViewChip, MasterViewMore, MasterViewStatus,
-  MasterViewContact, MasterViewButton, MkClip, MasterIcon,
+  MasterViewContact, MasterViewButton, MkClip, MkPill, MasterIcon, type MkTone,
 } from '../../../../components/master-kit';
 import api from '../../../../api';
 import { lazyPage } from '../../../../utils/lazyPage';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { mapBooksOf } from './serviceMapping';
-import { supplierTypeItems, supplierSegItems, segmentCodeOf } from './supplierTypes';
+import { supplierTypeItems, supplierSegItems, supplierContactItems, segmentCodeOf } from './supplierTypes';
 import '../product-management/product-list.css';
 import type { Vendor } from './Vendors';
 import { CategoryChip, supplierCategory } from './supplierCategory';
@@ -124,6 +124,7 @@ type Level = 'ok' | 'warn' | 'bad';
 const levelOf = (pct: number): Level => (pct === 100 ? 'ok' : pct >= 60 ? 'warn' : 'bad');
 const pctOf = (t: VaultTally) => (t.total ? Math.round((t.done / t.total) * 100) : 0);
 const LEVEL_TITLE: Record<Level, string> = { ok: 'Fully compliant', warn: 'Partially compliant', bad: 'Compliance at risk' };
+const LEVEL_TONE: Record<Level, MkTone> = { ok: 'green', warn: 'amber', bad: 'red' };
 /** "2026-08-18" -> "18/08/2026". */
 const dmy = (iso?: string | null) => {
   const m = String(iso ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -146,7 +147,7 @@ function LegalCard(props: { icon: ReactNode; name: string; tally: VaultTally }) 
   const missing = total - done;
   return (
     /* Nothing required (0 / 0) is not a risk: the green "None required" state, not the red 0%. */
-    <div className={`spv-lc spv-lc--${total ? levelOf(pct) : 'ok'}`}>
+    <div className="spv-lc">
       <div className="spv-lc__hd">
         <span className="spv-lc__ico">{props.icon}</span>
         <div className="spv-lc__t"><b title={props.name}>{props.name}</b><span><em>{done}</em> / {total} docs</span></div>
@@ -155,7 +156,9 @@ function LegalCard(props: { icon: ReactNode; name: string; tally: VaultTally }) 
       <div className="spv-lc__seg" style={{ gridTemplateColumns: `repeat(${Math.max(total, 1)}, 1fr)` }}>
         {Array.from({ length: Math.max(total, 1) }, (_, i) => <i key={i} className={i < done ? 'on' : undefined} />)}
       </div>
-      <span className="spv-lc__st">{missing > 0 ? <><i />{missing} missing</> : <>{LEGAL_ICO.check}{total ? 'All on file' : 'None required'}</>}</span>
+      {missing > 0
+        ? <MkPill className="spv-lc__st" tone={LEVEL_TONE[levelOf(pct)]} dot>{missing} missing</MkPill>
+        : <MkPill className="spv-lc__st" tone="green" icon={LEGAL_ICO.check}>{total ? 'All on file' : 'None required'}</MkPill>}
     </div>
   );
 }
@@ -191,7 +194,7 @@ function LegalStatusPanel(props: { counts: LegalCounts | null; loading: boolean;
   const gstOk = /active/i.test(gst?.status ?? '');
 
   return (
-    <div className={`spv-panel spv-legal spv-legal--${level}`}>
+    <div className="spv-panel spv-legal">
       <div className="spv-legal__top">
         <span className="spv-ring" style={{ '--p': `${Math.round(pct * 3.6)}deg` } as CSSProperties}>
           <span className="spv-ring__in">
@@ -208,7 +211,7 @@ function LegalStatusPanel(props: { counts: LegalCounts | null; loading: boolean;
             </>
           ) : (
             <>
-              <b>{all.total ? LEVEL_TITLE[level] : 'No documents required'}{all.total > 0 && <span className="spv-chip3">{missing ? `${missing} missing` : 'Verified'}</span>}</b>
+              <b>{all.total ? LEVEL_TITLE[level] : 'No documents required'}{all.total > 0 && <MkPill tone={LEVEL_TONE[level]} dot>{missing ? `${missing} missing` : 'Verified'}</MkPill>}</b>
               <span><em>{all.done}</em> of {all.total} compliance documents on file</span>
             </>
           )}
@@ -228,7 +231,7 @@ function LegalStatusPanel(props: { counts: LegalCounts | null; loading: boolean;
       </div>
       <div className="spv-gst">
         {props.intl ? (
-          <><span className="spv-gst__pill spv-gst__pill--na">GST not applicable</span><span>International supplier</span></>
+          <><MkPill tone="grey" dot>GST not applicable</MkPill><span className="spv-gst__d">International supplier</span></>
         ) : props.gstLoading ? (
           <>
             <Shimmer width={92} height={24} radius={999} />
@@ -237,12 +240,12 @@ function LegalStatusPanel(props: { counts: LegalCounts | null; loading: boolean;
           </>
         ) : gst ? (
           <>
-            <span className={`spv-gst__pill spv-gst__pill--${gstOk ? 'ok' : 'bad'}`}><i />GST {gst.status}</span>
+            <MkPill tone={gstOk ? 'green' : 'red'} dot>GST {gst.status}</MkPill>
             <span className="spv-gst__d">{LEGAL_ICO.cal}Scrutiny <b>{dmy(gst.scrutiny_date)}</b></span>
             <span className="spv-gst__d">{LEGAL_ICO.tick}Last filed <b>{dmy(gst.last_filing_date)}</b></span>
           </>
         ) : (
-          <span className="spv-gst__pill spv-gst__pill--na">No GST scrutiny recorded yet</span>
+          <MkPill tone="grey" dot>No GST scrutiny recorded yet</MkPill>
         )}
       </div>
     </div>
@@ -261,6 +264,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
   const [exporting, setExporting] = useState(false);
   const [typesOpen, setTypesOpen] = useState(false);
   const [segmentsOpen, setSegmentsOpen] = useState(false);
+  const [contactsOpen, setContactsOpen] = useState(false);
   /* A supplier maps products, services or both, by its types (the list's own rule). */
   const books = mapBooksOf(s.type);
   const bucket = books.bucket;
@@ -381,7 +385,10 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
               {!detailDone ? <Shimmer width={130} height={26} radius={7} /> : taxId ? <b className="mk-vw-mono">{taxId}</b> : <b>—</b>}
               {s.createdOn && <span>Supplier since {s.createdOn}</span>}
             </MasterViewItem>
-            <MasterViewContact name={contact || undefined} designation={designation || undefined} phone={dash(s.phone) || undefined} email={dash(s.email) || undefined} />
+            <div className="spv-contact">
+              <MasterViewContact name={contact || undefined} designation={designation || undefined} phone={dash(s.phone) || undefined} email={dash(s.email) || undefined} />
+              {s.contacts.length > 1 && <MasterViewMore count={s.contacts.length - 1} onClick={() => setContactsOpen(true)} />}
+            </div>
           </MasterViewPanel>
           <LegalStatusPanel counts={legalCounts} loading={!detailDone} intl={intl} gst={detail?.gst_scrutiny} gstLoading={!detailDone} onOpenVault={props.onOpenVault} />
         </>}
@@ -433,6 +440,12 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
         <Suspense fallback={null}>
           <PartyInfoPopup kind="seg" who="Supplier" code={s.code} name={s.companyName} domestic={!intl}
             segs={supplierSegItems(segments)} contacts={[]} onClose={() => setSegmentsOpen(false)} />
+        </Suspense>
+      )}
+      {contactsOpen && (
+        <Suspense fallback={null}>
+          <PartyInfoPopup kind="contact" who="Supplier" code={s.code} name={s.companyName} domestic={!intl}
+            segs={[]} contacts={supplierContactItems(s)} onClose={() => setContactsOpen(false)} />
         </Suspense>
       )}
     </>

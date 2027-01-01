@@ -1,4 +1,5 @@
 import type { ImportCol } from '../import-kit/importColumns';
+import { typeKind } from './supplierTypes';
 
 /* Import Bulk Suppliers template columns; Domestic and International differ only in tax / state / bank. */
 
@@ -30,7 +31,7 @@ export function supplierCols(scope: SupplierImportScope): SupplierCol[] {
     { k: 'legal', h: 'Company Legal Name', req: true, t: 'text', w: 32, s: 'Core', n: `Registered legal name as on ${I ? 'the tax registration.' : 'the GST certificate.'}` },
     { k: 'type', h: 'Supplier Type', req: true, l: 'type', w: 22, s: 'Core', multi: true, n: 'Pick from the list. For more than one type, type them comma-separated, e.g. Material/ Goods, Professional Services.' },
     { k: 'web', h: 'Company Website', req: false, t: 'url', w: 26, s: 'Core', n: 'Optional. Must start with http:// or https://' },
-    { k: 'segment', h: 'Supplier Segment', req: true, l: 'segment', w: 24, s: 'Core', multi: true, n: 'Pick from the list (must suit the Supplier Type: Material/ Goods → product segments, services → service segments, FFD → transport). For more than one, type them comma-separated.' },
+    { k: 'segment', h: 'Supplier Segment', req: true, l: 'segment', w: 24, s: 'Core', multi: true, n: 'Pick from the list (must suit the Supplier Type: Material/ Goods → product segments, services → service segments). For more than one, type them comma-separated.' },
     { k: 'risk', h: 'Risk Level', req: true, l: 'risk', w: 12, s: 'Core', n: 'Pick from the list.' },
     { k: 'behaviour', h: 'Supplier Behaviour', req: true, l: 'behaviour', w: 26, s: 'Core', n: 'Pick from the list.' },
     { k: 'category', h: 'Supplier Category', req: false, l: 'category', w: 20, s: 'Core', n: 'Optional. Defaults to Regular Supplier.' },
@@ -44,7 +45,7 @@ export function supplierCols(scope: SupplierImportScope): SupplierCol[] {
     !I && { k: 'scode', h: 'State Code', req: true, t: 'code', w: 12, s: 'Address', fmt: '2 digits, e.g. 27', n: 'GST state code of the State — the first 2 digits of the GST Number.' },
     { k: 'city', h: 'City', req: true, t: 'text', w: 16, s: 'Address', n: 'City / town.' },
     { k: 'map', h: 'Google Location Link', req: false, t: 'url', w: 30, s: 'Address', n: 'Optional Google Maps share link.' },
-    { k: 'cname', h: 'Contact Person Name', req: true, t: 'text', w: 22, s: 'Contact', n: 'Primary point of contact.' },
+    { k: 'cname', h: 'Contact Person Name', req: true, t: 'text', w: 22, s: 'Contact', n: 'Primary point of contact. Letters, spaces, dots, hyphens and apostrophes only, up to 60 characters.' },
     { k: 'desig', h: 'Designation', req: true, t: 'text', w: 18, s: 'Contact', n: 'Role of the contact person.' },
     { k: 'phone', h: 'Contact No', req: true, t: 'code', w: 18, s: 'Contact', fmt: I ? '+country code and number' : '10-digit mobile', n: I ? 'With country code, e.g. +971 501234567.' : '10-digit Indian mobile number (starts with 6–9).' },
     { k: 'email', h: 'Email', req: true, t: 'email', w: 26, s: 'Contact', n: 'Valid email address.' },
@@ -66,7 +67,7 @@ export type SupplierMasterNames = { segments?: string[]; countries?: string[]; t
 /** Dropdown lists: the user's masters only (no made-up fallbacks); empty lists are skipped by the row check. */
 export function supplierLists(scope: SupplierImportScope, m: SupplierMasterNames = {}): Record<string, string[]> {
   return {
-    type: m.types ?? [],
+    type: (m.types ?? []).filter(t => typeKind(t) !== 'logistics'),
     segment: m.segments ?? [],
     risk: m.risks ?? [],
     behaviour: m.behaviours ?? [],

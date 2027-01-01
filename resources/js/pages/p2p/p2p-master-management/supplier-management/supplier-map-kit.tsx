@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import {
   MasterPopup, MasterPopupButton, MasterPopupCard,
   MasterPopupNote, type MasterColumn, MkSr, MkDash, MkPill, MkTag, MkId, MkActions, MkAction,
-  MkStack, MkEntity, MkLine, MkLineSep, MkCodeChip, MkClip, MasterIcon,
+  MkStack, MkEntity, MkLine, MkLineSep, MkCodeChip, MkClip, MasterIcon, MasterAutoInput,
 } from '../../../../components/master-kit';
 import { segmentLabel } from '../../../../components/ui/SegmentBadge';
 import { createPortal } from 'react-dom';
@@ -137,12 +137,7 @@ export function matchProductRow(r: ProductMappingRow, q: string) {
 export type Setter<T> = (v: T) => void;
 
 export const auto = (value: string, placeholder: string, title?: string) => (
-  <div className="avm-auto" title={title}>
-    <i className="ri-lock-line avm-auto-lock" aria-hidden />
-    {/* Locked: never focused (no tab stop, a click places no cursor). */}
-    <input className="avm-input avm-auto-input" value={value} readOnly tabIndex={-1} onMouseDown={e => e.preventDefault()} placeholder={placeholder} />
-    <span className="avm-auto-pill">Auto</span>
-  </div>
+  <div title={title ?? (value || undefined)}><MasterAutoInput value={value} placeholder={placeholder} /></div>
 );
 
 export type ServiceListRow = {
@@ -527,7 +522,7 @@ export function ServicePicker(props: {
                       <span>SAC <em>{o.hsn_code || '—'}</em></span><i />
                       <span>GST <em>{pct(o.gst_percentage)}%</em></span>
                       {o.tds_percentage != null && o.tds_percentage !== '' && <><i /><span>TDS <em>{pct(o.tds_percentage)}%</em></span></>}
-                      {o.segment && <><i />{o.segment_code && <span className="sup-pick-opt__code">{o.segment_code}</span>}<span>{o.segment}</span></>}
+                      {o.segment && <><i /><span>{o.segment_code && <em>{o.segment_code}</em>} {o.segment}</span></>}
                     </span>
                   </span>
                   {type && <span className={`sup-map-svctype sup-map-svctype--${type.tone}`}><i />{type.label}</span>}

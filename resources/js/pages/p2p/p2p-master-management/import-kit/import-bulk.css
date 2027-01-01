@@ -261,21 +261,6 @@
 .ibp-isspop__list li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: #f87171; box-shadow: 0 0 0 2px rgba(248, 113, 113, .18); }
 .ibp-isspop__ft { flex: 0 0 auto; margin: 0; padding: 8px 12px; border-top: 1px solid #fde2e2; color: #6a869c; font-size: 10.5px; font-weight: 500; }
 
-/* "required" mark in the footer note */
-.ibp-chip {
-  flex: 0 0 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid #fecdd3;
-  border-radius: 50%;
-  background: #fff1f2;
-  color: #e11d48;
-}
-.ibp-chip svg { display: block; }
-
 @media (max-width: 720px) {
   .ibp-tabsrow { flex-wrap: wrap; }
   .ibp-hint { padding-bottom: 6px; }
@@ -294,7 +279,8 @@
 .ibp-pv { margin-top: 8px; overflow: hidden; border: 1px solid #d7eef4; border-radius: 14px; background: #fff; box-shadow: 0 10px 22px -20px rgba(8, 79, 99, .8); }
 /* Own GPU layer, so sideways scroll doesn't repaint the sticky labels and gradient headers. */
 .ibp-scroll { overflow: auto hidden; will-change: scroll-position; contain: paint; overscroll-behavior-x: contain; }
-.ibp-scroll--v { overflow: auto; max-height: 300px; }
+.ibp-scroll--v { overflow: auto; max-height: 300px; background: linear-gradient(#c9ebf2, #c9ebf2) 0 39px / 100% 1px no-repeat, linear-gradient(#f0fbfd, #f0fbfd) 0 0 / 100% 39px no-repeat, #fff; }
+.ibp-scroll--v::-webkit-scrollbar-track { margin-top: 40px; margin-bottom: 4px; }
 /* Slim scrollbars: Chrome ignores ::-webkit-scrollbar while scrollbar-width/-color are set (app.css
    sets them on *), so reset to auto; Firefox gets "thin" in the @supports block below. */
 :is(.ibp-scroll, .ibp-tw),
@@ -481,7 +467,6 @@
 [data-bs-theme="dark"] .ibp-drop.is-bad .ibp-errdl:hover:not(:disabled) { background: linear-gradient(140deg, #ef4444, #dc2626); border-color: #dc2626; color: #fff; }
 [data-bs-theme="dark"] .ibp-rtbl td small { color: #8fb1bf; }
 
-[data-bs-theme="dark"] .ibp-chip { border-color: rgba(251, 113, 133, .4); background: rgba(225, 29, 72, .14); color: #fda4af; }
 
 /* preview tabs */
 [data-bs-theme="dark"] .ibp-tabsrow { border-bottom-color: rgba(34, 211, 238, .14); }
@@ -490,6 +475,7 @@
 
 /* sheets */
 [data-bs-theme="dark"] .ibp-pv { border-color: rgba(34, 211, 238, .2); background: #0a161c; box-shadow: none; }
+[data-bs-theme="dark"] .ibp-scroll--v { background: linear-gradient(rgba(34, 211, 238, .16), rgba(34, 211, 238, .16)) 0 39px / 100% 1px no-repeat, linear-gradient(#0f2630, #0f2630) 0 0 / 100% 39px no-repeat, #0a161c; }
 [data-bs-theme="dark"] .ibp-band th { border-color: rgba(34, 211, 238, .16); background: linear-gradient(#10303c, #0d2a35); color: #67e8f9; }
 [data-bs-theme="dark"] :is(.ibp-band th em, .ibp-l, .ibp-ty, .ibp-code, .ibp-secchip, .ibp-req, .ibp-chip2) { border-color: rgba(34, 211, 238, .32); background: rgba(8, 145, 178, .14); color: #67e8f9; }
 [data-bs-theme="dark"] .ibp-hdr th { border-color: rgba(34, 211, 238, .12); border-bottom-color: rgba(34, 211, 238, .16); background: linear-gradient(#0f2630, #0c212a); }

@@ -88,7 +88,7 @@ const statusText = (r: LinkedRequest | Detail['row']) =>
 
 const NO_APPROVE_TIP = 'You need Approve permission on Payment Request Management to decide requests';
 
-const POPUP_LAYERS = '.spi-mdl-backdrop, .cgst-backdrop, .prd-detail-overlay, .prd-vault, .cev-overlay';
+const POPUP_LAYERS = '.spi-mdl-backdrop, .cgst-backdrop, .prd-detail-overlay, .prd-vault, .cev-overlay, .evv-ov';
 
 export default function PaymentRequestDetail({ requestId, onBack, onChanged }: {
   requestId: number;

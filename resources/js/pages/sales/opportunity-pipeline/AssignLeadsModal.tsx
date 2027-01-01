@@ -177,7 +177,7 @@ export default function AssignLeadsModal({ mode, leads, accountLabels, totalLead
           single fullPick flat softCode snug rows={5} menuClassName="so-asg-menu"
           options={options} selected={spId ? [spId] : []} onChange={v => put('sp', setPicked)(v[0] ?? '')}
           placeholder={<span className="so-asg-with-icon">{MasterIcon.user(14)}{loadingPeople ? 'Loading salespeople…' : 'Select salesperson'}</span>} loading={loadingPeople} disabled={busy}
-          groupTitle="Sales Team" groupHint="Department · Designation · Role" noun="member"
+          hideCount groupTitle={options.length ? `Sales Team · ${options.length} member${options.length === 1 ? '' : 's'}` : 'Sales Team'} groupHint="Department · Designation · Role" noun="member"
           searchPlaceholder="Search by name, code, department, designation or role"
         />
         {nobodyElse && (

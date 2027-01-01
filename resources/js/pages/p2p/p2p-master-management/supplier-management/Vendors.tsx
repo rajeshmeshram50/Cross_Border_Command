@@ -37,7 +37,7 @@ import { saveBlobResponse } from '../../../../utils/downloadFile';
 import { useBodyClass } from '../../../../utils/useBodyClass';
 import { serviceBucketOf, mapBooksOf, supplierTypesOf } from './serviceMapping';
 import { supplierCategory, CategoryChip } from './supplierCategory';
-import { typeTone, supplierTypeItems, supplierSegItems } from './supplierTypes';
+import { typeTone, supplierTypeItems, supplierSegItems, supplierContactItems } from './supplierTypes';
 
 const AddVendorModal = preloadable(() => import('./AddVendorModal'));
 const SupplierViewModal = preloadable(() => import('./SupplierViewModal'));
@@ -1031,7 +1031,7 @@ export default function Vendors() {
             value={kindTab}
             onChange={k => { setKindTab(k); setPage(1); }}
             tabs={SUPPLIER_KINDS.map(k => ({
-              key: k.key, label: k.label,
+              key: k.key, label: k.label, disabled: k.key === 'logistics',
               icon: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">{KIND_ICON[k.key]}</svg>,
               /* 0 until the counts arrive (never a dash). */
               count: kindCounts?.[k.key] ?? (k.key === 'all' && kindTab === 'all' ? total : 0),
@@ -1110,14 +1110,7 @@ export default function Vendors() {
         <Suspense fallback={null}>
           <PartyInfoPopup kind="contact" who="Supplier" code={contactsTarget.code} name={contactsTarget.companyName}
             domestic={!contactsTarget.country || contactsTarget.country === 'India'} segs={[]}
-            contacts={contactsTarget.contacts.map(c => ({
-              name: c.name, desig: c.desig, atype: '',
-              city: c.isPrimary ? real(contactsTarget.city) : '',
-              state: c.isPrimary ? real(contactsTarget.state) : '',
-              country: c.isPrimary ? contactsTarget.country ?? '' : '',
-              zip: c.isPrimary ? contactsTarget.pincode ?? '' : '',
-              phone: c.phone, email: c.email, wa: c.wa,
-            }))}
+            contacts={supplierContactItems(contactsTarget)}
             onClose={() => setContactsTarget(null)} />
         </Suspense>
       )}

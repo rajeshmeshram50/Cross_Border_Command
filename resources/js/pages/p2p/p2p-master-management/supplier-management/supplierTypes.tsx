@@ -1,4 +1,5 @@
 import type { MkTone } from '../../../../components/master-kit';
+import type { Vendor } from './Vendors';
 
 /* Supplier Type helpers for the list and View: kind, badge colour, group and Supplier Types popup rows. */
 
@@ -40,6 +41,19 @@ export type SupplierSegmentItem = { id?: number; name: string; code?: string | n
 
 /** The segment's code (SG-001): GET /vendors and GET /vendors/{id} send it on every segment. */
 export const segmentCodeOf = (g: SupplierSegmentItem): string | null => g.code || null;
+
+const real = (v?: string | null) => (v && v !== '—' ? v : '');
+
+/** The Contact Persons "+N" popup's rows; the supplier's address goes on the primary contact. */
+export const supplierContactItems = (v: Vendor) =>
+  v.contacts.map(c => ({
+    name: c.name, desig: c.desig, atype: '',
+    city: c.isPrimary ? real(v.city) : '',
+    state: c.isPrimary ? real(v.state) : '',
+    country: c.isPrimary ? v.country ?? '' : '',
+    zip: c.isPrimary ? v.pincode ?? '' : '',
+    phone: c.phone, email: c.email, wa: c.wa,
+  }));
 
 /** The Supplier Segments "+N" popup's rows: code, name and High / Low Regulatory. */
 export const supplierSegItems = (items: SupplierSegmentItem[]) =>

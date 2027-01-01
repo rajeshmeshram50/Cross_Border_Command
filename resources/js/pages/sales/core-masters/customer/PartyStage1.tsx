@@ -548,7 +548,7 @@ export function LocationSubModal({ editing, masters = NO_MASTERS, blankType = fa
               ) : (
                 <MasterInput type="tel" value={d.cpContact} onChange={e => set('cpContact', e.target.value)} placeholder={tx.phone ?? '7–15 digit mobile'} />
               )}</MasterField>
-              <MasterField label={tx.emailLabel} required error={errs.cpEmail}><MasterInput type="email" value={d.cpEmail} onChange={e => set('cpEmail', e.target.value)} placeholder={tx.email} /></MasterField>
+              <MasterField label={tx.emailLabel} required error={errs.cpEmail}><MasterInput type="email" value={d.cpEmail} onChange={e => set('cpEmail', e.target.value.toLowerCase())} placeholder={tx.email} /></MasterField>
               <MasterField label="WhatsApp Enabled?" required={!noAddress}>
                 <WaToggle value={d.cpWhatsapp} onChange={v => set('cpWhatsapp', v)} />
               </MasterField>
