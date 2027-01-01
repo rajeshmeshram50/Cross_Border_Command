@@ -471,6 +471,8 @@ html:root .so-wa-ticked { --mk-check-on-bg: color-mix(in srgb, #10b981 7%, var(-
 html:root .so-wa-consent { --mk-check-bg: #f6fdff; --mk-check-line: #cdeef5; --mk-check-style: dashed; }
 html:root .so-wa-reason { margin-top: 8px; font: 500 11px/1.4 var(--mk-font); color: var(--mk-muted); overflow-wrap: anywhere; }
 html:root .so-w-210 { width: 210px; }
+html:root .so-w-210.is-locked { cursor: not-allowed; }
+html:root .so-w-210.is-locked > * { pointer-events: none; }
 html:root .so-shp-rem { grid-column: span 2; }
 html:root .so-shp .mk-pop-hd__ico svg { animation: so-shp-truck 1.8s ease-in-out infinite; }
 html:root .so-shp .mk-pop-hd.is-form { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .9), transparent) -40% 100% / 40% 2px no-repeat, linear-gradient(120deg, #0b4f63, var(--mk-teal-700) 38%, var(--mk-teal-600) 70%, var(--mk-teal-400)); animation: so-shp-road 2.4s linear infinite; }

@@ -532,29 +532,26 @@ export default function SalesMatrixDetail() {
 
   const { user } = useAuth();
   const noEditRight = !!user && user.user_type !== 'super_admin' && !user.permissions?.['sales.workplace']?.can_edit;
-  const isReadOnlyLead = !!serverHeader.readOnly || noEditRight;
+  const closedLead = !!(location.state as { closedLead?: boolean } | null)?.closedLead;
+  const isReadOnlyLead = !!serverHeader.readOnly || noEditRight || closedLead;
   const onReadOnlyClick = useCallback(() => {
     toast.warning(
       'View only',
       noEditRight
         ? 'You do not have permission to edit opportunities. Ask your admin for the edit right on this module.'
+        : closedLead ? 'This lead is closed. You can view its journey, but not change it.'
         : 'This opportunity has been reassigned to another user. You can still follow its history and progress, but not change it.',
     );
-  }, [toast, noEditRight]);
+  }, [toast, noEditRight, closedLead]);
 
   const writeLocked   = isSigned || isReadOnlyLead;
   const onWriteLocked = isReadOnlyLead ? onReadOnlyClick : onLockedClick;
 
   const isPiSent     = !!serverHeader.piSentForSignatureAt;
-  const ownerLocked  = writeLocked || isPiSent;
-  const onOwnerLocked = useCallback(() => {
-    if (isReadOnlyLead) { onReadOnlyClick(); return; }
-    if (isSigned)       { onLockedClick();   return; }
-    toast.warning(
-      'Owner is fixed',
-      'The Proforma Invoice has been sent for signature, so this opportunity cannot be reassigned. Recall the PI first if the owner has to change.',
-    );
-  }, [isReadOnlyLead, isSigned, onReadOnlyClick, onLockedClick, toast]);
+  const viewOnlyText = isReadOnlyLead
+    ? (noEditRight ? 'You do not have permission to edit opportunities.' : closedLead ? 'This lead is closed.' : 'This opportunity is assigned to another user.')
+    : isSigned ? 'The PI is signed.' : undefined;
+  const ownerLockText = viewOnlyText ?? (isPiSent ? 'The PI has been sent for signature. Recall it first to change the owner.' : undefined);
 
   const header: OppHeaderData = {
     ...seedHeader,
@@ -608,7 +605,7 @@ export default function SalesMatrixDetail() {
     veil.addEventListener('wheel', onWheel, { passive: false });
   }, []);
 
-  const navStage = (n: StageNum) => navigate(`/sales/matrix/${encodeOppId(oppId)}/stage/${encodeStage(n)}`, { state: { oppId, stage: n } });
+  const navStage = (n: StageNum) => navigate(`/sales/matrix/${encodeOppId(oppId)}/stage/${encodeStage(n)}`, { state: { oppId, stage: n, ...(closedLead && { closedLead }) } });
 
   const requireSalespersonForSourcing = (): boolean => {
     if ((serverHeader.salespersonName ?? '').trim()) return true;
@@ -669,7 +666,7 @@ export default function SalesMatrixDetail() {
     navStage((stage + 1) as StageNum);
   };
 
-  const goBack = () => navigate('/sales/lead-worksheet');
+  const goBack = () => navigate(closedLead ? '/sales/closed-leads' : '/sales/lead-worksheet');
   const onFooterStep = (n: number) => (n === stage - 1 ? goPrev() : goToStage(n as StageNum));
 
   const openLeadPopup = (kind: 'activity' | 'details') => {
@@ -690,6 +687,10 @@ export default function SalesMatrixDetail() {
 
   const toggleKey = async () => {
     if (keySaving) return;
+    if (viewOnlyText) {
+      toast.info(isKeyOpportunity ? 'This is a Key Opportunity' : 'Not a Key Opportunity', `${viewOnlyText} The key status cannot be changed.`);
+      return;
+    }
     if (!resolvedLeadId) {
       toast.warning('No lead in context', 'Open this opportunity from the Lead Worksheet to mark it');
       return;
@@ -777,7 +778,7 @@ export default function SalesMatrixDetail() {
           code={header.oppId}
           sub={loading ? <Shimmer width={130} height={9} radius={4} /> : [isKeyOpportunity && 'Key Opportunity', leadKind].filter(Boolean).join(' · ') || 'Sales Opportunity'}
           steps={STAGES} current={stage} furthest={furthestStage} onStep={n => goToStage(n as StageNum)}
-          onClose={goBack} closeLabel="Close — back to Sales Opportunities"
+          onClose={goBack} closeLabel={`Close — back to ${closedLead ? 'Closed Leads' : 'Sales Opportunities'}`}
           refs={loading
             ? ['Opportunity ID', 'Lead Type & Source', 'Assigned To', 'Customer', 'Consignee', 'Country', 'Party Relation'].map(label => ({ label, value: <Shimmer width={72} height={11} radius={4} /> }))
             : [
@@ -798,11 +799,11 @@ export default function SalesMatrixDetail() {
             <ActionBtn icon={IconUser} label="Customer" onClick={() => setCustomerPickerOpen(true)} />
             <ActionBtn icon={IconHouse} label="Consignee" off={!serverHeader.customerId} offTitle="Map a customer first" onClick={onConsigneeClick} />
             <ActionBtn icon={IconPlus} label="Add New Product" off={writeLocked} onOff={onWriteLocked} onClick={() => setProductAddOpen(true)} />
-            <ActionBtn icon={IconBox} label="Product Directory" off={isSigned} onOff={onLockedClick} onClick={() => setProductDirectoryOpen(true)} />
-            <ActionBtn icon={IconSearch} label="Product Sourcing" off={writeLocked} onOff={onWriteLocked} onClick={() => setProductSourcingOpen(true)} />
-            <ActionBtn icon={IconDollar} label="Price Shared" off={writeLocked} onOff={onWriteLocked} onClick={() => setPriceSharedOpen(true)} />
-            <ActionBtn icon={IconOwner} label="Change Owner" off={ownerLocked} onOff={onOwnerLocked} onClick={openChangeOwner} />
-            <ActionBtn icon={IconStar} label="Key Opportunity" on={isKeyOpportunity} off={isReadOnlyLead} onOff={onReadOnlyClick} onClick={() => void toggleKey()} />
+            <ActionBtn icon={IconBox} label="Product Directory" onClick={() => setProductDirectoryOpen(true)} />
+            <ActionBtn icon={IconSearch} label="Product Sourcing" onClick={() => setProductSourcingOpen(true)} />
+            <ActionBtn icon={IconDollar} label="Price Shared" onClick={() => setPriceSharedOpen(true)} />
+            <ActionBtn icon={IconOwner} label="Change Owner" onClick={openChangeOwner} />
+            <ActionBtn icon={IconStar} label="Key Opportunity" on={isKeyOpportunity} onClick={() => void toggleKey()} />
             <ActionBtn icon={IconBell} label="Reminders" onClick={() => setRemindersOpen(true)} />
             <ActionBtn icon={IconCalendar} label="Meetings" onClick={() => setMeetingsOpen(true)} />
             <ActionBtn icon={IconMsg} label="Remark" count={serverHeader.badges?.remarks} onClick={() => setRemarksOpen(true)} />
@@ -929,7 +930,7 @@ export default function SalesMatrixDetail() {
               : `This opportunity is in ${serverHeader.lockedCurrency} — customers outside India only`}
           leadType={leadKind}
           linkedId={serverHeader.customerId ?? null}
-          lock={isReadOnlyLead ? (noEditRight ? 'View only — you do not have permission to edit opportunities.' : 'View only — this opportunity is assigned to another user.') : isSigned ? 'The PI is signed — the customer can no longer be changed.' : undefined}
+          lock={isReadOnlyLead ? (noEditRight ? 'View only — you do not have permission to edit opportunities.' : closedLead ? 'View only — this lead is closed.' : 'View only — this opportunity is assigned to another user.') : isSigned ? 'The PI is signed — the customer can no longer be changed.' : undefined}
           keepReason={customerWork ? `This opportunity already carries ${customerWork} for this customer.` : undefined}
           options={customerOpts}
           rowOf={value => customerRows[value] as CustomerRow | undefined}
@@ -996,7 +997,7 @@ export default function SalesMatrixDetail() {
         customerSegments={customerSegments}
         customerSegmentIds={customerSegmentIds}
         customerCountry={customerCountry}
-        readOnly={isReadOnlyLead}
+        viewOnly={viewOnlyText}
         onClose={() => setProductDirectoryOpen(false)}
         onChanged={() => setProductsTick(t => t + 1)}
       />
@@ -1004,7 +1005,7 @@ export default function SalesMatrixDetail() {
       {productSourcingOpen && (
         <MasterPopup formHeader width={1320} className="so-embed" icon={SEARCH_ICON} title={`Product Sourcing · ${header.oppId}`}
           sub="Set sourcing status, create RFQs and complete sourcing for the products of this opportunity." onClose={() => setProductSourcingOpen(false)}
-          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Changes apply to <b>{header.oppId}</b> and stay in sync with Stage 3</MasterPopupNote>}
+          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>{viewOnlyText ? <><b>View only</b> · {viewOnlyText}</> : <>Changes apply to <b>{header.oppId}</b> and stay in sync with Stage 3</>}</MasterPopupNote>}
           footer={<MasterPopupButton primary onClick={() => setProductSourcingOpen(false)}>{MasterIcon.check(14, 2.2)}Done</MasterPopupButton>}>
           <Stage3ProductSourcing
             header={header}
@@ -1022,7 +1023,7 @@ export default function SalesMatrixDetail() {
       {priceSharedOpen && (
         <MasterPopup formHeader width={1320} className="so-embed" icon={MasterIcon.dollar(22, 2)} title={`Price Shared · ${header.oppId}`}
           sub="Quote prices per product, view versioned history and share quotation PDFs." onClose={() => setPriceSharedOpen(false)}
-          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Changes apply to <b>{header.oppId}</b> and stay in sync with Stage 4</MasterPopupNote>}
+          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>{viewOnlyText ? <><b>View only</b> · {viewOnlyText}</> : <>Changes apply to <b>{header.oppId}</b> and stay in sync with Stage 4</>}</MasterPopupNote>}
           footer={<MasterPopupButton primary onClick={() => setPriceSharedOpen(false)}>{MasterIcon.check(14, 2.2)}Done</MasterPopupButton>}>
           <Stage4PriceShared
             header={header}
@@ -1031,14 +1032,14 @@ export default function SalesMatrixDetail() {
             priceRefreshTick={priceTick}
             onPricesChanged={() => setPriceTick(t => t + 1)}
             locked={isSigned}
-            readOnly={isReadOnlyLead}
+            readOnly={writeLocked}
             embedded
           />
         </MasterPopup>
       )}
 
       {changeOwnerOpen && leadRow && (
-        <AssignLeadsModal mode="single" leads={[leadRow]} accountLabels={[]} totalLeads={0} salespeople={salespeople ?? []} loadingPeople={!salespeople}
+        <AssignLeadsModal mode="single" leads={[leadRow]} accountLabels={[]} totalLeads={0} salespeople={salespeople ?? []} loadingPeople={!salespeople} viewOnly={ownerLockText}
           onSave={async id => { await api.put(`/sales/leads/${resolvedLeadId}`, { salesperson_id: id }); await reloadLead(); }}
           onClose={() => setChangeOwnerOpen(false)} onAssigned={() => setChangeOwnerOpen(false)} />
       )}
@@ -1100,6 +1101,7 @@ export default function SalesMatrixDetail() {
           oppId={header.oppId}
           refs={vaultRefs(leadVaultTarget.ownerType === 'consignee' ? leadVaultTarget : null)}
           scopeCustomerId={serverHeader.customerId}
+          readOnly={closedLead}
           onBack={leadVaultTarget.ownerType === 'consignee' ? () => setLeadVaultTarget(null) : undefined}
           onClose={closeVaults}
         />

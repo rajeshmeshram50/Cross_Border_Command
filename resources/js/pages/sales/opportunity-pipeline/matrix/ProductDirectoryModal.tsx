@@ -280,7 +280,7 @@ type Props = {
   oppId: string;
   leadType?: string;
   onClose: () => void;
-  readOnly?: boolean;
+  viewOnly?: string;
   onChanged?: () => void;
   leadStage?: number;
   customerSegments?: string[];
@@ -292,7 +292,7 @@ export default function ProductDirectoryModal(props: Props) {
   return props.open ? <ProductDirectory {...props} /> : null;
 }
 
-function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadStage, customerSegments, customerSegmentIds, customerCountry, readOnly = false }: Props) {
+function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadStage, customerSegments, customerSegmentIds, customerCountry, viewOnly }: Props) {
   const toast = useToast();
   const confirm = useConfirm();
   const [rows, setRows] = useState<DirectoryRow[]>([]);
@@ -363,13 +363,19 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
     setDraft(p => (p.currency === defaultCurrency || (!fixed && allowedCurrencies.some(c => c.code === p.currency.toUpperCase())) ? p : { ...p, currency: defaultCurrency }));
   }, [formOpen, switching, lockedCurrency, domestic, currencies, allowedCurrencies, defaultCurrency]);
 
+  const blocked = () => {
+    if (viewOnly) toast.warning('View only', `${viewOnly} Its products cannot be changed.`);
+    return !!viewOnly;
+  };
   const openLink = () => {
+    if (blocked()) return;
     setEditing(null);
     setErrors({});
     setDraft({ ...EMPTY_DRAFT, currency: defaultCurrency });
     setFormOpen(true);
   };
   const openEdit = (row: DirectoryRow) => {
+    if (blocked()) return;
     setEditing(row);
     setErrors({});
     setDraft({
@@ -469,6 +475,7 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
   };
 
   const unmap = (row: DirectoryRow) => {
+    if (blocked()) return;
     const reason = lockReason(row);
     if (reason) { toast.warning('Product is locked', reason); return; }
     void confirm({
@@ -496,17 +503,18 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
     return [
       { key: 'sr', label: 'Sr. No', width: 66, render: (_, i) => <MkSr n={start + i + 1} /> },
       c.product, c.segment, c.haz, c.cold, c.status, c.quantity, c.uom, c.target, c.currency,
-      ...(readOnly ? [] : [{
-        key: 'action', label: 'Action', width: 104, render: (r: DirectoryRow) => {
-          const reason = lockReason(r);
+      {
+        key: 'action', label: 'Action', width: 104, render: r => {
+          const closed = viewOnly && `View only — ${viewOnly}`;
+          const reason = closed || lockReason(r);
           return (
             <MkActions>
-              <MkAction icon={MasterIcon.edit(null)} label="Edit Product" onClick={() => openEdit(r)} />
+              <MkAction locked={!!viewOnly} icon={MasterIcon.edit(null)} label={closed || 'Edit Product'} onClick={() => openEdit(r)} />
               <MkAction soft locked={!!reason} icon={MasterIcon.trashBin(null)} label={reason || 'Unmap Product'} onClick={() => unmap(r)} />
             </MkActions>
           );
         },
-      }]),
+      },
     ];
   };
 
@@ -550,16 +558,16 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
     <>
       <MasterPopup formHeader width={1320} icon={MasterIcon.box(22, 2)} title={`Product Directory · ${oppId}`}
         sub={`${leadType ? `${leadType} — products` : 'Products'} linked to this opportunity from the Product Master.`} onClose={onClose}
-        footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Changes apply to <b>{oppId}</b></MasterPopupNote>}
+        footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>{viewOnly ? <><b>View only</b> · {viewOnly}</> : <>Changes apply to <b>{oppId}</b></>}</MasterPopupNote>}
         footer={<>
-          <MasterPopupButton onClick={onClose}>{readOnly ? 'Close' : 'Cancel'}</MasterPopupButton>
-          {!readOnly && <MasterPopupButton primary onClick={onClose}>{MasterIcon.check(14, 2.2)}Save Products</MasterPopupButton>}
+          <MasterPopupButton onClick={onClose}>{viewOnly ? 'Close' : 'Cancel'}</MasterPopupButton>
+          {!viewOnly && <MasterPopupButton primary onClick={onClose}>{MasterIcon.check(14, 2.2)}Save Products</MasterPopupButton>}
         </>}>
         <MasterMapCard icon={MasterIcon.tag(14)} cardTitle="Opportunity Products" cardSub="Products the customer is enquiring for, with quantity & target price"
-          action={!readOnly && <MasterPopupAction disabled={loading || !leadId} onClick={openLink}>{MasterIcon.plus(13, 2.4)}Link Product to {oppId}</MasterPopupAction>}
+          action={<MasterPopupAction disabled={loading || !leadId || !!viewOnly} onClick={openLink}>{MasterIcon.plus(13, 2.4)}Link Product to {oppId}</MasterPopupAction>}
           rows={rows} rowKey={r => r.id} columns={columns} loading={loading} skeleton={cols => <LeadTableSkeleton columns={cols} rows={3} />} unit={rows.length === 1 ? 'product' : 'products'}
           emptyClassName="so-blank" emptyTitle="No products linked yet"
-          emptyText={readOnly ? undefined : <>Use <strong>Link Product to {oppId}</strong> to add products from the Product Master with quantity, target price &amp; currency.</>} />
+          emptyText={viewOnly ? undefined : <>Use <strong>Link Product to {oppId}</strong> to add products from the Product Master with quantity, target price &amp; currency.</>} />
       </MasterPopup>
 
       {formOpen && (

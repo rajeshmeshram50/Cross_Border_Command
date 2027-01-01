@@ -30,7 +30,7 @@ const skippedText = (list: Skipped[]) => {
 type Match = { total: number; unassigned: number };
 type ListPage = { data?: { id: number; query_time: string | null }[]; pagination?: { total: number } };
 
-export default function AssignLeadsModal({ mode, leads, accountLabels, totalLeads, salespeople, loadingPeople, onAccountsOpen, onRemove, onSave, onClose, onAssigned }: {
+export default function AssignLeadsModal({ mode, leads, accountLabels, totalLeads, salespeople, loadingPeople, onAccountsOpen, onRemove, onSave, viewOnly, onClose, onAssigned }: {
   mode: AssignMode;
   leads: Lead[];
   accountLabels: string[];
@@ -40,6 +40,7 @@ export default function AssignLeadsModal({ mode, leads, accountLabels, totalLead
   onAccountsOpen?: () => void;
   onRemove?: (l: Lead) => void;
   onSave?: (salespersonId: number) => Promise<void>;
+  viewOnly?: string;
   onClose: () => void;
   onAssigned: () => void;
 }) {
@@ -115,7 +116,7 @@ export default function AssignLeadsModal({ mode, leads, accountLabels, totalLead
   };
 
   const submit = async () => {
-    if (busy) return;
+    if (busy || viewOnly) return;
     const next: Record<string, string> = {};
     if (mode === 'filters') {
       if (!account) next.account = 'Select an account';
@@ -176,11 +177,11 @@ export default function AssignLeadsModal({ mode, leads, accountLabels, totalLead
         <MasterPicker
           single fullPick flat softCode snug rows={5} menuClassName="so-asg-menu"
           options={options} selected={spId ? [spId] : []} onChange={v => put('sp', setPicked)(v[0] ?? '')}
-          placeholder={<span className="so-asg-with-icon">{MasterIcon.user(14)}{loadingPeople ? 'Loading salespeople…' : 'Select salesperson'}</span>} loading={loadingPeople} disabled={busy}
+          placeholder={<span className="so-asg-with-icon">{MasterIcon.user(14)}{loadingPeople ? 'Loading salespeople…' : (viewOnly && single?.owner) || 'Select salesperson'}</span>} loading={loadingPeople} disabled={busy || !!viewOnly}
           hideCount groupTitle={options.length ? `Sales Team · ${options.length} member${options.length === 1 ? '' : 's'}` : 'Sales Team'} groupHint="Department · Designation · Role" noun="member"
           searchPlaceholder="Search by name, code, department, designation or role"
         />
-        {nobodyElse && (
+        {nobodyElse && !viewOnly && (
           <MasterFieldNote tone="error">
             {salespeople.length
               ? 'This lead is already with the only Sales-department member in this branch. Add another person to the Sales department to reassign it.'
@@ -234,11 +235,12 @@ export default function AssignLeadsModal({ mode, leads, accountLabels, totalLead
       ) : undefined}
       footerStart={mode === 'filters'
         ? <MasterPopupNote icon={MasterIcon.info(13)}><span>Fields marked <MasterRequiredMark /> are required</span></MasterPopupNote>
+        : viewOnly ? <MasterPopupNote icon={MasterIcon.info(13)}><b>View only</b> · {viewOnly}</MasterPopupNote>
         : <MasterPopupNote icon={<MasterRequiredMark />}>Field is required</MasterPopupNote>}
       footer={(
         <>
-          <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
-          <MasterPopupButton primary busy={busy} disabled={loadingPeople || nobodyElse} onClick={() => void submit()}>
+          <MasterPopupButton onClick={onClose}>{viewOnly ? 'Close' : 'Cancel'}</MasterPopupButton>
+          <MasterPopupButton primary busy={busy} disabled={loadingPeople || nobodyElse || !!viewOnly} onClick={() => void submit()}>
             {!busy && assignIcon(14)}{busy ? 'Assigning…' : text.go}
           </MasterPopupButton>
         </>

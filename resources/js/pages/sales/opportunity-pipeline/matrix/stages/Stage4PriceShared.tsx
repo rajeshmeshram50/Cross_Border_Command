@@ -394,7 +394,7 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
         <MasterPopup formHeader width={1180} icon={historyIcon(22, 2)} title={`Quoted Price History · ${formatProductCode(historyOf.product_code) || '—'}`}
           sub={[historyOf.product_name, header.oppId, `${versionRows.length} version${versionRows.length === 1 ? '' : 's'} shared`].filter(Boolean).join(' · ')}
           onClose={() => setHistoryOf(null)}
-          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Quote a new price from the list to add the next version</MasterPopupNote>}
+          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>{frozen || 'Quote a new price from the list to add the next version'}</MasterPopupNote>}
           footer={<MasterPopupButton primary onClick={() => setHistoryOf(null)}>{MasterIcon.check(14, 2.6)}Done</MasterPopupButton>}>
           <MasterPopupCard icon={historyIcon(14)} title="Price Versions" count={versionRows.length} sub="Latest version on top · each version has its quotation PDF">
             <MasterPopupTableBox>

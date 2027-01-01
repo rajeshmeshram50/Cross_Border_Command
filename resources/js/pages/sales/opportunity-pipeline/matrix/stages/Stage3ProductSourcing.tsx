@@ -180,7 +180,8 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     if (rfq.id == null || opening) return;
     setOpening(rfq.key);
     try {
-      setReport(await rfqApi.get(rfq.id));
+      const row = await rfqApi.get(rfq.id);
+      setReport(frozen ? { ...row, canEdit: false } : row);
     } catch (e) {
       toast.error('Load failed', errorText(e, 'Could not open the RFQ'));
     } finally {
@@ -300,7 +301,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     return (
       <MkStack>
         <Tooltip label={lock} disabled={!lock}>
-          <div className="so-w-210">
+          <div className={lock ? 'so-w-210 is-locked' : 'so-w-210'}>
             <MasterPicker single flat hideCount searchable={false} rowIcon={false} noun="status" groupTitle="Sourcing Status" placeholder={r.sourcing_status ? DECISION_LABEL[r.sourcing_status] : 'Select status'}
               loading={savingIds.has(r.id)} disabled={!!lock || savingIds.size > 0}
               options={choices.map(value => ({ value, title: DECISION_LABEL[value] }))}
