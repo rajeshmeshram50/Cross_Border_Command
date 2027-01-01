@@ -12,12 +12,12 @@ import {
   MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
   MasterPopupCard, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
   MkSr, MkTwoLine, MkClip, MkLine, MkEntity, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterMapPopup, type MasterColumn,
-  MasterFormWait, MasterGstPicker, MasterIcon, MasterAutoInput, MasterFormGrid,
+  MasterFormWait, MasterGstPicker, MasterIcon, MasterAutoInput, MasterFormGrid, MasterChoices, MasterChoice,
 } from '../../../../components/master-kit';
 import type { SegmentForm } from './ProductSegmentQuickAdd';
 import { readProductMasterBundle, isProductMasterBundleJustFetched } from './productBundleCache';
 import {
-  fetchProduct, fetchProductBundle, fetchProductUsage, fetchVendorOptions, saveProductCore, saveProductSales, saveProductVendors, type ProductUsage,
+  fetchProduct, fetchProductBundle, fetchProductUsage, fetchVendorOptions, countVendorOptions, saveProductCore, saveProductSales, saveProductVendors, type ProductUsage,
 } from './productApi';
 import { createGstRate, createSegment, deleteGstRate, loadSegmentCodes, segmentReg } from '../masterDataApi';
 import { apiError } from '../../../../utils/apiError';
@@ -543,6 +543,27 @@ export default function AddProductModal(props: {
     }, vendorQ.trim() ? 250 : 0);
     return () => { alive = false; clearTimeout(t); };
   }, [vendorDraftOpen, vendorScope, segmentId, vendorQ, excludeKey, vendorFindTick, mergeVendorOpts]);
+
+  const [vendorCounts, setVendorCounts] = useState<Record<SupplierScope, number> | null>(null);
+  useEffect(() => {
+    if (!vendorMapGateOpen) return;
+    let alive = true;
+    setVendorCounts(null);
+    const base = { segment_id: segmentId || undefined, exclude: excludeKey || undefined };
+    Promise.all([countVendorOptions({ ...base, origin: 'domestic' }), countVendorOptions({ ...base, origin: 'international' })])
+      .then(([domestic, international]) => { if (alive) setVendorCounts({ domestic, international }); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [vendorMapGateOpen, segmentId, excludeKey]);
+  const vendorCountTag = (scope: SupplierScope) => <MkPill tone="cyan" dot>{vendorCounts ? `${vendorCounts[scope]} available` : 'Loading…'}</MkPill>;
+  const pickVendorScope = (scope: SupplierScope) => {
+    setVendorMapGateOpen(false);
+    setVendorScope(scope);
+    setVendorSelectedCode('');
+    setVendorPurchasePrice('');
+    setVendorFxRate('');
+    setVendorDraftOpen(true);
+  };
 
   // Map Supplier list: only suppliers that deal in this product's segment (plus the one being edited).
   const vendorPickOpts = useMemo(() => {
@@ -2112,23 +2133,21 @@ export default function AddProductModal(props: {
                   )}
 
                   {vendorMapGateOpen && (
-                    <Suspense fallback={<MasterFormWait />}>
-                      <SupplierScopeGate
-                        detailed
-                        zIndex={aboveFormZ}
-                        title="Map Existing Supplier"
-                        subtitle="Choose the supplier&rsquo;s origin to continue"
-                        onClose={() => setVendorMapGateOpen(false)}
-                        onChoose={(scope) => {
-                          setVendorMapGateOpen(false);
-                          setVendorScope(scope);
-                          setVendorSelectedCode('');
-                          setVendorPurchasePrice('');
-                          setVendorFxRate('');
-                          setVendorDraftOpen(true);
-                        }}
-                      />
-                    </Suspense>
+                    <MasterPopup formHeader width={940} zIndex={aboveFormZ} className="mk-mt-pop mk-stm mk-std apm-mapgate" icon={MasterIcon.userPlus(null)}
+                      title="Map Supplier"
+                      sub={<>Choose the supplier type for {name ? <b><MkClip text={name} max={40} /></b> : 'this product'}</>}
+                      onClose={() => setVendorMapGateOpen(false)}
+                      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Pick the supplier type to map from the Supplier Master</MasterPopupNote>}
+                      footer={<MasterPopupButton onClick={() => setVendorMapGateOpen(false)}>Cancel</MasterPopupButton>}>
+                      <MasterPopupCard icon={MasterIcon.userPlus(null)} title="Choose Supplier Type" sub="Is the supplier based in India or overseas? Pick one to continue">
+                        <MasterChoices>
+                          <MasterChoice icon={MasterIcon.flag(null)} tag={vendorCountTag('domestic')} title="Domestic Supplier" selected={false} onSelect={() => pickVendorScope('domestic')}
+                            desc="Supplier based in India — price in ₹ with GST applied." points={['Price in INR (₹)', 'GST % with CGST / SGST / IGST', 'State & GST state code']} />
+                          <MasterChoice icon={MasterIcon.globe(null)} tag={vendorCountTag('international')} title="International Supplier" selected={false} onSelect={() => pickVendorScope('international')}
+                            desc="Overseas supplier — price in its own currency, no GST charged." points={['Price in supplier currency', 'Exchange rate to INR', 'No GST — overseas supplier']} />
+                        </MasterChoices>
+                      </MasterPopupCard>
+                    </MasterPopup>
                   )}
 
                   {supplierAddScope !== null && (

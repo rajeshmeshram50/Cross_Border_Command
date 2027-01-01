@@ -741,3 +741,7 @@ body.apm-map-gate-open .supch-ov {
 [data-bs-theme="dark"] :is(.apm-modal, .apm-mv-pop) .mk-select .master-select-placeholder { color: #6b8f9c; }
 /* Read-only (locked) fields keep their lock icon: no focus fill on them. */
 [data-bs-theme="dark"] .apm-mv-pop .mk-input:focus:not([readonly]) { background-color: #0c1a22; box-shadow: 0 0 0 3px rgba(34, 211, 238, .18); }
+.apm-mapgate.mk-std .mk-choice__top { height: 50px; }
+.apm-mapgate.mk-std .mk-choice .mk-choice__top > .mk-choice__ico { width: 50px; height: 50px; }
+.apm-mapgate.mk-std .mk-choice .mk-choice__top > .mk-choice__ico > svg { width: 22px; height: 22px; }
+.apm-mapgate.mk-std .mk-choice .mk-choice__tag { height: auto; padding: 0; border: 0; background: none; box-shadow: none; }

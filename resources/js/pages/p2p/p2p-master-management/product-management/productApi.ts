@@ -30,6 +30,11 @@ export async function fetchVendorOptions<T>(params: VendorOptionParams): Promise
   return data?.data ?? [];
 }
 
+export async function countVendorOptions(params: Omit<VendorOptionParams, 'per_page' | 'ids'>): Promise<number> {
+  const { data } = await api.get<{ count?: number }>('/products/vendor-options', { params: { ...params, per_page: 1 } });
+  return Number(data?.count ?? 0) || 0;
+}
+
 /* ── List ── */
 
 export type ProductListParams = Record<string, unknown>;
