@@ -145,13 +145,15 @@ export function MasterSelectField({ menuClassName, ...rest }: ComponentProps<typ
   );
 }
 
-/** Price box: the currency picker and the amount in one frame. */
+/** Price box: the currency picker and the amount in one frame. Without `onCurrency` the currency is fixed. */
 export function MasterPriceInput({ currency, currencies, onCurrency, ...rest }: InputHTMLAttributes<HTMLInputElement> & {
-  currency: string; currencies: ComponentProps<typeof MasterSelect>['options']; onCurrency: (code: string) => void;
+  currency: string; currencies: ComponentProps<typeof MasterSelect>['options']; onCurrency?: (code: string) => void;
 }) {
   return (
     <div className="mk-price">
-      <MasterSelectField options={currencies} value={currency} onChange={v => { if (v) onCurrency(v); }} />
+      {onCurrency
+        ? <MasterSelectField options={currencies} value={currency} onChange={v => { if (v) onCurrency(v); }} />
+        : <span className="mk-price-code">{currency}</span>}
       <input inputMode="decimal" autoComplete="off" {...rest} />
     </div>
   );

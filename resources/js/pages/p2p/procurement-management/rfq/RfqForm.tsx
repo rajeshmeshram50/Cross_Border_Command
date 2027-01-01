@@ -29,7 +29,7 @@ const CURRENCY_OPTIONS = Object.entries(CURRENCIES).map(([value, name]) => ({ va
 
 type Props = {
   /** Create: products already chosen on another screen (Sales Matrix, Product Sourcing), instead of the deal's PI products. */
-  picks?: { itemId: number; qty: string }[];
+  picks?: { itemId: number; qty: string; currency?: string }[];
   path: RfqPath;
   /** Create: the shipment or opportunity it is linked to. */
   deal: Deal | null;
@@ -124,9 +124,9 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
       return;
     }
     pickRead.current = true;
-    const found = picks.flatMap(({ itemId, qty }): Line[] => {
+    const found = picks.flatMap(({ itemId, qty, currency: own }): Line[] => {
       const p = products.find(x => x.id === itemId);
-      return p ? [{ ...p, id: undefined, key: `i-${itemId}`, itemId, qty, price: '', currency }] : [];
+      return p ? [{ ...p, id: undefined, key: `i-${itemId}`, itemId, qty, price: '', currency: own || currency }] : [];
     });
     if (found.length < picks.length) toast.warning(`${count(picks.length - found.length, 'product')} left out`, 'Not in the Product Master of this branch.');
     setLines(found);
@@ -202,7 +202,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
     )) },
     { key: 'uom', label: 'UOM', width: 90, render: l => (l.uom ? <MkLine strong title={`${l.uom} (from the ${words.One} Master)`}>{l.uom}</MkLine> : <MkDash />) },
     { key: 'price', label: 'Target Price', width: 190, render: l => (l.takenBy ? <MkDash /> : (
-      <MasterPriceInput currency={l.currency} currencies={CURRENCY_OPTIONS} onCurrency={v => patch(l.key, { currency: v })} placeholder="Price" aria-label={`Target price of ${l.name || `the ${words.one}`}`} value={l.price} onChange={e => patch(l.key, { price: limitNum(e.target.value) })} />
+      <MasterPriceInput currency={l.currency} currencies={CURRENCY_OPTIONS} onCurrency={picks ? undefined : v => patch(l.key, { currency: v })} placeholder="Price" aria-label={`Target price of ${l.name || `the ${words.one}`}`} value={l.price} onChange={e => patch(l.key, { price: limitNum(e.target.value) })} />
     )) },
     { key: 'suppliers', label: 'Supplier Count', width: 78, render: l => <MkCount value={l.id ? l.suppliers : byId.get(l.itemId)?.suppliers ?? l.suppliers} label={isEdit && l.id ? 'Suppliers mapped in this RFQ' : `Suppliers mapped in the ${words.One} Master`} /> },
     { key: 'file', label: 'Attachment', width: 226, render: l => (l.takenBy ? <MkDash /> : <AttachmentField button="Attach File" c={l.clarity} name={l.name || `the ${words.one}`} onChange={clarity => patch(l.key, { clarity })} />) },

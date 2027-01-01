@@ -14,7 +14,7 @@ import type { Deal, RfqPath, RfqRow } from '../../../../p2p/procurement-manageme
 import { rfqApi } from '../../../../p2p/procurement-management/rfq/rfqApi';
 import { dmy } from '../../../../p2p/procurement-management/sourcing-tracker/format';
 import { useLookups } from '../../../../p2p/procurement-management/sourcing-tracker/useLookups';
-import { isActiveStatus, leadProductColumns, useProductMaster, type LeadProductBase } from '../ProductDirectoryModal';
+import { currencyCode, isActiveStatus, leadProductColumns, useProductMaster, type LeadProductBase } from '../ProductDirectoryModal';
 import type { StageProps } from './stageTypes';
 import VendorMappingsModal, { useVendorMappings } from './VendorMappingsModal';
 import '../../salesOpportunities.css';
@@ -32,7 +32,7 @@ type SourcingRow = LeadProductBase & {
   vendor_count: number;
 };
 type RfqRef = { key: string; id: number | null; code: string | null };
-type RfqPick = { itemId: number; qty: string };
+type RfqPick = { itemId: number; qty: string; currency?: string };
 type NewRfq = { path: RfqPath; deal: Deal; picks: RfqPick[] };
 
 type Tab = 'all' | 'required' | 'not_required';
@@ -53,7 +53,7 @@ const DECISION_LABEL: Record<Decision, string> = { required: 'Sourcing Required'
 const rfqOf = (r: SourcingRow): RfqRef | null => (r.rfq ? { key: `rfq-${r.rfq.id}`, id: r.rfq.id, code: r.rfq.code }
   : r.procurement_id != null ? { key: `proc-${r.procurement_id}`, id: null, code: null } : null);
 const madeText = (rfq: RfqRef) => (rfq.code ? `RFQ already created (${rfq.code})` : 'Sourcing already started');
-const toPick = (r: SourcingRow): RfqPick => ({ itemId: r.product_id, qty: Number(r.quantity) > 0 ? String(Number(r.quantity)) : '' });
+const toPick = (r: SourcingRow): RfqPick => ({ itemId: r.product_id, qty: Number(r.quantity) > 0 ? String(Number(r.quantity)) : '', currency: currencyCode(r.currency) || undefined });
 const products = (n: number) => `${n} product${n === 1 ? '' : 's'}`;
 const errorText = (e: any, fallback: string) => e?.response?.data?.message ?? fallback;
 

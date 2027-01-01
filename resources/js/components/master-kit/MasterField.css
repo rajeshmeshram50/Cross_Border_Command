@@ -450,6 +450,8 @@ html:not([data-bs-theme="dark"]) .mk-stm .mk-f__plus { background: linear-gradie
 .mk-price .mk-select .master-select-wrap .master-select-toggle { height: 28px; min-height: 28px; padding: 0 4px 0 8px; gap: 4px; border: 1px solid #bfe9f1; border-radius: 8px; background: #ecfeff; box-shadow: none; }
 .mk-price .mk-select .master-select-value-text { font-weight: 800; color: #0e7490; }
 .mk-price .mk-select .master-select-chev { width: 18px; height: 18px; flex-basis: 18px; background: none; }
+.mk-price-code { display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; height: 28px; padding: 0 8px; border: 1px solid #bfe9f1; border-radius: 8px; background: #ecfeff; font: 800 11.5px var(--mk-font); color: #0e7490; }
+[data-bs-theme="dark"] .mk-price-code { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .mk-price .mk-select .master-select-wrap .master-select-toggle { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }
 [data-bs-theme="dark"] .mk-price { background: var(--mk-d-field); border-color: var(--mk-d-field-line); }
 [data-bs-theme="dark"] .mk-price > input { color: #e2e8f0; }
