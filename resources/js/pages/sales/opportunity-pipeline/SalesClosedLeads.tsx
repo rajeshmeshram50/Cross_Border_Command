@@ -14,7 +14,7 @@ import { LeadTableSkeleton } from './leadMeta';
 import './qpi.css';
 import './salesOpportunities.css';
 
-type Scope = 'intl';
+type Scope = 'intl' | 'dom';
 
 type ShipmentRow = {
   id: number;
@@ -160,7 +160,7 @@ export default function SalesClosedLeads() {
     setLoading(true);
     setFailed(false);
     api.get<ListPayload>('/sales/shipment-orders', {
-      params: { type: 'international', page, per_page: rpp },
+      params: { type: scope === 'dom' ? 'domestic' : 'international', page, per_page: rpp },
     })
       .then(({ data }) => {
         if (!live) return;
@@ -177,7 +177,7 @@ export default function SalesClosedLeads() {
 
   const start = (page - 1) * rpp;
 
-  const w = (intl: number, _dom: number) => intl;
+  const w = (intl: number, dom: number) => (scope === 'intl' ? intl : dom);
   const columns: MasterColumn<ClosedLead>[] = [
     { key: 'sr', label: 'Sr. No', width: 67, render: (_, i) => <MkSr n={start + i + 1} /> },
     { key: 'ship', label: 'Shipment ID', width: w(99, 107), render: r => <MkCode code={r.shipment} date={r.shipmentDate} dateTitle="Shipment date" /> },
@@ -214,11 +214,17 @@ export default function SalesClosedLeads() {
         </MkEntity>
       ),
     },
-    { key: 'pol', label: 'Port of Loading', width: 307, align: 'left', render: r => portCell(r.loading, sv(ANCHOR, 16)) },
-    { key: 'pod', label: 'Port of Unloading', width: 287, align: 'left', render: r => portCell(r.unloading, sv(SHIP, 16)) },
-    { key: 'dest', label: 'Final Destination', width: 263, align: 'left', render: r => textCell(r.destination, sv(FLAG, 16)) },
-    { key: 'origin', label: 'Country of Origin', width: 135, align: 'left', render: r => textCell(r.origin, sv(P.globe, 16)) },
+    ...(scope === 'intl' ? [
+      { key: 'pol', label: 'Port of Loading', width: 307, align: 'left', render: r => portCell(r.loading, sv(ANCHOR, 16)) },
+      { key: 'pod', label: 'Port of Unloading', width: 287, align: 'left', render: r => portCell(r.unloading, sv(SHIP, 16)) },
+      { key: 'dest', label: 'Final Destination', width: 263, align: 'left', render: r => textCell(r.destination, sv(FLAG, 16)) },
+      { key: 'origin', label: 'Country of Origin', width: 135, align: 'left', render: r => textCell(r.origin, sv(P.globe, 16)) },
+    ] as MasterColumn<ClosedLead>[] : [
+      { key: 'deliver', label: 'Place of Delivery', width: 284, align: 'left', render: r => textCell(r.delivery, MasterIcon.mapPin(16)) },
+    ] as MasterColumn<ClosedLead>[]),
   ];
+
+  const scopeText = scope === 'dom' ? 'domestic' : 'international';
 
   return (
     <MasterPage className="qpi-root pty-grad so-closed">
@@ -228,6 +234,7 @@ export default function SalesClosedLeads() {
         <MasterToolbar tabs={(
           <MasterTabs<Scope> ariaLabel="Closed lead type" value={scope} onChange={v => { setScope(v); setPage(1); }} tabs={[
             { key: 'intl', label: 'International Closed Leads', icon: sv(P.globe, 15), count: counts.international },
+            { key: 'dom', label: 'Domestic Closed Leads', icon: MasterIcon.home(15, 2.2), count: counts.domestic },
           ]} />
         )} />
         <MasterScrollArea>
@@ -237,7 +244,7 @@ export default function SalesClosedLeads() {
                 <MasterListEmptyAction onClick={() => setTick(t => t + 1)}>Try Again</MasterListEmptyAction>
               </MasterListEmpty>
             ) : !rows.length ? (
-              <MasterListEmpty icon={MasterIcon.box(30)} title={`No international closed leads yet`}>
+              <MasterListEmpty icon={MasterIcon.box(30)} title={`No ${scopeText} closed leads yet`}>
                 Leads appear here once a Shipment ID is created in the last stage of the Sales Lead Journey.
               </MasterListEmpty>
             ) : <MasterTable columns={columns} rows={rows} rowKey={r => r.id} empty="" />}
