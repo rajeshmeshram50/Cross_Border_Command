@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { saveAs } from 'file-saver';
 import api from '../../../api';
+import { useToast } from '../../../contexts/ToastContext';
 import { formatDmy } from '../../../utils/formatDmy';
 import { money2In } from '../../../utils/currency';
 import { encodeOppId, encodeStage } from '../../../utils/oppCrypto';
@@ -13,6 +15,7 @@ import { sv, P } from '../core-masters/PartyListKit';
 import { QpiParty, QpiCurrency } from './QpiCells';
 import { displayCurrency, docCode, ROWS_PER_PAGE } from './qpiConfig';
 import { LeadTableSkeleton } from './leadMeta';
+import { fetchSignedPdf } from './salesDocActions';
 import ClosedLeadVault from './ClosedLeadVault';
 import Stage3ProductSourcing from './matrix/stages/Stage3ProductSourcing';
 import './qpi.css';
@@ -41,6 +44,8 @@ type ShipmentRow = {
   grand_total: string | number | null;
   currency: string | null;
   products_count: number;
+  pi_sign_status: string | null;
+  pi_signature_request_id: number | null;
   doc_type: string | null;
   shipping_liability: string | null;
   cold_chain: boolean;
@@ -77,6 +82,8 @@ export type ClosedLead = {
   salesperson: string;
   salesRole: string;
   products: number;
+  signStatus: string;
+  signedId: number | null;
   value: number | null;
   currency: string;
   liability: string;
@@ -96,6 +103,7 @@ const ANCHOR = <><circle cx="12" cy="5" r="3" /><line x1="12" y1="22" x2="12" y2
 const SHIP = <><path d="M2 20a2.4 2.4 0 0 0 2 1 2.4 2.4 0 0 0 2-1 2.4 2.4 0 0 1 2-1 2.4 2.4 0 0 1 2 1 2.4 2.4 0 0 0 2 1 2.4 2.4 0 0 0 2-1 2.4 2.4 0 0 1 2-1 2.4 2.4 0 0 1 2 1 2.4 2.4 0 0 0 2 1 2.4 2.4 0 0 0 2-1" /><path d="M19.38 20A11.6 11.6 0 0 0 21 14l-9-4-9 4c0 2.9.94 5.34 2.81 7.76" /><path d="M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6" /><path d="M12 10v4" /><path d="M12 2v3" /></>;
 const SNOW = <><line x1="12" y1="2" x2="12" y2="22" /><path d="M17 5l-5 3-5-3" /><path d="M17 19l-5-3-5 3" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M5 7l3 5-3 5" /><path d="M19 7l-3 5 3 5" /></>;
 const ROUTE = <><circle cx="6" cy="19" r="3" /><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" /><circle cx="18" cy="5" r="3" /></>;
+const FILE_DOWN = <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><polyline points="9 14 12 17 15 14" /><line x1="12" y1="11" x2="12" y2="17" /></>;
 const FLAG = <><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></>;
 const SELLER = <><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><polyline points="17 11 19 13 23 9" /></>;
 const ROLE = <><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></>;
@@ -103,6 +111,11 @@ const SEARCH = sv(<><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16
 
 const day = (iso: string | null) => (iso ? formatDmy(new Date(iso)) : '');
 const placeOf = (v: string | null) => (v ?? '').split(', ').filter((part, i, all) => part !== all[i - 1]).join(', ');
+const UNSIGNED: Record<string, string> = {
+  Pending: 'Signed PI not available · signature pending',
+  Declined: 'Signed PI not available · signature declined',
+  Recalled: 'Signed PI not available · signature request recalled',
+};
 const splitCode = (v: string): [string, string] => {
   const m = v.match(/^(\S+)\s+[–—-]\s+(.+)$/);
   return m ? [m[1], m[2]] : ['', v];
@@ -126,6 +139,8 @@ const toRow = (s: ShipmentRow): ClosedLead => {
     salesperson: s.salesperson_name ?? '',
     salesRole: s.salesperson_role ?? '',
     products: s.products_count ?? 0,
+    signStatus: s.pi_sign_status ?? '',
+    signedId: s.pi_signature_request_id ?? null,
     value: s.grand_total != null && s.grand_total !== '' ? Number(s.grand_total) : null,
     currency: displayCurrency(s.currency, s.doc_type),
     liability: s.shipping_liability ?? '',
@@ -151,6 +166,7 @@ const portCell = (value: string, icon: ReactNode) => {
 const textCell = (value: string, icon: ReactNode) => (value ? <MkEntity icon={icon} title={value} fit /> : <MkDash />);
 
 export default function SalesClosedLeads() {
+  const toast = useToast();
   const navigate = useNavigate();
   const [scope, setScope] = useState<Scope>('intl');
   const [q, setQ] = useState('');
@@ -164,6 +180,7 @@ export default function SalesClosedLeads() {
   const [tick, setTick] = useState(0);
   const [productsOf, setProductsOf] = useState<ClosedLead | null>(null);
   const [vaultOf, setVaultOf] = useState<ClosedLead | null>(null);
+  const [downloading, setDownloading] = useState<number | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -189,6 +206,18 @@ export default function SalesClosedLeads() {
 
   const openJourney = (r: ClosedLead) =>
     navigate(`/sales/matrix/${encodeOppId(r.oppId)}/stage/${encodeStage(1)}`, { state: { oppId: r.oppId, stage: 1, closedLead: true } });
+
+  const downloadSigned = async (r: ClosedLead) => {
+    if (downloading != null || !r.signedId) return;
+    setDownloading(r.id);
+    try {
+      saveAs(await fetchSignedPdf(r.signedId, 'download'), `${r.piNo.replace(/\//g, '-')}-signed.pdf`);
+    } catch {
+      toast.error('Download failed', `Could not download the signed PI ${r.piNo}.`);
+    } finally {
+      setDownloading(null);
+    }
+  };
 
   const w = (intl: number, dom: number) => (scope === 'intl' ? intl : dom);
   const columns: MasterColumn<ClosedLead>[] = [
@@ -242,6 +271,7 @@ export default function SalesClosedLeads() {
           <MkAction icon={sv(ROUTE, 14)} label="View Sales Lead Journey" onClick={() => openJourney(r)} />
           <MkAction soft icon={MasterIcon.box(14)} label="Product Details" disabled={!r.leadId} onClick={() => setProductsOf(r)} />
           <MkAction soft icon={sv(P.shieldChk, 14)} label="Lead Evidence Vault" disabled={!r.leadId} onClick={() => setVaultOf(r)} />
+          <MkAction soft icon={sv(FILE_DOWN, 14)} label={r.signedId ? 'Download Signed PI' : UNSIGNED[r.signStatus] ?? 'Signed PI not available · not sent for signature'} disabled={!r.signedId} busy={downloading === r.id} onClick={() => void downloadSigned(r)} />
         </MkActions>
       ),
     },
