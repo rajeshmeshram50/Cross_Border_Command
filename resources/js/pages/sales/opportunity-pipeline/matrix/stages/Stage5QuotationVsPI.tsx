@@ -167,6 +167,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
   const [sigSendFor, setSigSendFor] = useState<Pick<ComponentProps<typeof SendForSignature>, 'target' | 'deal'> | null>(null);
   const [sigByRow, setSigByRow] = useState<Record<string, SigStatusRow>>({});
   const [sigLoaded, setSigLoaded] = useState(false);
+  const [sentPis, setSentPis] = useState<number[] | 'error' | null>(null);
   const [trackerFor, setTrackerFor] = useState<{ sigId: number; code: string } | null>(null);
 
   const [createQtOpen, setCreateQtOpen]     = useState(false);
@@ -213,9 +214,15 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
     if (!leadId) return;
     try {
       const r = await api.get<{ status: boolean; data: any[] }>('/clm/signature-requests', {
-        params: { lead_id: leadId, document_type: docTypeParam(docType), sync: sync ? 1 : 0 },
+        params: sync ? { lead_id: leadId, document_type: docTypeParam(docType), sync: 1 } : { lead_id: leadId, sync: 0 },
       });
-      const rows = Array.isArray(r.data?.data) ? r.data.data : [];
+      const all = Array.isArray(r.data?.data) ? r.data.data : [];
+      const rows = all.filter((row: any) => row.document_type === docTypeParam(docType));
+      if (!sync || docType === 'pi') {
+        setSentPis(all
+          .filter((row: any) => row.document_type === 'proforma_invoice' && ['inprogress', 'completed'].includes(String(row.status ?? '').toLowerCase()))
+          .map((row: any) => Number(row.trade_doc_id ?? row.trade_doc_ids?.[0])));
+      }
       const map: Record<string, SigStatusRow> = {};
       rows.forEach((row: any) => {
         const did = row.trade_doc_id ?? (Array.isArray(row.trade_doc_ids) ? row.trade_doc_ids[0] : null);
@@ -226,7 +233,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
         }
       });
       setSigByRow(map);
-    } catch {  }
+    } catch { setSentPis(p => p ?? 'error'); }
     finally { setSigLoaded(true); }
   }, [leadId, docType]);
 
@@ -412,6 +419,11 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
   };
 
   const livePi = useMemo(() => pis.find(p => (p.status ?? '').toLowerCase() !== 'cancelled') ?? null, [pis]);
+  const nextBlocked = readOnly || !leadId || (header.leadStageId ?? 1) >= 6 ? ''
+    : loading || sentPis === null ? 'Checking the PI signing status…'
+    : !livePi ? 'Create a Proforma Invoice and send it for signature to continue'
+    : sentPis !== 'error' && !sentPis.includes(livePi.id) ? `Send ${livePi.code ?? 'the Proforma Invoice'} for signature to continue`
+    : '';
   const anyActing = actingId !== null;
   const tableBusy = loading || !sigLoaded;
 
@@ -639,7 +651,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
       </div>
 
       {footAction && createPortal(
-        <MasterHeaderButton busy={advancing} onClick={() => void onSaveAndNext()}>
+        <MasterHeaderButton busy={advancing} disabled={!!nextBlocked} title={nextBlocked || undefined} onClick={() => void onSaveAndNext()}>
           {advancing && <span className="mk-spin" aria-hidden="true" />}{advancing ? 'Advancing…' : <>Save &amp; Next{MasterIcon.chevronRight(13, 2.6)}</>}
         </MasterHeaderButton>,
         footAction,
