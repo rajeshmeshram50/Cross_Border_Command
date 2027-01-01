@@ -57,18 +57,6 @@ type DirectoryRow = LeadProductBase & {
 
 type CurrencyOpt = { code: string; name: string | null };
 
-const CURRENCIES_FALLBACK: CurrencyOpt[] = [
-  { code: 'USD', name: 'US Dollar' },
-  { code: 'INR', name: 'Indian Rupee' },
-  { code: 'EUR', name: 'Euro' },
-  { code: 'GBP', name: 'British Pound' },
-  { code: 'AED', name: 'UAE Dirham' },
-  { code: 'SGD', name: 'Singapore Dollar' },
-  { code: 'AUD', name: 'Australian Dollar' },
-  { code: 'CNY', name: 'Chinese Yuan' },
-  { code: 'JPY', name: 'Japanese Yen' },
-];
-
 const CURRENCY_SYMBOLS: Record<string, string> = {
   USD: '$', INR: '₹', EUR: '€', GBP: '£', JPY: '¥', CNY: '¥', AUD: 'A$', SGD: 'S$', CAD: 'C$',
 };
@@ -264,7 +252,7 @@ export function leadProductColumns<R extends LeadProductBase>(info: Map<number, 
 }
 
 type Draft = { product_id: number | null; currency: string; quantity: string; target_price: string; notes: string };
-const EMPTY_DRAFT: Draft = { product_id: null, currency: 'USD', quantity: '', target_price: '', notes: '' };
+const EMPTY_DRAFT: Draft = { product_id: null, currency: '', quantity: '', target_price: '', notes: '' };
 type DraftErrors = { product?: string; quantity?: string; target_price?: string; currency?: string };
 
 const decimalError = (raw: string, what: string) => {
@@ -306,7 +294,7 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
   const confirm = useConfirm();
   const [rows, setRows] = useState<DirectoryRow[]>([]);
   const [loading, setLoading] = useState(!!leadId);
-  const [currencies, setCurrencies] = useState<CurrencyOpt[]>([]);
+  const [currencies, setCurrencies] = useState<CurrencyOpt[] | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<DirectoryRow | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -340,10 +328,14 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
           .filter(r => ['', 'active', '1', 'true'].includes(String(r.status ?? '').toLowerCase()))
           .map(r => ({ code: String(r.code ?? '').toUpperCase(), name: r.name ?? null }))
           .filter(c => c.code);
-        setCurrencies(list.length ? list : CURRENCIES_FALLBACK);
+        setCurrencies(list);
       })
-      .catch(() => setCurrencies(CURRENCIES_FALLBACK));
-  }, [formOpen]);
+      .catch(() => {
+        currenciesAsked.current = false;
+        setCurrencies([]);
+        toast.error('Load failed', 'Could not load the currency master');
+      });
+  }, [formOpen, toast]);
 
   const lockedCurrency = useMemo(() => {
     const row = rows.find(r => r.currency);
@@ -352,32 +344,26 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
   const domestic = isIndia(customerCountry);
   const hasCountry = !!(customerCountry ?? '').trim();
   const allowedCurrencies = useMemo(
-    () => (hasCountry ? currencies.filter(c => (c.code === 'INR') === domestic) : currencies),
+    () => (hasCountry ? (currencies ?? []).filter(c => (c.code === 'INR') === domestic) : currencies ?? []),
     [currencies, hasCountry, domestic],
   );
-  const switching = !!editing && !hasCountry;
+  const onlyProduct = !!editing && rows.length === 1 && !domestic && !editing.used_in_documents?.length;
+  const switching = !!editing && (!hasCountry || onlyProduct);
   const canPickCurrency = switching || (!lockedCurrency && !domestic);
 
-  const defaultCurrency = () => {
-    if (lockedCurrency) return lockedCurrency;
-    if (domestic) return 'INR';
-    return hasCountry ? allowedCurrencies[0]?.code ?? EMPTY_DRAFT.currency : EMPTY_DRAFT.currency;
-  };
+  const defaultCurrency = lockedCurrency || (domestic ? 'INR' : allowedCurrencies.find(c => c.code === 'USD')?.code ?? '');
 
   useEffect(() => {
     if (switching) return;
-    if (lockedCurrency) {
-      setDraft(p => (p.currency === lockedCurrency ? p : { ...p, currency: lockedCurrency }));
-      return;
-    }
-    if (!hasCountry || !allowedCurrencies.length) return;
-    setDraft(p => (allowedCurrencies.some(c => c.code === p.currency.toUpperCase()) ? p : { ...p, currency: allowedCurrencies[0].code }));
-  }, [formOpen, switching, lockedCurrency, hasCountry, allowedCurrencies]);
+    const fixed = !!lockedCurrency || domestic;
+    if (!fixed && !currencies) return;
+    setDraft(p => (p.currency === defaultCurrency || (!fixed && allowedCurrencies.some(c => c.code === p.currency.toUpperCase())) ? p : { ...p, currency: defaultCurrency }));
+  }, [formOpen, switching, lockedCurrency, domestic, currencies, allowedCurrencies, defaultCurrency]);
 
   const openLink = () => {
     setEditing(null);
     setErrors({});
-    setDraft({ ...EMPTY_DRAFT, currency: defaultCurrency() });
+    setDraft({ ...EMPTY_DRAFT, currency: defaultCurrency });
     setFormOpen(true);
   };
   const openEdit = (row: DirectoryRow) => {
@@ -405,7 +391,7 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
       product: draft.product_id ? undefined : 'Select a product first.',
       quantity: decimalError(draft.quantity, 'quantity'),
       target_price: decimalError(draft.target_price, 'target price'),
-      currency: draft.currency ? undefined : 'Select a currency.',
+      currency: draft.currency ? undefined : currencies && !allowedCurrencies.length ? 'Add a currency in the Currency master first.' : 'Select a currency.',
     };
     setErrors(errs);
     if (Object.values(errs).some(Boolean)) {
@@ -423,7 +409,8 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
       if (editing) {
         const code = draft.currency.toUpperCase();
         const cascade = rows.some(r => r.id !== editing.id && r.currency && String(r.currency).toUpperCase() !== code);
-        if (cascade) {
+        const relabel = !cascade && !!editing.has_shared_price && !!editing.currency && editing.currency.toUpperCase() !== code;
+        if (cascade || relabel) {
           const ok = await confirm({
             title: `Switch to ${code}?`,
             tone: 'warning',
@@ -431,8 +418,8 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
             cancelLabel: 'Cancel',
             message: (
               <>
-                Changing the currency applies <strong>{code}</strong> to all products — only the label changes, amounts aren't converted.
-                {(leadStage ?? 1) >= 4 && <><br />Already-shared prices will be re-labelled too.</>}
+                Changing the currency applies <strong>{code}</strong> to {relabel ? 'this product' : 'all products'} — only the label changes, amounts aren't converted.
+                {(relabel || (leadStage ?? 1) >= 4) && <><br />Already-shared prices will be re-labelled too.</>}
               </>
             ),
           });
@@ -611,7 +598,7 @@ function ProductDirectory({ leadId, oppId, leadType, onClose, onChanged, leadSta
                   <div className="smd-ov">
                     <div className="smd-ov__cur">
                     <MasterPicker single flat snug softCode codeLead hideCount rowIcon={false} menuStart menuMinWidth={250} rows={6} menuClassName="smd-ov-menu" noun="currency" groupTitle="Currency"
-                      placeholder="Currency" searchPlaceholder="Search currency" loading={!currencies.length}
+                      placeholder="Currency" searchPlaceholder="Search currency" loading={!currencies}
                       options={(allowedCurrencies.some(c => c.code === draft.currency) || !draft.currency ? allowedCurrencies : [{ code: draft.currency, name: null }, ...allowedCurrencies])
                         .map(c => ({ value: c.code, title: c.name || c.code, code: c.code }))}
                       selected={draft.currency ? [draft.currency] : []}
