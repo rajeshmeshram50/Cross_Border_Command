@@ -193,6 +193,7 @@ html[data-bs-theme="dark"] .smd-ov .mk-pick__trig, html[data-bs-theme="dark"] .s
 html[data-bs-theme="dark"] .smd-ov .mk-pick__trig:is(:hover, .is-open):not(:disabled) { border-color: var(--mk-teal-400); background: rgba(34, 211, 238, .18); }
 html[data-bs-theme="dark"] .smd-ov-menu.mk-pick__menu { --mk-pick-ink: #e2f3f7; }
 html[data-bs-theme="dark"] .smd-ov-menu .mk-pick__opt.is-on .mk-pick__t > b { color: var(--mk-label); }
+html[data-bs-theme="dark"] .smd-ov:has(> .mk-input:disabled) { border-color: rgba(34, 211, 238, .12); background: rgba(255, 255, 255, .03); }
 html[data-bs-theme="dark"] .smd-bp-menu.mk-pick__menu { --mk-pick-ink: #e2f3f7; }
 html[data-bs-theme="dark"] .smd-bp-menu .mk-pick__opt.is-on .mk-pick__t > b, html[data-bs-theme="dark"] .smd-bp-menu .mk-pick__end svg { color: var(--mk-label); }
 html[data-bs-theme="dark"] .smd-bp-menu .mk-pick__opt:has(.is-cal)::before { border-color: rgba(34, 211, 238, .16); }
