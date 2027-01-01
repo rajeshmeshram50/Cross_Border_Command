@@ -291,6 +291,9 @@ html:root[data-bs-theme="dark"] .so-asg-sum-sub { color: #a3bfcb; }
 html:root:not([data-bs-theme="dark"]) .so-page .evv-stat__status > i { background: var(--c1); box-shadow: none; }
 html:root:not([data-bs-theme="dark"]) .so-page .evv-stat__status.is-bad > i { background: #be123c; }
 html:root .so-page .evv-stat > .evv-stat__glow { display: none; }
+html:root:not([data-bs-theme="dark"]) .so-page .evv-stat__ring { stroke-opacity: 1; }
+html:root:not([data-bs-theme="dark"]) .so-page .evv-stat__cap { color: #8aa5b2; }
+html:root:not([data-bs-theme="dark"]) .so-page .evv-stat__split > span.is-pd b { color: #e11d48; }
 html:root .so-asd-person { position: relative; min-width: 0; }
 html:root:not([data-bs-theme="dark"]) .so-asd-person .mk-subline { font-size: 11px; color: #5b7489; }
 html:root:not([data-bs-theme="dark"]) .so-asd-person .mk-subline > svg { color: #22b8cf; }
