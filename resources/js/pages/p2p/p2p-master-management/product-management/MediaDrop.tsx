@@ -45,7 +45,7 @@ function EmptyDrop({ boxRef, open, toggle, hint, sub }: {
 export type MediaImage = { key: string; src?: string; name?: string };
 
 /** Image thumbnails with set-main / remove, a "+N" tile opening all of them, and an Add tile. */
-export function ImageDrop({ label, items, mainIndex = -1, mainSub, onRemove, onMakeMain, hint, sub, accept, camera, onPick }: PickProps & {
+export function ImageDrop({ label, items, mainIndex = -1, mainSub, onRemove, onMakeMain, hint, sub, accept, camera, onPick, max, maxText }: PickProps & {
   /** Title of the all-images popup. */
   label: string;
   items: MediaImage[];
@@ -57,12 +57,16 @@ export function ImageDrop({ label, items, mainIndex = -1, mainSub, onRemove, onM
   onMakeMain?: (index: number) => void;
   hint: string;
   sub?: string;
+  max?: number;
+  maxText?: string;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [pickOpen, setPickOpen] = useState(false);
   const toggle = () => setPickOpen(o => !o);
   const [showAll, setShowAll] = useState(false);
   const total = items.length;
+  const full = max != null && total >= max;
+  useEffect(() => { if (full) setPickOpen(false); }, [full]);
   useEffect(() => { if (!total) setShowAll(false); }, [total]);
 
   // As many 58px tiles (8px apart) as the row has room for; the last one turns into "+N".
@@ -115,11 +119,14 @@ export function ImageDrop({ label, items, mainIndex = -1, mainSub, onRemove, onM
               )}
             </div>
             <div className="apm-thumbs-side">
-              <span className="apm-th-add" title="Add more images" role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={pickOpen}
-                onClick={e => { e.stopPropagation(); toggle(); }} onKeyDown={toggleKeys(toggle)}>
-                {MasterIcon.plus(14, 2.4)}
-                <small>Add</small>
-              </span>
+              <Tooltip label={maxText ?? `Up to ${max} images`} disabled={!full}>
+                <span className={`apm-th-add${full ? ' is-off' : ''}`} title={full ? undefined : 'Add more images'} role="button" tabIndex={full ? -1 : 0}
+                  aria-haspopup="menu" aria-expanded={pickOpen} aria-disabled={full || undefined}
+                  onClick={e => { e.stopPropagation(); if (!full) toggle(); }} onKeyDown={full ? undefined : toggleKeys(toggle)}>
+                  {MasterIcon.plus(14, 2.4)}
+                  <small>Add</small>
+                </span>
+              </Tooltip>
             </div>
           </div>
         </div>

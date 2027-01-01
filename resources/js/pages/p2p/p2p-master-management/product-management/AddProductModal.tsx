@@ -150,6 +150,8 @@ const INTL_CURRENCIES = ['USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CNY', 'AUD',
 /* ── Map Product Suppliers popup (the kit MasterMapPopup, Figma 1100px) ── */
 /* The segment-change popup lists the same suppliers plus a Type column, so it is wider. */
 const SEG_GATE_W = 1220;
+const IMG_MAX = 10;
+const IMG_MAX_TEXT = `You can add up to ${IMG_MAX} product images.`;
 const MAP_DEL = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4h6v2" /></svg>
 );
@@ -648,7 +650,11 @@ export default function AddProductModal(props: {
 
   // One images box: the first image is the primary, the rest are secondary.
   const onImagesUpload = (picked: File[]) => {
-    const files = picked.filter(validateImageFile);
+    const room = IMG_MAX - ((primaryPreview ? 1 : 0) + secondaryPreviews.length);
+    const valid = picked.filter(validateImageFile);
+    if (!valid.length) return;
+    if (valid.length > room) toast.warning(room > 0 ? `Only ${room} more image${room !== 1 ? 's' : ''} added` : 'Image limit reached', IMG_MAX_TEXT);
+    const files = valid.slice(0, Math.max(0, room));
     if (!files.length) return;
     let rest = files;
     if (!primaryPreview) {
@@ -1721,6 +1727,8 @@ export default function AddProductModal(props: {
                         mainSub="The first image is the main product image"
                         accept=".png,.jpg,.jpeg,.jfif,.jpe,.pjpeg,image/png,image/jpeg,image/pjpeg"
                         camera={{ title: 'Product images', subject: 'the product', namePrefix: 'product-image' }}
+                        max={IMG_MAX}
+                        maxText={IMG_MAX_TEXT}
                         onPick={onImagesUpload}
                         onRemove={removeImage}
                         onMakeMain={makeMainImage}

@@ -163,7 +163,8 @@
 .apm-th-add small { font: 800 8.5px/1 var(--font-sans); letter-spacing: .04em; text-transform: uppercase; }
 /* With images, only the Add tile opens the upload menu. */
 .apm-dropzone.has-imgs { cursor: default; }
-.apm-th-add:hover, .apm-th-add[aria-expanded="true"] { background: #ecfeff; border-color: #0891b2; }
+.apm-th-add:not(.is-off):hover, .apm-th-add[aria-expanded="true"] { background: #ecfeff; border-color: #0891b2; }
+.apm-th-add.is-off { opacity: .45; cursor: not-allowed; }
 .apm-th-add:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
 
 .apm-upload-more-badge {
@@ -262,7 +263,7 @@
   background: rgba(34, 211, 238, .06);
   border-color: rgba(34, 211, 238, .4);
 }
-[data-bs-theme="dark"] :is(.apm-th-add:hover, .apm-th-add[aria-expanded="true"]) { background: rgba(34, 211, 238, .14); border-color: #22d3ee; }
+[data-bs-theme="dark"] :is(.apm-th-add:not(.is-off):hover, .apm-th-add[aria-expanded="true"]) { background: rgba(34, 211, 238, .14); border-color: #22d3ee; }
 [data-bs-theme="dark"] .apm-th-load { background: linear-gradient(90deg, rgba(34, 211, 238, .06) 0%, rgba(34, 211, 238, .14) 50%, rgba(34, 211, 238, .06) 100%); background-size: 200% 100%; }
 [data-bs-theme="dark"] .apm-thumbs-side { border-left-color: rgba(34, 211, 238, .3); }
 [data-bs-theme="dark"] .apm-dropzone {
