@@ -17,6 +17,7 @@ class PortOfDischarge extends Model
         'branch_id',
         'name',
         'code',
+        'address',
         'country_id',
         'city',
         'status',
