@@ -361,8 +361,8 @@ export function BasicForm(props: {
         )}
       </MasterField>
 
-      <MasterField label="Consignee" required={!lockConsignee} error={errorOf('consignee')} className={sameParty ? 'qpi-f-same' : undefined}
-        badge={pickedConsignee && selectedCustomerRow ? partyRelLabel(!!sameParty) : undefined}>
+      <MasterField label="Consignee" required={!lockConsignee} error={errorOf('consignee')} className={sameParty == null ? undefined : sameParty ? 'qpi-f-rel qpi-f-same' : 'qpi-f-rel'}
+        extra={sameParty == null ? undefined : <span className="mk-f__badge" title={partyRelLabel(sameParty)}>{partyRelLabel(sameParty)}</span>}>
         {lockConsignee ? (
           <QpiAuto label="Consignee" value={consigneeName} sub={labelCode(form.consignee)} tile />
         ) : (

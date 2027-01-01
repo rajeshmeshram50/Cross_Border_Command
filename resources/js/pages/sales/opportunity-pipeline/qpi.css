@@ -305,6 +305,9 @@
 [data-bs-theme="dark"] .qpi-rm__list { scrollbar-color: rgba(245, 158, 11, .35) transparent; }
 [data-bs-theme="dark"] .qpi-rm__it { border-color: rgba(245, 158, 11, .22); background: var(--mk-d-card); }
 [data-bs-theme="dark"] .qpi-rm__b > b { color: #94a3b8; text-decoration-color: #475569; }
+.qpi-f-rel .mk-f__label { flex-wrap: nowrap; }
+.qpi-f-rel .mk-f__badge { display: block; min-width: 0; height: 18px; margin: -4px 0 -4px auto; padding: 0 7px 0 6px; overflow: hidden; font-size: 9.5px; font-weight: 800; line-height: 16px; letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
+.qpi-f-rel .mk-f__badge::before { display: inline-block; margin-right: 5px; vertical-align: 1px; }
 .qpi-f-same .mk-f__badge { border-color: #a7f3d0; background: #ecfdf5; color: #047857; }
 .qpi-f-same .mk-f__badge::before { background: currentColor; box-shadow: 0 0 0 2.5px #bbf7d0; }
 [data-bs-theme="dark"] .qpi-f-same .mk-f__badge { border-color: rgba(16, 185, 129, .35); background: rgba(16, 185, 129, .14); color: #6ee7b7; }
