@@ -106,7 +106,7 @@ export default function ClosedLeadVault({ lead, onClose }: { lead: ClosedLead; o
   ];
 
   return (
-    <MasterPopup formHeader width={940} className="mk-mt-pop mk-stm mk-tight" icon={sv(VAULT, 22)} title={`Lead Evidence Vault · ${lead.oppId}`}
+    <MasterPopup formHeader width={940} className="mk-mt-pop mk-stm mk-tight so-clv" icon={sv(VAULT, 22)} title={`Lead Evidence Vault · ${lead.oppId}`}
       sub={isParty ? `Standard Documents · choose the party for ${lead.oppId}` : `${customer.name} · ${lead.shipment} · choose the documents you want to view`} onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.about()}>{isParty ? 'Pick the party to view its standard documents' : 'Pick the document category to view'}</MasterPopupNote>}
       footer={<>
