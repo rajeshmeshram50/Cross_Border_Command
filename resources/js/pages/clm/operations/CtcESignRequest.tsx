@@ -4,7 +4,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 // @ts-ignore — Vite's ?worker&url import handled at build time
 import PdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&url';
 import api from '../../../api';
-import { MasterHeaderButton, MasterPopupButton } from '../../../components/master-kit';
+import { MasterHeaderButton, MasterPopupButton, MkTag } from '../../../components/master-kit';
 import { useToast } from '../../../contexts/ToastContext';
 import type { HeaderConfig, FooterConfig } from '../../hrms/doc-templates/HeaderFooterPanel';
 import { saveBlob } from './ctcListKit';
@@ -147,7 +147,7 @@ export function ESignDocCard({ on, className, check, tile, title, code, status, 
       <div className="esr-doc__r1">
         {check}
         <span className="esr-doc__tile">{tile}</span>
-        <div className="esr-doc__t"><b title={title}>{title}</b>{code && <span className="esr-code" title={code}>{code}</span>}</div>
+        <div className="esr-doc__t"><b title={title}>{title}</b>{code && <MkTag title={code}>{code}</MkTag>}</div>
       </div>
       <div className="esr-doc__r2">{status}<span className="esr-chips">{chips}</span></div>
       {extra}
