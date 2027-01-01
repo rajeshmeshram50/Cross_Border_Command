@@ -14,6 +14,7 @@ html .smd-root .cfl-feat svg { width: 13px; height: 13px; }
 html .smd-root .cfp-hd .cfp-ico svg { width: 16px; height: 16px; stroke-width: 2; }
 html .smd-root .cfh .mk-strip__avatar > svg { width: 20px; height: 20px; stroke-width: 2.1; }
 html .smd-root .cfh-bb > span:first-child > svg { stroke-width: 2.3; }
+html:root:not([data-bs-theme="dark"]) .smd-root .cfh-bb.is-on > span:first-child { background: rgba(255, 255, 255, .22); }
 html .smd-root .cfh-right .smd-wa > svg { width: 17px; height: 17px; }
 html .smd-root .cfh-right .smd-wa.is-done:not(.mk-strip__btn--ghost) { background: linear-gradient(135deg, #047857 0, #059669 45%, #10b981 80%, #34d399 100%); box-shadow: 0 4px 16px rgba(5, 150, 105, .5), 0 1px 3px rgba(4, 120, 87, .3), inset 0 1px 0 rgba(255, 255, 255, .22); }
 html .smd-bb-n { min-width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; border-radius: 999px; background: #fff; box-shadow: 0 4px 10px -4px rgba(8, 145, 178, .6); font: 800 10px/1 var(--mk-font); text-shadow: none; color: var(--mk-teal-700); }
@@ -851,3 +852,4 @@ html:root[data-bs-theme="dark"] .smd-root .mk-strip__btn.cfh-x:not(.mk-strip__bt
 html:root[data-bs-theme="dark"] .smd-root .mk-strip__btn.cfh-x:not(.mk-strip__btn--ghost):hover { background: linear-gradient(135deg, #991b1b, #b91c1c 55%, #dc2626); }
 html:root .so-info .mk-pop-card__ico { border-color: #c4ecf4; background: #e0f7fb; color: #0891b2; }
 html[data-bs-theme="dark"] .so-info .mk-pop-card__ico { border-color: rgba(34, 211, 238, .3); background: rgba(8, 145, 178, .18); color: #67e8f9; }
+html:root .so-cust button.mk-badge.is-teal:hover { border-color: transparent; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, var(--mk-grad-btn) border-box; color: #fff; box-shadow: 0 4px 10px -5px rgba(8, 145, 178, .6); }

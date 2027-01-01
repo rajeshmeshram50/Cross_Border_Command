@@ -158,7 +158,7 @@ export default function EntityPickerModal({ oppId, leadType, linkedId, lock, kee
     ];
     return (
       <>
-        <MasterPopup formHeader width={1320} busy={saving} onClose={onClose} icon={MasterIcon.userPlus(22, 2)} title={`Customer · ${oppId}`}
+        <MasterPopup className="so-cust" formHeader width={1320} busy={saving} onClose={onClose} icon={MasterIcon.userPlus(22, 2)} title={`Customer · ${oppId}`}
           sub={`${leadType ? `${leadType} — link` : 'Link'} the customer for this opportunity from the Customer Master.`}
           footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Changes apply to <b>{oppId}</b></MasterPopupNote>}
           footer={<>
