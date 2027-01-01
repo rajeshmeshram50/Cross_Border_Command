@@ -259,21 +259,61 @@ class ShipmentOrderController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        if (!$user->client_id) {
+        if (!$user->client_id && $user->user_type !== 'super_admin') {
             return response()->json(['status' => false, 'message' => 'No client tenant on user'], 422);
         }
 
-        $rows = ShipmentOrder::with([
-            'lead:id,opp_code,query_time,customer_id,consignee_id',
+        // Same access rule as the PI list: tenant, own branch (or the branch switcher), then sales visibility.
+        $base = ShipmentOrder::query();
+        $this->applyScope($base, $user, $request->integer('branch_id') ?: null);
+        $this->applySearch($base, trim((string) $request->query('search', '')));
+
+        // Tab counts follow scope and search, not the type filter.
+        $domesticPi = fn ($q) => $q->whereRaw('LOWER(TRIM(doc_type)) = ?', ['domestic']);
+        $domesticCount = (clone $base)->whereHas('proformaInvoice', $domesticPi)->count();
+        $allCount      = (clone $base)->count();
+        $counts = [
+            'all'           => $allCount,
+            'domestic'      => $domesticCount,
+            'international' => $allCount - $domesticCount,
+        ];
+
+        $q = (clone $base)->with([
+            'lead:id,opp_code,query_time,customer_id,consignee_id,salesperson_id',
             'lead.customer:id,company_name,customer_code',
-            'lead.consignee:id,company_name,consignee_code',
-            'proformaInvoice:id,code,created_at,doc_type',
+            'lead.customer.primaryAddress:id,customer_id,city,state,country',
+            'lead.consignee:id,company_name,consignee_code,customer_id,same_as_customer',
+            'lead.consignee.primaryAddress:id,consignee_id,city,state,country',
+            'lead.salesperson:id,name,designation',
+            'proformaInvoice:id,code,created_at,doc_type,grand_total,currency',
             'proformaInvoice.items:id,proforma_invoice_id,product_id',
             'incoterm:id,code,full_name',
-        ])
-            ->where('client_id', $user->client_id)
-            ->orderByDesc('id')
-            ->get();
+        ])->orderByDesc('id');
+
+        $type = strtolower(trim((string) ($request->query('type') ?? $request->query('doc_type') ?? '')));
+        if ($type === 'domestic') {
+            $q->whereHas('proformaInvoice', $domesticPi);
+        } elseif ($type === 'international') {
+            $q->whereDoesntHave('proformaInvoice', $domesticPi);
+        }
+
+        // Without page / per_page the list comes back whole, as before.
+        $paged = $request->has('page') || $request->has('per_page');
+        $pagination = null;
+        if ($paged) {
+            $perPage   = min(max((int) $request->query('per_page', 25), 1), 200);
+            $page      = max((int) $request->query('page', 1), 1);
+            $paginator = $q->paginate($perPage, ['*'], 'page', $page);
+            $rows      = collect($paginator->items());
+            $pagination = [
+                'current_page' => $paginator->currentPage(),
+                'last_page'    => $paginator->lastPage(),
+                'per_page'     => $paginator->perPage(),
+                'total'        => $paginator->total(),
+            ];
+        } else {
+            $rows = $q->get();
+        }
 
         $productIds = $rows
             ->flatMap(fn ($s) => $s->proformaInvoice?->items?->pluck('product_id') ?? collect())
@@ -283,8 +323,8 @@ class ShipmentOrderController extends Controller
 
         $hazProductIds = $productIds->isEmpty()
             ? collect()
-            : Product::where('client_id', $user->client_id)
-                ->whereIn('id', $productIds)
+            : Product::whereIn('id', $productIds)
+                ->when($user->client_id, fn ($p) => $p->where('client_id', $user->client_id))
                 ->whereRaw('LOWER(TRIM(haz_type)) = ?', ['haz'])
                 ->pluck('id')
                 ->flip();
@@ -297,24 +337,54 @@ class ShipmentOrderController extends Controller
             $hazByPi[$pi->id] = $ids->isEmpty() ? null : $ids->contains(fn ($id) => $hazProductIds->has($id));
         }
 
+        // Salesperson role = their employee designation; a branch user has none, so theirs comes from the user row.
+        $spIds = $rows->pluck('lead.salesperson_id')->filter()->unique()->values()->all();
+        $desigByUser = empty($spIds) ? collect() : \App\Models\Employee::query()
+            ->whereIn('user_id', $spIds)
+            ->with('designation:id,name')
+            ->get(['id', 'user_id', 'designation_id'])
+            ->mapWithKeys(fn ($e) => [(int) $e->user_id => $e->designation?->name]);
+
+        $location = function ($addr): ?string {
+            if (!$addr) return null;
+            $parts = array_filter([$addr->city, $addr->state, $addr->country], fn ($v) => trim((string) $v) !== '');
+            return $parts ? implode(', ', $parts) : null;
+        };
+
         $rows = $rows
-            ->map(function ($s) use ($hazByPi) {
-                $domestic = strtolower(trim((string) $s->proformaInvoice?->doc_type)) === 'domestic';
+            ->map(function ($s) use ($hazByPi, $desigByUser, $location) {
+                $pi       = $s->proformaInvoice;
+                $lead     = $s->lead;
+                $customer = $lead?->customer;
+                $consignee = $lead?->consignee;
+                $sp       = $lead?->salesperson;
+                $domestic = strtolower(trim((string) $pi?->doc_type)) === 'domestic';
                 return [
                     'id'                 => $s->id,
                     'shipment_code'      => $s->shipment_code,
                     'created_at'         => $s->created_at,
-                    'opp_code'           => $s->lead?->opp_code,
-                    'opp_date'           => $s->lead?->query_time,
-                    'customer_name'      => $s->lead?->customer?->company_name,
-                    'consignee_name'     => $s->lead?->consignee?->company_name,
-                    'pi_no'              => $s->proformaInvoice?->code,
-                    'pi_date'            => $s->proformaInvoice?->created_at,
+                    'lead_id'            => $s->lead_id,
+                    'proforma_invoice_id'=> $s->proforma_invoice_id,
+                    'opp_code'           => $lead?->opp_code,
+                    'opp_date'           => $lead?->query_time,
+                    'customer_name'      => $customer?->company_name,
+                    'customer_code'      => $customer?->customer_code,
+                    'customer_location'  => $location($customer?->primaryAddress),
+                    'consignee_name'     => $consignee?->company_name,
+                    'consignee_code'     => $consignee?->consignee_code,
+                    'consignee_location' => $location($consignee?->primaryAddress),
+                    'same_as_customer'   => $consignee ? $consignee->isSameAsCustomer($lead?->customer_id) : false,
+                    'salesperson_id'     => $lead?->salesperson_id,
+                    'salesperson_name'   => $sp?->name,
+                    'salesperson_role'   => $sp ? ($desigByUser->get((int) $sp->id) ?: ($sp->designation ?: null)) : null,
+                    'pi_no'              => $pi?->code,
+                    'pi_date'            => $pi?->created_at,
+                    'grand_total'        => $pi?->grand_total,
+                    'currency'           => $pi?->currency,
+                    'products_count'     => $pi ? $pi->items->count() : 0,
                     'shipping_liability' => $s->shipping_liability,
                     'cold_chain'         => (bool) $s->cold_chain,
-                    'hazardous'          => $s->proformaInvoice
-                        ? ($hazByPi[$s->proformaInvoice->id] ?? null)
-                        : null,
+                    'hazardous'          => $pi ? ($hazByPi[$pi->id] ?? null) : null,
                     'shipping_mode'      => $s->shipping_mode,
                     'doc_type'           => $domestic ? 'Domestic' : 'International',
                     'is_domestic'        => $domestic,
@@ -322,6 +392,8 @@ class ShipmentOrderController extends Controller
                     'inco_term_id'       => $s->inco_term_id,
                     'port_of_loading'    => $s->port_of_loading,
                     'port_of_unloading'  => $s->port_of_unloading,
+                    'final_destination'  => $s->final_destination,
+                    'origin_country'     => $s->origin_country,
                     'freight_cost'       => $s->freight_cost,
                     'zip_code'           => $s->zip_code,
                     'place_of_dispatch'  => $s->place_of_dispatch,
@@ -329,9 +401,47 @@ class ShipmentOrderController extends Controller
                     'shipping_cost'      => $s->shipping_cost,
                     'pin_code'           => $s->pin_code,
                 ];
-            });
+            })->values();
 
-        return response()->json(['status' => true, 'data' => $rows]);
+        $body = ['status' => true, 'data' => $rows, 'counts' => $counts];
+        if ($pagination) $body['pagination'] = $pagination;
+        return response()->json($body);
+    }
+
+    private function applyScope($q, $user, ?int $branchFilter = null): void
+    {
+        if ($user->user_type === 'super_admin') {
+            if ($branchFilter !== null) $q->where('branch_id', $branchFilter);
+            return;
+        }
+        $q->where('client_id', $user->client_id);
+
+        if (\App\Support\SalesVisibility::pinnedToOwnBranch($user)) {
+            $q->where('branch_id', $user->branch_id);
+        } elseif ($branchFilter !== null
+            && \App\Models\Branch::where('id', $branchFilter)->where('client_id', $user->client_id)->exists()) {
+            $q->where('branch_id', $branchFilter);
+        }
+        \App\Support\SalesVisibility::applyToSalesDocs($q, $user, 'lead_id', 'created_by');
+    }
+
+    private function applySearch($q, string $term): void
+    {
+        if ($term === '') return;
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $term) . '%';
+        $q->where(function ($w) use ($like) {
+            $w->where('shipment_code', 'ILIKE', $like)
+                ->orWhere('port_of_loading', 'ILIKE', $like)
+                ->orWhere('port_of_unloading', 'ILIKE', $like)
+                ->orWhere('final_destination', 'ILIKE', $like)
+                ->orWhereHas('proformaInvoice', fn ($p) => $p->where('code', 'ILIKE', $like))
+                ->orWhereHas('lead', function ($l) use ($like) {
+                    $l->where('opp_code', 'ILIKE', $like)
+                        ->orWhereHas('customer', fn ($c) => $c->where('company_name', 'ILIKE', $like)->orWhere('customer_code', 'ILIKE', $like))
+                        ->orWhereHas('consignee', fn ($c) => $c->where('company_name', 'ILIKE', $like)->orWhere('consignee_code', 'ILIKE', $like))
+                        ->orWhereHas('salesperson', fn ($u) => $u->where('name', 'ILIKE', $like));
+                });
+        });
     }
 
     public function update(Request $request, int $id)
