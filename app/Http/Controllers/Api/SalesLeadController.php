@@ -199,6 +199,11 @@ class SalesLeadController extends Controller
             $lead->setAttribute('salesperson_primary_role', $emp?->primaryRole?->name);
         }
 
+        $removedIds = $this->customerRemovedLeadIds($paginator->items());
+        foreach ($paginator->items() as $lead) {
+            $lead->setAttribute('customer_removed', isset($removedIds[(int) $lead->id]));
+        }
+
         $manualCountry = fn ($l) => $l->query_type === 'Manual' ? $l->customer?->primaryAddress?->country : null;
         $addrCountries = collect($paginator->items())
             ->map($manualCountry)
@@ -273,6 +278,32 @@ class SalesLeadController extends Controller
              WHERE ca.customer_id = leads.customer_id AND ca.is_primary = true AND TRIM(COALESCE(ca.country, '')) <> ''
              LIMIT 1
         ) END, leads.sender_country_iso))";
+
+    /**
+     * Manual leads created from an existing customer that was removed later, keyed by lead id: their sender
+     * name and company are only a copy of that customer. A lead whose first customer entry is "mapped" was
+     * created with a typed name, so it is left out.
+     */
+    private function customerRemovedLeadIds(array $leads): array
+    {
+        $ids = collect($leads)
+            ->filter(fn ($l) => $l->query_type === 'Manual' && !$l->customer_id)
+            ->pluck('id')->all();
+        if (!$ids) return [];
+
+        return \App\Models\LeadAssignmentHistory::query()
+            ->whereIn('lead_id', $ids)
+            ->whereIn('action', [
+                LeadActivity::ACTION_CUSTOMER_MAPPED,
+                LeadActivity::ACTION_CUSTOMER_CHANGED,
+                LeadActivity::ACTION_CUSTOMER_REMOVED,
+            ])
+            ->orderBy('id')
+            ->get(['lead_id', 'action'])
+            ->groupBy('lead_id')
+            ->filter(fn ($rows) => $rows->first()->action !== LeadActivity::ACTION_CUSTOMER_MAPPED)
+            ->all();
+    }
 
     private function applyListFilters($q, Request $request): void
     {
@@ -504,6 +535,8 @@ class SalesLeadController extends Controller
             $user,
             $lead->salesperson_id ? (int) $lead->salesperson_id : null,
         ));
+
+        $lead->setAttribute('customer_removed', isset($this->customerRemovedLeadIds([$lead])[(int) $lead->id]));
 
         $lead->setAttribute('whatsapp_screenshot_url', file_url($lead->whatsapp_screenshot));
 

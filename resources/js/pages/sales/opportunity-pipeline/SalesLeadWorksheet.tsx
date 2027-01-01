@@ -83,6 +83,7 @@ export type ServerLead = {
   lead_stage_id?: number | null;
   key_opportunity?: boolean;
   read_only?: boolean;
+  customer_removed?: boolean;
   salesperson?: { id: number; name: string } | null;
   salesperson_designation?: string | null;
   salesperson_primary_role?: string | null;

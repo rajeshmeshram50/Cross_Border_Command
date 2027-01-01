@@ -35,6 +35,7 @@ type ServerLead = {
   won_at: string | null;
   shipment_id: string | null;
   pi_number: string | null;
+  customer_removed?: boolean;
   salesperson?: { id: number; name: string } | null;
   customer?: { company_name: string | null; customer_code?: string | null; primary_address?: { city?: string | null } | null } | null;
   consignee?: { id: number; company_name: string | null } | null;
@@ -106,7 +107,7 @@ const toLead = (r: ServerLead): Lead => {
     date: formatDmy(r.query_time ?? r.created_at),
     type,
     source: r.platform ?? '',
-    customer: c?.company_name || r.sender_name || '',
+    customer: r.customer_removed ? '' : c?.company_name || r.sender_name || '',
     customerCode: c?.customer_code ?? '',
     place: [c?.primary_address?.city || r.sender_city, country].filter(Boolean).join(', '),
     consignee: r.consignee?.company_name ?? '',

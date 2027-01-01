@@ -276,6 +276,7 @@ export default function SalesMatrixDetail() {
     piSentForSignatureAt?: string | null;
     oppDateIso?:          string | null;
     leadSenderName?:      string | null;
+    customerRemoved?:     boolean;
     leadSenderCompany?:   string | null;
     leadCountry?:         string | null;
     lockedCurrency?:      string | null;
@@ -334,6 +335,7 @@ export default function SalesMatrixDetail() {
       opportunity_date_iso: string | null;
       locked_currency: string | null;
       sender_name: string | null;
+      customer_removed?: boolean;
       sender_email: string | null;
       sender_mobile: string | null;
       sender_company: string | null;
@@ -367,9 +369,10 @@ export default function SalesMatrixDetail() {
           piSignedAt:          d.pi_signed_at,
           piSentForSignatureAt: d.pi_sent_for_signature_at,
           oppDateIso:          d.opportunity_date_iso,
-          leadSenderName:      d.sender_name,
+          leadSenderName:      d.customer_removed ? null : d.sender_name,
+          customerRemoved:     !!d.customer_removed,
           inquiry:             { name: d.sender_name, email: d.sender_email, phone: d.sender_mobile },
-          leadSenderCompany:   d.sender_company,
+          leadSenderCompany:   d.customer_removed ? null : d.sender_company,
           leadCountry:         d.sender_country_iso || d.sender_country_name,
         }));
       })
@@ -561,7 +564,7 @@ export default function SalesMatrixDetail() {
     customer:           (serverHeader.customerRow?.company_name as string | undefined)?.trim()
                           || serverHeader.leadSenderCompany?.trim()
                           || serverHeader.leadSenderName?.trim()
-                          || seedHeader.customer,
+                          || (serverHeader.customerRemoved ? '—' : seedHeader.customer),
     country:            customerCountry || serverHeader.leadCountry?.trim() || seedHeader.country,
     leadId:             resolvedLeadId,
     leadStageId:        serverHeader.leadStageId,

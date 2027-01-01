@@ -101,7 +101,7 @@ export default function LeadDetailsModal({ lead, ownerRole, onAssign, onClose }:
               <span className="so-ldm-avatar">{initialsOf(lead.customer) || '?'}</span>
               <div className="so-ldm-text">
                 <MkRow><b className="so-ldm-person1"><MkClip text={lead.customer || '—'} max={34} /></b>{lead.customerCode && <MkCodeChip>{lead.customerCode}</MkCodeChip>}</MkRow>
-                {lead.mapped ? <MkPill tone="cyan" icon={MasterIcon.check(10)}>Existing Customer</MkPill> : <MkPill tone="amber">New Customer</MkPill>}
+                {lead.mapped ? <MkPill tone="cyan" icon={MasterIcon.check(10)}>Existing Customer</MkPill> : lead.customer && <MkPill tone="amber">New Customer</MkPill>}
               </div>
             </div>
             {row(MasterIcon.phone(13), 'Mobile Number', plain(lead.phone && <a className="so-ldm-link" href={`tel:${lead.phone}`}>{lead.phone}</a>))}
