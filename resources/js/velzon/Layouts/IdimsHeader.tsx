@@ -808,7 +808,7 @@ export default function IdimsHeader() {
   const salesEntryAllowed = (e: SalesEntry) => !e.leaf || leafCanView({ id: e.leaf, label: e.label });
   const renderSalesMega = () => (
     <>
-      <div className="p2pj-qa-wrap">
+      <div className="p2pj-qa-wrap" ref={megaQaRef}>
         <div className="idims-mm-head idims-dd-section-label p2pj-qa-label" style={{ color: QUICK_ACCENT }}>
           <span className="dd-sl-dot" style={{ background: QUICK_ACCENT }} />QUICK LINKS
         </div>
@@ -839,15 +839,15 @@ export default function IdimsHeader() {
   );
 
   const clmCanView = (id: string) => isSuperAdmin || !!perms[id]?.can_view;
-  const clmQaRef = useRef<HTMLDivElement | null>(null);
+  const megaQaRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
-    if (openDD !== 'clm') return;
+    if (openDD !== 'clm' && openDD !== 'sales') return;
     let busyUntil = 0;
     const fit = () => {
-      const wrap = clmQaRef.current;
+      const wrap = megaQaRef.current;
       const inner = wrap?.closest('.idims-dd-inner') as HTMLElement | null;
       const panel = inner?.parentElement as HTMLElement | null;
-      const grid = inner?.querySelector<HTMLElement>('.idims-clm-grid');
+      const grid = inner?.querySelector<HTMLElement>('.idims-clm-grid, .idims-dd-grid');
       const row = wrap?.querySelector<HTMLElement>('.p2pj-qa-row');
       if (!wrap || !inner || !panel || !grid || !row) return;
       busyUntil = performance.now() + 120;
@@ -875,7 +875,7 @@ export default function IdimsHeader() {
     const raf = requestAnimationFrame(fit);
     const t = window.setTimeout(fit, 250);
     let ro: ResizeObserver | undefined;
-    const grid = clmQaRef.current?.closest('.idims-dd-inner')?.querySelector('.idims-clm-grid');
+    const grid = megaQaRef.current?.closest('.idims-dd-inner')?.querySelector('.idims-clm-grid, .idims-dd-grid');
     if (grid && typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(() => { if (performance.now() > busyUntil) requestAnimationFrame(fit); });
       Array.from(grid.children).forEach(c => ro!.observe(c));
@@ -904,7 +904,7 @@ export default function IdimsHeader() {
 
     return (
       <>
-        <div className="p2pj-qa-wrap idims-clm-qa" ref={clmQaRef}>
+        <div className="p2pj-qa-wrap idims-clm-qa" ref={megaQaRef}>
           <div className="idims-mm-head idims-dd-section-label p2pj-qa-label" style={{ color: QUICK_ACCENT }}>
             <span className="dd-sl-dot" style={{ background: QUICK_ACCENT }} />QUICK LINKS
           </div>
