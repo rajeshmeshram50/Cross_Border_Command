@@ -291,6 +291,13 @@ html:root[data-bs-theme="dark"] .so-asg-sum-sub { color: #a3bfcb; }
 html:root:not([data-bs-theme="dark"]) .so-page .evv-stat__status > i { background: var(--c1); box-shadow: none; }
 html:root:not([data-bs-theme="dark"]) .so-page .evv-stat__status.is-bad > i { background: #be123c; }
 html:root .so-page .evv-stat > .evv-stat__glow { display: none; }
+html:root .so-page .evv-stat { letter-spacing: normal; }
+html:root .so-page .evv-stat__val { letter-spacing: -.4px; }
+html:root .so-page .evv-stat__cap { font-weight: 600; }
+html:root .so-page .evv-stat__pct { font-size: 11px; font-weight: 700; }
+html:root .so-page .evv-stat__split b { font-size: 13px; font-weight: 800; line-height: 1.15; }
+html:root .so-page .evv-stat__split small { margin-top: 2px; font-size: 10.5px; line-height: 1.2; }
+html:root .so-page .evv-stat__status > b { font-size: 10.5px; font-weight: 800; }
 html:root:not([data-bs-theme="dark"]) .so-page .evv-stat__ring { stroke-opacity: 1; }
 html:root:not([data-bs-theme="dark"]) .so-page .evv-stat__cap { color: #8aa5b2; }
 html:root:not([data-bs-theme="dark"]) .so-page .evv-stat__split > span.is-pd b { color: #e11d48; }
