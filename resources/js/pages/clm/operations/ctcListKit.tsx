@@ -160,10 +160,16 @@ export function useCtcExtras(ids: number[], stamps?: Record<number, string>): Re
     todo.forEach(id => asked.current.set(id, stampOf(id)));
     let alive = true;
     (async () => {
-      for (let i = 0; i < todo.length; i += 3) {
-        const got = await Promise.all(todo.slice(i, i + 3).map(id => api.get<{ data?: Detail }>(`/clm/ctc-contracts/${id}`)
-          .then(({ data }) => {
-            const d = data?.data ?? {};
+      /* One call per 100 rows (row-extras), not one show call per row: the same fields, without the document. */
+      for (let i = 0; i < todo.length; i += 100) {
+        const part = todo.slice(i, i + 100);
+        const byId = await api.get<{ data?: Record<string, Detail> }>('/clm/ctc-contracts/row-extras', { params: { ids: part.join(',') } })
+          .then(({ data }) => data?.data ?? {})
+          .catch(() => { part.forEach(id => asked.current.delete(id)); return null; });
+        if (!alive) return;
+        if (!byId) continue;
+        const got = part.filter(id => byId[id]).map(id => {
+            const d = byId[id] ?? {};
             const cps = d.counterparties ?? [];
             const vers = d.versions ?? [];
             const dr = d.draft_rounds ?? [];
@@ -195,9 +201,7 @@ export function useCtcExtras(ids: number[], stamps?: Record<number, string>): Re
               effDate: fromIso(d.eff_date) || undefined, endDate: fromIso(d.end_date) || undefined,
             };
             return [id, x] as const;
-          })
-          .catch(() => { asked.current.delete(id); return null; })));
-        if (!alive) return;
+          });
         const add: Record<number, RowExtra> = {};
         for (const g of got) if (g) add[g[0]] = g[1];
         if (Object.keys(add).length) setExtra(prev => ({ ...prev, ...add }));

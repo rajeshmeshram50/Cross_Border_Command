@@ -53,12 +53,12 @@ trait ChecksClmDocUsage
     {
         $rules = $uploads = [];
 
-        if (Schema::hasTable('clm_segment_rules') && Schema::hasColumn('clm_segment_rules', 'doc_selections')) {
+        if (\App\Support\TableColumns::tableExists('clm_segment_rules') && \App\Support\TableColumns::has('clm_segment_rules', 'doc_selections')) {
             $q = DB::table('clm_segment_rules');
             if ($clientId) $q->where('client_id', $clientId);
 
             $segNames = [];
-            if (Schema::hasTable('clm_segments')) {
+            if (\App\Support\TableColumns::tableExists('clm_segments')) {
                 $sq = DB::table('clm_segments');
                 if ($clientId) $sq->where('client_id', $clientId);
                 foreach ($sq->get(['id', 'name']) as $s) $segNames[(int) $s->id] = (string) $s->name;
@@ -80,7 +80,7 @@ trait ChecksClmDocUsage
             }
         }
 
-        if (Schema::hasTable('segment_doc_uploads') && Schema::hasColumn('segment_doc_uploads', 'doc_code')) {
+        if (\App\Support\TableColumns::tableExists('segment_doc_uploads') && \App\Support\TableColumns::has('segment_doc_uploads', 'doc_code')) {
             $owners = self::clmUploadOwnerTables();
             foreach ($owners as $class => $table) {
                 $q = DB::table('segment_doc_uploads as u')

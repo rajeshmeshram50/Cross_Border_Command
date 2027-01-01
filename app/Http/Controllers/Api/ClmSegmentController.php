@@ -252,10 +252,15 @@ class ClmSegmentController extends Controller
             }
         }
         $strIds = array_map('strval', $ids);
+        /* Every segment on the page is this client's: a reference from another client can never point at
+           one (referenceMayPointAt), so those rows stay in the DB. The agreement library holds every
+           tenant's rows (100k+ in a load test), and without this the name match scanned all of them. */
+        $ownOnly = $cid > 0 && $rows->every(fn ($r) => $r->client_id !== null && (int) $r->client_id === $cid);
         $vdScoped = false;
         if ($this->schemaHas('master_vendor_directory') && $this->schemaHas('master_vendor_directory', 'segment_id')) {
             [$refCols, $vdScoped] = $this->referenceStampColumns('master_vendor_directory');
             $parts[] = DB::table('master_vendor_directory')
+                ->when($ownOnly && $vdScoped, fn ($q) => $q->where('client_id', $cid))
                 ->where(function ($q) use ($strIds, $names) {
                     $q->whereIn('segment_id', $strIds)->orWhereIn('segment_id', $names);
                 })
@@ -268,6 +273,7 @@ class ClmSegmentController extends Controller
         if ($this->schemaHas('clm_agreement_library') && $this->schemaHas('clm_agreement_library', 'segment')) {
             [$refCols, $agScoped] = $this->referenceStampColumns('clm_agreement_library');
             $parts[] = DB::table('clm_agreement_library')->whereIn('segment', $names)
+                ->when($ownOnly && $agScoped, fn ($q) => $q->where('client_id', $cid))
                 ->distinct()
                 ->select($sel('clm_agreement_library', 'segment',
                     in_array('client_id', $refCols, true) ? 'client_id' : null,

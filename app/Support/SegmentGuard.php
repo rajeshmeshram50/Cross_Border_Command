@@ -636,6 +636,14 @@ class SegmentGuard
 
     private static array $rowCache = [];
 
+    /** Fill the rowsFor cache from segments already loaded (id, code, name, regulatory_status). */
+    public static function primeRows(iterable $segments): void
+    {
+        foreach ($segments as $s) {
+            self::$rowCache[(int) $s->id] = ['id' => (int) $s->id, 'code' => $s->code, 'name' => $s->name, 'regulatory_status' => $s->regulatory_status];
+        }
+    }
+
     public static function rowsFor(array $ids): array
     {
         $ids = self::ids($ids);

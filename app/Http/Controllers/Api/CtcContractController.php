@@ -1179,6 +1179,65 @@ class CtcContractController extends Controller
         return response()->json(['status' => true, 'data' => $row]);
     }
 
+    /**
+     * GET /clm/ctc-contracts/row-extras?ids=1,2,3 (at most 100): what the C2C, Agreements We Sent and
+     * To Approve lists show per row (rounds, approvers, signers, clarifications, parties, dates), for
+     * many contracts in one call. Same fields as show, without the document. Ids the user may not see
+     * are left out. About 2 to 5 queries in all, where show was called once per row.
+     */
+    public function rowExtras(Request $request)
+    {
+        $user = $request->user();
+        if (!$user) abort(401);
+        $ids = collect(explode(',', (string) $request->query('ids', '')))
+            ->map(fn ($v) => (int) trim($v))->filter(fn ($v) => $v > 0)->unique()->take(100)->values();
+        if ($ids->isEmpty()) return response()->json(['status' => true, 'data' => (object) []]);
+
+        $rows = CtcContract::select(array_merge(CtcContract::LIST_COLUMNS, ['versions', 'approver_emails']))
+            ->where('client_id', $user->client_id)->whereIn('id', $ids->all())->get()
+            ->filter(fn ($c) => $this->canView($user, $c));
+
+        // Live party names: one query per party type, by the stored master id (else the stored name stays).
+        $models = ['customer' => \App\Models\Customer::class, 'buyer' => \App\Models\Customer::class,
+            'consignee' => \App\Models\Consignee::class, 'supplier' => \App\Models\Vendor::class, 'vendor' => \App\Models\Vendor::class];
+        $want = [];
+        foreach ($rows as $c) foreach (array_filter($c->counterparties ?? [], 'is_array') as $cp) {
+            $cls = $models[strtolower((string) ($cp['source_type'] ?? ''))] ?? null;
+            if ($cls && (int) ($cp['source_db_id'] ?? 0) > 0) $want[$cls][] = (int) $cp['source_db_id'];
+        }
+        $names = [];
+        foreach ($want as $cls => $list) {
+            $names[$cls] = $cls::where('client_id', $user->client_id)->whereIn('id', array_unique($list))->pluck('company_name', 'id')->all();
+        }
+
+        $out = [];
+        foreach ($rows as $c) {
+            $cps = array_map(function ($cp) use ($models, $names) {
+                $cls = $models[strtolower((string) ($cp['source_type'] ?? ''))] ?? null;
+                $live = $cls ? ($names[$cls][(int) ($cp['source_db_id'] ?? 0)] ?? null) : null;
+                return ['name' => $live ?: ($cp['name'] ?? null), 'referred' => $cp['referred'] ?? null,
+                    'source_id' => $cp['source_id'] ?? null, 'source_type' => $cp['source_type'] ?? null, 'badge' => $cp['badge'] ?? null];
+            }, array_values(array_filter($c->counterparties ?? [], 'is_array')));
+            $out[$c->id] = [
+                'counterparties'        => $cps,
+                'versions'              => array_map(fn ($v) => ['v' => (int) ($v['v'] ?? 0), 'status' => $v['status'] ?? null],
+                    array_values(array_filter($c->versions ?? [], 'is_array'))),
+                'draft_rounds'          => array_map(fn ($r) => ['round' => $r['round'], 'v' => $r['v'], 'outcome' => $r['outcome'],
+                    'outcome_at' => $r['outcome_at'], 'reason' => $r['reason']], $this->draftRounds($c)),
+                'approvers'             => $this->approversOut($c),
+                'signing_recipients'    => $this->signersOut($c),
+                'signature_declined_at' => $c->signature_declined_at?->toJSON(),
+                'clarifications'        => $this->clarificationsOut($c),
+                'submitted_at'          => $c->submitted_at?->toJSON(),
+                'org_name'              => $c->org_name,
+                'agreement_type'        => $c->agreement_type,
+                'eff_date'              => $c->eff_date?->toDateString(),
+                'end_date'              => $c->end_date?->toDateString(),
+            ];
+        }
+        return response()->json(['status' => true, 'data' => (object) $out]);
+    }
+
     public function placeholderValues(Request $request)
     {
         $user = $request->user();

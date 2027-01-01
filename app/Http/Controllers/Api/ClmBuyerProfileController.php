@@ -35,6 +35,8 @@ class ClmBuyerProfileController extends Controller
         if (!$cid) return response()->json(['status' => true, 'data' => $empty]);
 
         $segments = ClmSegment::where('client_id', $cid)->get(['id', 'name', 'code', 'regulatory_status']);
+        // The rows below read each party's segments from these (was one query per customer).
+        \App\Support\SegmentGuard::primeRows($segments);
         $segRegById  = [];
         foreach ($segments as $s) {
             $segRegById[(int) $s->id] = (string) $s->regulatory_status;
@@ -313,9 +315,11 @@ class ClmBuyerProfileController extends Controller
             ->withCount(['consignees as consignees_count' => function ($q) {
                 $q->where(fn($w) => $w->where('same_as_customer', false)->orWhereNull('same_as_customer'));
             }])
-            ->with(['primaryAddress:customer_id,' . $addrCols, 'addresses:customer_id,' . $addrCols])
+            ->with(['addresses:customer_id,' . $addrCols])
             ->orderBy('id')
             ->get();
+        // The primary address is one of the addresses already loaded (was a query of its own).
+        foreach ($customers as $c) $c->setRelation('primaryAddress', $c->addresses->first(fn ($a) => (bool) $a->is_primary));
 
         $buyers = [];
         $applicTdByCustomer = [];
@@ -360,13 +364,13 @@ class ClmBuyerProfileController extends Controller
 
         $consignees = Consignee::query()->forUser($user)
             ->with([
-                'primaryAddress:consignee_id,' . $addrCols,
                 'addresses:consignee_id,' . $addrCols,
                 'customer:id,customer_code',
                 'customers:id,customer_code,segment,segment_ids,client_id,branch_id',
             ])
             ->orderBy('id')
             ->get();
+        foreach ($consignees as $c) $c->setRelation('primaryAddress', $c->addresses->first(fn ($a) => (bool) $a->is_primary));
 
         $shipByConsignee = [];
         foreach ($leads as $l) {

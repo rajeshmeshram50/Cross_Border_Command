@@ -72,6 +72,30 @@ class ClmMasterAccess
         ];
     }
 
+    /** allowedActions for many modules: one permissions query in all, not one per module. */
+    public static function allowedActionsMany(?User $user, array $moduleSlugs): array
+    {
+        $keys = ['view', 'add', 'import', 'export', 'edit', 'delete'];
+        $none = array_fill_keys($keys, false);
+        if (!$user) return array_fill_keys($moduleSlugs, $none);
+        if (in_array($user->user_type, ['super_admin', 'client_admin', 'client_user'], true)) {
+            return array_fill_keys($moduleSlugs, array_fill_keys($keys, true));
+        }
+        $ids = [];
+        foreach ($moduleSlugs as $slug) $ids[$slug] = self::moduleId($slug);
+        $perms = Permission::query()->where('user_id', $user->id)
+            ->whereIn('module_id', array_values(array_filter($ids)))->get()->keyBy('module_id');
+        $out = [];
+        foreach ($moduleSlugs as $slug) {
+            $p = $ids[$slug] ? $perms->get($ids[$slug]) : null;
+            $out[$slug] = !$p ? $none : [
+                'view' => (bool) $p->can_view, 'add' => (bool) $p->can_add, 'import' => (bool) $p->can_import,
+                'export' => (bool) $p->can_export, 'edit' => (bool) $p->can_edit, 'delete' => (bool) $p->can_delete,
+            ];
+        }
+        return $out;
+    }
+
     public static function accessDenial(?User $user, string $moduleSlug, string $action): ?string
     {
         if (!$user) return 'Sign in to continue.';

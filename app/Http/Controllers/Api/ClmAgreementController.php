@@ -805,7 +805,7 @@ class ClmAgreementController extends Controller
 
         $needs = [];
         $attachedAt = [];
-        if (Schema::hasTable('clm_lead_doc_needs')) {
+        if (\App\Support\TableColumns::tableExists('clm_lead_doc_needs')) {
             foreach (DB::table('clm_lead_doc_needs')->where('lead_id', $lead->id)->get() as $n) {
                 $needs[$n->doc_kind . ':' . $n->doc_id] = (bool) $n->needed;
                 if ($n->needed && $n->updated_at) $attachedAt[$n->doc_kind . ':' . $n->doc_id] = $n->updated_at;

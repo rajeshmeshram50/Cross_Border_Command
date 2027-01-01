@@ -27,7 +27,7 @@ class ClmDocCode
 
         $n = $maxRow;
 
-        $hasCounter = Schema::hasTable('clm_doc_code_counters');
+        $hasCounter = \App\Support\TableColumns::tableExists('clm_doc_code_counters');
         if ($hasCounter) {
             $row = DB::table('clm_doc_code_counters')
                 ->where(['client_id' => $clientId, 'branch_key' => $branchKey, 'prefix' => $prefix])
@@ -125,7 +125,7 @@ class ClmDocCode
             }
         }
 
-        if (Schema::hasTable('clm_doc_code_counters')) {
+        if (\App\Support\TableColumns::tableExists('clm_doc_code_counters')) {
             $last = DB::table('clm_doc_code_counters')
                 ->where(['client_id' => $clientId, 'prefix' => $prefix])
                 ->max('last_n');

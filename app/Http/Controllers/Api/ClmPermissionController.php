@@ -20,10 +20,7 @@ class ClmPermissionController extends Controller
     {
         $user = $request->user();
         if (!$user) abort(401);
-        $data = [];
-        foreach (self::MODULES as $slug) {
-            $data[$slug] = ClmMasterAccess::allowedActions($user, $slug);
-        }
+        $data = ClmMasterAccess::allowedActionsMany($user, self::MODULES);
         return response()->json(['status' => true, 'data' => $data]);
     }
 }

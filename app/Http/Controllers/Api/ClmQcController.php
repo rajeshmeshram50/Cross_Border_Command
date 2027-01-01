@@ -124,7 +124,7 @@ class ClmQcController extends Controller
         $sets = $this->clmDocUsageSets($clientId);
 
         $products = [];
-        if (Schema::hasTable('product_qc_records') && Schema::hasColumn('product_qc_records', 'qc_name')) {
+        if (\App\Support\TableColumns::has('product_qc_records', 'qc_name')) {
             foreach (DB::table('product_qc_records')
                        ->join('products', 'products.id', '=', 'product_qc_records.product_id')
                        ->where('products.client_id', $clientId)

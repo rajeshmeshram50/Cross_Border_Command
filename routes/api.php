@@ -436,6 +436,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::get   ('/clm/ctc-contracts/next-code',           [\App\Http\Controllers\Api\CtcContractController::class, 'nextCodePreview']);
     Route::get   ('/clm/ctc-contracts/approver-candidates', [\App\Http\Controllers\Api\CtcContractController::class, 'approverCandidates']);
     Route::get   ('/clm/ctc-contracts/contact-persons',     [\App\Http\Controllers\Api\CtcContractController::class, 'contactPersons']);
+    Route::get   ('/clm/ctc-contracts/row-extras',          [\App\Http\Controllers\Api\CtcContractController::class, 'rowExtras']);
     Route::get   ('/clm/ctc-contracts/placeholder-values',  [\App\Http\Controllers\Api\CtcContractController::class, 'placeholderValues']);
     Route::post  ('/clm/ctc-contracts/preview-live',        [\App\Http\Controllers\Api\CtcContractController::class, 'previewLive']);
     Route::get   ('/clm/ctc-contracts/{id}',         [\App\Http\Controllers\Api\CtcContractController::class, 'show'])->whereNumber('id');
