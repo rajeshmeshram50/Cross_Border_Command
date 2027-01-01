@@ -1305,7 +1305,7 @@ function MasterPageInner({
     });
     if (cfg.createdCombined) {
       cols.push({
-        key: '__created', label: 'Created By / Created Date', width: 280, grow: cfg.growCol === '__created', align: 'left',
+        key: '__created', label: 'Created By', width: 280, grow: cfg.growCol === '__created', align: 'left',
         render: row => row?.creator_name || row?.created_at
           ? <MkPerson title={String(row?.creator_name || 'System')} maxChars={20}>{mpDate(row?.created_at) && <MkLine teal>{mpDate(row?.created_at)}</MkLine>}</MkPerson>
           : <MkDash />,

@@ -85,7 +85,7 @@ export type MasterConfig = {
   colW?: Record<string, number>;
   /** List column that takes the spare width (a field name, or '__created' for the combined created column); default: the name cell. */
   growCol?: string;
-  /** One "Created By / Created Date" column instead of Created By and Created Date. */
+  /** One "Created By" column (name with the created date under it) instead of Created By and Created Date. */
   createdCombined?: boolean;
   /** Row action buttons to show (the Active / Inactive switch is kept); default: all. */
   rowActions?: ('edit' | 'view' | 'delete' | 'audit')[];
@@ -450,7 +450,7 @@ const C: Record<string, MasterConfig> = {
       { n: 'address', l: 'Address', t: 'textarea', p: 'Port address', full: true },
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
     ],
-    // List order: Sr. No, Port Code, Port Name, Port Address, Created By / Created Date, Actions (Edit + status switch).
+    // List order: Sr. No, Port Code, Port Name, Port Address, Created By (with the date), Actions (Edit + status switch).
     cols: ['code', 'name', 'address', 'status'],
     colL: ['Port Code', 'Port Name', 'Port Address', 'Status'],
     entityCol: 'name',
