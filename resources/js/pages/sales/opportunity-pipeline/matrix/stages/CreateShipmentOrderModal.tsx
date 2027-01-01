@@ -117,10 +117,11 @@ export default function CreateShipmentOrderModal({ leadId, context, onClose, onC
   useEffect(() => {
     if (domestic) return;
     let live = true;
-    api.get<{ code?: string | null; name?: string | null }[] | { data?: { code?: string | null; name?: string | null }[] }>('/master/port_of_discharge')
+    api.get<{ code?: string | null; name?: string | null; status?: string | null }[] | { data?: { code?: string | null; name?: string | null; status?: string | null }[] }>('/master/port_of_discharge')
       .then(({ data }) => {
         const rows = Array.isArray(data) ? data : data?.data ?? [];
-        const labels = [...new Set(rows.map(p => [p.code, p.name].filter(Boolean).join(' – ')).filter(Boolean))];
+        // Only active ports are offered; a port already on the PI stays selectable (withCurrent).
+        const labels = [...new Set(rows.filter(p => String(p.status ?? 'Active').toLowerCase() === 'active').map(p => [p.code, p.name].filter(Boolean).join(' – ')).filter(Boolean))];
         if (live) setUnloadPorts(labels.map(label => ({ value: label, label })));
       })
       .catch((err: any) => { if (live && err?.response?.status !== 403) toast.error('Ports not loaded', 'Could not load the ports of unloading. Reopen the form to try again.'); });
