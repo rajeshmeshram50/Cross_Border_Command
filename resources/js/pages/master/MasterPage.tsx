@@ -9,7 +9,7 @@ import TableFooter from '../../components/ui/TableFooter';
 import { Shimmer } from '../../components/ui/Shimmer';
 import {
   MasterPage as KitPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterToolbarTitle, MasterTabs, MasterSearch,
-  MasterScrollArea, MasterTable, MasterListEmpty, MasterListEmptyAction, MasterIcon,
+  MasterScrollArea, MasterTable, MasterListEmpty, MasterIcon,
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupEmpty, MasterChoices, MasterChoice, MasterTimeline, MasterTimelineItem,
   MasterFormGrid, MasterField, MasterFieldNote, MasterInput, MasterTextarea, MasterSelectField, MasterDateField,
   MkSr, MkCode, MkEntity, MkPerson, MkLine, MkTag, MkStars, MkId, MkPill, MkClip, MkDash, MkTwoLine, MkActions, MkAction, MkSwitch,
@@ -1269,7 +1269,7 @@ function MasterPageInner({
       if (opt) return <MkClip text={opt.label} max={28} />;
     }
 
-    return <MkClip text={String(raw)} max={28} />;
+    return <MkClip text={String(raw)} max={cfg.colMax?.[fieldName] ?? 28} />;
   };
 
   const listRows = serverPaged ? records.filter(matchesStatusTab) : filteredRecords;
@@ -1590,7 +1590,7 @@ function MasterPageInner({
             <MasterListEmpty icon={<i className={cfg.icon} />}
               title={records.length === 0 ? `No ${cfg.title.toLowerCase()} yet` : `No ${cfg.title.toLowerCase()} match your search`}>
               {records.length === 0
-                ? (caps.add ? <><MasterListEmptyAction onClick={openAdd}>Add {singular}</MasterListEmptyAction> to create the first one.</> : null)
+                ? (caps.add ? <>Use Add {singular} to create the first one.</> : null)
                 : <>Try a different search or tab.</>}
             </MasterListEmpty>
           ) : (

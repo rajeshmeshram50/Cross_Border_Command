@@ -83,6 +83,8 @@ export type MasterConfig = {
   entityCol?: string;
   /** List column widths by field name (default 130 for code, 160 for the rest). */
   colW?: Record<string, number>;
+  /** Characters shown before a list cell is cut with … (default 28), by field name. */
+  colMax?: Record<string, number>;
   /** List column that takes the spare width (a field name, or '__created' for the combined created column); default: the name cell. */
   growCol?: string;
   /** One "Created By" column (name with the created date under it) instead of Created By and Created Date. */
@@ -456,6 +458,7 @@ const C: Record<string, MasterConfig> = {
     entityCol: 'name',
     colW: { code: 240, name: 340, address: 360 },
     growCol: 'address',
+    colMax: { address: 90 },
     createdCombined: true,
     rowActions: ['edit'],
     uFields: ['code'],
