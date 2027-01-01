@@ -125,15 +125,14 @@ export function SupplierTypeSelect(props: {
       selected={value}
       onChange={pick}
       placeholder="Select Supplier Type"
-      groupTitle="Supplier types · pick one or more"
-      groupIcon={TYPE_ICO}
+      groupTitle="Supplier types"
       chipIcon={TYPE_ICO}
-      hideCount
       flat
       footer
-      snug
       searchable={false}
+      searchCount
       rowIcon={false}
+      menuClassName="sup-type-menu"
       disabled={props.disabled}
       noun="supplier type"
     />

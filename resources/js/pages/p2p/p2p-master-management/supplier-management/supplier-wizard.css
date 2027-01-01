@@ -310,3 +310,6 @@
 /* Stage 1 and Stage 2 tabs: the first card joins right under the tab line. */
 :is(.avm-body, .svw-pin) > .mk-stabs { margin-bottom: 0; }
 
+.sup-type-menu .mk-pick__sub ~ .mk-pick__opt { padding-left: 30px; }
+.sup-type-menu .mk-pick__sub-n { display: none; }
+
