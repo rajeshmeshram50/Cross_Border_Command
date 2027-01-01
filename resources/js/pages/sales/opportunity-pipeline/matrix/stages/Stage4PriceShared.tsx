@@ -11,7 +11,7 @@ import { LeadTableSkeleton, svg } from '../../leadMeta';
 import { useAuth } from '../../../../../contexts/AuthContext';
 import { useToast } from '../../../../../contexts/ToastContext';
 import { formatProductCode } from '../../../../../utils/formatProductCode';
-import { currencyCode, leadProductColumns, moneyText, sanitizeDecimal, uomOf, useProductMaster, type LeadProductBase } from '../ProductDirectoryModal';
+import { AMOUNT_LIMIT_TEXT, amountTooBig, currencyCode, leadProductColumns, limitText, moneyText, sanitizeDecimal, uomOf, useProductMaster, withinLimit, type LeadProductBase } from '../ProductDirectoryModal';
 import type { CtcSignContact } from '../../../../clm/operations/CtcSignatoryPicker';
 import PriceEmailModal, { type PriceEmailDraft } from './PriceEmailModal';
 import type { StageProps } from './stageTypes';
@@ -117,6 +117,18 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
 
   const frozen = locked ? 'PI is signed — prices cannot be shared.' : readOnly ? 'This lead is view-only — prices cannot be shared.' : '';
 
+  const limitWarned = useRef(false);
+  const changeQuoted = (id: number, raw: string) => {
+    const next = sanitizeDecimal(raw);
+    if (withinLimit(next, quotedDraft[id] ?? '')) {
+      limitWarned.current = false;
+      setQuotedDraft(prev => ({ ...prev, [id]: next }));
+    } else if (!limitWarned.current) {
+      limitWarned.current = true;
+      toast.warning('Limit reached', limitText('Quoted price'));
+    }
+  };
+
   const submitPrice = async (row: LeadProductRow) => {
     if (!leadId || submittingId !== null) return;
     if (frozen) { toast.warning('Read-only opportunity', frozen); return; }
@@ -127,6 +139,10 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
     const price = Number(quotedDraft[row.id] ?? '');
     if (!(price > 0)) {
       toast.warning('Type a quoted price', 'Enter a price greater than 0 before submitting.');
+      return;
+    }
+    if (amountTooBig(row.quantity, price)) {
+      toast.warning('Amount too large', AMOUNT_LIMIT_TEXT);
       return;
     }
     setSubmittingId(row.id);
@@ -297,7 +313,7 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
             <MkStack>
               <MasterInput prefix={currencyCode(r.currency) || '—'} inputMode="decimal" placeholder="Enter price" aria-label={`Quoted price for ${r.product_name ?? 'product'}`}
                 value={quotedDraft[r.id] ?? ''} disabled={!!frozen || isIncompleteStatus(r.product_status) || submittingId !== null}
-                onChange={e => setQuotedDraft(prev => ({ ...prev, [r.id]: sanitizeDecimal(e.target.value) }))}
+                onChange={e => changeQuoted(r.id, e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') void submitPrice(r); }} />
               <MkSubLine grey={!last}>{last ? `Last V${versions.no.get(last.id)} · ${moneyText(last.quoted_price, r.currency)}` : 'Not quoted yet'}</MkSubLine>
             </MkStack>
