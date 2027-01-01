@@ -44,6 +44,7 @@
 [data-bs-theme="dark"] :is(.sup-list, .mk-vw-hd__chips) .sup-flag--black { color: #fca5a5; background: rgba(239, 68, 68, .1); border-color: rgba(239, 68, 68, .2); }
 
 .sup-list .sup-types { display: inline-flex; align-items: center; gap: 4px; }
+.sup-list .mk-stab:disabled { opacity: .55; cursor: not-allowed; }
 
 /* "What We Are Doing Here" strip: 47px header inside a 1px border. Supplier page only. */
 .sup-list .bref-box__header { box-sizing: border-box; height: 47px; min-height: 47px; padding-top: 0; padding-bottom: 0; }

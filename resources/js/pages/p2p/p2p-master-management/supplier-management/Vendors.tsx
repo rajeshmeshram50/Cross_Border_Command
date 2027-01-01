@@ -1031,7 +1031,7 @@ export default function Vendors() {
             value={kindTab}
             onChange={k => { setKindTab(k); setPage(1); }}
             tabs={SUPPLIER_KINDS.map(k => ({
-              key: k.key, label: k.label,
+              key: k.key, label: k.label, disabled: k.key === 'logistics',
               icon: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">{KIND_ICON[k.key]}</svg>,
               /* 0 until the counts arrive (never a dash). */
               count: kindCounts?.[k.key] ?? (k.key === 'all' && kindTab === 'all' ? total : 0),
