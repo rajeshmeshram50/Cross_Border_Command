@@ -1966,7 +1966,7 @@ export default function AddProductModal(props: {
           )}
 
           {supplierPopupOpen && (
-            <MasterMapPopup zIndex={aboveFormZ} busy={saving}
+            <MasterMapPopup className="mk-std" zIndex={aboveFormZ} busy={saving}
               icon={MasterIcon.userPlus()}
               title={`Map Product Suppliers${headerProductCode ? ` · ${headerProductCode}` : ''}`}
               sub={name ? <><MkClip text={name} max={60} /> — link suppliers with price & GST.</> : 'Link suppliers with price & GST.'}
@@ -2334,7 +2334,7 @@ const SKELETON_COLS = mapColumns({ busy: true, onUnmap: () => {} });
 /** Supplier-only mode, while the product loads: the Map Product Suppliers popup with shimmer rows. */
 function SupplierSkeleton({ onClose, zIndex }: { onClose: () => void; zIndex?: number }) {
   return (
-    <MasterMapPopup loading zIndex={zIndex} icon={MasterIcon.userPlus()} title="Map Product Suppliers" sub="Link suppliers with price & GST."
+    <MasterMapPopup className="mk-std" loading zIndex={zIndex} icon={MasterIcon.userPlus()} title="Map Product Suppliers" sub="Link suppliers with price & GST."
       onClose={onClose} cardTitle="Mapped Product Suppliers" cardSub="Suppliers who can supply this product, with price & GST"
       action={<MasterPopupAction disabled>{MasterIcon.plus(13, 2.6)}Map Supplier</MasterPopupAction>}
       rows={[] as MapRow[]} rowKey={r => r.v.id} columns={SKELETON_COLS} unit="suppliers" emptyTitle="" />

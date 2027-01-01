@@ -309,7 +309,7 @@ export function MapPopupFrame(props: {
 /** The Map list popups (kit MasterMapFrame): wider than the kit's 1100, for the product / service columns. */
 export const MAP_LIST_W = 1240;
 /** Their class: the supplier map cells (service type badge, ≈ ₹ line, pager colours) are styled under .sup-map. */
-export const MAP_LIST_CLASS = 'sup-map apm-sup--map';
+export const MAP_LIST_CLASS = 'sup-map apm-sup--map mk-std';
 /** Their footer note: "Changes apply to S-013". */
 export const mapChangesNote = (code?: string) => (code ? <>Changes apply to <b>{code}</b></> : 'Changes apply to this supplier');
 

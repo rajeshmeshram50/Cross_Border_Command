@@ -578,7 +578,7 @@ export default function ServiceSupplierModal({
   const save = async () => { await onChange(draft); onClose(); };
 
   return (
-    <MasterMapFrame icon={MasterIcon.userPlus()} title={`Map Service Suppliers · ${code}`} busy={busy}
+    <MasterMapFrame className="mk-std" icon={MasterIcon.userPlus()} title={`Map Service Suppliers · ${code}`} busy={busy}
       sub={`${serviceName} — link suppliers with price & GST.`}
       onClose={() => { if (isTopLayer(true)) onClose(); }}
       note={<>Changes apply to <b>{code}</b></>}
