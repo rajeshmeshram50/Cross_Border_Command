@@ -125,25 +125,25 @@ export default function ClmAgreementsSentPage() {
     return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); };
   }, [menuFor]);
 
-  const counts = useMemo(() => ({
-    all: rows.length,
-    ok: rows.filter(r => stateOf(r) === 'ok').length,
-    p: rows.filter(r => stateOf(r) === 'p').length,
-    x: rows.filter(r => stateOf(r) === 'x').length,
-  }), [rows]);
-
   const q = search.trim().toLowerCase();
   // Newest sent first.
   const sorted = useMemo(() => [...rows].sort((a, b) => (Date.parse(b.submittedAt ?? '') || 0) - (Date.parse(a.submittedAt ?? '') || 0) || b.dbId - a.dbId), [rows]);
-  const shown = useMemo(() => sorted.filter(r => {
-    if (tab !== 'all' && stateOf(r) !== tab) return false;
+  /* Search first, then the tab: the tab counts are of the rows that match the search. */
+  const matched = useMemo(() => sorted.filter(r => {
     if (!q) return true;
     const type = r.type ?? basics[r.dbId]?.type;
     const hay = [r.id, r.title, type, typeCodeOf(r) || (type ? typeCodes[type.trim().toLowerCase()] : ''), r.org, ...(r.cpLabeled ?? r.cp ?? []),
       ...(r.counterparties ?? []).flatMap(c => [c.code, c.referredAs]), ...(r.approvers ?? []).map(a => a.name), r.approver, dateSearchText(r.date)]
       .filter(Boolean).join(' ').toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
-  }), [sorted, tab, q, basics, typeCodes]);
+  }), [sorted, q, basics, typeCodes]);
+  const shown = useMemo(() => (tab === 'all' ? matched : matched.filter(r => stateOf(r) === tab)), [matched, tab]);
+  const counts = useMemo(() => ({
+    all: matched.length,
+    ok: matched.filter(r => stateOf(r) === 'ok').length,
+    p: matched.filter(r => stateOf(r) === 'p').length,
+    x: matched.filter(r => stateOf(r) === 'x').length,
+  }), [matched]);
   const pg = paginate(shown, page, rpp);
 
   const extra = useCtcExtras(pg.slice.map(r => r.dbId));

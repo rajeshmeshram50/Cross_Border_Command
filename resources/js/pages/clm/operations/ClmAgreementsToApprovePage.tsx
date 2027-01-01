@@ -265,18 +265,19 @@ export default function ClmAgreementsToApprovePage() {
       to: b?.endDate && b.endDate !== '—' ? b.endDate : (x?.endDate ?? r.expDate),
     };
   };
-  const shown = useMemo(() => ata.filter(r => {
-    if (tab !== 'all' && myTab(r) !== tab) return false;
+  /* Search first, then the tab: the tab counts are of the rows that match the search (as the CTC list counts). */
+  const matched = useMemo(() => ata.filter(r => {
     if (!q) return true;
     const b = basics[r.dbId];
     const hay = [r.id, r.title, r.createdBy, r.approver, b?.type, r.agreementTypeCode || (b?.type ? typeCodes[b.type.trim().toLowerCase()] : ''), b?.org,
       ...(b?.cpLabeled ?? b?.cp ?? []), ...(r.counterparties ?? []).flatMap(c => [c.code, c.referredAs]), ...(r.approvers ?? []).map(a => a.name), dateSearchText(r.date), r.rejReason]
       .filter(Boolean).join(' ').toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
-  }), [ata, tab, q, basics, typeCodes]);
+  }), [ata, q, basics, typeCodes]);
+  const shown = useMemo(() => (tab === 'all' ? matched : matched.filter(r => myTab(r) === tab)), [matched, tab]);
   const pg = paginate(shown, page, rpp);
   const extra = useCtcExtras(pg.slice.map(r => r.dbId));
-  const tabs = useMemo(() => ATA_TABS.map(x => ({ ...x, count: loading ? null : (x.key === 'all' ? ata.length : ata.filter(r => myTab(r) === x.key).length) })), [ata, loading]);
+  const tabs = useMemo(() => ATA_TABS.map(x => ({ ...x, count: loading ? null : (x.key === 'all' ? matched.length : matched.filter(r => myTab(r) === x.key).length) })), [matched, loading]);
 
   useEffect(() => {
     if (!menuFor) return;
