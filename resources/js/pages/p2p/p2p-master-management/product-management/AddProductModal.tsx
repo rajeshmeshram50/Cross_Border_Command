@@ -12,7 +12,7 @@ import {
   MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
   MasterPopupCard, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
   MkSr, MkTwoLine, MkClip, MkLine, MkEntity, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterMapPopup, type MasterColumn,
-  MasterFormWait, MasterGstPicker, MasterIcon,
+  MasterFormWait, MasterGstPicker, MasterIcon, MasterAutoInput,
 } from '../../../../components/master-kit';
 import type { SegmentForm } from './ProductSegmentQuickAdd';
 import { readProductMasterBundle, isProductMasterBundleJustFetched } from './productBundleCache';
@@ -1952,13 +1952,8 @@ export default function AddProductModal(props: {
                     <Field label="GST %" auto autoLabel="Mapped" error={fieldErrors.gstId}>
                       <Tooltip label='Use the "GST (%)" button at the top to map GST'>
                         <div className="apm-gstlock">
-                          <MasterInput
-                            value={optGst.find(o => o.value === gstId)?.label ?? ''}
-                            readOnly
-                            tabIndex={-1}
-                            placeholder="Map GST % from the header GST button"
-                          />
-                          <svg className="apm-gstlock-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                          <MasterAutoInput label="GST %" value={optGst.find(o => o.value === gstId)?.label ?? ''} placeholder="Map GST % from the header GST button" />
+                          <span className="mk-f__lock" aria-hidden="true">{MasterIcon.lock(11, 2.4)}</span>
                         </div>
                       </Tooltip>
                     </Field>

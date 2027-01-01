@@ -8,7 +8,6 @@
   cursor: progress;
 }
 
-[data-bs-theme="dark"] .apm-modal .apm-gstlock .mk-input { background: rgba(8, 145, 178, .1); color: #67e8f9; }
 [data-bs-theme="dark"] .apm-modal .mk-input.apm-calc { background: rgba(8, 145, 178, .1); color: #67e8f9; }
 
 [data-bs-theme="dark"] .apm-busy-veil {
@@ -408,15 +407,6 @@ body.apm-map-gate-open .supch-ov {
 
 /* Sales tab: locked GST % (mapped from the header button) and calculated fields */
 .apm-gstlock { position: relative; }
-/* The mapped GST % reads like the calculated fields. */
-.apm-modal .apm-gstlock .mk-input {
-  padding-right: 36px;
-  background: #f0fcfe;
-  color: #166b7c;
-  font-weight: 700;
-  cursor: not-allowed;
-}
-.apm-gstlock-ico { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: #0891b2; pointer-events: none; }
 .apm-modal .apm-auto-chip { border-color: #a5e8f2; background: #ecfeff; color: #0e7490; }
 [data-bs-theme="dark"] .apm-modal .apm-auto-chip { border-color: rgba(34, 211, 238, .3); background: rgba(8, 145, 178, .16); color: #67e8f9; }
 .apm-modal .mk-input.apm-calc { background: #f0fcfe; color: #166b7c; font-weight: 700; }
