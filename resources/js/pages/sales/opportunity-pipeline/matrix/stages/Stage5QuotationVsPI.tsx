@@ -993,7 +993,7 @@ export function DealWonPopup({ header, pi, onClose, onConfirm, onFinish }: {
   }
 
   return (
-    <MasterPopup size="medium" formHeader width={820} busy={busy} onClose={onClose} icon={TROPHY(22)} title={`Mark ${header.oppId} as Deal Won?`} sub="Stage 5 is complete — close this lead as won and hand it over for shipment."
+    <MasterPopup size="medium" formHeader width={860} busy={busy} onClose={onClose} icon={TROPHY(22)} title={`Mark ${header.oppId} as Deal Won?`} sub="Stage 5 is complete — close this lead as won and hand it over for shipment."
       footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Marking won completes Stage 5 for {header.oppId}</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onClose}>Not Yet</MasterPopupButton>
