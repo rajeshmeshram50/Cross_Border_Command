@@ -816,3 +816,5 @@ html:root .mk-fx-drawer.has-dot-ring { --so-fx-grad: linear-gradient(180deg, rgb
 html:root .mk-fx-drawer.has-dot-ring :is(.mk-fx-tag button:not(:hover), .mk-fx-l__n, .mk-fx-more, .mk-fx-qt__ck, .mk-fx-opt.is-on .mk-fx-box) { background: var(--so-fx-grad); }
 html:root:not([data-bs-theme="dark"]) .mk-fx-drawer.has-dot-ring :is(.mk-fx-fb.is-pri, .mk-fx-fbtn.primary, .mk-fx-qt.is-on) { background: var(--so-fx-grad); }
 html:root .so-page :is(.mk-fbtn.is-on .mk-fbtn__ico, .mk-fbtn__badge) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, var(--mk-grad-btn) border-box; }
+html:root body:has(.so-page) .mk-afp .mk-act--soft:hover:not(:disabled) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 8px 16px -6px rgba(var(--mk-teal-rgb), .7), inset 0 1px 0 rgba(255, 255, 255, .3); }
+html:root[data-bs-theme="dark"] body:has(.so-page) .mk-afp .mk-act--soft:hover:not(:disabled) { background: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600)); }
