@@ -200,7 +200,7 @@ export default function LeadDistribution() {
   ];
 
   return (
-    <MasterPage className="so-page">
+    <MasterPage className="so-page so-dist">
       <MasterHeader icon={SHARE_ICON} title="Lead Distribution"
         subtitle="Distribute incoming leads to sales teams by source, region and capacity for fast, balanced follow-up."
         actions={<MasterHeaderButton onClick={() => navigate('/sales/lead-worksheet')}>{I.chevronLeft(13, 2.6)}Back to Sales Opportunities</MasterHeaderButton>}
