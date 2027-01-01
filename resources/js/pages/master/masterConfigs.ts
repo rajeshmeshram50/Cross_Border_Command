@@ -474,23 +474,20 @@ const C: Record<string, MasterConfig> = {
     icon: 'ri-ship-line', iconColor: 'primary', iconBg: 'primary',
     desc: 'Destination ports on packing lists & shipping docs',
     cat: 'Shipment & Export Masters',
-    // Same fields and list as Ports of Loading.
     fields: [
       { n: 'name', l: 'Port Name', t: 'text', r: true, p: 'e.g. Port Jebel Ali' },
       { n: 'code', l: 'Port Code', t: 'text', r: true, p: 'e.g. AEJEA' },
-      { n: 'address', l: 'Address', t: 'textarea', p: 'Port address', full: true },
+      { n: 'country_id', l: 'Country', t: 'select', r: true, ref: 'countries', refL: 'name', refRow: 'country' },
+      { n: 'city', l: 'City', t: 'text', p: 'Port city' },
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
     ],
-    cols: ['code', 'name', 'address', 'status'],
-    colL: ['Port Code', 'Port Name', 'Port Address', 'Status'],
+    // List order: Sr. No, Port Code, Port Name, Country, City, Created By, Created Date (status switch in Actions).
+    cols: ['code', 'name', 'country_id', 'city', 'status'],
+    colL: ['Port Code', 'Port Name', 'Country', 'City', 'Status'],
     entityCol: 'name',
-    colW: { code: 240, name: 340, address: 360 },
-    growCol: 'address',
-    colMax: { address: 90 },
-    createdCombined: true,
-    rowActions: ['edit'],
+    colW: { code: 240 },
     uFields: ['code'],
-    data: [{ id: 1, name: 'Port Jebel Ali', code: 'AEJEA', address: 'Jebel Ali, Dubai, UAE', status: 'Active' }],
+    data: [{ id: 1, name: 'Port Jebel Ali', code: 'AEJEA', country_id: 7, city: 'Dubai', status: 'Active' }],
   },
 
   segments: {
