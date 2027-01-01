@@ -101,7 +101,7 @@ export function SegmentRefUploadPopup(props: {
         <div className="avm-grid-3">
           <MasterField label="Document Code">{auto(row.code, '—')}</MasterField>
           <MasterField label="Document Name">{auto(row.name, '—', row.name)}</MasterField>
-          <MasterField label="Issuing Authority">{auto(authorities, '—', authorities)}</MasterField>
+          <MasterField label="Issuing Authority">{auto(authorities.length > 20 ? `${authorities.slice(0, 20).trimEnd()}…` : authorities, '—', authorities)}</MasterField>
         </div>
       </SectionCard>
       <SectionCard stacked icon={SVW_ICO.cal} title="Validity & Attachment" subtitle="Issue date is optional — add an expiry date if the document expires">
