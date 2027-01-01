@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { saveAs } from 'file-saver';
 import api from '../../../api';
@@ -165,6 +165,24 @@ const portCell = (value: string, icon: ReactNode) => {
 
 const textCell = (value: string, icon: ReactNode) => (value ? <MkEntity icon={icon} title={value} fit /> : <MkDash />);
 
+const currencyNames = new Intl.DisplayNames(['en'], { type: 'currency' });
+const currencyName = (code: string) => {
+  try { return code ? currencyNames.of(code) ?? '' : ''; } catch { return ''; }
+};
+const flat = (v: string) => v.replace(/\s+/g, ' ').trim().toLowerCase();
+
+const searchText = (r: ClosedLead) => [
+  r.shipment, r.shipmentDate, r.oppId, r.oppDate, r.piNo, r.piDate,
+  r.customer.name, r.customer.code, r.customer.place, r.consignee.name, r.consignee.code, r.consignee.place,
+  ...(r.consignee.name ? [r.sameParty ? 'Same Party' : 'Different Parties', r.sameParty ? 'Customer = Consignee' : 'Customer ≠ Consignee'] : []),
+  r.salesperson, r.salesRole, String(r.products),
+  ...(r.value == null ? [] : [money2In(r.currency)(r.value), r.value.toFixed(2), r.domestic ? 'Incl. GST' : 'Export value']),
+  r.currency, currencyName(r.currency),
+  r.mode, `Liability: ${r.liability || '—'}`, `Cold Chain: ${r.coldChain ? 'Yes' : 'No'}`,
+  ...(r.domestic ? [`Dispatch: ${r.dispatch || '—'}`, r.delivery]
+    : [r.inco, r.incoName, r.loading, ...splitCode(r.loading), r.unloading, ...splitCode(r.unloading), r.destination, r.origin]),
+].map(v => flat(v ?? '')).filter(Boolean).join('\n');
+
 export default function SalesClosedLeads() {
   const toast = useToast();
   const navigate = useNavigate();
@@ -172,9 +190,10 @@ export default function SalesClosedLeads() {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [rpp, setRpp] = useState(ROWS_PER_PAGE);
-  const [rows, setRows] = useState<ClosedLead[]>([]);
-  const [total, setTotal] = useState(0);
-  const [counts, setCounts] = useState<Counts>({ all: 0, domestic: 0, international: 0 });
+  const [listed, setListed] = useState<ClosedLead[]>([]);
+  const [listedTotal, setListedTotal] = useState(0);
+  const [listedCounts, setListedCounts] = useState<Counts>({ all: 0, domestic: 0, international: 0 });
+  const [everyLead, setEveryLead] = useState<ClosedLead[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
@@ -182,27 +201,44 @@ export default function SalesClosedLeads() {
   const [vaultOf, setVaultOf] = useState<ClosedLead | null>(null);
   const [downloading, setDownloading] = useState<number | null>(null);
 
+  const searching = q !== '';
+  const params = useMemo(() => (searching ? undefined : { type: scope === 'dom' ? 'domestic' : 'international', page, per_page: rpp }), [searching, scope, page, rpp]);
+
   useEffect(() => {
     let live = true;
     setLoading(true);
     setFailed(false);
-    api.get<ListPayload>('/sales/shipment-orders', {
-      params: { type: scope === 'dom' ? 'domestic' : 'international', search: q || undefined, page, per_page: rpp },
-    })
+    api.get<ListPayload>('/sales/shipment-orders', { params })
       .then(({ data }) => {
         if (!live) return;
+        const found = (data.data ?? []).map(toRow);
+        if (!params) {
+          setEveryLead(found);
+          setLoading(false);
+          return;
+        }
         const last = data.pagination?.last_page ?? 1;
-        if (page > last) { setPage(last); return; }
-        setRows((data.data ?? []).map(toRow));
-        setTotal(data.pagination?.total ?? 0);
-        if (data.counts) setCounts(data.counts);
+        if (params.page > last) { setPage(last); return; }
+        setListed(found);
+        setListedTotal(data.pagination?.total ?? 0);
+        if (data.counts) setListedCounts(data.counts);
         setLoading(false);
       })
       .catch(() => { if (live) { setFailed(true); setLoading(false); } });
     return () => { live = false; };
-  }, [scope, q, page, rpp, tick]);
+  }, [params, tick]);
 
+  const indexed = useMemo(() => everyLead.map(lead => ({ lead, text: searchText(lead) })), [everyLead]);
+  const matches = useMemo(() => {
+    const term = flat(q);
+    return term ? indexed.filter(x => x.text.includes(term)).map(x => x.lead) : [];
+  }, [indexed, q]);
+  const inTab = matches.filter(r => r.domestic === (scope === 'dom'));
+  const domesticMatches = matches.filter(r => r.domestic).length;
+  const counts = searching && !loading ? { all: matches.length, domestic: domesticMatches, international: matches.length - domesticMatches } : listedCounts;
+  const total = searching ? inTab.length : listedTotal;
   const start = (page - 1) * rpp;
+  const rows = searching ? inTab.slice(start, start + rpp) : listed;
 
   const openJourney = (r: ClosedLead) =>
     navigate(`/sales/matrix/${encodeOppId(r.oppId)}/stage/${encodeStage(1)}`, { state: { oppId: r.oppId, stage: 1, closedLead: true } });
@@ -291,7 +327,7 @@ export default function SalesClosedLeads() {
           ]} />
         )}>
           <MasterSearch name="closed-leads-search" value={q} onSearch={v => { setQ(v); setPage(1); }}
-            placeholder="Search shipment ID, opportunity ID, PI number, customer, consignee or port..." />
+            placeholder="Search anything in the table - ID, date, customer, sales person, amount, currency, logistics, port..." />
         </MasterToolbar>
         <MasterScrollArea>
           {loading ? <LeadTableSkeleton columns={columns} rows={rpp} />
