@@ -131,7 +131,7 @@
 .apm-switch-track {
   position: relative;
   flex-shrink: 0;
-  width: 38px;
+  width: 40px;
   height: 22px;
   border-radius: 999px;
   background: #e2e8f0;
@@ -151,8 +151,8 @@
 }
 .apm-switch-txt { font-size: 12.5px; font-weight: 700; line-height: 1; color: #94a3b8; }
 .apm-switch.is-on { border-style: solid; border-color: #67e8f9; background: #ecfeff; }
-.apm-switch.is-on .apm-switch-track { background: linear-gradient(135deg, #22d3ee, #0891b2); }
-.apm-switch.is-on .apm-switch-knob { transform: translateX(16px); }
+.apm-switch.is-on .apm-switch-track { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); }
+.apm-switch.is-on .apm-switch-knob { transform: translateX(18px); }
 .apm-switch.is-on .apm-switch-txt { color: #0e7490; }
 
 /* ── Product Inventory Details ── */
@@ -283,7 +283,7 @@
   padding: 0 9px;
   font-family: inherit;
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1;
   cursor: default;
   text-transform: none;
@@ -292,7 +292,7 @@
 }
 /* Preset badges: faded while cold chain is off; the one matching min/max is filled. */
 .apm-temp-chip.is-off { opacity: .45; }
-.apm-temp-chip.is-on { background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; color: #e0fbff; }
+.apm-temp-chip.is-on { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); border-color: transparent; color: #e0fbff; }
 .apm-temp-chip.is-on b { color: #fff; }
 
 .apm-temp-chip b {
@@ -310,7 +310,7 @@
 [data-bs-theme="dark"] .apm-temp-chip b {
   color: #67e8f9;
 }
-[data-bs-theme="dark"] .apm-temp-chip.is-on { background: linear-gradient(135deg, #22d3ee, #0891b2); border-color: transparent; color: #e0fbff; }
+[data-bs-theme="dark"] .apm-temp-chip.is-on { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); border-color: transparent; color: #e0fbff; }
 [data-bs-theme="dark"] .apm-temp-chip.is-on b { color: #fff; }
 [data-bs-theme="dark"] .apm-modal .apm-temp-input .mk-input { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .22); box-shadow: none; }
 [data-bs-theme="dark"] .apm-modal .apm-temp-range .apm-temp-input .mk-input:disabled { background: rgba(255, 255, 255, .02); border-color: rgba(34, 211, 238, .12); }

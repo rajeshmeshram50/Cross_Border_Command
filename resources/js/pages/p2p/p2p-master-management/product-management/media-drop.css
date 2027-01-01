@@ -32,7 +32,7 @@
   align-items: center;
   justify-content: center;
   color: #fff;
-  background: linear-gradient(135deg, #22d3ee, #0891b2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   box-shadow: 0 6px 14px -4px rgba(8, 145, 178, .55);
 }
 .apm-dropzone-txt { display: flex; flex-direction: column; min-width: 0; line-height: 18px; }
@@ -105,16 +105,16 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  height: 15px;
-  padding: 0 6px;
+  height: 17px;
+  padding: 0 8px;
   border-radius: 999px;
-  font: 800 8px/1 var(--font-sans);
+  font: 700 8.5px/1.2 var(--font-sans);
   font-style: normal;
   letter-spacing: .04em;
   text-transform: uppercase;
   white-space: nowrap;
   color: #fff;
-  background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   border: 1px solid rgba(255, 255, 255, .7);
   box-shadow: 0 3px 8px -3px rgba(8, 145, 178, .7);
 }
@@ -232,15 +232,15 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 18px;
+  height: 17px;
   padding: 0 8px;
   border-radius: 999px;
-  font: 800 9px/1 var(--font-sans);
+  font: 700 8.5px/1.2 var(--font-sans);
   font-style: normal;
   letter-spacing: .05em;
   text-transform: uppercase;
   color: #fff;
-  background: linear-gradient(135deg, #0e7490, #0891b2 55%, #22d3ee);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn);
   border: 1px solid rgba(255, 255, 255, .7);
   box-shadow: 0 3px 8px -3px rgba(8, 145, 178, .7);
 }
