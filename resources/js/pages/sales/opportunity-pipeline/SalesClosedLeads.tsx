@@ -3,7 +3,7 @@ import api from '../../../api';
 import { formatDmy } from '../../../utils/formatDmy';
 import { money2In } from '../../../utils/currency';
 import {
-  MasterPage, MasterHeader, MasterToolbar, MasterTabs, MasterIcon, MasterPanel, MasterScrollArea, MasterTable,
+  MasterPage, MasterHeader, MasterToolbar, MasterTabs, MasterSearch, MasterIcon, MasterPanel, MasterScrollArea, MasterTable,
   MasterListEmpty, MasterListEmptyAction, TableFooter,
   MkSr, MkCode, MkEntity, MkRow, MkTag, MkLine, MkDash, MkStack, MkId, MkPill, MkCount, type MasterColumn,
 } from '../../../components/master-kit';
@@ -146,6 +146,7 @@ const textCell = (value: string, icon: ReactNode) => (value ? <MkEntity icon={ic
 
 export default function SalesClosedLeads() {
   const [scope, setScope] = useState<Scope>('intl');
+  const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [rpp, setRpp] = useState(ROWS_PER_PAGE);
   const [rows, setRows] = useState<ClosedLead[]>([]);
@@ -160,7 +161,7 @@ export default function SalesClosedLeads() {
     setLoading(true);
     setFailed(false);
     api.get<ListPayload>('/sales/shipment-orders', {
-      params: { type: scope === 'dom' ? 'domestic' : 'international', page, per_page: rpp },
+      params: { type: scope === 'dom' ? 'domestic' : 'international', search: q || undefined, page, per_page: rpp },
     })
       .then(({ data }) => {
         if (!live) return;
@@ -173,7 +174,7 @@ export default function SalesClosedLeads() {
       })
       .catch(() => { if (live) { setFailed(true); setLoading(false); } });
     return () => { live = false; };
-  }, [scope, page, rpp, tick]);
+  }, [scope, q, page, rpp, tick]);
 
   const start = (page - 1) * rpp;
 
@@ -236,7 +237,10 @@ export default function SalesClosedLeads() {
             { key: 'intl', label: 'International Closed Leads', icon: sv(P.globe, 15), count: counts.international },
             { key: 'dom', label: 'Domestic Closed Leads', icon: MasterIcon.home(15, 2.2), count: counts.domestic },
           ]} />
-        )} />
+        )}>
+          <MasterSearch name="closed-leads-search" value={q} onSearch={v => { setQ(v); setPage(1); }}
+            placeholder="Search shipment ID, opportunity ID, PI number, customer, consignee or port..." />
+        </MasterToolbar>
         <MasterScrollArea>
           {loading ? <LeadTableSkeleton columns={columns} rows={rpp} />
             : failed ? (
@@ -244,8 +248,8 @@ export default function SalesClosedLeads() {
                 <MasterListEmptyAction onClick={() => setTick(t => t + 1)}>Try Again</MasterListEmptyAction>
               </MasterListEmpty>
             ) : !rows.length ? (
-              <MasterListEmpty icon={MasterIcon.box(30)} title={`No ${scopeText} closed leads yet`}>
-                Leads appear here once a Shipment ID is created in the last stage of the Sales Lead Journey.
+              <MasterListEmpty icon={MasterIcon.box(30)} title={q ? 'No closed leads match' : `No ${scopeText} closed leads yet`}>
+                {q ? 'Try a different search.' : 'Leads appear here once a Shipment ID is created in the last stage of the Sales Lead Journey.'}
               </MasterListEmpty>
             ) : <MasterTable columns={columns} rows={rows} rowKey={r => r.id} empty="" />}
         </MasterScrollArea>
