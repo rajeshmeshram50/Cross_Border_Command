@@ -237,7 +237,7 @@ export default function SalesClosedLeads() {
       )),
     },
     { key: 'sales', label: 'Assigned Sales Person', width: 198, align: 'left', render: r => (r.salesperson ? <MkEntity icon={sv(SELLER, 16)} title={r.salesperson} fit><MkLine teal icon={sv(ROLE, 11)} title={r.salesRole || undefined}><span className="qpi-loc">{r.salesRole || '—'}</span></MkLine></MkEntity> : <MkDash />) },
-    { key: 'products', label: 'Total Products', width: 120, render: r => <MkCount value={r.products} label={`${r.products} product${r.products === 1 ? '' : 's'}`} /> },
+    { key: 'products', label: 'Total Products', width: 120, render: r => <MkCount value={r.products} label={`View ${r.products} product${r.products === 1 ? '' : 's'} of ${r.oppId}`} disabled={!r.leadId} onClick={() => setProductsOf(r)} /> },
     {
       key: 'value', label: 'Total PI Value', width: w(110, 115),
       render: r => (r.value == null ? <MkDash /> : <MkStack><MkId>{money2In(r.currency)(r.value)}</MkId><MkLine>{r.domestic ? 'Incl. GST' : 'Export value'}</MkLine></MkStack>),
