@@ -12,7 +12,7 @@ import {
   MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
   MasterPopupCard, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
   MkSr, MkTwoLine, MkClip, MkLine, MkEntity, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterMapPopup, type MasterColumn,
-  MasterFormWait, MasterGstPicker, MasterIcon, MasterAutoInput,
+  MasterFormWait, MasterGstPicker, MasterIcon, MasterAutoInput, MasterFormGrid,
 } from '../../../../components/master-kit';
 import type { SegmentForm } from './ProductSegmentQuickAdd';
 import { readProductMasterBundle, isProductMasterBundleJustFetched } from './productBundleCache';
@@ -83,6 +83,7 @@ export type VendorOpt = {
   type: string;
   typeKind: string;
   state: string;
+  stateCode: string;
   country: string;
   city: string;
   origin: SupplierScope;
@@ -100,6 +101,7 @@ type BundleVendorRow = {
   vendor_type_name?: string | null;
   vendor_type_kind?: string | null;
   state?: string | null;
+  state_code?: string | null;
   country?: string | null;
   city?: string | null;
   origin?: 'domestic' | 'international' | null;
@@ -127,6 +129,7 @@ const mapVendorRows = (rows?: BundleVendorRow[] | null): VendorOpt[] =>
     type:        String(r.vendor_type_name ?? ''),
     typeKind:    String(r.vendor_type_kind ?? ''),
     state:       String(r.state ?? ''),
+    stateCode:   String(r.state_code ?? ''),
     country:     String(r.country ?? ''),
     city:        String(r.city ?? ''),
     origin:      (r.origin === 'international' ? 'international' : 'domestic') as SupplierScope,
@@ -589,6 +592,9 @@ export default function AddProductModal(props: {
     [vendorOpts, vendorSelectedCode]
   );
   const vendorIsIntl = vendorScope === 'international';
+  const vendorAuto = (label: string, value?: string | null, placeholder = '—') => (
+    <MasterField label={label}><MasterAutoInput value={value ?? ''} label={label} placeholder={placeholder} /></MasterField>
+  );
   const vendorFx = parseFloat(vendorFxRate) || 0;
   const vendorPp   = parseFloat(vendorPurchasePrice) || 0;
   const vendorGp   = gstPctNum;
@@ -1996,47 +2002,33 @@ export default function AddProductModal(props: {
               onSave={persistsImmediately ? closeSupplierPopup : saveVendorsAndFinish}>
 
               {vendorDraftOpen && (
-                <MasterPopup size="wide" width={1240} zIndex={aboveFormZ} className="apm-mv-pop" busy={saving}
-                  icon={MasterIcon.userPlus()}
-                  title={vendorEditingId ? 'Edit Mapped Supplier' : 'Map Supplier'}
-                  titleTag={
-                    <span className={`apm-mv-origin ${vendorIsIntl ? 'is-intl' : 'is-dom'}`}>
-                      {vendorIsIntl ? <IcoGlobe /> : MasterIcon.flag(null)}
-                      {vendorIsIntl ? 'International' : 'Domestic'}
-                    </span>
-                  }
+                <MasterPopup formHeader width={1120} zIndex={aboveFormZ} className="mk-mt-pop mk-stm" busy={saving}
+                  icon={MasterIcon.userPlus(null)}
+                  title={`${vendorEditingId ? 'Edit Mapped Supplier' : 'Map Supplier'} · ${vendorIsIntl ? 'International' : 'Domestic'}`}
                   sub={<>
                     {vendorIsIntl ? 'Link an overseas supplier with its price in foreign currency for ' : 'Link an Indian supplier with price & GST for '}
                     {name ? <b><MkClip text={name} max={15} /></b> : 'this product'}
                   </>}
                   onClose={closeVendorDraft}
-                  footerStart={!vendorEditingId ? (
-                    <MasterPopupButton onClick={() => { closeVendorDraft(); setVendorMapGateOpen(true); }} disabled={saving}>
-                      {MasterIcon.chevronLeft(null)}
-                      Back
-                    </MasterPopupButton>
-                  ) : undefined}
+                  footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are fetched and locked</MasterPopupNote>}
                   footer={<>
+                    {!vendorEditingId && (
+                      <MasterPopupButton onClick={() => { closeVendorDraft(); setVendorMapGateOpen(true); }} disabled={saving}>
+                        {MasterIcon.chevronLeft(14, 2.4)}Back
+                      </MasterPopupButton>
+                    )}
                     <MasterPopupButton onClick={closeVendorDraft} disabled={saving}>Cancel</MasterPopupButton>
                     <MasterPopupButton primary onClick={saveVendorDraft} busy={saving}>
-                      {MasterIcon.check()}
+                      {!saving && MasterIcon.check(14, 2.6)}
                       {saving ? 'Saving…' : (vendorEditingId ? 'Save Changes' : 'Save')}
                     </MasterPopupButton>
                   </>}>
-                    <div ref={vendorBodyRef}>
-                      <div className="apm-mv-sec">
-                        {vendorIsIntl ? <IcoGlobe /> : MasterIcon.flag(null)}
-                        Supplier Details
-                      </div>
-                      <div className="apm-mv-grid apm-mv-grid-sup">
-                        <Field
-                          label="Supplier Name"
-                          required
-                          error={vendorErrors.vendor}
-                          addNew
-                          addTitle="Add a new supplier"
-                          onAdd={() => setSupplierGateOpen(true)}
-                        >
+                  <div ref={vendorBodyRef} className="mk-mt-form">
+                    <MasterPopupCard icon={vendorIsIntl ? MasterIcon.globe(null) : MasterIcon.flag(null)} title="Supplier Details"
+                      sub="Pick a supplier — code, type, location and contact fill in automatically">
+                      <MasterFormGrid cols={3}>
+                        <MasterField label="Supplier Name" required error={vendorErrors.vendor}
+                          onAdd={() => setSupplierGateOpen(true)} addTitle="Add a new supplier">
                           <SelectInput value={vendorSelectedCode} onChange={(v) => { setVendorSelectedCode(v); clearVendorError('vendor'); }} placeholder="Select Supplier Name"
                             disabled={saving} menuClassName="apm-mv-menu"
                             onSearchChange={setVendorQ} loading={vendorFinding}
@@ -2050,86 +2042,58 @@ export default function AddProductModal(props: {
                               badges: v.type ? [{ text: v.type, tone: 'cyan' as const }] : [],
                             }))}
                           />
-                        </Field>
-                        <Field label="Supplier Code" auto>
-                          <MasterInput className="apm-readonly" value={vendorSelected ? formatSupplierCode(vendorSelected.code) : ''} readOnly placeholder="Auto-fills from supplier" />
-                        </Field>
-                        <Field label="Supplier Type" auto>
-                          <MasterInput className="apm-readonly" value={vendorSelected ? (vendorSelected.type || '—') : ''} readOnly placeholder="—" />
-                        </Field>
+                        </MasterField>
+                        {vendorAuto('Supplier Code', vendorSelected ? formatSupplierCode(vendorSelected.code) : '', 'Auto-fills from supplier')}
+                        {vendorAuto('Supplier Type', vendorSelected?.type)}
+                        {vendorIsIntl ? vendorAuto('Country', vendorSelected?.country) : vendorAuto('State', vendorSelected?.state)}
+                        {vendorIsIntl
+                          ? vendorAuto('City / Region', vendorSelected?.city)
+                          : vendorAuto('GST State Code', vendorSelected?.stateCode)}
+                        {vendorAuto('Contact Person', vendorSelected?.contact)}
+                      </MasterFormGrid>
+                    </MasterPopupCard>
 
+                    <MasterPopupCard icon={vendorIsIntl ? MasterIcon.globe(null) : MasterIcon.rupee(null)} title={vendorIsIntl ? 'Price & Currency' : 'Price & GST'}
+                      sub={vendorIsIntl ? 'Enter the price in the supplier currency — INR equivalent is calculated' : 'Enter the unit price — GST amount and total are calculated'}
+                      actions={vendorIsIntl && <span className="mk-stm-chip">No GST — overseas supplier</span>}>
+                      <MasterFormGrid cols={4}>
                         {vendorIsIntl ? (
                           <>
-                            <Field label="Country" auto>
-                              <MasterInput className="apm-readonly" value={vendorSelected ? (vendorSelected.country || '—') : ''} readOnly placeholder="—" />
-                            </Field>
-                            <Field label="City / Region" auto>
-                              <MasterInput className="apm-readonly" value={vendorSelected ? (vendorSelected.city || '—') : ''} readOnly placeholder="—" />
-                            </Field>
-                          </>
-                        ) : (
-                          <Field label="State" auto>
-                            <MasterInput className="apm-readonly" value={vendorSelected ? (vendorSelected.state || '—') : ''} readOnly placeholder="—" />
-                          </Field>
-                        )}
-                        <Field label="Contact Person" auto>
-                          <MasterInput className="apm-readonly" value={vendorSelected?.contact ?? ''} readOnly placeholder="—" />
-                        </Field>
-                      </div>
-
-                      <div className="apm-mv-sec">
-                        {vendorIsIntl ? <IcoGlobe /> : <b className="apm-mv-sec-rs" aria-hidden>₹</b>}
-                        {vendorIsIntl ? 'Price & Currency' : 'Price & GST'}
-                        {vendorIsIntl && <span className="apm-mv-sec-note">No GST — overseas supplier</span>}
-                      </div>
-                      <div className="apm-mv-grid">
-                        {vendorIsIntl ? (
-                          <>
-                            <Field label="Currency" required>
+                            <MasterField label="Currency" required>
                               <SelectInput
                                 value={vendorCurrency}
                                 onChange={setVendorCurrency}
                                 placeholder="Select currency"
                                 options={INTL_CURRENCIES.map(c => ({ value: c, label: c }))}
                               />
-                            </Field>
-                            <Field label={`Price (${vendorCurrency})`} required error={vendorErrors.price}>
+                            </MasterField>
+                            <MasterField label={`Price (${vendorCurrency})`} required error={vendorErrors.price}>
                               <MasterInput type="number" placeholder="Price in supplier currency"
                                 value={vendorPurchasePrice} onChange={e => { setVendorPurchasePrice(e.target.value); clearVendorError('price'); }} disabled={saving} />
-                            </Field>
-                            <Field label={`Exchange Rate (₹ per ${vendorCurrency})`} required error={vendorErrors.fx}>
+                            </MasterField>
+                            <MasterField label={`Exchange Rate (₹ per ${vendorCurrency})`} required error={vendorErrors.fx}>
                               <MasterInput type="number" placeholder="e.g. 83.50"
                                 value={vendorFxRate} onChange={e => { setVendorFxRate(e.target.value); clearVendorError('fx'); }} disabled={saving} />
-                            </Field>
-                            <Field label="INR Equivalent (₹)" auto>
-                              <div className="apm-input-icon">
-                                <MasterInput className="apm-readonly"
-                                  value={vendorPurchasePrice.trim() === '' || !vendorFx ? '' : (vendorPp * vendorFx).toFixed(2)}
-                                  readOnly placeholder="Auto-computed" />
-                              </div>
-                            </Field>
+                            </MasterField>
+                            {vendorAuto('INR Equivalent (₹)', vendorPurchasePrice.trim() === '' || !vendorFx ? '' : (vendorPp * vendorFx).toFixed(2), 'Auto-computed')}
                           </>
                         ) : (
                           <>
-                            <Field label="Price (₹)" required error={vendorErrors.price}>
+                            <MasterField label="Price (₹)" required error={vendorErrors.price}>
                               <MasterInput type="number" placeholder="Enter purchase price" value={vendorPurchasePrice} onChange={e => { setVendorPurchasePrice(e.target.value); clearVendorError('price'); }} disabled={saving} />
-                            </Field>
-
-                            <Field label="GST %" auto autoLabel="Mapped">
+                            </MasterField>
+                            <MasterField label="GST %">
                               <Tooltip label="GST % comes from the product's Sales Config (Step 2)">
-                                <MasterInput className="apm-readonly" value={gstPctStr || '—'} readOnly />
+                                <div><MasterAutoInput value={gstPctStr || ''} tag="MAPPED" label="GST %" placeholder="—" /></div>
                               </Tooltip>
-                            </Field>
-                            <Field label="GST Amount (₹)" auto>
-                              <MasterInput className="apm-readonly" value={vendorPurchasePrice.trim() === '' ? '' : vendorGsta.toFixed(2)} readOnly placeholder="Auto-computed" />
-                            </Field>
-                            <Field label="Total Amount (₹)" auto>
-                              <MasterInput className="apm-readonly" value={vendorPurchasePrice.trim() === '' ? '' : vendorTota.toFixed(2)} readOnly placeholder="Auto-computed" />
-                            </Field>
+                            </MasterField>
+                            {vendorAuto('GST Amount (₹)', vendorPurchasePrice.trim() === '' ? '' : vendorGsta.toFixed(2), 'Auto-computed')}
+                            {vendorAuto('Total Amount (₹)', vendorPurchasePrice.trim() === '' ? '' : vendorTota.toFixed(2), 'Auto-computed')}
                           </>
                         )}
-                      </div>
-                    </div>
+                      </MasterFormGrid>
+                    </MasterPopupCard>
+                  </div>
                 </MasterPopup>
               )}
               {createPortal((
