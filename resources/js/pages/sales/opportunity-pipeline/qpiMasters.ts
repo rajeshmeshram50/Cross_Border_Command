@@ -180,21 +180,18 @@ function shapeQpiMasters(
       const sub = subKey ? String(r[subKey] ?? '').trim() : '';
       return sub ? { value: label, label, sub } : { value: label, label };
     }).filter(o => o.label);
-  const INCO_CODE_MAP: Record<string, string> = { EXW: 'EXW', FOB: 'FOB', CIF: 'CIF', CFR: 'C&F', CNF: 'C&F', 'C&F': 'C&F' };
-  const INCO_ORDER = ['FOB', 'EXW', 'CIF', 'C&F'];
   const incoSeen = new Set<string>();
   const incoOpts: MasterOpt[] = arr(inco)
+    .filter((r: any) => String(r?.status ?? 'Active').toLowerCase() === 'active')
     .map((r: any) => {
-      const code = INCO_CODE_MAP[String(r.code ?? '').trim().toUpperCase()];
+      const code = String(r.code ?? '').trim().toUpperCase();
       if (!code || incoSeen.has(code)) return null;
       incoSeen.add(code);
       const name = String(r.full_name ?? r.name ?? '').trim();
       const label = name ? `${code} – ${name}` : code;
       return { id: Number(r.id), value: label, label };
     })
-    .filter(Boolean)
-    .sort((a: any, b: any) =>
-      INCO_ORDER.indexOf(String(a.label).split(/\s|–/)[0]) - INCO_ORDER.indexOf(String(b.label).split(/\s|–/)[0]));
+    .filter(Boolean);
 
   const customerRows = arr(cust);
   const consigneeRows = arr(cons);
