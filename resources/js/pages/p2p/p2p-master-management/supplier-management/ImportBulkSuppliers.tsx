@@ -8,7 +8,7 @@ import { TemplatePreview } from '../import-kit/importPreview';
 import ImportBulkPopup, { ImportReviewTable, ImportScope, ImportTag, ImportTags } from '../import-kit/ImportBulkPopup';
 import { importErrorCsv, useImportFlow } from '../import-kit/useImportFlow';
 import { readVendorMasterBundle, writeVendorMasterBundle } from './vendorBundleCache';
-import { checkSupplierRows, readSupplierSheet, type CheckedRow } from './supplierImportCheck';
+import { checkSupplierRows, readSupplierSheet, withoutSupplierRows, type CheckedRow } from './supplierImportCheck';
 import {
   SUPPLIER_SAMPLE, SUPPLIER_SECTIONS, buildSupplierTemplate, supplierCols, supplierLists,
   type SupplierImportScope, type SupplierMasterNames,
@@ -142,7 +142,9 @@ export default function ImportBulkSuppliers({ initialScope = 'domestic', onClose
     },
     resetRows: () => setRows(null),
     runImport: async (f, skipInvalid) => {
-      const r = await api.post<ImportAnswer>('/vendors/import', importForm(f, skipInvalid ? { skip_invalid: '1' } : {}), MULTIPART);
+      const drop = new Set((rows ?? []).filter(r => r.issues.length).map(r => r.line));
+      const file = drop.size ? await withoutSupplierRows(f, drop) : f;
+      const r = await api.post<ImportAnswer>('/vendors/import', importForm(file, skipInvalid ? { skip_invalid: '1' } : {}), MULTIPART);
       return { imported: r.data?.summary?.imported, message: r.data?.message };
     },
     importFailed: e => {

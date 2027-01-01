@@ -1,4 +1,5 @@
 import type { ImportCol } from '../import-kit/importColumns';
+import { typeKind } from './supplierTypes';
 
 /* Import Bulk Suppliers template columns; Domestic and International differ only in tax / state / bank. */
 
@@ -30,7 +31,7 @@ export function supplierCols(scope: SupplierImportScope): SupplierCol[] {
     { k: 'legal', h: 'Company Legal Name', req: true, t: 'text', w: 32, s: 'Core', n: `Registered legal name as on ${I ? 'the tax registration.' : 'the GST certificate.'}` },
     { k: 'type', h: 'Supplier Type', req: true, l: 'type', w: 22, s: 'Core', multi: true, n: 'Pick from the list. For more than one type, type them comma-separated, e.g. Material/ Goods, Professional Services.' },
     { k: 'web', h: 'Company Website', req: false, t: 'url', w: 26, s: 'Core', n: 'Optional. Must start with http:// or https://' },
-    { k: 'segment', h: 'Supplier Segment', req: true, l: 'segment', w: 24, s: 'Core', multi: true, n: 'Pick from the list (must suit the Supplier Type: Material/ Goods → product segments, services → service segments, FFD → transport). For more than one, type them comma-separated.' },
+    { k: 'segment', h: 'Supplier Segment', req: true, l: 'segment', w: 24, s: 'Core', multi: true, n: 'Pick from the list (must suit the Supplier Type: Material/ Goods → product segments, services → service segments). For more than one, type them comma-separated.' },
     { k: 'risk', h: 'Risk Level', req: true, l: 'risk', w: 12, s: 'Core', n: 'Pick from the list.' },
     { k: 'behaviour', h: 'Supplier Behaviour', req: true, l: 'behaviour', w: 26, s: 'Core', n: 'Pick from the list.' },
     { k: 'category', h: 'Supplier Category', req: false, l: 'category', w: 20, s: 'Core', n: 'Optional. Defaults to Regular Supplier.' },
@@ -66,7 +67,7 @@ export type SupplierMasterNames = { segments?: string[]; countries?: string[]; t
 /** Dropdown lists: the user's masters only (no made-up fallbacks); empty lists are skipped by the row check. */
 export function supplierLists(scope: SupplierImportScope, m: SupplierMasterNames = {}): Record<string, string[]> {
   return {
-    type: m.types ?? [],
+    type: (m.types ?? []).filter(t => typeKind(t) !== 'logistics'),
     segment: m.segments ?? [],
     risk: m.risks ?? [],
     behaviour: m.behaviours ?? [],

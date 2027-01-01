@@ -1,4 +1,5 @@
 import type { SupplierCol, SupplierImportScope } from './supplierImportTemplate';
+import { typeKind } from './supplierTypes';
 
 /* Import Bulk Suppliers: checks every template row in the browser with the Add Supplier form's rules. */
 
@@ -12,16 +13,47 @@ const IFSC = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const SWIFT = /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const URL_RE = /^https?:\/\//i;
+const isFfd = (type: string) => typeKind(type) === 'logistics';
+const sheetOf = (names: string[]) => names.find(n => /^suppliers$/i.test(n)) ?? names[0];
 
 /** First sheet named "Suppliers" (or the first sheet) as rows of cell text; CSV works the same way. */
 export async function readSupplierSheet(f: File): Promise<string[][]> {
   const XLSX = await import('xlsx'); // loaded only when a file is checked
   const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
-  const name = wb.SheetNames.find(n => /^suppliers$/i.test(n)) ?? wb.SheetNames[0];
+  const name = sheetOf(wb.SheetNames);
   const ws = name ? wb.Sheets[name] : undefined;
   if (!ws) throw new Error('Could not find the Suppliers sheet in this workbook.');
   return XLSX.utils.sheet_to_json<string[]>(ws, { header: 1, raw: false, defval: '' })
     .map(r => r.map(c => String(c ?? '')));
+}
+
+/** The file without the given rows (numbered as checkSupplierRows numbers them), as an .xlsx with the other cells copied unchanged. */
+export async function withoutSupplierRows(f: File, drop: Set<number>): Promise<File> {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+  const name = sheetOf(wb.SheetNames);
+  const ws = name ? wb.Sheets[name] : undefined;
+  if (!ws?.['!ref']) return f;
+  const range = XLSX.utils.decode_range(ws['!ref']);
+  const out: import('xlsx').WorkSheet = {};
+  let line = 0, to = 0;
+  for (let r = range.s.r; r <= range.e.r; r++) {
+    const cells: Array<[number, import('xlsx').CellObject]> = [];
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const cell = ws[XLSX.utils.encode_cell({ r, c })] as import('xlsx').CellObject | undefined;
+      if (cell) cells.push([c, cell]);
+    }
+    if (!cells.some(([, x]) => String(x.w ?? x.v ?? '').trim())) continue;
+    line++;
+    if (drop.has(line)) continue;
+    cells.forEach(([c, x]) => { out[XLSX.utils.encode_cell({ r: to, c })] = x; });
+    to++;
+  }
+  out['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: range.s.c }, e: { r: Math.max(to - 1, 0), c: range.e.c } });
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, out, 'Suppliers');
+  const data = XLSX.write(book, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+  return new File([data], f.name.replace(/\.[^.]+$/, '') + '.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
 export function checkSupplierRows(
@@ -60,10 +92,12 @@ export function checkSupplierRows(
     cols.forEach(c => { if (c.req && !v[c.k]) E.push(`${c.h} is required`); });
 
     // Multi-select lists: comma / semicolon separated. A list not loaded yet is skipped (server dry run checks it).
+    const ffd = v.type.split(/\s*[,;]\s*/).filter(x => x && isFfd(x));
+    if (ffd.length) E.push(`FFD / Transporter suppliers cannot be imported (${ffd.join(', ')})`);
     (['type', 'segment'] as const).forEach(k => {
       if (!v[k] || !lists[k]?.length) return;
       const out: string[] = [], bad: string[] = [];
-      v[k].split(/\s*[,;]\s*/).filter(Boolean).forEach(x => { const m = match(lists[k] ?? [], x); if (!m) bad.push(x); else if (!out.includes(m)) out.push(m); });
+      v[k].split(/\s*[,;]\s*/).filter(Boolean).forEach(x => { const m = k === 'type' && isFfd(x) ? x : match(lists[k] ?? [], x); if (!m) bad.push(x); else if (!out.includes(m)) out.push(m); });
       if (bad.length) E.push(`${hdr(k)} "${bad.join(', ')}" not in the list`);
       v[k] = out.join(', ');
     });
