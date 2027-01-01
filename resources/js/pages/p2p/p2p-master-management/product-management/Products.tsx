@@ -11,6 +11,7 @@ import { readProductMasterBundle, isProductMasterBundleJustFetched } from './pro
 import { countProducts, exportProducts, fetchProductBundle, fetchProductOwners, fetchProducts } from './productApi';
 import { loadSegmentRows } from '../masterDataApi';
 import { coldChainPreset } from './coldChain';
+import { HazardPill } from './HazardPill';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -973,11 +974,7 @@ function productColumns({ start, me, canViewSuppliers, booting, onAction }: List
       ) : <MkDash />),
     },
     {
-      key: 'haz', label: 'Hazardous Status', width: 140, render: p => {
-        const haz = p.hazClass === 'HAZ';
-        const label = haz ? (p.hazClassName ? `Hazardous: ${p.hazClassName}` : 'Hazardous') : 'Non Hazardous';
-        return <MkPill tone={haz ? 'amber' : 'green'} icon={haz ? MasterIcon.warning() : MasterIcon.check(11, 2.6)} title={label}><span>{label}</span></MkPill>;
-      },
+      key: 'haz', label: 'Hazardous Status', width: 140, render: p => <HazardPill haz={p.hazClass === 'HAZ'} hazClass={p.hazClassName} />,
     },
     { key: 'uom', label: 'UOM', width: 60, render: p => textCell(p.uom) },
     { key: 'condition', label: 'Condition', width: 96, render: p => (p.condition ? <MkPill tone="teal" dot title={p.condition}><span>{p.condition}</span></MkPill> : <MkDash />) },
