@@ -12,7 +12,7 @@ import {
   MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
   MasterPopupCard, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
   MkSr, MkTwoLine, MkClip, MkLine, MkEntity, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterMapPopup, type MasterColumn,
-  MasterFormWait, MasterGstPicker, MasterIcon, MasterAutoInput, MasterFormGrid, MasterChoices, MasterChoice,
+  MasterFormWait, MasterGstPicker, MasterIcon, MasterAutoInput, MasterFormGrid, MasterChoices, MasterChoice, MasterPicker,
 } from '../../../../components/master-kit';
 import type { SegmentForm } from './ProductSegmentQuickAdd';
 import { readProductMasterBundle, isProductMasterBundleJustFetched } from './productBundleCache';
@@ -2048,21 +2048,21 @@ export default function AddProductModal(props: {
                     <MasterPopupCard icon={vendorIsIntl ? MasterIcon.globe(null) : MasterIcon.flag(null)} title="Supplier Details"
                       sub="Pick a supplier — code, type, location and contact fill in automatically">
                       <MasterFormGrid cols={3}>
-                        <MasterField label="Supplier Name" required error={vendorErrors.vendor}
+                        <MasterField label="Supplier Name" className="mk-stm-sup" required error={vendorErrors.vendor}
                           onAdd={() => setSupplierGateOpen(true)} addTitle="Add a new supplier">
-                          <SelectInput value={vendorSelectedCode} onChange={(v) => { setVendorSelectedCode(v); clearVendorError('vendor'); }} placeholder="Select Supplier Name"
-                            disabled={saving} menuClassName="apm-mv-menu"
-                            onSearchChange={setVendorQ} loading={vendorFinding}
-                            emptyText={segmentId
-                              ? `No ${vendorIsIntl ? 'international' : 'domestic'} supplier in "${String(optSegments.find(o => o.value === segmentId)?.extra?.name ?? '') || "this product's segment"}" yet - add one with +`
-                              : 'No suppliers available'}
+                          <MasterPicker single keys flat softCode showEnd rowIcon={false} disabled={saving}
                             options={vendorPickOpts.map(v => ({
                               value: v.code,
+                              title: [v.name || '—', vendorIsIntl && v.country].filter(Boolean).join(' · '),
                               code: v.code ? formatSupplierCode(v.code) : undefined,
-                              label: v.name,
-                              badges: v.type ? [{ text: v.type, tone: 'cyan' as const }] : [],
+                              end: v.type ? <MkPill tone="teal">{v.type}</MkPill> : undefined,
+                              keywords: [v.type, v.city, v.state, v.country].filter(Boolean).join(' '),
                             }))}
-                          />
+                            selected={vendorSelectedCode ? [vendorSelectedCode] : []}
+                            onChange={(v) => { setVendorSelectedCode(v[0] ?? ''); clearVendorError('vendor'); }}
+                            onSearch={setVendorQ} loading={vendorFinding} noun="supplier" pageSize={30} rows={5.2} menuMinWidth={460} menuStart menuClassName="mk-stm-sups"
+                            placeholder="Select Supplier Name" groupTitle={`${vendorIsIntl ? 'International' : 'Domestic'} Suppliers`}
+                            searchPlaceholder={`Search supplier code, name${vendorIsIntl ? ' or country' : ''}`} />
                         </MasterField>
                         {vendorAuto('Supplier Code', vendorSelected ? formatSupplierCode(vendorSelected.code) : '', 'Auto-fills from supplier')}
                         {vendorAuto('Supplier Type', vendorSelected?.type)}

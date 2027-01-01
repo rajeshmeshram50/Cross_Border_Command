@@ -710,11 +710,6 @@ body.apm-map-gate-open .supch-ov {
 [data-bs-theme="dark"] :is(.apm-modal, .apm-mv-pop) .mk-select :is(.master-select-wrap, .master-select-wrap.show) .master-select-chev { color: #22d3ee; }
 [data-bs-theme="dark"] :is(.apm-modal, .apm-mv-pop) .mk-select .master-select-wrap.disabled .master-select-chev { color: #3d6b7a; }
 
-/* Supplier Name menu rows (portalled to body, tagged apm-mv-menu via menuClassName). */
-.master-select-menu.apm-mv-menu .master-select-item .master-select-code + span { font-weight: 600; color: #0f172a; }
-
-[data-bs-theme="dark"] .master-select-menu.apm-mv-menu .master-select-item .master-select-code + span { color: #e0f7fb; }
-
 /* Quick-add master form: the Master page's 620px width rule only exists while that page is mounted. */
 .master-modal.mp-tealf.apm-qadd .modal-dialog:not(.modal-lg):not(.modal-xl) { max-width: 620px; }
 
