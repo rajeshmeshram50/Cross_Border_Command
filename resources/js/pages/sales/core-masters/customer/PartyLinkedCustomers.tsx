@@ -147,7 +147,7 @@ export function CustomerPickStep({ origin, search, onBack, onCancel, onContinue 
   const word = origin === 'international' ? 'international' : 'domestic';
   const found = useCustomerSearch(search, origin);
   return (
-    <MasterPopup className="pty-grad" size="form" width={900} zIndex={10000} icon={lcIc(LC_I.truck, 22)} title="Add Consignee" sub={`Select the customers you want to map this ${word} consignee to`} onClose={onCancel}
+    <MasterPopup className="pty-grad mk-std" size="form" width={900} zIndex={10000} icon={lcIc(LC_I.truck, 22)} title="Add Consignee" sub={`Select the customers you want to map this ${word} consignee to`} onClose={onCancel}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={onBack}>{lcIc(LC_I.back, 14)}Back</MasterPopupButton>
@@ -247,7 +247,7 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
 
   return (
     <>
-      <MasterPopup size="list" formHeader width={1400} className="pty-grad" zIndex={10000} icon={lcIc(LC_USERS, 22)} title="Linked Customers" sub={`Customers linked to this ${word} consignee`} onClose={onClose}
+      <MasterPopup size="list" formHeader width={1400} className="pty-grad mk-std" zIndex={10000} icon={lcIc(LC_USERS, 22)} title="Linked Customers" sub={`Customers linked to this ${word} consignee`} onClose={onClose}
         footerStart={<MasterPopupNote icon={MasterIcon.info()}>Changes apply to <MkCode code={consigneeCode} /> · only {word} customers can be linked</MasterPopupNote>}
         footer={<>
           <MasterPopupButton onClick={onClose}>Cancel</MasterPopupButton>
@@ -279,7 +279,7 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
       )}
 
       {step === 'choose' && (
-        <MasterPopup className="pty-grad" size="form" width={900} zIndex={10010} icon={lcIc(LC_I.users, 22)} title="Link Customer" sub={<>{consigneeCode} · add a new customer or link existing ones</>} onClose={() => setStep(null)}
+        <MasterPopup className="pty-grad mk-std" size="form" width={900} zIndex={10010} icon={lcIc(LC_I.users, 22)} title="Link Customer" sub={<>{consigneeCode} · add a new customer or link existing ones</>} onClose={() => setStep(null)}
           footerStart={<MasterPopupNote icon={MasterIcon.info()}>Customers are linked to consignees of the same origin</MasterPopupNote>}
           footer={<>
             <MasterPopupButton onClick={() => setStep(null)}>{lcIc(LC_I.back, 14)}Back</MasterPopupButton>
@@ -303,7 +303,7 @@ export function LinkedCustomersPop({ origin, linked, search, sameAsId, consignee
         </MasterPopup>
       )}
       {step === 'link' && (
-        <MasterPopup className="pty-grad" size="form" width={900} zIndex={10010} icon={lcIc(LC_I.link, 22)} title="Link Customers" sub={`Link one or more ${word} customers to this consignee`} onClose={() => setStep(null)}
+        <MasterPopup className="pty-grad mk-std" size="form" width={900} zIndex={10010} icon={lcIc(LC_I.link, 22)} title="Link Customers" sub={`Link one or more ${word} customers to this consignee`} onClose={() => setStep(null)}
           footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked * are required</MasterPopupNote>}
           footer={<>
             <MasterPopupButton onClick={() => setStep('choose')}>{lcIc(LC_I.back, 14)}Back</MasterPopupButton>
@@ -351,7 +351,7 @@ export function SameAsPop({ linked, sameAsId, ownSourceId, busy, onApply, onTurn
     };
   });
   return (
-    <MasterPopup className="pty-grad" size="form" zIndex={10010} busy={busy} icon={lcIc(LC_I.copy, 22)} title="Same as Customer" sub="Copy a linked customer's details into this consignee" onClose={onClose}
+    <MasterPopup className="pty-grad mk-std" size="form" zIndex={10010} busy={busy} icon={lcIc(LC_I.copy, 22)} title="Same as Customer" sub="Copy a linked customer's details into this consignee" onClose={onClose}
       footerStart={<MasterPopupNote icon={MasterIcon.info()}>Only linked customers are listed ·<button type="button" onClick={onManage}>Manage linked customers</button></MasterPopupNote>}
       footer={<>
         {sameAsId && <MasterPopupButton onClick={onTurnOff} disabled={busy}>Turn off</MasterPopupButton>}
