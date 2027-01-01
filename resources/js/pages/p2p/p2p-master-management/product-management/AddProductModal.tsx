@@ -11,7 +11,7 @@ import Tooltip from '../../../../components/ui/Tooltip';
 import {
   MasterPopup, MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
   MasterPopupCard, MasterPopupAction, MasterPopupTableBox, MasterPopupEmpty, MasterPopupTable, MasterTable, MasterField, MasterFieldSkeleton, MasterInput, MasterTextarea,
-  MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterMapPopup, type MasterColumn,
+  MkSr, MkTwoLine, MkClip, MkLine, MkEntity, MkPill, MkDash, MkActions, MkAction, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterMapPopup, type MasterColumn,
   MasterFormWait, MasterGstPicker, MasterIcon,
 } from '../../../../components/master-kit';
 import type { SegmentForm } from './ProductSegmentQuickAdd';
@@ -177,7 +177,7 @@ function mapColumns(ctx: { busy: boolean; onEdit?: (v: VendorEntry) => void; onU
     { key: 'sr', label: 'Sr. No', width: 62, render: (_r, i) => <MkSr n={(ctx.start ?? 0) + i + 1} /> },
     {
       key: 'sup', label: 'Supplier', width: 170, align: 'left',
-      render: ({ v }) => <MkTwoLine title={v.vendorName ? <MkClip text={v.vendorName} max={15} /> : '—'}><MkLine teal>{formatSupplierCode(v.vendorCode)}</MkLine></MkTwoLine>,
+      render: ({ v }) => <MkEntity fit title={v.vendorName || '—'}><MkLine teal>{formatSupplierCode(v.vendorCode)}</MkLine></MkEntity>,
     },
     ...(ctx.withType ? [{ key: 'type', label: 'Type', width: 110, align: 'left' as const, render: ({ opt }: MapRow) => <MkTwoLine title={opt?.type || '—'} /> }] : []),
     {
@@ -189,10 +189,10 @@ function mapColumns(ctx: { busy: boolean; onEdit?: (v: VendorEntry) => void; onU
     {
       key: 'loc', label: 'State / Country', width: 124, align: 'left',
       render: ({ v, opt }) => (isIntlEntry(v)
-        ? <MkTwoLine title={opt?.country ? <MkClip text={opt.country} max={12} /> : '—'} sub={opt?.city ? <MkClip text={opt.city} max={12} /> : undefined} />
-        : <MkTwoLine title={opt?.state ? <MkClip text={opt.state} max={12} /> : '—'} />),
+        ? <MkEntity fit title={opt?.country || '—'}>{opt?.city && <MkLine><MkClip text={opt.city} max={14} /></MkLine>}</MkEntity>
+        : <MkEntity fit title={opt?.state || '—'} />),
     },
-    { key: 'ct', label: 'Contact Person', width: 120, align: 'left', render: ({ v }) => <MkTwoLine title={v.contactPerson ? <MkClip text={v.contactPerson} max={12} /> : '—'} /> },
+    { key: 'ct', label: 'Contact Person', width: 120, align: 'left', render: ({ v }) => <MkEntity fit title={v.contactPerson || '—'} /> },
     {
       key: 'price', label: 'Price', width: 100, align: 'left',
       render: ({ v }) => (isIntlEntry(v)
