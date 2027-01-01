@@ -279,7 +279,8 @@
 .ibp-pv { margin-top: 8px; overflow: hidden; border: 1px solid #d7eef4; border-radius: 14px; background: #fff; box-shadow: 0 10px 22px -20px rgba(8, 79, 99, .8); }
 /* Own GPU layer, so sideways scroll doesn't repaint the sticky labels and gradient headers. */
 .ibp-scroll { overflow: auto hidden; will-change: scroll-position; contain: paint; overscroll-behavior-x: contain; }
-.ibp-scroll--v { overflow: auto; max-height: 300px; }
+.ibp-scroll--v { overflow: auto; max-height: 300px; background: linear-gradient(#c9ebf2, #c9ebf2) 0 39px / 100% 1px no-repeat, linear-gradient(#f0fbfd, #f0fbfd) 0 0 / 100% 39px no-repeat, #fff; }
+.ibp-scroll--v::-webkit-scrollbar-track { margin-top: 40px; margin-bottom: 4px; }
 /* Slim scrollbars: Chrome ignores ::-webkit-scrollbar while scrollbar-width/-color are set (app.css
    sets them on *), so reset to auto; Firefox gets "thin" in the @supports block below. */
 :is(.ibp-scroll, .ibp-tw),
@@ -474,6 +475,7 @@
 
 /* sheets */
 [data-bs-theme="dark"] .ibp-pv { border-color: rgba(34, 211, 238, .2); background: #0a161c; box-shadow: none; }
+[data-bs-theme="dark"] .ibp-scroll--v { background: linear-gradient(rgba(34, 211, 238, .16), rgba(34, 211, 238, .16)) 0 39px / 100% 1px no-repeat, linear-gradient(#0f2630, #0f2630) 0 0 / 100% 39px no-repeat, #0a161c; }
 [data-bs-theme="dark"] .ibp-band th { border-color: rgba(34, 211, 238, .16); background: linear-gradient(#10303c, #0d2a35); color: #67e8f9; }
 [data-bs-theme="dark"] :is(.ibp-band th em, .ibp-l, .ibp-ty, .ibp-code, .ibp-secchip, .ibp-req, .ibp-chip2) { border-color: rgba(34, 211, 238, .32); background: rgba(8, 145, 178, .14); color: #67e8f9; }
 [data-bs-theme="dark"] .ibp-hdr th { border-color: rgba(34, 211, 238, .12); border-bottom-color: rgba(34, 211, 238, .16); background: linear-gradient(#0f2630, #0c212a); }
