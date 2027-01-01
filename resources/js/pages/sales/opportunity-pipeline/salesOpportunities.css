@@ -394,6 +394,9 @@ html:root .so-slw-export-note { font: 500 10.5px/1.3 var(--mk-font); color: var(
 html:root .mk-pick__opt.so-slw-export-item { gap: 8px; padding: 8px; }
 html:root .so-slw-export-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 html:root .so-slw-export-name { font: 700 12.5px/1.25 var(--mk-font); color: var(--mk-ink-strong); }
+html:root:not([data-bs-theme="dark"]) .so-slw-export-menu .mk-pick__opt.so-slw-export-item:hover:not(:disabled) { background: #f0fcfe; }
+html:root .so-slw-export-menu .mk-pick__opt.so-slw-export-item:disabled:hover { background: transparent; }
+html:root .so-slw-export-item:hover:not(:disabled) .mk-pill { color: #fff; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, var(--mk-grad-btn) border-box; border-color: transparent; }
 html:root .so-slw-convert-arrow { display: inline-flex; flex: 0 0 auto; color: #94a3b8; }
 html:root .so-slw-convert-consent { --mk-check-bg: #f0fdff; --mk-check-line: #a5e8f2; --mk-2l-title: #0c4a6e; --mk-2l-sub: #4a6b7c; }
 html:root .so-slw-convert-consent .mk-check { align-items: flex-start; }
