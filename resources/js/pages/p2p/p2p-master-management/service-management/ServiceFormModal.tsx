@@ -2,7 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type ComponentProps, ty
 import { createPortal } from 'react-dom';
 import {
   MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
-  MasterPopupCard, MasterField, MasterInput, MasterTextarea, MasterSelectField, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterFormWait, MasterIcon,
+  MasterPopupCard, MasterFormGrid, MasterField, MasterInput, MasterTextarea, MasterSelectField, MasterDropzone, MasterFileRow, MasterIconButton, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterFormWait, MasterIcon,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
@@ -19,25 +19,19 @@ import { createSegment, loadSegmentCodes, segmentReg } from '../masterDataApi';
 import { apiError } from '../../../../utils/apiError';
 import { SupplierMapPanel } from './ServiceSupplierModal';
 import ServiceGstModal from './ServiceGstModal';
-import ServiceTdsModal from './ServiceTdsModal';
 import { SVC_ICONS } from './serviceIcons';
 import type { SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
 import { lazyPage } from '../../../../utils/lazyPage';
 import { bustAllMasterBundles } from '../../../../utils/bustMasterBundles';
-import { SavingLock, ShimServiceForm } from './serviceLoading';
+import { ServiceFormSkeleton } from './serviceLoading';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { ImageDrop, FileDrop } from '../product-management/MediaDrop';
-import '../../../../../css/master.css';
-import '../../../inventory-management/warehouse/warehouse-master.css';
+import { ImageDrop } from '../product-management/MediaDrop';
+import AttachPicker from '../../../../components/attach-picker/AttachPicker';
 import './service-form.css';
-import '../../p2p-detail.css';
 
-/* The "+" quick-add popups pull the Master page and the CLM segment kit (~500 KB), so they load on demand
-   and are warmed once the form is ready. */
 const MasterQuickAddForm = lazyPage(() => import('../../../master/MasterPage').then(m => ({ default: m.MasterQuickAddForm })));
 const loadSegmentKit = () => import('../../../clm/compliance/ClmSegmentPage');
 type SegmentModalProps = ComponentProps<typeof import('../../../clm/compliance/ClmSegmentPage').SegmentModal>;
-/** The CLM segment form; `codes` are the codes in use, for its next-code suggestion. */
 const SegmentQuickAdd = lazyPage(() => loadSegmentKit().then(m => ({
   default: ({ codes, ...p }: Omit<SegmentModalProps, 'nextCode'> & { codes: string[] }) => (
     <m.SegmentModal {...p} nextCode={m.nextSegmentCode(codes.map(code => ({ code })))} />
@@ -45,7 +39,6 @@ const SegmentQuickAdd = lazyPage(() => loadSegmentKit().then(m => ({
 })));
 const warmQuickAdds = () => { void loadSegmentKit(); void import('../../../master/MasterPage'); };
 
-/** Segment names are cut after this many characters in the dropdown; the whole name is in the tooltip. */
 const SEG_NAME_MAX = 20;
 
 export interface ServiceFormInput {
@@ -53,8 +46,6 @@ export interface ServiceFormInput {
   record?: ServiceRecord;
   code: string;
   otype?: OtherType;
-  attachmentIds?: number[];
-  hasPrimaryImage?: boolean;
   images?: ExistingImage[];
   attachments?: SavedAttachment[];
   loading?: boolean;
@@ -98,7 +89,6 @@ type FormOpts = {
 
 const buildOpts = (b: ServiceBundle | null, kind: ServiceKind, otype?: OtherType, cats?: ServiceCategoryRow[] | null, segCodes: Record<string, string> = {}): FormOpts => {
   const type = kind === 'soft' ? 'soft_digital' : kind === 'other' ? 'other_operational' : 'self_consumable';
-  /* Bundle rows with status 'inactive' are listed after the active ones, greyed out and not selectable. */
   const isOff = (r: unknown) => String((r as { status?: string | null })?.status ?? '').trim().toLowerCase() === 'inactive';
   const lastOff = (list: Opt[]) => list.sort((x, y) => Number(!!x.disabled) - Number(!!y.disabled));
   const o = <T,>(rows: T[] | undefined, id: (r: T) => number, label: (r: T) => string): Opt[] =>
@@ -133,6 +123,16 @@ const buildOpts = (b: ServiceBundle | null, kind: ServiceKind, otype?: OtherType
   };
 };
 
+const skeletonOf = (kind: ServiceKind): ComponentProps<typeof ServiceFormSkeleton>['cards'] => (kind === 'soft' || kind === 'other'
+  ? [
+    { icon: SVC_ICONS[kind], title: 'Service Core Information', fields: kind === 'soft' ? 8 : 9, cols: kind === 'soft' ? 4 : 3 },
+    { icon: MasterIcon.clip(14, 2.1), title: 'Attachment & Remarks', fields: 2, cols: 2 },
+  ]
+  : [
+    { icon: SVC_ICONS[kind], title: `${kind === 'trackable' ? 'Trackable' : 'Consumable'} Material / Goods Core Information`, fields: 6 },
+    { icon: SVC_ICONS.all, title: 'General Information', fields: 6 },
+  ]);
+
 type Stage = 1 | 2;
 type Errors = Partial<Record<keyof ServiceVals, string>>;
 
@@ -154,7 +154,6 @@ export default function ServiceFormModal({
   input: ServiceFormInput;
   onClose: () => void;
   onSubmit: (rec: ServiceRecord, isEdit: boolean) => void;
-  /** A save of the service or its suppliers was sent (even one that failed): the list must reload on close. */
   onChanged?: () => void;
 }) {
   const toast = useToast();
@@ -169,7 +168,6 @@ export default function ServiceFormModal({
   const [errors, setErrors] = useState<Errors>({});
   const [files, setFiles] = useState<FileMap>({});
   const [gstOpen, setGstOpen] = useState(false);
-  const [tdsOpen, setTdsOpen] = useState(false);
   const [serviceId, setServiceId] = useState<number | undefined>(record?.id);
   const [saving, setSaving] = useState(false);
   const [supBusy, setSupBusy] = useState(false);
@@ -200,8 +198,6 @@ export default function ServiceFormModal({
   const [removedAttIds, setRemovedAttIds] = useState<number[]>([]);
   const [imageUrls, setImageUrls] = useState<Record<number, string>>({});
 
-  /* Each saved image downloads once per open form (a save that re-lists the images reuses it);
-     every blob URL is released when the form closes. */
   const imageAskRef = useRef(new Set<number>());
   const imageUrlsRef = useRef<Record<number, string>>({});
   const mountedRef = useRef(true);
@@ -247,7 +243,6 @@ export default function ServiceFormModal({
 
   const [segCodes, setSegCodes] = useState<Record<string, string>>({});
 
-  /* Once the form's masters are in, warm the "+" popups in idle time so the first click opens at once. */
   useEffect(() => {
     if (!bundle) return;
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
@@ -259,8 +254,6 @@ export default function ServiceFormModal({
     return () => window.clearTimeout(t);
   }, [bundle]);
   useEffect(() => { loadSegmentCodes().then(setSegCodes).catch(() => {}); }, []);
-  /* The record's saved value stays in its dropdown on edit even when that master is now inactive
-     (the lists hold active rows only), as the Customer form does. */
   const opts = useMemo(() => {
     const o = buildOpts(bundle, kind, vals.otype, categories, segCodes);
     const saved = record?.savedLabels;
@@ -331,7 +324,6 @@ export default function ServiceFormModal({
     setVals(p => ({ ...p, img1: list.length === 0 ? '' : `${list.length} images` }));
   };
 
-  /* Saving the service or its suppliers: Escape, Close, Cancel and Previous all wait. */
   const locked = saving || supBusy;
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
@@ -443,7 +435,7 @@ export default function ServiceFormModal({
   };
 
   const mapSuppliers = async (next: MappedSupplier[]) => {
-    if (serviceId == null) { setSuppliers(next); return; }
+    if (serviceId == null) return;
     const prev = suppliers;
     setSuppliers(next);
     setSupBusy(true);
@@ -452,7 +444,7 @@ export default function ServiceFormModal({
       setSuppliers(await syncServiceSuppliers(serviceId, prev, next));
     } catch (e) {
       toast.error('Could not save the supplier change', apiError(e, 'Please try again.'));
-      try { setSuppliers(await fetchServiceSuppliers(serviceId)); } catch {  }
+      try { setSuppliers(await fetchServiceSuppliers(serviceId)); } catch {}
     } finally {
       setSupBusy(false);
     }
@@ -489,6 +481,7 @@ export default function ServiceFormModal({
         vals: { ...vals, name: vals.name.trim(), desc: vals.desc.trim() },
         suppliers,
         active: true,
+        status: 'active',
       };
       onSubmit(rec, isEdit);
     } catch (e) {
@@ -504,12 +497,10 @@ export default function ServiceFormModal({
       : 'Identity, classification & general info';
 
   return createPortal((
-    <MasterFormOverlay className="svf-backdrop" instant={input.instant}>
+    <MasterFormOverlay instant={input.instant}>
       <MasterFormBox className="svf-modal" aria-label={title}>
-        {supBusy && !saving && <SavingLock label="Saving suppliers…" />}
-        {saving && <SavingLock label={stage === 1 ? (serviceId != null ? 'Saving changes…' : 'Saving…') : (isEdit ? 'Updating service…' : 'Submitting service…')} />}
         <MasterPopupHeader form icon={SVC_ICONS.wrench} onClose={onClose} busy={locked}
-          title={<>{title}{isEdit && <span className="svf-title-code"> · {code}</span>}</>}
+          title={isEdit ? `${title} · ${code}` : title}
           sub={KIND_SUB[kind]}
           actions={<>
             <Tooltip label={gstLocked
@@ -520,7 +511,6 @@ export default function ServiceFormModal({
                 {vals.gstPct != null ? `GST ${vals.gstPct}%` : 'GST (%)'}
               </MasterPopupHeadButton>
             </Tooltip>
-            {/* TDS mapping is not live yet: the button stays visible but only says so. */}
             <Tooltip label="TDS mapping — coming soon">
               <MasterPopupHeadButton aria-disabled="true" onClick={() => toast.info('Coming soon', 'TDS mapping will be available soon.')}>
                 {SVC_ICONS.tdsDoc}
@@ -534,12 +524,12 @@ export default function ServiceFormModal({
           { title: 'Map Service Suppliers', sub: 'Link suppliers with price & GST', icon: MasterIcon.userPlus() },
         ]} />
 
-        <MasterFormBody className="svf-body" ref={bodyRef}>
+        <MasterFormBody className="svf-body" ref={bodyRef} inert={locked || undefined}>
           {stage === 1 && formLoading && (
-            <ShimServiceForm sections={kind === 'soft' || kind === 'other' ? [9, 2] : [6, 6, 2]} />
+            <ServiceFormSkeleton cards={skeletonOf(kind)} />
           )}
-          {stage === 1 && !formLoading && kind === 'soft' && <SoftFields o={fieldOpts} addMaster={addMaster} att={att} vals={vals} set={set} errors={errors} files={files} setImages={setImages} />}
-          {stage === 1 && !formLoading && kind === 'other' && <OtherFields o={fieldOpts} addMaster={addMaster} att={att} vals={vals} set={set} setOtype={setOtype} errors={errors} files={files} setImages={setImages} />}
+          {stage === 1 && !formLoading && kind === 'soft' && <SoftFields o={fieldOpts} addMaster={addMaster} att={att} vals={vals} set={set} errors={errors} />}
+          {stage === 1 && !formLoading && kind === 'other' && <OtherFields o={fieldOpts} addMaster={addMaster} att={att} vals={vals} set={set} setOtype={setOtype} errors={errors} />}
           {stage === 1 && !formLoading && (kind === 'trackable' || kind === 'consumable') && (
             <MaterialFields o={opts} addMaster={addMaster} att={att} kind={kind} vals={vals} set={set} errors={errors} files={files} setImages={setImages}
               savedImages={savedShown} mainKept={mainKept} onRemoveSaved={removeSavedImage} main={mainRef} onSetMain={setMainPick} />
@@ -551,13 +541,11 @@ export default function ServiceFormModal({
               suppliers={suppliers.map(s => s.name).filter(Boolean)} />
           )}
           {stage === 2 && (
-            <div className="svf-sup-panel">
-              <SupplierMapPanel searchable={false} serviceName={vals.name} suppliers={suppliers} onChange={(next) => { void mapSuppliers(next); }} defaultGst={vals.gstPct}
+            <SupplierMapPanel searchable={false} serviceName={vals.name} suppliers={suppliers} onChange={(next) => { void mapSuppliers(next); }} defaultGst={vals.gstPct}
                 bucket={{
                   service_type: kind === 'soft' ? 'soft_digital' : kind === 'other' ? 'other_operational' : 'self_consumable',
                   classification: kind === 'soft' ? null : kind === 'other' ? (vals.otype ?? 'professional') : kind,
                 }} />
-            </div>
           )}
         </MasterFormBody>
 
@@ -566,16 +554,16 @@ export default function ServiceFormModal({
             <>
               <MasterPopupButton onClick={onClose} disabled={locked}>Cancel</MasterPopupButton>
               <MasterPopupButton primary onClick={() => { void goNext(); }} busy={saving} disabled={formLoading}>
-                {MasterIcon.save()}{saving ? 'Saving…' : 'Save & Next'}{!saving && <span className="svf-btn-chev">{MasterIcon.chevronDown(10, 2.8)}</span>}
+                {MasterIcon.save()}{saving ? 'Saving…' : 'Save & Next'}{!saving && MasterIcon.chevronRight(10, 2.8)}
               </MasterPopupButton>
             </>
           ) : (
             <>
               <MasterPopupButton onClick={() => setStage(1)} disabled={locked}>
-                <span className="svf-btn-chev is-back">{MasterIcon.chevronDown(10, 2.8)}</span>Previous
+                {MasterIcon.chevronLeft(10, 2.8)}Previous
               </MasterPopupButton>
-              <MasterPopupButton primary onClick={() => { void submit(); }} busy={saving} disabled={supBusy}>
-                {MasterIcon.save()}{saving ? 'Saving…' : isEdit ? 'Update Service' : 'Submit Service'}
+              <MasterPopupButton primary onClick={() => { void submit(); }} busy={locked}>
+                {MasterIcon.save()}{saving ? 'Saving…' : supBusy ? 'Saving suppliers…' : isEdit ? 'Update Service' : 'Submit Service'}
               </MasterPopupButton>
             </>
           )}
@@ -594,8 +582,13 @@ export default function ServiceFormModal({
                 const row = await createSegment(form);
                 toast.success('Segment added', String(row?.name ?? form.name ?? ''));
                 await masterAdded('segment', row, 'segment');
+                return { ok: true as const };
               } catch (e) {
-                toast.error('Save failed', apiError(e, 'Could not save the segment.'));
+                const message = apiError(e, 'Could not save the segment.');
+                toast.error('Save failed', message);
+                const res = (e as { response?: { status?: number; data?: { errors?: Record<string, string[]> } } })?.response;
+                const name = res?.data?.errors?.name?.[0] ?? (res?.status === 409 && /already exists/i.test(message) ? message : undefined);
+                return { ok: false as const, fieldErrors: name ? { name } : undefined };
               }
             }}
           />
@@ -605,7 +598,6 @@ export default function ServiceFormModal({
         <Suspense fallback={<MasterFormWait />}>
         <MasterQuickAddForm
           slug={quickAdd.slug}
-          className="svf-qadd"
           defaults={quickAdd.slug === 'service_categories'
             ? (kind === 'other'
               ? { service_type: 'other_operational', classification: vals.otype ?? 'professional' }
@@ -624,18 +616,6 @@ export default function ServiceFormModal({
           code={isEdit ? code : undefined}
           onClose={() => setGstOpen(false)}
           onMap={(r) => setVals(p => ({ ...p, gstId: r.id, gstPct: r.pct }))}
-          onRemoved={(id) => setVals(p => (p.gstId === id ? { ...p, gstId: undefined, gstPct: undefined } : p))}
-        />
-      )}
-      {tdsOpen && (
-        <ServiceTdsModal
-          serviceName={vals.name?.trim() || undefined}
-          code={isEdit ? code : undefined}
-          section={vals.tdsSec}
-          pct={vals.tdsPct}
-          onClose={() => setTdsOpen(false)}
-          onMap={(sec, pct) => setVals(p => ({ ...p, tdsSec: sec, tdsPct: pct }))}
-          onClear={() => setVals(p => ({ ...p, tdsSec: undefined, tdsPct: undefined }))}
         />
       )}
     </MasterFormOverlay>
@@ -652,8 +632,7 @@ type GroupProps = {
   o?: FormOpts;
   addMaster?: AddMaster;
   att: AttProps;
-  vals: ServiceVals; set: SetFn; errors: Errors; files: FileMap;
-  setImages: (list: File[]) => void;
+  vals: ServiceVals; set: SetFn; errors: Errors;
 };
 
 function AttachmentField({ errors, att, span }: Pick<GroupProps, 'errors' | 'att'> & { span?: '2' }) {
@@ -664,29 +643,26 @@ function AttachmentField({ errors, att, span }: Pick<GroupProps, 'errors' | 'att
   );
 }
 
-function AttachmentRemarks({ vals, set, errors, att, noteKey, noteLabel, notePh, title, sub, half = false }: GroupProps & {
-  noteKey: 'remark' | 'confidential'; noteLabel: string; notePh: string; title: string; sub: string;
-  half?: boolean;
-}) {
+function AttachmentRemarks({ vals, set, errors, att }: GroupProps) {
   return (
-    <Section icon={MasterIcon.clip(14, 2.1)} title={title} sub={sub}>
-      <div className="mk-grid-4">
-        <AttachmentField errors={errors} att={att} span={half ? '2' : undefined} />
-        <Field label={noteLabel} span={half ? '2' : '3'} count={{ len: (vals[noteKey] ?? '').length, max: NOTE_MAX }}>
-          <MasterTextarea rows={3} maxLength={NOTE_MAX} placeholder={notePh}
-            value={vals[noteKey] ?? ''} onChange={e => set(noteKey, e.target.value)} />
+    <Section icon={MasterIcon.clip(14, 2.1)} title="Attachment & Remarks" sub="Supporting document and internal notes">
+      <MasterFormGrid cols={4}>
+        <AttachmentField errors={errors} att={att} span="2" />
+        <Field label="Remark" span="2" count={{ len: (vals.remark ?? '').length, max: NOTE_MAX }}>
+          <MasterTextarea rows={3} maxLength={NOTE_MAX} placeholder="Enter any remark about this service"
+            value={vals.remark ?? ''} onChange={e => set('remark', e.target.value)} />
         </Field>
-      </div>
+      </MasterFormGrid>
     </Section>
   );
 }
 
-function SoftFields({ o: opts, addMaster, att, vals, set, errors, files, setImages }: GroupProps) {
+function SoftFields({ o: opts, addMaster, att, vals, set, errors }: GroupProps) {
   const o = opts!;
   return (
     <>
       <Section icon={SVC_ICONS.soft} title="Service Core Information" sub="Service identity, provider and classification">
-        <div className="mk-grid-4">
+        <MasterFormGrid cols={4}>
           <Field label="Service Name" required error={errors.name} count={{ len: vals.name.length, max: NAME_MAX }}>
             <TextInput value={vals.name} maxLength={NAME_MAX} invalid={!!errors.name} onChange={v => set('name', v)} placeholder="e.g. Microsoft 365 Business" />
           </Field>
@@ -712,21 +688,20 @@ function SoftFields({ o: opts, addMaster, att, vals, set, errors, files, setImag
             <MasterTextarea rows={3} maxLength={DESC_MAX} placeholder="Describe the scope of this service"
               value={vals.desc} onChange={e => set('desc', e.target.value)} />
           </Field>
-        </div>
+        </MasterFormGrid>
       </Section>
-      <AttachmentRemarks att={att} vals={vals} set={set} errors={errors} files={files} setImages={setImages} noteKey="remark" noteLabel="Remark"
-        notePh="Enter any remark about this service" title="Attachment & Remarks" sub="Supporting document and internal notes" half />
+      <AttachmentRemarks att={att} vals={vals} set={set} errors={errors} />
     </>
   );
 }
 
-function OtherFields({ o: opts, addMaster, att, vals, set, setOtype, errors, files, setImages }: GroupProps & { setOtype: (v: string) => void }) {
+function OtherFields({ o: opts, addMaster, att, vals, set, setOtype, errors }: GroupProps & { setOtype: (v: string) => void }) {
   const ot = (vals.otype ?? 'professional') as OtherType;
   const o = { ...opts!, ph: OTHER_NAME_PH[ot] };
   return (
     <>
       <Section icon={SVC_ICONS.other} title="Service Core Information" sub="Service identity, vendor and billing details">
-        <div className="mk-grid-3">
+        <MasterFormGrid cols={3}>
           <Field label="Service Name" required error={errors.name} count={{ len: vals.name.length, max: NAME_MAX }}>
             <TextInput value={vals.name} maxLength={NAME_MAX} invalid={!!errors.name} onChange={v => set('name', v)} placeholder={o.ph} />
           </Field>
@@ -760,15 +735,15 @@ function OtherFields({ o: opts, addMaster, att, vals, set, setOtype, errors, fil
             <MasterTextarea rows={3} maxLength={DESC_MAX} placeholder="Describe the scope of this service"
               value={vals.desc} onChange={e => set('desc', e.target.value)} />
           </Field>
-        </div>
+        </MasterFormGrid>
       </Section>
-      <AttachmentRemarks att={att} vals={vals} set={set} errors={errors} files={files} setImages={setImages} noteKey="remark" noteLabel="Remark"
-        notePh="Enter any remark about this service" title="Attachment & Remarks" sub="Supporting document and internal notes" half />
+      <AttachmentRemarks att={att} vals={vals} set={set} errors={errors} />
     </>
   );
 }
 
 function MaterialFields({ o: opts, addMaster, att, kind, vals, set, errors, files, setImages, savedImages, mainKept, onRemoveSaved, main, onSetMain }: GroupProps & {
+  files: FileMap; setImages: (list: File[]) => void;
   kind: 'trackable' | 'consumable'; savedImages: ShownImage[]; mainKept: boolean; onRemoveSaved: (id: number) => void;
   main: MainRef | null; onSetMain: (r: MainRef) => void;
 }) {
@@ -777,7 +752,7 @@ function MaterialFields({ o: opts, addMaster, att, kind, vals, set, errors, file
     <>
       <Section icon={SVC_ICONS[kind]} title={`${kind === 'trackable' ? 'Trackable' : 'Consumable'} Material / Goods Core Information`}
         sub="Identity, description and classification">
-        <div className="mk-grid-3">
+        <MasterFormGrid cols={3}>
           <Field label="Service Name" required error={errors.name} count={{ len: vals.name.length, max: NAME_MAX }}>
             <TextInput value={vals.name} maxLength={NAME_MAX} invalid={!!errors.name} onChange={v => set('name', v)} placeholder={o.ph} />
           </Field>
@@ -791,19 +766,19 @@ function MaterialFields({ o: opts, addMaster, att, kind, vals, set, errors, file
             <MasterTextarea rows={3} maxLength={DESC_MAX} placeholder="Enter printable description"
               value={vals.desc} onChange={e => set('desc', e.target.value)} />
           </Field>
-          <div className="mk-grid-2 mk-span-full">
+          <MasterFormGrid cols={2} className="mk-span-full">
             <Field label="Service Images" required error={errors.img1}>
               <ImageUpload label="Service Images" files={files.img1 ?? []}
                 saved={savedImages} mainFromNew={!mainKept} onRemoveSaved={onRemoveSaved} main={main} onSetMain={onSetMain}
                 hint="Click to upload — you can add multiple images" onChange={setImages} />
             </Field>
             <AttachmentField errors={errors} att={att} />
-          </div>
-        </div>
+          </MasterFormGrid>
+        </MasterFormGrid>
       </Section>
 
       <Section icon={SVC_ICONS.all} title="General Information" sub="Handling, classification and packaging attributes">
-        <div className="mk-grid-3">
+        <MasterFormGrid cols={3}>
           <Field label="Haz / Non Haz" required error={errors.haz}>
             <Select value={vals.haz} options={o.haz} label="Haz / Non Haz" invalid={!!errors.haz}
               onChange={v => set('haz', v)} />
@@ -825,16 +800,16 @@ function MaterialFields({ o: opts, addMaster, att, kind, vals, set, errors, file
           <Field label="Packaging Material" required add onAdd={() => addMaster?.('packaging_material', 'packaging')} error={errors.packaging}>
             <Select value={vals.packaging} options={o.packaging} label="Packaging Material" onChange={v => set('packaging', v)} invalid={!!errors.packaging} />
           </Field>
-        </div>
+        </MasterFormGrid>
       </Section>
 
       <Section icon={MasterIcon.clip(14, 2.1)} title="Confidential Info" sub="Internal notes visible only to the procurement team">
-        <div className="mk-grid-4">
+        <MasterFormGrid cols={4}>
           <Field label="Confidential Info" span="full" count={{ len: (vals.confidential ?? '').length, max: NOTE_MAX }}>
             <MasterTextarea rows={3} maxLength={NOTE_MAX} placeholder="Enter confidential information"
               value={vals.confidential ?? ''} onChange={e => set('confidential', e.target.value)} />
           </Field>
-        </div>
+        </MasterFormGrid>
       </Section>
     </>
   );
@@ -871,7 +846,7 @@ function PrevStageSummary({ kind, vals, opts, editRef, images, attachment, suppl
     ...(material ? [['Service Images', images ? `${images} image${images === 1 ? '' : 's'} uploaded` : ''] as Row] : []),
     ['Service Attachment', attachment],
     ['Mapped GST %', vals.gstPct != null ? `${vals.gstPct}%` : ''],
-    ['Mapped TDS %', vals.tdsPct != null ? `${vals.tdsPct}%${vals.tdsSec ? ` · Sec ${vals.tdsSec}` : ''}` : ''],
+    ['Mapped TDS %', ''],
     ['Mapped Suppliers', suppliers.length ? `${suppliers.length} supplier${suppliers.length === 1 ? '' : 's'}` : ''],
     ...(suppliers.length ? [['Supplier Names', suppliers.join(', '), true] as Row] : []),
   ];
@@ -881,7 +856,7 @@ function PrevStageSummary({ kind, vals, opts, editRef, images, attachment, suppl
   ];
 
   return (
-    <MasterPrevSummary className="svf-prevsum" open={open} onToggle={() => setOpen(o => !o)} done={1}>
+    <MasterPrevSummary open={open} onToggle={() => setOpen(o => !o)} done={1}>
       <MasterPrevStage num={1} title="Service Core Information">
         {groups.map(([title, rows]) => (
           <MasterPrevGroup key={title} title={title}>
@@ -893,24 +868,20 @@ function PrevStageSummary({ kind, vals, opts, editRef, images, attachment, suppl
   );
 }
 
-function Section({ icon, title, sub, extra, children }: { icon: ReactNode; title: string; sub?: string; extra?: ReactNode; children: ReactNode }) {
-  return <MasterPopupCard icon={icon} title={title} sub={sub} subInline actions={extra}>{children}</MasterPopupCard>;
+function Section({ icon, title, sub, children }: { icon: ReactNode; title: string; sub?: string; children: ReactNode }) {
+  return <MasterPopupCard icon={icon} title={title} sub={sub} subInline>{children}</MasterPopupCard>;
 }
 
-const SPAN = { full: 'mk-span-full', '3': 'mk-span-3', '2': 'mk-span-2' } as const;
+const SPAN = { full: 'mk-span-full', '2': 'mk-span-2' } as const;
 
-function Field({ label, required, optional, add, onAdd, error, span, count, children }: {
-  label: string; required?: boolean; optional?: boolean; add?: boolean; onAdd?: () => void; error?: string; span?: 'full' | '3' | '2';
+function Field({ label, required, add, onAdd, error, span, count, children }: {
+  label: string; required?: boolean; add?: boolean; onAdd?: () => void; error?: string; span?: 'full' | '2';
   count?: { len: number; max: number };
   children: ReactNode;
 }) {
-  const toast = useToast();
-  const quickAdd = add
-    ? (onAdd ?? (() => toast.info(`Add new ${label}`, 'New options can be added once this list is connected to its master.')))
-    : undefined;
   return (
-    <MasterField label={label} required={required} hint={optional ? 'Optional' : undefined} onAdd={quickAdd}
-      error={error} count={count} className={span ? SPAN[span] : undefined}>
+    <MasterField label={label} required={required} onAdd={add ? onAdd : undefined}
+      error={error} count={count} countAbove className={span ? SPAN[span] : undefined}>
       {children}
     </MasterField>
   );
@@ -964,10 +935,24 @@ function ImageUpload({ label, files, hint, onChange, saved = [], onRemoveSaved, 
   const items = pickedIdx > 0 ? [base[pickedIdx], ...base.filter((_, k) => k !== pickedIdx)] : base;
   const mainIdx = pickedIdx >= 0 || (mainFromNew ? newItems.length > 0 : !!saved[0]?.isPrimary) ? 0 : -1;
 
+  const dropRef = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const sub = `PNG, JPG or WEBP · ${IMG_MAX_MB} MB each`;
+  const accept = 'image/png,image/jpeg,image/webp';
+  const camera = { title: 'Take service image', subject: label, namePrefix: 'service-image' };
+
+  if (!items.length) {
+    return (
+      <>
+        <MasterDropzone browse title={hint} sub={sub} onFiles={list => add(Array.from(list))}
+          menu={{ ref: dropRef, open: menuOpen, onToggle: () => setMenuOpen(o => !o) }} />
+        <AttachPicker anchorRef={dropRef} open={menuOpen} onClose={() => setMenuOpen(false)} accept={accept} multiple onFiles={add} camera={camera} />
+      </>
+    );
+  }
   return (
     <ImageDrop label={label} items={items} mainIndex={mainIdx} mainSub="The first image is the main service image"
-      hint={hint} sub={`PNG, JPG or WEBP · ${IMG_MAX_MB} MB each`}
-      accept="image/png,image/jpeg,image/webp" camera={{ title: 'Take service image', subject: label, namePrefix: 'service-image' }}
+      hint={hint} sub={sub} accept={accept} camera={camera}
       onPick={add} onRemove={i => items[i]?.remove()} onMakeMain={onSetMain ? i => onSetMain(items[i].ref) : undefined} />
   );
 }
@@ -1009,16 +994,32 @@ function MultiFilePick({ att }: { att: AttProps }) {
       .finally(() => setBusy(null));
   };
 
+  const dropRef = useRef<HTMLButtonElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const toggleMenu = () => setMenuOpen(o => !o);
+
   const meta = cur && [cur.size != null ? fileSize(cur.size) : '', cur.remote ? 'Saved' : 'Ready to upload', rows.length > 1 ? `+${rows.length - 1} more` : '']
     .filter(Boolean).join(' · ');
   return (
-    <FileDrop hint="Click to upload" sub={`One PDF, PNG or JPG file · up to ${ATT_MAX_MB} MB`}
-      file={cur ? {
-        name: cur.name, meta,
-        noView: !VIEWABLE_EXT.includes(extOf({ name: cur.name } as File)),
-        onView: () => withUrl('view'), onDownload: () => withUrl('download'),
-      } : null}
-      busy={busy} accept={ATT_ACCEPT} camera={{ title: 'Take attachment photo', subject: 'Attachment', namePrefix: 'attachment' }}
-      onPick={att.add} onRemove={() => cur?.remove()} />
+    <>
+      {cur ? (
+        <div ref={rowRef} tabIndex={-1}>
+          <MasterFileRow name={cur.name} meta={meta} actions={<>
+            {VIEWABLE_EXT.includes(extOf({ name: cur.name } as File)) && (
+              <MasterIconButton size="md" icon={MasterIcon.eye(14)} label="View file" busy={busy === 'view'} disabled={!!busy} onClick={() => withUrl('view')} />
+            )}
+            <MasterIconButton size="md" icon={MasterIcon.download(14)} label="Download file" busy={busy === 'download'} disabled={!!busy} onClick={() => withUrl('download')} />
+            <MasterIconButton size="md" icon={MasterIcon.replace(14)} label="Replace file" aria-haspopup="menu" aria-expanded={menuOpen} onClick={toggleMenu} />
+            <MasterIconButton size="md" red icon={MasterIcon.trash(14)} label="Remove file" onClick={() => cur.remove()} />
+          </>} />
+        </div>
+      ) : (
+        <MasterDropzone browse multiple={false} title="Click to upload or drag & drop" sub={`One PDF, PNG or JPG file · up to ${ATT_MAX_MB} MB`}
+          menu={{ ref: dropRef, open: menuOpen, onToggle: toggleMenu }} onFiles={list => att.add(Array.from(list))} />
+      )}
+      <AttachPicker anchorRef={cur ? rowRef : dropRef} open={menuOpen} onClose={() => setMenuOpen(false)} accept={ATT_ACCEPT} onFiles={att.add}
+        camera={{ title: 'Take attachment photo', subject: 'Attachment', namePrefix: 'attachment' }} />
+    </>
   );
 }

@@ -1,9 +1,6 @@
 import type { ReactNode } from 'react';
 import { MasterIcon } from '../../../../components/master-kit';
 
-/* Service-only icons. Shared icons (check, plus, edit, trash...) come from MasterIcon.
-   self and all reuse the kit drawings but stay here, because screens look them up by
-   service type key (SVC_ICONS[kind], SVC_ICONS[sub]). */
 const svg = (size: number, children: ReactNode, sw = 2.1) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>

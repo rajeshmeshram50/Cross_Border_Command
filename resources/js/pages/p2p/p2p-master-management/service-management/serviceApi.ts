@@ -9,7 +9,7 @@ export const TAB_TO_TYPE: Record<ServiceTab, ApiServiceType> = {
   other: 'other_operational',
 };
 
-export interface ApiServiceRow {
+interface ApiServiceRow {
   id: number;
   code: string;
   created_at: string;
@@ -42,7 +42,7 @@ export interface ServiceCounts {
   all: number;
 }
 
-export interface ServiceListResponse {
+interface ServiceListResponse {
   data: ApiServiceRow[];
   total: number;
   current_page: number;
@@ -51,7 +51,7 @@ export interface ServiceListResponse {
   counts: ServiceCounts;
 }
 
-export interface ServiceListParams {
+interface ServiceListParams {
   tab: ServiceTab;
   sub: string;
   q: string;
@@ -64,31 +64,25 @@ export type FacetKey =
   | 'category' | 'segment' | 'regulatory_type' | 'hsn' | 'condition' | 'uom' | 'department' | 'gst'
   | 'provider_brand' | 'delivery_type' | 'billing_frequency' | 'suppliers' | 'created';
 
-export const FACET_PARAM: Record<FacetKey, string> = {
+const FACET_PARAM: Record<FacetKey, string> = {
   category: 'category_id', segment: 'segment_id', regulatory_type: 'regulatory', hsn: 'hsn_id',
   condition: 'condition_id', uom: 'uom_id', department: 'department_id', gst: 'gst_id',
   provider_brand: 'provider_brand', delivery_type: 'delivery_type', billing_frequency: 'billing_frequency',
   suppliers: 'suppliers', created: 'created',
 };
 
-export interface FacetOption {
-  /** Right-hand pill in the dropdown (segment regulatory level). */
-  tag?: { text: string; tone: 'red' | 'green' }; value: string; label: string;
-  /** Services with this value; undefined when the API sends no count (the dropdown then shows none). */
-  count?: number; code?: string }
-export type ServiceFilterOptions = Record<FacetKey, FacetOption[]> & { total?: number };
+interface FacetOption { value: string; label: string }
+export type ServiceFilterOptions = Record<FacetKey, FacetOption[]>;
 
-type ApiFacet = { value: string | number; label: string; count?: number };
+type ApiFacet = { value: string | number; label: string };
 
-/* Options across every service, not narrowed to the open tab or sub-tab. */
 export async function fetchServiceFilterOptions(signal?: AbortSignal): Promise<ServiceFilterOptions> {
-  const res = await api.get<{ data: Record<string, ApiFacet[] | number> }>('/p2p/services/filter-options', { signal });
+  const res = await api.get<{ data: Record<string, ApiFacet[]> }>('/p2p/services/filter-options', { signal });
   const d = res.data?.data ?? {};
-  /* Only real counts are passed on, never a made-up 0. */
-  const out = { total: d.total != null ? Number(d.total) : undefined } as ServiceFilterOptions;
+  const out = {} as ServiceFilterOptions;
   (Object.keys(FACET_PARAM) as FacetKey[]).forEach(k => {
-    const list = Array.isArray(d[k]) ? (d[k] as ApiFacet[]) : [];
-    out[k] = list.map(o => ({ value: String(o.value), label: String(o.label), count: o.count != null ? Number(o.count) : undefined }));
+    const list = Array.isArray(d[k]) ? d[k] : [];
+    out[k] = list.map(o => ({ value: String(o.value), label: String(o.label) }));
   });
   return out;
 }
@@ -135,7 +129,6 @@ export function rowToRecord(r: ApiServiceRow): ServiceRecord {
     active: r.status !== 'inactive',
     suppliers: [],
     suppliersCount: Number(r.suppliers_count) || 0,
-    supplierNames: r.supplier_names ?? [],
     vals: {
       name: r.name,
       desc: r.description ?? '',
@@ -256,8 +249,6 @@ export function loadServiceBundle(force = false): Promise<ServiceBundle> {
   return bundlePromise;
 }
 
-/** Drops the cached master bundle and category lists, so a master made inactive (or edited) elsewhere
-    is gone from the Service form dropdowns on its next open. Called from bustAllMasterBundles. */
 export function bustServiceMasterCaches(): void {
   bundlePromise = null;
   categoryCache.clear();
@@ -281,10 +272,8 @@ export async function loadSupplierPool(bucket?: SupplierBucket | null): Promise<
 export type Opt = {
   value: string; label: string;
   code?: string;
-  /** The whole name, when `label` is cut short (shown in the option tooltip). */
   fullLabel?: string;
   badges?: Array<{ text: string; reg?: string | null; tone?: 'green' | 'red' | 'gray' | 'violet' }>;
-  /** An inactive master value (a record's saved one): greyed out, not selectable. */
   disabled?: boolean; disabledReason?: string;
 };
 
@@ -337,11 +326,9 @@ export interface SavedAttachment { id: number; name: string; path: string; size?
 const toAttachments = (rows?: ApiDetail['attachments']): SavedAttachment[] =>
   (rows ?? []).filter(a => a.file_path).map(a => ({ id: a.id, name: a.original_name ?? 'attachment', path: a.file_path!, size: a.size ?? undefined }));
 
-export interface ServiceDetail {
+interface ServiceDetail {
   record: ServiceRecord;
   attachments: SavedAttachment[];
-  attachmentIds: number[];
-  hasPrimaryImage: boolean;
   images: ExistingImage[];
 }
 
@@ -357,11 +344,8 @@ export async function fetchServiceDetail(id: number): Promise<ServiceDetail> {
     : d.service_type === 'other_operational' ? 'other'
       : d.classification === 'consumable' ? 'consumable' : 'trackable';
   const gst = d.gst_percentage == null || d.gst_percentage === '' ? undefined : Number(d.gst_percentage);
-  const atts = d.attachments ?? [];
   return {
-    attachmentIds: atts.map(a => a.id),
     attachments: toAttachments(d.attachments),
-    hasPrimaryImage: (d.images ?? []).some(i => i.is_primary),
     images: toImages(d.images),
     record: {
       id: d.id,
@@ -402,19 +386,18 @@ export async function fetchServiceDetail(id: number): Promise<ServiceDetail> {
         otype: kind === 'other' ? ((d.classification ?? 'professional') as OtherType) : undefined,
         gstPct: gst,
         gstId: d.gst_id != null ? String(d.gst_id) : undefined,
-        att: atts[0]?.original_name ?? undefined,
       },
     },
   };
 }
 
 export type CoreImage = { id: number } | { file: File };
-export interface CoreFiles { atts?: File[]; images?: CoreImage[] }
+interface CoreFiles { atts?: File[]; images?: CoreImage[] }
 
 export async function saveServiceCore(args: {
   id?: number; kind: ServiceKind; vals: ServiceRecord['vals']; files: CoreFiles;
   removeAttachmentIds?: number[];
-}): Promise<{ id: number; code: string; images: ExistingImage[]; attachmentIds: number[]; attachments: SavedAttachment[] }> {
+}): Promise<{ id: number; images: ExistingImage[]; attachments: SavedAttachment[] }> {
   const { id, kind, vals, files } = args;
   const fd = new FormData();
   const put = (k: string, v: string | number | boolean | null | undefined) => {
@@ -464,9 +447,7 @@ export async function saveServiceCore(args: {
   });
   return {
     id: res.data.id,
-    code: res.data.code,
     images: toImages(res.data.images),
-    attachmentIds: (res.data.attachments ?? []).map(a => a.id),
     attachments: toAttachments(res.data.attachments),
   };
 }

@@ -1,11 +1,9 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import '../../p2p-common.css';
-import '../../purchase-management/order/po-list/order.css';
 import './service-management.css';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterScrollArea, MasterToolbar, MasterTabs, MasterSubTabs, MasterFilterButton,
   MasterSearch, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter,
-  MkSr, MkCode, MkEntity, MkTag, MkStack, MkId, MkBadge, MkPill, MkCodeChip, MkLine, MkDash,
+  MkSr, MkCode, MkEntity, MkTag, MkStack, MkId, MkBadge, MkPill, MkCodeChip, MkLine, MkLineSep, MkTwoLine, MkClip, MkDash,
   MkCount, MkSwitch, MkActions, MkAction, MasterIcon,
   type MasterColumn,
 } from '../../../../components/master-kit';
@@ -29,7 +27,6 @@ import { lazyPage } from '../../../../utils/lazyPage';
 import { useBodyClass } from '../../../../utils/useBodyClass';
 import ServiceFilterDrawer, { defsFor, filterCount, type FilterKey, type ServiceFilters } from './ServiceFilterDrawer';
 
-/* Popups load on first open: the Add Service form pulls in the CLM segment popup and supplier mapping. */
 const ServiceTypeGate = lazyPage(() => import('./ServiceTypeGate'));
 const ServiceFormModal = lazyPage(() => import('./ServiceFormModal'));
 const ServiceSupplierModal = lazyPage(() => import('./ServiceSupplierModal'));
@@ -56,7 +53,6 @@ const TABS: Array<{ key: ServiceTab; label: string; icon: ReactNode }> = [
   { key: 'other', label: SVC_TYPES.other.l, icon: SVC_ICONS.other },
 ];
 
-/* Table columns per service tab (px). Each tab totals ~1480px so it fits a 1536px screen without side scroll. */
 type ColKey =
   | 'sr' | 'code' | 'name' | 'desc' | 'kind' | 'category' | 'ctype' | 'hsn' | 'provider'
   | 'segment' | 'delivery' | 'billing' | 'uom' | 'condition' | 'mapped' | 'action';
@@ -94,7 +90,6 @@ const LEFT: ColKey[] = ['name', 'desc'];
 
 const TAB_SCOPED: FilterKey[] = ['category', 'stype'];
 
-/** Sub-tabs to load: the open sub-tab, or the Service Type filter's picks under "All". */
 const subsFor = (tab: ServiceTab, sub: string, f: ServiceFilters) => {
   const allSubs = SVC_TYPES[tab].subs.map(s => s.k).filter(k => k !== 'all');
   const picked = (f.stype ?? []).filter(k => allSubs.includes(k));
@@ -104,20 +99,18 @@ const subsFor = (tab: ServiceTab, sub: string, f: ServiceFilters) => {
 };
 
 const isBlank = (v?: string) => !v || /^select\b/i.test(v.trim());
-/** 2-line clamped cell with the full text in a tooltip. */
-const clamp = (v: string | undefined, cls: 'svl-desc' | 'svl-b') => (isBlank(v)
+const descCell = (v: string | undefined) => (isBlank(v)
   ? <MkDash />
-  : <Tooltip label={v!}><span className={cls}>{v}</span></Tooltip>);
-/** Created date as dd/mm/yyyy. */
+  : <Tooltip label={v!}><span className="svl-desc">{v}</span></Tooltip>);
+const textCell = (v: string | undefined) => (isBlank(v) ? <MkDash /> : <MkTwoLine center title={<MkClip text={v!} max={16} />} />);
 const dmy = (iso?: string) => {
   const d = iso ? new Date(iso) : null;
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB') : undefined;
 };
-/** Outlined tag (category / segment), or a dash. */
 const tag = (v: string | undefined) => (isBlank(v) ? <MkDash /> : <MkTag title={v}>{v}</MkTag>);
 
 export default function ServiceManagement() {
-  useBodyClass('svm-page-on');   // page scope for this page's CSS
+  useBodyClass('svm-page-on');
   const toast = useToast();
 
   const [rows, setRows] = useState<ServiceRecord[]>([]);
@@ -128,7 +121,6 @@ export default function ServiceManagement() {
   const reload = useCallback(() => setReloadKey(k => k + 1), []);
   const [tab, setTab] = useState<ServiceTab>('material');
   const [subs, setSubs] = useState<Record<ServiceTab, string>>({ material: 'all', soft: 'all', other: 'all' });
-  /* The search box hands over the trimmed search once typing pauses. */
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -136,7 +128,6 @@ export default function ServiceManagement() {
   const [gateOpen, setGateOpen] = useState(false);
   const [formFor, setFormFor] = useState<ServiceFormInput | null>(null);
   const [mapFor, setMapFor] = useState<ServiceRecord | null>(null);
-  /* Code of the service whose status is being saved; every switch waits for it. */
   const [statusBusy, setStatusBusy] = useState<string | null>(null);
   const [mapLoading, setMapLoading] = useState(false);
   const [mapBusy, setMapBusy] = useState(false);
@@ -174,7 +165,6 @@ export default function ServiceManagement() {
   const filtering = nFilters > 0;
 
   useEffect(() => {
-    // Fresh on every visit (as before); also fills the cache the filter drawer and the form read.
     loadSegmentRows(true)
       .then(rows => {
         const map: Record<string, SegInfo> = {};
@@ -227,7 +217,6 @@ export default function ServiceManagement() {
     return () => ctrl.abort();
   }, [tab, sub, debouncedQuery, page, pageSize, filters, reloadKey, toast]);
 
-  /* Drawer "N of M": how many services a draft would return (count-only requests, one per sub). */
   const countFor = async (draft: ServiceFilters) => {
     const f = Object.fromEntries(Object.entries(draft).filter(([, v]) => v?.length)) as ServiceFilters;
     const totals = await Promise.all(subsFor(tab, sub, f).map(s =>
@@ -235,8 +224,6 @@ export default function ServiceManagement() {
     return totals.reduce((a, b) => a + b, 0);
   };
 
-  /* The server counts apply the row filters but not Service Type (it picks the sub-tabs to load,
-     see subsFor), so a sub-tab left out by it counts 0 and the totals add up only the picked ones. */
   const typeCounts = counts?.[TAB_TO_TYPE[tab]];
   const subCounts: Record<string, number> = { ...(typeCounts ?? {}) };
   const subKeys = SVC_TYPES[tab].subs.map(s => s.k).filter(k => k !== 'all');
@@ -257,7 +244,6 @@ export default function ServiceManagement() {
   const selectTab = (k: ServiceTab) => { setTab(k); setPage(1); };
   const selectSub = (k: string) => { setSubs(s => ({ ...s, [tab]: k })); setPage(1); };
 
-  /* Set by the open form once it sends a save; closing reloads the list only then. */
   const formChangedRef = useRef(false);
   const chooseType = useCallback((kind: ServiceKind, otype?: OtherType) => {
     formChangedRef.current = false;
@@ -275,7 +261,6 @@ export default function ServiceManagement() {
 
   const edit = async (r: ServiceRecord) => {
     formChangedRef.current = false;
-    if (r.id == null) { setFormFor({ kind: r.kind, record: r, code: r.code }); return; }
     setFormKey(k => k + 1);
     setFormFor({ kind: r.kind, record: r, code: r.code, loading: true });
     try {
@@ -283,7 +268,7 @@ export default function ServiceManagement() {
       setFormKey(k => k + 1);
       setFormFor(cur => (cur && cur.loading && cur.code === r.code ? {
         kind: d.record.kind, record: d.record, code: d.record.code,
-        attachmentIds: d.attachmentIds, attachments: d.attachments, hasPrimaryImage: d.hasPrimaryImage, images: d.images,
+        attachments: d.attachments, images: d.images,
         instant: true,
       } : cur));
     } catch (e) {
@@ -304,11 +289,6 @@ export default function ServiceManagement() {
   const saveMap = async (next: MappedSupplier[]) => {
     if (!mapFor) return;
     const svc = mapFor;
-    if (svc.id == null) {
-      setRows(prev => prev.map(r => (r.code === svc.code ? { ...r, suppliers: next } : r)));
-      setMapFor({ ...svc, suppliers: next });
-      return;
-    }
     const nextKeys = new Set(next.map(s => s.mapId ?? `new-${s.vendorId}`));
     const removed = svc.suppliers.filter(s => s.mapId != null && !nextKeys.has(s.mapId));
     const added = next.filter(s => s.mapId == null);
@@ -325,13 +305,12 @@ export default function ServiceManagement() {
     try {
       const fresh = await fetchServiceSuppliers(svc.id);
       setMapFor(cur => (cur && cur.id === svc.id ? { ...cur, suppliers: fresh } : cur));
-    } catch { }
+    } catch {}
     setMapBusy(false);
     reload();
   };
 
   const openMap = async (r: ServiceRecord) => {
-    if (r.id == null) { setMapFor(r); return; }
     setMapFor({ ...r, suppliers: [] });
     setMapLoading(true);
     try {
@@ -347,20 +326,13 @@ export default function ServiceManagement() {
     }
   };
 
-  /* The toggle switches the status straight away, no confirm popup. */
   const toggleActive = async (r: ServiceRecord) => {
     if (r.status === 'draft' || statusBusy) return;
-    const next = r.status ? r.status !== 'active' : !r.active;
-    if (r.id == null) {
-      setRows(prev => prev.map(x => (x.code === r.code ? { ...x, active: next } : x)));
-      toast.success(`Service ${r.code} ${next ? 'activated' : 'deactivated'}`, r.vals.name);
-      return;
-    }
+    const next = r.status !== 'active';
     setStatusBusy(r.code);
     try {
       await setServiceStatus(r.id, next ? 'active' : 'inactive');
       toast.success(`Service ${r.code} ${next ? 'activated' : 'deactivated'}`, r.vals.name);
-      // The switch flips now; the reload that follows confirms it.
       setRows(prev => prev.map(x => (x.code === r.code ? { ...x, status: next ? 'active' : 'inactive', active: next } : x)));
       reload();
     } catch (e) {
@@ -414,7 +386,7 @@ export default function ServiceManagement() {
             name="service-list-search"
             value={debouncedQuery}
             onSearch={v => { setDebouncedQuery(v); setPage(1); }}
-            placeholder="Search by service ID, name, category or supplier..."
+            placeholder="Search by service ID, name, segment ID, date or supplier..."
           />
         </MasterToolbar>
 
@@ -452,14 +424,13 @@ export default function ServiceManagement() {
             <MasterTable
               columns={columns}
               rows={rows}
-              rowKey={r => r.id ?? r.code}
+              rowKey={r => r.id}
               rowClassName={r => (r.active ? undefined : 'is-off')}
               className="svm-tbl"
               empty=""
             />
           )}
         </MasterScrollArea>
-        {/* Pinned under the rows: only the rows scroll, the pager stays at the bottom of the screen. */}
         <TableFooter unit={total === 1 ? 'service' : 'services'}
           total={total}
           page={page}
@@ -514,7 +485,6 @@ type Actions = {
   edit: (r: ServiceRecord) => void;
   map: (r: ServiceRecord) => void;
   toggle: (r: ServiceRecord) => void;
-  /** Code of the service whose status is saving, else null. */
   busyCode: string | null;
 };
 
@@ -534,15 +504,11 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, 
         <MkEntity icon={SVC_ICONS[(r.kind === 'other' ? sub : r.kind === 'soft' ? 'soft' : r.kind) as keyof typeof SVC_ICONS]}
           title={v.name || '—'} maxChars={20}
           extra={r.active ? undefined : <MkBadge tone="red" dot>Inactive</MkBadge>}>
-          <span className="svm-tax">
-            <span>GST {v.gstPct != null ? <em>{Number(v.gstPct)}%</em> : <em className="is-na">—</em>}</span>
-            <i aria-hidden="true" />
-            <span>TDS <em>0%</em></span>
-          </span>
+          <MkLine kv><em>GST</em>{v.gstPct != null ? `${Number(v.gstPct)}%` : '—'}<MkLineSep /><em>TDS</em>0%</MkLine>
         </MkEntity>
       );
     case 'desc':
-      return clamp(v.desc, 'svl-desc');
+      return descCell(v.desc);
     case 'kind': {
       const tone = sub === 'trackable' ? 'cyan' : 'mint';
       return <MkPill tone={tone} icon={SVC_ICONS[sub as keyof typeof SVC_ICONS]}>{subLabel(tab, sub)}</MkPill>;
@@ -560,7 +526,7 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, 
       return isBlank(v.hsn) ? <MkDash /> : <MkCodeChip>{v.hsn}</MkCodeChip>;
     case 'provider': {
       const name = tab === 'material' ? v.make : v.provider;
-      return clamp(name, 'svl-b');
+      return textCell(name);
     }
     case 'segment': {
       if (isBlank(v.segment)) return <MkDash />;
@@ -574,11 +540,11 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, 
       );
     }
     case 'delivery':
-      return clamp(v.delivery, 'svl-b');
+      return textCell(v.delivery);
     case 'billing':
-      return clamp(v.billing, 'svl-b');
+      return textCell(v.billing);
     case 'uom':
-      return clamp(v.uom, 'svl-b');
+      return textCell(v.uom);
     case 'condition':
       return v.condition ? <MkPill tone={v.condition === 'New' ? 'teal' : 'grey'} dot>{v.condition}</MkPill> : <MkDash />;
     case 'mapped': {
@@ -589,7 +555,7 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, 
       );
     }
     case 'action': {
-      const on = r.status ? r.status === 'active' : r.active;
+      const on = r.status === 'active';
       return (
         <MkActions>
           <MkAction icon={MasterIcon.edit()} label={r.active ? `Edit ${r.code}` : 'Activate this service to edit it'} disabled={!r.active || act.busyCode === r.code} onClick={() => act.edit(r)} />

@@ -6,15 +6,12 @@ import { loadSegmentInfo, type SegmentInfo } from '../masterDataApi';
 import { apiError } from '../../../../utils/apiError';
 import { useToast } from '../../../../contexts/ToastContext';
 
-/* Service filter drawer on the kit MasterFilterDrawer: the fields per service tab and their options. */
-
 export type FilterKey = FacetKey | 'stype' | 'tds';
 export type ServiceFilters = Partial<Record<FilterKey, string[]>>;
 
 type Tabs = 'm' | 's' | 'o';
 const TAB_KEY: Record<ServiceTab, Tabs> = { material: 'm', soft: 's', other: 'o' };
 
-/* Field icons: svg children; the drawer supplies the <svg> wrapper. */
 const P = {
   grid: <><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></>,
   user: MasterIcon.user.paths,
@@ -37,7 +34,7 @@ const P = {
 
 type Def = { k: FilterKey; t: string; g: 0 | 1 | 2 | 3; tabs: Tabs[]; icon: ReactNode };
 
-export const FILTER_DEFS: Def[] = [
+const FILTER_DEFS: Def[] = [
   { k: 'stype', t: 'Service Type', g: 0, tabs: ['m', 'o'], icon: P.layers },
   { k: 'category', t: 'Service Category', g: 0, tabs: ['s', 'o'], icon: P.tag },
   { k: 'segment', t: 'Service Segment', g: 0, tabs: ['m', 's', 'o'], icon: P.grid },
@@ -78,9 +75,7 @@ export default function ServiceFilterDrawer({
 }: {
   open: boolean;
   tab: ServiceTab;
-  /** Services of this type: M in "N of M". */
   total: number;
-  /** Rows the applied filters return. */
   results: number;
   filters: ServiceFilters;
   onApply: (next: ServiceFilters) => void;
@@ -89,7 +84,6 @@ export default function ServiceFilterDrawer({
 }) {
   const toast = useToast();
 
-  /* Options load the first time the drawer opens, then stay. */
   const [opts, setOpts] = useState<ServiceFilterOptions | null>(null);
   const [segInfo, setSegInfo] = useState<Record<string, SegmentInfo> | null>(null);
   const wanted = open || filterCount(filters) > 0;

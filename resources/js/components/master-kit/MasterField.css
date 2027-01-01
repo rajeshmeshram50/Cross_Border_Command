@@ -289,6 +289,7 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
 .mk-f__count { position: absolute; right: 12px; bottom: 5px; pointer-events: none; font: 600 11px/1 var(--font-sans); color: #94a3b8; }
 .mk-f__count.is-full { color: #ef4444; }
 .mk-f__count b { font-weight: 800; }
+.mk-f__label > .mk-f__count.is-above { position: static; margin: 0 0 0 auto; letter-spacing: 0; }
 .mk-f__box > .mk-input { padding-right: 64px; }
 /* Textarea: clear of the resize handle; block avoids a baseline gap under it. */
 .mk-f__box > textarea.mk-input { display: block; padding-right: 13px; padding-bottom: 22px; }

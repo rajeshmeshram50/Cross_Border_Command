@@ -18,6 +18,7 @@ use App\Models\P2p\ServiceImage;
 use App\Models\P2p\ServiceSupplier;
 use App\Models\Vendor;
 use App\Services\P2p\ServiceSupplierMapping;
+use App\Support\ClmDateSearch;
 use App\Support\JsonEagerLoad;
 use App\Support\MasterBundleCache;
 use App\Support\MasterVisibility;
@@ -372,7 +373,7 @@ class ServiceController extends Controller
 
         if ($q = trim((string) $request->query('q', ''))) {
             $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%';
-            $query->where(function ($w) use ($like) {
+            $query->where(function ($w) use ($like, $q) {
                 $w->where('code', 'ilike', $like)
                     ->orWhere('name', 'ilike', $like)
                     ->orWhere('description', 'ilike', $like)
@@ -381,11 +382,12 @@ class ServiceController extends Controller
                     ->orWhere('billing_frequency', 'ilike', $like);
                 // Related names as `IN (select …)`: matched once, not once per service (see RelatedIn).
                 RelatedIn::orWhereHas($w, 'category', fn ($r) => $r->where('name', 'ilike', $like));
-                RelatedIn::orWhereHas($w, 'segment', fn ($r) => $r->where('name', 'ilike', $like));
+                RelatedIn::orWhereHas($w, 'segment', fn ($r) => $r->where('name', 'ilike', $like)->orWhere('code', 'ilike', $like));
                 RelatedIn::orWhereHas($w, 'hsn', fn ($r) => $r->where('hsn_code', 'ilike', $like));
                 RelatedIn::orWhereHas($w, 'uom', fn ($r) => $r->where('title', 'ilike', $like)->orWhere('short_code', 'ilike', $like));
                 RelatedIn::orWhereHas($w, 'condition', fn ($r) => $r->where('title', 'ilike', $like));
                 RelatedIn::orWhereHas($w, 'activeSuppliers.vendor', fn ($r) => $r->where('company_name', 'ilike', $like)->orWhere('vendor_code', 'ilike', $like));
+                ClmDateSearch::orWhereDateMatches($w, $q);
             });
         }
 

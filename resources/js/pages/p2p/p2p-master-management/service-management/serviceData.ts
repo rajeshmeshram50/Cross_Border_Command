@@ -1,7 +1,7 @@
 export type ServiceTab = 'material' | 'soft' | 'other';
 export type ServiceKind = 'soft' | 'trackable' | 'consumable' | 'other';
 export type OtherType = 'professional' | 'utility' | 'facility' | 'maintenance' | 'outsourcing';
-export type MaterialSub = 'trackable' | 'consumable';
+type MaterialSub = 'trackable' | 'consumable';
 
 export type SupplierOrigin = 'domestic' | 'international';
 
@@ -18,7 +18,6 @@ export interface MappedSupplier {
   gstAmt: number;
   total: number;
   origin?: SupplierOrigin;
-  gstStateCode?: string;
   country?: string;
   currency?: string;
   fx?: number;
@@ -45,12 +44,9 @@ export interface ServiceVals {
   condition?: string;
   packaging?: string;
   img1?: string;
-  img2?: string;
   confidential?: string;
   gstId?: string;
   gstPct?: number;
-  tdsSec?: string;
-  tdsPct?: number;
 }
 
 export interface ServiceRecord {
@@ -60,18 +56,15 @@ export interface ServiceRecord {
   vals: ServiceVals;
   suppliers: MappedSupplier[];
   active: boolean;
-  id?: number;
-  status?: 'draft' | 'active' | 'inactive';
+  id: number;
+  status: 'draft' | 'active' | 'inactive';
   suppliersCount?: number;
-  supplierNames?: string[];
-  /** Labels of the saved master values, from the detail relations: a value made inactive after saving is
-      no longer in the active-only dropdowns, so the edit form adds it back with this label. */
   savedLabels?: Partial<Record<SavedField, string>>;
 }
 
 export type SavedField = 'category' | 'segment' | 'hsn' | 'uom' | 'dept' | 'hazClass' | 'condition' | 'packaging';
 
-export interface SubType { k: string; l: string; full: string; d: string }
+interface SubType { k: string; l: string; full: string; d: string }
 
 export const SVC_TYPES: Record<ServiceTab, {
   l: string; short: string; cls: string; desc: string; subs: SubType[];

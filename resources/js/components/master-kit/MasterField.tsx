@@ -16,7 +16,7 @@ export function MasterFormGrid({ cols = 3, className, children }: { cols?: 1 | 2
   return <div className={cx(`mk-grid-${cols}`, className)}>{children}</div>;
 }
 
-export function MasterField({ label, required, hint, badge, error, onAdd, addTitle, addLoading, count, fieldKey, extra, icon, auto, className, children }: {
+export function MasterField({ label, required, hint, badge, error, onAdd, addTitle, addLoading, count, countAbove, fieldKey, extra, icon, auto, className, children }: {
   label: ReactNode;
   /** Icon inside the box, before the value (input, dropdown, date or read-only box). */
   icon?: ReactNode;
@@ -30,12 +30,19 @@ export function MasterField({ label, required, hint, badge, error, onAdd, addTit
   addTitle?: string;
   addLoading?: boolean;
   count?: { len: number; max: number };
+  /** The count goes at the right end of the label line, above the box, instead of inside it. */
+  countAbove?: boolean;
   fieldKey?: string;
   extra?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
   useMasterFormLock(!!addLoading);
+  const counter = count && (
+    <span className={cx('mk-f__count', countAbove && 'is-above', count.len >= count.max && 'is-full')}>
+      <b>{count.len.toLocaleString('en-IN')}</b>/<b>{count.max.toLocaleString('en-IN')}</b>
+    </span>
+  );
   return (
     <div className={cx('mk-f', error && 'has-error', auto && 'is-auto', className)} data-field={fieldKey}>
       <span className="mk-f__label">
@@ -52,14 +59,13 @@ export function MasterField({ label, required, hint, badge, error, onAdd, addTit
         )}
         {hint && <span className="mk-f__hint">{hint}</span>}
         {extra}
+        {countAbove && counter}
       </span>
-      {count ? (
+      {count && !countAbove ? (
         <div className={cx('mk-f__box', !!icon && 'mk-f__wi')}>
           {icon && <span className="mk-f__ic" aria-hidden="true">{icon}</span>}
           {children}
-          <span className={cx('mk-f__count', count.len >= count.max && 'is-full')}>
-            <b>{count.len.toLocaleString('en-IN')}</b>/<b>{count.max.toLocaleString('en-IN')}</b>
-          </span>
+          {counter}
         </div>
       ) : icon ? <div className="mk-f__wi"><span className="mk-f__ic" aria-hidden="true">{icon}</span>{children}{auto && <span className="mk-f__lock" aria-hidden="true">{MasterIcon.lock(11, 2.4)}</span>}</div> : children}
       {error && <span className="mk-f__error"><i className="ri-error-warning-line" /> {error}</span>}

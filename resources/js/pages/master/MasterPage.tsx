@@ -437,7 +437,7 @@ function MasterPageInner({
   const modalSize: 'lg' | 'xl' | undefined =
     nonSecFieldCount <= 4 ? undefined : nonSecFieldCount <= 9 ? 'lg' : 'xl';
   const defaultFieldSpan: number =
-    modalSize === undefined ? (quick && cfg.slug === 'uom' ? 6 : 12) : modalSize === 'lg' ? 6 : 4;
+    modalSize === undefined ? 12 : modalSize === 'lg' ? 6 : 4;
   // Kit popup: up to 4 fields in one column (narrow), up to 9 in two (medium), more in three (wide).
   const popupSize = modalSize === undefined ? 'narrow' : modalSize === 'lg' ? 'medium' : 'wide';
   const popupCols = (12 / defaultFieldSpan) as 1 | 2 | 3;
@@ -1419,8 +1419,8 @@ function MasterPageInner({
     <MasterSelectMenuClass.Provider value={quick?.className ? `${quick.className}-menu` : undefined}>
       <MasterFormStyles />
       <MasterPopup
-        size={quick ? 'narrow' : popupSize}
-        width={quick || popupSize === 'narrow' ? 620 : undefined}
+        size={popupSize}
+        width={popupSize === 'narrow' ? 620 : undefined}
         className={quick?.className}
         zIndex={quick ? 1200 : undefined}
         icon={<i className={cfg.icon} />}
