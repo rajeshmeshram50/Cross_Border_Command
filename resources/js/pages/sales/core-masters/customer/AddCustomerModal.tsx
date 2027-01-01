@@ -1275,10 +1275,10 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
   const submitCustomer = async () => {
     const ccBlock = currencyCountryBlock();
     if (ccBlock) { flagCountryBlock(ccBlock); return; }
-    if (!isEdit && !C) {
+    if (!isEdit) {
       const next = {
-        bank: banks.length ? undefined : 'Add at least one bank account before submitting the customer.',
-        gst: domesticOrigin && !gstRows.length ? 'Add at least one GST scrutiny record before submitting the customer.' : undefined,
+        bank: banks.length ? undefined : `Add at least one bank account before submitting the ${W.noun}.`,
+        gst: !C && domesticOrigin && !gstRows.length ? 'Add at least one GST scrutiny record before submitting the customer.' : undefined,
       };
       if (next.bank || next.gst) {
         setS2Errs(next);
