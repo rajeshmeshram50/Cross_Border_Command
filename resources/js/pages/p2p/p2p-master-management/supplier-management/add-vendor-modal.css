@@ -174,23 +174,6 @@ body:has(:is(.avm-modal, .cev-card.sev)) .clm-pop-row-alt { background: var(--av
 
  /* 8px from the popup edge on every side */
 :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .master-select-list { overscroll-behavior: contain; }
-.avm-auto { position: relative; }
-.avm-auto .avm-input.avm-auto-input {
-  padding-left: 32px; padding-right: 62px; background: var(--avmv-eef3f6, #eef3f6); border: 1.5px solid #e2e8f0; color: #475569;
-  font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 12.5px;
-  caret-color: transparent; user-select: none; cursor: not-allowed; text-overflow: ellipsis;
-}
-.avm-auto .avm-input.avm-auto-input::placeholder { color: #94a3b8; }
-.avm-auto .avm-input.avm-auto-input:focus { box-shadow: none; outline: 0; border-color: #e2e8f0; }
-.avm-auto-lock { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; color: #94a3b8; pointer-events: none; }
-.avm-auto-pill {
-  position: absolute; right: 9px; top: 50%; transform: translateY(-50%); pointer-events: none;
-  padding: 3px 8px; border-radius: 999px; background: #7b8794; color: #fff;
-  font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
-}
-[data-bs-theme="dark"] .avm-auto .avm-input.avm-auto-input { background: rgba(255,255,255,.04); border-color: rgba(var(--avmv-rgb-67e8f9, 103, 232, 249),.16); color: var(--avmv-9db3c1, #9db3c1); }
-[data-bs-theme="dark"] .avm-auto-pill { background: rgba(var(--avmv-rgb-22d3ee, 34, 211, 238), .14); color: var(--avmv-67e8f9, #67e8f9); box-shadow: inset 0 0 0 1px rgba(var(--avmv-rgb-67e8f9, 103, 232, 249), .3); }
-[data-bs-theme="dark"] .avm-auto-lock { color: var(--avmv-5b7d90, #5b7d90); }
 /* Dark: keep the clear (x) a teal tint instead of the shared slate / near-white hover. */
 [data-bs-theme="dark"] :is(body.sup-list-on, body.sct-page-on, body.svm-page-on, body.apm-supplier-wizard-open, .svw-upl-pop) .wl-pager .tc-wl-btn:hover:not(:disabled) { background: rgba(var(--avmv-rgb-22d3ee, 34, 211, 238), .16); border-color: rgba(var(--avmv-rgb-67e8f9, 103, 232, 249), .45); color: var(--avmv-a5f3fc, #a5f3fc); }
 
