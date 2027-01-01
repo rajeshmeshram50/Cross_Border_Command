@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { formatDmy } from '../../../../../utils/formatDmy';
 import { money2In } from '../../../../../utils/currency';
 import { createPortal } from 'react-dom';
@@ -23,7 +23,10 @@ import { LeadTableSkeleton, isSameParty, svg } from '../../leadMeta';
 import { useDocEmail, useSignerReminder } from '../../salesDocHooks';
 import { signFileStem } from '../../../../../components/evidence-vault/vaultSignActions';
 import { saveBlob } from '../../../../../utils/downloadFile';
+import type { QpiMailTarget } from '../../QpiMailPicker';
 import '../../salesOpportunities.css';
+
+const QpiMailPicker = lazy(() => import('../../QpiMailPicker'));
 
 
 type Address = { state?: string | null; country?: string | null } | null;
@@ -143,6 +146,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
   const [actingId, setActingId] = useState<number | null>(null);
   const email = useDocEmail();
   const { isEmailing, cooldownLeft } = email;
+  const [mailFor, setMailFor] = useState<QpiMailTarget | null>(null);
   const remindSigner = useSignerReminder();
   const [convertTarget, setConvertTarget] = useState<QuotationRow | null>(null);
   const [convertPreviewCode, setConvertPreviewCode] = useState<string | null>(null);
@@ -315,9 +319,18 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
     }
   };
 
-  const onEmail = (kind: DocType, id: number, code: string | null) => email.send(kind, id, {
-    body: {},
-    success: () => `${code ?? 'Document'} was emailed to the customer.`,
+  const openMail = (kind: DocType, r: DocRow) => setMailFor({
+    kind, id: r.id, code: r.code ?? 'Document', label: r.code ?? (kind === 'pi' ? 'PI' : 'Quotation'),
+    customer: r.customer?.company_name || header.customer, customerCode: r.customer?.customer_code || undefined,
+  });
+  const sendMail = async (to?: string) => {
+    if (!mailFor) return;
+    await onEmail(mailFor.kind, mailFor.id, mailFor.code, to);
+    setMailFor(null);
+  };
+  const onEmail = (kind: DocType, id: number, code: string, to?: string) => email.send(kind, id, {
+    body: to ? { to, contact_email: to } : {},
+    success: data => `${code} was emailed to ${to ?? data?.to ?? 'the customer'}.`,
     failText: 'Could not send the email — check the customer contact details.',
   });
 
@@ -465,7 +478,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
     const wait = cooldownLeft(kind, r.id);
     return (
       <MkAction soft icon={MAIL_ICON} label={viewOnly || (wait > 0 ? `Please wait ${wait}s (max 3 per minute)` : `Send ${kind === 'pi' ? 'PI' : 'Quotation'} via Email`)}
-        locked={!!viewOnly || wait > 0} busy={isEmailing(kind, r.id)} disabled={anyActing} onClick={() => explain(viewOnly, () => void onEmail(kind, r.id, r.code))} />
+        locked={!!viewOnly || wait > 0} busy={isEmailing(kind, r.id) || (mailFor?.kind === kind && mailFor.id === r.id)} disabled={anyActing || mailFor !== null} onClick={() => explain(viewOnly, () => openMail(kind, r))} />
     );
   };
   const moreAction = (kind: DocType, r: DocRow) => (
@@ -700,6 +713,12 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
           code={trackerFor.code}
           onClose={() => setTrackerFor(null)}
         />
+      )}
+
+      {mailFor && (
+        <Suspense fallback={null}>
+          <QpiMailPicker target={mailFor} busy={isEmailing(mailFor.kind, mailFor.id)} onClose={() => setMailFor(null)} onSend={sendMail} />
+        </Suspense>
       )}
 
       {sigSendFor && (
