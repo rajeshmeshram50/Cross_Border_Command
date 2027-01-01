@@ -398,6 +398,7 @@ export const mapActions = (busy: boolean, onEdit: () => void, onUnmap: () => voi
 
 /* MasterSelect can only draw code + label + badges, so the product picker has its own portalled panel. */
 export const PICK_MAX_H = 380;
+const PRODUCT_PANEL_MIN_W = 620;
 export const pickCode = (o: ProductMappingOpt) => formatProductCode(o.code) || o.code;
 
 /** A picker's portalled panel: below the trigger (above if no room); closes on form scroll, outside click, Esc. */
@@ -410,7 +411,7 @@ export function usePickerPanel(maxH: number, minWidth = 0) {
   const place = useCallback(() => {
     const r = trigRef.current?.getBoundingClientRect();
     if (!r) return;
-    const width = Math.max(r.width, minWidth);
+    const width = Math.min(Math.max(r.width, minWidth), window.innerWidth - 16);
     const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
     const below = window.innerHeight - r.bottom;
     const up = below < maxH && r.top > below;
@@ -538,6 +539,8 @@ export function ServicePicker(props: {
   );
 }
 
+const pickTitle = (o: ProductMappingOpt) => [o.name, pickCode(o), `HSN ${o.hsn || '—'}`, `GST ${o.gstPercentage === '' ? '—' : `${o.gstPercentage}%`}`, o.segmentName || o.segment].filter(Boolean).join(' · ');
+
 /** A product as the picker draws it: image, name (+ generic name in the list), code · HSN · GST · segment, status. */
 function ProductOptBody({ o, withGeneric, noGst, inBox }: { o: ProductMappingOpt; withGeneric?: boolean; noGst?: boolean; inBox?: boolean }) {
   return (
@@ -568,7 +571,7 @@ export function ProductPicker(props: {
   emptyText: string;
   disabled?: boolean;
 }) {
-  const { open, pos, trigRef, panelRef, show, close } = usePickerPanel(PICK_MAX_H);
+  const { open, pos, trigRef, panelRef, show, close } = usePickerPanel(PICK_MAX_H, PRODUCT_PANEL_MIN_W);
   const [q, setQ] = useState('');
   const selected = props.options.find(o => o.value === props.value) ?? null;
 
@@ -591,7 +594,7 @@ export function ProductPicker(props: {
       <button ref={trigRef} type="button" className={`sup-pick${open ? ' is-open' : ''}`} onClick={toggle} disabled={props.disabled}
         aria-haspopup="listbox" aria-expanded={open}>
         {selected
-          ? <span className="sup-pick__val sup-pick__val--rich"><ProductOptBody o={selected} inBox /></span>
+          ? <span className="sup-pick__val sup-pick__val--rich" title={pickTitle(selected)}><ProductOptBody o={selected} inBox /></span>
           : <span className="sup-pick__ph">{props.placeholder}</span>}
         <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
       </button>
@@ -610,7 +613,7 @@ export function ProductPicker(props: {
               const noGst = (o.canMap === undefined ? o.gstPercentage === '' : !o.canMap) && o.value !== props.value;
               return (
               <button key={o.value} type="button" role="option" aria-selected={o.value === props.value} aria-disabled={noGst || undefined}
-                title={noGst ? (o.cannotMapReason || `${o.name} has no GST rate - set a GST % on the product first`) : undefined}
+                title={noGst ? (o.cannotMapReason || `${o.name} has no GST rate - set a GST % on the product first`) : pickTitle(o)}
                 className={`sup-pick-opt${o.value === props.value ? ' is-on' : ''}${noGst ? ' is-off' : ''}`}
                 onClick={() => { if (!noGst) pick(o.value); }}>
                 <ProductOptBody o={o} withGeneric noGst={noGst} />
