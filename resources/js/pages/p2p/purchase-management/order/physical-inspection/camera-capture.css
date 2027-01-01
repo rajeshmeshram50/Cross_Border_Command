@@ -65,11 +65,11 @@
   color: #cbd5e1;
   background: rgba(255, 255, 255, .05);
   cursor: pointer;
-  transition: background .15s, color .15s;
+  transition: background .15s, color .15s, transform .12s;
 }
 
 .cam-x svg { width: 14px; height: 14px; }
-.cam-x:hover { color: #fff; background: rgba(255, 255, 255, .12); }
+.cam-x:hover { color: #fff; background: rgba(255, 255, 255, .12); transform: rotate(90deg); }
 
 /* The picture: letter-boxed (contain) so what is seen is what is saved. */
 .cam-stage {
