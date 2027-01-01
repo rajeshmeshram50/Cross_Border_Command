@@ -1,6 +1,6 @@
 import { useEffect, useMemo, type Dispatch, type SetStateAction } from 'react';
 import api from '../../../api';
-import { MasterFormGrid, MasterField, MasterInput, MasterPicker, MasterAutoInput } from '../../../components/master-kit';
+import { MasterFormGrid, MasterField, MasterInput, MasterPicker, MasterAutoInput, MasterIcon } from '../../../components/master-kit';
 import { currencyCode } from './qpiConfig';
 import type { BasicFormState } from './qpiFormModel';
 import { type MasterOpt, type LeadRow, type CustomerRow, type LoadedMasters } from './qpiMasters';
@@ -52,16 +52,20 @@ function QpiSelect({ value, options, onChange, placeholder, groupTitle, noun, lo
 }
 
 const ANCHOR = sv(<><circle cx="12" cy="5" r="3" /><line x1="12" y1="22" x2="12" y2="8" /><path d="M5 12H2a10 10 0 0 0 20 0h-3" /></>, 13, 2.2);
+const PIN = MasterIcon.mapPin();
 
 /** Port dropdown (anchor icon, code first, search): Port of Loading and Port of Discharge, here and in Create Shipment ID. */
 export function QpiPortPicker({ value, options, loading, onChange, groupTitle = 'Ports of loading' }: { value: string; options: MasterOpt[]; loading?: boolean; onChange: (v: string) => void; groupTitle?: string }) {
   const opts = useMemo(() => options.map(o => {
     const [code, ...rest] = o.label.split(' – ');
-    return rest.length ? { value: o.value, title: rest.join(' – '), code, icon: ANCHOR } : { value: o.value, title: o.label, icon: ANCHOR };
-  }), [options]);
+    const meta = o.sub ? [{ icon: PIN, text: o.sub }] : undefined;
+    const base = { value: o.value, icon: ANCHOR, meta, keywords: o.sub, group: groupTitle };
+    return rest.length ? { ...base, title: rest.join(' – '), code } : { ...base, title: o.label };
+  }), [options, groupTitle]);
   return (
     <MasterPicker
-      single flat keys hideCount softCode showIcon codeFirst
+      single cards tick keys softCode showIcon codeFirst
+      menuClassName="qpi-radio-menu"
       options={opts}
       selected={value ? [value] : []}
       onChange={(v) => onChange(v[0] ?? '')}
@@ -69,7 +73,7 @@ export function QpiPortPicker({ value, options, loading, onChange, groupTitle = 
       placeholder="Select port"
       groupTitle={groupTitle}
       noun="port"
-      searchPlaceholder="Search by port code or name…"
+      searchPlaceholder="Search by port code, name or location…"
     />
   );
 }

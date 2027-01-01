@@ -8,6 +8,7 @@ import { DEFAULT_HOME_STATE_CODE, type QpiInitialOpp } from './qpiFormModel';
 export type MasterOpt = {
   value: string;
   label: string;
+  sub?: string;
   id?: number;
   badge?: { text: string; tone?: 'green' | 'red' | 'gray' | 'violet'; title?: string };
   disabled?: boolean;
@@ -171,12 +172,13 @@ function shapeQpiMasters(
   prod: any, home?: any, dport?: any,
 ): LoadedMasters {
   const arr = (x: any) => Array.isArray(x?.data?.data) ? x.data.data : (Array.isArray(x?.data) ? x.data : []);
-  const optByCode = (rows: any[], codeKey = 'code', nameKey = 'name') =>
+  const optByCode = (rows: any[], codeKey = 'code', nameKey = 'name', subKey?: string) =>
     rows.map((r: any) => {
       const code = r[codeKey] ?? '';
       const name = r[nameKey] ?? r.full_name ?? r.title ?? '';
       const label = code && name ? `${code} – ${name}` : (name || code || '');
-      return { value: label, label };
+      const sub = subKey ? String(r[subKey] ?? '').trim() : '';
+      return sub ? { value: label, label, sub } : { value: label, label };
     }).filter(o => o.label);
   const INCO_CODE_MAP: Record<string, string> = { EXW: 'EXW', FOB: 'FOB', CIF: 'CIF', CFR: 'C&F', CNF: 'C&F', 'C&F': 'C&F' };
   const INCO_ORDER = ['FOB', 'EXW', 'CIF', 'C&F'];
@@ -320,8 +322,8 @@ function shapeQpiMasters(
     currencies: optByCode(arr(cur)),
     incoterms:  incoOpts,
     // Only active ports are offered; a port already on the record stays selectable (withCurrent in the forms).
-    ports:         optByCode(arr(port).filter((r: any) => String(r?.status ?? 'Active').toLowerCase() === 'active')),
-    dischargePorts: optByCode(arr(dport).filter((r: any) => String(r?.status ?? 'Active').toLowerCase() === 'active')),
+    ports:         optByCode(arr(port).filter((r: any) => String(r?.status ?? 'Active').toLowerCase() === 'active'), 'code', 'name', 'address'),
+    dischargePorts: optByCode(arr(dport).filter((r: any) => String(r?.status ?? 'Active').toLowerCase() === 'active'), 'code', 'name', 'address'),
     countries:  arr(ctry).map((r: any) => ({ value: r.name ?? '', label: r.name ?? '' })).filter((o: MasterOpt) => o.label),
     banks:      bankOptList,
     banksRaw:   bankRawList,
