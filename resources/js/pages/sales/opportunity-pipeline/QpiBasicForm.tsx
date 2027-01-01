@@ -58,7 +58,7 @@ const PIN = MasterIcon.mapPin();
 export function QpiPortPicker({ value, options, loading, onChange, groupTitle = 'Ports of loading' }: { value: string; options: MasterOpt[]; loading?: boolean; onChange: (v: string) => void; groupTitle?: string }) {
   const opts = useMemo(() => options.map(o => {
     const [code, ...rest] = o.label.split(' – ');
-    const meta = o.sub ? [{ icon: PIN, text: o.sub }] : undefined;
+    const meta = [{ icon: PIN, text: o.sub || 'Address not added' }];
     const base = { value: o.value, icon: ANCHOR, meta, keywords: o.sub, group: groupTitle };
     return rest.length ? { ...base, title: rest.join(' – '), code } : { ...base, title: o.label };
   }), [options, groupTitle]);
