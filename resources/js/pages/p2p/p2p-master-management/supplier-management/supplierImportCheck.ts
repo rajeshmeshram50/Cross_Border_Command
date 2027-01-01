@@ -101,6 +101,8 @@ export function checkSupplierRows(
         if (/^[6-9]\d{9}$/.test(ph)) v.phone = ph; else E.push('Contact No must be a 10-digit mobile number');
       }
     }
+    if (v.cname.length > 60) E.push('Contact Person Name must be 60 characters or fewer');
+    else if (v.cname && !/^[A-Za-z][A-Za-z .'\-]*$/.test(v.cname)) E.push('Contact Person Name can contain only letters, spaces, dots, hyphens and apostrophes');
     if (v.email && !EMAIL.test(v.email)) E.push('Email is not valid');
     (['web', 'map'] as const).forEach(k => { if (v[k] && !URL_RE.test(v[k])) E.push(`${hdr(k)} must start with http:// or https://`); });
     if (!v.wa) v.wa = 'Yes';
