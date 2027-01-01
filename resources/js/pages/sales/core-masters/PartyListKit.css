@@ -1,5 +1,5 @@
 .pty-info-pop .mk-pop-tbl tbody tr { animation: none; }
-.pty-seg-more { display: inline-flex; margin-top: 5px; }
+.pty-seg-more { display: inline-flex; }
 :is(.pty-grad, .sup-list) .mk-person .mk-badge.is-teal { min-width: 28px; padding: 0 8px; letter-spacing: .2px; }
 html:not([data-bs-theme="dark"]) :is(.pty-grad, .sup-list) .mk-person .mk-badge.is-teal { border-color: #bfe9f1; background: #ecfeff; color: #0e7490; }
 html:not([data-bs-theme="dark"]) :is(.pty-grad, .sup-list) .mk-person .mk-badge.is-teal:hover { border-color: transparent; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff; box-shadow: 0 4px 10px -5px rgba(8, 145, 178, .6); }
