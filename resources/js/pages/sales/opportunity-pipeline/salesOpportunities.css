@@ -834,3 +834,12 @@ html:root[data-bs-theme="dark"] body:has(.so-page) .mk-afp .mk-act--soft:hover:n
   html body .smd-root .cfh-bar { gap: 6px; }
   html body .smd-root .cfh-bar > .mk-strip__btn.cfh-bb { flex: 1 1 calc((100% - 30px) / 6); min-width: 0; gap: 6px; padding: 0 6px; }
 }
+@media (min-width: 1241px) and (max-width: 1500px) {
+  html:root .smd-root .cfh-strip:has(.cfh-refs) { flex-wrap: wrap; }
+  html:root .smd-root .cfh-strip:has(.cfh-refs) .mk-strip__sub { max-width: none; }
+  html:root .smd-root .cfh-refs { order: 3; flex: 1 1 100%; justify-content: flex-start; }
+  html:root .smd-root .cfh-ref { flex: 1 1 auto; }
+  html:root .smd-root .cfh-ref em { display: inline-flex; }
+  html:root .smd-root .cfh-ref b { max-width: 160px; }
+}
+html:root .smd-root .cfh-ref:nth-child(3) em { display: block; flex: 0 1 auto; min-width: 0; line-height: 18px; overflow: hidden; text-overflow: ellipsis; }
