@@ -4,7 +4,7 @@ import { MasterField, MasterSelectField } from '../../../../components/master-ki
 
 /* Product form fields on the kit MasterField / MasterSelectField, shared with the Map Supplier form. */
 
-export type OptBadge = { text: string; tone?: 'green' | 'red' | 'gray' | 'violet' | 'cyan'; title?: string; items?: (string | { text: string; reg?: string | null })[]; reg?: string | null };
+export type OptBadge = { text: string; tone?: 'green' | 'red' | 'gray' | 'violet' | 'cyan'; title?: string; items?: (string | { text: string; reg?: string | null })[]; reg?: string | null; pillText?: string; listOutline?: boolean };
 
 export type Opt = string | { value: string; label: string; code?: string; badges?: OptBadge[]; disabled?: boolean; disabledReason?: string };
 
@@ -54,6 +54,7 @@ export function SelectInput(props: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  searchPlaceholder?: string;
   options: Opt[];
   disabled?: boolean;
   emptyText?: string;
@@ -71,6 +72,7 @@ export function SelectInput(props: {
       value={props.value}
       options={normalized}
       placeholder={props.placeholder ?? 'Select'}
+      searchPlaceholder={props.searchPlaceholder}
       onChange={props.onChange}
       disabled={props.disabled}
       emptyText={props.emptyText}

@@ -19,7 +19,7 @@ import { readProductMasterBundle, isProductMasterBundleJustFetched } from './pro
 import {
   fetchProduct, fetchProductBundle, fetchProductUsage, fetchVendorOptions, saveProductCore, saveProductSales, saveProductVendors, type ProductUsage,
 } from './productApi';
-import { createGstRate, createSegment, deleteGstRate } from '../masterDataApi';
+import { createGstRate, createSegment, deleteGstRate, loadSegmentCodes, segmentReg } from '../masterDataApi';
 import { apiError } from '../../../../utils/apiError';
 import { COLD_CHAIN_PRESETS } from './coldChain';
 import { SVC_ICONS } from '../service-management/serviceIcons';
@@ -365,6 +365,7 @@ export default function AddProductModal(props: {
   const [quickAdd, setQuickAdd] = useState<MasterSlug | null>(null);
 
   const [optSegments, setOptSegments] = useState<MasterOpt[]>([]);
+  const [segCodes, setSegCodes] = useState<Record<string, string>>({});
   const [optHazClasses, setOptHazClasses] = useState<MasterOpt[]>([]);
   const [optUoms, setOptUoms] = useState<MasterOpt[]>([]);
   const [optHsn, setOptHsn] = useState<MasterOpt[]>([]);
@@ -1027,6 +1028,7 @@ export default function AddProductModal(props: {
       if (isProductMasterBundleJustFetched()) return;
     }
 
+    loadSegmentCodes().then(setSegCodes).catch(() => {});
     (async () => {
       try {
         hydrate(await fetchProductBundle<Bundle>());
@@ -1044,6 +1046,7 @@ export default function AddProductModal(props: {
     const labelOf = (key: string) => String(row[key] ?? '');
     switch (slug) {
       case 'segments':
+        loadSegmentCodes(true).then(setSegCodes).catch(() => {});
         setOptSegments(prev => [...prev, { value: id, label: segmentLabel(labelOf('title'), labelOf('regulatory_status')), extra: { name: labelOf('title'), regulatory_status: labelOf('regulatory_status') } }]);
         void requestSegmentChange(id);
         break;
@@ -1669,8 +1672,8 @@ export default function AddProductModal(props: {
                       <MasterInput placeholder="Enter generic name" maxLength={GENERIC_NAME_MAX} value={genericName} onChange={e => handleProductNameChange(e.target.value, 'genericName', setGenericName)} />
                     </Field>
                     <Field label="Segment" required addNew onAdd={() => setQuickAdd('segments')} error={fieldErrors.segmentId}>
-                      <SelectInput value={segmentId} onChange={(v) => { void requestSegmentChange(v); }} placeholder="Select Segment" disabled={segChecking}
-                        options={optSegments.map(o => ({ value: o.value, label: String(o.extra?.name ?? o.label), badges: [{ text: '', reg: o.extra?.regulatory_status as string }], disabled: o.disabled, disabledReason: o.disabledReason }))} />
+                      <SelectInput value={segmentId} onChange={(v) => { void requestSegmentChange(v); }} placeholder="Select Segment" searchPlaceholder="Search segment ID or name" disabled={segChecking}
+                        options={optSegments.map(o => { const reg = segmentReg(o.extra?.regulatory_status as string); return { value: o.value, label: String(o.extra?.name ?? o.label), code: segCodes[o.value] || undefined, ...(reg ? { badges: [{ text: reg === 'highly' ? 'High Regulatory' : 'Low Regulatory', pillText: reg === 'highly' ? 'High' : 'Low', tone: reg === 'highly' ? 'red' as const : 'green' as const, listOutline: true }] } : {}), disabled: o.disabled, disabledReason: o.disabledReason }; })} />
                     </Field>
                   </div>
 
