@@ -408,6 +408,7 @@ html:root .so-tabs-row { display: flex; margin-bottom: 8px; }
 html:root :is(.so-std-bar, .so-s5-flow) { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 html:root .so-std-bar .mk-tabs { flex: 0 0 auto; }
 html:root .so-std-bar .mk-pop-search { flex: 1 1 auto; min-width: 200px; height: 54px; border-radius: 16px; }
+html:root .so-std-bar ~ * .mk-tbl :is(th, td):nth-child(7):not([colspan]) { text-align: left; }
 html:root :is(.mk-entity__ico, .mk-pick__av.is-ico):has(> img.so-photo) { background: #fff; }
 html[data-bs-theme="dark"] .so-refs .mk-stm-ref { border-color: rgba(165, 243, 252, .25); background: rgba(4, 30, 42, .35); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
 html[data-bs-theme="dark"] .so-refs .mk-stm-ref small { color: var(--mk-label); }
