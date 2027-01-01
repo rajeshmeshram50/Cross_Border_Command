@@ -115,6 +115,47 @@ class RfqDealController extends Controller
     }
 
     /**
+     * Sourcing-required products of a shipment's or opportunity's lead that are not in an RFQ yet.
+     * Feeds the RFQ form's product dropdown when the deal has no PI products.
+     */
+    public function sourcingProducts(Request $request, string $sub, int $dealId)
+    {
+        abort_unless(in_array($sub, [RfqRules::SUB_SHIPMENT, RfqRules::SUB_OPPORTUNITY], true), 404);
+
+        $user = $request->user();
+        $clientId = (int) $user->client_id;
+        $branch = $this->branchFilter($request);
+        $this->assertDealInScope($clientId, $branch, $sub, $dealId);
+
+        $leadId = $sub === RfqRules::SUB_OPPORTUNITY
+            ? $dealId
+            : (int) ShipmentOrder::where('client_id', $clientId)->whereKey($dealId)->value('lead_id');
+        if (! $leadId) {
+            return $this->ok(['items' => []]);
+        }
+
+        $lines = LeadProduct::where('client_id', $clientId)->where('lead_id', $leadId)
+            ->where('sourcing_status', 'required')->orderBy('id')->get();
+        $productIds = $lines->pluck('product_id')->filter()->map(fn ($v) => (int) $v)->unique()->values()->all();
+        $taken = $this->productsInOtherRfqs($clientId, $leadId, $productIds);
+
+        $products = Product::with(['segment:id,name,code,regulatory_status', 'hsn:id,hsn_code', 'gstPercentage:id,percentage', 'uom:id,title'])
+            ->where('client_id', $clientId)
+            ->when($branch, fn ($q) => $q->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $branch)))
+            ->whereIn('id', $productIds)->get()->keyBy('id');
+
+        $items = $lines->filter(fn ($lp) => $lp->product_id && isset($products[$lp->product_id]) && ! isset($taken[(int) $lp->product_id]))
+            ->map(function ($lp) use ($products) {
+                $p = $products[$lp->product_id];
+
+                return ['itemId' => (int) $p->id] + $this->productFields($p)
+                    + ['uom' => $p->uom?->title, 'quantity' => $lp->quantity !== null ? (float) $lp->quantity : null];
+            })->values();
+
+        return $this->ok(['items' => $items]);
+    }
+
+    /**
      * Lead products of one opportunity, for the RFQ form. Each row says whether the product is already
      * in an RFQ on this opportunity (rfq: {id, code}), so the form can disable it.
      */

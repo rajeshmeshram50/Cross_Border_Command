@@ -62,6 +62,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   /** After a failed submit, rows without a quantity are marked. */
   const [tried, setTried] = useState(false);
   /** Products other RFQs of this opportunity have, with the RFQ's code: they cannot be picked. */
+  const [pool, setPool] = useState<PickItem[] | null>(null);
   const [taken, setTaken] = useState<ReadonlyMap<number, string>>(new Map());
 
   /* ── The entry row ── */
@@ -104,6 +105,8 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
           setLines(items.map(({ quantity, ...i }) => ({ ...i, key: `i-${i.itemId}`, qty: String(quantity || ''), price: '', currency, suppliers: 0 })));
           setFixed(items.length > 0);
           if (!items.length && sub === 'opportunity') readTaken(deal.id);
+          // No PI products: the dropdown offers this deal's sourcing-required products that no RFQ has yet.
+          if (!items.length) rfqApi.sourcingProducts(sub, deal.id).then(p => { if (live) setPool(p); }, () => {});
           setLoading(false);
         }, fail('Couldn’t read the PI products'));
       }
@@ -132,7 +135,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
 
   /* ── Lookups ── */
   const services = useServiceItems(type);
-  const catalogue = useMemo<PickItem[] | null>(() => (type === 'material' ? products && products.map(p => ({ ...p, itemId: p.id })) : services), [type, products, services]);
+  const catalogue = useMemo<PickItem[] | null>(() => (type === 'material' ? (pool ?? (products && products.map(p => ({ ...p, itemId: p.id })))) : services), [type, products, services, pool]);
   const byId = useMemo(() => new Map((catalogue ?? []).map(p => [p.itemId, p])), [catalogue]);
   const options = useMemo<MasterPickOption[]>(() => {
     const used = new Set(lines.filter(l => l.key !== editing).map(l => l.itemId));

@@ -72,6 +72,9 @@ export const rfqApi = {
   deals: ({ q, ...rest }: DealQuery) => data(api.get<{ data: { rows: ApiDeal[]; pagination: { total: number } } }>(`${URL}/deals`, { params: { ...rest, q: searchOf(q) || undefined } })).then(({ rows, pagination }) => ({
     rows: rows.map((d): Deal => ({ ...d, code: d.code ?? '', opportunityCode: d.opportunityCode ?? '', customer: d.customer ?? '', country: d.country ?? '', piNumber: d.piNumber ?? '' })), total: pagination.total,
   })),
+  /** Sourcing-required products of the deal's lead that no RFQ of that lead has yet; the dropdown when the deal has no PI. */
+  sourcingProducts: (sub: Sub, dealId: number): Promise<(ItemInfo & { suppliers: number })[]> => data(api.get<{ data: { items: (ApiInfo & { quantity: number | null })[] } }>(`${URL}/deals/${sub}/${dealId}/sourcing-products`))
+    .then(d => d.items.map(p => ({ ...infoOf(p), suppliers: 0 }))),
   /** The products of the deal's PI, with their quantity; empty when it has none. */
   dealItems: (sub: Sub, dealId: number) => data(api.get<{ data: { items: (ApiInfo & ApiTaken & { quantity: number })[] } }>(`${URL}/deals/${sub}/${dealId}/items`))
     .then(d => mergeSame(d.items.map(p => ({ ...infoOf(p), quantity: p.quantity, takenBy: p.rfq?.code })))),
