@@ -37,6 +37,8 @@
 
 .ccp-cov { display: inline-flex; }
 .ccp-act { display: inline-flex; vertical-align: middle; }
+.ccp-grid button.mk-count { position: relative; }
+.ccp-grid button.mk-count:hover:not(:disabled)::after { content: ''; position: absolute; inset: 0 0 -1px; }
 .ccp-cov .mk-pill { min-width: 48px; justify-content: center; font-size: 12px; font-weight: 800; letter-spacing: normal; }
 .ccp-cov small { font: inherit; font-weight: 700; opacity: .65; }
 
