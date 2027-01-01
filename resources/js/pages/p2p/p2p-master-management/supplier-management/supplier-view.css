@@ -141,3 +141,6 @@
 [data-bs-theme="dark"] .spv-vault-btn:hover { border-color: rgba(103, 232, 249, .65); background: rgba(34, 211, 238, .16); }
 /* Caps the segment name's width so it never pushes the code badge out of the card. */
 .spv-seg-name { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spv-contact { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.spv-contact .mk-vw-pi { align-self: stretch; }
+.spv-contact .mk-vw-more { margin-left: 38px; }

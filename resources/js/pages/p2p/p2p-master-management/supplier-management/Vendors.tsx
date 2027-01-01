@@ -37,7 +37,7 @@ import { saveBlobResponse } from '../../../../utils/downloadFile';
 import { useBodyClass } from '../../../../utils/useBodyClass';
 import { serviceBucketOf, mapBooksOf, supplierTypesOf } from './serviceMapping';
 import { supplierCategory, CategoryChip } from './supplierCategory';
-import { typeTone, supplierTypeItems, supplierSegItems } from './supplierTypes';
+import { typeTone, supplierTypeItems, supplierSegItems, supplierContactItems } from './supplierTypes';
 
 const AddVendorModal = preloadable(() => import('./AddVendorModal'));
 const SupplierViewModal = preloadable(() => import('./SupplierViewModal'));
@@ -1110,14 +1110,7 @@ export default function Vendors() {
         <Suspense fallback={null}>
           <PartyInfoPopup kind="contact" who="Supplier" code={contactsTarget.code} name={contactsTarget.companyName}
             domestic={!contactsTarget.country || contactsTarget.country === 'India'} segs={[]}
-            contacts={contactsTarget.contacts.map(c => ({
-              name: c.name, desig: c.desig, atype: '',
-              city: c.isPrimary ? real(contactsTarget.city) : '',
-              state: c.isPrimary ? real(contactsTarget.state) : '',
-              country: c.isPrimary ? contactsTarget.country ?? '' : '',
-              zip: c.isPrimary ? contactsTarget.pincode ?? '' : '',
-              phone: c.phone, email: c.email, wa: c.wa,
-            }))}
+            contacts={supplierContactItems(contactsTarget)}
             onClose={() => setContactsTarget(null)} />
         </Suspense>
       )}

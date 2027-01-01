@@ -8,7 +8,7 @@ import api from '../../../../api';
 import { lazyPage } from '../../../../utils/lazyPage';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { mapBooksOf } from './serviceMapping';
-import { supplierTypeItems, supplierSegItems, segmentCodeOf } from './supplierTypes';
+import { supplierTypeItems, supplierSegItems, supplierContactItems, segmentCodeOf } from './supplierTypes';
 import '../product-management/product-list.css';
 import type { Vendor } from './Vendors';
 import { CategoryChip, supplierCategory } from './supplierCategory';
@@ -264,6 +264,7 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
   const [exporting, setExporting] = useState(false);
   const [typesOpen, setTypesOpen] = useState(false);
   const [segmentsOpen, setSegmentsOpen] = useState(false);
+  const [contactsOpen, setContactsOpen] = useState(false);
   /* A supplier maps products, services or both, by its types (the list's own rule). */
   const books = mapBooksOf(s.type);
   const bucket = books.bucket;
@@ -384,7 +385,10 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
               {!detailDone ? <Shimmer width={130} height={26} radius={7} /> : taxId ? <b className="mk-vw-mono">{taxId}</b> : <b>—</b>}
               {s.createdOn && <span>Supplier since {s.createdOn}</span>}
             </MasterViewItem>
-            <MasterViewContact name={contact || undefined} designation={designation || undefined} phone={dash(s.phone) || undefined} email={dash(s.email) || undefined} />
+            <div className="spv-contact">
+              <MasterViewContact name={contact || undefined} designation={designation || undefined} phone={dash(s.phone) || undefined} email={dash(s.email) || undefined} />
+              {s.contacts.length > 1 && <MasterViewMore count={s.contacts.length - 1} onClick={() => setContactsOpen(true)} />}
+            </div>
           </MasterViewPanel>
           <LegalStatusPanel counts={legalCounts} loading={!detailDone} intl={intl} gst={detail?.gst_scrutiny} gstLoading={!detailDone} onOpenVault={props.onOpenVault} />
         </>}
@@ -436,6 +440,12 @@ export default function SupplierViewModal(props: { supplier: Vendor; onClose: ()
         <Suspense fallback={null}>
           <PartyInfoPopup kind="seg" who="Supplier" code={s.code} name={s.companyName} domestic={!intl}
             segs={supplierSegItems(segments)} contacts={[]} onClose={() => setSegmentsOpen(false)} />
+        </Suspense>
+      )}
+      {contactsOpen && (
+        <Suspense fallback={null}>
+          <PartyInfoPopup kind="contact" who="Supplier" code={s.code} name={s.companyName} domestic={!intl}
+            segs={[]} contacts={supplierContactItems(s)} onClose={() => setContactsOpen(false)} />
         </Suspense>
       )}
     </>
