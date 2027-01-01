@@ -169,7 +169,7 @@
 .qpi-legend { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: #5f7d8b; font-size: 11px; font-weight: 600; }
 .qpi-legend__sw { flex-shrink: 0; width: 22px; height: 13px; border: 1px solid rgba(34,211,238,.45); border-radius: 4px; background: rgba(34,211,238,.14); }
 .qpi-products-wrap { overflow-x: auto; margin-bottom: 8px; border: 1px solid #e3eef3; border-radius: 11px; background: #fff; scrollbar-width: thin; scrollbar-color: #bfe3ec transparent; }
-.qpi-pt { width: 100%; min-width: 1232px; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.qpi-pt { width: 100%; min-width: 1312px; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
 .qpi-pt thead { background: linear-gradient(110deg, #0e7490 0, #0891b2 50%, #06b6d4 100%); }
 .qpi-pt th { padding: 7px 10px; box-shadow: inset 1px 0 0 rgba(255,255,255,.1); color: #fff; font-size: 9.5px; font-weight: 700; line-height: 1.3; letter-spacing: .07em; text-align: center; text-transform: uppercase; vertical-align: middle; }
 .qpi-pt__grp th { padding: 7px 10px 6px; border-bottom: 1px solid rgba(255,255,255,.22); box-shadow: inset 1px 0 0 rgba(255,255,255,.16); color: rgba(224,250,255,.92); }
