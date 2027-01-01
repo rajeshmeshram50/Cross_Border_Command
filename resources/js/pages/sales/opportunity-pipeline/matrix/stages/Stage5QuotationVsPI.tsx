@@ -8,6 +8,7 @@ import {
   MkAction, MkActions, MkClip, MkCode, MkCodeChip, MkDash, MkEntity, MkLine, MkPill, MkSr, MkStack, MkTwoLine, TableFooter, type MasterColumn,
 } from '../../../../../components/master-kit';
 import VaultDeclineReason from '../../../../../components/evidence-vault/VaultDeclineReason';
+import { useAuth } from '../../../../../contexts/AuthContext';
 import { useToast } from '../../../../../contexts/ToastContext';
 import { InfoGrid, InfoItem } from '../../../insights-productivity/meeting-planner/MeetingBits';
 import '../../../insights-productivity/meeting-planner/MeetingPlanner.css';
@@ -17,7 +18,9 @@ import { SigningTrackerModal } from '../../SigningTrackerModal';
 import { CreateQuotationModal, CreatePIModal } from '../../QpiCreateModal';
 import { prewarmQpiMasters } from '../../qpiMasters';
 import type { QpiInitialOpp } from '../../qpiFormModel';
-import type { Quotation as QpiQuotation } from '../../qpiConfig';
+import { creatorRole, displayCurrency, docCode, type Quotation as QpiQuotation } from '../../qpiConfig';
+import ConvertToPiModal, { ConversionBlockedModal } from '../../ConvertToPiModal';
+import { QpiCreator, QpiCurrency, QpiParty } from '../../QpiCells';
 import { asPdf, fetchSalesPdf, fetchSignedPdf, openPdf, type SalesDocKind as DocType } from '../../salesDocActions';
 import { LeadTableSkeleton, isSameParty, svg } from '../../leadMeta';
 import { useDocEmail, useSignerReminder } from '../../salesDocHooks';
@@ -29,7 +32,7 @@ import '../../salesOpportunities.css';
 const QpiMailPicker = lazy(() => import('../../QpiMailPicker'));
 
 
-type Address = { state?: string | null; country?: string | null } | null;
+type Address = { city?: string | null; state?: string | null; country?: string | null } | null;
 
 type DocRow = {
   id:             number;
@@ -37,7 +40,7 @@ type DocRow = {
   opp_id:         number | null;
   customer:       { id: number; customer_code: string | null; company_name: string | null; primary_address?: Address } | null;
   consignee:      { id: number; consignee_code: string | null; company_name: string | null; same_as_customer?: boolean; customer_id?: number | null; primary_address?: Address } | null;
-  creator?:       { name?: string | null; designation?: string | null } | null;
+  creator?:       { id?: number; name?: string | null; designation?: string | null; user_type?: string; branch?: { name?: string } | null } | null;
   creator_name?:  string | null;
   can_modify?:    boolean;
   doc_type:       string | null;
@@ -58,7 +61,6 @@ export type PIRow = DocRow & {
 };
 
 const PER_PAGE = 10;
-const CCY_SYMBOL: Record<string, string> = { USD: '$', INR: '₹', EUR: '€', GBP: '£', AED: 'AED', AUD: 'A$', CAD: 'C$' };
 
 const QUOTE_ICON = (size: number | null = null) => svg(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" /></>, size);
 const PI_ICON = (size: number | null = null) => svg(<><rect x="4" y="2" width="16" height="20" rx="2" /><line x1="8" y1="7" x2="16" y2="7" /><line x1="8" y1="11" x2="16" y2="11" /><line x1="8" y1="15" x2="12" y2="15" /><path d="M14 17l1.5 1.5L18 16" /></>, size);
@@ -71,38 +73,7 @@ const REASON_ICON = svg(<><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h1
 const CERT_ICON = svg(<><circle cx="12" cy="8" r="6" /><path d="M15.48 12.89 17 22l-5-3-5 3 1.52-9.11" /></>, 15);
 const SYNC_ICON = svg(<><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></>);
 
-const partyCell = (name: string | null | undefined, code: string | null | undefined, address: Address | undefined, icon: ReactNode) => {
-  if (!name) return <MkDash />;
-  const place = [address?.state, address?.country].filter(Boolean).join(', ');
-  return (
-    <MkEntity icon={icon} title={name} fit>
-      <MkLine>{code && <MkCodeChip>{code}</MkCodeChip>}{place && <>{MasterIcon.mapPin(null)}{place}</>}</MkLine>
-    </MkEntity>
-  );
-};
-
-const creatorCell = (r: DocRow) => {
-  const name = r.creator?.name || r.creator_name;
-  if (!name) return <MkDash />;
-  const words = name.trim().split(/\s+/);
-  return (
-    <MkEntity icon={((words[0]?.[0] ?? '') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase()} title={name} fit>
-      {r.creator?.designation && <MkLine>{r.creator.designation}</MkLine>}
-    </MkEntity>
-  );
-};
-
-function CurrencyCell({ raw }: { raw: string | null }) {
-  const code = ccyCode(raw);
-  if (code === '—') return <MkDash />;
-  const name = (raw ?? '').split(/\s+[–—-]\s+/)[1];
-  const mark = CCY_SYMBOL[code] ?? code;
-  return (
-    <span className={`so-s5-cur${mark.length > 1 ? ' is-text' : ''}`}>
-      <MkEntity icon={mark} title={code}>{name && <MkLine>{name}</MkLine>}</MkEntity>
-    </span>
-  );
-}
+const placeOf = (a?: Address) => [a?.city !== a?.state ? a?.city : '', a?.state, a?.country].filter(Boolean).join(', ');
 
 const fmtDate = (s: string | null): string => {
   if (!s) return '—';
@@ -136,6 +107,7 @@ const ccyCode = (c: string | null): string => {
 
 export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiChange, piDocGate = 'ok', locked = false, readOnly = false, footAction }: StageProps) {
   const toast = useToast();
+  const { user } = useAuth();
   const viewOnly = readOnly ? VIEW_ONLY : '';
   const leadId = header.leadId ?? null;
 
@@ -555,20 +527,24 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
     );
   };
 
+  const creatorSub = (r: DocRow) => (user?.id != null && r.creator?.id === user.id
+    ? user.employee_designation || user.designation || 'You'
+    : r.creator?.designation || creatorRole(r.creator?.user_type, r.creator?.branch?.name));
+
   const columnsFor = <R extends DocRow>(start: number) => ({
-    sr: { key: 'sr', label: 'Sr. No', width: 66, render: (_, i) => <MkSr n={start + i + 1} /> } as MasterColumn<R>,
-    opp: { key: 'opp', label: 'Opportunity ID', width: 122, render: () => <MkCode code={header.oppId} date={header.oppDate} /> } as MasterColumn<R>,
-    customer: { key: 'customer', label: 'Customer', width: 250, grow: true, align: 'left', render: r => partyCell(r.customer?.company_name, r.customer?.customer_code, r.customer?.primary_address, MasterIcon.user(null)) } as MasterColumn<R>,
-    consignee: { key: 'consignee', label: 'Consignee', width: 250, grow: true, align: 'left', render: r => partyCell(r.consignee?.company_name, r.consignee?.consignee_code, r.consignee?.primary_address, MasterIcon.home(null)) } as MasterColumn<R>,
-    currency: { key: 'currency', label: 'Currency', width: 152, render: r => <CurrencyCell raw={r.currency} /> } as MasterColumn<R>,
-    creator: { key: 'creator', label: 'Created By', width: 180, align: 'left', render: r => creatorCell(r) } as MasterColumn<R>,
+    sr: { key: 'sr', label: 'Sr. No', width: 56, render: (_, i) => <MkSr n={start + i + 1} /> } as MasterColumn<R>,
+    opp: { key: 'opp', label: 'Opportunity ID', width: 124, render: () => <MkCode code={header.oppId} date={header.oppDate} dateTitle="Opportunity date" /> } as MasterColumn<R>,
+    customer: { key: 'customer', label: 'Customer', width: 230, align: 'left', render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer?.company_name ?? ''} code={r.customer?.customer_code ?? ''} place={placeOf(r.customer?.primary_address)} /> } as MasterColumn<R>,
+    consignee: { key: 'consignee', label: 'Consignee', width: 230, align: 'left', render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee?.company_name ?? ''} code={r.consignee?.consignee_code ?? ''} place={placeOf(r.consignee?.primary_address)} /> } as MasterColumn<R>,
+    currency: { key: 'currency', label: 'Currency', width: 150, render: r => <QpiCurrency code={displayCurrency(r.currency, r.doc_type)} /> } as MasterColumn<R>,
+    creator: { key: 'creator', label: 'Created By', width: 190, align: 'left', render: r => <QpiCreator name={r.creator?.name || r.creator_name || undefined} sub={creatorSub(r)} /> } as MasterColumn<R>,
   });
 
   const quotationColumns = (start: number): MasterColumn<QuotationRow>[] => {
     const c = columnsFor<QuotationRow>(start);
     return [
       c.sr,
-      { key: 'no', label: 'Quotation No.', width: 146, render: r => <MkCode code={r.code ?? `#${r.id}`} date={fmtDate(r.created_at)} /> },
+      { key: 'no', label: 'Quotation No.', width: 150, render: r => <MkCode code={docCode(r.code) || `#${r.id}`} date={fmtDate(r.created_at)} dateTitle="Quotation date" /> },
       c.opp, c.customer, c.consignee, c.currency, c.creator,
       { key: 'action', label: 'Action', width: 208, render: quotationActions },
     ];
@@ -578,23 +554,25 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
     const c = columnsFor<PIRow>(start);
     return [
       c.sr,
-      { key: 'no', label: 'PI Number', width: 146, render: r => <MkCode code={r.code ?? `#${r.id}`} date={fmtDate(r.created_at)} /> },
-      { key: 'shipment', label: 'Shipment ID', width: 124, render: r => (r.shipment_code ? <MkCode code={r.shipment_code} date={r.shipment_date ? fmtDate(r.shipment_date) : undefined} /> : <MkDash />) },
+      { key: 'no', label: 'PI Number', width: 150, render: r => <MkCode code={docCode(r.code) || `#${r.id}`} date={fmtDate(r.created_at)} dateTitle="PI date" /> },
+      { key: 'shipment', label: 'Shipment ID', width: 130, render: r => (r.shipment_code ? <MkCode code={r.shipment_code} date={r.shipment_date ? fmtDate(r.shipment_date) : undefined} dateTitle="Shipment date" /> : <MkDash />) },
       c.opp,
-      { key: 'source', label: <span className="so-s5-th">Converted From<small>Quotation ID</small></span>, width: 146, render: r => {
+      { key: 'source', label: <>Converted From<span className="qpi-thsub">Quotation ID</span></>, width: 150, render: r => {
         const source = quotations.find(q => q.id === r.source_quotation_id);
         const code = source?.code ?? r.source_quotation?.code;
-        return r.source_quotation_id == null ? <MkDash /> : <MkCode code={code ?? `#${r.source_quotation_id}`} date={source ? fmtDate(source.created_at) : undefined} />;
+        return r.source_quotation_id == null ? <MkDash /> : <MkCode code={docCode(code) || `#${r.source_quotation_id}`} date={source ? fmtDate(source.created_at) : undefined} dateTitle="Quotation date" />;
       } },
       c.customer, c.consignee,
-      { key: 'relation', label: 'Party Relation', width: 164, render: r => (!r.consignee ? <MkDash /> : isSameParty(r.consignee, r.customer?.id)
-        ? <MkStack><MkPill dot tone="green">Same Party</MkPill><MkLine>Customer = Consignee</MkLine></MkStack>
-        : <MkStack><MkPill dot tone="cyan">Different Parties</MkPill><MkLine>Customer ≠ Consignee</MkLine></MkStack>) },
+      { key: 'relation', label: 'Party Relation', width: 150, render: r => {
+        if (!r.consignee) return <MkDash />;
+        const same = isSameParty(r.consignee, r.customer?.id);
+        return <span className="qpi-rel"><MkStack><MkPill dot tone={same ? 'green' : 'cyan'}>{same ? 'Same Party' : 'Different Parties'}</MkPill><MkLine>{same ? 'Customer = Consignee' : 'Customer ≠ Consignee'}</MkLine></MkStack></span>;
+      } },
       c.currency, c.creator,
-      { key: 'zoho', label: 'Zohobook Status', width: 134, render: r => (r.zoho_status === 'Sync'
+      { key: 'zoho', label: 'Zohobook Status', width: 130, render: r => (r.zoho_status === 'Sync'
         ? <MkPill dot tone="green">Synced</MkPill>
         : <MkStack><MkPill dot tone="amber">Pending</MkPill><span className="so-s5-sync"><MkAction showLabel icon={SYNC_ICON} label="Sync" busy={syncingId === r.id} disabled={anyActing || syncingId !== null} locked={readOnly} onClick={() => explain(viewOnly, () => void onSync(r))} /></span></MkStack>) },
-      { key: 'signing', label: 'PI Signing Status', width: 142, render: r => {
+      { key: 'signing', label: 'PI Signing Status', width: 130, render: r => {
         const st = sigByRow[`pi:${r.id}`]?.status;
         return <MkPill dot tone={sigTone(st)} title={st && !SIG_TONE[st] ? `Signature request state reported by Zoho: ${st}` : undefined}>{sigLabel(st)}</MkPill>;
       } },
@@ -630,6 +608,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
               { key: 'pi', label: 'Proforma Invoice', icon: PI_ICON(), count: loading ? null : pis.length, disabled: anyActing },
             ]} />
           </div>
+          <div className="qpi-root">
           {tableBusy ? (
             <MasterPopupTableBox>{isQuotation ? <LeadTableSkeleton columns={quotationColumns(0)} rows={3} /> : <LeadTableSkeleton key="pi" columns={piColumns(0)} rows={3} />}</MasterPopupTableBox>
           ) : total === 0 ? (
@@ -647,6 +626,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
                 unit={isQuotation ? (total === 1 ? 'quotation' : 'quotations') : (total === 1 ? 'proforma invoice' : 'proforma invoices')} />
             </>
           )}
+          </div>
         </MasterPopupCard>
       </div>
 
