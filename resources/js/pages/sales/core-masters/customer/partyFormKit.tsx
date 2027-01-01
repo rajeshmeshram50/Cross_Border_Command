@@ -190,6 +190,7 @@ export function PartyPick({ value, options, placeholder, title, noun, disabled, 
       flat
       hideCount
       rowIcon={false}
+      rows={6}
       searchable={long}
       pageSize={long ? 50 : undefined}
       searchPlaceholder={`Search ${noun}`}

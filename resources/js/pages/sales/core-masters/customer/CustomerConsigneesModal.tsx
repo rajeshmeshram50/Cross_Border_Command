@@ -488,6 +488,7 @@ function LinkExisting({ customer, origin, available, loading, onBack, onMapped }
       >
         <MasterField label="Consignees" required error={err ? 'Select at least one consignee to map' : undefined}>
           <MasterPicker
+            rows={5}
             options={options}
             selected={sel}
             onChange={v => { setErr(false); setSel(v); }}

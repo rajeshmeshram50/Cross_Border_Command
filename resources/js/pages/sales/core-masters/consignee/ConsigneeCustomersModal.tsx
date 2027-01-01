@@ -421,6 +421,7 @@ function LinkCustomers({ consignee, linkedIds, origin, onBack, onMapped }: {
       >
         <MasterField label="Customers" required error={err ? 'Select at least one customer to map' : undefined}>
           <MasterPicker
+            rows={5}
             options={options}
             selected={sel}
             onChange={v => {

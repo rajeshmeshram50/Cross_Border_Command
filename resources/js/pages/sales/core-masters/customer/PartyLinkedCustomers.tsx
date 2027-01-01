@@ -122,6 +122,7 @@ function CustomerMultiPick({ results, total, onSearch, value, onChange, origin, 
   }));
   return (
     <MasterPicker
+      rows={5}
       options={opts}
       selected={value.map(c => String(c.db_id))}
       onChange={v => onChange(v.map(id => byId.get(id)).filter((c): c is LinkCust => !!c))}

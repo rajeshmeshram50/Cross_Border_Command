@@ -132,6 +132,7 @@ export function SupplierTypeSelect(props: {
       searchable={false}
       searchCount
       rowIcon={false}
+      rows={6}
       menuClassName="sup-type-menu"
       disabled={props.disabled}
       noun="supplier type"
