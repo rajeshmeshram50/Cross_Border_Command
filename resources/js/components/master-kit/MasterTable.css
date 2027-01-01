@@ -54,6 +54,10 @@
 }
 /* The bar (.mk-scrollbar) starts under the column header. */
 .mk-scroll::-webkit-scrollbar-track { margin-top: var(--mk-scroll-hd, 44px); }
+/* Rows fade in without the global slide-up (app.css tbody tr fadeUp, translateY 12px): while a row slides, the
+   last one sits 12px below the box, so a list that just fits showed a scrollbar for a moment on every tab / page switch. */
+.mk-tbl tbody tr { animation-name: mkRowIn; }
+@keyframes mkRowIn { from { opacity: 0; } to { opacity: 1; } }
 
 .mk-tbl {
   width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0;
@@ -192,6 +196,9 @@ button.mk-badge--teal:hover { background: #d8f4fc; transform: translateY(-1px); 
 .mk-entity__ico > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* Initials instead of an icon */
 .mk-entity__ico { font-size: 12px; font-weight: 800; line-height: 1; letter-spacing: .02em; }
+/* A font icon (Remix, the generic master lists) at the SVG icons' 16px and normal weight: the 800 above is for
+   initials and made the icon font synthetically bold. */
+.mk-entity__ico > i { font-size: 16px; font-weight: 400; letter-spacing: 0; line-height: 1; }
 /* kicker: a small teal line above the title; the icon then sits centred on the block. */
 .mk-entity.has-kicker { align-items: center; gap: 12px; }
 .mk-entity.has-kicker .mk-entity__ico { flex-basis: 36px; width: 36px; height: 36px; border-radius: 10px; box-shadow: 0 6px 12px -6px rgba(var(--mk-teal-rgb), .7); }
