@@ -14,7 +14,7 @@ import { BasicForm, labelCode } from './QpiBasicForm';
 import { ProductsStep } from './QpiProductsStep';
 import { MasterViewDrawer, MasterViewButton, MasterIcon, MkPill, MasterFieldSkeleton } from '../../../components/master-kit';
 import { sv } from '../core-masters/PartyListKit';
-import { QPI_ICO, type Quotation } from './qpiConfig';
+import { QPI_ICO, docCode as shownDocCode, type Quotation } from './qpiConfig';
 import { SALES_DOC_BASE, type SalesDocKind } from './salesDocActions';
 import './qpi.css';
 
@@ -360,7 +360,7 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
   const grandTotal = subTotal + taxTotal + chargesTotal(charges);
   const customerRow = masters.customersRaw.find(c => c.dbId === form.customerId);
 
-  const docCode = existingCode ?? previewCode ?? 'Auto-assigned';
+  const docCode = shownDocCode(existingCode ?? previewCode) || 'Auto-assigned';
   const currency = form.docType === 'Domestic' ? 'INR' : (form.currency || '—');
   const docIcon = (size: number) => sv(QPI_ICO[kind], size, 2.2);
   const close = () => { if (!busy) onClose(); };
