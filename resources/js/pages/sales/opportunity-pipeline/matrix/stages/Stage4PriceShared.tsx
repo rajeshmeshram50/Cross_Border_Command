@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { formatDmy } from '../../../../../utils/formatDmy';
 import api from '../../../../../api';
 import {
   MasterHeaderButton, MasterIcon, MasterInput, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupEmpty, MasterPopupNote,
@@ -44,7 +45,7 @@ const isIncompleteStatus = (s: string | null) => ['draft', 'inactive', 'pending'
 function DateCell({ at, left }: { at: string; left?: boolean }) {
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return <MkDash />;
-  return <span className={`mk-stack${left ? ' align-items-start' : ''}`}><MkId>{d.toLocaleDateString('en-GB')}</MkId><MkLine>{d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}</MkLine></span>;
+  return <span className={`mk-stack${left ? ' align-items-start' : ''}`}><MkId>{formatDmy(d)}</MkId><MkLine>{d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}</MkLine></span>;
 }
 
 export default function Stage4PriceShared({ header, onNext, reloadLead, embedded, locked = false, readOnly = false, refreshTick, priceRefreshTick, onPricesChanged, footAction }: StageProps) {

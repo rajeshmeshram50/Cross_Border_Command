@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatDmy } from '../../../../utils/formatDmy';
 import api from '../../../../api';
 import { Shimmer } from '../../../../components/ui/Shimmer';
 import {
@@ -17,7 +18,7 @@ const NOTE = (size: number, sw = 2.2) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
 );
 const PAST = <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 3v5h5" /><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8" /><polyline points="12 7 12 12 15 14" /></svg>;
-const dateOf = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB') : '—');
+const dateOf = (iso: string | null) => (iso ? formatDmy(new Date(iso)) : '—');
 const timeOf = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
 
 export default function RemarksModal({ leadId, oppId, stageText, readOnly, onClose, onAdded }: {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { formatDmy } from '../../../../../utils/formatDmy';
 import api from '../../../../../api';
 import {
   MasterFieldSkeleton, MasterHeaderButton, MasterIcon, MasterPopup,
@@ -156,7 +157,7 @@ export default function Stage2LeadAcknowledgement({ header, onNext, reloadLead, 
     { key: 'sr', label: 'Sr. No', width: 70, render: (_r, i) => <MkSr n={start + i + 1} /> },
     { key: 'at', label: 'Date & Time', width: 130, align: 'left', render: r => {
       const d = new Date(r.created_at);
-      return <span className="mk-stack align-items-start"><MkId>{d.toLocaleDateString('en-GB')}</MkId><MkLine>{d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}</MkLine></span>;
+      return <span className="mk-stack align-items-start"><MkId>{formatDmy(d)}</MkId><MkLine>{d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}</MkLine></span>;
     } },
     { key: 'status', label: 'Status', width: 150, render: r => { const b = BUCKETS[r.opportunity_type as Bucket]; return <MkPill tone={b?.tone} dot>{b?.label ?? r.opportunity_type}</MkPill>; } },
     { key: 'reason', label: 'Reason', width: 260, grow: true, align: 'left', render: r => <span className="tnc-txt so-s2-wrap">{r.reason_snapshot || '—'}</span> },
