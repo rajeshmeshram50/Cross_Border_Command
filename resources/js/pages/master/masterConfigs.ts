@@ -469,6 +469,30 @@ const C: Record<string, MasterConfig> = {
     ],
   },
 
+  port_of_discharge: {
+    key: 'port_of_discharge', slug: 'port_of_discharge', title: 'Ports of Discharge', titleSingular: 'Port of Discharge',
+    icon: 'ri-ship-line', iconColor: 'primary', iconBg: 'primary',
+    desc: 'Destination ports on packing lists & shipping docs',
+    cat: 'Shipment & Export Masters',
+    // Same fields and list as Ports of Loading.
+    fields: [
+      { n: 'name', l: 'Port Name', t: 'text', r: true, p: 'e.g. Port Jebel Ali' },
+      { n: 'code', l: 'Port Code', t: 'text', r: true, p: 'e.g. AEJEA' },
+      { n: 'address', l: 'Address', t: 'textarea', p: 'Port address', full: true },
+      { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
+    ],
+    cols: ['code', 'name', 'address', 'status'],
+    colL: ['Port Code', 'Port Name', 'Port Address', 'Status'],
+    entityCol: 'name',
+    colW: { code: 240, name: 340, address: 360 },
+    growCol: 'address',
+    colMax: { address: 90 },
+    createdCombined: true,
+    rowActions: ['edit'],
+    uFields: ['code'],
+    data: [{ id: 1, name: 'Port Jebel Ali', code: 'AEJEA', address: 'Jebel Ali, Dubai, UAE', status: 'Active' }],
+  },
+
   segments: {
     key: 'segments', slug: 'segments', title: 'Segments', titleSingular: 'Segment',
     icon: 'ri-focus-3-line', iconColor: 'success', iconBg: 'success',

@@ -253,6 +253,7 @@ const LEAF_DESCRIPTIONS: Record<string, string> = {
   'master.haz_class':                'GHS / UN hazard classes',
   'master.incoterms':                'Trade terms — FOB, CIF…',
   'master.port_of_loading':          'Origin ports for export documents',
+  'master.port_of_discharge':        'Destination ports for shipments',
   'master.warehouse_master':         'Own & third-party warehouses',
   'master.zone_master':              'Storage zones inside warehouses',
   'master.racks':                    'Racks and shelves inside zones',

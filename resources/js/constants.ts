@@ -186,6 +186,7 @@ export const MASTER_GROUPS: MenuGroup[] = [
     children: [
       { id: 'master.incoterms', icon: 'Handshake', label: 'Incoterms' },
       { id: 'master.port_of_loading', icon: 'Anchor', label: 'Ports of Loading' },
+      { id: 'master.port_of_discharge', icon: 'Ship', label: 'Ports of Discharge' },
     ],
   },
   {

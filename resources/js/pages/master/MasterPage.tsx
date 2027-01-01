@@ -56,7 +56,7 @@ const MP_CLIENT_MASTERS = ['designations', 'roles', 'kpis', 'departments'];
      vendor directory, the exchange rate log; states has 5k+) stays on server
      search. 200: Assets, the heaviest rows among them, is 5.8 KB gzipped at
      151 rows. */
-const MP_BROWSER_SEARCH = ['countries', 'state_codes', 'port_of_loading', 'incoterms', 'organization_types', 'address_types', 'conditions', 'holiday_groups'];
+const MP_BROWSER_SEARCH = ['countries', 'state_codes', 'port_of_loading', 'port_of_discharge', 'incoterms', 'organization_types', 'address_types', 'conditions', 'holiday_groups'];
 const MP_SMALL_MAX = 200;
 const mpPages = new Map<string, { body: any; ts: number }>();
 const mpInflight = new Map<string, Promise<any>>();
