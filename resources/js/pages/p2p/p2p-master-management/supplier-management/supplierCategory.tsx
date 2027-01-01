@@ -1,5 +1,5 @@
 /* Supplier Category chip (vendors.supplier_category): label, tone class and glyph in one place. */
-import { MasterIcon } from '../../../../components/master-kit';
+import { MasterIcon, type MkTone } from '../../../../components/master-kit';
 
 /** The Supplier Category dropdown's options (value = vendors.supplier_category). */
 export const SUPPLIER_CATEGORY_OPTS: { value: string; label: string }[] = [
@@ -11,12 +11,12 @@ export const SUPPLIER_CATEGORY_OPTS: { value: string; label: string }[] = [
 
 export type CatIcon = 'star' | 'medal' | 'warn' | 'ban';
 
-export function supplierCategory(cat?: string | null): { label: string; cls: string; icon: CatIcon } | null {
+export function supplierCategory(cat?: string | null): { label: string; cls: string; icon: CatIcon; tone: MkTone } | null {
   switch ((cat || '').trim().toLowerCase()) {
-    case 'star':        return { label: 'Star Supplier',        cls: 'sup-flag--star',  icon: 'star'  };
-    case 'general':     return { label: 'General Supplier',     cls: 'sup-flag--gold',  icon: 'medal' };
-    case 'high_risk':   return { label: 'High Risk Supplier',   cls: 'sup-flag--risk',  icon: 'warn'  };
-    case 'blacklisted': return { label: 'Blacklisted Supplier', cls: 'sup-flag--black', icon: 'ban'   };
+    case 'star':        return { label: 'Star Supplier',        cls: 'sup-flag--star',  icon: 'star',  tone: 'cyan'  };
+    case 'general':     return { label: 'General Supplier',     cls: 'sup-flag--gold',  icon: 'medal', tone: 'gold'  };
+    case 'high_risk':   return { label: 'High Risk Supplier',   cls: 'sup-flag--risk',  icon: 'warn',  tone: 'amber' };
+    case 'blacklisted': return { label: 'Blacklisted Supplier', cls: 'sup-flag--black', icon: 'ban',   tone: 'red'   };
     default:            return null;
   }
 }

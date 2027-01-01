@@ -11,6 +11,7 @@ import {
   MasterTabs, MasterSubTabs, MkSr, MkTwoLine, MkClip, MkLine, MkPill, MkDash, MkLoc, type MasterColumn, type MasterTab,
 } from '../../../../components/master-kit';
 import { fetchProduct, fetchVendorOptions } from './productApi';
+import { CatIconSvg, supplierCategory } from '../supplier-management/supplierCategory';
 
 // Loaded only when Edit is clicked.
 const AddProductModal = lazy(() => import('./AddProductModal'));
@@ -106,13 +107,6 @@ const SUB_TABS: { key: SubTab; label: string; title: string; icon: ReactNode }[]
 type VendorLoc = { state: string; country: string; city: string; category: string };
 type BundleVendor = { id: number | string; state?: string | null; country?: string | null; city?: string | null; supplier_category?: string | null };
 
-// Supplier category badge, keyed by vendors.supplier_category.
-const SUP_CAT: Record<string, { label: string; cls: string; ico: ReactNode }> = {
-  star: { label: 'Star Supplier', cls: 'is-star', ico: MasterIcon.star(9, 2.4) },
-  general: { label: 'General Supplier', cls: 'is-reg', ico: MasterIcon.check(9, 3) },
-  high_risk: { label: 'High Risk Supplier', cls: 'is-high', ico: svg(<><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /></>, 9, 2.4) },
-  blacklisted: { label: 'Blacklisted Supplier', cls: 'is-black', ico: MasterIcon.ban(9, 2.4) },
-};
 const inr = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 /** A mapped supplier's amount: in its currency for an international supplier, in rupees otherwise. */
 const supAmt = (v: AnyRec, x: unknown) => (v.origin === 'international'
@@ -134,11 +128,11 @@ const SUP_COLS: MasterColumn<SupRow>[] = [
     render: ({ v, l }) => {
       const code = String((v.vendor as AnyRec | null)?.vendor_code ?? v.vendor_code ?? '');
       // Category comes from the mapping's supplier (when the API sends it) or the supplier bundle.
-      const cat = SUP_CAT[String((v.vendor as AnyRec | null)?.supplier_category ?? l?.category ?? '').toLowerCase()];
+      const cat = supplierCategory(String((v.vendor as AnyRec | null)?.supplier_category ?? l?.category ?? ''));
       return (
         <MkTwoLine title={<MkClip text={String(v.vendor_name || '—')} max={25} />}>
           {code && <MkLine teal>{fmtSupCode(code)}</MkLine>}
-          {cat && <span className={`pvx-supcat ${cat.cls}`}>{cat.ico}{cat.label}</span>}
+          {cat && <MkPill tone={cat.tone} icon={<CatIconSvg kind={cat.icon} />}>{cat.label}</MkPill>}
         </MkTwoLine>
       );
     },
@@ -198,7 +192,7 @@ function SuppliersTab(props: { maps: AnyRec[]; canMap: boolean; onMap: () => voi
   const rows = useMemo(() => maps.map(v => ({ v, l: loc[String(v.vendor_id ?? '')] })), [maps, loc]);
 
   return (
-    <MasterPopupCard icon={MasterIcon.userPlus()} title="Mapped Product Suppliers" count={maps.length}
+    <MasterPopupCard className="mk-std" icon={MasterIcon.userPlus()} title="Mapped Product Suppliers" count={maps.length}
       sub="Suppliers who can supply this product, with price & GST."
       actions={props.canMap ? <MasterPopupAction onClick={props.onMap}>{MasterIcon.plus(13, 2.6)}Map Supplier</MasterPopupAction> : undefined}>
       {maps.length === 0 ? (
