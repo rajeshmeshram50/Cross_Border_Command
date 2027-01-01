@@ -34,7 +34,7 @@ type UsedFor = { code: string; name: string };
 
 const icon = (shape: ReactNode, size = 14) => <svg {...LINE} width={size} height={size}>{shape}</svg>;
 const ICON = {
-  existing: icon(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><polyline points="16 11 18 13 22 9" /></>, 15),
+  existing: icon(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><polyline points="16 11 18 13 22 9" /></>, 14),
   user: MasterIcon.user(14),
   bag: icon(<><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></>),
   phone: icon(<><rect x="5" y="2" width="14" height="20" rx="2" /><line x1="12" y1="18" x2="12.01" y2="18" /></>),
@@ -93,14 +93,23 @@ const pinError = (pin: string, country: string) => {
   return /^[A-Za-z0-9 -]{3,10}$/.test(pin.trim()) ? undefined : 'Enter a valid ZIP code';
 };
 
+const LIMITS: Partial<Record<Key, [string, number]>> = {
+  customerName: ['Customer name', 255], companyName: ['Company name', 255], customerEmail: ['Customer email', 255],
+  customerAddress: ['Customer address', 1000], customerCity: ['City', 128], state: ['State', 128],
+};
+const tooLong = (v: Partial<LeadFormValues>): Errors => Object.fromEntries((Object.keys(v) as Key[]).flatMap(k => {
+  const limit = LIMITS[k];
+  return limit && [...(v[k] ?? '').trim()].length > limit[1] ? [[k, `${limit[0]} must not be more than ${limit[1]} characters`]] : [];
+}));
+
 const check = (v: LeadFormValues): Errors => {
-  const e: Errors = {};
+  const e: Errors = tooLong(v);
   if (!v.customerName.trim()) e.customerName = 'Enter customer name';
   if (!v.mobileNumber.trim()) e.mobileNumber = 'Enter a valid mobile number';
   else if (isIndia(v.country)) { if (!/^\d{10}$/.test(v.mobileNumber)) e.mobileNumber = 'Enter a valid 10-digit mobile number'; }
   else if (!/^\d{6,15}$/.test(v.mobileNumber)) e.mobileNumber = 'Mobile Number must be 6 to 15 digits';
   if (!v.customerEmail.trim()) e.customerEmail = 'Enter a valid email address';
-  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.customerEmail.trim())) e.customerEmail = 'Enter a valid email address';
+  else if (!e.customerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.customerEmail.trim())) e.customerEmail = 'Enter a valid email address';
   if (!v.customerCity.trim()) e.customerCity = 'Enter city';
   if (!v.country.trim()) e.country = 'Select country';
   if (!v.state.trim()) e.state = 'Select state';
@@ -215,7 +224,7 @@ export default function AddNewLeadModal({ onClose, onSave }: {
     setErrors(e => {
       const next = { ...e };
       (Object.keys(patch) as Key[]).forEach(k => { delete next[k]; });
-      return next;
+      return { ...next, ...tooLong(patch) };
     });
   };
   const changeCountry = (country: string) => change({
@@ -319,7 +328,7 @@ export default function AddNewLeadModal({ onClose, onSave }: {
               <div ref={customerBox}>
                 {boxed(ICON.user, (
                   <MasterPicker
-                    single cards options={customerOptions} selected={pickedId ? [pickedId] : []} onChange={v => void pickCustomer(v[0] ?? '')}
+                    single cards codeFirst options={customerOptions} selected={pickedId ? [pickedId] : []} onChange={v => void pickCustomer(v[0] ?? '')}
                     loading={!customers} disabled={fetching} placeholder="Select existing customer"
                     groupTitle="Customers" noun="customer" searchPlaceholder="Search by name, code, category, country or contact…" menuStart menuMinWidth={720} pageSize={50}
                   />
@@ -327,7 +336,7 @@ export default function AddNewLeadModal({ onClose, onSave }: {
               </div>
             ) : input('customerName', ICON.user, 'e.g. GreenHarvest Global', undefined, { autoFocus: true })}
           </MasterField>
-          <MasterField label="Company Name">{input('companyName', ICON.bag, 'Enter company name')}</MasterField>
+          <MasterField label="Company Name" error={errors.companyName}>{input('companyName', ICON.bag, 'Enter company name')}</MasterField>
           <MasterField label="Mobile Number" required error={errors.mobileNumber}>
             {input('mobileNumber', ICON.phone, isIndia(values.country) ? '10-digit mobile number' : '6–15 digit number',
               v => digitsOnly(v).slice(0, isIndia(values.country) ? 10 : 15), { inputMode: 'numeric' })}
@@ -340,7 +349,7 @@ export default function AddNewLeadModal({ onClose, onSave }: {
 
       <MasterPopupCard icon={MasterIcon.mapPin(13)} title="Location Details" sub="Full address of the customer with country, state, city and postal code">
         <div className="so-anl-rows">
-          <MasterField label="Customer Address">{input('customerAddress', ICON.pin, 'Enter complete address — building, street, area and landmark')}</MasterField>
+          <MasterField label="Customer Address" error={errors.customerAddress}>{input('customerAddress', ICON.pin, 'Enter complete address — building, street, area and landmark')}</MasterField>
           <MasterFormGrid cols={4}>
             <MasterField label="Country" required error={errors.country}>
               {boxed(ICON.globe, (
