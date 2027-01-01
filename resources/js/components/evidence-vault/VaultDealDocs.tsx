@@ -331,7 +331,7 @@ export function VaultDealDocs(props: VaultDealDocsProps) {
           <span className="evv-dd__doc">
             <MkEntity title={(d.pi_id ? 'Proforma Invoice' : d.name) || '—'} fit>
               {code ? <MkTag title={code}>{code}</MkTag> : !codes && d.db_id ? <span className="evv-sk evv-dd__codesk" aria-hidden="true" /> : null}
-              {dealCase && !single && <MkPill className="evv-dd__party" tone="cyan">{party === 'both' ? 'Customer & Consignee' : party === 'buyer' ? 'Customer document' : 'Consignee document'}</MkPill>}
+              {dealCase && !single && <MkPill className={`evv-dd__party is-party-${party}`} tone="cyan">{party === 'both' ? 'Customer & consignee' : party === 'buyer' ? 'Customer document' : 'Consignee document'}</MkPill>}
             </MkEntity>
           </span>
         );

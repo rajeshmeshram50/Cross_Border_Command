@@ -70,11 +70,12 @@ export const docRefs = (refs: Ref[]) => (
   </div>
 );
 
-export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCustomerId, onBack, onClose }: {
+export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCustomerId, readOnly = false, onBack, onClose }: {
   target: LeadVaultTarget;
   oppId: string;
   refs: Ref[];
   scopeCustomerId?: number | null;
+  readOnly?: boolean;
   onBack?: () => void;
   onClose: () => void;
 }) {
@@ -136,8 +137,8 @@ export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCusto
   const actions = (d: VaultDoc) => (
     <MkActions>
       {d.attachment_url && <MkAction icon={MasterIcon.eyeWide(null)} label={`View ${d.name}`} onClick={() => window.open(d.attachment_url!, '_blank', 'noopener')} />}
-      <MkAction soft={!!d.attachment_url} icon={d.attachment_url ? MasterIcon.revert(null) : MasterIcon.upload(null)}
-        label={isInactiveVaultDoc(d) ? INACTIVE_DOC_TIP : d.doc_code ? `${d.attachment_url ? 'Re-upload' : 'Upload'} ${d.name}` : 'This document has no code to upload against'} disabled={!d.doc_code || isInactiveVaultDoc(d)} onClick={() => setUpload(d)} />
+      {!readOnly && <MkAction soft={!!d.attachment_url} icon={d.attachment_url ? MasterIcon.revert(null) : MasterIcon.upload(null)}
+        label={isInactiveVaultDoc(d) ? INACTIVE_DOC_TIP : d.doc_code ? `${d.attachment_url ? 'Re-upload' : 'Upload'} ${d.name}` : 'This document has no code to upload against'} disabled={!d.doc_code || isInactiveVaultDoc(d)} onClick={() => setUpload(d)} />}
       {d.certificate_url && <MkAction soft icon={svg(AWARD)} label="Certificate of Completion" onClick={() => window.open(d.certificate_url!, '_blank', 'noopener')} />}
     </MkActions>
   );

@@ -419,6 +419,14 @@ html[data-bs-theme="dark"] .so-refs .so-ref-rel.is-same { border-color: rgba(16,
 html:root .so-casepop .evv-ptog__n { display: flex; align-items: center; justify-content: center; min-width: 18px; height: 17px; padding: 0 6px; border: 1px solid #bdf0f7; border-radius: 999px; background: #e0fbff; font-size: 10px; font-weight: 600; line-height: 1; color: var(--mk-teal-700); }
 html:root .so-casepop .evv-ptog__b.is-on .evv-ptog__n { color: #fff; background: rgba(255, 255, 255, .25); border-color: rgba(255, 255, 255, .4); }
 html[data-bs-theme="dark"] .so-casepop .evv-ptog__b:not(.is-on) .evv-ptog__n { color: var(--mk-label); background: rgba(34, 211, 238, .14); border-color: rgba(103, 232, 249, .55); }
+html:root:not([data-bs-theme="dark"]) .so-casepop .is-party-consignee { color: #15803d; background: #f0fdf4; border-color: #bbf7d0; }
+html:root:not([data-bs-theme="dark"]) .so-casepop .is-party-both { color: #6d28d9; background: #f5f3ff; border-color: #ddd6fe; }
+html:root:not([data-bs-theme="dark"]) .so-casepop .mk-pill.is-amber { background: #fef3c7; }
+html:root:not([data-bs-theme="dark"]) .so-casepop .mk-pill.is-crimson { color: #be123c; background: linear-gradient(135deg, #fff1f2, #ffe4e6); border-color: #fda4af; }
+html:root .so-casepop .mk-pill.is-crimson > i { flex-basis: 7px; width: 7px; height: 7px; border-radius: 2px; background: #e11d48; box-shadow: 0 0 0 3px rgba(225, 29, 72, .16); transform: rotate(45deg); }
+html[data-bs-theme="dark"] .so-casepop .is-party-consignee { color: #86efac; background: rgba(34, 197, 94, .14); border-color: rgba(134, 239, 172, .35); }
+html[data-bs-theme="dark"] .so-casepop .is-party-both { color: #c4b5fd; background: rgba(139, 92, 246, .16); border-color: rgba(196, 181, 253, .35); }
+html:root .so-casepop .mk-pop-note .mk-codepill { border-radius: 999px; }
 html:root .so-prod { display: block; min-width: 0; }
 html:root .so-prod > .mk-entity { align-items: center; }
 html:root .so-prod .mk-entity__ico { flex-basis: 38px; width: 38px; height: 38px; border-radius: 11px; outline: 0 !important; box-shadow: 0 5px 12px -6px rgba(8, 145, 178, .65), inset 0 1px 0 rgba(255, 255, 255, .35); }

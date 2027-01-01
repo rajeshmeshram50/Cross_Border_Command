@@ -13,6 +13,7 @@ import { sv, P } from '../core-masters/PartyListKit';
 import { QpiParty, QpiCurrency } from './QpiCells';
 import { displayCurrency, docCode, ROWS_PER_PAGE } from './qpiConfig';
 import { LeadTableSkeleton } from './leadMeta';
+import ClosedLeadVault from './ClosedLeadVault';
 import Stage3ProductSourcing from './matrix/stages/Stage3ProductSourcing';
 import './qpi.css';
 import './salesOpportunities.css';
@@ -162,6 +163,7 @@ export default function SalesClosedLeads() {
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
   const [productsOf, setProductsOf] = useState<ClosedLead | null>(null);
+  const [vaultOf, setVaultOf] = useState<ClosedLead | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -239,6 +241,7 @@ export default function SalesClosedLeads() {
         <MkActions>
           <MkAction icon={sv(ROUTE, 14)} label="View Sales Lead Journey" onClick={() => openJourney(r)} />
           <MkAction soft icon={MasterIcon.box(14)} label="Product Details" disabled={!r.leadId} onClick={() => setProductsOf(r)} />
+          <MkAction soft icon={sv(P.shieldChk, 14)} label="Lead Evidence Vault" disabled={!r.leadId} onClick={() => setVaultOf(r)} />
         </MkActions>
       ),
     },
@@ -285,6 +288,8 @@ export default function SalesClosedLeads() {
             header={{ leadId: productsOf.leadId ?? undefined, oppId: productsOf.oppId, oppDate: productsOf.oppDate, customer: productsOf.customer.name } as Parameters<typeof Stage3ProductSourcing>[0]['header']} />
         </MasterPopup>
       )}
+
+      {vaultOf && <ClosedLeadVault lead={vaultOf} onClose={() => setVaultOf(null)} />}
     </MasterPage>
   );
 }
