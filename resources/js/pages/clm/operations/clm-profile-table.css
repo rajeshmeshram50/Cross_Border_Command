@@ -60,4 +60,5 @@
 [data-bs-theme="dark"] .ccp-tx.is-side-csg .mk-tbl th:nth-child(5) { color: #67e8f9; background: linear-gradient(rgba(34, 211, 238, .18), rgba(34, 211, 238, .18)), #0f1d25; }
 [data-bs-theme="dark"] .ccp-tx.is-side-cust .mk-tbl th:nth-child(5),
 [data-bs-theme="dark"] .ccp-tx.is-side-csg .mk-tbl th:nth-child(4) { color: #4b6470; }
+.ccp-page .mk-scroll:has(.mk-tbl > tbody > tr) { min-height: max-content; }
 .ccp-page .mk-scroll:has(.mk-tbl > tbody > tr:nth-child(5)) { min-height: 440px; }
