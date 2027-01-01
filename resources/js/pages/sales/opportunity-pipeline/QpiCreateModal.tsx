@@ -6,9 +6,9 @@ import { useScrollLock } from '../../../hooks/useScrollLock';
 import { useSelectionLock } from '../../../hooks/useSelectionLock';
 import {
   type BasicFormState, EMPTY_BASIC, seedBasicFromOpp, type ProductRow, calcRow, isIntraState, TERMS_MAX_LEN, type Charges, NO_CHARGES, chargesTotal, TERMS_LIMIT_MSG,
-  type QpiInitialOpp, AMOUNT_MAX
+  type QpiInitialOpp, type RemovedProduct, AMOUNT_MAX
 } from './qpiFormModel';
-import { splitSegmentNames, useQpiMasters, useFrozenConsigneeId, type LoadedMasters } from './qpiMasters';
+import { displayProductLabel, splitSegmentNames, useQpiMasters, useFrozenConsigneeId, type LoadedMasters } from './qpiMasters';
 import { QpiSection, QpiTerms, QpiHeadRef, QpiGstRef, BasicFormSkeleton, QpiProductsSkeleton } from './QpiCreateParts';
 import { BasicForm, labelCode } from './QpiBasicForm';
 import { ProductsStep } from './QpiProductsStep';
@@ -204,6 +204,7 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
   const [productsMissing, setProductsMissing] = useState(false);
   const [docChecking, setDocChecking] = useState(false);
   const [products, setProducts] = useState<ProductRow[]>([]);
+  const [removedProducts, setRemovedProducts] = useState<RemovedProduct[]>([]);
   const [terms, setTerms] = useState('');
   const [charges, setCharges] = useState<Charges>(NO_CHARGES);
   const [draft, setDraft] = useState<ProductRow>(EMPTY_DRAFT);
@@ -343,13 +344,32 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
       return;
     }
     setProducts(p => [...p, { ...draft, id: Date.now() }]);
+    setRemovedProducts(r => r.filter(x => x.row.name !== draft.name));
     setDraft(EMPTY_DRAFT);
   };
   const removeProduct = (id: number) => {
-    const removed = products.find(x => x.id === id);
+    const at = products.findIndex(x => x.id === id);
+    const removed = products[at];
+    if (!removed) return;
     setProducts(p => p.filter(x => x.id !== id));
-    toast.success('Product removed', removed?.name ? `${removed.name} removed from the list.` : 'Removed from the list.');
+    setRemovedProducts(r => [...r, { row: removed, at }]);
+    toast.warning('Product removed', `${displayProductLabel(removed.name)} removed — you can restore it below the table.`);
   };
+  const restoreProduct = (k: number | 'all') => {
+    const back = removedProducts.filter((_, n) => k === 'all' || n === k);
+    if (!back.length) return;
+    setRemovedProducts(r => r.filter((_, n) => k !== 'all' && n !== k));
+    setProducts(p => {
+      const next = [...p];
+      [...back].sort((a, b) => a.at - b.at).forEach(({ row, at }) => {
+        if (!next.some(x => x.name === row.name)) next.splice(Math.min(at, next.length), 0, row);
+      });
+      return next;
+    });
+    toast.success(back.length === 1 ? 'Product restored' : 'Products restored',
+      back.length === 1 ? `${displayProductLabel(back[0].row.name)} is back in the list.` : `${back.length} products are back in the list.`);
+  };
+  useEffect(() => { setRemovedProducts([]); }, [form.oppId]);
   const clearError = (k: string) => setBasicErrors(prev => {
     if (!prev.has(k)) return prev;
     const next = new Set(prev); next.delete(k); return next;
@@ -427,6 +447,9 @@ function QpiCreateModal({ kind, editId, source = null, initialOpp, seed, leadCon
             products={products}
             setProducts={setProducts}
             removeProduct={removeProduct}
+            removed={removedProducts}
+            restoreProduct={restoreProduct}
+            docLabel={cfg.lower}
             draft={draft}
             setDraft={setDraft}
             addProduct={addProduct}

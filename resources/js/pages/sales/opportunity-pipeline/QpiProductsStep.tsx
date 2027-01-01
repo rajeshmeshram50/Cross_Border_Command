@@ -4,9 +4,9 @@ import { useToast } from '../../../contexts/ToastContext';
 import { segmentLabel } from '../../../components/ui/SegmentBadge';
 import { ShimmerTableRows } from '../../../components/ui/Shimmer';
 import { ProductPicker, type ProductMappingOpt } from '../../p2p/p2p-master-management/supplier-management/supplier-map-kit';
-import { type BasicFormState, type ProductRow, type Charges, CHARGE_FIELDS, chargesTotal, calcRow, isIntraState, splitTax, QTY_RATE_MAX, AMOUNT_MAX, TAX_PCT_MAX } from './qpiFormModel';
+import { type BasicFormState, type ProductRow, type RemovedProduct, type Charges, CHARGE_FIELDS, chargesTotal, calcRow, isIntraState, splitTax, QTY_RATE_MAX, AMOUNT_MAX, TAX_PCT_MAX } from './qpiFormModel';
 import { type MasterOpt, displayProductLabel, type ProductMasterRow } from './qpiMasters';
-import { MasterIcon, MkTag, MkPill, MkClip, MkEntity, MkLine, MkLineSep, MasterPopupEmpty, MasterFormGrid, MasterField, MasterInput, MkAction } from '../../../components/master-kit';
+import { MasterIcon, MkTag, MkPill, MkClip, MkEntity, MkLine, MkLineSep, MasterPopupEmpty, MasterFormGrid, MasterField, MasterInput, MkAction, MasterPopupButton } from '../../../components/master-kit';
 import { labelCode } from './QpiBasicForm';
 import { money2In, ccySymbol } from '../../../utils/currency';
 import { formatProductCode } from '../../../utils/formatProductCode';
@@ -28,6 +28,12 @@ function lineTax(p: ProductRow, mode: TaxMode) {
   if (mode === 'inter') return { pct: [t.igstP], amt: [t.igstA] };
   return { pct: [p.taxPct], amt: [calcRow(p).taxAmt] };
 }
+
+const RESTORE_ICO = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <polyline points="1 4 1 10 7 10" /><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+  </svg>
+);
 
 function ProductCell({ label, hsn, gst, segment }: { label: string; hsn: string | null; gst: number | null; segment?: string | null }) {
   const [code, ...rest] = label.split(' – ');
@@ -68,6 +74,9 @@ export function ProductsStep(props: {
   products: ProductRow[];
   setProducts: (p: ProductRow[]) => void;
   removeProduct: (id: number) => void;
+  removed: RemovedProduct[];
+  restoreProduct: (k: number | 'all') => void;
+  docLabel: string;
   draft: ProductRow; setDraft: (d: ProductRow) => void;
   addProduct: () => void;
   charges: Charges; setCharges: (c: Charges) => void;
@@ -80,7 +89,7 @@ export function ProductsStep(props: {
   customerSegmentIds?: number[];
   showMissing: boolean;
 }) {
-  const { form, products, setProducts, removeProduct, draft, setDraft, addProduct, charges, setCharges, subTotal, grandTotal,
+  const { form, products, setProducts, removeProduct, removed, restoreProduct, docLabel, draft, setDraft, addProduct, charges, setCharges, subTotal, grandTotal,
           productOptions, productsRaw, loadingProducts, homeStateCode, customerSegments, customerSegmentIds, showMissing } = props;
   const toast = useToast();
 
@@ -386,6 +395,38 @@ export function ProductsStep(props: {
         </table>
       </div>
 
+      {removed.length > 0 && (
+        <div className="qpi-rm">
+          <div className="qpi-rm__hd">
+            <span className="qpi-rm__ic">{MasterIcon.trashBin(14, 2.2)}</span>
+            <div className="qpi-rm__t">
+              <b>Removed Products</b>
+              <small>{removed.length} product{removed.length === 1 ? '' : 's'} removed {form.oppId ? `from ${labelCode(form.opportunity)}` : `from this ${docLabel}`} · restore to add back to this {docLabel}</small>
+            </div>
+            {removed.length > 1 && <MasterPopupButton onClick={() => restoreProduct('all')}>{RESTORE_ICO}Restore All</MasterPopupButton>}
+          </div>
+          <div className="qpi-rm__list">
+            {removed.map(({ row }, n) => {
+              const [code, ...rest] = row.name.split(' – ');
+              const name = rest.length ? rest.join(' – ') : row.name;
+              const uom = row.productId != null ? masterById.get(row.productId)?.uom : undefined;
+              return (
+                <div key={row.id} className="qpi-rm__it">
+                  <div className="qpi-rm__b">
+                    <b title={name}>{name}</b>
+                    <MkLine kv>
+                      {rest.length > 0 && <MkTag>{formatProductCode(code)}</MkTag>}
+                      <em>Qty</em>{row.qty.toLocaleString('en-IN')}{uom ? ` ${uom}` : ''}
+                      <MkLineSep /><em>Rate</em>{money(row.rate)}
+                    </MkLine>
+                  </div>
+                  <MasterPopupButton primary onClick={() => restoreProduct(n)}>{RESTORE_ICO}Restore</MasterPopupButton>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <div className="qpi-sum">
         <div className="qpi-sum__chg">
           <div className="qpi-sum__hd">Additional Charges</div>

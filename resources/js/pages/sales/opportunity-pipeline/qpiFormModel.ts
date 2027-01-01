@@ -68,6 +68,8 @@ export type ProductRow = {
   taxPct: number;
 };
 
+export type RemovedProduct = { row: ProductRow; at: number };
+
 export type Charges = { shipping: number; packaging: number; other: number };
 export const NO_CHARGES: Charges = { shipping: 0, packaging: 0, other: 0 };
 export const CHARGE_FIELDS: { key: keyof Charges; label: string }[] = [
