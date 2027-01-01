@@ -488,7 +488,7 @@ class SalesPdfController extends Controller
 
         $withSignature = $request->boolean('signature', true);
 
-        $viewData = $this->buildQuotationViewData($pi, $withSignature, 'PROFORMA INVOICE', 'PI');
+        $viewData = $this->buildQuotationViewData($pi, $withSignature, 'PROFORMA INVOICE', 'PI', $this->viewContactEmail($request) ?? $this->lastPiSignerEmail($pi));
 
         $bytes = $this->renderSalesPdfCached($viewData, $withSignature);
 
@@ -501,7 +501,7 @@ class SalesPdfController extends Controller
         ]);
     }
 
-    public function renderSalesDocPdfToTemp(string $kind, int $id, $user, bool $withSignature = true): array
+    public function renderSalesDocPdfToTemp(string $kind, int $id, $user, bool $withSignature = true, ?string $buyerContactEmail = null): array
     {
         if (!$user) abort(401);
 
@@ -518,11 +518,11 @@ class SalesPdfController extends Controller
 
         if ($kind === 'proforma_invoice') {
             $record   = ProformaInvoice::with($with)->findOrFail($id);
-            $viewData = $this->buildQuotationViewData($record, $withSignature, 'PROFORMA INVOICE', 'PI');
+            $viewData = $this->buildQuotationViewData($record, $withSignature, 'PROFORMA INVOICE', 'PI', $buyerContactEmail);
             $prefix   = 'PI';
         } else {
             $record   = Quotation::with($with)->findOrFail($id);
-            $viewData = $this->buildQuotationViewData($record, $withSignature);
+            $viewData = $this->buildQuotationViewData($record, $withSignature, 'QUOTATION DOCUMENT', 'QT', $buyerContactEmail);
             $prefix   = 'Quotation';
         }
 
@@ -587,7 +587,7 @@ class SalesPdfController extends Controller
             'salesManager:id,name',
         ])->findOrFail($id);
 
-        $viewData = $this->buildQuotationViewData($pi, true, 'PROFORMA INVOICE', 'PI', $this->viewContactEmail($request));
+        $viewData = $this->buildQuotationViewData($pi, true, 'PROFORMA INVOICE', 'PI', $this->viewContactEmail($request) ?? $this->lastPiSignerEmail($pi));
         @set_time_limit(180);
         @ini_set('memory_limit', '1024M');
         $pdf = Pdf::loadView('pdf.proforma-invoice', $viewData)
@@ -1313,6 +1313,18 @@ class SalesPdfController extends Controller
         return trim((string) $request->query('contact', '')) ?: null;
     }
 
+    private function lastPiSignerEmail(ProformaInvoice $pi): ?string
+    {
+        $req = \App\Models\ClmSignatureRequest::where('client_id', $pi->client_id)
+            ->where('document_type', \App\Models\ClmSignatureRequest::DOC_PROFORMA_INVOICE)
+            ->where('trade_doc_id', $pi->id)
+            ->latest('id')
+            ->first(['id', 'signers']);
+        $signers = collect((array) ($req?->signers ?? []))->filter(fn($s) => is_array($s));
+        $buyer = $signers->first(fn($s) => strcasecmp((string) ($s['role'] ?? ''), 'buyer') === 0) ?? $signers->first() ?? [];
+        return trim((string) ($buyer['email'] ?? '')) ?: null;
+    }
+
     private function buildQuotationViewData($q, bool $withSignature, string $pdfTitle = 'QUOTATION DOCUMENT', string $docLabelShort = 'QT', ?string $buyerContactEmail = null): array
     {
         $branch = $q->branch;
@@ -1341,6 +1353,10 @@ class SalesPdfController extends Controller
             'email'      => $custAddr?->cp_email ?? ($cust?->primary_email ?? ''),
             'contact_no' => $custAddr?->cp_contact ?? '',
         ];
+        if ($docLabelShort === 'PI' && !$buyerContactEmail) {
+            $buyerDetails->email      = '-';
+            $buyerDetails->contact_no = '-';
+        }
 
         $cons = $q->consignee;
         $consAddr = $cons?->primaryAddress;

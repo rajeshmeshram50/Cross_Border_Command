@@ -1485,8 +1485,12 @@ class ClmSignatureController extends Controller
             ? Lead::where('client_id', $user->client_id)->findOrFail($data['lead_id'])
             : null;
 
+        $docModel   = $docKind === 'quotation' ? \App\Models\Quotation::class : \App\Models\ProformaInvoice::class;
+        $signDoc    = $docModel::where('client_id', $user->client_id)->with('customer.primaryAddress')->find($docId);
+        $buyerEmail = $signDoc ? ($this->resolveSalesDocSigners($signDoc, $data['signers'] ?? null)[0]['email'] ?? null) : null;
+
         try {
-            $rendered = app(SalesPdfController::class)->renderSalesDocPdfToTemp($docKind, $docId, $user, true);
+            $rendered = app(SalesPdfController::class)->renderSalesDocPdfToTemp($docKind, $docId, $user, true, $buyerEmail);
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
             return response()->json(['status' => false, 'message' => 'Document not found.'], 404);
         }
