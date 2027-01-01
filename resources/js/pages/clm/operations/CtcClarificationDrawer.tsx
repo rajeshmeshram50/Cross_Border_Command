@@ -16,6 +16,8 @@ export type CtcClarificationDrawerProps = {
   mode: 'owner' | 'approver';
   /** The contract's id: the chat then loads from GET {id}/messages, PAGE at a time (latest first, older on scroll up). */
   contractId?: number;
+  /** Page 1 of GET {id}/messages, already fetched by the list (its button showed the loader): the chat shows it without fetching again. */
+  preloaded?: unknown;
   code: string;
   title: string;
   type?: string;
@@ -60,6 +62,8 @@ type Item =
 
 const MAX = 2000;
 const PAGE = 10;
+/** Page 1 of the chat, for a list button to fetch while it shows its loader; pass the result as preloaded. */
+export const fetchCtcMessages = (contractId: number) => api.get(`/clm/ctc-contracts/${contractId}/messages`, { params: { page: 1, per_page: PAGE } });
 const STATE_LABEL: Record<CtcState, string> = { ok: 'Fully approved', p: 'Approval pending', x: 'Rejected', c: 'Clarification' };
 const svg = (d: ReactNode, w = 2.2) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
@@ -163,10 +167,13 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
   const loadedRef = useRef<ApiMsg[]>([]);
   const sig = [list.length, list.map(c => (c.response ? 1 : 0) + (c.resolved ? 2 : 0)).join(''), (p.notes ?? []).length,
     approvers.map(a => String(a.status ?? '')).join(',')].join('|');
+  const preRef = useRef(p.preloaded);
   useEffect(() => {
     if (!p.contractId) return;
     let alive = true;
-    api.get(`/clm/ctc-contracts/${p.contractId}/messages`, { params: { page: 1, per_page: PAGE } })
+    const pre = preRef.current;
+    preRef.current = undefined;
+    (pre ? Promise.resolve(pre as Parameters<typeof msgsOf>[0]) : api.get(`/clm/ctc-contracts/${p.contractId}/messages`, { params: { page: 1, per_page: PAGE } }))
       .then(r => {
         if (!alive) return;
         const page = msgsOf(r);

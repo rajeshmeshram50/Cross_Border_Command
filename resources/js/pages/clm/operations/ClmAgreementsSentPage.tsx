@@ -20,7 +20,7 @@ import {
   CtcTypeCell, CtcPartyCell, CtcOrgCell, CtcTermCell, CtcApprovalBar, CtcCounterpartiesPopup, CtcApproversPopup, CtcDownloadMenu,
   type Approver, type Detail,
 } from './ctcListKit';
-import CtcClarificationDrawer, { type CtcNote } from './CtcClarificationDrawer';
+import CtcClarificationDrawer, { type CtcNote, fetchCtcMessages } from './CtcClarificationDrawer';
 import CtcDocPreview from './CtcDocPreview';
 import './ctc.css';
 
@@ -203,6 +203,22 @@ export default function ClmAgreementsSentPage() {
   };
 
   const clarRow = rows.find(r => r.id === clarId) ?? null;
+
+  /* Share Response: the button shows its loader while the chat's first page loads, then the drawer opens with it
+     (if the fetch fails the drawer still opens and loads the chat itself). */
+  const [clarBusy, setClarBusy] = useState<string | null>(null);
+  const [clarPre, setClarPre] = useState<unknown>(undefined);
+  const openClar = async (r: { id: string; dbId?: number }) => {
+    if (clarBusy) return;
+    if (!r.dbId) { setClarPre(undefined); setClarId(r.id); return; }
+    setClarBusy(r.id);
+    let pre: unknown;
+    try { pre = await fetchCtcMessages(r.dbId); } catch { pre = undefined; }
+    setClarPre(pre);
+    setClarId(r.id);
+    setClarBusy(null);
+  };
+  const closeClar = () => { setClarId(null); setClarPre(undefined); };
   const viewType = viewFor ? (viewFor.type ?? basics[viewFor.dbId]?.type ?? extra[viewFor.dbId]?.type) : undefined;
   const clarType = clarRow ? (clarRow.type ?? basics[clarRow.dbId]?.type ?? extra[clarRow.dbId]?.type) : undefined;
 
@@ -258,7 +274,7 @@ export default function ClmAgreementsSentPage() {
               }} />
             <MkAction soft icon={MasterIcon.eye()} label="View Contract" onClick={() => setViewFor(r)} />
             <span className="aws-clar">
-              <MkAction soft icon={IC.chat} label={clarLabel} disabled={!n && !noteOnly} onClick={() => setClarId(r.id)} />
+              <MkAction soft icon={IC.chat} label={clarLabel} busy={clarBusy === r.id} disabled={(!n && !noteOnly) || (!!clarBusy && clarBusy !== r.id)} onClick={() => void openClar(r)} />
               {wait > 0 && <em>{wait}</em>}
             </span>
             <span onClickCapture={(e) => {
@@ -330,14 +346,14 @@ export default function ClmAgreementsSentPage() {
           sub={[viewFor.title.trim(), viewFor.id, viewType].filter(Boolean).join(' · ')} />
       )}
       {clarRow && (
-        <CtcClarificationDrawer mode="owner" contractId={clarRow.dbId} code={clarRow.id} title={clarRow.title} state={stateOf(clarRow)}
+        <CtcClarificationDrawer preloaded={clarPre} mode="owner" contractId={clarRow.dbId} code={clarRow.id} title={clarRow.title} state={stateOf(clarRow)}
           type={clarType} typeCode={typeCodeOf(clarRow) || (clarType ? typeCodes[clarType.trim().toLowerCase()] : undefined)}
           version={clarRow.version ?? extra[clarRow.dbId]?.version}
           counterparty={clarRow.cp?.[0]} counterpartyCode={extra[clarRow.dbId]?.code} moreCounterparties={Math.max(0, (clarRow.cp?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarRow)} referred={extra[clarRow.dbId]?.referred}
           from={clarRow.effDate} to={clarRow.endDate} sent={extra[clarRow.dbId]?.sentAt ?? clarRow.date}
           approvers={clarRow.approvers ?? []} createdBy={clarRow.createdBy} me={user?.name}
           clarifications={clarRow.clarifications ?? []} notes={clarRow.notes} canSend={openClars(clarRow) > 0}
-          onSend={(t, target) => respond(clarRow, t, target)} onNote={canNote(clarRow) ? (t) => note(clarRow, t) : undefined} onView={() => setViewFor(clarRow)} onClose={() => setClarId(null)} />
+          onSend={(t, target) => respond(clarRow, t, target)} onNote={canNote(clarRow) ? (t) => note(clarRow, t) : undefined} onView={() => setViewFor(clarRow)} onClose={closeClar} />
       )}
     </MasterPage>
   );

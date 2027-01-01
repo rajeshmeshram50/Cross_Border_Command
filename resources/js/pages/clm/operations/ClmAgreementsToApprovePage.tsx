@@ -21,7 +21,7 @@ import {
   CtcTypeCell, CtcPartyCell, CtcOrgCell, CtcTermCell, CtcApprovalBar, CtcCounterpartiesPopup, CtcApproversPopup, CtcDownloadMenu,
   type CtcState, type DraftRound,
 } from './ctcListKit';
-import CtcClarificationDrawer, { type CtcNote } from './CtcClarificationDrawer';
+import CtcClarificationDrawer, { type CtcNote, fetchCtcMessages } from './CtcClarificationDrawer';
 import './ctc.css';
 import TableFooter from '../../../components/ui/TableFooter';
 import { clmApiProblem, paginate } from '../shared/clmShared';
@@ -139,6 +139,22 @@ export default function ClmAgreementsToApprovePage() {
     };
   }, [user?.client_id]);
   const clarRow = ata.find(c => c.id === clarId) ?? null;
+
+  /* Share Response: the button shows its loader while the chat's first page loads, then the drawer opens with it
+     (if the fetch fails the drawer still opens and loads the chat itself). */
+  const [clarBusy, setClarBusy] = useState<string | null>(null);
+  const [clarPre, setClarPre] = useState<unknown>(undefined);
+  const openClar = async (r: { id: string; dbId?: number }) => {
+    if (clarBusy) return;
+    if (!r.dbId) { setClarPre(undefined); setClarId(r.id); return; }
+    setClarBusy(r.id);
+    let pre: unknown;
+    try { pre = await fetchCtcMessages(r.dbId); } catch { pre = undefined; }
+    setClarPre(pre);
+    setClarId(r.id);
+    setClarBusy(null);
+  };
+  const closeClar = () => { setClarId(null); setClarPre(undefined); };
   const rejectRow = ata.find(c => c.id === rejectId) ?? null;
   const approveRow = ata.find(c => c.id === approveId) ?? null;
   const reviewContract = ata.find(c => c.id === reviewId) || null;
@@ -344,7 +360,7 @@ export default function ClmAgreementsToApprovePage() {
             <MkAction icon={MasterIcon.eye()} label="View Contract" onClick={() => setReviewId(r.id)} />
             <MkAction soft icon={IC.history} label={extra[r.dbId]?.round && extra[r.dbId]?.version ? `Document Version History · Round ${extra[r.dbId].round} · V${extra[r.dbId].version}` : 'Document Version History'} busy={verBusy === r.id} disabled={!!verBusy && verBusy !== r.id} onClick={() => void openVersions(r)} />
             <span className={`aws-clar is-ata${fresh ? ' is-new' : ''}`}>
-              <MkAction soft icon={IC.bubble} label={clarLabel} disabled={!open && !n} onClick={() => setClarId(r.id)} />
+              <MkAction soft icon={IC.bubble} label={clarLabel} busy={clarBusy === r.id} disabled={(!open && !n) || (!!clarBusy && clarBusy !== r.id)} onClick={() => void openClar(r)} />
               {n > 0 && <em>{n}</em>}
             </span>
             <MkAction soft icon={IC.ok} label={open ? 'Approve Contract' : 'Approve Contract · only a contract awaiting your decision can be approved'} disabled={!open}
@@ -438,7 +454,7 @@ export default function ClmAgreementsToApprovePage() {
         const i = infoOf(clarRow), x = extra[clarRow.dbId];
         const open = clarRow.status === 'pending' || clarRow.status === 'clarification';
         return (
-          <CtcClarificationDrawer mode="approver" contractId={clarRow.dbId} code={clarRow.id} title={clarRow.title} state={barState(clarRow)}
+          <CtcClarificationDrawer preloaded={clarPre} mode="approver" contractId={clarRow.dbId} code={clarRow.id} title={clarRow.title} state={barState(clarRow)}
             type={i.type} typeCode={i.typeCode} version={x?.version}
             counterparty={i.names?.[0]} counterpartyCode={x?.code} moreCounterparties={Math.max(0, (i.names?.length ?? 0) - 1)} onMoreCounterparties={() => setCpsFor(clarRow)} referred={x?.referred}
             from={i.from} to={i.to} sent={clarRow.date}
@@ -446,7 +462,7 @@ export default function ClmAgreementsToApprovePage() {
             createdBy={clarRow.createdBy} me={user?.name}
             myStatus={(() => { const [label, tone] = myLine(clarRow, user); return { label, tone, acted: clarRow.status === 'approved' ? 'approved' as const : clarRow.status === 'rejected' ? 'rejected' as const : undefined }; })()}
             clarifications={clarRow.clarifications ?? []} notes={clarRow.notes} canSend={open}
-            onSend={(text, fu) => raise(clarRow, text, fu)} onResolve={cid => resolveClar(clarRow, cid)} onView={() => setReviewId(clarRow.id)} onClose={() => setClarId(null)} />
+            onSend={(text, fu) => raise(clarRow, text, fu)} onResolve={cid => resolveClar(clarRow, cid)} onView={() => setReviewId(clarRow.id)} onClose={closeClar} />
         );
       })()}
       {rejectRow && (
