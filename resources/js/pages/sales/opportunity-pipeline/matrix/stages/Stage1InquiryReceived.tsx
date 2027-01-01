@@ -98,11 +98,10 @@ const fetchCurrencies = () => api.get<{ data?: CurrencyRow[] } | CurrencyRow[]>(
   return [...byCode.values()];
 });
 
-function OrderValueField({ value, onChange, currency, onCurrency, locked, disabled, store }: {
-  value: string; onChange: (v: string) => void; currency: string; onCurrency: (code: string) => void; locked: boolean; disabled: boolean; store?: CurrencyStore;
+function OrderValueField({ value, onChange, currency, onCurrency, list, onList, locked, disabled, store }: {
+  value: string; onChange: (v: string) => void; currency: string; onCurrency: (code: string) => void; list: Currency[] | null; onList: (list: Currency[]) => void; locked: boolean; disabled: boolean; store?: CurrencyStore;
 }) {
   const toast = useToast();
-  const [list, setList] = useState<Currency[] | null>(null);
   const [loading, setLoading] = useState(false);
   const skip = locked || disabled;
   const load = useCallback(() => {
@@ -110,13 +109,13 @@ function OrderValueField({ value, onChange, currency, onCurrency, locked, disabl
     const request = store?.current ?? fetchCurrencies();
     if (store) store.current = request;
     setLoading(true);
-    request.then(setList)
+    request.then(onList)
       .catch(() => {
         if (store) store.current = null;
         toast.error('Load failed', 'Could not load the currency master');
       })
       .finally(() => setLoading(false));
-  }, [skip, store, toast]);
+  }, [skip, store, toast, onList]);
   useEffect(load, [load]);
   const rows = list ?? [];
   const options: MasterPickOption[] = (currency && !rows.some(c => c.code === currency) ? [{ code: currency, name: currency }, ...rows] : rows)
@@ -154,6 +153,7 @@ export default function Stage1InquiryReceived({ header, onNext, reloadLead, lock
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
   const [currency, setCurrency] = useState('');
+  const [currencies, setCurrencies] = useState<Currency[] | null>(null);
   const [over, setOver] = useState(false);
   const busyRef = useRef(false);
   const [menu, setMenu] = useState(false);
@@ -164,8 +164,13 @@ export default function Stage1InquiryReceived({ header, onNext, reloadLead, lock
 
   const fixedCurrency = (header.lockedCurrency ?? '').trim().toUpperCase();
   const savedCurrency = saved?.order_value_currency ?? '';
-  const orderCurrency = fixedCurrency || currency || savedCurrency || (saved?.order_value != null ? '' : 'USD');
   const fixed = locked || readOnly;
+  const newValue = saved?.order_value == null;
+  const inMaster = (code: string) => !!code && !!currencies?.some(c => c.code === code);
+  const shownCurrency = fixedCurrency || (fixed || !currencies
+    ? currency || savedCurrency
+    : [currency, savedCurrency, newValue ? 'USD' : ''].find(inMaster) ?? '');
+  const orderCurrency = shownCurrency || savedCurrency;
   const off = fixed || saving;
   const set = (key: keyof Form, value: string) => {
     setForm(f => ({ ...f, [key]: value }));
@@ -201,6 +206,7 @@ export default function Stage1InquiryReceived({ header, onNext, reloadLead, lock
     }
     if (!header.leadId) { toast.warning('No lead in context', 'Open this stage from the Lead Worksheet to enable saving'); return; }
     const found = check(form);
+    if (!found.value && newValue && !orderCurrency && currencies?.length) found.value = 'Select a currency';
     setErrors(found);
     if (Object.values(found).some(Boolean)) { toast.warning('Missing details', 'Please fix the highlighted fields'); return; }
 
@@ -237,7 +243,7 @@ export default function Stage1InquiryReceived({ header, onNext, reloadLead, lock
 
   const fileName = file?.name ?? (removed ? '' : saved?.attachment_original ?? (saved?.attachment ? 'Inquiry document' : ''));
   const amount = (
-    <OrderValueField value={form.value} onChange={v => set('value', v)} currency={orderCurrency} onCurrency={setCurrency} locked={!!fixedCurrency} disabled={off} store={currencyStore} />
+    <OrderValueField value={form.value} onChange={v => set('value', v)} currency={shownCurrency} onCurrency={code => { setCurrency(code); setErrors(e => ({ ...e, value: undefined })); }} list={currencies} onList={setCurrencies} locked={!!fixedCurrency} disabled={off} store={currencyStore} />
   );
 
   return (

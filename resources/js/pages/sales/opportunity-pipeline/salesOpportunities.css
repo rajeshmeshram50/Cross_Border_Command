@@ -197,7 +197,7 @@ html[data-bs-theme="dark"] .smd-bp-menu.mk-pick__menu { --mk-pick-ink: #e2f3f7; 
 html[data-bs-theme="dark"] .smd-bp-menu .mk-pick__opt.is-on .mk-pick__t > b, html[data-bs-theme="dark"] .smd-bp-menu .mk-pick__end svg { color: var(--mk-label); }
 html[data-bs-theme="dark"] .smd-bp-menu .mk-pick__opt:has(.is-cal)::before { border-color: rgba(34, 211, 238, .16); }
 html[data-bs-theme="dark"] .smd-attach .mk-drop { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .05); }
-html[data-bs-theme="dark"] .smd-attach :is(.mk-drop__ico, .mk-filerow__k) { background: linear-gradient(140deg, var(--mk-teal-700), #0b4f63); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+html[data-bs-theme="dark"] .smd-attach :is(.mk-drop__ico, .mk-filerow__k) { background: linear-gradient(135deg, #0b4f63, var(--mk-teal-700) 55%, var(--mk-teal-600)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
 html[data-bs-theme="dark"] .smd-attach .mk-drop__t b { color: var(--mk-sub); }
 html[data-bs-theme="dark"] .smd-attach :is(.mk-drop__t em, .mk-filerow__t small) { color: var(--mk-label); }
 html[data-bs-theme="dark"] .smd-attach .mk-filerow { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .07); }
