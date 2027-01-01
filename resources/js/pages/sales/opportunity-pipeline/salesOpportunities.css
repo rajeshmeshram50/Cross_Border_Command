@@ -154,14 +154,14 @@ html .smd-doc.is-case .smd-doc__ic { flex-basis: 28px; height: 28px; }
 html .smd-doc.is-case .smd-doc__t b { font-size: 12px; line-height: 1.25; }
 html .smd-doc.is-case .smd-doc__ring { flex-basis: 32px; height: 32px; }
 html .smd-doc.is-case .smd-doc__ring b { font-size: 8px; }
-html .smd-split { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-html .smd-split > button { min-width: 0; display: flex; align-items: center; gap: 7px; padding: 8px; border: 1px solid #d7eef4; border-radius: 10px; background: linear-gradient(#f7fdff, #ecfeff); text-align: left; transition: border-color .15s; }
+html .smd-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr)); gap: 6px; }
+html .smd-split > button { min-width: 0; display: flex; align-items: center; gap: 6px; padding: 8px 6px; border: 1px solid #d7eef4; border-radius: 10px; background: linear-gradient(#f7fdff, #ecfeff); text-align: left; transition: border-color .15s; }
 html .smd-split > button:is(:hover, :focus-visible) { outline: 0; border-color: #67d5e8; }
 html .smd-split i { flex: 0 0 22px; height: 22px; display: grid; place-items: center; border-radius: 7px; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, var(--mk-grad-btn) border-box; color: #fff; }
 html .smd-split i.is-ag { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, linear-gradient(135deg, #6d28d9 0, #7c3aed 50%, #8b5cf6 100%) border-box; }
 html :is(.smd-split i, .smd-doc__go) svg { width: 11px; height: 11px; }
 html .smd-split span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-html .smd-split small { font: 700 9.5px/1 var(--mk-font); letter-spacing: .04em; text-transform: uppercase; color: #5b7a88; }
+html .smd-split small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 9px/1.1 var(--mk-font); letter-spacing: 0; text-transform: uppercase; color: #5b7a88; }
 html .smd-split b { font: 800 12px/1 var(--mk-font); color: #0c2c3a; }
 html .smd-soon-tabs { display: flex; gap: 4px; padding: 4px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f1f5f9; }
 html .smd-soon-tabs > span { flex: 1 1 0; min-width: 0; height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: 700 11.5px/1 var(--mk-font); color: #94a3b8; white-space: nowrap; cursor: not-allowed; }

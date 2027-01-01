@@ -209,7 +209,11 @@
 .esr-drag__t > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 12px/1.2 var(--esr-f); color: #0e7490; }
 
 /* version history dropdown */
-.esr-pv > .esr-ph { position: relative; z-index: 5; }
+.esr-pv > .esr-ph { position: relative; z-index: 5; flex-wrap: wrap; gap: 8px; }
+.esr-pv > .esr-ph > .esr-ph__t { flex: 1 1 130px; }
+.esr-pv > .esr-ph > .esr-ph__t > b { white-space: nowrap; }
+.esr-pv__acts { flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
+.esr-pv__acts > .mk-pop-btn { padding: 0 14px; }
 .esr-vhw { position: relative; }
 .esr-vh.is-on { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34, 211, 238, .15); }
 .esr-vhm { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: 440px; max-width: calc(100vw - 40px); overflow: hidden; border: 1px solid #cdeef5; border-radius: 16px; background: #fff; box-shadow: 0 24px 48px -20px rgba(8, 51, 68, .45); }
