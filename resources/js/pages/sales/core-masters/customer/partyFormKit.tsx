@@ -190,6 +190,7 @@ export function PartyPick({ value, options, placeholder, title, noun, disabled, 
       flat
       hideCount
       rowIcon={false}
+      rows={6}
       searchable={long}
       pageSize={long ? 50 : undefined}
       searchPlaceholder={`Search ${noun}`}
@@ -337,6 +338,8 @@ export type ApiSegmentUpload = {
 /** A document a segment rule asks for (M = mandatory, O = optional). */
 export type SegDocRow = { id:number; code:string; name:string; authority?:string|null; expiry?:string|null; status?:string; requirement:'M'|'O' };
 export type SegmentDocs = { kyc: SegDocRow[]; dd: SegDocRow[]; tl: SegDocRow[]; td: SegDocRow[]; qc: SegDocRow[] };
+export const isInactiveSegDoc = (d: { status?: string | null }) => String(d.status ?? '').trim().toLowerCase() === 'inactive';
+export const INACTIVE_DOC_TIP = 'This document is inactive in the CLM master, so it cannot be uploaded';
 /** A Company DD / Trade Licence document saved on the party. */
 export type KycDocRowApi = {
   id: number; kind: 'dd' | 'tl'; name: string; license_number?: string | null;

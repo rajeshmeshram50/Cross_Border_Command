@@ -12,6 +12,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import type { SegDocType } from '../../../../hooks/useRuledSegments';
 import type { SegRefUploadEntry } from '../../../sales/core-masters/customer/PartyStage2Kyc';
 import type { SegUploadRef } from './useSupplierEditLoad';
+import { isInactiveSegDoc } from '../../../sales/core-masters/customer/partyFormKit';
 
 /** A Trade Document row of the supplier (sent with the form's onSubmit). */
 export type TradeDocRow = {
@@ -75,8 +76,9 @@ export function useSupplierSegmentDocs(opts: {
   ownerId: number | null;
   /** After an upload: its "<category>|<doc code>" key, so the segment counts it as having documents. */
   onUploaded: (key: string) => void;
+  keepInactive: boolean;
 }) {
-  const { enabled, segment, docType, vendorType, ownerId, onUploaded } = opts;
+  const { enabled, segment, docType, vendorType, ownerId, onUploaded, keepInactive } = opts;
   const toast = useToast();
   const [segmentDocs, setSegmentDocs] = useState<SegmentDocs>(EMPTY_SEG_DOCS);
   const [loading, setLoading] = useState(false);
@@ -138,10 +140,11 @@ export function useSupplierSegmentDocs(opts: {
       if (cancelled) return;
       const libraryId = new Map(library.map(p => [p.code, p.id]));
       const tradeDocs = mergeCategory(perSegment, 'td').filter(d => libraryId.has(d.code));
+      const listed = (cat: DocCategory) => mergeCategory(perSegment, cat).filter(d => keepInactive || !isInactiveSegDoc(d));
       setSegmentDocs({
-        kyc: mergeCategory(perSegment, 'kyc'),
-        dd: mergeCategory(perSegment, 'dd'),
-        tl: mergeCategory(perSegment, 'tl'),
+        kyc: listed('kyc'),
+        dd: listed('dd'),
+        tl: listed('tl'),
         td: tradeDocs,
         qc: mergeCategory(perSegment, 'qc'),
       });
@@ -156,7 +159,7 @@ export function useSupplierSegmentDocs(opts: {
       })));
     }).finally(() => { if (!cancelled) setLoading(false); }), FETCH_DELAY_MS);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [enabled, segment, docType, vendorType]);
+  }, [enabled, segment, docType, vendorType, keepInactive]);
 
   /* Edit: show the files the supplier already has. Runs after the segment effect above, so they are not dropped. */
   useEffect(() => {

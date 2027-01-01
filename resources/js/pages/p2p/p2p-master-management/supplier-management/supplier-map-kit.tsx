@@ -403,7 +403,7 @@ export const pickCode = (o: ProductMappingOpt) => formatProductCode(o.code) || o
 /** A picker's portalled panel: below the trigger (above if no room); closes on form scroll, outside click, Esc. */
 export function usePickerPanel(maxH: number, minWidth = 0) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
   const trigRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -413,11 +413,13 @@ export function usePickerPanel(maxH: number, minWidth = 0) {
     const width = Math.max(r.width, minWidth);
     const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
     const below = window.innerHeight - r.bottom;
-    const next = below < maxH && r.top > below
-      ? { left, width, bottom: window.innerHeight - r.top + 6 }
-      : { left, width, top: r.bottom + 6 };
+    const up = below < maxH && r.top > below;
+    const maxHeight = Math.min(maxH, (up ? r.top : below) - 14);
+    const next = up
+      ? { left, width, maxHeight, bottom: window.innerHeight - r.top + 6 }
+      : { left, width, maxHeight, top: r.bottom + 6 };
     // Same spot: keep the old object so React skips the re-render.
-    setPos(p => p && p.left === next.left && p.width === next.width && p.top === next.top && p.bottom === next.bottom ? p : next);
+    setPos(p => p && p.left === next.left && p.width === next.width && p.top === next.top && p.bottom === next.bottom && p.maxHeight === next.maxHeight ? p : next);
   }, [maxH, minWidth]);
 
   useEffect(() => {
@@ -499,7 +501,7 @@ export function ServicePicker(props: {
         <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
       </button>
       {open && pos && createPortal((
-        <div ref={panelRef} className="sup-pick-panel sup-pick-panel--svc" style={{ ...pos, maxHeight: PICK_MAX_H }}>
+        <div ref={panelRef} className="sup-pick-panel sup-pick-panel--svc" style={pos}>
           <label className="sup-pick-panel__search">
             {MAP_ICO.search}
             <input type="text" autoFocus autoComplete="off" placeholder="Search service name, code, SAC or category"
@@ -594,7 +596,7 @@ export function ProductPicker(props: {
         <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
       </button>
       {open && pos && createPortal((
-        <div ref={panelRef} className="sup-pick-panel" style={{ ...pos, maxHeight: PICK_MAX_H }}>
+        <div ref={panelRef} className="sup-pick-panel" style={pos}>
           <label className="sup-pick-panel__search">
             {MAP_ICO.search}
             <input type="text" autoFocus autoComplete="off" placeholder="Search product name, code, HSN or segment"
@@ -687,7 +689,7 @@ export function SegmentPicker(props: {
         <span className="sup-pick__chev" aria-hidden>{MAP_ICO.chev}</span>
       </button>
       {open && pos && createPortal((
-        <div ref={panelRef} className="sup-pick-panel" style={{ ...pos, maxHeight: SEG_PANEL_MAX_H }}>
+        <div ref={panelRef} className="sup-pick-panel" style={pos}>
           <label className="sup-pick-panel__search">
             {MAP_ICO.search}
             <input type="text" autoFocus autoComplete="off" placeholder="Search segment ID or name" aria-label="Search segments"

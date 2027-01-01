@@ -30,6 +30,8 @@
 .acm-s2acts { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .acm-s2act { width: 40px; min-width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; text-decoration: none; background: linear-gradient(150deg, #fff 0%, #e6fafd 100%); color: #0e7490; box-shadow: 0 2px 6px -2px rgba(8,145,178,.35), inset 0 1px 0 #fff; transition: transform .15s, box-shadow .15s, background .15s; }
 .acm-s2act svg { width: 14px; height: 14px; }
+.acm-s2act:disabled { opacity: .55; }
+.acm-s2row-off > td:not(:last-child) > * { opacity: .55; }
 .acm-s2act--up { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff; box-shadow: 0 6px 12px -6px rgba(8,145,178,.75), inset 0 1px 0 rgba(255,255,255,.3); }
 .acm-s2act:hover { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); color: #fff; transform: translateY(-1px); box-shadow: 0 8px 16px -6px rgba(8,145,178,.7); }
 /* View / Edit: filled teal like upload; download / replace stay light tiles */

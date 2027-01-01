@@ -18,7 +18,7 @@ import {
    It brings the Supplier KYC kit (~65 KB), so it loads on demand and is warmed while Stage 2 is open. */
 const loadUploadPopup = () => import('../../../p2p/p2p-master-management/supplier-management/SegmentDocUploadPopup');
 const SegmentRefUploadPopup = lazyPage(() => loadUploadPopup().then(m => ({ default: m.SegmentRefUploadPopup })));
-import { type KycSubTab, type DocSubTab, S2_I, s2Ic, S2IssueDate, validateUpload, type ApiSegmentUpload, type SegDocRow, type SegmentDocs, type KycDocRowApi, type KycOwnerRowApi } from './partyFormKit';
+import { type KycSubTab, type DocSubTab, S2_I, s2Ic, S2IssueDate, validateUpload, type ApiSegmentUpload, type SegDocRow, isInactiveSegDoc, INACTIVE_DOC_TIP, type SegmentDocs, type KycDocRowApi, type KycOwnerRowApi } from './partyFormKit';
 
 export const STAGE2_TAB_LABEL: Record<KycSubTab, string> = {
   'company-dd': 'Company Due Diligence', 'owner-kyc': 'Owner KYC', 'trade-licence': 'Trade Licence',
@@ -128,7 +128,7 @@ function S2Authority({ value, doc }: { value?: string | null; doc?: string }) {
         <button type="button" className="acm-s2auth-more" onClick={() => setOpen(true)} aria-label={`View all ${list.length} issuing authorities`}>+{list.length - 1}</button>
       </Tooltip>
       {open && (
-        <MasterPopup className="pty-grad" size="narrow" zIndex={10020} icon={MasterIcon.file(20, 2.2)} title="Issuing Authorities"
+        <MasterPopup className="pty-grad mk-std" size="narrow" zIndex={10020} icon={MasterIcon.file(20, 2.2)} title="Issuing Authorities"
           sub={`${doc ? `${doc} — ` : ''}${list.length} issuing authorities`} onClose={() => setOpen(false)}
           footer={<MasterPopupButton primary onClick={() => setOpen(false)}>Close</MasterPopupButton>}>
           <MasterPopupCard icon={MasterIcon.file(14, 2.2)} title="Issuing Authorities" count={list.length}>
@@ -142,13 +142,13 @@ function S2Authority({ value, doc }: { value?: string | null; doc?: string }) {
 }
 
 /* 40px action button; `up` is the filled teal one. */
-function S2ActBtn({ kind, label, icon, onClick, href }: { kind?: 'up' | 'del' | 'view' | 'edit'; label: string; icon: React.ReactNode; onClick?: (e: React.MouseEvent) => void; href?: string }) {
+function S2ActBtn({ kind, label, icon, onClick, href, disabled }: { kind?: 'up' | 'del' | 'view' | 'edit'; label: string; icon: React.ReactNode; onClick?: (e: React.MouseEvent) => void; href?: string; disabled?: boolean }) {
   const cls = `acm-s2act${kind ? ` acm-s2act--${kind}` : ''}`;
   return (
     <Tooltip label={label}>
       {href
         ? <a href={href} target="_blank" rel="noreferrer" className={cls} aria-label={label} onClick={onClick}>{s2Ic(icon)}</a>
-        : <button type="button" className={cls} aria-label={label} onClick={onClick}>{s2Ic(icon)}</button>}
+        : <button type="button" className={cls} aria-label={label} onClick={onClick} disabled={disabled}>{s2Ic(icon)}</button>}
     </Tooltip>
   );
 }
@@ -168,8 +168,9 @@ function S2ViewBtn({ url, path, label = 'View attachment' }: { url?: string | nu
 /* Longer document names are cut in the popup header; the full name shows in a tooltip. */
 
 
-function SegmentRefRowActions({ refKey, docName, docCode, authority, category, uploads, setUploads, persistUpload }: {
+function SegmentRefRowActions({ refKey, docName, docCode, authority, category, uploads, setUploads, persistUpload, locked }: {
   refKey: string;
+  locked?: boolean;
   docName: string;
   docCode: string;
   authority?: string | null;
@@ -229,7 +230,7 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
     return (
       <div className="acm-s2acts">
         {popup}
-        <S2ActBtn kind="up" label="Upload" icon={S2_I.up} onClick={() => setUploadOpen(true)} />
+        <S2ActBtn kind="up" label={locked ? INACTIVE_DOC_TIP : 'Upload'} icon={S2_I.up} disabled={locked} onClick={() => setUploadOpen(true)} />
       </div>
     );
   }
@@ -238,7 +239,7 @@ function SegmentRefRowActions({ refKey, docName, docCode, authority, category, u
       {popup}
       <S2ActBtn kind="view" label={`View ${uploaded.name}`} icon={S2_I.eye} href={uploaded.url} />
       <S2ActBtn label={`Download ${uploaded.name}`} icon={S2_I.dl} href={uploaded.url} onClick={e => { e.preventDefault(); void downloadFile(uploaded.url, uploaded.name); }} />
-      <S2ActBtn label="Re-upload (replace file)" icon={S2_I.re} onClick={() => setUploadOpen(true)} />
+      <S2ActBtn label={locked ? INACTIVE_DOC_TIP : 'Re-upload (replace file)'} icon={S2_I.re} disabled={locked} onClick={() => setUploadOpen(true)} />
     </div>
   );
 }
@@ -265,10 +266,10 @@ export function KycTabRail({ tabs, sub, setSub }: { tabs: KycSubTab[]; sub: KycS
 }
 /* ═════ Segment document table (Customer, Consignee, Supplier) ═════ */
 /** A segment-rule document as the table shows it. */
-export type SegRefDoc = { code: string; name: string; authority: string; expiry: string; status: 'mandatory' | 'optional' };
+export type SegRefDoc = { code: string; name: string; authority: string; expiry: string; status: 'mandatory' | 'optional'; inactive: boolean };
 export const segRefDocsOf = (rows: SegDocRow[]): SegRefDoc[] => rows.map(d => ({
   code: d.code, name: d.name, authority: d.authority ?? '—', expiry: d.expiry ?? 'N/A',
-  status: d.requirement === 'M' ? 'mandatory' : 'optional',
+  status: d.requirement === 'M' ? 'mandatory' : 'optional', inactive: isInactiveSegDoc(d),
 }));
 
 type SegRefTableProps = {
@@ -285,20 +286,20 @@ const SR_COL_W = 56;
 const segRefColumns = ({ tabKey, category, nameCol, uploads, setUploads, persistUpload }: SegRefTableProps, start: number): MasterColumn<SegRefDoc>[] => [
   { key: 'sr', label: 'Sr No', width: SR_COL_W, render: (_r, i) => <MkSr pad n={start + i + 1} /> },
   { key: 'code', label: 'Document Code', width: 110, render: dl => <MkCodeChip>{dl.code}</MkCodeChip> },
-  { key: 'name', label: nameCol, width: 244, align: 'left', render: dl => <MkTwoLine title={dl.name.length > 32 ? <MkClip text={dl.name} max={32} /> : (dl.name || '—')} /> },
+  { key: 'name', label: nameCol, width: 244, align: 'left', render: dl => <MkTwoLine title={dl.name.length > 32 ? <MkClip text={dl.name} max={32} /> : (dl.name || '—')} sub={dl.inactive ? 'Inactive in CLM master' : undefined} /> },
   { key: 'auth', label: 'Issuing Authority', width: 200, align: 'left', render: dl => <S2Authority value={dl.authority} doc={dl.name || undefined} /> },
   { key: 'idate', label: 'Issuing Date', width: 96, render: dl => <S2IssueDate value={uploads[`${tabKey}::${dl.code}`]?.issueDate} /> },
   { key: 'exp', label: 'Expiry', width: 100, render: dl => <S2Expiry value={uploads[`${tabKey}::${dl.code}`]?.expiryDate} fallback={dl.expiry} issue={uploads[`${tabKey}::${dl.code}`]?.issueDate} /> },
   { key: 'req', label: 'Requirement', width: 200, render: dl => <S2Requirement mandatory={dl.status === 'mandatory'} /> },
   { key: 'act', label: 'Actions', width: 156, render: dl => (
     <SegmentRefRowActions refKey={`${tabKey}::${dl.code}`} docName={dl.name} docCode={dl.code} authority={dl.authority}
-      category={category} uploads={uploads} setUploads={setUploads} persistUpload={persistUpload} />
+      category={category} uploads={uploads} setUploads={setUploads} persistUpload={persistUpload} locked={dl.inactive} />
   ) },
 ];
 
 /** One page of segment documents; `start` is the first row's index (for Sr No). */
 export function SegmentRefTable({ rows, start, empty, scrolls, ...props }: SegRefTableProps & { rows: SegRefDoc[]; start: number; empty: string; scrolls?: boolean }) {
-  return <MasterTable<SegRefDoc> rows={rows} rowKey={dl => dl.code} columns={segRefColumns(props, start)} empty={empty} scrolls={scrolls} />;
+  return <MasterTable<SegRefDoc> rows={rows} rowKey={dl => dl.code} rowClassName={dl => (dl.inactive ? 'acm-s2row-off' : undefined)} columns={segRefColumns(props, start)} empty={empty} scrolls={scrolls} />;
 }
 
 /** Search, table and pager for a form that has no Stage 2 card of its own around the table (the Supplier form). */

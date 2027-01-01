@@ -298,7 +298,7 @@ export default function SalesLeadsDetails() {
     ];
   }, [leads, firstName]);
 
-  const doc = (v: string) => (v ? <MkCode code={v} /> : <MkDash />);
+  const doc = (v: string) => (v ? <span className="so-sld-doc"><MkCode code={v} /></span> : <MkDash />);
   const columns: MasterColumn<Lead>[] = [
     { key: 'sr', label: 'Sr. No', width: 60, render: (_, i) => <MkSr n={start + i + 1} /> },
     { key: 'id', label: 'Opportunity ID', width: 127, render: l => <MkCode code={l.oppId} date={l.date} /> },

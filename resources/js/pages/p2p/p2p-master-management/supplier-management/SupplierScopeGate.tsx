@@ -249,7 +249,7 @@ export default function SupplierScopeGate(props: Props) {
 function DetailedScopeGate({ onChoose, onClose, title, subtitle, zIndex }: Props) {
   const [selected, setSelected] = useState<SupplierScope | null>(null);
   return (
-    <MasterPopup size="form" width={820} zIndex={zIndex} className="mk-pop--plainhd pty-grad" title={title ?? 'Add Supplier'}
+    <MasterPopup size="form" width={820} zIndex={zIndex} className="mk-pop--plainhd pty-grad mk-std" title={title ?? 'Add Supplier'}
       sub={subtitle ?? <>Choose the supplier&rsquo;s origin to continue</>}
       icon={MasterIcon.userPlus(null, 2.1)}
       onClose={onClose}

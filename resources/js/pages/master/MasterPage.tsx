@@ -56,7 +56,7 @@ const MP_CLIENT_MASTERS = ['designations', 'roles', 'kpis', 'departments'];
      vendor directory, the exchange rate log; states has 5k+) stays on server
      search. 200: Assets, the heaviest rows among them, is 5.8 KB gzipped at
      151 rows. */
-const MP_BROWSER_SEARCH = ['countries', 'state_codes', 'port_of_loading', 'port_of_discharge', 'incoterms', 'organization_types', 'address_types', 'conditions', 'holiday_groups'];
+const MP_BROWSER_SEARCH = ['countries', 'state_codes', 'port_of_loading', 'incoterms', 'organization_types', 'address_types', 'conditions', 'holiday_groups'];
 const MP_SMALL_MAX = 200;
 const mpPages = new Map<string, { body: any; ts: number }>();
 const mpInflight = new Map<string, Promise<any>>();
@@ -1286,9 +1286,9 @@ function MasterPageInner({
     cfg.cols.forEach((colName, idx) => {
       if (statusSwitch && colName === 'status') return;
       const label = cfg.colL[idx] || colName;
-      if (idx === 0 && colName !== 'status' && colName !== 'code') {
+      if (cfg.entityCol ? colName === cfg.entityCol : idx === 0 && colName !== 'status' && colName !== 'code') {
         cols.push({
-          key: `col_${colName}`, label, width: 240, grow: true, align: 'left',
+          key: `col_${colName}`, label, width: cfg.colW?.[colName] ?? 240, grow: !cfg.growCol || cfg.growCol === colName, align: 'left',
           render: row => {
             const f = cfg.fields.find(ff => ff.n === colName);
             const txt = String((f?.ref ? resolveRefLabel(f.ref, f.refL, row[colName]) : row[colName]) || '—');
@@ -1298,12 +1298,19 @@ function MasterPageInner({
         return;
       }
       cols.push({
-        key: `col_${colName}`, label, width: colName === 'code' ? 130 : 160,
+        key: `col_${colName}`, label, width: cfg.colW?.[colName] ?? (colName === 'code' ? 130 : 160), grow: cfg.growCol === colName,
         align: colName === 'level' || colName === 'code' || colName === 'status' ? 'center' : 'left',
         render: row => formatCell(colName, row),
       });
     });
-    ownershipCols.forEach(o => {
+    if (cfg.createdCombined) {
+      cols.push({
+        key: '__created', label: 'Created By', width: 280, grow: cfg.growCol === '__created', align: 'left',
+        render: row => row?.creator_name || row?.created_at
+          ? <MkPerson title={String(row?.creator_name || 'System')} maxChars={20}>{mpDate(row?.created_at) && <MkLine teal>{mpDate(row?.created_at)}</MkLine>}</MkPerson>
+          : <MkDash />,
+      });
+    } else ownershipCols.forEach(o => {
       cols.push({ key: o.key, label: o.label, width: o.key === '__creator' ? 180 : 150, align: 'left', render: row => renderOwnership(o.key, row) });
     });
     if (cfg.slug === 'designations' || cfg.slug === 'roles' || cfg.slug === 'departments') {
@@ -1312,11 +1319,12 @@ function MasterPageInner({
         render: row => <MkTwoLine title={Number(row?.employees_count ?? 0).toLocaleString()} sub="employees" />,
       });
     }
-    cols.push({ key: '__created_at', label: 'Created Date', width: 120, render: row => mpDate(row?.created_at) || <MkDash /> });
+    if (!cfg.createdCombined) cols.push({ key: '__created_at', label: 'Created Date', width: 120, render: row => mpDate(row?.created_at) || <MkDash /> });
     cols.push({
-      key: '__actions', label: 'Actions', width: statusSwitch ? 236 : 200,
+      key: '__actions', label: 'Actions', width: cfg.rowActions ? 130 : statusSwitch ? 236 : 200,
       render: row => {
-        const showAny = caps.view || caps.edit || caps.delete;
+        const act = (a: 'edit' | 'view' | 'delete' | 'audit') => !cfg.rowActions || cfg.rowActions.includes(a);
+        const showAny = (caps.view && act('view')) || (caps.edit && act('edit')) || (caps.delete && act('delete')) || act('audit');
         const rankFor = (t?: string): number => {
           switch (t) {
             case 'super_admin':                return 4;
@@ -1357,11 +1365,11 @@ function MasterPageInner({
         if (!showAny && !statusSwitch) return <MkDash />;
         return (
           <MkActions>
-            {caps.edit && <MkAction icon={MasterIcon.edit()} label={editTip} locked={editLocked}
+            {caps.edit && act('edit') && <MkAction icon={MasterIcon.edit()} label={editTip} locked={editLocked}
               onClick={() => { if (editLocked) toast.error('Not allowed', editTip); else openEdit(row); }} />}
-            {caps.view && <MkAction soft icon={MasterIcon.eye()} label="View" onClick={() => openEdit(row, true)} />}
-            {caps.delete && <MkAction soft icon={MasterIcon.trash()} label={deleteTip} disabled={blockedByRank || isSystemRow || inUseRow} onClick={() => handleDeleteClick(row)} />}
-            {cfg.slug === 'departments'
+            {caps.view && act('view') && <MkAction soft icon={MasterIcon.eye()} label="View" onClick={() => openEdit(row, true)} />}
+            {caps.delete && act('delete') && <MkAction soft icon={MasterIcon.trash()} label={deleteTip} disabled={blockedByRank || isSystemRow || inUseRow} onClick={() => handleDeleteClick(row)} />}
+            {!act('audit') ? null : cfg.slug === 'departments'
               ? <MkAction soft icon={MasterIcon.layers()} label="Employee Tree" onClick={() => { setTreeTarget(row); setTreeOpen(true); }} />
               : <MkAction soft icon={MasterIcon.clock()} label="Audit History" onClick={() => { setAuditTarget(row); setAuditOpen(true); }} />}
             {statusSwitch && <MkSwitch on={on} label={switchTip} disabled={switchLocked} busy={togglingIds.has(row.id)} onClick={() => toggleStatusRef.current(row)} />}

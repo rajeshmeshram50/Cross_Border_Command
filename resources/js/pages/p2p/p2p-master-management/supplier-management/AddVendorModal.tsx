@@ -534,6 +534,7 @@ export default function AddVendorModal(props: {
     segment, docType: supplierDocType, vendorType,
     ownerId: vendorId || initialVendorId || null,
     onUploaded: key => setUploadedKeys(prev => (prev.includes(key) ? prev : [...prev, key])),
+    keepInactive: isEdit,
   });
 
   useEffect(() => {

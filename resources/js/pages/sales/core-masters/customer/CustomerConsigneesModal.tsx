@@ -286,7 +286,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
   if (docs) {
     return (
       <>
-        <MasterPopup formHeader width={1500} className="pty-grad" icon={ic(I.truck, 22)} title={title} sub={<>Mapped consignees of {customer.id} and their standard documents</>} onClose={onClose}
+        <MasterPopup formHeader width={1500} className="pty-grad mk-std" icon={ic(I.truck, 22)} title={title} sub={<>Mapped consignees of {customer.id} and their standard documents</>} onClose={onClose}
           headerActions={docs.headerActions}
           footerStart={<MasterPopupNote icon={MasterIcon.info()}>Consignees of <MkCode code={customer.id} /> · managed in the Consignee Master</MasterPopupNote>}
           footer={<MasterPopupButton primary onClick={onClose}>{MasterIcon.check(14, 2.6)}Done</MasterPopupButton>}>
@@ -313,7 +313,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
         <MasterMapPopup
           /* Wider than the kit's 1100: the consignee table has origin, segment and location columns. */
           width={1400}
-          className="pty-grad"
+          className="pty-grad mk-std"
           icon={ic(I.truck, 22)}
           title={title}
           sub={custSub}
@@ -335,7 +335,7 @@ export default function CustomerConsigneesModal({ open, customer, onClose, title
       )}
 
       {step === 'choose' && (
-        <MasterPopup className="pty-grad"
+        <MasterPopup className="pty-grad mk-std"
           size="form"
           width={900}
           icon={ic(I.truck, 22)}
@@ -465,7 +465,7 @@ function LinkExisting({ customer, origin, available, loading, onBack, onMapped }
   };
 
   return (
-    <MasterPopup className="pty-grad"
+    <MasterPopup className="pty-grad mk-std"
       size="form"
       width={900}
       icon={ic(I.link, 22)}
@@ -488,6 +488,7 @@ function LinkExisting({ customer, origin, available, loading, onBack, onMapped }
       >
         <MasterField label="Consignees" required error={err ? 'Select at least one consignee to map' : undefined}>
           <MasterPicker
+            rows={5}
             options={options}
             selected={sel}
             onChange={v => { setErr(false); setSel(v); }}

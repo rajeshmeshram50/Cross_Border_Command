@@ -21,7 +21,7 @@ import {
   type Party, type LinkCust, type Origin, type KycSubTab, type MasterLists, type MasterOpt, type StateOpt, type StateCodeOpt,
   type ContactMeta, type ContactRow, DEFAULT_ADDRESS_TYPE, DOMESTIC_COUNTRY, pinError, cleanPinFor, countryHasStates,
   validateUpload, PartyCtx, PartyNameCtx, usePartyWords, apiErrorOf, TIN_RE, type PartyFormState, type SetPartyField,
-  type ApiContact, type ApiCustomerListRow, type SegDocRow, type SegmentDocs, type KycDocRowApi, type KycOwnerRowApi,
+  type ApiContact, type ApiCustomerListRow, type SegDocRow, type SegmentDocs, type KycDocRowApi, type KycOwnerRowApi, isInactiveSegDoc,
 } from './partyFormKit';
 import { Stage1Identification, Stage1AddressContacts, LocationSubModal, HistoryStage1, type PartyQuickAdd } from './PartyStage1';
 import { GstScrutinyPanel, BankDetailsPanel, gstNumberError, gstErrsOf, bankRowOf, type BankRow, type GstRow, type GstDraft, type GstErrs } from './PartyGstBankPanels';
@@ -877,7 +877,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
             }
           }
         }
-        return Array.from(map.values());
+        return Array.from(map.values()).filter(d => isEdit || !isInactiveSegDoc(d));
       };
       const merged: SegmentDocs = {
         kyc: mergeCat('kyc'),
@@ -891,7 +891,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
 
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, reachedStage2, form.coSeg, form.country, masters.segments]);
+  }, [open, reachedStage2, form.coSeg, form.country, masters.segments, isEdit]);
 
   useEffect(() => {
     const id = 'acm-fonts';
@@ -1125,6 +1125,7 @@ function PartyForm({ open, onClose, customer, onSaved, initialStage, leadCurrenc
     let mandTotal = 0, mandDone = 0, anyDoc = false, anyUpload = false;
     (['dd', 'kyc', 'tl'] as const).forEach(cat => {
       (segmentDocs[cat] || []).forEach(d => {
+        if (isInactiveSegDoc(d)) return;
         anyDoc = true;
         const up = !!segmentRefUploads[`${subFor(cat)}::${d.code}`];
         if (up) anyUpload = true;

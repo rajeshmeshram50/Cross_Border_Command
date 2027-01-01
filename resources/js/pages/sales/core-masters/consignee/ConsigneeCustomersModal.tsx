@@ -225,7 +225,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
         <MasterMapPopup
           /* Wider than the kit's 1100: the customer table has segment, flags and location columns. */
           width={1400}
-          className="pty-grad"
+          className="pty-grad mk-std"
           icon={ic(USERS, 22)}
           title="Linked Customers"
           busy={mappingNew}
@@ -247,7 +247,7 @@ export default function ConsigneeCustomersModal({ open, consignee, onClose, onCh
       )}
 
       {step === 'choose' && (
-        <MasterPopup className="pty-grad"
+        <MasterPopup className="pty-grad mk-std"
           size="form"
           width={900}
           icon={ic(I.link, 22)}
@@ -398,7 +398,7 @@ function LinkCustomers({ consignee, linkedIds, origin, onBack, onMapped }: {
   };
 
   return (
-    <MasterPopup className="pty-grad"
+    <MasterPopup className="pty-grad mk-std"
       size="form"
       width={900}
       icon={ic(I.link, 22)}
@@ -421,6 +421,7 @@ function LinkCustomers({ consignee, linkedIds, origin, onBack, onMapped }: {
       >
         <MasterField label="Customers" required error={err ? 'Select at least one customer to map' : undefined}>
           <MasterPicker
+            rows={5}
             options={options}
             selected={sel}
             onChange={v => {

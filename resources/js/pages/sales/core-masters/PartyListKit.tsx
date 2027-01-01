@@ -387,7 +387,7 @@ export function PartyInfoPopup(props: {
     <MasterPopup
       size={narrow ? 'narrow' : 'medium'}
       width={narrow ? 760 : undefined}
-      className="pty-info-pop pty-grad"
+      className="pty-info-pop pty-grad mk-std"
       zIndex={props.zIndex}
       icon={sv(cfg.ico, 22)}
       title={`${props.who} ${cfg.title} · ${props.code}`}
