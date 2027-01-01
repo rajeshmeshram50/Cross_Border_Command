@@ -16,6 +16,7 @@ import {
 } from './serviceData';
 import { loadServiceBundle, loadSupplierPool, type BundleVendor, type ServiceBundle, type SupplierBucket } from './serviceApi';
 import Tooltip from '../../../../components/ui/Tooltip';
+import { SVC_ICONS } from './serviceIcons';
 import { supplierTypeForBucket } from '../supplier-management/serviceMapping';
 
 const AddVendorModal = lazyPage(() => import('../supplier-management/AddVendorModal'));
@@ -76,10 +77,10 @@ async function loadVendors(bucket?: SupplierBucket | null, force = false): Promi
   return list;
 }
 
-const FLAG = MasterIcon.flag(11, 2.4);
+const FLAG = SVC_ICONS.flagSm;
 const GLOBE = MasterIcon.globe();
 const ORIGIN_CHOICES = [
-  { origin: 'domestic' as const, icon: MasterIcon.flag(null), title: 'Domestic Supplier',
+  { origin: 'domestic' as const, icon: SVC_ICONS.flag, title: 'Domestic Supplier',
     desc: 'Supplier based in India — price in ₹ with GST applied.',
     points: ['Price in INR (₹)', 'GST % on the service price', 'State of the supplier'] },
   { origin: 'international' as const, icon: MasterIcon.globe(null), title: 'International Supplier',
@@ -281,7 +282,8 @@ export function SupplierMapPanel({
     const ok = await confirm({
       title: 'Unmap supplier?',
       message: <>“<strong>{s.name}</strong>” will be removed from this service.</>,
-      confirmLabel: 'Unmap',
+      icon: SVC_ICONS.binLg,
+      confirmLabel: <>{SVC_ICONS.bin} Unmap</>,
     });
     if (!ok) return;
     onChange(suppliers.filter((_, k) => k !== i));
@@ -330,7 +332,7 @@ export function SupplierMapPanel({
       render: ({ s, i }) => (
         <MkActions>
           <MkAction icon={MasterIcon.edit()} label={`Edit price · ${s.name}`} onClick={() => openEdit(i)} />
-          <MkAction soft icon={MasterIcon.trashBin()} label={`Unmap ${s.name}`} onClick={() => { void remove(i); }} />
+          <MkAction soft icon={SVC_ICONS.bin} label={`Unmap ${s.name}`} onClick={() => { void remove(i); }} />
         </MkActions>
       ),
     },
@@ -375,7 +377,7 @@ export function SupplierMapPanel({
             <MasterPopupButton primary onClick={saveDraft}>{MasterIcon.check(14, 2.6)}{editRow ? 'Save Changes' : 'Save'}</MasterPopupButton>
           </>}>
           <div className="mk-mt-form">
-            <MasterPopupCard icon={intl ? MasterIcon.globe(null) : MasterIcon.flag(null)} title="Supplier Details"
+            <MasterPopupCard icon={intl ? MasterIcon.globe(null) : SVC_ICONS.flag} title="Supplier Details"
               sub="Pick a supplier — code, type, location and contact fill in automatically"
               actions={selCode ? (
                 <MasterPopupAction soft disabled={editableId == null} title="Edit the selected supplier" onClick={() => { if (editableId != null) setEditVendorId(editableId); }}>{MasterIcon.edit()}Edit Supplier</MasterPopupAction>
@@ -513,7 +515,7 @@ export default function ServiceSupplierModal({
     <MasterMapFrame className="mk-std" icon={MasterIcon.userPlus()} title={`Map Service Suppliers · ${code}`} busy={busy}
       sub={`${serviceName} — link suppliers with price & GST.`}
       onClose={() => { if (isTopLayer(true)) onClose(); }}
-      note={<>Changes apply to <b>{code}</b></>}
+      noteIcon={MasterIcon.info()} note={<>Changes apply to <b>{code}</b></>}
       onSave={() => { void save(); }} saveDisabled={!dirty} loading={loading}>
       <SupplierMapPanel serviceName={serviceName} suppliers={draft} onChange={setDraft} defaultGst={defaultGst} loading={loading} bucket={bucket} />
     </MasterMapFrame>

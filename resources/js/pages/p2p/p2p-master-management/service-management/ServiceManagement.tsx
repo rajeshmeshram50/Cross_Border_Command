@@ -41,8 +41,8 @@ const bucketOf = (r: ServiceRecord | null) => {
 };
 
 const STEPS = [
-  { title: 'Create Service', desc: 'Define service name, code, scope and description.', icon: MasterIcon.tag(16, 2.1) },
-  { title: 'Service Classification', desc: 'Classify as Self-Consumable, Soft / Digital or Other Operational.', icon: MasterIcon.layers(16, 2.1) },
+  { title: 'Create Service', desc: 'Define service name, code, scope and description.', icon: MasterIcon.plus(16, 2.1) },
+  { title: 'Service Classification', desc: 'Classify as Self-Consumable, Soft / Digital or Other Operational.', icon: MasterIcon.tag(16, 2.1) },
   { title: 'SLA & Pricing Terms', desc: 'Set SLAs, billing cycle, renewal and pricing terms.', icon: SVC_ICONS.note },
   { title: 'Supplier Mapping', desc: 'Link services with eligible service providers.', icon: SVC_ICONS.link },
 ];
@@ -343,6 +343,7 @@ export default function ServiceManagement() {
   };
 
   const subTabs = SVC_TYPES[tab].subs;
+  const tabIcon = SVC_ICONS[tab === 'material' ? 'self' : tab];
   const curSubLabel = sub === 'all'
     ? SVC_TYPES[tab].l
     : `${subTabs.find(s => s.k === sub)?.l ?? ''} services`;
@@ -397,7 +398,7 @@ export default function ServiceManagement() {
             value={sub}
             onChange={selectSub}
             tabs={[
-              { key: 'all', label: `All ${SVC_TYPES[tab].l}`, icon: SVC_ICONS.all, count: subCounts.all ?? 0 },
+              { key: 'all', label: `All ${SVC_TYPES[tab].l}`, icon: tabIcon, count: subCounts.all ?? 0 },
               ...subTabs.map(s => ({
                 key: s.k,
                 label: tab === 'material' ? s.full : `${s.l} Services`,
@@ -412,7 +413,7 @@ export default function ServiceManagement() {
           {loading ? (
             <ShimmerTable rows={Math.max(1, Math.min(pageSize, rows.length || 8))} cols={columns.length} />
           ) : rows.length === 0 ? (
-            <MasterListEmpty icon={SVC_ICONS.wrench}
+            <MasterListEmpty icon={sub === 'all' ? tabIcon : SVC_ICONS[sub as keyof typeof SVC_ICONS]}
               title={filtering ? 'No services match these filters' : needle ? 'No services match your search' : `No ${curSubLabel.replace(/^All /, '').toLowerCase()} yet`}>
               {filtering
                 ? <>Change or clear the filters to see more services.</>

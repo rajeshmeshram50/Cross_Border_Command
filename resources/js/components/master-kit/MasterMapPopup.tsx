@@ -122,6 +122,8 @@ export type MasterMapFrameProps = {
   onClose: () => void;
   /** Footer note, e.g. <>Changes apply to <b>P-001</b></>. */
   note?: ReactNode;
+  /** Icon of the note; the i in a circle when left out. */
+  noteIcon?: ReactNode;
   /** Save Mapping; leave out for a popup with only Cancel. */
   onSave?: () => void;
   saveDisabled?: boolean;
@@ -138,7 +140,7 @@ export function MasterMapFrame(props: MasterMapFrameProps) {
     /* formHeader: Figma's map header (deep teal, ring on the right, 50px icon, 19px title). */
     <MasterPopup formHeader width={props.width ?? 1100} zIndex={props.zIndex} busy={busy}
       icon={props.icon} title={props.title} sub={props.sub} onClose={props.onClose} className={props.className}
-      footerStart={props.note != null ? <MasterPopupNote icon={ICO.info}>{props.note}</MasterPopupNote> : undefined}
+      footerStart={props.note != null ? <MasterPopupNote icon={props.noteIcon ?? ICO.info}>{props.note}</MasterPopupNote> : undefined}
       footer={<>
         <MasterPopupButton onClick={props.onClose} disabled={busy}>Cancel</MasterPopupButton>
         {props.onSave && !props.loading && (

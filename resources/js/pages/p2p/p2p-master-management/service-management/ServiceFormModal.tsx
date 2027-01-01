@@ -125,7 +125,7 @@ const buildOpts = (b: ServiceBundle | null, kind: ServiceKind, otype?: OtherType
 
 const skeletonOf = (kind: ServiceKind): ComponentProps<typeof ServiceFormSkeleton>['cards'] => (kind === 'soft' || kind === 'other'
   ? [
-    { icon: SVC_ICONS[kind], title: 'Service Core Information', fields: kind === 'soft' ? 8 : 9, cols: kind === 'soft' ? 4 : 3 },
+    { icon: kind === 'soft' ? SVC_ICONS.maintenance : SVC_ICONS[kind], title: 'Service Core Information', fields: kind === 'soft' ? 8 : 9, cols: kind === 'soft' ? 4 : 3 },
     { icon: MasterIcon.clip(14, 2.1), title: 'Attachment & Remarks', fields: 2, cols: 2 },
   ]
   : [
@@ -549,7 +549,7 @@ export default function ServiceFormModal({
           )}
         </MasterFormBody>
 
-        <MasterPopupFooter busy={locked} start={<MasterPopupNote>Fields marked with <MasterRequiredMark /> are required <b>{code}</b></MasterPopupNote>}>
+        <MasterPopupFooter busy={locked} start={<MasterPopupNote icon={MasterIcon.info()}>Fields marked with <MasterRequiredMark /> are required <b>{code}</b></MasterPopupNote>}>
           {stage === 1 ? (
             <>
               <MasterPopupButton onClick={onClose} disabled={locked}>Cancel</MasterPopupButton>
@@ -661,7 +661,7 @@ function SoftFields({ o: opts, addMaster, att, vals, set, errors }: GroupProps) 
   const o = opts!;
   return (
     <>
-      <Section icon={SVC_ICONS.soft} title="Service Core Information" sub="Service identity, provider and classification">
+      <Section icon={SVC_ICONS.maintenance} title="Service Core Information" sub="Service identity, provider and classification">
         <MasterFormGrid cols={4}>
           <Field label="Service Name" required error={errors.name} count={{ len: vals.name.length, max: NAME_MAX }}>
             <TextInput value={vals.name} maxLength={NAME_MAX} invalid={!!errors.name} onChange={v => set('name', v)} placeholder="e.g. Microsoft 365 Business" />
@@ -944,7 +944,7 @@ function ImageUpload({ label, files, hint, onChange, saved = [], onRemoveSaved, 
   if (!items.length) {
     return (
       <>
-        <MasterDropzone browse title={hint} sub={sub} onFiles={list => add(Array.from(list))}
+        <MasterDropzone browse="plain" title={hint} sub={sub} onFiles={list => add(Array.from(list))}
           menu={{ ref: dropRef, open: menuOpen, onToggle: () => setMenuOpen(o => !o) }} />
         <AttachPicker anchorRef={dropRef} open={menuOpen} onClose={() => setMenuOpen(false)} accept={accept} multiple onFiles={add} camera={camera} />
       </>
@@ -1015,7 +1015,7 @@ function MultiFilePick({ att }: { att: AttProps }) {
           </>} />
         </div>
       ) : (
-        <MasterDropzone browse multiple={false} title="Click to upload or drag & drop" sub={`One PDF, PNG or JPG file · up to ${ATT_MAX_MB} MB`}
+        <MasterDropzone browse="plain" multiple={false} title="Click to upload or drag & drop" sub={`One PDF, PNG or JPG file · up to ${ATT_MAX_MB} MB`}
           menu={{ ref: dropRef, open: menuOpen, onToggle: toggleMenu }} onFiles={list => att.add(Array.from(list))} />
       )}
       <AttachPicker anchorRef={cur ? rowRef : dropRef} open={menuOpen} onClose={() => setMenuOpen(false)} accept={ATT_ACCEPT} onFiles={att.add}

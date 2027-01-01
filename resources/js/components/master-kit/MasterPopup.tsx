@@ -341,7 +341,7 @@ export function MasterGateCards({ cols, pointer, children }: { cols: 2 | 3 | 4; 
 
 /** Large card of a "choose first, then the form" popup. Its last line is `includes` (what the choice covers) or `cta`;
  *  `children` (e.g. a picker) take that line's place, outside the card's own button. */
-export function MasterGateCard({ icon, title, desc, no, radio, includes, more, cta, selected, disabled, onSelect, children }: {
+export function MasterGateCard({ icon, title, desc, no, radio, includes, more, arrow = true, cta, selected, disabled, onSelect, children }: {
   icon: ReactNode; title: string; desc: ReactNode;
   /** Number in the corner. */
   no?: number;
@@ -350,6 +350,8 @@ export function MasterGateCard({ icon, title, desc, no, radio, includes, more, c
   includes?: string[];
   /** "+N" after `includes`. */
   more?: number;
+  /** false: no arrow at the end of the `includes` line. */
+  arrow?: boolean;
   cta?: string;
   selected?: boolean; disabled?: boolean; onSelect?: () => void;
   children?: ReactNode;
@@ -369,7 +371,7 @@ export function MasterGateCard({ icon, title, desc, no, radio, includes, more, c
           <span className="mk-gate__inc">
             <small>Includes</small>
             <span>{includes.join(' · ')}{!!more && <> · <b>+{more}</b></>}</span>
-            <i>{selected ? GO.open : GO.next}</i>
+            {arrow && <i>{selected ? GO.open : GO.next}</i>}
           </span>
         )}
         {cta && !children && <span className="mk-gate__cta">{cta}{!disabled && (selected ? GO.open : GO.next)}</span>}

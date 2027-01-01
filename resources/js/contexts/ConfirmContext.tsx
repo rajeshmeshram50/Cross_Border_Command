@@ -9,11 +9,11 @@ interface ConfirmOptions {
   message: ReactNode;
   /** Visual treatment for the icon + confirm button. Default: 'danger'. */
   tone?: ConfirmTone;
-  confirmLabel?: string;
+  confirmLabel?: ReactNode;
   cancelLabel?: string;
   /** Icon name from remixicon (without the `ri-` prefix). When omitted we
-   *  pick a sensible default for the tone. */
-  icon?: string;
+   *  pick a sensible default for the tone. An element (an svg) is shown as it is. */
+  icon?: ReactNode;
   /* The work the confirm button starts. Given one, the dialog stays open and
      spins on that button until it settles, so a delete is never "gone" on
      screen while the row is still being removed on the server. */
@@ -237,7 +237,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               <div className="cfm-body">
                 <div className="cfm-icon-wrap">
                   <div className="cfm-icon">
-                    {opts.icon
+                    {opts.icon && typeof opts.icon !== 'string' ? opts.icon : opts.icon
                       ? <i className={`ri-${opts.icon}`} style={{ fontSize: 24 }} />
                       : <AlertTriangle size={24} strokeWidth={2.2} />}
                   </div>

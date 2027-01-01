@@ -28,7 +28,7 @@ const P = {
   repeat: <><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></>,
   ruler: <><path d="M21.3 8.7 8.7 21.3a1 1 0 0 1-1.4 0l-4.6-4.6a1 1 0 0 1 0-1.4L15.3 2.7a1 1 0 0 1 1.4 0l4.6 4.6a1 1 0 0 1 0 1.4z" /><line x1="7.5" y1="10.5" x2="9.5" y2="12.5" /><line x1="10.5" y1="7.5" x2="12.5" y2="9.5" /><line x1="13.5" y1="4.5" x2="15.5" y2="6.5" /></>,
   doc: MasterIcon.file.paths,
-  cal: <><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>,
+  cal: <><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="3" y1="10" x2="21" y2="10" /></>,
   none: <><circle cx="12" cy="12" r="9" /><line x1="5" y1="5" x2="19" y2="19" /></>,
 };
 

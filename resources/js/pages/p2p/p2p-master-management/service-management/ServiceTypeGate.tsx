@@ -44,7 +44,7 @@ export default function ServiceTypeGate({
       <MasterGateCards cols={3} pointer>
         {CARDS.map((c, i) => (
           <MasterGateCard key={c.k} no={i + 1} icon={typeIcon(c.k)} title={SVC_TYPES[c.k].l} desc={c.desc}
-            includes={c.includes} more={c.more} selected={open === c.k} onSelect={() => pick(c.k)} />
+            arrow={false} includes={c.includes} more={c.more} selected={open === c.k} onSelect={() => pick(c.k)} />
         ))}
       </MasterGateCards>
 
