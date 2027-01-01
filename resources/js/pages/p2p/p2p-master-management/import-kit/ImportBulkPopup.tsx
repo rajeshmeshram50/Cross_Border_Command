@@ -253,7 +253,7 @@ export default function ImportBulkPopup(p: ImportBulkPopupProps) {
   return (
     <MasterPopup size="wide" width={POPUP_W} className={`ibp-modal${p.className ? ` ${p.className}` : ''}`}
       icon={<Svg d={ICO.up} size={22} />} title={p.title} sub={p.sub} busy={p.locked} onClose={p.onClose}
-      footerStart={<MasterPopupNote icon={<Svg d={ICO.info} size={13} />}>Columns marked <span className="ibp-chip" aria-label="star"><Svg d={ICO.star} size={10} w={2.6} /></span> are required</MasterPopupNote>}
+      footerStart={<MasterPopupNote icon={<Svg d={ICO.info} size={13} />}>Columns marked <i className="ibp-star">*</i> are required</MasterPopupNote>}
       footer={<>
         <MasterPopupButton onClick={p.onClose} disabled={p.locked}>Cancel</MasterPopupButton>
         <MasterPopupButton primary disabled={p.importDisabled} title={importTitle} onClick={p.onImport} busy={p.importing}>
