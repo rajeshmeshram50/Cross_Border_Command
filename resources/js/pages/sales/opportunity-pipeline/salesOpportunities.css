@@ -722,7 +722,7 @@ html:root .so-slw-export-chevron.is-open { transform: rotate(180deg); }
 html[data-bs-theme="dark"] .so-wa-ticked { --mk-check-on-bg: rgba(16, 185, 129, .1); --mk-check-on-line: rgba(52, 211, 153, .4); --mk-check-ring: rgba(16, 185, 129, .12); --mk-check-fill: linear-gradient(135deg, #047857, #10b981); }
 html[data-bs-theme="dark"] .so-wa-link { color: var(--mk-label); }
 
-html body:has(.so-page, .smd-root) :is(.mk-strip__btn, .mk-pop-btn, .mk-pop-act, .mk-pop-hd__btn, .mk-act.has-label, .mk-fx-fbtn, .mk-fx-clear-all, .mk-fx-applied__clear, .wl-pg__btn, .wl-pg__num):not(#so) { font-size: 11.5px; }
+html body:has(.so-page, .smd-root) :is(.mk-strip__btn, .mk-pop-btn, .mk-pop-act, .mk-pop-hd__btn, .mk-act.has-label, .mk-fx-fbtn, .mk-fx-fb, .mk-fx-clear-all, .mk-fx-applied__clear, .wl-pg__btn, .wl-pg__num):not(#so) { font-size: 11.5px; }
 html:root .so-asg-menu .mk-pick__av { position: relative; }
 html:root .so-asg-menu .mk-pick__av::after { content: ''; position: absolute; right: -3px; bottom: -3px; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid #fff; border-radius: 50%; background: #22c55e; }
 html:root .so-asg-menu .mk-pick__code { border-radius: 999px; }
@@ -811,3 +811,8 @@ html:root[data-bs-theme="dark"] .so-mail-card .esp-row__s { color: #a3bfcb; }
 html:root[data-bs-theme="dark"] .so-mail-card .esp-row .esp-meta { color: #dbe4ec; }
 html:root[data-bs-theme="dark"] .so-mail-card .esp-row .esp-meta .is-warn, html:root[data-bs-theme="dark"] .so-mail-card .esp-row .esp-meta .is-warn svg { color: #fcd34d; }
 html:root[data-bs-theme="dark"] .so-mail-card .esp-for { border-color: rgba(34, 211, 238, .3); }
+html:root .mk-fx-drawer.has-dot-ring .mk-fx-fb svg { flex: none; width: 14px; height: 14px; }
+html:root .mk-fx-drawer.has-dot-ring { --so-fx-grad: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, var(--mk-grad-btn) border-box; }
+html:root .mk-fx-drawer.has-dot-ring :is(.mk-fx-tag button:not(:hover), .mk-fx-l__n, .mk-fx-more, .mk-fx-qt__ck, .mk-fx-opt.is-on .mk-fx-box) { background: var(--so-fx-grad); }
+html:root:not([data-bs-theme="dark"]) .mk-fx-drawer.has-dot-ring :is(.mk-fx-fb.is-pri, .mk-fx-fbtn.primary, .mk-fx-qt.is-on) { background: var(--so-fx-grad); }
+html:root .so-page :is(.mk-fbtn.is-on .mk-fbtn__ico, .mk-fbtn__badge) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, var(--mk-grad-btn) border-box; }
