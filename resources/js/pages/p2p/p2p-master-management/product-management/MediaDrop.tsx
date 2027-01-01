@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import AttachPicker from '../../../../components/attach-picker/AttachPicker';
 import Tooltip from '../../../../components/ui/Tooltip';
-import { MasterPopup, MasterIcon } from '../../../../components/master-kit';
+import { MasterPopup, MasterPopupButton, MasterIcon } from '../../../../components/master-kit';
 import './media-drop.css';
 
 /* Image / attachment box for the Product and Service forms; place it inside the form's own field. */
@@ -135,7 +135,8 @@ export function ImageDrop({ label, items, mainIndex = -1, mainSub, onRemove, onM
         <MasterPopup size="narrow" width={760} zIndex={1200} title={label} icon={IMAGE_ICO}
           titleTag={<span className="apm-imgmodal-count">{total} image{total !== 1 ? 's' : ''}</span>}
           sub={mainIndex >= 0 ? mainSub : undefined}
-          onClose={() => setShowAll(false)}>
+          onClose={() => setShowAll(false)}
+          footer={<MasterPopupButton onClick={() => setShowAll(false)}>Close</MasterPopupButton>}>
           <div className="apm-imgmodal-grid">{items.map((it, i) => tile(it, i, true))}</div>
         </MasterPopup>
       )}
