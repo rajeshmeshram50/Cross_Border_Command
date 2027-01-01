@@ -766,10 +766,6 @@ html:root .smd-root .cfh-ref .mk-pill > i { padding: 0; color: inherit; }
 html:root:not([data-bs-theme="dark"]) .smd-root .cfh-ref .mk-pill.is-green { background: #ecfdf5; }
 html:root:not([data-bs-theme="dark"]) .smd-root .cfh-ref .mk-pill.is-green > i { background: currentColor; box-shadow: 0 0 0 2.5px #bbf7d0; }
 html:root:not([data-bs-theme="dark"]) .smd-root .cfh-ref .mk-pill.is-cyan > i { background: currentColor; box-shadow: 0 0 0 2.5px #cdeef5; }
-.so-rfq-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e2eef3; }
-.so-rfq-more > div { width: 340px; max-width: 100%; }
-.so-rfq-more > span { font-size: 10.5px; font-weight: 500; letter-spacing: .1px; color: #94a3b8; }
-[data-bs-theme="dark"] .so-rfq-more { border-top-color: rgba(34, 211, 238, .22); }
 .smd-src-tbl td.is-span { border-left: 1px solid #e6f2f6; }
 .smd-src-tbl td.is-span:has(+ td:not(.is-span)) { border-right: 1px solid #e6f2f6; }
 .smd-src-tbl tr.is-in-rfq > td:not(.is-span) { border-bottom: 1px dashed #d8edf2; }

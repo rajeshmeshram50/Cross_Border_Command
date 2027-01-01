@@ -33,7 +33,7 @@ type SourcingRow = LeadProductBase & {
 };
 type RfqRef = { key: string; id: number | null; code: string | null };
 type RfqPick = { itemId: number; qty: string };
-type NewRfq = { path: RfqPath; deal: Deal; picks: RfqPick[]; more: RfqPick[] };
+type NewRfq = { path: RfqPath; deal: Deal; picks: RfqPick[] };
 
 type Tab = 'all' | 'required' | 'not_required';
 type Decision = 'required' | 'not_required';
@@ -153,10 +153,6 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
   const list = tab === 'all' ? everyRow : tab === 'required' ? required : notRequired;
   const waiting = required.filter(r => !rfqOf(r));
   const lookups = useLookups(false);
-  const rfqLookups = useMemo(() => {
-    const free = new Set(required.filter(r => !rfqOf(r)).map(r => r.product_id));
-    return { ...lookups, products: lookups.products && lookups.products.filter(p => free.has(p.id)) };
-  }, [lookups, required]);
   const closeRfq = useCallback(() => setNewRfq(null), []);
   const tickable = frozen || tab === 'all' ? [] : tab === 'required' ? waiting : notRequired;
   const ticked = tickable.filter(r => picked.has(r.id));
@@ -174,7 +170,6 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
       path: { category: domestic ? 'domestic' : 'international', sub: 'opportunity', type: 'material' },
       deal: { id: leadId, code: header.oppId, opportunityCode: header.oppId, customer: header.customer === '—' ? '' : header.customer, country: customerCountry, currency: domestic ? 'INR' : 'USD', date: '', piNumber: '' },
       picks: ticked.map(toPick),
-      more: waiting.map(toPick),
     });
   };
 
@@ -449,7 +444,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
 
       <Suspense fallback={null}>
         {newRfq && (
-          <RfqForm {...newRfq} lookups={rfqLookups} onClose={closeRfq}
+          <RfqForm {...newRfq} lookups={lookups} onClose={closeRfq}
             onSaved={r => {
               toast.success(`${r.code} created`, `${products(r.count)} added`);
               setNewRfq(null);
