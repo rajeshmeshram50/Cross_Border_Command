@@ -9,7 +9,7 @@ import { encodeOppId, encodeStage } from '../../../utils/oppCrypto';
 import {
   MasterPage, MasterHeader, MasterToolbar, MasterTabs, MasterSearch, MasterIcon, MasterPanel, MasterScrollArea, MasterTable,
   MasterListEmpty, MasterListEmptyAction, MasterPopup, MasterPopupButton, MasterPopupNote, TableFooter,
-  MkSr, MkCode, MkEntity, MkRow, MkTag, MkLine, MkDash, MkStack, MkId, MkPill, MkCount, MkActions, MkAction, type MasterColumn,
+  MkSr, MkCode, MkEntity, MkRow, MkTag, MkLine, MkDash, MkStack, MkId, MkPill, MkCount, MkCodeChip, MkActions, MkAction, type MasterColumn,
 } from '../../../components/master-kit';
 import { sv, P } from '../core-masters/PartyListKit';
 import { QpiParty, QpiCurrency } from './QpiCells';
@@ -310,11 +310,11 @@ export default function SalesClosedLeads() {
       </MasterPanel>
 
       {productsOf && (
-        <MasterPopup formHeader width={1320} className="so-embed" icon={SEARCH} title={`Product Sourcing · ${productsOf.oppId}`}
+        <MasterPopup formHeader width={1480} className="so-embed" icon={SEARCH} title={`Product Sourcing · ${productsOf.oppId}`}
           sub="Sourcing requirement, RFQs and mapped suppliers for every product of this opportunity." onClose={() => setProductsOf(null)}
-          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Showing products of <b>{productsOf.oppId}</b> · closed lead, view only</MasterPopupNote>}
+          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Showing products of <MkCodeChip>{productsOf.oppId}</MkCodeChip> · progress counts only Sourcing Required products</MasterPopupNote>}
           footer={<MasterPopupButton primary onClick={() => setProductsOf(null)}>{MasterIcon.check(14, 2.2)}Done</MasterPopupButton>}>
-          <Stage3ProductSourcing embedded readOnly onNext={() => {}}
+          <Stage3ProductSourcing embedded readOnly closedLead={{ shipment: productsOf.shipment }} onNext={() => {}}
             header={{ leadId: productsOf.leadId ?? undefined, oppId: productsOf.oppId, oppDate: productsOf.oppDate, customer: productsOf.customer.name } as Parameters<typeof Stage3ProductSourcing>[0]['header']} />
         </MasterPopup>
       )}

@@ -773,6 +773,7 @@ html:root:not([data-bs-theme="dark"]) .smd-root .cfh-ref .mk-pill.is-cyan > i { 
 .smd-src-tbl td.is-span { border-left: 1px solid #e6f2f6; }
 .smd-src-tbl td.is-span:has(+ td:not(.is-span)) { border-right: 1px solid #e6f2f6; }
 .smd-src-tbl tr.is-in-rfq > td:not(.is-span) { border-bottom: 1px dashed #d8edf2; }
+html:root .smd-src-tbl tr.is-no-rfq > td.is-span { border-right: 0; border-left: 0; }
 .smd-src-tbl .mk-stack:has(.smd-done) { gap: 8px; }
 .smd-src-tbl .mk-count { border-radius: 12px; font-size: 14px; }
 html:root:not([data-bs-theme="dark"]) .smd-src-tbl .mk-count:not(.is-zero) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, var(--mk-grad-btn) border-box; box-shadow: 0 6px 14px -6px rgba(8, 145, 178, .7), inset 0 1px 0 rgba(255, 255, 255, .3); }

@@ -57,7 +57,7 @@ const toPick = (r: SourcingRow): RfqPick => ({ itemId: r.product_id, qty: Number
 const products = (n: number) => `${n} product${n === 1 ? '' : 's'}`;
 const errorText = (e: any, fallback: string) => e?.response?.data?.message ?? fallback;
 
-export default function Stage3ProductSourcing({ header, onNext, reloadLead, embedded, locked = false, readOnly = false, refreshTick, onProductsChanged, footAction }: StageProps) {
+export default function Stage3ProductSourcing({ header, onNext, reloadLead, embedded, locked = false, readOnly = false, refreshTick, onProductsChanged, footAction, closedLead }: StageProps & { closedLead?: { shipment: string } }) {
   const toast = useToast();
   const leadId = header.leadId ?? null;
   const customerCountry = String((header.customerRow?.primary_address as { country?: string | null } | null | undefined)?.country ?? '');
@@ -148,7 +148,9 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     return [...list].sort((a, b) => rank(a) - rank(b));
   }, [rows]);
   const notRequired = useMemo(() => rows.filter(r => r.sourcing_status === 'not_required'), [rows]);
-  const list = tab === 'all' ? rows : tab === 'required' ? required : notRequired;
+  const grouped = !!closedLead || tab === 'required';
+  const everyRow = closedLead ? [...required, ...notRequired, ...rows.filter(r => !r.sourcing_status)] : rows;
+  const list = tab === 'all' ? everyRow : tab === 'required' ? required : notRequired;
   const waiting = required.filter(r => !rfqOf(r));
   const lookups = useLookups(false);
   const rfqLookups = useMemo(() => {
@@ -319,7 +321,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     const c = { ...base, product: { ...base.product, width: 280 }, quantity: { ...base.quantity, width: 76 } };
     const facts = [c.segment, c.status, c.quantity, c.uom, c.target, c.currency];
     const sr: MasterColumn<SourcingRow> = { key: 'sr', label: 'Sr. No', width: 60, render: (_, i) => <MkSr n={start + i + 1} /> };
-    if (tab === 'all') return [sr, c.product, ...facts, { key: 'decision', label: 'Sourcing Status', width: 230, render: decisionCell }];
+    if (tab === 'all' && !closedLead) return [sr, c.product, ...facts, { key: 'decision', label: 'Sourcing Status', width: 230, render: decisionCell }];
 
     const allTicked = tickable.length > 0 && ticked.length === tickable.length;
     const check: MasterColumn<SourcingRow> = {
@@ -336,11 +338,12 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
           label={r.vendor_count ? `View ${r.vendor_count} mapped supplier${r.vendor_count === 1 ? '' : 's'} with prices` : 'No mapped suppliers'} />
       ),
     };
-    if (tab === 'not_required') return [check, sr, c.product, ...facts, supplierCount];
+    if (tab === 'not_required' && !closedLead) return [check, sr, c.product, ...facts, supplierCount];
 
     const rfq: MasterColumn<SourcingRow> = {
       key: 'rfq', label: 'RFQ ID', width: 108, merge: true, render: r => {
-        const made = rfqOf(r);
+        const made = groupOf(r);
+        if (closedLead && !made && r.sourcing_status === 'required') return <MkPill tone="amber" dot>RFQ Not Created</MkPill>;
         if (made?.id == null) return <MkDash />;
         const date = rfqDates.get(made.id);
         return (
@@ -355,14 +358,14 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     };
     const state: MasterColumn<SourcingRow> = {
       key: 'state', label: 'Sourcing Status', width: 172, merge: true, render: r => {
-        const made = rfqOf(r);
-        if (!made) return <MkDash />;
+        const made = groupOf(r);
+        if (!made) return closedLead && r.sourcing_status === 'required' ? <MkPill tone="amber" dot>Awaiting RFQ</MkPill> : <MkDash />;
         const open = required.some(x => rfqOf(x)?.key === made.key && !x.procurement_done);
         const stop = open ? rfqStop(made) : undefined;
         return (
           <MkStack>
             {open ? <MkPill tone="cyan" dot>In Progress</MkPill> : <MkPill tone="green" dot>Completed</MkPill>}
-            {open && (
+            {open && !closedLead && (
               <Tooltip label={stop} disabled={!stop}><span className="smd-done">
                 <MkAction showLabel icon={MasterIcon.checkCircle(null)} label={completing === made.key ? 'Saving…' : 'Mark as Complete'}
                   locked={!!frozen} busy={completing === made.key} disabled={completing !== null || !!stop} onClick={() => void completeRfq(made)} />
@@ -372,41 +375,57 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
         );
       },
     };
+    if (closedLead) {
+      const requirement: MasterColumn<SourcingRow> = {
+        key: 'requirement', label: 'Sourcing Requirement', width: 160, render: r => (r.sourcing_status === 'required' ? <MkPill tone="cyan" dot>Sourcing Required</MkPill>
+          : r.sourcing_status === 'not_required' ? <MkStack><MkPill tone="grey" dot>Not Required</MkPill>{r.vendor_count > 0 && <MkLine>Existing mapped suppliers</MkLine>}</MkStack>
+            : <MkPill tone="amber" dot>Not Marked</MkPill>),
+      };
+      return [{ ...sr, width: 56 }, { ...c.product, width: 272 }, { ...c.segment, width: 128 }, { ...c.status, label: 'Product Status', width: 118 }, c.quantity, { ...c.uom, width: 56 }, { ...c.target, width: 108 }, { ...c.currency, width: 84 },
+        requirement, { ...rfq, width: 138 }, { ...state, width: 124 }, supplierCount];
+    }
     return [check, sr, c.product, ...facts, rfq, state, supplierCount];
   };
 
   const pageNo = Math.min(page[tab], Math.max(1, Math.ceil(list.length / PER_PAGE)));
   const start = (pageNo - 1) * PER_PAGE;
   const shown = list.slice(start, start + PER_PAGE);
+  const groupOf = (r: SourcingRow) => (closedLead && r.sourcing_status !== 'required' ? null : rfqOf(r));
   const rfqSpan = (r: SourcingRow) => {
-    const made = rfqOf(r);
+    const made = groupOf(r);
     if (!made) return 1;
-    const group = shown.filter(x => rfqOf(x)?.key === made.key);
+    const group = shown.filter(x => groupOf(x)?.key === made.key);
     return group[0].id === r.id ? group.length : 0;
   };
   const rfqRow = (r: SourcingRow) => {
-    const made = rfqOf(r);
+    const made = groupOf(r);
+    if (closedLead && !made) return 'is-no-rfq';
     const next = shown[shown.indexOf(r) + 1];
-    return made && next && rfqOf(next)?.key === made.key ? 'is-in-rfq' : undefined;
+    return made && next && groupOf(next)?.key === made.key ? 'is-in-rfq' : undefined;
   };
 
   const empty = !rows.length
-    ? <MasterPopupEmpty className="so-blank" icon={searchIcon(20)} title="No products in the Product Directory">Add products using <strong>Product Directory</strong> above — they appear here automatically.</MasterPopupEmpty>
+    ? closedLead ? <MasterPopupEmpty className="so-blank" icon={searchIcon(20)} title="No products on this lead">This lead was closed without any product.</MasterPopupEmpty>
+    : <MasterPopupEmpty className="so-blank" icon={searchIcon(20)} title="No products in the Product Directory">Add products using <strong>Product Directory</strong> above — they appear here automatically.</MasterPopupEmpty>
     : (
       <MasterPopupEmpty className="so-blank" icon={searchIcon(20)} title={tab === 'required' ? 'No products marked for sourcing' : 'No products marked as not required'}>
-        Set <strong>{tab === 'required' ? 'Sourcing Required' : 'Sourcing Not Required'}</strong> in the Sourcing Status column of <strong>All Product Details</strong> — those products appear here.
+        {closedLead ? <>Products marked as <strong>{tab === 'required' ? 'Sourcing Required' : 'Sourcing Not Required'}</strong> appear here.</>
+          : <>Set <strong>{tab === 'required' ? 'Sourcing Required' : 'Sourcing Not Required'}</strong> in the Sourcing Status column of <strong>All Product Details</strong> — those products appear here.</>}
       </MasterPopupEmpty>
     );
 
+  const rfqCount = new Set(rows.flatMap(r => (r.rfq ? [r.rfq.id] : []))).size;
+  const closedSub = [header.customer, closedLead?.shipment, loading ? '' : `${rfqCount} RFQ${rfqCount === 1 ? '' : 's'} raised`, 'sourcing requirement, RFQ and mapped suppliers for each product'].filter(Boolean).join(' · ');
+
   const card = (
     <MasterPopupCard icon={searchIcon(14)} title="Product Sourcing Report" count={rows.length || undefined}
-      sub={ticked.length > 0 ? `${products(ticked.length)} selected` : 'Auto-fetched from the Product Directory · set the sourcing status for each product'}
+      sub={closedLead ? closedSub : ticked.length > 0 ? `${products(ticked.length)} selected` : 'Auto-fetched from the Product Directory · set the sourcing status for each product'}
       actions={ticked.length > 0 && (tab === 'required'
         ? <MasterHeaderButton className="cfh-bb" disabled={savingIds.size > 0} onClick={createRfq}><span>{FILE_PLUS_ICON}</span><span>Create RFQ</span><span className="smd-cnt">{ticked.length}</span></MasterHeaderButton>
         : <MasterHeaderButton className="cfh-bb" busy={savingIds.size > 0} onClick={() => void setDecision(ticked, 'required')}><span>{savingIds.size > 0 ? <i className="mk-spin" aria-hidden="true" /> : REPEAT_ICON}</span><span>Convert to Sourcing Required</span><span className="smd-cnt">{ticked.length}</span></MasterHeaderButton>)}>
       <div className="so-tabs-row">
         <MasterTabs<Tab> ariaLabel="Product sourcing views" value={tab} onChange={setTab} tabs={[
-          { key: 'all', label: 'All Product Details', icon: ALL_ICON, count: loading ? null : rows.length },
+          { key: 'all', label: closedLead ? 'All Products' : 'All Product Details', icon: ALL_ICON, count: loading ? null : rows.length },
           { key: 'required', label: 'Sourcing Required', icon: searchIcon(), count: loading ? null : required.length },
           { key: 'not_required', label: 'Sourcing Not Required', icon: MasterIcon.ban(null), count: loading ? null : notRequired.length },
         ]} />
@@ -416,7 +435,7 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
       ) : list.length === 0 ? empty : (
         <>
           <MasterPopupTableBox>
-            <MasterTable key={tab} className="smd-src-tbl" columns={columns(start)} rows={shown} rowKey={r => r.id} mergeRows={tab === 'required' ? rfqSpan : undefined} rowClassName={tab === 'required' ? rfqRow : undefined} empty="No products" />
+            <MasterTable key={tab} className="smd-src-tbl" columns={columns(start)} rows={shown} rowKey={r => r.id} mergeRows={grouped ? rfqSpan : undefined} rowClassName={grouped ? rfqRow : undefined} empty="No products" />
           </MasterPopupTableBox>
           <TableFooter plain total={list.length} page={pageNo} pageSize={PER_PAGE} onPage={p => setPage(prev => ({ ...prev, [tab]: p }))} unit={list.length === 1 ? 'product' : 'products'} />
         </>
