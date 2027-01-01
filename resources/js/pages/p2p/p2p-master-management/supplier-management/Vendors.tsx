@@ -893,7 +893,7 @@ export default function Vendors() {
       },
     },
     {
-      key: 'cat', label: 'Supplier Category', width: 130,
+      key: 'cat', label: 'Supplier Category', width: 156,
       render: v => (supplierCategory(v.category)
         ? <CategoryChip category={v.category} />
         : <Tooltip label="No category set on this supplier yet"><span><MkDash /></span></Tooltip>),
