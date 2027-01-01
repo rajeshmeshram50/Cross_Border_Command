@@ -92,6 +92,8 @@ export type LoadedMasters = {
   currencies:       MasterOpt[];
   incoterms:        MasterOpt[];
   ports:            MasterOpt[];
+  /** Ports of Discharge master, active only (Quotation / PI and Create Shipment ID). */
+  dischargePorts:   MasterOpt[];
   countries:        MasterOpt[];
   banks:            MasterOpt[];
   opportunities:    MasterOpt[];
@@ -150,6 +152,7 @@ function loadQpiMasters(branch: string): Promise<LoadedMasters> {
         paged('leads'),
         paged('products'),
         pick('gst_home_state', {}),
+        list('port_of_discharge'),
       );
       qpiMastersCache    = { data: next, branchId: branch, loadedAt: Date.now() };
       qpiMastersInFlight = null;
@@ -165,7 +168,7 @@ function loadQpiMasters(branch: string): Promise<LoadedMasters> {
 function shapeQpiMasters(
   cur: any, inco: any, port: any, ctry: any,
   cust: any, cons: any, bank: any, lead: any,
-  prod: any, home?: any,
+  prod: any, home?: any, dport?: any,
 ): LoadedMasters {
   const arr = (x: any) => Array.isArray(x?.data?.data) ? x.data.data : (Array.isArray(x?.data) ? x.data : []);
   const optByCode = (rows: any[], codeKey = 'code', nameKey = 'name') =>
@@ -318,6 +321,7 @@ function shapeQpiMasters(
     incoterms:  incoOpts,
     // Only active ports are offered; a port already on the record stays selectable (withCurrent in the forms).
     ports:         optByCode(arr(port).filter((r: any) => String(r?.status ?? 'Active').toLowerCase() === 'active')),
+    dischargePorts: optByCode(arr(dport).filter((r: any) => String(r?.status ?? 'Active').toLowerCase() === 'active')),
     countries:  arr(ctry).map((r: any) => ({ value: r.name ?? '', label: r.name ?? '' })).filter((o: MasterOpt) => o.label),
     banks:      bankOptList,
     banksRaw:   bankRawList,
@@ -351,7 +355,7 @@ export function useQpiMasters(open: boolean): LoadedMasters {
       && Date.now() - qpiMastersCache.loadedAt < QPI_MASTERS_CACHE_TTL_MS
     ) return qpiMastersCache.data;
     return {
-      currencies: [], incoterms: [], ports: [], countries: [],
+      currencies: [], incoterms: [], ports: [], dischargePorts: [], countries: [],
       banks: [], opportunities: [],
       products: [],
       homeStateCode: DEFAULT_HOME_STATE_CODE,

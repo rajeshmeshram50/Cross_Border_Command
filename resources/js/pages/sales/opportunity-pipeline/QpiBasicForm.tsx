@@ -53,7 +53,8 @@ function QpiSelect({ value, options, onChange, placeholder, groupTitle, noun, lo
 
 const ANCHOR = sv(<><circle cx="12" cy="5" r="3" /><line x1="12" y1="22" x2="12" y2="8" /><path d="M5 12H2a10 10 0 0 0 20 0h-3" /></>, 13, 2.2);
 
-function QpiPortPicker({ value, options, loading, onChange }: { value: string; options: MasterOpt[]; loading?: boolean; onChange: (v: string) => void }) {
+/** Port dropdown (anchor icon, code first, search): Port of Loading and Port of Discharge, here and in Create Shipment ID. */
+export function QpiPortPicker({ value, options, loading, onChange, groupTitle = 'Ports of loading' }: { value: string; options: MasterOpt[]; loading?: boolean; onChange: (v: string) => void; groupTitle?: string }) {
   const opts = useMemo(() => options.map(o => {
     const [code, ...rest] = o.label.split(' – ');
     return rest.length ? { value: o.value, title: rest.join(' – '), code, icon: ANCHOR } : { value: o.value, title: o.label, icon: ANCHOR };
@@ -66,7 +67,7 @@ function QpiPortPicker({ value, options, loading, onChange }: { value: string; o
       onChange={(v) => onChange(v[0] ?? '')}
       loading={loading}
       placeholder="Select port"
-      groupTitle="Ports of loading"
+      groupTitle={groupTitle}
       noun="port"
       searchPlaceholder="Search by port code or name…"
     />
@@ -430,8 +431,13 @@ export function BasicForm(props: {
             />
           </MasterField>
           <MasterField label="Port of Discharge" required error={errorOf('portOfDischarge')}>
-            <MasterInput value={form.portOfDischarge} maxLength={128} placeholder="Port of discharge"
-              onChange={(e) => set('portOfDischarge', e.target.value)} />
+            <QpiPortPicker
+              value={form.portOfDischarge}
+              loading={masters.loading}
+              groupTitle="Ports of discharge"
+              options={withCurrent(masters.dischargePorts, form.portOfDischarge)}
+              onChange={(v) => set('portOfDischarge', v)}
+            />
           </MasterField>
           <MasterField label="Final Destination" required error={errorOf('finalDestination')}>
             <MasterInput value={form.finalDestination} maxLength={100} placeholder="City, Country"
