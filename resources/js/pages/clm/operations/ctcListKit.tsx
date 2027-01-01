@@ -116,10 +116,12 @@ export const sentStamp = (iso?: string | null): string | undefined => {
   return `${part({ day: '2-digit', month: 'short', year: 'numeric' })} ${part({ hour: '2-digit', minute: '2-digit', hour12: false })}`;
 };
 
-export function useDetail(dbId: number) {
-  const [detail, setDetail] = useState<Detail | null>(null);
+/** The contract detail; `initial` (already loaded by the list, whose button showed the spinner) skips the fetch. */
+export function useDetail(dbId: number, initial?: Detail | null) {
+  const [detail, setDetail] = useState<Detail | null>(initial ?? null);
   const [error, setError] = useState('');
   useEffect(() => {
+    if (initial) return;
     let alive = true;
     api.get<{ data?: Detail }>(`/clm/ctc-contracts/${dbId}`)
       .then(({ data }) => { if (alive) setDetail(data?.data ?? {}); })

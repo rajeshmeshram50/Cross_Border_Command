@@ -3,10 +3,12 @@ import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterIcon, MkClip } f
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
 import { clmBlobProblem } from '../shared/clmShared';
-import { IC, dashDate, fromIso, saveBlob, sentStamp, useDetail, CtcDownloadMenu, type Party } from './ctcListKit';
+import { IC, dashDate, fromIso, saveBlob, sentStamp, useDetail, CtcDownloadMenu, type Party, type Detail } from './ctcListKit';
 import './ctc.css';
 
 export type CtcViewPopupProps = {
+  /** The contract detail already loaded by the list (its View button showed the spinner); fetched here when missing. */
+  preloaded?: Detail | null;
   code: string;
   title: string;
   dbId: number;
@@ -87,7 +89,7 @@ const partyHtml = (p: Party, i: number): string => {
 
 export default function CtcViewPopup(p: CtcViewPopupProps) {
   const toast = useToast();
-  const { detail, error } = useDetail(p.dbId);
+  const { detail, error } = useDetail(p.dbId, p.preloaded);
   const [menu, setMenu] = useState<{ left: number; top: number } | null>(null);
   const [busy, setBusy] = useState(false);
 

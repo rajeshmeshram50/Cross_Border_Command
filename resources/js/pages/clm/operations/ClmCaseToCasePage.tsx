@@ -29,7 +29,7 @@ import CtcClarificationDrawer from './CtcClarificationDrawer';
 import CtcViewPopup from './CtcViewPopup';
 import './ctc.css';
 
-type Row = CtcContract & { dbId?: number; declined?: boolean; cpDeclined?: boolean };
+type Row = CtcContract & { dbId?: number; declined?: boolean; cpDeclined?: boolean; counterparties?: { code?: string | null; referredAs?: string | null }[] };
 type TabKey = 'all' | 'pend' | 'rej' | 'dec' | 'sgn';
 type Lifecycle = { code: string; title: string; dbId: number; stage: number; versions: CtcVersion[]; signers: CtcSigner[]; approvers: CtcLogApprover[]; signatureRequestId: number | null };
 type ClarFor = { row: Row; approver?: string; createdBy?: string; list: Clarification[]; notes: NonNullable<Detail['notes']>; approvers: Approver[]; version?: number; sentAt?: string };
@@ -69,9 +69,15 @@ export default function ClmCaseToCasePage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [rpp, setRpp] = useState(PER_PAGE);
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<Row | null>(null);
-  const [busy, setBusy] = useState<{ id: string; kind: 'ver' | 'log' | 'dl' | 'cert' | 'clar' } | null>(null);
+  /* ?edit=<id> (Edit from Agreements We Sent): the form opens straight away, not after the list loads. It loads the
+     contract itself by its id (code, title, type and the rest), so a stub row with the id is enough. */
+  const editParam = Number(new URLSearchParams(window.location.search).get('edit')) || 0;
+  const [formOpen, setFormOpen] = useState(editParam > 0);
+  const [editing, setEditing] = useState<Row | null>(() => (editParam > 0
+    ? { ...({ id: '', title: '', type: '', cp: [], org: '', stage: 1, status: 'inprogress', date: '', effDate: '', endDate: '', createdBy: '', approval: 'pending', cpSignedDate: '' } as unknown as Row), dbId: editParam }
+    : null));
+  const [busy, setBusy] = useState<{ id: string; kind: 'ver' | 'log' | 'dl' | 'cert' | 'clar' | 'view' } | null>(null);
+  const [viewDetail, setViewDetail] = useState<Detail | null>(null);
   const [cpsFor, setCpsFor] = useState<Row | null>(null);
   const [viewFor, setViewFor] = useState<Row | null>(null);
   const [clarFor, setClarFor] = useState<ClarFor | null>(null);
@@ -94,17 +100,22 @@ export default function ClmCaseToCasePage() {
   const backTo = useRef<string | null>(null);
   useEffect(() => {
     const editId = searchParams.get('edit');
-    if (!editId || loading) return;
-    const target = rows.find(r => String(r.dbId) === editId);
-    if (target) { setEditing(target); setFormOpen(true); backTo.current = searchParams.get('back') === 'sent' ? '/clm/agreements-sent' : null; }
+    if (!editId) return;
+    const id = Number(editId) || 0;
+    if (id > 0) {
+      setEditing(cur => (cur?.dbId === id ? cur : { ...(cur ?? ({} as Row)), dbId: id }));
+      setFormOpen(true);
+      backTo.current = searchParams.get('back') === 'sent' ? '/clm/agreements-sent' : null;
+    }
     searchParams.delete('edit');
     searchParams.delete('back');
     setSearchParams(searchParams, { replace: true });
-  }, [loading, rows, searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams]);
 
   const q = search.trim().toLowerCase();
   const matched = useMemo(() => (!q ? rows : rows.filter(r => {
-    const hay = [r.id, r.title, r.type, r.type ? typeCodes[r.type.trim().toLowerCase()] : '', r.org, r.createdBy, ...(r.cpLabeled ?? r.cp ?? []), dateSearchText(r.date)].join(' ').toLowerCase();
+    const hay = [r.id, r.title, r.type, r.type ? typeCodes[r.type.trim().toLowerCase()] : '', r.org, r.createdBy, ...(r.cpLabeled ?? r.cp ?? []),
+      ...(r.counterparties ?? []).flatMap(c => [c.code, c.referredAs]), dateSearchText(r.date)].join(' ').toLowerCase();
     return q.split(/\s+/).every(w => hay.includes(w));
   })), [rows, q, typeCodes]);
 
@@ -174,6 +185,19 @@ export default function ClmCaseToCasePage() {
     row: r, approver: d.primary_approver_name ?? undefined, createdBy: d.created_by_name ?? r.createdBy,
     list: d.clarifications ?? [], notes: d.notes ?? [], approvers: d.approvers ?? [], sentAt: sentStamp(d.submitted_at), version: d.versions?.length ? Math.max(...d.versions.map(v => Number(v.v) || 0)) || undefined : undefined,
   });
+  /* View: the button spins while the contract loads, then the popup opens with it (as Version History, Activity Logs). */
+  const openView = async (r: Row) => {
+    if (!r.dbId || busy) return;
+    setBusy({ id: r.id, kind: 'view' });
+    try {
+      setViewDetail(await detailOf(r));
+      setViewFor(r);
+    } catch (e) {
+      toast.error('Could not load', clmApiProblem(e, 'Failed to fetch the contract.'));
+    } finally {
+      setBusy(null);
+    }
+  };
   const openClar = async (r: Row) => {
     if (!r.dbId || busy) return;
     setBusy({ id: r.id, kind: 'clar' });
@@ -311,7 +335,7 @@ export default function ClmCaseToCasePage() {
         const locked = signed;
         const x = r.dbId ? extra[r.dbId] : undefined;
         const frozen = busy !== null;
-        const is = (k: 'ver' | 'log' | 'dl' | 'cert' | 'clar') => busy?.id === r.id && busy.kind === k;
+        const is = (k: 'ver' | 'log' | 'dl' | 'cert' | 'clar' | 'view') => busy?.id === r.id && busy.kind === k;
         const editLabel = locked
           ? 'Edit Contract · signed by the counterparty — signed contracts are locked and cannot be edited'
           : 'Edit Contract';
@@ -325,7 +349,7 @@ export default function ClmCaseToCasePage() {
                 if (locked) { toast.info(`${r.id} cannot be edited`, 'It is signed by all parties. Signed contracts are locked.'); return; }
                 setEditing(r); setFormOpen(true);
               }} />
-            <MkAction soft icon={MasterIcon.eye()} label="View Contract" disabled={!r.dbId || frozen} onClick={() => setViewFor(r)} />
+            <MkAction soft icon={MasterIcon.eye()} label="View Contract" busy={is('view')} disabled={!r.dbId || (frozen && !is('view'))} onClick={() => void openView(r)} />
             <span className="aws-clar">
               <MkAction soft icon={IC.chat} label={clarLabel} busy={is('clar')} disabled={!isSent(r) || (frozen && !is('clar'))} onClick={() => void openClar(r)} />
               {!!x?.clarWait && <em>{x.clarWait}</em>}
@@ -405,7 +429,7 @@ export default function ClmCaseToCasePage() {
         <CtcCounterpartiesPopup code={cpsFor.id} title={cpsFor.title} dbId={cpsFor.dbId} names={cpsFor.cp} labeled={cpsFor.cpLabeled} onClose={() => setCpsFor(null)} />
       )}
       {viewFor?.dbId && (
-        <CtcViewPopup code={viewFor.id} title={viewFor.title} dbId={viewFor.dbId} type={viewFor.type}
+        <CtcViewPopup preloaded={viewDetail} code={viewFor.id} title={viewFor.title} dbId={viewFor.dbId} type={viewFor.type}
           typeCode={viewFor.type ? typeCodes[viewFor.type.trim().toLowerCase()] : undefined}
           from={viewFor.effDate} to={viewFor.endDate} org={viewFor.org} createdBy={viewFor.createdBy}
           onShare={() => { const r = viewFor; setViewFor(null); void openClar(r); }}
@@ -421,7 +445,7 @@ export default function ClmCaseToCasePage() {
           from={clarFor.row.effDate} to={clarFor.row.endDate} sent={clarFor.sentAt ?? clarFor.row.date}
           approvers={clarFor.approvers} createdBy={clarFor.createdBy} me={user?.name}
           clarifications={clarFor.list} notes={clarFor.notes} canSend={clarFor.list.some(c => !c.response)}
-          onSend={respond} onNote={clarFor.row.approval === 'approved' || clarFor.row.approval === 'rejected' ? undefined : note} onView={() => setViewFor(clarFor.row)} onClose={() => setClarFor(null)} />
+          onSend={respond} onNote={clarFor.row.approval === 'approved' || clarFor.row.approval === 'rejected' ? undefined : note} onView={() => { setViewDetail(null); setViewFor(clarFor.row); }} onClose={() => setClarFor(null)} />
       )}
       {verFor && <CtcVersionsPopup code={verFor.code} dbId={verFor.dbId} versions={verFor.versions} loading={lifeLoading} onClose={closeLife} />}
       {logFor && (
