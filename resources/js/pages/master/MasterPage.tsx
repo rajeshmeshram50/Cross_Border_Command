@@ -1307,7 +1307,7 @@ function MasterPageInner({
       cols.push({
         key: '__created', label: 'Created By', width: 280, grow: cfg.growCol === '__created', align: 'left',
         render: row => row?.creator_name || row?.created_at
-          ? <MkPerson title={String(row?.creator_name || 'System')} maxChars={20}>{mpDate(row?.created_at) && <MkLine teal>{mpDate(row?.created_at)}</MkLine>}</MkPerson>
+          ? <MkPerson title={String(row?.creator_name || 'System')} maxChars={34}>{mpDate(row?.created_at) && <MkLine teal>{mpDate(row?.created_at)}</MkLine>}</MkPerson>
           : <MkDash />,
       });
     } else ownershipCols.forEach(o => {
