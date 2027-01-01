@@ -149,7 +149,7 @@
 
 .qpi-root .mk-entity .mk-row { gap: 8px; }
 .qpi-root .mk-entity .mk-body > .mk-row { max-width: 100%; }
-.qpi-root .mk-entity .mk-row > .mk-tag { flex: none; }
+.qpi-root .mk-entity .mk-row > .mk-tag { flex: none; height: 20px; line-height: 18px; }
 .qpi-root .mk-entity .mk-row > .mk-line { min-width: 0; }
 .qpi-loc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
