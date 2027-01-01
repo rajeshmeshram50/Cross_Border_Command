@@ -79,6 +79,16 @@ export type MasterConfig = {
   data: any[];
   kpis?: KpiDef[];
   kpiFields?: string[];
+  /** List column shown as the name cell (icon + title); default: the first column unless it is code / status. */
+  entityCol?: string;
+  /** List column widths by field name (default 130 for code, 160 for the rest). */
+  colW?: Record<string, number>;
+  /** List column that takes the spare width (a field name, or '__created' for the combined created column); default: the name cell. */
+  growCol?: string;
+  /** One "Created By / Created Date" column instead of Created By and Created Date. */
+  createdCombined?: boolean;
+  /** Row action buttons to show (the Active / Inactive switch is kept); default: all. */
+  rowActions?: ('edit' | 'view' | 'delete' | 'audit')[];
 };
 
 export function normalizeOpts(opts: FieldOption[] | undefined): { value: string; label: string }[] {
@@ -440,32 +450,20 @@ const C: Record<string, MasterConfig> = {
       { n: 'address', l: 'Address', t: 'textarea', p: 'Port address', full: true },
       { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
     ],
-    cols: ['name', 'code', 'status'],
-    colL: ['Port Name', 'Port Code', 'Status'],
+    // List order: Sr. No, Port Code, Port Name, Port Address, Created By / Created Date, Actions (Edit + status switch).
+    cols: ['code', 'name', 'address', 'status'],
+    colL: ['Port Code', 'Port Name', 'Port Address', 'Status'],
+    entityCol: 'name',
+    colW: { code: 240, name: 340, address: 360 },
+    growCol: 'address',
+    createdCombined: true,
+    rowActions: ['edit'],
     uFields: ['code'],
     data: [
       { id: 1, name: 'Chennai Port', code: 'INMAA', address: 'Chennai Port Trust, Chennai - 600001', status: 'Active' },
       { id: 2, name: 'Jawaharlal Nehru Port', code: 'INNSA', address: 'JNPT, Nhava Sheva, Mumbai', status: 'Active' },
       { id: 3, name: 'Mundra Port', code: 'INMUN', address: 'Mundra, Kutch, Gujarat', status: 'Active' },
     ],
-  },
-
-  port_of_discharge: {
-    key: 'port_of_discharge', slug: 'port_of_discharge', title: 'Ports of Discharge', titleSingular: 'Port of Discharge',
-    icon: 'ri-ship-line', iconColor: 'primary', iconBg: 'primary',
-    desc: 'Destination ports on packing lists & shipping docs',
-    cat: 'Shipment & Export Masters',
-    fields: [
-      { n: 'name', l: 'Port Name', t: 'text', r: true, p: 'e.g. Port Jebel Ali' },
-      { n: 'code', l: 'Port Code', t: 'text', r: true, p: 'e.g. AEJEA' },
-      { n: 'country_id', l: 'Country', t: 'select', r: true, ref: 'countries', refL: 'name', refRow: 'country' },
-      { n: 'city', l: 'City', t: 'text', p: 'Port city' },
-      { n: 'status', l: 'Status', t: 'select', r: true, opts: ['Active', 'Inactive'] },
-    ],
-    cols: ['name', 'code', 'country_id', 'city', 'status'],
-    colL: ['Port Name', 'Code', 'Country', 'City', 'Status'],
-    uFields: ['code'],
-    data: [{ id: 1, name: 'Port Jebel Ali', code: 'AEJEA', country_id: 7, city: 'Dubai', status: 'Active' }],
   },
 
   segments: {
