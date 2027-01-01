@@ -1407,6 +1407,10 @@ function MasterPageInner({
     const active = searchMatched.filter(r => tabStatusOf(r) === 'active').length;
     return { all: searchMatched.length, active, inactive: searchMatched.length - active };
   }, [records, searchMatched, serverPaged, serverCounts, totalRows]);
+  // Empty list message: from the typed search and the tab, not from whether the master has records at all
+  // (an empty Inactive tab said "No … match your search" with the search cleared).
+  const emptyKind: 'search' | 'tab' | 'none' = searchInput.trim() ? 'search'
+    : hasStatus && statusTab !== 'all' && statusCounts.all > 0 ? 'tab' : 'none';
 
   const closeForm = () => { setModalOpen(false); quick?.onClose(); };
   // A quick-add opened with a className: its dropdown menus carry "<className>-menu" (they open in <body>).
@@ -1588,10 +1592,12 @@ function MasterPageInner({
             <MpTableSkeleton columns={columns} rows={Math.max(1, Math.min(perPage, pageRows.length || 8))} />
           ) : pageRows.length === 0 ? (
             <MasterListEmpty icon={<i className={cfg.icon} />}
-              title={records.length === 0 ? `No ${cfg.title.toLowerCase()} yet` : `No ${cfg.title.toLowerCase()} match your search`}>
-              {records.length === 0
-                ? (caps.add ? <>Use Add {singular} to create the first one.</> : null)
-                : <>Try a different search or tab.</>}
+              title={emptyKind === 'search' ? `No ${cfg.title.toLowerCase()} match your search`
+                : emptyKind === 'tab' ? `No ${statusTab} ${cfg.title.toLowerCase()}`
+                : `No ${cfg.title.toLowerCase()} yet`}>
+              {emptyKind === 'search' ? <>Try a different search or tab.</>
+                : emptyKind === 'tab' ? <>All {cfg.title.toLowerCase()} are {statusTab === 'inactive' ? 'active' : 'inactive'} right now.</>
+                : (caps.add ? <>Use Add {singular} to create the first one.</> : null)}
             </MasterListEmpty>
           ) : (
             <MasterTable
