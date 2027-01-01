@@ -26,12 +26,14 @@ import {
   CtcCounterpartiesPopup,
   type RowExtra, type SegState, type Detail, type Approver,
 } from './ctcListKit';
-import CtcClarificationDrawer, { chatUnseen, markChatSeen } from './CtcClarificationDrawer';
+import CtcClarificationDrawer, { markCtcChatRead } from './CtcClarificationDrawer';
 import CtcViewPopup from './CtcViewPopup';
 import './ctc.css';
 
 type Row = CtcContract & { dbId?: number; declined?: boolean; cpDeclined?: boolean; counterparties?: { code?: string | null; referredAs?: string | null }[];
-  lastMessageAt?: string | null; clarCount?: number; clarOpen?: number; noteCount?: number };
+  lastMessageAt?: string | null; clarCount?: number; clarOpen?: number; noteCount?: number;
+  /** Approvers' clarifications and notes not yet seen by me (Share Response badge). */
+  unreadCount?: number };
 type TabKey = 'all' | 'pend' | 'rej' | 'dec' | 'sgn';
 type Lifecycle = { code: string; title: string; dbId: number; stage: number; versions: CtcVersion[]; signers: CtcSigner[]; approvers: CtcLogApprover[]; signatureRequestId: number | null };
 type ClarFor = { row: Row; approver?: string; createdBy?: string; list: Clarification[]; notes: NonNullable<Detail['notes']>; approvers: Approver[]; version?: number; sentAt?: string };
@@ -149,9 +151,12 @@ export default function ClmCaseToCasePage() {
   // A row is read again when its chat changes, so the Share Response count follows new messages.
   const extra = useCtcExtras(pg.slice.map(r => r.dbId ?? 0),
     Object.fromEntries(pg.slice.map(r => [r.dbId ?? 0, `${r.lastMessageAt ?? ''}|${r.clarCount ?? ''}|${r.clarOpen ?? ''}|${r.noteCount ?? ''}`])));
-  // Opening the chat marks its messages seen: the badge then counts only what comes after.
-  const [, setSeenTick] = useState(0);
-  const seen = (items: { clarifications?: unknown[]; notes?: unknown[] } | undefined, dbId?: number) => { markChatSeen(items, user?.id, dbId); setSeenTick(t => t + 1); };
+  // Opening the chat marks it read: the badge (unreadCount) clears until a new message comes.
+  const seen = (dbId?: number) => {
+    if (!dbId) return;
+    setRows(p => p.map(x => (x.dbId === dbId ? { ...x, unreadCount: 0 } : x)));
+    void markCtcChatRead(dbId).catch(() => { /* the count stays until the next list load */ });
+  };
   useEffect(() => { setKnown(prev => ({ ...prev, ...extra })); }, [extra]);
 
   const tabs = TABS.map(x => ({ ...x, count: loading ? null : matched.filter(r => inTab(r, x.key)).length }));
@@ -227,7 +232,7 @@ export default function ClmCaseToCasePage() {
     try {
       const d = await detailOf(r);
       setClarFor(clarOf(r, d));
-      seen({ clarifications: d.clarifications ?? [], notes: d.notes ?? [] }, r.dbId);
+      seen(r.dbId);
     } catch (e) {
       toast.error('Could not load', clmApiProblem(e, 'Failed to fetch the clarifications.'));
     } finally {
@@ -376,7 +381,7 @@ export default function ClmCaseToCasePage() {
             <MkAction soft icon={MasterIcon.eye()} label="View Contract" busy={is('view')} disabled={!r.dbId || (frozen && !is('view'))} onClick={() => void openView(r)} />
             <span className="aws-clar">
               <MkAction soft icon={IC.chat} label={clarLabel} busy={is('clar')} disabled={!isSent(r) || (frozen && !is('clar'))} onClick={() => void openClar(r)} />
-              {(() => { const u = chatUnseen('owner', x?.chat, user?.id, r.dbId, user?.email); return u > 0 && <em>{u}</em>; })()}
+              {!!r.unreadCount && <em>{r.unreadCount}</em>}
             </span>
             <MkAction soft icon={IC.history} label={x?.version ? `Document Versions History · ${x.version} version${x.version === 1 ? '' : 's'}` : 'Document Versions History'}
               busy={is('ver')} disabled={!r.dbId || (frozen && !is('ver'))} onClick={() => void lifecycle(r, 'ver')} />
@@ -469,7 +474,7 @@ export default function ClmCaseToCasePage() {
           from={clarFor.row.effDate} to={clarFor.row.endDate} sent={clarFor.sentAt ?? clarFor.row.date}
           approvers={clarFor.approvers} createdBy={clarFor.createdBy} me={user?.name}
           clarifications={clarFor.list} notes={clarFor.notes} canSend={clarFor.list.some(c => !c.response)}
-          onSend={respond} onNote={clarFor.row.approval === 'approved' || clarFor.row.approval === 'rejected' ? undefined : note} onView={() => { setViewDetail(null); setViewFor(clarFor.row); }} onClose={() => { seen({ clarifications: clarFor.list, notes: clarFor.notes }, clarFor.row.dbId); setClarFor(null); }} />
+          onSend={respond} onNote={clarFor.row.approval === 'approved' || clarFor.row.approval === 'rejected' ? undefined : note} onView={() => { setViewDetail(null); setViewFor(clarFor.row); }} onClose={() => { seen(clarFor.row.dbId); setClarFor(null); }} />
       )}
       {verFor && <CtcVersionsPopup code={verFor.code} dbId={verFor.dbId} versions={verFor.versions} loading={lifeLoading} onClose={closeLife} />}
       {logFor && (

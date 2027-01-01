@@ -449,6 +449,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'tenant'])->group(function () 
     Route::post  ('/clm/ctc-contracts/{id}/clarifications/{cid}/resolve', [\App\Http\Controllers\Api\CtcContractController::class, 'resolveClarification'])->whereNumber('id')->whereNumber('cid');
     Route::get   ('/clm/ctc-contracts/{id}/timeline', [\App\Http\Controllers\Api\CtcContractController::class, 'timelineIndex'])->whereNumber('id');
     Route::get   ('/clm/ctc-contracts/{id}/messages', [\App\Http\Controllers\Api\CtcContractController::class, 'messagesIndex'])->whereNumber('id');
+    Route::post  ('/clm/ctc-contracts/{id}/messages/read', [\App\Http\Controllers\Api\CtcContractController::class, 'markChatRead'])->whereNumber('id');
     Route::post  ('/clm/ctc-contracts/{id}/resubmit',          [\App\Http\Controllers\Api\CtcContractController::class, 'resubmit'])->whereNumber('id');
     Route::post  ('/clm/ctc-contracts/{id}/send-for-signing',  [\App\Http\Controllers\Api\CtcContractController::class, 'sendForSigning'])->whereNumber('id');
     Route::post  ('/clm/ctc-contracts/{id}/record-signature',  [\App\Http\Controllers\Api\CtcContractController::class, 'recordSignature'])->whereNumber('id');

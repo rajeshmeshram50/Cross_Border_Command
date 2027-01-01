@@ -38,8 +38,6 @@ export type RowExtra = {
   referred?: string; code?: string; version?: number; round?: number; rejectedRounds?: number;
   names?: string[]; labeled?: string[]; org?: string; type?: string; effDate?: string; endDate?: string;
   approvers?: Approver[]; signers?: { name: string; state: SegState }[]; declined?: boolean; clarN?: number; clarWait?: number; sentAt?: string;
-  /** Clarifications and notes, for the Share Response unseen count. */
-  chat?: { clarifications?: unknown[]; notes?: unknown[] };
 };
 export type SegState = 'ok' | 'x' | 'p' | 'c' | 'n';
 type RowBasics = { type?: string; cp?: string[]; cpLabeled?: string[]; org?: string; effDate?: string; endDate?: string };
@@ -187,7 +185,6 @@ export function useCtcExtras(ids: number[], stamps?: Record<number, string>): Re
               signers: (d.signing_recipients ?? []).map(s => ({ name: s.name ?? 'Signer', state: (s.signed ? 'ok' : s.declined ? 'x' : 'p') as SegState })),
               declined: !!d.signature_declined_at || (d.signing_recipients ?? []).some(s => !!s.declined),
               clarN: (d.clarifications ?? []).length, clarWait: (d.clarifications ?? []).filter(q => !q.response).length,
-              chat: { clarifications: d.clarifications ?? [], notes: d.notes ?? [] },
               referred: cps[0]?.referred, code: cps[0]?.source_id, sentAt: sentStamp(d.submitted_at),
               /* Contract V-number = drafts sent for review (as the form and Version History count them); the
                  history also logs every decision (approved / rejected / sent for signing) as its own entry. */

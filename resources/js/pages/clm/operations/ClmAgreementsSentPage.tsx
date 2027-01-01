@@ -20,13 +20,15 @@ import {
   CtcTypeCell, CtcPartyCell, CtcOrgCell, CtcTermCell, CtcApprovalBar, CtcCounterpartiesPopup, CtcApproversPopup, CtcDownloadMenu,
   type Approver, type Detail,
 } from './ctcListKit';
-import CtcClarificationDrawer, { type CtcNote, fetchCtcMessages, chatUnseen, markChatSeen } from './CtcClarificationDrawer';
+import CtcClarificationDrawer, { type CtcNote, fetchCtcMessages, markCtcChatRead } from './CtcClarificationDrawer';
 import CtcDocPreview from './CtcDocPreview';
 import './ctc.css';
 
 type SentRow = AwsContract & {
   dbId: number; approver: string; clarifications: Clarification[]; notes?: CtcNote[]; rejReason?: string; expDate: string;
   approvers?: Approver[]; approvedCount?: number; approverCount?: number;
+  /** Messages from the approvers not yet seen by me (Share Response badge). */
+  unreadCount?: number;
   type?: string; typeCode?: string; agreementTypeCode?: string | null; version?: number;
   /** ISO time the contract was sent for approval (IST offset). */
   submittedAt?: string | null;
@@ -208,10 +210,14 @@ export default function ClmAgreementsSentPage() {
      (if the fetch fails the drawer still opens and loads the chat itself). */
   const [clarBusy, setClarBusy] = useState<string | null>(null);
   const [clarPre, setClarPre] = useState<unknown>(undefined);
-  // Opening the chat marks its messages seen: the badge then counts only what comes after.
-  const [, setSeenTick] = useState(0);
-  const seen = (r: { dbId?: number } | null | undefined) => { if (r) { markChatSeen(r as never, user?.id, r.dbId); setSeenTick(t => t + 1); } };
-  const unseenOf = (r: { dbId?: number }) => chatUnseen('owner', r as never, user?.id, r.dbId, user?.email);
+  // Opening the chat marks it read: the badge (unreadCount) clears until a new message comes.
+  const seen = (r: { dbId?: number } | null | undefined) => {
+    if (!r?.dbId) return;
+    const id = r.dbId;
+    setRows(p => p.map(x => (x.dbId === id ? { ...x, unreadCount: 0 } : x)));
+    void markCtcChatRead(id).catch(() => { /* the count stays until the next list load */ });
+  };
+  const unseenOf = (r: { unreadCount?: number }) => r.unreadCount ?? 0;
   const openClar = async (r: { id: string; dbId?: number }) => {
     if (clarBusy) return;
     if (!r.dbId) { setClarPre(undefined); setClarId(r.id); return; }
@@ -279,7 +285,7 @@ export default function ClmAgreementsSentPage() {
               }} />
             <MkAction soft icon={MasterIcon.eye()} label="View Contract" onClick={() => setViewFor(r)} />
             <span className="aws-clar">
-              <MkAction soft icon={IC.chat} label={clarLabel} busy={clarBusy === r.id} disabled={(!n && !noteOnly) || (!!clarBusy && clarBusy !== r.id)} onClick={() => void openClar(r)} />
+              <MkAction soft icon={IC.chat} label={clarLabel} busy={clarBusy === r.id} disabled={(!n && !noteOnly && !(r.notes ?? []).length && !unseenOf(r)) || (!!clarBusy && clarBusy !== r.id)} onClick={() => void openClar(r)} />
               {unseenOf(r) > 0 && <em>{unseenOf(r)}</em>}
             </span>
             <span onClickCapture={(e) => {

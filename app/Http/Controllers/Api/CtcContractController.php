@@ -914,7 +914,7 @@ class CtcContractController extends Controller
                 count(*) filter (where approval_status is distinct from 'rejected' and stage < 4 and status is distinct from 'signed') as inprogress")
             ->first();
 
-        return $this->listReply($request, $base, $tab, fn ($q) => array_map('intval', $counts($q)), fn ($c) => $this->shapeList($c));
+        return $this->listReply($request, $base, $tab, fn ($q) => array_map('intval', $counts($q)), fn ($c) => $this->shapeList($c) + ['unreadCount' => $this->unreadFor($c, $user, 'owner')]);
     }
 
     public function sentIndex(Request $request)
@@ -941,7 +941,7 @@ class CtcContractController extends Controller
                 count(*) filter (where approval_status = 'clarification') as clarification,
                 count(*) filter (where cp_declined) as declined")->first());
 
-        return $this->listReply($request, $base, $tab, $counts, fn ($c) => $this->shapeSent($c));
+        return $this->listReply($request, $base, $tab, $counts, fn ($c) => $this->shapeSent($c) + ['unreadCount' => $this->unreadFor($c, $user, 'owner')]);
     }
 
     public function toApproveIndex(Request $request)
@@ -983,8 +983,62 @@ class CtcContractController extends Controller
             $out['meta'] = ['page' => $page, 'per_page' => $per, 'total' => $mine->count(), 'last_page' => max(1, (int) ceil($mine->count() / $per))];
             $mine = $mine->forPage($page, $per)->values();
         }
-        $out['data'] = $mine->map(fn ($x) => $this->shapeMyRound($x[0], $name, $x[1]))->values();
+        $out['data'] = $mine->map(fn ($x) => $this->shapeMyRound($x[0], $name, $x[1]) + ['unreadCount' => $this->unreadFor($x[0], $user, 'approver')])->values();
         return response()->json($out);
+    }
+
+    /* ── Share Response unread count ──
+       ctc_chat_reads keeps when each user last opened a contract's chat. Unread = messages after it, not the user's own:
+       drafter (C2C, Agreements We Sent): approvers' clarifications and notes; approver (Agreements To Approve):
+       the drafter's responses and notes. Never opened: every such message counts. */
+    private ?array $chatReads = null;
+
+    /** contract id => last read time of the signed-in user (one query per request). */
+    private function chatReadsFor(User $user): array
+    {
+        if ($this->chatReads !== null) return $this->chatReads;
+        return $this->chatReads = DB::table('ctc_chat_reads')
+            ->where('client_id', $user->client_id)->where('user_id', $user->id)
+            ->pluck('read_at', 'contract_id')
+            ->map(fn ($t) => \Illuminate\Support\Carbon::parse($t)->getTimestamp())->all();
+    }
+
+    private function unreadFor(CtcContract $c, User $user, string $role): int
+    {
+        $readAt = $this->chatReadsFor($user)[$c->id] ?? 0;
+        $me = strtolower(trim((string) $user->email));
+        $mine = fn ($email) => $me !== '' && strtolower(trim((string) $email)) === $me;
+        // A message without a readable time counts until the chat is opened once.
+        $after = function ($date) use ($readAt): bool {
+            $iso = $this->iso(is_string($date) ? $date : null);
+            $t = $iso ? strtotime($iso) : false;
+            return $t === false ? $readAt === 0 : $t > $readAt;
+        };
+        $n = 0;
+        foreach (array_filter($c->clarifications ?? [], 'is_array') as $q) {
+            if ($role === 'owner') {
+                if (!$mine($q['by_email'] ?? null) && $after($q['date'] ?? null)) $n++;
+            } elseif (trim((string) ($q['response'] ?? '')) !== '' && $after($q['response_date'] ?? null)) {
+                $n++;
+            }
+        }
+        foreach (array_filter($c->notes ?? [], 'is_array') as $x) {
+            if (!$mine($x['by_email'] ?? null) && $after($x['date'] ?? null)) $n++;
+        }
+        return $n;
+    }
+
+    /** POST {id}/messages/read: the signed-in user has seen the chat (called when it opens and when it closes). */
+    public function markChatRead(Request $request, int $id)
+    {
+        $row  = $this->findFor($request, $id);
+        $user = $request->user();
+        $now  = now();
+        DB::table('ctc_chat_reads')->upsert(
+            [['client_id' => $row->client_id, 'contract_id' => $row->id, 'user_id' => $user->id, 'read_at' => $now, 'created_at' => $now, 'updated_at' => $now]],
+            ['contract_id', 'user_id'], ['read_at', 'updated_at']
+        );
+        return response()->json(['status' => true, 'data' => ['readAt' => $now->setTimezone(self::DISPLAY_TZ)->toIso8601String(), 'unreadCount' => 0]]);
     }
 
     private function resolveOrgBranch(CtcContract $c): ?\App\Models\Branch

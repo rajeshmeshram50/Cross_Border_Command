@@ -62,34 +62,9 @@ type Item =
 
 const MAX = 2000;
 const PAGE = 10;
-/* Share Response badge: the messages from the other side that came after I last opened the chat.
-   Drafter (C2C, Agreements We Sent): approvers' clarifications and notes. Approver (Agreements To Approve):
-   the drafter's responses and notes. Opening the chat marks all of it seen (this browser, per user). */
-type ChatItems = { clarifications?: readonly unknown[] | null; notes?: readonly unknown[] | null };
-const seenKey = (uid: number | string, cid: number) => `ctc-chat-seen:${uid}:${cid}`;
-const stampOf = (s: unknown) => Date.parse(String(s ?? '')) || 1;
-const recOf = (x: unknown) => (x && typeof x === 'object' ? x as Record<string, unknown> : {});
-const seenAt = (uid: number | string, cid: number) => { try { return Number(localStorage.getItem(seenKey(uid, cid))) || 0; } catch { return 0; } };
-export function chatUnseen(role: 'owner' | 'approver', items: ChatItems | null | undefined, uid?: number | string | null, cid?: number | null, myEmail?: string | null): number {
-  if (!items || !uid || !cid) return 0;
-  const seen = seenAt(uid, cid);
-  const me = String(myEmail ?? '').trim().toLowerCase();
-  const mine = (e: unknown) => !!me && String(e ?? '').trim().toLowerCase() === me;
-  let n = 0;
-  for (const c of (items.clarifications ?? []).map(recOf)) {
-    if (role === 'owner') { if (!mine(c.by_email) && stampOf(c.date_iso) > seen) n++; }
-    else if (String(c.response ?? '').trim() && stampOf(c.response_date_iso) > seen) n++;
-  }
-  for (const x of (items.notes ?? []).map(recOf)) if (!mine(x.by_email) && stampOf(x.date_iso) > seen) n++;
-  return n;
-}
-export function markChatSeen(items: ChatItems | null | undefined, uid?: number | string | null, cid?: number | null): void {
-  if (!items || !uid || !cid) return;
-  let latest = 1;
-  for (const c of (items.clarifications ?? []).map(recOf)) latest = Math.max(latest, stampOf(c.date_iso), c.response ? stampOf(c.response_date_iso) : 1);
-  for (const x of (items.notes ?? []).map(recOf)) latest = Math.max(latest, stampOf(x.date_iso));
-  try { localStorage.setItem(seenKey(uid, cid), String(Math.max(seenAt(uid, cid), latest))); } catch { /* storage off: the badge just stays */ }
-}
+/* Share Response badge: each list row carries unreadCount, the messages from the other side after the user last
+   opened the chat. Opening (and closing) the chat marks it read, so the count clears until a new message comes. */
+export const markCtcChatRead = (contractId: number) => api.post(`/clm/ctc-contracts/${contractId}/messages/read`);
 
 /** Page 1 of the chat, for a list button to fetch while it shows its loader; pass the result as preloaded. */
 export const fetchCtcMessages = (contractId: number) => api.get(`/clm/ctc-contracts/${contractId}/messages`, { params: { page: 1, per_page: PAGE } });
