@@ -12,6 +12,7 @@ import { useToast } from '../../../../contexts/ToastContext';
 import { formatProductCode } from '../../../../utils/formatProductCode';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { coldChainPreset } from '../../../p2p/p2p-master-management/product-management/coldChain';
+import { HazardPill } from '../../../p2p/p2p-master-management/product-management/HazardPill';
 import { LeadTableSkeleton } from '../leadMeta';
 import { AMOUNT_MAX, QTY_RATE_MAX } from '../qpiFormModel';
 import '../salesOpportunities.css';
@@ -217,9 +218,7 @@ export function leadProductColumns<R extends LeadProductBase>(info: Map<number, 
       key: 'haz', label: 'Hazardous Status', width: 132, render: r => {
         const p = of(r);
         if (!p) return <MkDash />;
-        const haz = /^haz/i.test(p.haz_type ?? '');
-        const label = haz ? (p.haz_class?.name ? `Hazardous: ${p.haz_class.name}` : 'Hazardous') : 'Non Hazardous';
-        return <MkPill tone={haz ? 'amber' : 'green'} icon={haz ? MasterIcon.warning() : MasterIcon.check(11, 2.6)} title={label}><span>{label}</span></MkPill>;
+        return <HazardPill haz={/^haz/i.test(p.haz_type ?? '')} hazClass={p.haz_class?.name} />;
       },
     } as MasterColumn<R>,
     cold: {

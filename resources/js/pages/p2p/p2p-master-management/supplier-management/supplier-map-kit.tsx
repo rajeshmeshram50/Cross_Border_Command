@@ -13,6 +13,7 @@ import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
 import { formatProductCode } from '../../../../utils/formatProductCode';
 import type { ServiceBucket } from './serviceMapping';
 import { SVC_ICONS } from '../service-management/serviceIcons';
+import { HazardPill } from '../product-management/HazardPill';
 import { lazyPage } from '../../../../utils/lazyPage';
 import { S2_I, s2Ic } from '../../../sales/core-masters/customer/partyFormKit';
 
@@ -190,7 +191,6 @@ export const MAP_ROW_ICO = {
   box: MasterIcon.box(16, 2),
   tag: MasterIcon.tag(11),
   warn: MasterIcon.warning(),
-  ok: MasterIcon.check(11, 2.6),
   edit: MasterIcon.edit(null),
   bin: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></svg>,
   up: MasterIcon.upload(null),
@@ -235,10 +235,7 @@ export const productMapColumns = (ctx: { busy?: boolean; onEdit: (id: string) =>
       );
     } },
     { key: 'seg', label: 'Segment', width: 170, render: r => mapSegCell(r.segment ? r.segment.split(' · ')[0] : '', r.segmentCode, r.segmentReg) },
-    { key: 'haz', label: 'Hazardous Status', width: 150, render: r => (r.hazardous == null ? <MkDash />
-      : r.hazardous
-        ? <MkPill tone="amber" icon={MAP_ROW_ICO.warn}>{`Hazardous${r.hazardClass ? `: ${r.hazardClass}` : ''}`}</MkPill>
-        : <MkPill tone="green" icon={MAP_ROW_ICO.ok}>Non Hazardous</MkPill>) },
+    { key: 'haz', label: 'Hazardous Status', width: 150, render: r => (r.hazardous == null ? <MkDash /> : <HazardPill haz={r.hazardous} hazClass={r.hazardClass} />) },
     { key: 'uom', label: 'UOM', width: 70, render: r => mapUomCell(r.uom) },
     { key: 'price', label: 'Price', width: 100, render: r => <span className="sup-map-amt">{money(r.purchasePrice, r.currency)}</span> },
     { key: 'gst', label: 'GST (%)', width: 95, render: r => (isForeign(r.currency) ? <MkPill tone="grey">No GST</MkPill> : mapGstCell(r.gstPercentage, r.gstAmount)) },
