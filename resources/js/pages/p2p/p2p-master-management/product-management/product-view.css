@@ -374,7 +374,7 @@
   box-shadow: 0 4px 12px -8px rgba(8, 60, 80, .5);
 }
 .pvx-qty button { flex: 0 0 auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: #ecfeff; color: #0e7490; font-size: 15px; font-weight: 700; line-height: 1; cursor: pointer; }
-.pvx-qty button:hover { background: #cffafe; }
+.pvx-qty button:hover { background: #0891b2; color: #fff; }
 .pvx-qty input { width: 34px; min-width: 0; border: 0; outline: 0; background: transparent; text-align: center; font-family: inherit; font-size: 13px; font-weight: 700; color: #0c2c3a; }
 .pvx-cart {
   height: 40px;
@@ -567,6 +567,7 @@
 [data-bs-theme="dark"] .pvx-qty,
 [data-bs-theme="dark"] .pvx-wish { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .25); }
 [data-bs-theme="dark"] .pvx-qty button { background: rgba(8, 145, 178, .2); color: #67e8f9; }
+[data-bs-theme="dark"] .pvx-qty button:hover { background: #0891b2; color: #fff; }
 [data-bs-theme="dark"] .pvx-qty input { color: #e2e8f0; }
 [data-bs-theme="dark"] .pvx-wish { color: #67e8f9; }
 [data-bs-theme="dark"] .pvx-note { background: rgba(16, 185, 129, .12); color: #a7f3d0; }
