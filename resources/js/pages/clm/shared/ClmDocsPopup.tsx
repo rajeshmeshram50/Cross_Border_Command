@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../../api';
 import type { VaultData, VaultDoc, VaultStatus } from '../../sales/core-masters/customer/CustomerEvidenceVaultModal';
+import { withoutInactiveGaps } from '../../../components/evidence-vault/vaultTypes';
 
 /* ──────────────────────────────────────────────────────────────────────────
  * CLM → Buyer / Supplier Profile document popup.
@@ -206,7 +207,7 @@ export default function ClmDocsPopup({ open, onClose, category, ownerType, owner
   if (!open) return null;
 
   const meta = CATEGORY_META[category];
-  const items = vault ? itemsFor(vault, category) : [];
+  const items = vault ? itemsFor(withoutInactiveGaps(vault), category) : [];
   const verified = items.filter((i) => i.status === 'Verified' || i.status === 'Signed').length;
   const total = items.length;
   const noun = category === 'agr' ? 'agreements' : 'documents';

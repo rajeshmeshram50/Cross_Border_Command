@@ -1,13 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { MasterTable, type MasterColumn } from '../master-kit/MasterTable';
-import { MkBadge, MkCode, MkDash, MkFile, MkEntity, MkPill, MkSr } from '../master-kit/MasterCells';
+import { MkBadge, MkCode, MkDash, MkFile, MkEntity, MkLine, MkPill, MkSr } from '../master-kit/MasterCells';
 import TableFooter from '../ui/TableFooter';
 import Tooltip from '../ui/Tooltip';
 import ClmAuthListPopup, { splitList, type ClmAuthority } from '../../pages/clm/shared/ClmAuthListPopup';
 import { clmFetchAll } from '../../pages/clm/shared/clmShared';
 import { VAULT_POPUP_Z } from './vaultConfig';
 import { VaultEmpty } from './VaultEmpty';
-import type { VaultDoc, VaultStatus } from './vaultTypes';
+import { isInactiveVaultDoc, type VaultDoc, type VaultStatus } from './vaultTypes';
 import './evidence-vault.css';
 
 const PAGE_SIZE = 5;
@@ -96,7 +96,7 @@ export function VaultDocTable({ rows, authorityLabel, renderActions, onDownload,
 
   const columns: MasterColumn<VaultDoc>[] = [
     { key: 'sr', label: 'Sr. No', width: 56, render: (_, i) => <MkSr n={start + i + 1} /> },
-    { key: 'name', label: 'Document Name', width: 120, align: 'left', render: d => <span className="evv-doc__nm"><MkEntity title={d.name || '—'} fit /></span> },
+    { key: 'name', label: 'Document Name', width: 120, align: 'left', render: d => <span className="evv-doc__nm"><MkEntity title={d.name || '—'} fit>{isInactiveVaultDoc(d) && <MkLine>Inactive in CLM master</MkLine>}</MkEntity></span> },
     { key: 'num', label: 'License / Number', width: 128, align: 'left', render: d => (d.reference ? <Tooltip label={d.reference} disabled={d.reference.length <= NUM_FITS}><span className="evv-num"><MkCode code={d.reference} /></span></Tooltip> : <MkDash />) },
     { key: 'auth', label: authorityLabel, width: 144, align: 'left', render: d => <VaultAuthority doc={d} /> },
     { key: 'issue', label: 'Issue Date', width: 84, render: d => (d.issue_date ? <span className="evv-date">{d.issue_date}</span> : <span className="evv-na">N/A</span>) },
@@ -118,6 +118,7 @@ export function VaultDocTable({ rows, authorityLabel, renderActions, onDownload,
         columns={columns}
         rows={shown}
         rowKey={(d, i) => `${d.doc_code ?? d.db_id ?? 'doc'}-${start + i}`}
+        rowClassName={d => (isInactiveVaultDoc(d) ? 'evv-row-off' : undefined)}
         empty={empty}
       />
       {(rows.length > PAGE_SIZE || (alwaysFooter && rows.length > 0)) && (

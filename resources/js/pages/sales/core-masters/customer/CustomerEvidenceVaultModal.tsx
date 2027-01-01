@@ -22,6 +22,8 @@ import { VAULT_ICON } from '../../../../components/evidence-vault/vaultIcons';
 import { VaultFooter } from '../../../../components/evidence-vault/VaultFooter';
 import { VAULT_UNIT, VaultDocSection, vaultStatusPills } from '../../../../components/evidence-vault/VaultDocSection';
 import { VaultDocTable } from '../../../../components/evidence-vault/VaultDocTable';
+import { isInactiveVaultDoc, withoutInactiveGaps } from '../../../../components/evidence-vault/vaultTypes';
+import { INACTIVE_DOC_TIP } from './partyFormKit';
 import { VaultStdOverview } from '../../../../components/evidence-vault/VaultStdOverview';
 import { VaultSkeleton } from '../../../../components/evidence-vault/VaultSkeleton';
 import { VaultEmpty } from '../../../../components/evidence-vault/VaultEmpty';
@@ -141,6 +143,7 @@ export interface VaultDoc {
   doc_code?: string | null;
   requirement?: 'M' | 'O' | null;
   certificate_url?: string | null;
+  doc_status?: 'active' | 'inactive' | null;
 }
 
 export interface VaultShipmentDoc {
@@ -448,8 +451,7 @@ export default function CustomerEvidenceVaultModal({ open, customer, onClose, da
 
   const vault: VaultData | null = useMemo(() => {
     if (!customer) return null;
-    const base = data ?? vaultLive ?? EMPTY_VAULT;
-    if (!base) return null;
+    const base = withoutInactiveGaps(data ?? vaultLive ?? EMPTY_VAULT);
     const sigRows            = signatureRequestsToVaultDocs(signatureRows);
     const baseSegmentTd      = (base.trade_documents ?? []) as VaultDoc[];
     const mergedTd           = mergeTradeDocuments(baseSegmentTd as any, sigRows, 'buyer') as unknown as VaultDoc[];
@@ -912,7 +914,8 @@ export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, 
   const viewBlocked = lock.blocked(viewKey);
   const certBlocked = lock.blocked(certKey);
   const otherRunning = lock.blocked(rowKey);
-  const canReupload = !!ownerId && !!doc.doc_code;
+  const inactive = isInactiveVaultDoc(doc);
+  const canReupload = !!ownerId && !!doc.doc_code && !inactive;
   const hasFile = !!doc.attachment;
 
   const openFile = (url: string, key: string) => { lock.hold(key); window.open(url, '_blank', 'noopener'); };
@@ -955,7 +958,8 @@ export function VaultRowActions({ doc, partyName, ownerType, ownerId, category, 
     }
   };
 
-  const uploadLabel = !canReupload ? 'Save the record first'
+  const uploadLabel = inactive ? INACTIVE_DOC_TIP
+    : !canReupload ? 'Save the record first'
     : busy ? 'Uploading…'
     : otherRunning ? 'Another action is still running'
     : hasFile ? 'Re-upload (replace file)' : 'Upload';

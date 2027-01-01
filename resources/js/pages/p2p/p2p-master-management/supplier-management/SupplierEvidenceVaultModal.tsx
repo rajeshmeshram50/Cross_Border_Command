@@ -16,6 +16,7 @@ import { poDocumentApi } from '../../purchase-management/order/api/po-api';
 import { SegmentRefUploadPopup } from './AddVendorModal';
 import { SigningTrackerModal } from '../../../sales/opportunity-pipeline/SigningTrackerModal';
 import { isVaultDocUploaded, isVaultDocSigned } from './vaultCounts';
+import { withoutInactiveGaps } from '../../../../components/evidence-vault/vaultTypes';
 import { supplierSegItems, supplierTypeItems } from './supplierTypes';
 import { lazyPage } from '../../../../utils/lazyPage';
 import { VaultHeader, type VaultHeaderTile, type VaultRiskTone } from '../../../../components/evidence-vault/VaultHeader';
@@ -534,8 +535,7 @@ export default function SupplierEvidenceVaultModal({ open, supplier, onClose, da
   const vault: VaultData | null = useMemo(() => {
     if (!supplier) return null;
 
-    const base = data ?? vaultLive ?? EMPTY_VAULT;
-    if (!base) return null;
+    const base = withoutInactiveGaps(data ?? vaultLive ?? EMPTY_VAULT);
 
     const tradeSigRows       = signatureRequestsToVaultDocs(signatureRows.filter(r => (r.document_type ?? 'trade_doc') !== 'agreement'));
     const agrSigRows         = signatureRequestsToVaultDocs(signatureRows.filter(r => r.document_type === 'agreement'));

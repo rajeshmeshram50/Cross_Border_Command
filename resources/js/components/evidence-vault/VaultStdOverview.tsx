@@ -12,7 +12,7 @@ import { VAULT_ICON } from './vaultIcons';
 import { VaultFootChip } from './VaultFooter';
 import { VaultEmpty } from './VaultEmpty';
 import { VAULT_POPUP_Z } from './vaultConfig';
-import type { VaultDoc } from './vaultTypes';
+import { isInactiveVaultDoc, type VaultDoc } from './vaultTypes';
 import './evidence-vault.css';
 
 export type VaultStdCategory = 'dd' | 'kyc' | 'tl';
@@ -72,6 +72,7 @@ export function VaultStdOverview({ code, name, rows, renderActions, onClose }: {
       render: ({ doc }) => (
         <MkEntity title={doc.name || '—'} fit>
           {doc.reference && <MkLine teal>{doc.reference}</MkLine>}
+          {isInactiveVaultDoc(doc) && <MkLine>Inactive in CLM master</MkLine>}
         </MkEntity>
       ) },
     { key: 'cat', label: 'Category', width: 170, render: ({ cat }) => <span className={CATEGORY[cat].violet ? 'evv-cat is-violet' : 'evv-cat'}><MkPill tone={CATEGORY[cat].tone} type>{CATEGORY[cat].label}</MkPill></span> },
@@ -115,6 +116,7 @@ export function VaultStdOverview({ code, name, rows, renderActions, onClose }: {
             columns={columns}
             rows={shown}
             rowKey={({ doc, cat }, i) => `${cat}-${doc.doc_code ?? doc.db_id ?? 'doc'}-${start + i}`}
+            rowClassName={({ doc }) => (isInactiveVaultDoc(doc) ? 'evv-row-off' : undefined)}
             empty={<VaultEmpty title="No standard documents yet" />}
           />
         </MasterPopupTableBox>

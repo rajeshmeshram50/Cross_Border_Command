@@ -6,6 +6,7 @@ import TableFooter from '../../../components/ui/TableFooter';
 import Tooltip from '../../../components/ui/Tooltip';
 import { resolveFileUrl } from '../../../utils/resolveFileUrl';
 import SearchClear from '../../../components/ui/SearchClear';
+import { withoutInactiveGaps } from '../../../components/evidence-vault/vaultTypes';
 
 /* ─────────────────────────────────────────────────────────────────────────
  * CLM Command Center → Regulatory Defense File (RDF)
@@ -93,10 +94,10 @@ function VaultDrawer({ title, targets, onClose }: { title: string; targets: Vaul
       .then((res) => {
         if (!alive) return;
         const d = res.data?.data ?? {};
-        setData({
+        setData(withoutInactiveGaps({
           company_dd: d.company_dd ?? [], owner_kyc: d.owner_kyc ?? [],
           trade_licenses: d.trade_licenses ?? [], trade_documents: d.trade_documents ?? [],
-        });
+        }));
       })
       .catch(() => { if (alive) toast.error('Load failed', 'Could not load vault documents.'); })
       .finally(() => { if (alive) setLoading(false); });

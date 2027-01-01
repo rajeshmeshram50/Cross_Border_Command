@@ -32,6 +32,7 @@ export interface VaultDoc {
   doc_code?: string | null;
   requirement?: 'M' | 'O' | null;
   certificate_url?: string | null;
+  doc_status?: 'active' | 'inactive' | null;
 }
 
 export interface VaultShipmentDoc {
@@ -186,3 +187,17 @@ export const EMPTY_VAULT: VaultData = {
   shipment_agreements: [],
   last_updated: '—',
 };
+
+export const isInactiveVaultDoc = (d: { doc_status?: string | null }) => d.doc_status === 'inactive';
+
+type StdDoc = { doc_status?: string | null; attachment_url?: string | null };
+
+export function withoutInactiveGaps<D extends StdDoc, T extends { company_dd: D[]; owner_kyc: D[]; trade_licenses: D[] }>(v: T): T {
+  const keep = (rows: D[]) => rows.filter(d => !isInactiveVaultDoc(d) || !!d.attachment_url);
+  const company_dd = keep(v.company_dd);
+  const owner_kyc = keep(v.owner_kyc);
+  const trade_licenses = keep(v.trade_licenses);
+  if (company_dd.length === v.company_dd.length && owner_kyc.length === v.owner_kyc.length && trade_licenses.length === v.trade_licenses.length) return v;
+  const counts = 'company_dd_count' in v ? { company_dd_count: company_dd.length, owner_kyc_count: owner_kyc.length, trade_license_count: trade_licenses.length } : {};
+  return { ...v, company_dd, owner_kyc, trade_licenses, ...counts };
+}

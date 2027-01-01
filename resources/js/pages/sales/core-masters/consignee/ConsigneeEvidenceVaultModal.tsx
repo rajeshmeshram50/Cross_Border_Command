@@ -15,7 +15,7 @@ import { vaultShipmentHeader, type VaultShipmentScope } from '../../../../compon
 import { VaultGroupTabs } from '../../../../components/evidence-vault/VaultGroupTabs';
 import { VaultStats, VaultStatCard } from '../../../../components/evidence-vault/VaultStatCard';
 import { VAULT_ICON } from '../../../../components/evidence-vault/vaultIcons';
-import type { VaultMirrorCustomer } from '../../../../components/evidence-vault/vaultTypes';
+import { withoutInactiveGaps, type VaultMirrorCustomer } from '../../../../components/evidence-vault/vaultTypes';
 import { VaultFooter } from '../../../../components/evidence-vault/VaultFooter';
 import { VAULT_UNIT, VaultDocSection, vaultStatusPills } from '../../../../components/evidence-vault/VaultDocSection';
 import { VaultDocTable } from '../../../../components/evidence-vault/VaultDocTable';
@@ -448,8 +448,7 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
     if (!consignee) return null;
     /* Priority: explicit `data` prop > live API > empty vault. No demo
      * fallback — an unloaded or failed vault reads as genuinely empty. */
-    const base = data ?? vaultLive ?? EMPTY_VAULT;
-    if (!base) return null;
+    const base = withoutInactiveGaps(data ?? vaultLive ?? EMPTY_VAULT);
     // Trade Documents tab = the party's expected trade docs (segment-rule
     // td, party-filtered to mirror the edit form) merged with their live
     // Zoho Sign status. Each row exposes Send-for-Signature; signed rows

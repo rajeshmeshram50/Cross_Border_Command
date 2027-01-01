@@ -230,6 +230,7 @@
 .evv-file > svg { flex: 0 0 13px; width: 13px; height: 13px; }
 .evv-file > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0f2b3d; }
 .evv-tbl .mk-tbl tbody tr:last-child td { border-bottom: 0; }
+.evv-row-off > td:not(:last-child) > * { opacity: .55; }
 .evv-ov { position: fixed; inset: 0; z-index: 11200; display: flex; align-items: stretch; justify-content: flex-end; background: rgba(15, 23, 42, .45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; animation: evvFade .18s ease both; }
 .evv-drawer { position: relative; width: min(1760px, 90vw); height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: #fff; animation: evvSlide .26s cubic-bezier(.22, 1, .36, 1) both; }
 @keyframes evvFade { from { opacity: 0; } to { opacity: 1; } }

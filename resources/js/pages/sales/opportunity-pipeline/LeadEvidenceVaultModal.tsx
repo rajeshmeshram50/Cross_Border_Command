@@ -12,7 +12,8 @@ import {
 import { VaultDocSection, vaultStatusPills } from '../../../components/evidence-vault/VaultDocSection';
 import { VaultDocTable, vaultFileName } from '../../../components/evidence-vault/VaultDocTable';
 import { VaultEmpty } from '../../../components/evidence-vault/VaultEmpty';
-import type { VaultDoc } from '../../../components/evidence-vault/vaultTypes';
+import { isInactiveVaultDoc, withoutInactiveGaps, type VaultDoc } from '../../../components/evidence-vault/vaultTypes';
+import { INACTIVE_DOC_TIP } from '../core-masters/customer/partyFormKit';
 import { vaultUploadUrl, vaultUrl } from '../../../components/evidence-vault/vaultConfig';
 import './salesOpportunities.css';
 
@@ -91,7 +92,7 @@ export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCusto
     const params = { docs: 1, ...(ownerType === 'consignee' && scopeCustomerId ? { scope_customer_id: scopeCustomerId } : {}) };
     const r = await api.get<{ data?: Partial<StdDocs> | null }>(vaultUrl(ownerType, ownerId), { params });
     const d = r.data?.data ?? {};
-    return { company_dd: d.company_dd ?? [], owner_kyc: d.owner_kyc ?? [], trade_licenses: d.trade_licenses ?? [] } as StdDocs;
+    return withoutInactiveGaps({ company_dd: d.company_dd ?? [], owner_kyc: d.owner_kyc ?? [], trade_licenses: d.trade_licenses ?? [] } as StdDocs);
   }, [ownerType, ownerId, scopeCustomerId]);
 
   const [tick, setTick] = useState(0);
@@ -136,7 +137,7 @@ export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCusto
     <MkActions>
       {d.attachment_url && <MkAction icon={MasterIcon.eyeWide(null)} label={`View ${d.name}`} onClick={() => window.open(d.attachment_url!, '_blank', 'noopener')} />}
       <MkAction soft={!!d.attachment_url} icon={d.attachment_url ? MasterIcon.revert(null) : MasterIcon.upload(null)}
-        label={d.doc_code ? `${d.attachment_url ? 'Re-upload' : 'Upload'} ${d.name}` : 'This document has no code to upload against'} disabled={!d.doc_code} onClick={() => setUpload(d)} />
+        label={isInactiveVaultDoc(d) ? INACTIVE_DOC_TIP : d.doc_code ? `${d.attachment_url ? 'Re-upload' : 'Upload'} ${d.name}` : 'This document has no code to upload against'} disabled={!d.doc_code || isInactiveVaultDoc(d)} onClick={() => setUpload(d)} />
       {d.certificate_url && <MkAction soft icon={svg(AWARD)} label="Certificate of Completion" onClick={() => window.open(d.certificate_url!, '_blank', 'noopener')} />}
     </MkActions>
   );

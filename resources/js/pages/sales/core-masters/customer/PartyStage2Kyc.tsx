@@ -267,10 +267,12 @@ export function KycTabRail({ tabs, sub, setSub }: { tabs: KycSubTab[]; sub: KycS
 /* ═════ Segment document table (Customer, Consignee, Supplier) ═════ */
 /** A segment-rule document as the table shows it. */
 export type SegRefDoc = { code: string; name: string; authority: string; expiry: string; status: 'mandatory' | 'optional'; inactive: boolean };
-export const segRefDocsOf = (rows: SegDocRow[]): SegRefDoc[] => rows.map(d => ({
-  code: d.code, name: d.name, authority: d.authority ?? '—', expiry: d.expiry ?? 'N/A',
-  status: d.requirement === 'M' ? 'mandatory' : 'optional', inactive: isInactiveSegDoc(d),
-}));
+export const segRefDocsOf = (rows: SegDocRow[], uploads: Record<string, SegRefUploadEntry>, tabKey: string): SegRefDoc[] => rows
+  .filter(d => !isInactiveSegDoc(d) || !!uploads[`${tabKey}::${d.code}`])
+  .map(d => ({
+    code: d.code, name: d.name, authority: d.authority ?? '—', expiry: d.expiry ?? 'N/A',
+    status: d.requirement === 'M' ? 'mandatory' : 'optional', inactive: isInactiveSegDoc(d),
+  }));
 
 type SegRefTableProps = {
   /** Uploads are keyed "<tabKey>::<doc code>". */
@@ -380,11 +382,11 @@ export function Stage2KYC({ sub, page, setPage, search, setSearch,  docs, owners
       (o.official_email || '').toLowerCase().includes(q));
   }, [owners, q]);
   const segmentRefSource = useMemo(() => {
-    if (sub === 'company-dd')   return segRefDocsOf(segmentDocs.dd || []);
-    if (sub === 'owner-kyc')    return segRefDocsOf(segmentDocs.kyc || []);
-    if (sub === 'trade-licence') return segRefDocsOf(segmentDocs.tl || []);
+    if (sub === 'company-dd')   return segRefDocsOf(segmentDocs.dd || [], segmentRefUploads, sub);
+    if (sub === 'owner-kyc')    return segRefDocsOf(segmentDocs.kyc || [], segmentRefUploads, sub);
+    if (sub === 'trade-licence') return segRefDocsOf(segmentDocs.tl || [], segmentRefUploads, sub);
     return [];
-  }, [sub, segmentDocs]);
+  }, [sub, segmentDocs, segmentRefUploads]);
   const filteredTradeLegacy = useMemo(() => {
     if (!q) return segmentRefSource;
     return segmentRefSource.filter(d =>

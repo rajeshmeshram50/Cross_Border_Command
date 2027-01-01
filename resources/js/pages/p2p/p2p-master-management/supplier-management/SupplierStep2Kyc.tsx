@@ -72,7 +72,7 @@ export default function SupplierStep2Kyc({ tab, kyc, segmentDocs, supplierName, 
   /* Company DD / Owner KYC / Trade Licence. */
   const category = KYC_CAT[tab];
   const sub = KYC_SUB[tab] as DocSubTab;
-  const required = segmentDocs.segmentDocs[category];
+  const required = segRefDocsOf(segmentDocs.segmentDocs[category], segmentDocs.uploads, tab);
   const manualRows = tab === 'company' ? kyc.ddRows.length : tab === 'owner' ? kyc.ownerRows.length : kyc.licenseRows.length;
   const showSegmentDocs = segmentDocs.loading || (manualRows === 0 && required.length > 0);
 
@@ -81,7 +81,7 @@ export default function SupplierStep2Kyc({ tab, kyc, segmentDocs, supplierName, 
       {showSegmentDocs ? (
         <SegmentRefPanel
           loading={segmentDocs.loading}
-          docs={segRefDocsOf(required)}
+          docs={required}
           tabKey={tab}
           category={category}
           nameCol={tab === 'owner' ? 'KYC Document Name' : 'Document Name'}
