@@ -6,13 +6,14 @@ import { money2In } from '../../../utils/currency';
 import { encodeOppId, encodeStage } from '../../../utils/oppCrypto';
 import {
   MasterPage, MasterHeader, MasterToolbar, MasterTabs, MasterSearch, MasterIcon, MasterPanel, MasterScrollArea, MasterTable,
-  MasterListEmpty, MasterListEmptyAction, TableFooter,
+  MasterListEmpty, MasterListEmptyAction, MasterPopup, MasterPopupButton, MasterPopupNote, TableFooter,
   MkSr, MkCode, MkEntity, MkRow, MkTag, MkLine, MkDash, MkStack, MkId, MkPill, MkCount, MkActions, MkAction, type MasterColumn,
 } from '../../../components/master-kit';
 import { sv, P } from '../core-masters/PartyListKit';
 import { QpiParty, QpiCurrency } from './QpiCells';
 import { displayCurrency, docCode, ROWS_PER_PAGE } from './qpiConfig';
 import { LeadTableSkeleton } from './leadMeta';
+import Stage3ProductSourcing from './matrix/stages/Stage3ProductSourcing';
 import './qpi.css';
 import './salesOpportunities.css';
 
@@ -97,6 +98,7 @@ const ROUTE = <><circle cx="6" cy="19" r="3" /><path d="M9 19h8.5a3.5 3.5 0 0 0 
 const FLAG = <><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></>;
 const SELLER = <><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><polyline points="17 11 19 13 23 9" /></>;
 const ROLE = <><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></>;
+const SEARCH = sv(<><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>, 22);
 
 const day = (iso: string | null) => (iso ? formatDmy(new Date(iso)) : '');
 const placeOf = (v: string | null) => (v ?? '').split(', ').filter((part, i, all) => part !== all[i - 1]).join(', ');
@@ -159,6 +161,7 @@ export default function SalesClosedLeads() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
+  const [productsOf, setProductsOf] = useState<ClosedLead | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -235,6 +238,7 @@ export default function SalesClosedLeads() {
       render: r => (
         <MkActions>
           <MkAction icon={sv(ROUTE, 14)} label="View Sales Lead Journey" onClick={() => openJourney(r)} />
+          <MkAction soft icon={MasterIcon.box(14)} label="Product Details" disabled={!r.leadId} onClick={() => setProductsOf(r)} />
         </MkActions>
       ),
     },
@@ -271,6 +275,16 @@ export default function SalesClosedLeads() {
         <TableFooter unit={total === 1 ? 'closed lead' : 'closed leads'} total={total} page={page} pageSize={rpp} loading={loading}
           onPage={setPage} onPageSize={n => { setRpp(n); setPage(1); }} />
       </MasterPanel>
+
+      {productsOf && (
+        <MasterPopup formHeader width={1320} className="so-embed" icon={SEARCH} title={`Product Sourcing · ${productsOf.oppId}`}
+          sub="Sourcing requirement, RFQs and mapped suppliers for every product of this opportunity." onClose={() => setProductsOf(null)}
+          footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>Showing products of <b>{productsOf.oppId}</b> · closed lead, view only</MasterPopupNote>}
+          footer={<MasterPopupButton primary onClick={() => setProductsOf(null)}>{MasterIcon.check(14, 2.2)}Done</MasterPopupButton>}>
+          <Stage3ProductSourcing embedded readOnly onNext={() => {}}
+            header={{ leadId: productsOf.leadId ?? undefined, oppId: productsOf.oppId, oppDate: productsOf.oppDate, customer: productsOf.customer.name } as Parameters<typeof Stage3ProductSourcing>[0]['header']} />
+        </MasterPopup>
+      )}
     </MasterPage>
   );
 }
