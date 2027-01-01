@@ -396,6 +396,10 @@ body.apm-supplier-wizard-open .avm-cp-backdrop {
   z-index: 1210;
 }
 
+body.apm-supplier-wizard-open .mk-pick__menu {
+  z-index: 1220;
+}
+
 body.apm-supplier-wizard-open .apm-backdrop {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
