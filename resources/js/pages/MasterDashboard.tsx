@@ -7,6 +7,7 @@ import type { MenuChild, MenuGroup } from '../types';
 import api from '../api';
 import { getMasterConfig, masterEndpoint } from './master/masterConfigs';
 import { prefetchRoute } from '../utils/routePrefetch';
+import { Building2, Building, Landmark, UserCog, BadgeCheck, Globe, Globe2, Map as MapIcon, Hash, Home, Users, CalendarOff, CalendarRange, Timer, CalendarDays, Zap, IndianRupee, Briefcase, Tags, TrendingUp, UserSquare, Award, Handshake, Store, Activity, Scale, Package, Target, Binary, Percent, DollarSign, Ruler, Leaf, AlertTriangle, Ship, Anchor, Warehouse, Grid3x3, Rows3, Flag, ShieldCheck, UserCheck, SearchCheck, FileBadge, CheckSquare, Hexagon, List, BookOpen, ArrowLeftRight, Layers, CheckCircle2, XCircle, FileText, type LucideIcon } from 'lucide-react';
 import './MasterDashboard.css';
 import '../../css/master.css';
 import './p2p/p2p-common.css';
@@ -205,6 +206,17 @@ const LEAF_ICONS: Record<string, string> = {
   CalendarCheck: 'ri-calendar-check-line', CalendarOff: 'ri-calendar-close-line', CalendarRange: 'ri-calendar-2-line',
   Timer: 'ri-timer-flash-line',
 };
+/* Card, group and summary icons as line SVGs (16px, stroke 2.2) like the master-kit lists; the Remix font icons
+   drew much heavier at this size. The names are the ones MASTER_GROUPS gives (constants.ts). */
+const LUCIDE: Record<string, LucideIcon> = { Building2, Building, Landmark, UserCog, BadgeCheck, Globe, Globe2, Map: MapIcon, Hash, Home, Users, CalendarOff, CalendarRange, Timer, CalendarDays, Zap, IndianRupee, Briefcase, Tags, TrendingUp, UserSquare, Award, Handshake, Store, Activity, Scale, Package, Target, Binary, Percent, DollarSign, Ruler, Leaf, AlertTriangle, Ship, Anchor, Warehouse, Grid3x3, Rows3, Flag, ShieldCheck, UserCheck, SearchCheck, FileBadge, CheckSquare, Hexagon, List, BookOpen, ArrowLeftRight, Layers, CheckCircle2, XCircle, FileText };
+const MD_GROUP_LUCIDE: Record<string, LucideIcon> = {
+  'master.organisation': Building2, 'master.geography': Globe, 'master.hrms': Users, 'master.sales': TrendingUp,
+  'master.p2p': ArrowLeftRight, 'master.product': Package, 'master.shipment': Ship, 'master.clm': ShieldCheck, 'master.warehouse': Warehouse,
+};
+const MD_STAT_LUCIDE: LucideIcon[] = [Layers, CheckCircle2, XCircle, FileText];
+const MdIcon = ({ Icon, fallback, size = 16 }: { Icon?: LucideIcon; fallback: string; size?: number }) =>
+  Icon ? <Icon size={size} strokeWidth={2.2} color="#fff" aria-hidden="true" /> : <i className={fallback} style={{ color: '#fff', fontSize: size }} />;
+
 const leafIcon = (name?: string) => (name && LEAF_ICONS[name]) || 'ri-file-list-3-line';
 
 const LEAF_DESCRIPTIONS: Record<string, string> = {
@@ -709,7 +721,7 @@ export default function MasterDashboard() {
                       transition: 'transform 0.25s ease'
                     }}
                   >
-                    <i className={sc.icon} style={{ fontSize: 20, color: '#fff' }} />
+                    <MdIcon Icon={MD_STAT_LUCIDE[i]} fallback={sc.icon} size={20} />
                   </div>
                 </div>
               </div>
@@ -745,7 +757,7 @@ export default function MasterDashboard() {
             >
               <span className="md-ana__strip" />
               <div className="md-ana__left">
-                <div className="md-grp__ico"><i className={s.icon} /></div>
+                <div className="md-grp__ico"><MdIcon Icon={MD_GROUP_LUCIDE[group.id]} fallback={s.icon} /></div>
                 <div className="min-w-0">
                   <div className="md-ana__row">
                     <span className="md-ana__lbl">Masters</span>
@@ -820,7 +832,7 @@ function MasterCard({ leaf, s, onClick, onHover, count, loading }: { leaf: MenuC
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 12, position: 'relative', flexGrow: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <div style={{ width: 36, height: 36, borderRadius: 10, background: s.gradient, boxShadow: `0 3px 10px ${s.color}33`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <i className={leafIcon(leaf.icon)} style={{ color: '#fff', fontSize: 16 }} />
+            <MdIcon Icon={leaf.icon ? LUCIDE[leaf.icon] : undefined} fallback={leafIcon(leaf.icon)} />
           </div>
           <div style={{ minWidth: 0 }}>
             <h6 style={{ margin: 0, fontWeight: 700, fontSize: 13, color: 'var(--vz-heading-color, var(--vz-body-color))', lineHeight: 1.35, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
