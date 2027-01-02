@@ -335,13 +335,13 @@ export function MasterChoice({ icon, tag, title, desc, points, tone, selected, d
 const GO = { next: MasterIcon.chevronRight(null, 2.4), open: MasterIcon.chevronDown(null, 2.4) };
 
 /** Row of MasterGateCard. `pointer`: the picked card points at the panel right under the row. */
-export function MasterGateCards({ cols, pointer, children }: { cols: 2 | 3 | 4; pointer?: boolean; children: ReactNode }) {
+export function MasterGateCards({ cols, pointer, children }: { cols: 2 | 3 | 4 | 5; pointer?: boolean; children: ReactNode }) {
   return <div className={cx('mk-gates', `is-c${cols}`, pointer && 'has-pointer')}>{children}</div>;
 }
 
 /** Large card of a "choose first, then the form" popup. Its last line is `includes` (what the choice covers) or `cta`;
  *  `children` (e.g. a picker) take that line's place, outside the card's own button. */
-export function MasterGateCard({ icon, title, desc, no, radio, includes, more, arrow = true, cta, selected, disabled, onSelect, children }: {
+export function MasterGateCard({ icon, title, desc, no, radio, includes, more, cta, selected, disabled, onSelect, children }: {
   icon: ReactNode; title: string; desc: ReactNode;
   /** Number in the corner. */
   no?: number;
@@ -350,8 +350,6 @@ export function MasterGateCard({ icon, title, desc, no, radio, includes, more, a
   includes?: string[];
   /** "+N" after `includes`. */
   more?: number;
-  /** false: no arrow at the end of the `includes` line. */
-  arrow?: boolean;
   cta?: string;
   selected?: boolean; disabled?: boolean; onSelect?: () => void;
   children?: ReactNode;
@@ -371,7 +369,7 @@ export function MasterGateCard({ icon, title, desc, no, radio, includes, more, a
           <span className="mk-gate__inc">
             <small>Includes</small>
             <span>{includes.join(' · ')}{!!more && <> · <b>+{more}</b></>}</span>
-            {arrow && <i>{selected ? GO.open : GO.next}</i>}
+            <i>{selected ? GO.open : GO.next}</i>
           </span>
         )}
         {cta && !children && <span className="mk-gate__cta">{cta}{!disabled && (selected ? GO.open : GO.next)}</span>}

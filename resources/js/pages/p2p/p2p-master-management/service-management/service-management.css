@@ -12,3 +12,7 @@
 body.svm-page-on .mk-fx-icon-btn.close { transition: background .15s, transform .12s; }
 body.svm-page-on .mk-fx-icon-btn.close:hover:not(:disabled) { background: rgba(255, 255, 255, .3); transform: rotate(90deg); }
 [data-bs-theme="dark"] body.svm-page-on .mk-fx-icon-btn.close:hover:not(:disabled) { background: rgba(4, 30, 42, .6); }
+body.svm-page-on .mk-gates.has-pointer .mk-gate.is-on::after { bottom: -14.5px; width: 10px; height: 10px; margin-left: -5px; }
+html:not([data-bs-theme="dark"]) body.svm-page-on .mk-gates.has-pointer .mk-gate.is-on::after { border-color: #bfe9f1; background: #f6fdfe; }
+html:not([data-bs-theme="dark"]) body.svm-page-on .mk-gates.has-pointer + .mk-pop-card { border-color: #bfe9f1; background: #f6fdfe; }
+body.svm-page-on .mk-gates.has-pointer .mk-gate.is-on { box-shadow: 0 0 0 3px rgba(34, 211, 238, .12); }

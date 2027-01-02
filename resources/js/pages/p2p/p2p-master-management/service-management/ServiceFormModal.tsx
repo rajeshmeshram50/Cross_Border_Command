@@ -2,7 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type ComponentProps, ty
 import { createPortal } from 'react-dom';
 import {
   MasterPopupHeader, MasterPopupHeadButton, MasterPopupFooter, MasterPopupNote, MasterRequiredMark, MasterPopupButton,
-  MasterPopupCard, MasterFormGrid, MasterField, MasterInput, MasterTextarea, MasterSelectField, MasterDropzone, MasterFileRow, MasterIconButton, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterFormWait, MasterIcon,
+  MasterPopupCard, MasterFormGrid, MasterField, MasterInput, MasterTextarea, MasterSelectField, MasterDropzone, MasterStages, MasterPrevSummary, MasterPrevStage, MasterPrevGroup, MasterPrevCell, MasterFormOverlay, MasterFormBox, MasterFormBody, MasterFormWait, MasterIcon,
 } from '../../../../components/master-kit';
 import { useToast } from '../../../../contexts/ToastContext';
 import Tooltip from '../../../../components/ui/Tooltip';
@@ -25,7 +25,7 @@ import { lazyPage } from '../../../../utils/lazyPage';
 import { bustAllMasterBundles } from '../../../../utils/bustMasterBundles';
 import { ServiceFormSkeleton } from './serviceLoading';
 import { Shimmer } from '../../../../components/ui/Shimmer';
-import { ImageDrop } from '../product-management/MediaDrop';
+import { FileDrop, ImageDrop } from '../product-management/MediaDrop';
 import AttachPicker from '../../../../components/attach-picker/AttachPicker';
 import './service-form.css';
 
@@ -1029,31 +1029,29 @@ function MultiFilePick({ att }: { att: AttProps }) {
   };
 
   const dropRef = useRef<HTMLButtonElement>(null);
-  const rowRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const toggleMenu = () => setMenuOpen(o => !o);
 
   const meta = cur && [cur.size != null ? fileSize(cur.size) : '', cur.remote ? 'Saved' : 'Ready to upload', rows.length > 1 ? `+${rows.length - 1} more` : '']
     .filter(Boolean).join(' · ');
+  const hint = 'Click to upload or drag & drop';
+  const sub = `One PDF, PNG or JPG file · up to ${ATT_MAX_MB} MB`;
+  const camera = { title: 'Take attachment photo', subject: 'Attachment', namePrefix: 'attachment' };
+
+  if (!cur) {
+    return (
+      <>
+        <MasterDropzone browse="plain" multiple={false} title={hint} sub={sub} onFiles={list => att.add(Array.from(list))}
+          menu={{ ref: dropRef, open: menuOpen, onToggle: () => setMenuOpen(o => !o) }} />
+        <AttachPicker anchorRef={dropRef} open={menuOpen} onClose={() => setMenuOpen(false)} accept={ATT_ACCEPT} onFiles={att.add} camera={camera} />
+      </>
+    );
+  }
   return (
-    <>
-      {cur ? (
-        <div ref={rowRef} tabIndex={-1}>
-          <MasterFileRow name={cur.name} meta={meta} actions={<>
-            {VIEWABLE_EXT.includes(extOf({ name: cur.name } as File)) && (
-              <MasterIconButton size="md" icon={MasterIcon.eye(14)} label="View file" busy={busy === 'view'} disabled={!!busy} onClick={() => withUrl('view')} />
-            )}
-            <MasterIconButton size="md" icon={MasterIcon.download(14)} label="Download file" busy={busy === 'download'} disabled={!!busy} onClick={() => withUrl('download')} />
-            <MasterIconButton size="md" icon={MasterIcon.replace(14)} label="Replace file" aria-haspopup="menu" aria-expanded={menuOpen} onClick={toggleMenu} />
-            <MasterIconButton size="md" red icon={MasterIcon.trash(14)} label="Remove file" onClick={() => cur.remove()} />
-          </>} />
-        </div>
-      ) : (
-        <MasterDropzone browse="plain" multiple={false} title="Click to upload or drag & drop" sub={`One PDF, PNG or JPG file · up to ${ATT_MAX_MB} MB`}
-          menu={{ ref: dropRef, open: menuOpen, onToggle: toggleMenu }} onFiles={list => att.add(Array.from(list))} />
-      )}
-      <AttachPicker anchorRef={cur ? rowRef : dropRef} open={menuOpen} onClose={() => setMenuOpen(false)} accept={ATT_ACCEPT} onFiles={att.add}
-        camera={{ title: 'Take attachment photo', subject: 'Attachment', namePrefix: 'attachment' }} />
-    </>
+    <FileDrop busy={busy} hint={hint} sub={sub} accept={ATT_ACCEPT} camera={camera} onPick={att.add} onRemove={() => cur.remove()}
+      file={{
+        name: cur.name, meta,
+        noView: !VIEWABLE_EXT.includes(extOf({ name: cur.name } as File)),
+        onView: () => withUrl('view'), onDownload: () => withUrl('download'),
+      }} />
   );
 }

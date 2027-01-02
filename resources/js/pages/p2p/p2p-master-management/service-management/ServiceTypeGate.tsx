@@ -44,13 +44,13 @@ export default function ServiceTypeGate({
       <MasterGateCards cols={3} pointer>
         {CARDS.map((c, i) => (
           <MasterGateCard key={c.k} no={i + 1} icon={typeIcon(c.k)} title={SVC_TYPES[c.k].l} desc={c.desc}
-            arrow={false} includes={c.includes} more={c.more} selected={open === c.k} onSelect={() => pick(c.k)} />
+            includes={c.includes} more={c.more} selected={open === c.k} onSelect={() => pick(c.k)} />
         ))}
       </MasterGateCards>
 
       {open && T && (
         <MasterPopupCard icon={typeIcon(open)} title={`${T.l} · ${T.cls}`} sub={T.desc}>
-          <MasterGateCards cols={T.subs.length > 2 ? 3 : 2}>
+          <MasterGateCards cols={T.subs.length > 2 ? 5 : 2}>
             {T.subs.map(s => (
               <MasterGateCard key={s.k} icon={SVC_ICONS[s.k as keyof typeof SVC_ICONS]} title={open === 'material' ? s.full : s.l}
                 desc={s.d} cta="Continue" onSelect={() => go(open, s.k)} />
