@@ -300,7 +300,10 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     return () => { alive = false; };
   }, [workingId, rejectedV]);
   const sameText = (h: string) => h.replace(/\s+/g, ' ').replace(/>\s+</g, '><').trim();
-  const unrevised = rejectedHtml !== null && sameText(draft || '') === sameText(rejectedHtml);
+  // Contract Basic Details as loaded: after a rejection / decline, changing them is a revision too.
+  const loadedBasics = useRef<string | null>(null);
+  const basicsKey = [agTitle.trim(), agType, effDate, endDate].join('|');
+  const unrevised = rejectedHtml !== null && sameText(draft || '') === sameText(rejectedHtml) && (loadedBasics.current === null || basicsKey === loadedBasics.current);
   const shrLive = rjApprovers.length > 0 && (!!record?.submitted_at || sentForApproval);
   const goStage = (n: number) => setStage(Math.min(n, STAGES.length));
   const furthestStage = Math.min(STAGES.length, Math.max(stage, Number(record?.stage) || 1));
@@ -323,6 +326,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
       setAgType(String(r.agreement_type ?? ''));
       setEffDate(d(r.eff_date));
       setEndDate(d(r.end_date));
+      if (loadedBasics.current === null) loadedBasics.current = [String(r.title ?? '').trim(), String(r.agreement_type ?? ''), d(r.eff_date), d(r.end_date)].join('|');
       setDraft(String(r.content ?? ''));
       setQualityDraft(String(r.content ?? ''));
       if (r.org_name) setOrg({ id: 0, name: String(r.org_name), shortCode: String(r.org_short_code ?? '—'), state: String(r.org_state ?? '—'), country: String(r.org_country ?? 'India'), city: '', grad: ORG_GRADS[0], initials: orgInitials(String(r.org_name)), sub: [r.org_short_code, r.org_state].filter(Boolean).join(' · ') });
@@ -467,7 +471,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
     setResubmitting(true);
     try {
       await api.post(`/clm/ctc-contracts/${workingId}/resubmit`, {
-        content: draft || null, title: agTitle, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: clmUploadedLogo(header), footer_config: footer,
+        content: draft || null, title: agTitle, agreement_type: agType || null, eff_date: effDate || null, end_date: endDate || null, page_config: { margin_left: margins.left, margin_right: margins.right, margin_x: margins.left }, header_config: clmUploadedLogo(header), footer_config: footer,
         ...(approval ? { approvers: approval.approvers, days_to_approve: approval.days, reminder_days: approval.reminder } : {}),
       });
       await refreshRecord();
@@ -714,7 +718,10 @@ function Stage1(p: {
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const [midStep, setMidStep] = useState<1 | 2 | 3>(p.resubmitMode ? 3 : 1);
+  // Counterparties stay as sent; Contract Basic Details (type, title, dates) can be changed after a rejection or
+  // decline, in Edit & Resend, until every counterparty signer has signed (editLock covers review, signing and signed).
   const prevLocked = !!p.editLock || !!p.resubmitMode;
+  const basicsLocked = !!p.editLock;
   const [editorFs, setEditorFs] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const { margins, setMargins } = p;
@@ -1006,7 +1013,7 @@ function Stage1(p: {
                 </div>
                 <div className="cfm-sec"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" /><line x1="7" y1="7" x2="7.01" y2="7" /></svg>Agreement</span></div>
                 <MasterFormGrid cols={2}>
-                  <MasterField label="Agreement Type" required error={errors.type && !p.agType ? 'Agreement type is required' : undefined} onAdd={prevLocked ? undefined : p.onAddAgType} addTitle="Add Agreement Type">
+                  <MasterField label="Agreement Type" required error={errors.type && !p.agType ? 'Agreement type is required' : undefined} onAdd={basicsLocked ? undefined : p.onAddAgType} addTitle="Add Agreement Type">
                     <MasterPicker single showIcon flat snug softCode hideCount pageSize={50} noun="type" menuMinWidth={460}
                       menuClassName="ctc-pick-menu" groupIcon={AG_TYPE_ICO} chipIcon={AG_TYPE_ICO}
                       options={[...p.agTypes].sort((x, y) => Number(!!x.off) - Number(!!y.off)).map(o => ({
@@ -1021,10 +1028,10 @@ function Stage1(p: {
                       }))}
                       selected={p.agType ? [p.agType] : []} onChange={v => p.setAgType(v[0] ?? '')}
                       placeholder={p.agTypesLoading ? 'Loading…' : (p.agTypes.length ? 'Select Agreement Type' : 'No agreement types in master')}
-                      groupTitle="Agreement types · Agreement Type Master" searchPlaceholder="Search agreement type name or code" loading={p.agTypesLoading} disabled={prevLocked} />
+                      groupTitle="Agreement types · Agreement Type Master" searchPlaceholder="Search agreement type name or code" loading={p.agTypesLoading} disabled={basicsLocked} />
                   </MasterField>
                   <MasterField label="Agreement Title" required extra={<span className={`mk-f__count ctc-cnt${p.agTitle.length >= AG_TITLE_MAX ? ' is-full' : ''}`}><b>{p.agTitle.length.toLocaleString('en-IN')}</b>/<b>{AG_TITLE_MAX.toLocaleString('en-IN')}</b></span>} error={errors.title && !p.agTitle.trim() ? 'Agreement title is required' : (p.agTitle.length >= AG_TITLE_MAX ? `Agreement title cannot exceed ${AG_TITLE_MAX} characters.` : undefined)}>
-                    <MasterInput value={p.agTitle} onChange={e => p.setAgTitle(e.target.value.slice(0, AG_TITLE_MAX))} maxLength={AG_TITLE_MAX} readOnly={prevLocked} placeholder="e.g. Annual Supply Agreement — FY 2027" />
+                    <MasterInput value={p.agTitle} onChange={e => p.setAgTitle(e.target.value.slice(0, AG_TITLE_MAX))} maxLength={AG_TITLE_MAX} readOnly={basicsLocked} placeholder="e.g. Annual Supply Agreement — FY 2027" />
                   </MasterField>
                 </MasterFormGrid>
                 <div className="cfm-sec">
@@ -1033,10 +1040,10 @@ function Stage1(p: {
                 </div>
                 <MasterFormGrid cols={2}>
                   <MasterField label="Effective From" required error={errors.effDate && !p.effDate ? 'Effective date is required' : effBeforeToday ? 'Effective date cannot be earlier than today' : undefined}>
-                    <MasterDateField value={p.effDate} onChange={p.setEffDate} minDate={todayISO} disabled={prevLocked} placeholder="Select effective from date" />
+                    <MasterDateField value={p.effDate} onChange={p.setEffDate} minDate={todayISO} disabled={basicsLocked} placeholder="Select effective from date" />
                   </MasterField>
                   <MasterField label="End Date" error={endBeforeEff ? 'End date must be after the effective date' : endBeforeToday ? 'End date cannot be earlier than today' : undefined}>
-                    <MasterDateField value={p.endDate} onChange={p.setEndDate} minDate={p.effDate && p.effDate >= todayISO ? dayAfterISO(p.effDate) : todayISO} disabled={prevLocked} placeholder="Select end date" />
+                    <MasterDateField value={p.endDate} onChange={p.setEndDate} minDate={p.effDate && p.effDate >= todayISO ? dayAfterISO(p.effDate) : todayISO} disabled={basicsLocked} placeholder="Select end date" />
                   </MasterField>
                 </MasterFormGrid>
               </div>
