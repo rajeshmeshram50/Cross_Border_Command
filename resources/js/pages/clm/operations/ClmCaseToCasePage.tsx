@@ -362,7 +362,7 @@ export default function ClmCaseToCasePage() {
       } },
     { key: 'appr', label: 'Internal Approval Status', width: 210, render: approvalBox },
     { key: 'sign', label: 'Counterparty Signing Status', width: 210, render: signingBox },
-    { key: 'act', label: 'Action', width: 324,
+    { key: 'act', label: 'Action', width: 336,
       render: r => {
         const signed = isSigned(r);
         const locked = signed;
