@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api\P2p;
 use App\Http\Controllers\Api\P2p\Concerns\RfqConcerns;
 use App\Http\Controllers\Controller;
 use App\Models\Lead;
+use App\Models\LeadProduct;
 use App\Models\P2p\Rfq;
 use App\Models\P2p\RfqItem;
 use App\Models\P2p\Service;
 use App\Models\Product;
+use App\Models\ProformaInvoice;
 use App\Models\ShipmentOrder;
 use App\Models\User;
 use App\Notifications\RfqAssignedNotification;
@@ -178,7 +180,7 @@ class RfqController extends Controller
 
         return $this->ok(array_merge($this->rowShape($row, $user), [
             'customer' => $row->customer_name,
-            'currency' => $pi?->currency ?: RfqRules::defaultCurrency($rfq->category),
+            'currency' => RfqRules::dealCurrency($pi?->currency, $rfq->category),
             'linkedItems' => $linked,
             'items' => $items->map(fn ($item) => $this->itemShape($item, $details, true))->values(),
         ]));
@@ -547,6 +549,11 @@ class RfqController extends Controller
                 throw ValidationException::withMessages(['deal_id' => ['The linked deal cannot be changed after the RFQ is created.']]);
             }
             [$shipmentId, $opportunityId] = $this->resolveDeal($clientId, $branch, $sub, $dealId);
+            // The dropdown lists only these opportunities. A saved RFQ stays editable.
+            if (! $existing && $sub === RfqRules::SUB_OPPORTUNITY
+                && ! LeadProduct::where('client_id', $clientId)->where('lead_id', $dealId)->where('sourcing_status', 'required')->exists()) {
+                throw ValidationException::withMessages(['deal_id' => ['Mark at least one product of this opportunity as Sourcing Required first.']]);
+            }
             $this->assertCategoryMatchesCountry($category, $clientId, $sub, $dealId);
             $pi = $this->dealPi($clientId, $branch, $sub, $dealId);
         } elseif (! empty($data['deal_id'])) {
@@ -554,6 +561,15 @@ class RfqController extends Controller
         }
 
         $lines = $this->resolveLines($data['items'], $clientId, $category, $type, $existing, $branch);
+        // One currency per RFQ: target prices in different currencies cannot be compared or totalled.
+        if (count(array_unique(array_column($lines, 'currency'))) > 1) {
+            throw ValidationException::withMessages(['items' => ['All items of an RFQ must use the same currency.']]);
+        }
+        $allowed = $this->allowedCurrencies($clientId, $category, $sub, $opportunityId, $pi, $existing);
+        if (! in_array($lines[0]['currency'], $allowed, true)) {
+            $names = implode(' or ', $allowed);
+            throw ValidationException::withMessages(['items' => ["This RFQ is in {$names}, so the target prices must be in {$names}."]]);
+        }
 
         if ($existing) {
             $this->assertExistingItems($existing, $lines, $pi, $type, $category);
@@ -573,6 +589,30 @@ class RfqController extends Controller
             'opportunity_id' => $opportunityId,
             'items' => $lines,
         ];
+    }
+
+    /**
+     * The currency is never the user's choice: a shipment's RFQ is in the shipment's, a saved RFQ keeps its own,
+     * a new one on an opportunity takes the opportunity's, and any other RFQ the category's default.
+     */
+    private function allowedCurrencies(int $clientId, string $category, ?string $sub, ?int $opportunityId, ?ProformaInvoice $pi, ?Rfq $existing): array
+    {
+        $deal = RfqRules::dealCurrency($pi?->currency, $category);
+        if ($sub === RfqRules::SUB_SHIPMENT) {
+            return [$deal];
+        }
+        if ($existing) {
+            $saved = RfqItem::where('rfq_id', $existing->id)->orderBy('sort_order')->orderBy('id')->value('currency');
+
+            return [$saved ? strtoupper($saved) : $deal];
+        }
+        if (! $opportunityId) {
+            return [$deal];
+        }
+
+        // Products picked in the Sales Matrix bring their own currency, so each of the opportunity's is accepted.
+        return LeadProduct::where('client_id', $clientId)->where('lead_id', $opportunityId)->orderBy('id')->pluck('currency')
+            ->prepend($pi?->currency)->filter()->map(fn ($c) => RfqRules::dealCurrency($c, $category))->unique()->values()->all() ?: [$deal];
     }
 
     /** [shipment_id, opportunity_id] for a deal, after checking it exists in the caller's scope. */

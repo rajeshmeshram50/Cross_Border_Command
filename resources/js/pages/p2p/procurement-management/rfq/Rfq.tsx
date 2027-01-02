@@ -47,11 +47,16 @@ const ITEMS_TIGHT = 180, ITEMS_MIN = 130;
 /** Action column with the icon-only Report button. */
 const ACT_COMPACT = 100;
 
-/** Each column's width in a list `total` px wide. Below the smallest sizes the table scrolls sideways. */
-function fitColumns(cols: Col[], total: number): { width: Record<Col, number>; compact: boolean } {
+/** Width an ID needs to show in full: its text, plus the padding of its chip and of the cell. */
+const codeWidth = (codes: (string | undefined)[]) => Math.ceil(Math.max(0, ...codes.map(c => c?.length ?? 0)) * 7.4) + 40;
+
+/** Each column's width in a list `total` px wide. Below the smallest sizes the table scrolls sideways.
+    `need`: what the IDs of the page need; their columns are never narrower. */
+function fitColumns(cols: Col[], total: number, need: Partial<Record<Col, number>>): { width: Record<Col, number>; compact: boolean } {
   const width = {} as Record<Col, number>;
+  const sizeOf = (c: keyof typeof FIXED_W) => FIXED_W[c].map(w => Math.max(w, need[c] ?? 0));
   const sum = () => cols.reduce((n, c) => n + width[c], 0);
-  for (const c of cols) width[c] = c in FIXED_W ? FIXED_W[c as keyof typeof FIXED_W][0] : FLEX_W[c as keyof typeof FLEX_W];
+  for (const c of cols) width[c] = c in FIXED_W ? sizeOf(c as keyof typeof FIXED_W)[0] : FLEX_W[c as keyof typeof FLEX_W];
   if (cols.includes('svc')) width.items = ITEMS_WITH_SVC;
   let spare = total - sum();
   if (spare < 0) {
@@ -63,9 +68,9 @@ function fitColumns(cols: Col[], total: number): { width: Record<Col, number>; c
   }
   // First every fixed column grows to its full size, then the others share the rest.
   const fixed = cols.filter((c): c is keyof typeof FIXED_W => c in FIXED_W), flex = cols.filter(c => c in FLEX_W);
-  const room = fixed.reduce((n, c) => n + FIXED_W[c][1] - FIXED_W[c][0], 0);
+  const room = fixed.reduce((n, c) => n + sizeOf(c)[1] - sizeOf(c)[0], 0);
   const part = Math.min(1, spare / room);
-  for (const c of fixed) width[c] = Math.floor(FIXED_W[c][0] + (FIXED_W[c][1] - FIXED_W[c][0]) * part);
+  for (const c of fixed) { const [min, max] = sizeOf(c); width[c] = Math.floor(min + (max - min) * part); }
   const base = flex.reduce((n, c) => n + width[c], 0), scale = Math.max(1, (total - fixed.reduce((n, c) => n + width[c], 0)) / base);
   for (const c of flex) width[c] = Math.floor(width[c] * (part < 1 ? 1 : scale));
   return { width, compact: false };
@@ -166,7 +171,10 @@ export default function Rfq() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const { width, compact } = useMemo(() => fitColumns(cols, listWidth), [cols, listWidth]);
+  const { width, compact } = useMemo(() => {
+    const list = data?.rows ?? [];
+    return fitColumns(cols, listWidth, { code: codeWidth(list.map(r => r.code)), ship: codeWidth(list.map(r => r.shipment?.code)), opp: codeWidth(list.map(r => r.opportunity?.code)) });
+  }, [cols, listWidth, data]);
   const start = ((data?.page ?? 1) - 1) * rpp;
   const columns = useMemo<MasterColumn<RfqRow>[]>(() => {
     const report = (row: RfqRow) => setDlg({ kind: 'report', row });

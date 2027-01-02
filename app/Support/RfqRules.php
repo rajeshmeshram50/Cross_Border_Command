@@ -78,10 +78,16 @@ final class RfqRules
         return $type === self::TYPE_MATERIAL;
     }
 
-    /** International RFQs are in USD, every other category in INR (the item can still change it). */
+    /** International RFQs are in USD, every other category in INR. */
     public static function defaultCurrency(string $category): string
     {
         return $category === self::INTERNATIONAL ? 'USD' : 'INR';
+    }
+
+    /** Currency of a linked deal: the 3-letter code of its PI currency, else the category's default. */
+    public static function dealCurrency(?string $piCurrency, string $category): string
+    {
+        return preg_match('/\b[A-Z]{3}\b/', strtoupper((string) $piCurrency), $m) ? $m[0] : self::defaultCurrency($category);
     }
 
     /** The service type a non-material RFQ type needs (matches Service::service_type). */

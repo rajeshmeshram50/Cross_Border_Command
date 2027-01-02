@@ -68,7 +68,7 @@ class RfqDealController extends Controller
                 'opportunityCode' => $r->opportunity_code,
                 'customer' => $r->customer,
                 'country' => $r->country,
-                'currency' => $r->currency ?: RfqRules::defaultCurrency($category),
+                'currency' => RfqRules::dealCurrency($r->currency, $category),
                 'piNumber' => $r->pi_number,
             ])->values(),
             'pagination' => [
@@ -229,7 +229,10 @@ class RfqDealController extends Controller
             ->leftJoin('customer_addresses as ca', fn ($j) => $j->on('ca.customer_id', '=', 'cs.id')->where('ca.is_primary', true))
             ->where('ld.client_id', $clientId)
             ->whereNull('ld.deleted_at')
-            ->whereNull('ld.won_at');
+            ->whereNull('ld.won_at')
+            // Only opportunities whose Product Directory has a product marked Sourcing Required.
+            ->whereExists(fn ($s) => $s->selectRaw('1')->from('lead_products as sp')
+                ->whereColumn('sp.lead_id', 'ld.id')->where('sp.sourcing_status', 'required'));
         if ($branch) {
             $q->where('ld.branch_id', $branch);
         }
@@ -239,7 +242,8 @@ class RfqDealController extends Controller
         return $q->select([
             'ld.id as id', 'ld.opp_code as code', 'ld.created_at as deal_date',
             'ld.opp_code as opportunity_code', 'cs.company_name as customer', 'ca.country as country',
-            DB::raw($latestPi('pi.currency').' as currency'),
+            // Without a PI, the currency of the opportunity's own products.
+            DB::raw("COALESCE(NULLIF({$latestPi('pi.currency')}, ''), (SELECT lp.currency FROM lead_products lp WHERE lp.lead_id = ld.id AND lp.currency <> '' ORDER BY lp.id LIMIT 1)) as currency"),
             DB::raw($latestPi('pi.code').' as pi_number'),
         ]);
     }

@@ -116,10 +116,5 @@ export type Line = ItemInfo & {
   takenBy?: string;
 };
 
-export const CURRENCIES: Record<string, string> = {
-  INR: 'Indian Rupee', USD: 'US Dollar', EUR: 'Euro', GBP: 'British Pound', AED: 'UAE Dirham', SGD: 'Singapore Dollar', SAR: 'Saudi Riyal',
-  OMR: 'Omani Rial', JPY: 'Japanese Yen', CNY: 'Chinese Yuan', KRW: 'South Korean Won', MYR: 'Malaysian Ringgit',
-};
-
 /** A cell that starts like a formula is kept as text, or the spreadsheet would run it. */
 export const csvCell = (v: string | number) => (typeof v === 'string' && /^[=+\-@]/.test(v) ? `'${v}` : v);

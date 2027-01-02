@@ -2,7 +2,8 @@
  * Create / Edit RFQ: the due date and assignee, then the items with quantity, target price and attachment.
  * A material RFQ linked to a deal takes its items from the deal's PI: they can be left out while creating, never added.
  * Every other RFQ adds its items through the entry row on top of the table. Attachments are uploaded on save.
- * All target prices are in one currency; that of a linked deal (its PI, or its opportunity's products) cannot be changed.
+ * All target prices are in one currency, and it is never picked here: a linked RFQ has its deal's (the PI's, or else that of the
+ * opportunity's products), any other RFQ is in INR. An opened RFQ keeps the currency it was saved in; on a shipment, the shipment's.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -17,7 +18,7 @@ import { initials, limitNum } from '../sourcing-tracker/format';
 import { AttachmentField } from '../sourcing-tracker/StmBits';
 import type { Lookups } from '../sourcing-tracker/useLookups';
 import { useSaveGuard } from '../sourcing-tracker/useSaveGuard';
-import { CURRENCIES, TYPES, categoryOf, count, isLinked, itemIcon, itemProps, subOf, tatOf, wordsOf, type Deal, type Line, type RfqDetail, type RfqPath, type RfqRow } from './data';
+import { TYPES, categoryOf, count, isLinked, itemIcon, itemProps, subOf, tatOf, wordsOf, type Deal, type Line, type RfqDetail, type RfqPath, type RfqRow } from './data';
 import { rfqApi } from './rfqApi';
 import { useServiceItems, type PickItem } from './useServiceItems';
 
@@ -26,7 +27,6 @@ const PER_PAGE = 5;
 const QTY = [9, 3] as const;
 /** Key of the entry row. */
 const ENTRY = 'entry';
-const CURRENCY_OPTIONS = Object.entries(CURRENCIES).map(([value, name]) => ({ value, label: `${value} · ${name}`, selectedLabel: value }));
 
 type Props = {
   /** Create: products already chosen on another screen (Sales Matrix, Product Sourcing), instead of the deal's PI products. */
@@ -68,13 +68,8 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const [dealProducts, setDealProducts] = useState<ReadonlySet<number> | null>(null);
   const [readingDeal, setReadingDeal] = useState(false);
 
-  /* ── The currency of every target price ── */
-  const [currency, setCurrency] = useState(() => picks?.find(p => p.currency)?.currency || deal?.currency || (type === 'material' ? 'USD' : 'INR'));
-  /** The linked deal's currency, once known: the only one allowed. */
-  const [dealCurrency, setDealCurrency] = useState(deal?.piNumber && type === 'material' ? deal.currency : '');
-  const currencyOptions = useMemo(() => (dealCurrency ? CURRENCY_OPTIONS.filter(o => o.value === currency || o.value === dealCurrency) : CURRENCY_OPTIONS), [dealCurrency, currency]);
-  // An RFQ saved in another currency can still be moved to the deal's.
-  const currencyFixed = !!picks || dealCurrency === currency;
+  /** The currency of every target price. Read only. */
+  const [currency, setCurrency] = useState(() => picks?.find(p => p.currency)?.currency || deal?.currency || 'INR');
 
   /* ── The entry row ── */
   const blank = (): Line => ({ ...toInfo({}), name: '', itemId: 0, key: ENTRY, qty: '', price: '', suppliers: 0 });
@@ -100,10 +95,6 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
         setTaken(new Map(all.flatMap(p => (p.rfq && p.rfq.id !== row?.id ? [[p.productId, p.rfq.code] as const] : []))));
         // Those an RFQ has stay listed: switched off, or to pick again when it is this RFQ.
         if (needed.length || all.length) setDealProducts(new Set([...needed, ...all.flatMap(p => (p.rfq ? [p.productId] : []))]));
-        const own = all.find(p => p.currency)?.currency?.trim().slice(0, 3).toUpperCase();
-        if (!own) return;
-        setDealCurrency(c => c || own);
-        if (!row && !deal?.piNumber) setCurrency(own);
       }, () => {}).finally(() => { if (live) setReadingDeal(false); });
     };
     if (row) {
@@ -112,9 +103,8 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
         setSaved(d);
         setFixed(d.linkedItems);
         if (!d.linkedItems) readDeal((sub === 'opportunity' ? row.opportunity : row.shipment)?.id, row.opportunity?.id);
-        else setDealCurrency(d.currency);
         // Saved before an RFQ had one currency: a price in another one means nothing in this one, so it is typed again.
-        const cur = d.items[0]?.currency || d.currency;
+        const cur = (sub !== 'shipment' && d.items[0]?.currency) || d.currency;
         const other = d.items.filter(i => i.currency !== cur && i.targetPrice);
         if (other.length) toast.warning(`One currency per RFQ: ${cur}`, `Enter the target price again for ${other.map(i => i.name).join(', ')}.`);
         setCurrency(cur);
@@ -232,7 +222,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
     )) },
     { key: 'uom', label: 'UOM', width: 90, render: l => (l.uom ? <MkLine strong title={`${l.uom} (from the ${words.One} Master)`}>{l.uom}</MkLine> : <MkDash />) },
     { key: 'price', label: 'Target Price', width: 190, render: l => (l.takenBy ? <MkDash /> : (
-      <MasterPriceInput currency={currency} currencies={currencyOptions} onCurrency={currencyFixed ? undefined : setCurrency} placeholder="Price" aria-label={`Target price of ${l.name || `the ${words.one}`}`} value={l.price} onChange={e => patch(l.key, { price: limitNum(e.target.value) })} />
+      <MasterPriceInput currency={currency} placeholder="Price" aria-label={`Target price of ${l.name || `the ${words.one}`}`} value={l.price} onChange={e => patch(l.key, { price: limitNum(e.target.value) })} />
     )) },
     { key: 'suppliers', label: 'Supplier Count', width: 78, render: l => <MkCount value={l.id ? l.suppliers : byId.get(l.itemId)?.suppliers ?? l.suppliers} label={isEdit && l.id ? 'Suppliers mapped in this RFQ' : `Suppliers mapped in the ${words.One} Master`} /> },
     { key: 'file', label: 'Attachment', width: 226, render: l => (l.takenBy ? <MkDash /> : <AttachmentField button="Attach File" c={l.clarity} name={l.name || `the ${words.one}`} onChange={clarity => patch(l.key, { clarity })} />) },
