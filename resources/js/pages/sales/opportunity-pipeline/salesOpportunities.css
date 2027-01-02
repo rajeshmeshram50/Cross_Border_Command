@@ -824,28 +824,33 @@ html:root .so-page :is(.mk-fbtn.is-on .mk-fbtn__ico, .mk-fbtn__badge) { backgrou
 html:root body:has(.so-page) .mk-afp .mk-act--soft:hover:not(:disabled) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 8px 16px -6px rgba(var(--mk-teal-rgb), .7), inset 0 1px 0 rgba(255, 255, 255, .3); }
 html:root[data-bs-theme="dark"] body:has(.so-page) .mk-afp .mk-act--soft:hover:not(:disabled) { background: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600)); }
 @media (max-width: 1500px) {
-  html body .smd-root .cfh-bar { gap: 5px; }
-  html body .smd-root .cfh-bar > .mk-strip__btn.cfh-bb { gap: 5px; padding: 0 5px; }
-}
-@media (max-width: 1400px) {
-  html body .smd-root .cfh-bar { gap: 4px; }
-  html body .smd-root .cfh-bar > .mk-strip__btn.cfh-bb { gap: 4px; padding: 0 4px; letter-spacing: 0; }
-  html body .smd-root .cfh-bar > .cfh-bb > span:first-child { width: 20px; height: 20px; border-radius: 6px; }
-}
-@media (max-width: 1320px) {
-  html body .smd-root .cfh-bar > .mk-strip__btn.cfh-bb { gap: 3px; padding: 0 3px; }
-}
-@media (max-width: 1260px) {
-  html body .smd-root .cfh-bar { gap: 6px; }
-  html body .smd-root .cfh-bar > .mk-strip__btn.cfh-bb { flex: 1 1 calc((100% - 30px) / 6); min-width: 0; gap: 6px; padding: 0 6px; }
-}
-@media (min-width: 1241px) and (max-width: 1500px) {
-  html:root .smd-root .cfh-strip:has(.cfh-refs) { flex-wrap: wrap; }
+  html:root .smd-root :is(.cfh, .smd-stage-card, .cff) { --mk-btn-h: clamp(32px, 2.8vw, 40px); }
+  html body .smd-root :is(.cfh, .smd-stage-card, .cff) .mk-strip__btn:not(#so):not(#so) { font-size: clamp(9.5px, .9vw, 11.5px); }
+  html body .smd-root .cfh-bar { flex-wrap: nowrap; gap: 4px; }
+  html body .smd-root .cfh-bar > .mk-strip__btn.cfh-bb { gap: clamp(3px, .35vw, 5px); padding: 0 clamp(2px, .3vw, 5px); letter-spacing: 0; }
+  html body .smd-root .cfh-bb > span:first-child { width: clamp(16px, 1.45vw, 22px); height: clamp(16px, 1.45vw, 22px); border-radius: 6px; }
+  html body .smd-root .cfh-bb > span:first-child > svg { width: clamp(10px, .9vw, 13px); height: clamp(10px, .9vw, 13px); }
+  html:root .smd-root .cfh-strip:has(.cfh-refs) { flex-wrap: wrap; gap: 8px; }
   html:root .smd-root .cfh-strip:has(.cfh-refs) .mk-strip__sub { max-width: none; }
-  html:root .smd-root .cfh-refs { order: 3; flex: 1 1 100%; justify-content: flex-start; }
-  html:root .smd-root .cfh-ref { flex: 1 1 auto; }
-  html:root .smd-root .cfh-ref em { display: inline-flex; }
-  html:root .smd-root .cfh-ref b { max-width: 160px; }
+  html:root .smd-root .cfh-refs { order: 3; flex: 1 1 100%; flex-wrap: nowrap; justify-content: flex-start; }
+  html:root .smd-root .cfh-ref { flex: 1 0 auto; gap: 2px; padding: 4px 8px 4px 12px; }
+  html:root .smd-root .cfh-ref.is-shrink { flex: 1 1 auto; min-width: 80px; }
+  html:root .smd-root .cfh-ref > span { font-size: clamp(7.5px, .65vw, 8.5px); }
+  html:root .smd-root .cfh-ref b { max-width: none; font-size: clamp(10px, .9vw, 12px); }
+  html:root .smd-root .cfh-ref em { display: inline-flex; font-size: clamp(9px, .75vw, 10px); }
+  html:root .smd-root .cfh-sc { min-height: clamp(76px, 6.6vw, 96px); }
+  html:root .smd-root .cfh-sc__num { margin: 2px 0 4px; font-size: clamp(19px, 1.9vw, 28px); letter-spacing: -1px; }
+  html:root .smd-root .cfh-sc__t { font-size: clamp(9.5px, .88vw, 11.5px); }
+  html:root .smd-root .cfh-sc__d { margin-top: 1px; font-size: clamp(8.5px, .76vw, 10px); }
+  html:root .smd-root .cfh-sc > .cfh-sc__g { font-size: clamp(46px, 4.6vw, 68px); }
+  html:root .smd-root .smd-stage-card .mk-pop-card__acts { flex: 0 0 auto; margin-left: auto; }
+}
+@media (max-width: 1080px) {
+  html body .smd-root .cfh-bar { flex-wrap: wrap; gap: 6px; }
+  html body .smd-root .cfh-bar > .mk-strip__btn.cfh-bb { flex: 1 1 calc((100% - 30px) / 6); min-width: 0; }
+  html:root .smd-root .cfh-refs { flex-wrap: wrap; }
+  html:root .smd-root .smd-stage-card .mk-pop-card__bar:has(> .mk-pop-card__acts) { flex-wrap: wrap; }
+  html:root .smd-root .smd-stage-card .mk-pop-card__bar > .mk-pop-card__tw { flex: 1 1 200px; }
 }
 html:root .smd-root .cfh-ref:nth-child(3) em { display: block; flex: 0 1 auto; min-width: 0; line-height: 18px; overflow: hidden; text-overflow: ellipsis; }
 html:root .smd-root .mk-strip__btn.cfh-x:not(.mk-strip__btn--ghost) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, linear-gradient(135deg, #b91c1c 0, #dc2626 50%, #ef4444 100%); }
