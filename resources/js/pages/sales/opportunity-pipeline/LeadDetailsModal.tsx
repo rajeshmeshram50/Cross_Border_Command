@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import api from '../../../api';
+import { mailComposeLink } from '../core-masters/partyOrigin';
 import { useToast } from '../../../contexts/ToastContext';
 import {
   MasterFormGrid, MasterIcon, MasterPersonLine, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote,
@@ -105,7 +106,7 @@ export default function LeadDetailsModal({ lead, ownerRole, onAssign, onClose }:
               </div>
             </div>
             {row(MasterIcon.phone(13), 'Mobile Number', plain(lead.phone && <a className="so-ldm-link" href={`tel:${lead.phone}`}>{lead.phone}</a>))}
-            {row(icon(<><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></>), 'Email', plain(lead.email && <a className="so-ldm-link" href={`mailto:${lead.email}`}>{lead.email}</a>))}
+            {row(icon(<><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></>), 'Email', plain(lead.email && <a className="so-ldm-link" {...mailComposeLink(lead.email)}>{lead.email}</a>))}
             {row(icon(<><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M9 22v-4h6v4" /></>), 'Company', plain(lead.company))}
             {row(MasterIcon.mapPin(13), 'Location', !more && !failed ? <Shimmer height={16} width={180} radius={6} /> : plain(location))}
           </div>
