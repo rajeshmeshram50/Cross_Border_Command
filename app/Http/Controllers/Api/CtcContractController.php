@@ -1411,7 +1411,7 @@ class CtcContractController extends Controller
             'org_country'        => 'nullable|string|max:128',
             'counterparties'     => 'nullable|array',
             'eff_date'           => 'nullable|date',
-            'end_date'           => 'nullable|date|after_or_equal:eff_date',
+            'end_date'           => 'nullable|date|after:eff_date',
             'auto_renewal'       => 'nullable|boolean',
             'renewal_type'       => 'nullable|string|max:16',
             'content'            => 'nullable|string',
@@ -1428,7 +1428,7 @@ class CtcContractController extends Controller
         ], [
             'approvers.required' => 'Add at least one approver.',
             'approvers.min'      => 'Add at least one approver.',
-            'end_date.after_or_equal' => 'The end date cannot be before the effective date.',
+            'end_date.after'    => 'The end date must be after the effective date.',
         ]);
 
         $this->assertApprovers($data['approvers'], (int) $user->client_id, (int) $user->id);
@@ -1531,8 +1531,8 @@ class CtcContractController extends Controller
         ]);
         $eff = array_key_exists('eff_date', $data) ? $data['eff_date'] : $row->eff_date;
         $end = array_key_exists('end_date', $data) ? $data['end_date'] : $row->end_date;
-        if ($eff && $end && \Illuminate\Support\Carbon::parse($end)->lt(\Illuminate\Support\Carbon::parse($eff))) {
-            throw ValidationException::withMessages(['end_date' => 'The end date cannot be before the effective date.']);
+        if ($eff && $end && \Illuminate\Support\Carbon::parse($end)->lte(\Illuminate\Support\Carbon::parse($eff))) {
+            throw ValidationException::withMessages(['end_date' => 'The end date must be after the effective date.']);
         }
         if (array_key_exists('counterparties', $data)) $this->assertNoSameAsCustomerConsignee($data['counterparties'], (int) $row->client_id);
         if (isset($data['content'])) $data['content'] = \App\Support\PdfHtml::stripScripts($data['content']);
@@ -1971,8 +1971,8 @@ class CtcContractController extends Controller
         ]);
         $eff = array_key_exists('eff_date', $data) ? $data['eff_date'] : $row->eff_date;
         $end = array_key_exists('end_date', $data) ? $data['end_date'] : $row->end_date;
-        if ($eff && $end && \Illuminate\Support\Carbon::parse($end)->lt(\Illuminate\Support\Carbon::parse($eff))) {
-            throw ValidationException::withMessages(['end_date' => 'The end date cannot be before the effective date.']);
+        if ($eff && $end && \Illuminate\Support\Carbon::parse($end)->lte(\Illuminate\Support\Carbon::parse($eff))) {
+            throw ValidationException::withMessages(['end_date' => 'The end date must be after the effective date.']);
         }
 
         if (!empty($data['approvers'])) {

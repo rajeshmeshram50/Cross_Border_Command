@@ -828,7 +828,8 @@ function Stage1(p: {
     if (!p.cps.length) { toast.error('Counterparty required', 'Add at least one counterparty before continuing.'); setMidStep(1); return false; }
     return true;
   };
-  const endBeforeEff = !!p.effDate && !!p.endDate && p.endDate < p.effDate;
+  // The end date is at least the day after the effective date (the same day cannot be picked).
+  const endBeforeEff = !!p.effDate && !!p.endDate && p.endDate <= p.effDate;
   const loadedEffDate = useRef<string | null>(null);
   useEffect(() => {
     if (loadedEffDate.current === null && p.effDate) loadedEffDate.current = p.effDate;
@@ -838,6 +839,11 @@ function Stage1(p: {
     if (loadedEndDate.current === null && p.endDate) loadedEndDate.current = p.endDate;
   }, [p.endDate]);
 
+  const dayAfterISO = (iso: string) => {
+    const d = new Date(`${iso}T00:00:00`);
+    d.setDate(d.getDate() + 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
   const todayISO = (() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -852,7 +858,7 @@ function Stage1(p: {
     if (e.type)         { toast.error('Agreement type required', 'Select the agreement type.'); setMidStep(2); return false; }
     if (!p.effDate)     { toast.error('Effective date required', 'Select the effective date.'); setMidStep(2); return false; }
     if (effBeforeToday) { toast.error('Invalid effective date', 'Effective date cannot be earlier than today.'); setMidStep(2); return false; }
-    if (endBeforeEff)   { toast.error('Invalid end date', 'End date cannot be earlier than the effective date.'); setMidStep(2); return false; }
+    if (endBeforeEff)   { toast.error('Invalid end date', 'End date must be after the effective date.'); setMidStep(2); return false; }
     if (endBeforeToday) { toast.error('Invalid end date', 'End date cannot be earlier than today.'); setMidStep(2); return false; }
     return true;
   };
@@ -1025,8 +1031,8 @@ function Stage1(p: {
                   <MasterField label="Effective From" required error={errors.effDate && !p.effDate ? 'Effective date is required' : effBeforeToday ? 'Effective date cannot be earlier than today' : undefined}>
                     <MasterDateField value={p.effDate} onChange={p.setEffDate} minDate={todayISO} disabled={prevLocked} placeholder="Select effective from date" />
                   </MasterField>
-                  <MasterField label="End Date" error={endBeforeEff ? 'End date cannot be earlier than the effective date' : endBeforeToday ? 'End date cannot be earlier than today' : undefined}>
-                    <MasterDateField value={p.endDate} onChange={p.setEndDate} minDate={(p.effDate && p.effDate > todayISO) ? p.effDate : todayISO} disabled={prevLocked} placeholder="Select end date" />
+                  <MasterField label="End Date" error={endBeforeEff ? 'End date must be after the effective date' : endBeforeToday ? 'End date cannot be earlier than today' : undefined}>
+                    <MasterDateField value={p.endDate} onChange={p.setEndDate} minDate={p.effDate && p.effDate >= todayISO ? dayAfterISO(p.effDate) : todayISO} disabled={prevLocked} placeholder="Select end date" />
                   </MasterField>
                 </MasterFormGrid>
               </div>
