@@ -6,7 +6,7 @@ import {
   MasterPopup, MasterPopupButton, MasterPopupAction, MasterPopupCard, MasterMapCard, MasterMapFrame, MasterPopupNote, MasterChoices, MasterChoice, MasterPicker,
   MkSr, MkLine, MkClip, MkTwoLine, MkPill, MkId, MkDash, MkActions, MkAction,
   MasterFormGrid, MasterField, MasterInput, MasterAutoInput, MasterSelectField, type MasterColumn,
-  MasterFormWait, MasterIcon,
+  MasterFormWait, MasterIcon, MasterPopupTableBox, MasterTable,
 } from '../../../../components/master-kit';
 import { lazyPage } from '../../../../utils/lazyPage';
 import type { SupplierScope } from '../supplier-management/SupplierScopeGate';
@@ -495,6 +495,45 @@ export function SupplierMapPanel({
         </Suspense>
       ), document.body)}
     </>
+  );
+}
+
+export function SegmentChangeGate({ from, to, suppliers, onUnmap, onClose }: {
+  from: string;
+  to: string;
+  suppliers: MappedSupplier[];
+  onUnmap: (s: MappedSupplier) => Promise<void>;
+  onClose: () => void;
+}) {
+  const confirm = useConfirm();
+  const many = suppliers.length !== 1;
+  const unmap = (s: MappedSupplier) => confirm({
+    title: 'Unmap supplier to change segment?',
+    message: <>“<strong>{s.name}</strong>” will be unmapped from this service now. The segment change still needs Save &amp; Next.</>,
+    icon: SVC_ICONS.binLg,
+    confirmLabel: <>{SVC_ICONS.bin} Unmap</>,
+    onConfirm: () => onUnmap(s),
+    busyLabel: 'Unmapping…',
+  });
+  const cols: MasterColumn<MappedSupplier>[] = [
+    { key: 'sr', label: 'Sr. No', width: 62, render: s => <MkSr n={suppliers.indexOf(s) + 1} /> },
+    { key: 'sup', label: 'Supplier', width: 190, align: 'left', render: s => <MkTwoLine title={s.name ? <MkClip text={s.name} max={22} /> : '—'}><MkLine teal>{formatSupplierCode(s.code)}</MkLine></MkTwoLine> },
+    { key: 'org', label: 'Supplier Origin', width: 120, render: s => (isIntl(s) ? <MkPill tone="aqua" icon={GLOBE}>International</MkPill> : <MkPill tone="green" icon={FLAG}>Domestic</MkPill>) },
+    { key: 'price', label: 'Price', width: 110, align: 'left', render: s => <MkTwoLine title={<Amount text={isIntl(s) ? fmtCurrency(s.currency ?? 'USD', s.price) : money(s.price)} />} /> },
+    { key: 'act', label: 'Action', width: 80, render: s => <MkActions><MkAction soft icon={SVC_ICONS.bin} label={`Unmap ${s.name}`} onClick={() => { void unmap(s); }} /></MkActions> },
+  ];
+  return (
+    <MasterPopup width={720} className="mk-std mk-tight" icon={MasterIcon.warning(null, 2.2)} title="Suppliers are mapped to this segment"
+      sub="Unmap them first, then the segment can be changed" onClose={onClose}
+      footerStart={<MasterPopupNote icon={MasterIcon.info()}>The segment changes after the last supplier is unmapped</MasterPopupNote>}
+      footer={<MasterPopupButton onClick={onClose}><span>Keep “<MkClip text={from} max={20} />”</span></MasterPopupButton>}>
+      <MasterPopupCard icon={MasterIcon.userPlus(null)} title={`${suppliers.length} supplier${many ? 's' : ''} mapped`}
+        sub={<>Mapped under <b><MkClip text={from} max={24} /></b>. Unmap {many ? 'them' : 'it'} to move this service to <b><MkClip text={to} max={24} /></b></>}>
+        <MasterPopupTableBox dense>
+          <MasterTable columns={cols} rows={suppliers} rowKey={s => String(s.mapId ?? s.code)} empty="" />
+        </MasterPopupTableBox>
+      </MasterPopupCard>
+    </MasterPopup>
   );
 }
 

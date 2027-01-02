@@ -947,6 +947,13 @@ class ServiceController extends Controller
             $errors['segment_id'] = ['The selected segment is invalid or inactive.'];
         }
 
+        // Mapped suppliers belong to the saved segment: they are unmapped before it changes.
+        if (empty($errors['segment_id']) && $existing?->segment_id && ! $unchanged('segment_id', $data['segment_id'] ?? null)
+            && ($mapped = $existing->activeSuppliers()->whereHas('vendor')->count())) {
+            $errors['segment_id'] = [$mapped.' supplier'.($mapped === 1 ? ' is' : 's are').' mapped to this service under the current segment. Unmap '
+                .($mapped === 1 ? 'it' : 'them').' first, then change the segment.'];
+        }
+
         if ($errors) {
             throw ValidationException::withMessages($errors);
         }

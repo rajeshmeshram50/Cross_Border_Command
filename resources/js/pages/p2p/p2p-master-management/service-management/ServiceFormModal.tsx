@@ -12,12 +12,12 @@ import {
 } from './serviceData';
 import {
   fetchServiceSuppliers, loadServiceBundle, loadServiceCategories, loadServiceFile, saveServiceCore,
-  saveServiceSuppliersStep, syncServiceSuppliers, type CoreImage, type ExistingImage, type Opt, type
+  saveServiceSuppliersStep, syncServiceSuppliers, unmapServiceSupplier, type CoreImage, type ExistingImage, type Opt, type
   SavedAttachment, type ServiceBundle, type ServiceCategoryRow,
 } from './serviceApi';
 import { createSegment, loadSegmentCodes, segmentReg } from '../masterDataApi';
 import { apiError } from '../../../../utils/apiError';
-import { SupplierMapPanel } from './ServiceSupplierModal';
+import { SegmentChangeGate, SupplierMapPanel } from './ServiceSupplierModal';
 import ServiceGstModal from './ServiceGstModal';
 import { SVC_ICONS } from './serviceIcons';
 import type { SegmentForm } from '../../../clm/compliance/ClmSegmentPage';
@@ -172,6 +172,7 @@ export default function ServiceFormModal({
   const [saving, setSaving] = useState(false);
   const [supBusy, setSupBusy] = useState(false);
   const [quickAdd, setQuickAdd] = useState<{ slug: QuickSlug; field: keyof ServiceVals } | null>(null);
+  const [segPending, setSegPending] = useState<string | null>(null);
   const addMaster: AddMaster = (slug, field) => setQuickAdd({ slug, field });
   const [bundle, setBundle] = useState<ServiceBundle | null>(null);
   const catType = kind === 'soft' ? 'soft_digital' : kind === 'other' ? 'other_operational' : null;
@@ -270,6 +271,7 @@ export default function ServiceFormModal({
       packaging: keep(o.packaging, 'packaging', 'packaging'),
     };
   }, [bundle, kind, vals.otype, vals.category, vals.segment, vals.hsn, vals.uom, vals.dept, vals.hazClass, vals.condition, vals.packaging, categories, segCodes, record]); // eslint-disable-line react-hooks/exhaustive-deps
+  const segNameOf = (v?: string) => { const o = opts.segments.find(x => x.value === v); return o?.fullLabel ?? o?.label ?? 'this segment'; };
   const formLoading = !!input.loading || !bundle || categories === null;
   const fieldOpts = useMemo(() => ({ ...opts, categoriesLoading: catLoading }), [opts, catLoading]);
   const gstRateId = useMemo(() => {
@@ -339,11 +341,36 @@ export default function ServiceFormModal({
   }, [onClose]);
 
   const set = <K extends keyof ServiceVals>(k: K, v: ServiceVals[K]) => {
+    if (k === 'segment' && vals.segment && v !== vals.segment && suppliers.length) {
+      setSegPending(String(v ?? ''));
+      return;
+    }
     const clearHaz = k === 'haz' && v !== 'Hazardous';
     setVals(p => ({ ...p, [k]: v, ...(clearHaz ? { hazClass: '' } : {}) }));
     if (errors[k] || (clearHaz && errors.hazClass)) {
       setErrors(e => ({ ...e, [k]: undefined, ...(clearHaz ? { hazClass: undefined } : {}) }));
     }
+  };
+
+  const unmapForSegment = async (s: MappedSupplier) => {
+    if (serviceId == null || s.mapId == null) return;
+    try {
+      await unmapServiceSupplier(serviceId, s.mapId);
+    } catch (e) {
+      toast.error('Could not unmap the supplier', apiError(e, 'Please try again.'));
+      return;
+    }
+    onChanged?.();
+    const left = suppliers.filter(x => x.mapId !== s.mapId);
+    setSuppliers(left);
+    if (left.length || !segPending) {
+      toast.success('Supplier unmapped', `${s.name} removed from ${code}`);
+      return;
+    }
+    setVals(p => ({ ...p, segment: segPending }));
+    setErrors(e => ({ ...e, segment: undefined }));
+    setSegPending(null);
+    toast.success('Supplier unmapped, segment changed', 'Click Save & Next to save the new segment.');
   };
 
   const setOtype = (v: string) => {
@@ -607,6 +634,12 @@ export default function ServiceFormModal({
           onSaved={(row) => { void masterAdded(quickAdd.field, row, quickAdd.slug === 'service_categories' ? 'category' : 'record'); }}
         />
         </Suspense>
+      )}
+
+      {segPending && (
+        <SegmentChangeGate
+          from={segNameOf(vals.segment)} to={segNameOf(segPending)}
+          suppliers={suppliers} onUnmap={unmapForSegment} onClose={() => setSegPending(null)} />
       )}
 
       {gstOpen && (
