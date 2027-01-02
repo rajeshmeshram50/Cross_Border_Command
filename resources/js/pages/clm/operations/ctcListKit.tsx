@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   MkSr, MkEntity, MkLine, MkClip, MkPill, MkDash, MkTwoLine, MkRow, MkCode, MasterIcon,
@@ -269,7 +269,8 @@ export function CtcApprovalBar({ state, ok, n, rej = 0, onOpen }: { state: CtcSt
   /* A rejected contract counts and fills by its rejections (at least the one that rejected it), in red. */
   const rejected = state === 'x' ? Math.min(n, Math.max(rej, n ? 1 : 0)) : 0;
   const score = state === 'x' ? rejected : ok;
-  const pct = n ? Math.round((score / n) * 100) : 0;
+  // CS-4278: a rejected contract shows the whole bar red.
+  const pct = state === 'x' ? 100 : n ? Math.round((score / n) * 100) : 0;
   const tip = `View approval details · ${ok} of ${n} approved${rejected ? ` · ${rejected} rejected` : n - ok ? ` · ${n - ok} pending` : ''}`;
   return (
     <Tooltip label={tip}>
@@ -462,5 +463,25 @@ export function CtcApproversPopup({ code, title, sent, sentTime, state, approver
         unit="approvers"
         emptyTitle="No internal approvers" />
     </MasterPopup>
+  );
+}
+
+/** CS-4288: a remark / decline reason in quotes, cut after 3 lines; the whole text in the tooltip when it is cut. */
+export function CtcClampQuote({ text, className }: { text: string; className: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text]);
+  return (
+    <Tooltip label={<span className="ctc-clamp-tip">{text}</span>} disabled={!cut} maxWidth={360}>
+      <span ref={ref} className={`${className} ctc-clamp3`}>“{text}”</span>
+    </Tooltip>
   );
 }

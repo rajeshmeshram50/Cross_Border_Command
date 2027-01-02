@@ -84,8 +84,8 @@ button.ctc-st:hover { transform: translateY(-1px); border-color: #a5e6f1; box-sh
 .ctc-st.is-ok .ctc-st__seg > i.is-ok { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, linear-gradient(135deg, #047857 0%, #059669 50%, #10b981 100%); box-shadow: 0 2px 5px -2px rgba(16, 185, 129, .7); }
 .ctc-st__seg > i.is-x { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, linear-gradient(135deg, #b91c1c 0%, #dc2626 50%, #ef4444 100%); box-shadow: 0 2px 5px -2px rgba(239, 68, 68, .6); }
 .ctc-st__seg > i:is(.is-p, .is-c) { background: #cdeef5; }
-.ctc-st__seg > i.is-n { background: repeating-linear-gradient(90deg, #e2e8f0 0 6px, transparent 6px 9px); }
-.ctc-st.is-rdy .ctc-st__seg > i.is-n { background: repeating-linear-gradient(90deg, #a5e6f1 0 6px, transparent 6px 9px); }
+.ctc-st__seg > i.is-n { background: #e2e8f0; }
+.ctc-st.is-rdy .ctc-st__seg > i.is-n { background: #a5e6f1; }
 .ctc-st__ft { display: flex; align-items: center; justify-content: center; gap: 5px; padding-top: 5px; border-top: 1px dashed #d7eef4; font: 600 10.5px/1.3 var(--mk-font, 'DM Sans', sans-serif); color: #64748b; }
 .ctc-st__ft > svg { flex: 0 0 11px; width: 11px; height: 11px; color: #0891b2; }
 .ctc-st__ft > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1567,3 +1567,6 @@ body:has(.ctc-form) .mk-pop-ov:not([style*="z-index"]) { z-index: 9100; }
    (it overhangs the card top by 8px, so the row is pushed down by 8px). */
 .cfp-subs { padding-top: 8px; }
 .cfp-sub__flag { height: 20px; padding: 0 10px; font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+/* CS-4288: decline reasons / remarks in the Contract Summary and Activity Log stop after 3 lines (full text in the tooltip). */
+.ctc-clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; word-break: break-word; }
+.ctc-clamp-tip { display: block; max-height: 240px; overflow-y: auto; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }

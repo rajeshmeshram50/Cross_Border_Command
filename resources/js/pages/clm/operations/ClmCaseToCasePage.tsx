@@ -277,7 +277,7 @@ export default function ClmCaseToCasePage() {
       return s === 'approved' ? 'ok' : s === 'rejected' ? 'x' : s.startsWith('clarif') ? 'c' : 'p';
     });
     const val = n ? <>{ok}<small>/{n}</small></> : undefined;
-    if (!isSent(r)) return <CtcStatusBox tone="none" icon="none" label="Not Sent" foot={`Draft${x?.version ? ` · V${x.version}` : ''}`} footIcon={IC.clock} />;
+    if (!isSent(r)) return <CtcStatusBox tone="none" icon="none" label="Not Sent" segs={list.map(() => 'n' as SegState)} foot={`Draft${x?.version ? ` · V${x.version}` : ''}`} footIcon={IC.clock} />;
     if (r.approval === 'approved') {
       return <CtcStatusBox tone="ok" icon="ok" label="Approved" value={val} segs={segs} foot={approvedOn(list) || (n ? `All ${n} approved` : 'Internally approved')} footIcon={IC.calendar}
         tip={n ? `All ${n} internal approvers approved` : undefined} />;
@@ -286,7 +286,8 @@ export default function ClmCaseToCasePage() {
       const who = list.find(a => String(a.status ?? '').toLowerCase() === 'rejected')?.name;
       /* Rejected: the count is the rejections (at least the one that rejected it), with that segment red. */
       const nRej = Math.min(n, Math.max(rej, n ? 1 : 0));
-      const rSegs = rej ? segs : segs.map((sg, i) => (i === Math.max(0, segs.indexOf('p')) ? 'x' : sg));
+      /* CS-4278: any rejection turns the whole bar red. */
+      const rSegs: SegState[] = segs.length ? segs.map(() => 'x') : ['x'];
       return <CtcStatusBox tone="x" icon="x" label="Rejected" value={n ? <>{nRej}<small>/{n}</small></> : undefined} segs={rSegs} foot={who || 'Rejected by approver'} footIcon={MasterIcon.user()}
         tip={who ? `Rejected by ${who}` : undefined} />;
     }
@@ -303,18 +304,17 @@ export default function ClmCaseToCasePage() {
     const segs: SegState[] = signers.length && signers.length === n ? signers.map(s => s.state) : Array.from({ length: n }, (_, i) => (i < ok ? 'ok' : 'p'));
     if (!r.cpSent && !isSigned(r)) {
       const ready = r.approval === 'approved';
-      return <CtcStatusBox tone={ready ? 'rdy' : 'none'} icon={ready ? 'pen' : 'none'} label={ready ? 'Ready' : 'Not Sent'}
+      return <CtcStatusBox tone={ready ? 'rdy' : 'none'} icon={ready ? 'pen' : 'none'} label={ready ? 'Ready' : 'Not Sent'} segs={Array.from({ length: n }, () => 'n' as SegState)}
         foot={ready ? 'Ready to send' : r.approval === 'rejected' ? 'Blocked by rejection' : 'Unlocks on approval'}
         footIcon={ready ? IC.send : IC.lock}
         tip={ready ? 'Fully approved · ready to send for counterparty signing' : undefined} />;
     }
     if (declined(r)) {
       const who = signers.find(s => s.state === 'x')?.name;
-      /* The party that declined shows red, the rest grey. */
       const dSegs = segs.includes('x') ? segs : segs.map((sg, i) => (i === segs.indexOf('p') ? 'x' : sg));
       /* The count is the parties that declined (at least the one), as Rejected counts the rejections. */
       const nDec = Math.min(n, Math.max(dSegs.filter(sg => sg === 'x').length, n ? 1 : 0));
-      return <CtcStatusBox tone="x" icon="x" label="Declined" value={n ? <>{nDec}<small>/{n}</small></> : undefined} segs={dSegs.map(s => (s === 'p' ? 'n' : s))} foot={who || 'Declined by counterparty'} footIcon={IC.org} />;
+      return <CtcStatusBox tone="x" icon="x" label="Declined" value={n ? <>{nDec}<small>/{n}</small></> : undefined} segs={n ? Array.from({ length: n }, () => 'x' as SegState) : ['x']} foot={who || 'Declined by counterparty'} footIcon={IC.org} />;
     }
     if (isSigned(r) || (n > 0 && ok === n)) {
       return <CtcStatusBox tone="ok" icon="pen" label="Signed" value={val} segs={segs}

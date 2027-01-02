@@ -1,4 +1,4 @@
-import { sortSegs } from './ctcListKit';
+import { CtcClampQuote, sortSegs } from './ctcListKit';
 import { MkClip } from '../../../components/master-kit';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { checkSpelling, type SpellResult } from '../../../utils/spellCheck';
@@ -125,7 +125,8 @@ function Track({ icon, title, sub, state, stateLabel, done, total, doneLabel, ba
         <>
           <div className="csp-sum">
             <div className="csp-sum__top"><span><b>{done}</b> of {total} {doneLabel.toLowerCase()}</span><em>{pct}%</em></div>
-            <div className="csp-bar">{sortSegs(segs).map((s, i) => <i key={i} className={`is-${s}`} />)}</div>
+            {/* CS-4278: a rejection / decline turns the whole bar red. */}
+            <div className="csp-bar">{(state === 'x' ? segs.map(() => 'x' as const) : sortSegs(segs)).map((s, i) => <i key={i} className={`is-${s}`} />)}</div>
             <div className="csp-tiles">
               <div className="csp-tile"><span className="csp-tile__ic is-ok">{I.check}</span><b>{done}</b><small>{doneLabel}</small></div>
               <div className="csp-tile"><span className="csp-tile__ic">{I.clock}</span><b>{total - done - bad}</b><small>Pending</small></div>
@@ -229,7 +230,7 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
             ? <>{I.clock}{closed ? 'Decision not required · round closed by rejection' : `Awaiting decision${p.approval?.sentAt ? ` · since ${fmtDate(p.approval.sentAt)}` : ''}`}</>
             : <>{tone === 'ok' ? I.check : I.x}{tone === 'ok' ? 'Approved' : 'Rejected'}{a.acted_at ? ` on ${fmtDate(a.acted_at)}` : ''}</>}
         </div>
-        {a.remark && <div className="csp-rm">“{a.remark}”</div>}
+        {a.remark && <CtcClampQuote className="csp-rm" text={a.remark} />}
       </Node>
     );
   };
@@ -248,7 +249,7 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
             ? <>{I.clock}{closed ? 'Signature not required · signing stopped by a decline' : 'Awaiting signature'}</>
             : <>{tone === 'ok' ? I.check : I.x}{tone === 'ok' ? 'Signed' : 'Declined'}{s.signed_at ? ` on ${fmtDate(s.signed_at)}` : ''}</>}
         </div>
-        {tone === 'x' && s.decline_reason && <div className="csp-rm">“{s.decline_reason}”</div>}
+        {tone === 'x' && s.decline_reason && <CtcClampQuote className="csp-rm" text={s.decline_reason} />}
       </Node>
     );
   };
