@@ -22,8 +22,8 @@ use Illuminate\Support\Facades\DB;
  *
  * Access: can_view on sales.workplace. Client comes from the logged-in user.
  * Users who do not see the whole client (SalesVisibility) see events on the
- * leads they can see, customer / consignee events of those leads, and their
- * own events.
+ * leads they can see, customer / consignee events of those leads, their own
+ * events and the events of the people who report to them.
  */
 class SalesActivityLogController extends Controller
 {
@@ -67,6 +67,10 @@ class SalesActivityLogController extends Controller
         $q = $this->baseQuery($user, $f);
         $this->applyScopeFilter($q, $user, $f['scope']);
         $this->applySearch($q, $f['q']);
+        // Rows saved while the file is written are left out: lazy() reads in OFFSET pages, and a
+        // new row on top would push one row into the next page, so the CSV would have it twice.
+        $lastId = (int) (clone $q)->max('id');
+        $q->where('id', '<=', $lastId);
         $q->orderByDesc('created_at')->orderByDesc('id');
 
         $filename = 'sales-activity-logs-' . now(self::TZ)->format('Y-m-d-His') . '.csv';
@@ -117,8 +121,9 @@ class SalesActivityLogController extends Controller
         $rules = [
             'scope'     => 'nullable|in:all,mine,team',
             'range'     => 'nullable|in:1,7,30,all,custom',
-            'from'      => 'nullable|required_if:range,custom|date_format:Y-m-d',
-            'to'        => 'nullable|required_if:range,custom|date_format:Y-m-d|after_or_equal:from',
+            // Dates count only for a custom range; left-over ones with another range are ignored.
+            'from'      => 'exclude_unless:range,custom|required|date_format:Y-m-d',
+            'to'        => 'exclude_unless:range,custom|required|date_format:Y-m-d|after_or_equal:from',
             'q'         => 'nullable|string|max:100',
             'branch_id' => 'nullable|integer|min:0',
         ];
@@ -127,8 +132,8 @@ class SalesActivityLogController extends Controller
             $rules['per_page'] = 'nullable|in:10,25,50';
         }
         $data = $request->validate($rules, [
-            'from.required_if'   => 'Select a From date for a custom range.',
-            'to.required_if'     => 'Select a To date for a custom range.',
+            'from.required'      => 'Select a From date for a custom range.',
+            'to.required'        => 'Select a To date for a custom range.',
             'to.after_or_equal'  => 'The To date must be on or after the From date.',
             'per_page.in'        => 'Rows per page must be 10, 25 or 50.',
             'range.in'           => 'Range must be 1, 7, 30, all or custom.',
@@ -152,7 +157,7 @@ class SalesActivityLogController extends Controller
     {
         $q = SalesActivityLog::query()->where('client_id', $user->client_id);
 
-        // Branch: pinned users see their own branch; others the switcher branch when it is one of theirs.
+        // Branch: pinned users see their own branch; others the switcher branch when it belongs to their client.
         if (SalesVisibility::pinnedToOwnBranch($user)) {
             $q->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $user->branch_id));
         } elseif ($f['branch_id'] > 0
@@ -187,8 +192,12 @@ class SalesActivityLogController extends Controller
             SalesVisibility::applyToLeadsIncludingFormerOwned($sub, $user);
         };
 
-        $q->where(function ($w) use ($uid, $visibleLeads) {
-            $w->where('user_id', $uid)
+        // Own events and those of everyone reporting to the user, also when not on an opportunity
+        // (quotation / PI without one, customer not on a lead, meeting or reminder).
+        $actors = array_values(array_unique(array_merge([$uid], SalesVisibility::reportUserIds($user))));
+
+        $q->where(function ($w) use ($actors, $visibleLeads) {
+            $w->whereIn('user_id', $actors)
               ->orWhereIn('lead_id', fn ($s) => $visibleLeads($s, 'id'))
               ->orWhere(fn ($c) => $c->where('record_type', 'customer')
                     ->whereIn('record_id', fn ($s) => $visibleLeads($s, 'customer_id')))
@@ -201,9 +210,12 @@ class SalesActivityLogController extends Controller
     {
         switch ($f['range']) {
             case '1':
+                $q->where('created_at', '>=', now()->subHours(24));
+                return;
             case '7':
             case '30':
-                $q->where('created_at', '>=', now()->subHours(24 * (int) $f['range']));
+                // Whole IST days (today and the days before), so each day header counts the full day.
+                $q->where('created_at', '>=', now(self::TZ)->subDays((int) $f['range'] - 1)->startOfDay()->utc());
                 return;
             case 'custom':
                 $from = Carbon::createFromFormat('Y-m-d', $f['from'], self::TZ)->startOfDay()->utc();
@@ -220,7 +232,8 @@ class SalesActivityLogController extends Controller
         if ($scope === 'mine') {
             $q->where('user_id', $user->id);
         } elseif ($scope === 'team') {
-            $q->where(fn ($w) => $w->whereNull('user_id')->orWhere('user_id', '<>', $user->id));
+            // Other users only: customer (PI signed / declined) and system events stay in All.
+            $q->whereNotNull('user_id')->where('user_id', '<>', $user->id);
         }
     }
 
@@ -238,7 +251,8 @@ class SalesActivityLogController extends Controller
         $eventId = SalesActivityLog::idFromEventId($term);
 
         $q->where(function ($w) use ($like, $actions, $modules, $eventId) {
-            foreach (['actor_name', 'actor_role', 'action', 'module', 'record_code', 'record_name', 'country', 'detail'] as $col) {
+            // Only text the page shows; action / module hold codes (cnadd, qpi), matched by label above.
+            foreach (['actor_name', 'actor_role', 'record_code', 'record_name', 'country', 'detail'] as $col) {
                 $w->orWhere($col, 'ilike', $like);
             }
             if ($actions) $w->orWhereIn('action', $actions);
@@ -251,12 +265,15 @@ class SalesActivityLogController extends Controller
     private function scopeCounts(User $user, Builder $q): array
     {
         $row = $q->toBase()
-            ->selectRaw('COUNT(*) AS all_count, COUNT(*) FILTER (WHERE user_id = ?) AS mine_count', [$user->id])
+            ->selectRaw('COUNT(*) AS all_count, COUNT(*) FILTER (WHERE user_id = ?) AS mine_count,
+                COUNT(*) FILTER (WHERE user_id IS NOT NULL AND user_id <> ?) AS team_count', [$user->id, $user->id])
             ->first();
 
-        $all  = (int) ($row->all_count ?? 0);
-        $mine = (int) ($row->mine_count ?? 0);
-        return ['all' => $all, 'mine' => $mine, 'team' => $all - $mine];
+        return [
+            'all'  => (int) ($row->all_count ?? 0),
+            'mine' => (int) ($row->mine_count ?? 0),
+            'team' => (int) ($row->team_count ?? 0),
+        ];
     }
 
     /** days: full total per IST day under the current filters, newest day first. */
