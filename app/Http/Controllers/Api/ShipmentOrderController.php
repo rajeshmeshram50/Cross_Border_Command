@@ -374,8 +374,10 @@ class ShipmentOrderController extends Controller
             return $parts ? implode(', ', $parts) : null;
         };
 
+        $portLocation = $this->portLocations($rows, $user, $request->integer('branch_id') ?: null);
+
         $rows = $rows
-            ->map(function ($s) use ($hazByPi, $desigByUser, $location, $sigByPi, $latestByPi, $signedUrl) {
+            ->map(function ($s) use ($hazByPi, $desigByUser, $location, $sigByPi, $latestByPi, $signedUrl, $portLocation) {
                 $pi       = $s->proformaInvoice;
                 $lead     = $s->lead;
                 $customer = $lead?->customer;
@@ -424,6 +426,8 @@ class ShipmentOrderController extends Controller
                     'inco_term_id'       => $s->inco_term_id,
                     'port_of_loading'    => $s->port_of_loading,
                     'port_of_unloading'  => $s->port_of_unloading,
+                    'port_of_loading_location'   => $portLocation('loading', $s),
+                    'port_of_unloading_location' => $portLocation('unloading', $s),
                     'final_destination'  => $s->final_destination,
                     'origin_country'     => $s->origin_country,
                     'freight_cost'       => $s->freight_cost,
@@ -438,6 +442,64 @@ class ShipmentOrderController extends Controller
         $body = ['status' => true, 'data' => $rows, 'counts' => $counts];
         if ($pagination) $body['pagination'] = $pagination;
         return response()->json($body);
+    }
+
+    /** Port code from the saved text: "INNSA – Jawaharlal Nehru Port" gives INNSA; text without a dash is the code itself. */
+    private static function portCode(?string $text): ?string
+    {
+        $text = trim((string) $text);
+        if ($text === '') return null;
+        $code = trim(preg_split('/\s*[-\x{2013}\x{2014}]\s*/u', $text, 2)[0] ?? '');
+        return $code === '' ? null : mb_strtoupper($code);
+    }
+
+    /**
+     * Location of each shipment's port of loading / unloading, from the port masters the user can read
+     * (same scope as the master dropdowns). One query per master for the whole list, matched on the code
+     * before the dash; the shipment's own branch wins over a client-wide port. Null when not found or empty.
+     *   loading:   the Port of Loading address.
+     *   unloading: "City, Country" of the Port of Discharge, else its address.
+     */
+    private function portLocations($rows, $user, ?int $branchFilter): \Closure
+    {
+        $load = function (string $model, string $field, bool $discharge) use ($rows, $user, $branchFilter) {
+            $codes = $rows->map(fn ($s) => self::portCode($s->{$field}))->filter()->unique()->values()->all();
+            if (!$codes) return [];
+            $table = (new $model)->getTable();
+            $q = $model::query()->whereIn(DB::raw("upper(trim({$table}.code))"), $codes);
+            \App\Support\MasterVisibility::applyReadScope($q, $user, $branchFilter);
+            $cols = ["{$table}.id", "{$table}.code", "{$table}.client_id", "{$table}.branch_id", "{$table}.address"];
+            if ($discharge) $cols = array_merge($cols, ["{$table}.city", "{$table}.country_id"]);
+            $ports = $q->orderBy("{$table}.id")->get($cols);
+            // Country names in one query (a join would make the scope's client_id / branch_id ambiguous).
+            $countryIds = $discharge ? $ports->pluck('country_id')->filter()->unique()->values()->all() : [];
+            $countries = $countryIds ? DB::table('master_countries')->whereIn('id', $countryIds)->pluck('name', 'id')->all() : [];
+            $byCode = [];
+            foreach ($ports as $p) {
+                if ($discharge) $p->country_name = $countries[(int) $p->country_id] ?? null;
+                $byCode[mb_strtoupper(trim((string) $p->code))][] = $p;
+            }
+            return $byCode;
+        };
+        $maps = [
+            'loading'   => ['port_of_loading', $load(\App\Models\Masters\PortOfLoading::class, 'port_of_loading', false)],
+            'unloading' => ['port_of_unloading', $load(\App\Models\Masters\PortOfDischarge::class, 'port_of_unloading', true)],
+        ];
+        $clean = fn ($v) => ($v = trim((string) $v)) === '' ? null : $v;
+
+        return function (string $kind, $s) use ($maps, $clean): ?string {
+            [$field, $byCode] = $maps[$kind];
+            $cands = $byCode[self::portCode($s->{$field}) ?? ''] ?? [];
+            if (!$cands) return null;
+            $same = fn ($p) => (int) $p->client_id === (int) $s->client_id;
+            $port = collect($cands)->first(fn ($p) => $same($p) && $p->branch_id !== null && (int) $p->branch_id === (int) $s->branch_id)
+                ?? collect($cands)->first(fn ($p) => $same($p) && $p->branch_id === null)
+                ?? collect($cands)->first($same)
+                ?? $cands[0];
+            if ($kind === 'loading') return $clean($port->address);
+            $cityCountry = implode(', ', array_filter([$clean($port->city), $clean($port->country_name)]));
+            return $cityCountry !== '' ? $cityCountry : $clean($port->address);
+        };
     }
 
     private function applyScope($q, $user, ?int $branchFilter = null): void
