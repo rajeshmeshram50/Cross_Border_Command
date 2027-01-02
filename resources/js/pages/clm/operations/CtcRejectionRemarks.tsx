@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import CtcDrawer, { CtcDrawerTile } from './CtcDrawer';
 import { inits } from './clmOpsData';
-import { IC } from './ctcListKit';
+import { CtcClampQuote, IC } from './ctcListKit';
 import { type CtcVersion } from './clmCtcModals';
 import './ctc.css';
 
@@ -139,7 +139,7 @@ export default function CtcRejectionRemarks(p: CtcRejectionRemarksProps) {
                           <div><small>{T.on}</small><b>{at.day}{at.time && <em> · {at.time} hrs</em>}</b></div>
                         </div>
                       </div>
-                      <div className="rjd-q"><span>{QUOTE}</span><p>{r.reason || 'No remark was given.'}</p></div>
+                      <div className="rjd-q"><span>{QUOTE}</span><CtcClampQuote className="rjd-q__t" quotes={false} text={r.reason || 'No remark was given.'} /></div>
                     </div>
                   </div>
                 );

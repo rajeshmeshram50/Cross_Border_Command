@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import { MasterPopup, MasterPopupButton, MasterPopupNote, MasterPopupCard, MkClip } from '../../../components/master-kit';
 import { inits } from './clmOpsData';
+import { CtcClampQuote } from './ctcListKit';
 
 export type CtcResendRejection = { name: string; desig?: string; at?: string; remark?: string };
 
@@ -63,7 +64,7 @@ export default function CtcResendPopup({ code, title, version, nextVersion, roun
               <span className="ctc-rs__av">{inits(r.name)}</span>
               <div>
                 <div className="ctc-rs__n"><b><MkClip text={r.name} max={40} /></b><small>{[r.desig, r.at ? `rejected ${fmt(r.at)}` : 'rejected'].filter(Boolean).join(' · ')}</small></div>
-                <p>“{r.remark || 'No remark given'}”</p>
+                <CtcClampQuote className="ctc-rs__q" text={r.remark || 'No remark given'} />
               </div>
             </div>
           )) : <div className="ctc-rs__r"><div><p>“No remark given”</p></div></div>}

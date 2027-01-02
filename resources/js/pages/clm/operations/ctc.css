@@ -1253,7 +1253,7 @@ button.ccd-to__c:hover .ccd-to__x { opacity: 1; }
 .rjd-q { display: flex; align-items: flex-start; gap: 10px; margin: 10px 14px 14px; padding: 10px 12px; border: 1px solid #fde2e2; border-radius: 12px; background: #fef7f7; }
 .rjd-q > span { flex: 0 0 auto; width: 24px; height: 24px; border: 1px solid #fecaca; border-radius: 7px; display: grid; place-items: center; background: #fff; color: #dc2626; }
 .rjd-q > span > svg { width: 11px; height: 11px; }
-.rjd-q > p { flex: 1 1 0; min-width: 0; margin: 2px 0 0; font: 600 12.5px/1.55 var(--ccd-f); color: #b91c1c; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rjd-q__t { flex: 1 1 0; min-width: 0; margin: 2px 0 0; font: 600 12.5px/1.55 var(--ccd-f); color: #b91c1c; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rjd-end { position: relative; display: flex; justify-content: center; margin: 0 0 6px 54px; }
 .rjd-end::before { content: ''; position: absolute; top: 50%; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, #cdeef5 20%, #cdeef5 80%, transparent); }
 .rjd-end > span { position: relative; padding: 0 10px; background: #f8fdfe; font: 800 9.5px/1 var(--ccd-f); letter-spacing: .08em; text-transform: uppercase; color: #5b7a88; }
@@ -1275,7 +1275,7 @@ button.ccd-to__c:hover .ccd-to__x { opacity: 1; }
 [data-bs-theme="dark"] .rjd-av > i { border-color: #09141a; }
 [data-bs-theme="dark"] .rjd-q { border-color: rgba(248, 113, 113, .25); background: rgba(239, 68, 68, .08); }
 [data-bs-theme="dark"] .rjd-q > span { border-color: rgba(248, 113, 113, .3); background: rgba(239, 68, 68, .12); color: #fca5a5; }
-[data-bs-theme="dark"] .rjd-q > p { color: #fca5a5; }
+[data-bs-theme="dark"] .rjd-q__t { color: #fca5a5; }
 [data-bs-theme="dark"] .rjd-end > span { background: #0b171e; }
 [data-bs-theme="dark"] .rjd-end::before { background: linear-gradient(90deg, transparent, rgba(34, 211, 238, .2) 20%, rgba(34, 211, 238, .2) 80%, transparent); }
 
@@ -1311,14 +1311,15 @@ button.ccd-to__c:hover .ccd-to__x { opacity: 1; }
 .ctc-rs__n { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
 .ctc-rs__n > b { font: 800 12.5px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #0c4a6e; }
 .ctc-rs__n > small { font: 600 11px/1.2 var(--mk-font, 'DM Sans', sans-serif); color: #5b7a88; }
-.ctc-rs__r p { margin: 4px 0 0; font: 600 12.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #b91c1c; overflow-wrap: anywhere; }
+.ctc-rs__r > div { flex: 1 1 0; min-width: 0; }
+.ctc-rs__q { margin: 4px 0 0; font: 600 12.5px/1.45 var(--mk-font, 'DM Sans', sans-serif); color: #b91c1c; overflow-wrap: anywhere; }
 .ctc-rs__st { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .ctc-rs__st > li { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; border: 1px solid #d7eef4; border-radius: 12px; background: linear-gradient(135deg, #f5fcfd, #fff); }
 .ctc-rs__st > li > span { flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, #0e7490, #22d3ee); color: #fff; font: 800 11px/1 var(--mk-font, 'DM Sans', sans-serif); }
 .ctc-rs__st b { display: block; font: 800 12.5px/1.3 var(--mk-font, 'DM Sans', sans-serif); color: #0c4a6e; }
 .ctc-rs__st small { font: 600 11px/1.35 var(--mk-font, 'DM Sans', sans-serif); color: #5b7a88; }
 [data-bs-theme="dark"] .ctc-rs__r { border-color: rgba(248, 113, 113, .3); background: rgba(239, 68, 68, .07); box-shadow: none; }
-[data-bs-theme="dark"] .ctc-rs__r p { color: #fca5a5; }
+[data-bs-theme="dark"] .ctc-rs__q { color: #fca5a5; }
 [data-bs-theme="dark"] :is(.ctc-rs__n > b, .ctc-rs__st b) { color: #e2f3f7; }
 [data-bs-theme="dark"] :is(.ctc-rs__n > small, .ctc-rs__st small) { color: #a3bfcb; }
 [data-bs-theme="dark"] .ctc-rs__st > li { border-color: rgba(34, 211, 238, .22); background: rgba(16, 34, 43, .72); }
@@ -1568,6 +1569,7 @@ body:has(.ctc-form) .mk-pop-ov:not([style*="z-index"]) { z-index: 9100; }
 .cfp-subs { padding-top: 8px; }
 .cfp-sub__flag { height: 20px; padding: 0 10px; font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
 /* CS-4288: decline reasons / remarks in the Contract Summary and Activity Log stop after 3 lines (full text in the tooltip). */
+.ctc-clamp { display: block; min-width: 0; }
 .ctc-clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; word-break: break-word; }
 .ctc-clamp-tip { display: block; max-height: 240px; overflow-y: auto; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 /* Row 29: the signing contact's ID sits beside the name (line 1), designation · email under it (line 2). */

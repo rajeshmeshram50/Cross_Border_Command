@@ -467,7 +467,7 @@ export function CtcApproversPopup({ code, title, sent, sentTime, state, approver
 }
 
 /** CS-4288: a remark / decline reason in quotes, cut after 3 lines; the whole text in the tooltip when it is cut. */
-export function CtcClampQuote({ text, className }: { text: string; className: string }) {
+export function CtcClampQuote({ text, className, quotes = true }: { text: string; className: string; quotes?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   useLayoutEffect(() => {
@@ -481,7 +481,8 @@ export function CtcClampQuote({ text, className }: { text: string; className: st
   }, [text]);
   return (
     <Tooltip label={<span className="ctc-clamp-tip">{text}</span>} disabled={!cut} maxWidth={360}>
-      <span ref={ref} className={`${className} ctc-clamp3`}>“{text}”</span>
+      {/* The box (padding, background) is the outer span; only the inner text is clamped, so no part of line 4 shows in the padding. */}
+      <span className={`${className} ctc-clamp`}><span ref={ref} className="ctc-clamp3">{quotes ? `“${text}”` : text}</span></span>
     </Tooltip>
   );
 }
