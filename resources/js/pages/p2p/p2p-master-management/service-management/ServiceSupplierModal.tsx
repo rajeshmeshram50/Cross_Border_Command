@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useToast } from '../../../../contexts/ToastContext';
 import { useConfirm } from '../../../../contexts/ConfirmContext';
@@ -104,12 +104,13 @@ function AutoField({ label, value, placeholder = '—' }: { label: string; value
 }
 
 export function SupplierMapPanel({
-  serviceName, suppliers, onChange, onUnmap, defaultGst, loading = false, bucket = null, searchable = true,
+  serviceName, suppliers, onChange, onSave, onUnmap, defaultGst, loading = false, bucket = null, searchable = true,
 }: {
   serviceName: string;
   suppliers: MappedSupplier[];
-  onChange: (next: MappedSupplier[]) => void;
-  onUnmap?: (s: MappedSupplier) => Promise<void>;
+  onChange?: (next: MappedSupplier[]) => void;
+  onSave?: (row: MappedSupplier) => Promise<boolean>;
+  onUnmap?: (s: MappedSupplier) => Promise<unknown>;
   loading?: boolean;
   defaultGst?: number;
   bucket?: SupplierBucket | null;
@@ -153,15 +154,16 @@ export function SupplierMapPanel({
   const rateOf = (c: string) => currencies.find(x => x.code === c)?.rate ?? 0;
   const [fx, setFx] = useState('');
   const [errors, setErrors] = useState<{ supplier?: string; price?: string; fx?: string }>({});
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [editIdx, setEditIdx] = useState<number | null>(null);
   const editRow = editIdx != null ? suppliers[editIdx] ?? null : null;
 
   const [addScope, setAddScope] = useState<SupplierScope | null>(null);
-  const [editVendorId, setEditVendorId] = useState<number | null>(null);
   useEffect(() => {
-    document.body.classList.toggle('apm-supplier-wizard-open', addScope !== null || editVendorId !== null);
+    document.body.classList.toggle('apm-supplier-wizard-open', addScope !== null);
     return () => document.body.classList.remove('apm-supplier-wizard-open');
-  }, [addScope, editVendorId]);
+  }, [addScope]);
 
   const mappedDom = useMemo(
     () => new Set(suppliers.filter((s, k) => !isIntl(s) && k !== editIdx).map(s => formatSupplierCode(s.code))),
@@ -192,7 +194,6 @@ export function SupplierMapPanel({
   const pickVendors: VendorOpt[] = editRow
     ? [selVendor ?? fromRow].filter((v): v is VendorOpt => v != null)
     : intl ? intlPool : domPool;
-  const editableId = selVendor && /^\d+$/.test(selVendor.id) ? Number(selVendor.id) : null;
 
   const refreshVendors = (selectName?: string) => {
     vendorCaches.clear();
@@ -242,7 +243,8 @@ export function SupplierMapPanel({
     setErrors(e => ({ ...e, fx: undefined }));
   };
 
-  const saveDraft = () => {
+  const saveDraft = async () => {
+    if (savingRef.current) return;
     const errs: typeof errors = {};
     if (!selCode) errs.supplier = 'This field is required';
     if (!(priceNum > 0)) errs.price = price.trim() === '' ? 'This field is required' : 'Price must be greater than 0';
@@ -267,13 +269,23 @@ export function SupplierMapPanel({
       return;
     }
 
+    const edited = editIdx != null;
+    if (edited) row = { ...row, mapId: suppliers[editIdx]?.mapId };
+    if (onSave) {
+      savingRef.current = true;
+      setSaving(true);
+      const saved = await onSave(row);
+      savingRef.current = false;
+      setSaving(false);
+      if (!saved) return;
+    } else {
+      onChange?.(edited ? suppliers.map((s, k) => (k === editIdx ? row : s)) : [...suppliers, row]);
+    }
+
     const amount = intl ? fmtCurrency(row.currency!, row.price) : money(row.total);
-    if (editIdx != null) {
-      const prev = suppliers[editIdx];
-      onChange(suppliers.map((s, k) => (k === editIdx ? { ...row, mapId: prev?.mapId } : s)));
+    if (edited) {
       toast.success('Supplier updated', `${row.name} · ${amount}`);
     } else {
-      onChange([...suppliers, row]);
       toast.success('Supplier mapped', `${row.name} mapped as ${intl ? 'International' : 'Domestic'} supplier · ${amount}`);
     }
     close();
@@ -290,7 +302,7 @@ export function SupplierMapPanel({
       ...(direct ? { onConfirm: () => onUnmap(s), busyLabel: 'Unmapping…' } : {}),
     });
     if (!ok || direct) return;
-    onChange(suppliers.filter((_, k) => k !== i));
+    onChange?.(suppliers.filter((_, k) => k !== i));
   };
 
   const svc = serviceName || 'this service';
@@ -370,22 +382,19 @@ export function SupplierMapPanel({
       )}
 
       {step === 'form' && (
-        <MasterPopup formHeader width={1120} className="mk-mt-pop mk-stm mk-tight" icon={MasterIcon.userPlus(null)}
+        <MasterPopup formHeader width={1120} className="mk-mt-pop mk-stm mk-tight" busy={saving} icon={MasterIcon.userPlus(null)}
           title={`${editRow ? 'Edit Mapped Supplier' : 'Map Supplier'} · ${intl ? 'International' : 'Domestic'}`}
           sub={<>{intl ? 'Link an overseas supplier with its price in foreign currency for ' : 'Link an Indian supplier with price & GST for '}<b><MkClip text={svc} max={40} /></b></>}
           onClose={() => { if (isTopLayer(false)) close(); }}
           footerStart={<MasterPopupNote icon={MasterIcon.info()}>Fields marked AUTO are fetched and locked</MasterPopupNote>}
           footer={<>
-            {!editRow && <MasterPopupButton onClick={() => setStep('choose')}>{MasterIcon.chevronLeft(14, 2.4)}Back</MasterPopupButton>}
-            <MasterPopupButton onClick={close}>Cancel</MasterPopupButton>
-            <MasterPopupButton primary onClick={saveDraft}>{MasterIcon.check(14, 2.6)}{editRow ? 'Save Changes' : 'Save'}</MasterPopupButton>
+            {!editRow && <MasterPopupButton onClick={() => setStep('choose')} disabled={saving}>{MasterIcon.chevronLeft(14, 2.4)}Back</MasterPopupButton>}
+            <MasterPopupButton onClick={close} disabled={saving}>Cancel</MasterPopupButton>
+            <MasterPopupButton primary onClick={() => { void saveDraft(); }} busy={saving}>{MasterIcon.check(14, 2.6)}{saving ? 'Saving…' : editRow ? 'Save Changes' : 'Save'}</MasterPopupButton>
           </>}>
           <div className="mk-mt-form">
             <MasterPopupCard icon={intl ? MasterIcon.globe(null) : SVC_ICONS.flag} title="Supplier Details"
-              sub="Pick a supplier — code, type, location and contact fill in automatically"
-              actions={selCode ? (
-                <MasterPopupAction soft disabled={editableId == null} title="Edit the selected supplier" onClick={() => { if (editableId != null) setEditVendorId(editableId); }}>{MasterIcon.edit()}Edit Supplier</MasterPopupAction>
-              ) : undefined}>
+              sub="Pick a supplier — code, type, location and contact fill in automatically">
               <MasterFormGrid cols={3}>
                 <MasterField label="Supplier Name" className="mk-stm-sup" required error={errors.supplier}
                   onAdd={editRow ? undefined : () => setAddScope(origin)} addTitle={`Add a new ${intl ? 'international' : 'domestic'} supplier`}>
@@ -478,22 +487,6 @@ export function SupplierMapPanel({
           />
         </Suspense>
       ), document.body)}
-
-      {editVendorId !== null && createPortal((
-        <Suspense fallback={<MasterFormWait />}>
-          <AddVendorModal
-            vendorId={editVendorId}
-            scope={origin}
-            canMapProducts={false}
-            onClose={() => { setEditVendorId(null); refreshVendors(); }}
-            onSubmit={() => {
-              setEditVendorId(null);
-              refreshVendors();
-              toast.success('Supplier updated', 'The supplier details below are refreshed.');
-            }}
-          />
-        </Suspense>
-      ), document.body)}
     </>
   );
 }
@@ -538,33 +531,25 @@ export function SegmentChangeGate({ from, to, suppliers, onUnmap, onClose }: {
 }
 
 export default function ServiceSupplierModal({
-  code, serviceName, suppliers, onClose, onChange, onUnmap, defaultGst, loading = false, busy = false, bucket = null,
+  code, serviceName, suppliers, onClose, onSave, onUnmap, defaultGst, loading = false, bucket = null,
 }: {
   code: string;
   serviceName: string;
   defaultGst?: number;
   loading?: boolean;
-  busy?: boolean;
   suppliers: MappedSupplier[];
   onClose: () => void;
-  onChange: (next: MappedSupplier[]) => Promise<void> | void;
+  onSave: (row: MappedSupplier) => Promise<boolean>;
   onUnmap: (s: MappedSupplier) => Promise<boolean>;
   bucket?: SupplierBucket | null;
 }) {
-  const [draft, setDraft] = useState<MappedSupplier[] | null>(null);
-  const shown = draft ?? suppliers;
-  const save = async () => { await onChange(shown); onClose(); };
-  const unmap = async (s: MappedSupplier) => {
-    if (await onUnmap(s)) setDraft(d => d && d.filter(x => x.mapId !== s.mapId));
-  };
-
   return (
-    <MasterMapFrame className="mk-std" icon={MasterIcon.userPlus()} title={`Map Service Suppliers · ${code}`} busy={busy}
+    <MasterMapFrame className="mk-std" icon={MasterIcon.userPlus()} title={`Map Service Suppliers · ${code}`}
       sub={`${serviceName} — link suppliers with price & GST.`}
       onClose={() => { if (isTopLayer(true)) onClose(); }}
       noteIcon={MasterIcon.info()} note={<>Changes apply to <b>{code}</b></>}
-      onSave={() => { void save(); }} saveDisabled={!draft} loading={loading}>
-      <SupplierMapPanel serviceName={serviceName} suppliers={shown} onChange={setDraft} onUnmap={unmap} defaultGst={defaultGst} loading={loading} bucket={bucket} />
+      onSave={onClose} loading={loading}>
+      <SupplierMapPanel serviceName={serviceName} suppliers={suppliers} onSave={onSave} onUnmap={onUnmap} defaultGst={defaultGst} loading={loading} bucket={bucket} />
     </MasterMapFrame>
   );
 }

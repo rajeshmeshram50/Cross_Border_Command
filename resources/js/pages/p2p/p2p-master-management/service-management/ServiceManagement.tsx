@@ -16,7 +16,7 @@ import {
   type MappedSupplier, type OtherType, type ServiceKind, type ServiceRecord, type ServiceTab,
 } from './serviceData';
 import {
-  TAB_TO_TYPE, addServiceSupplier, fetchServiceDetail, fetchServiceList, fetchServiceSuppliers, repriced,
+  TAB_TO_TYPE, addServiceSupplier, fetchServiceDetail, fetchServiceList, repriced,
   rowToRecord, setServiceStatus, unmapServiceSupplier, updateServiceSupplier, type ServiceCounts,
 } from './serviceApi';
 import { loadSegmentRows, segmentReg } from '../masterDataApi';
@@ -127,7 +127,6 @@ export default function ServiceManagement() {
   const [mapFor, setMapFor] = useState<ServiceRecord | null>(null);
   const [statusBusy, setStatusBusy] = useState<string | null>(null);
   const [mapLoading, setMapLoading] = useState(false);
-  const [mapBusy, setMapBusy] = useState(false);
   const [formKey, setFormKey] = useState(0);
 
   const sub = subs[tab];
@@ -283,28 +282,22 @@ export default function ServiceManagement() {
     toast.success(`Service ${rec.code} ${isEdit ? 'updated' : 'created'}`, rec.vals.name);
   };
 
-  const saveMap = async (next: MappedSupplier[]) => {
-    if (!mapFor) return;
-    const svc = mapFor;
-    const nextKeys = new Set(next.map(s => s.mapId ?? `new-${s.vendorId}`));
-    const removed = svc.suppliers.filter(s => s.mapId != null && !nextKeys.has(s.mapId));
-    const added = next.filter(s => s.mapId == null);
-    const changed = repriced(svc.suppliers, next);
-    setMapFor({ ...svc, suppliers: next });
-    setMapBusy(true);
+  const mapNow = async (s: MappedSupplier): Promise<boolean> => {
+    if (!mapFor) return false;
+    const { id, suppliers } = mapFor;
+    if (s.mapId != null && !repriced(suppliers, [s]).length) return true;
+    let row: MappedSupplier;
     try {
-      for (const s of removed) await unmapServiceSupplier(svc.id, s.mapId!);
-      for (const s of changed) await updateServiceSupplier(svc.id, s);
-      for (const s of added) await addServiceSupplier(svc.id, s);
+      row = s.mapId != null ? await updateServiceSupplier(id, s) : await addServiceSupplier(id, s);
     } catch (e) {
-      toast.error('Could not save the supplier change', apiError(e, 'Please try again.'));
+      toast.error(s.mapId != null ? 'Could not update the supplier' : 'Could not map the supplier', apiError(e, 'Please try again.'));
+      return false;
     }
-    try {
-      const fresh = await fetchServiceSuppliers(svc.id);
-      setMapFor(cur => (cur && cur.id === svc.id ? { ...cur, suppliers: fresh } : cur));
-    } catch {}
-    setMapBusy(false);
+    setMapFor(cur => (cur && cur.id === id
+      ? { ...cur, suppliers: s.mapId != null ? cur.suppliers.map(x => (x.mapId === s.mapId ? row : x)) : [...cur.suppliers, row] }
+      : cur));
     reload();
+    return true;
   };
 
   const unmapNow = async (s: MappedSupplier): Promise<boolean> => {
@@ -490,10 +483,9 @@ export default function ServiceManagement() {
           defaultGst={mapFor.vals.gstPct}
           suppliers={mapFor.suppliers}
           onClose={() => setMapFor(null)}
-          onChange={saveMap}
+          onSave={mapNow}
           onUnmap={unmapNow}
           loading={mapLoading}
-          busy={mapBusy}
           bucket={bucketOf(mapFor)}
         />
         </Suspense>

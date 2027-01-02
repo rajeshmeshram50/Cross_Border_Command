@@ -1,4 +1,6 @@
 .svf-modal { --mk-form-w: 1280px; --mk-form-max-h: calc(100vh - 48px); }
+.svf-modal :is(.mk-drop, .apm-dropzone, .mk-filerow) { box-sizing: border-box; min-height: 66px; }
+.svf-modal .apm-dropzone.has-imgs { padding-top: 0; padding-bottom: 0; }
 
 body.svm-page-on .cfm-popup .cfm-btn { font-size: 12.5px; }
 

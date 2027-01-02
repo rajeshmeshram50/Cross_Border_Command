@@ -471,16 +471,18 @@ export async function saveServiceSuppliersStep(id: number, suppliers: MappedSupp
   await api.put(`/p2p/services/${id}/step/suppliers`, { suppliers: suppliers.map(supplierPayload) });
 }
 
-export async function addServiceSupplier(id: number, s: MappedSupplier): Promise<void> {
-  await api.post(`/p2p/services/${id}/suppliers`, supplierPayload(s));
+export async function addServiceSupplier(id: number, s: MappedSupplier): Promise<MappedSupplier> {
+  const res = await api.post<ApiSupplierRow>(`/p2p/services/${id}/suppliers`, supplierPayload(s));
+  return supplierFromApi(res.data);
 }
 
-export async function updateServiceSupplier(id: number, s: MappedSupplier): Promise<void> {
+export async function updateServiceSupplier(id: number, s: MappedSupplier): Promise<MappedSupplier> {
   const intl = s.origin === 'international';
-  await api.patch(`/p2p/services/${id}/suppliers/${s.mapId}`, {
+  const res = await api.patch<ApiSupplierRow>(`/p2p/services/${id}/suppliers/${s.mapId}`, {
     price: s.price,
     ...(intl ? { currency: s.currency, exchange_rate: s.fx } : {}),
   });
+  return supplierFromApi(res.data);
 }
 
 export const repriced = (prev: MappedSupplier[], next: MappedSupplier[]): MappedSupplier[] =>
