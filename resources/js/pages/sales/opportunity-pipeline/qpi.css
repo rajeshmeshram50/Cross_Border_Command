@@ -31,7 +31,7 @@
 .qpi-cur { display: inline-flex; align-items: center; gap: 9px; width: 126px; max-width: 100%; padding: 6px 12px 6px 6px; border: 1px solid #d7eef4; border-radius: 11px; background: #f4fcfe; text-align: left; vertical-align: middle; }
 .qpi-cur__ico { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(180deg, rgba(255,255,255,.18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 2px 6px -1px rgba(8,145,178,.35); }
 .qpi-cur__ico svg { width: 15px; height: 15px; }
-.qpi-cur__b { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-width: 0; line-height: 1.25; }
+.qpi-cur__b { display: flex; flex: 1 1 auto; flex-direction: column; gap: 4px; min-width: 0; line-height: 1.25; }
 .qpi-cur__b b { font-size: 11.5px; font-weight: 800; color: #0c2c3a; }
 .qpi-cur__b span { overflow: hidden; font-size: 10.5px; font-weight: 400; color: #6a869c; white-space: nowrap; text-overflow: ellipsis; }
 [data-bs-theme="dark"] .qpi-cur { border-color: rgba(34,211,238,.22); background: rgba(255,255,255,.03); }
