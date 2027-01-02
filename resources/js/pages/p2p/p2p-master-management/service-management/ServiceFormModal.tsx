@@ -572,6 +572,7 @@ export default function ServiceFormModal({
                 bucket={{
                   service_type: kind === 'soft' ? 'soft_digital' : kind === 'other' ? 'other_operational' : 'self_consumable',
                   classification: kind === 'soft' ? null : kind === 'other' ? (vals.otype ?? 'professional') : kind,
+                  segment_id: Number(vals.segment) || null,
                 }} />
           )}
         </MasterFormBody>

@@ -244,6 +244,7 @@ class ServiceController extends Controller
             'service_id' => 'nullable|integer',
             'service_type' => ['nullable', Rule::in(array_keys(Service::TYPES))],
             'classification' => 'nullable|string|max:32',
+            'segment_id' => 'nullable|integer',
             'per_page' => 'nullable|integer|min:1|max:100',
             'page' => 'nullable|integer|min:1',
         ]);
@@ -262,6 +263,10 @@ class ServiceController extends Controller
             })
             ->when($data['status'] ?? null, fn ($q, $st) => $q->whereRaw('LOWER(status) = ?', [$st]))
             ->when($mapped, fn ($q) => $q->whereNotIn('id', $mapped))
+            // The supplier's primary segment or any of its vendor_segments (as ServiceSupplierMapping::vendorSegmentIds).
+            ->when($data['segment_id'] ?? null, fn ($q, $seg) => $q->where(fn ($w) => $w->where('vendors.segment_id', $seg)
+                ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('vendor_segments')
+                    ->whereColumn('vendor_segments.vendor_id', 'vendors.id')->where('vendor_segments.segment_id', $seg))))
             ->when($data['service_type'] ?? null, function ($q, $st) use ($data) {
                 $cls = $data['classification'] ?? null;
                 $legacy = array_keys(array_filter(
@@ -682,6 +687,7 @@ class ServiceController extends Controller
             'classification' => $s->classification,
             'classification_label' => $s->classification_label,
             'category' => $s->category?->name,
+            'segment_id' => $s->segment_id,
             'segment' => $s->segment?->name,
             'provider_brand' => $s->provider_brand,
             'delivery_type' => $s->delivery_type,
@@ -1082,6 +1088,7 @@ class ServiceController extends Controller
         ], $this->priceMessages());
 
         $this->assertVendorsVisible($request, array_column($data['suppliers'], 'vendor_id'), 'suppliers');
+        $this->assertVendorsInSegment($service, array_column($data['suppliers'], 'vendor_id'), 'suppliers');
 
         $priced = [];
         foreach ($data['suppliers'] as $i => $row) {
@@ -1147,6 +1154,7 @@ class ServiceController extends Controller
         if ($existing && $existing->status === 'active') {
             throw ValidationException::withMessages(['vendor_id' => ['This supplier is already mapped to the service.']]);
         }
+        $this->assertVendorsInSegment($service, [$data['vendor_id']], 'vendor_id');
 
         $userId = $request->user()?->id;
         $fields = $this->priceFields($request, $data, $service) + [
@@ -1283,6 +1291,24 @@ class ServiceController extends Controller
         $missing = array_diff($ids, $found);
         if ($missing) {
             throw ValidationException::withMessages([$field => ['Unknown supplier id(s): '.implode(', ', $missing).'.']]);
+        }
+    }
+
+    /** Newly mapped suppliers must carry the service's segment; the ones already mapped stay as they are. */
+    private function assertVendorsInSegment(Service $service, array $ids, string $field): void
+    {
+        if (! $service->segment_id) {
+            return;
+        }
+        $mapped = $service->suppliers()->where('status', 'active')->pluck('vendor_id')->map(fn ($x) => (int) $x)->all();
+        $new = array_diff(array_map('intval', $ids), $mapped);
+        foreach ($new ? Vendor::query()->whereIn('id', $new)->get(['id', 'company_name', 'segment_id']) : [] as $vendor) {
+            if (! in_array((int) $service->segment_id, $this->mapping()->vendorSegmentIds($vendor), true)) {
+                $segment = $service->segment()->value('name') ?: 'this service\'s segment';
+                throw ValidationException::withMessages([$field => [
+                    "{$vendor->company_name} does not deal in the segment \"{$segment}\". Only a supplier in the same segment as the service can be mapped.",
+                ]]);
+            }
         }
     }
 

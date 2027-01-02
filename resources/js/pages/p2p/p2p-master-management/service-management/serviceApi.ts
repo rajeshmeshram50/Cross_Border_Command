@@ -18,6 +18,7 @@ interface ApiServiceRow {
   service_type: ApiServiceType;
   classification: string | null;
   category: string | null;
+  segment_id: number | null;
   segment: string | null;
   provider_brand: string | null;
   delivery_type: string | null;
@@ -129,6 +130,7 @@ export function rowToRecord(r: ApiServiceRow): ServiceRecord {
     active: r.status !== 'inactive',
     suppliers: [],
     suppliersCount: Number(r.suppliers_count) || 0,
+    segmentId: r.segment_id ?? undefined,
     vals: {
       name: r.name,
       desc: r.description ?? '',
@@ -222,6 +224,7 @@ export interface BundleVendor {
 export interface SupplierBucket {
   service_type: ApiServiceType;
   classification?: string | null;
+  segment_id?: number | null;
 }
 
 export interface ServiceBundle {
@@ -259,7 +262,7 @@ export function bustServiceMasterCaches(): void {
 export async function loadSupplierPool(bucket?: SupplierBucket | null): Promise<BundleVendor[]> {
   const out: BundleVendor[] = [];
   const scope = bucket
-    ? { service_type: bucket.service_type, ...(bucket.classification ? { classification: bucket.classification } : {}) }
+    ? { service_type: bucket.service_type, ...(bucket.classification ? { classification: bucket.classification } : {}), ...(bucket.segment_id ? { segment_id: bucket.segment_id } : {}) }
     : {};
   for (let page = 1; page <= 50; page++) {
     const res = await api.get<{ data: BundleVendor[]; last_page: number }>('/p2p/services/supplier-pool', {

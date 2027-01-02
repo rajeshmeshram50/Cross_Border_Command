@@ -65,12 +65,10 @@ const money = (n: number) => `₹ ${n.toLocaleString('en-IN', { minimumFractionD
 
 const vendorCaches = new Map<string, VendorOpt[]>();
 let currencyCache: CurrencyOpt[] = [];
-const bucketKey = (b?: SupplierBucket | null) => (b ? `${b.service_type}:${b.classification ?? ''}` : '');
+const bucketKey = (b?: SupplierBucket | null) => (b ? `${b.service_type}:${b.classification ?? ''}:${b.segment_id ?? ''}` : '');
 
 async function loadVendors(bucket?: SupplierBucket | null, force = false): Promise<VendorOpt[]> {
   const key = bucketKey(bucket);
-  const hit = vendorCaches.get(key);
-  if (hit && !force) return hit;
   const [b, pool] = await Promise.all([loadServiceBundle(force), loadSupplierPool(bucket)]);
   const list = toVendors(pool);
   vendorCaches.set(key, list);
@@ -132,6 +130,7 @@ export function SupplierMapPanel({
   const [vendorsLoading, setVendorsLoading] = useState(!vendorCaches.has(bKey));
   useEffect(() => {
     let live = true;
+    setVendors(vendorCaches.get(bKey) ?? []);
     setVendorsLoading(!vendorCaches.has(bKey));
     loadVendors(bucket)
       .then(v => { if (live) { setVendors(v); setCurrencies(currencyCache); } })
@@ -204,6 +203,7 @@ export function SupplierMapPanel({
         if (selectName) {
           const hit = v.find(o => o.name.trim().toLowerCase() === selectName);
           if (hit?.code) setSelCode(hit.code);
+          else toast.info('Supplier not in this list', 'Only suppliers of this service type and segment can be mapped here.');
         }
       })
       .catch(() => {})
@@ -400,7 +400,7 @@ export function SupplierMapPanel({
                     selected={selCode ? [selCode] : []}
                     onChange={v => { setSelCode(v[0] ?? ''); setErrors(e => ({ ...e, supplier: undefined })); }}
                     loading={vendorsLoading} noun="supplier" rows={5.2} menuMinWidth={460} menuStart menuClassName="mk-stm-sups"
-                    placeholder={bucket && !vendorsLoading && !pickVendors.length ? 'No suppliers of this service type — add one' : 'Select Supplier Name'} groupTitle={`${intl ? 'International' : 'Domestic'} Suppliers`}
+                    placeholder={bucket && !vendorsLoading && !pickVendors.length ? 'No suppliers in this segment — add one' : 'Select Supplier Name'} groupTitle={`${intl ? 'International' : 'Domestic'} Suppliers`}
                     searchPlaceholder={`Search supplier code, name${intl ? ' or country' : ''}`} />
                 </MasterField>
                 <AutoField label="Supplier Code" value={selCode ? formatSupplierCode(selCode) : ''} placeholder="Auto-fills from supplier" />

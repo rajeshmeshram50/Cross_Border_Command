@@ -37,7 +37,7 @@ const bucketOf = (r: ServiceRecord | null) => {
   if (!r) return null;
   const tab = tabOfKind(r.kind);
   const classification = r.kind === 'soft' ? null : subOf(r);
-  return { service_type: TAB_TO_TYPE[tab], classification };
+  return { service_type: TAB_TO_TYPE[tab], classification, segment_id: r.segmentId };
 };
 
 const STEPS = [

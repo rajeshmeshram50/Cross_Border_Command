@@ -60,6 +60,7 @@ export interface ServiceRecord {
   id: number;
   status: 'draft' | 'active' | 'inactive';
   suppliersCount?: number;
+  segmentId?: number;
   savedLabels?: Partial<Record<SavedField, string>>;
 }
 
