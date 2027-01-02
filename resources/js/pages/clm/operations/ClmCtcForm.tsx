@@ -481,7 +481,11 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
 
   const remindSigning = async () => {
     if (!workingId) return;
-    try { const res = await api.post(`/clm/ctc-contracts/${workingId}/remind-signing`); toast.success('Reminder sent', res.data?.message ?? 'Signers reminded via Zoho Sign.'); }
+    try {
+      const res = await api.post(`/clm/ctc-contracts/${workingId}/remind-signing`);
+      toast.success('Reminder sent', res.data?.message ?? 'Signers reminded via Zoho Sign.');
+      void refreshRecord(workingId); // the new reminder shows in the Signing Timeline
+    }
     catch (e) { toast.error('Could not send reminder', errMsg(e) || 'Please try again.'); }
   };
 
@@ -1509,7 +1513,9 @@ function StageReview({ t, stage, cps, org, agTitle, agType, effDate, endDate, dr
                 .map(a => ({ name: String(a.name ?? 'Approver'), status: String(a.status ?? 'pending'), role: a.role ? String(a.role) : undefined, acted_at: a.acted_at ? String(a.acted_at) : undefined,
                   remark: a.remark ? String(a.remark) : String(a.status ?? '').toLowerCase() === 'rejected' && record?.rejection_reason ? String(record.rejection_reason) : undefined })),
             } : null}
-            signing={stage >= 3 && signers.length ? { sentAt: [...versions].reverse().find(v => /sent for signing/i.test(v.status || ''))?.date, version: draftCount || undefined, signers: signers.map(x => (x.declined && !x.signed_at && declinedVer?.date ? { ...x, signed_at: declinedVer.date } : x)) } : null}
+            signing={stage >= 3 && signers.length ? { sentAt: [...versions].reverse().find(v => /sent for signing/i.test(v.status || ''))?.date, version: draftCount || undefined, signers: signers.map(x => (x.declined && !x.signed_at && declinedVer?.date ? { ...x, signed_at: declinedVer.date } : x)),
+              reminders: (Array.isArray(record?.events) ? record!.events as Record<string, any>[] : []).filter(e => e?.type === 'reminder' && e.current !== false)
+                .map(e => ({ n: Number(e.reminder_no ?? 0), at: e.at ?? undefined, by: e.by ?? undefined, to: (e.reminded ?? []).map((x: Record<string, any>) => x?.name || x?.email).filter(Boolean) })) } : null}
             pastRounds={(Array.isArray(record?.past_rounds) ? record!.past_rounds as Record<string, any>[] : []).map(r => ({
               round: Number(r.round), sentAt: r.sent_at ?? undefined, signingSentAt: r.signing_sent_at ?? undefined,
               approvers: (r.approvers ?? []).map((a: Record<string, any>) => ({ name: String(a.name ?? 'Approver'), status: a.status, role: a.role ?? undefined, desig: a.designation ?? undefined, dept: a.department ?? undefined, acted_at: a.acted_at ?? undefined, remark: a.remark ?? undefined })),

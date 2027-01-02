@@ -12,6 +12,9 @@ export type CtcSummarySigner = { name: string; signed?: boolean; declined?: bool
 /** A round closed by a resubmit: kept so the timelines still show who rejected / declined it. */
 export type CtcSummaryRound = { round: number; sentAt?: string; approvers: CtcSummaryApprover[]; signingSentAt?: string; signers: CtcSummarySigner[] };
 
+/** A reminder sent to the counterparty signers of the live signing request. */
+export type CtcSummaryReminder = { n: number; at?: string; by?: string; to: string[] };
+
 export type CtcSummaryPanelProps = {
   stage: number;
   totalStages: number;
@@ -33,7 +36,7 @@ export type CtcSummaryPanelProps = {
   createdBy?: string;
   draft?: string;
   approval?: { sentAt?: string; version?: number; approvers: CtcSummaryApprover[] } | null;
-  signing?: { sentAt?: string; version?: number; signers: CtcSummarySigner[] } | null;
+  signing?: { sentAt?: string; version?: number; signers: CtcSummarySigner[]; reminders?: CtcSummaryReminder[] } | null;
   /** Earlier rounds (rejected internally or declined by the counterparty), oldest first. */
   pastRounds?: CtcSummaryRound[];
   notes?: { title: string; text: string }[];
@@ -61,6 +64,7 @@ const I = {
   check: svg(<polyline points="20 6 9 17 4 12" />, 3),
   x: svg(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>, 3),
   send: svg(<><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></>),
+  bell: svg(<><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></>),
   flag: svg(<><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></>),
   shield: svg(<><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></>),
   spell: svg(<><path d="M4 7V4h16v3" /><path d="M9 20h6" /><path d="M12 4v16" /></>),
@@ -337,6 +341,12 @@ export default function CtcSummaryPanel(p: CtcSummaryPanelProps) {
             <small>{plural(signers.length, 'signatory', 'signatories')}{p.signing.version ? ` · Contract V${p.signing.version}` : ''}</small>
           </Node>
           {pastSign}
+          {(p.signing.reminders ?? []).map(r => (
+            <Node key={`rm-${r.n}`} tone="ok" icon={I.bell}>
+              <div className="csp-ev__t"><b>Reminder #{r.n} sent to counterparty</b><time>{fmtDate(r.at)}</time></div>
+              <small>{[r.by ? `By ${r.by}` : '', r.to.length ? `To ${r.to.join(', ')}` : 'To the pending signers'].filter(Boolean).join(' · ')}</small>
+            </Node>
+          ))}
           {[...signers.filter(s => sOf(s) !== 'p'), ...signers.filter(s => sOf(s) === 'p')].map((s, i) => signNode(s, `${s.name}-${i}`, sState === 'x'))}
           {sState === 'ok'
             ? <Node tone="ok" icon={I.flag}><div className="csp-ev__t"><b>Fully signed</b></div><small>All {signers.length} parties signed · certificate of completion issued</small></Node>

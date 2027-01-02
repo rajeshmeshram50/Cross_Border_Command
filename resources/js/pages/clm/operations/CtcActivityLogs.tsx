@@ -11,7 +11,8 @@ export type CtcLogEvent = { at: string | null; title: string; by: string; detail
 export type CtcLogApprover = { name?: string; role?: string; status?: string; acted_at?: string; remark?: string };
 
 type Tone = 't' | 'ok' | 'x' | 'am' | 'in' | 'vi';
-type TimelineEvent = { type?: string; text?: string | null; by?: string | null; at_iso?: string | null; at?: string | null; clarification_id?: number | null };
+type TimelineEvent = { type?: string; text?: string | null; by?: string | null; at_iso?: string | null; at?: string | null; clarification_id?: number | null;
+  reminder_no?: number | null; reminded?: { name?: string | null; email?: string | null }[] };
 type Entry = { at: Date; title: string; detail?: string; quote?: string; by: string; tone: Tone; icon: ReactNode };
 
 const svg = (d: ReactNode, w = 2.2) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
@@ -92,6 +93,11 @@ const talkOf = (events: TimelineEvent[]): Entry[] => {
     if (e.type === 'clarification') { const no = ++n; if (e.clarification_id) nums.set(e.clarification_id, no); return make('cq', `Clarification #${no} raised`, 'Internal approver'); }
     if (e.type === 'response') { const no = e.clarification_id ? nums.get(e.clarification_id) : undefined; return make('rs', `Response${no ? ` to clarification #${no}` : ''}`, 'Drafter'); }
     if (e.type === 'note') return make('nt', 'Note shared with approvers', 'Visible to everyone');
+    if (e.type === 'reminder') {
+      const to = (e.reminded ?? []).map(x => x.name || x.email).filter(Boolean).join(', ');
+      return [{ at, title: `Signing reminder${e.reminder_no ? ` #${e.reminder_no}` : ''} sent to counterparty`, detail: to ? `To ${to}` : 'Pending signers',
+        by: e.by || 'System', tone: CAT.rm.tone, icon: CAT.rm.icon }];
+    }
     return [];
   });
 };

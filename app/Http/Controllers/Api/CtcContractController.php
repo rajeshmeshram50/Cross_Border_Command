@@ -341,6 +341,8 @@ class CtcContractController extends Controller
             $events[] = ['type' => 'reminder', 'v' => null, 'reminder_no' => (int) ($r['n'] ?? 0),
                 'text' => 'Reminder ' . (int) ($r['n'] ?? 0) . ' sent to ' . ($names !== '' ? $names : 'the pending signers'),
                 'reminded' => array_values($r['to'] ?? []), 'by' => $r['by'] ?? null, 'remark' => null,
+                // Reminder of the live signing request (a resend after a decline starts a new request).
+                'current' => $c->zoho_request_id && ($r['zoho_request_id'] ?? null) === $c->zoho_request_id,
                 'at' => !empty($r['at']) ? $this->istStr($r['at']) : null, 'at_iso' => $this->iso($r['at'] ?? null)];
         }
         foreach ($this->notesOut($c) as $n) {
