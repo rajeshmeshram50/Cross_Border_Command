@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { saveAs } from 'file-saver';
 import api from '../../../api';
+import Tooltip from '../../../components/ui/Tooltip';
 import { useToast } from '../../../contexts/ToastContext';
 import { formatDmy } from '../../../utils/formatDmy';
 import { money2In } from '../../../utils/currency';
@@ -54,6 +55,8 @@ type ShipmentRow = {
   inco_term: string | null;
   port_of_loading: string | null;
   port_of_unloading: string | null;
+  port_of_loading_location?: string | null;
+  port_of_unloading_location?: string | null;
   final_destination: string | null;
   origin_country: string | null;
   place_of_dispatch: string | null;
@@ -93,6 +96,8 @@ export type ClosedLead = {
   incoName: string;
   loading: string;
   unloading: string;
+  loadingPlace: string;
+  unloadingPlace: string;
   destination: string;
   origin: string;
   dispatch: string;
@@ -150,6 +155,8 @@ const toRow = (s: ShipmentRow): ClosedLead => {
     incoName: inco ? incoName : '',
     loading: s.port_of_loading ?? '',
     unloading: s.port_of_unloading ?? '',
+    loadingPlace: placeOf(s.port_of_loading_location ?? null),
+    unloadingPlace: placeOf(s.port_of_unloading_location ?? null),
     destination: s.final_destination ?? '',
     origin: s.origin_country ?? '',
     dispatch: s.place_of_dispatch ?? '',
@@ -157,10 +164,21 @@ const toRow = (s: ShipmentRow): ClosedLead => {
   };
 };
 
-const portCell = (value: string, icon: ReactNode) => {
+const portCell = (value: string, place: string, icon: ReactNode) => {
   if (!value) return <MkDash />;
   const [code, name] = splitCode(value);
-  return <MkEntity icon={icon} title={name} fit>{code && <MkRow><MkTag>{code}</MkTag></MkRow>}</MkEntity>;
+  return <QpiParty icon={icon} name={name} code={code} place={place} />;
+};
+
+const tipLines = (lines: string[]) => <span className="so-tip-lines">{lines.map(l => <span key={l}>{l}</span>)}</span>;
+const logisticsTip = (r: ClosedLead) => tipLines([
+  `Shipping Liability: ${r.liability || '—'}`, `Cold Chain: ${r.coldChain ? 'Yes' : 'No'}`, `Mode of Transport: ${r.mode || '—'}`,
+  r.domestic ? `Place of Dispatch: ${r.dispatch || '—'}` : `INCO Term: ${[r.inco, r.incoName].filter(Boolean).join(' · ') || '—'}`,
+]);
+const relationTip = (r: ClosedLead) => {
+  const customer = r.customer.code || r.customer.name;
+  const consignee = r.consignee.code || r.consignee.name;
+  return r.sameParty ? `${consignee} was created Same as ${customer} — one party` : `${consignee} is a separate party from ${customer}`;
 };
 
 const textCell = (value: string, icon: ReactNode) => (value ? <MkEntity icon={icon} title={value} fit /> : <MkDash />);
@@ -180,7 +198,7 @@ const searchText = (r: ClosedLead) => [
   r.currency, currencyName(r.currency),
   r.mode, `Liability: ${r.liability || '—'}`, `Cold Chain: ${r.coldChain ? 'Yes' : 'No'}`,
   ...(r.domestic ? [`Dispatch: ${r.dispatch || '—'}`, r.delivery]
-    : [r.inco, r.incoName, r.loading, ...splitCode(r.loading), r.unloading, ...splitCode(r.unloading), r.destination, r.origin]),
+    : [r.inco, r.incoName, r.loading, ...splitCode(r.loading), r.loadingPlace, r.unloading, ...splitCode(r.unloading), r.unloadingPlace, r.destination, r.origin]),
 ].map(v => flat(v ?? '')).filter(Boolean).join('\n');
 
 export default function SalesClosedLeads() {
@@ -266,10 +284,10 @@ export default function SalesClosedLeads() {
     {
       key: 'rel', label: 'Party Relation', width: 143,
       render: r => (!r.consignee.name ? <MkDash /> : (
-        <span className="qpi-rel"><MkStack>
+        <Tooltip label={relationTip(r)}><span className="qpi-rel"><MkStack>
           <MkPill tone={r.sameParty ? 'green' : 'cyan'} dot>{r.sameParty ? 'Same Party' : 'Different Parties'}</MkPill>
           <MkLine>{r.sameParty ? 'Customer = Consignee' : 'Customer ≠ Consignee'}</MkLine>
-        </MkStack></span>
+        </MkStack></span></Tooltip>
       )),
     },
     { key: 'sales', label: 'Assigned Sales Person', width: 198, align: 'left', render: r => (r.salesperson ? <MkEntity icon={sv(SELLER, 16)} title={r.salesperson} fit><MkLine teal icon={sv(ROLE, 11)} title={r.salesRole || undefined}><span className="qpi-loc">{r.salesRole || '—'}</span></MkLine></MkEntity> : <MkDash />) },
@@ -282,19 +300,19 @@ export default function SalesClosedLeads() {
     {
       key: 'log', label: 'Logistics Details', width: w(323, 264), align: 'left',
       render: r => (
-        <MkEntity icon={sv(P.truck, 16)} title={r.mode || '—'} fit>
+        <Tooltip label={logisticsTip(r)}><div><MkEntity icon={sv(P.truck, 16)} title={r.mode || '—'} fit>
           <MkRow>
-            {!r.domestic && r.inco && <MkTag title={r.incoName || undefined}>{r.inco}</MkTag>}
+            {!r.domestic && r.inco && <MkTag>{r.inco}</MkTag>}
             <MkLine teal icon={sv(P.shield, 11)}>Liability: {r.liability || '—'}</MkLine>
             <MkLine teal icon={sv(SNOW, 11)}>Cold Chain: {r.coldChain ? 'Yes' : 'No'}</MkLine>
           </MkRow>
-          {r.domestic && <MkLine teal icon={MasterIcon.mapPin(11)} title={r.dispatch || undefined}><span className="qpi-loc">Dispatch: {r.dispatch || '—'}</span></MkLine>}
-        </MkEntity>
+          {r.domestic && <MkLine teal icon={MasterIcon.mapPin(11)}><span className="qpi-loc">Dispatch: {r.dispatch || '—'}</span></MkLine>}
+        </MkEntity></div></Tooltip>
       ),
     },
     ...(scope === 'intl' ? [
-      { key: 'pol', label: 'Port of Loading', width: 307, align: 'left', render: r => portCell(r.loading, sv(ANCHOR, 16)) },
-      { key: 'pod', label: 'Port of Unloading', width: 287, align: 'left', render: r => portCell(r.unloading, sv(SHIP, 16)) },
+      { key: 'pol', label: 'Port of Loading', width: 307, align: 'left', render: r => portCell(r.loading, r.loadingPlace, sv(ANCHOR, 16)) },
+      { key: 'pod', label: 'Port of Unloading', width: 287, align: 'left', render: r => portCell(r.unloading, r.unloadingPlace, sv(SHIP, 16)) },
       { key: 'dest', label: 'Final Destination', width: 263, align: 'left', render: r => textCell(r.destination, sv(FLAG, 16)) },
       { key: 'origin', label: 'Country of Origin', width: 135, align: 'left', render: r => textCell(r.origin, sv(P.globe, 16)) },
     ] as MasterColumn<ClosedLead>[] : [
