@@ -1,3 +1,4 @@
+import { saveXlsx } from '../../utils/xlsxBoldHeader';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import LFM_CSS from '../../components/ui/MasterFilterModal.css?inline';
@@ -433,7 +434,7 @@ export default function HrHoliday({ variant = 'violet' }: { variant?: 'violet' |
     ws['!cols'] = [{ wch: 26 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 22 }, { wch: 30 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Holidays');
-    XLSX.writeFile(wb, 'Holiday_Import_Template.xlsx');
+    void saveXlsx(XLSX, wb, 'Holiday_Import_Template.xlsx');
     toast.success('Template downloaded', 'Fill in the Holidays sheet and import it.');
   };
 

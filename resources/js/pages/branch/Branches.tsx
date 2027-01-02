@@ -1,3 +1,4 @@
+import { saveXlsx } from '../../utils/xlsxBoldHeader';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Col, Row, Spinner } from 'reactstrap';
 import DataTable, { ActionIcon, type DataTableColumn } from '../../components/ui/DataTable';
@@ -7,7 +8,6 @@ import { Shimmer } from '../../components/ui/Shimmer';
 import api from '../../api';
 import { useToast } from '../../contexts/ToastContext';
 import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
 import type { Branch, PaginatedResponse } from '../../types';
 import { readBranchFormBundle, writeBranchFormBundle, prefetchBranchEdit, prefetchBranchView } from './branchFormBundleCache';
 import { prefetchRoute } from '../../utils/routePrefetch';
@@ -314,8 +314,7 @@ export default function Branches({ onNavigate }: Props) {
       const ws = XLSX.utils.json_to_sheet(rows);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Branches');
-      const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      saveAs(new Blob([buf]), `Branches_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      void saveXlsx(XLSX, wb, `Branches_${new Date().toISOString().slice(0, 10)}.xlsx`);
       toast.success('Exported', `${all.length} branches exported to Excel`);
     } catch {
       toast.error('Export Failed', 'Could not export branches');

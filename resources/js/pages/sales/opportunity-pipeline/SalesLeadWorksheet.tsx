@@ -1,3 +1,4 @@
+import { saveXlsx } from '../../../utils/xlsxBoldHeader';
 import { Fragment, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -560,7 +561,7 @@ export default function SalesLeadWorksheet() {
       })));
       const book = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(book, sheet, TAB_LABEL[which]);
-      XLSX.writeFile(book, `Leads_${which}_${isoDay()}.xlsx`);
+      void saveXlsx(XLSX, book, `Leads_${which}_${isoDay()}.xlsx`);
       toast.success('Exported', `${plural(leads.length)} exported from ${TAB_LABEL[which]}`);
     } catch (e: any) {
       toast.error('Export failed', e?.response?.data?.message ?? 'Could not export leads');

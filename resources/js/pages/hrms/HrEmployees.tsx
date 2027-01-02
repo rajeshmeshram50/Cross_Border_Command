@@ -1,3 +1,4 @@
+import { saveXlsx } from '../../utils/xlsxBoldHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getEmployeeEditBundle, getEmployeeEditBundleByCode, forgetEmployeeEditBundle } from '../../utils/employeeEditBundle';
 import { getEmployeeFormBundle } from '../../utils/employeeFormBundle';
@@ -3886,7 +3887,7 @@ const STEP_SAFE_FIELDS = new Set([
       const ws = XLSX.utils.json_to_sheet(sheetRows);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Employees');
-      XLSX.writeFile(wb, `Employees_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      void saveXlsx(XLSX, wb, `Employees_${new Date().toISOString().slice(0, 10)}.xlsx`);
       toast.success('Exported', `${sheetRows.length} employee${sheetRows.length === 1 ? '' : 's'} exported to Excel.`);
     } catch {
       toast.error('Export failed', 'Could not generate the Excel file. Please try again.');

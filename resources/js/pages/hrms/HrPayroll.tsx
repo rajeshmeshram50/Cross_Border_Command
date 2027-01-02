@@ -1,3 +1,4 @@
+import { saveXlsx } from '../../utils/xlsxBoldHeader';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Card, CardBody, Col, Row, Button, Input, Dropdown, DropdownToggle, DropdownMenu, DropdownItem, Spinner } from 'reactstrap';
@@ -1397,7 +1398,7 @@ status: facetParam(facets.status),
     const ws = XLSX.utils.json_to_sheet(sheet);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Payroll');
-    XLSX.writeFile(wb, `Payroll_${cycle.label.replace(' ', '_')}.xlsx`);
+    void saveXlsx(XLSX, wb, `Payroll_${cycle.label.replace(' ', '_')}.xlsx`);
     toast.success('Excel ready', `${cycle.label} payroll exported as Excel.`);
     } catch {
       toast.error('Excel export failed', 'Could not build the Excel file.');
@@ -1462,7 +1463,7 @@ status: facetParam(facets.status),
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), 'Summary');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detail), 'Detail');
-      XLSX.writeFile(wb, `Payroll_History_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      void saveXlsx(XLSX, wb, `Payroll_History_${new Date().toISOString().slice(0, 10)}.xlsx`);
       toast.success('History exported', `${cycles.length} cycles, ${histRows.length} payslips.`);
     } catch (err: any) {
       toast.error('History export failed', err?.response?.data?.message || 'Could not load payroll history.');

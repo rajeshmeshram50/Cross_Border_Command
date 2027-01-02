@@ -1,3 +1,4 @@
+import { saveXlsx } from '../../utils/xlsxBoldHeader';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 /* Settlement modal (159 KB) and Batch Payment ride along with the page bundle
@@ -851,7 +852,7 @@ export default function HrExpenseManagement() {
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, isAdvanceModule ? 'Advance Requests' : 'Expense Claims');
-      XLSX.writeFile(wb, `${exportBaseName()}.xlsx`);
+      void saveXlsx(XLSX, wb, `${exportBaseName()}.xlsx`);
       exportDoneToast('Excel', activeExportRows.length);
     } catch {
       toast.error('Export failed', 'Could not generate the Excel file. Please try again.');

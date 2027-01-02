@@ -1,3 +1,4 @@
+import { saveXlsx } from '../../utils/xlsxBoldHeader';
 import { useState, useEffect, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { Col, Row } from 'reactstrap';
@@ -2998,7 +2999,7 @@ export default function EmployeeProfile({ employeeId, employee, onBack }: Props)
         const ws = XLSX.utils.aoa_to_sheet([header, ...rows.map(r => r.map(v => v ?? ''))]);
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, label);
-        XLSX.writeFile(wb, `${baseName}.xlsx`);
+        void saveXlsx(XLSX, wb, `${baseName}.xlsx`);
         done('Excel');
       } catch {
         toast.error('Export failed', 'Could not generate the Excel file. Please try again.');

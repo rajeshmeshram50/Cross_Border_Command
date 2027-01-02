@@ -1,9 +1,9 @@
+import { saveXlsx } from '../../../../utils/xlsxBoldHeader';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSegmentStatusByName, type SegmentItem } from '../../../../components/ui/SegmentBadge';
 import { PartyInfoPopup, isHighReg } from '../PartyListKit';
 import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
 import api, { activeBranchParam } from '../../../../api';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -533,12 +533,9 @@ export default function CustomerEvidenceVaultModal({ open, customer, onClose, da
         'Shipment Agreements'
       );
 
-      const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
       const stamp = new Date().toISOString().slice(0, 10);
       const safeId = (customer.id || 'customer').replace(/[^A-Za-z0-9_-]/g, '_');
-      saveAs(
-        new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-        `EvidenceVault_${safeId}_${stamp}.xlsx`,
+      void saveXlsx(XLSX, wb, `EvidenceVault_${safeId}_${stamp}.xlsx`,
       );
 
       const totalRows = vault.company_dd.length + vault.owner_kyc.length

@@ -1,4 +1,5 @@
 /* Supplier View drawer (eye icon on the list): details, legal status counts, Map Product / Service and Purchase History tabs. */
+import { saveXlsx } from '../../../../utils/xlsxBoldHeader';
 import { Suspense, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   MasterViewDrawer, MasterViewPanel, MasterViewItem, MasterViewChips, MasterViewChip, MasterViewMore, MasterViewStatus,
@@ -117,7 +118,7 @@ async function exportToExcel(fileBase: string, data: ExportRows) {
     sheet['!cols'] = data.mapped.head.map(h => ({ wch: Math.max(10, h.length + 4) }));
     XLSX.utils.book_append_sheet(wb, sheet, data.mapped.sheet);
   }
-  XLSX.writeFile(wb, `${fileBase}_Supplier_Details.xlsx`);
+  void saveXlsx(XLSX, wb, `${fileBase}_Supplier_Details.xlsx`);
 }
 
 type Level = 'ok' | 'warn' | 'bad';

@@ -1,3 +1,4 @@
+import { saveXlsx } from '../../utils/xlsxBoldHeader';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Col, Row, Spinner } from 'reactstrap';
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
@@ -8,7 +9,6 @@ import { Shimmer } from '../../components/ui/Shimmer';
 import api from '../../api';
 import { prefetchRoute } from '../../utils/routePrefetch';
 import { useToast } from '../../contexts/ToastContext';
-import { saveAs } from 'file-saver';
 import type { Client, PaginatedResponse } from '../../types';
 import { readClientFormBundle, writeClientFormBundle, prefetchClientEdit, prefetchClientView } from './clientFormBundleCache';
 const loadClientProfile = (id: number) => api.get(`/clients/${id}`, { params: { view: 'profile' } });
@@ -246,8 +246,7 @@ export default function Clients({ onNavigate }: Props) {
       const ws = XLSX.utils.json_to_sheet(rows);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Clients');
-      const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      saveAs(new Blob([buf]), `Clients_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      void saveXlsx(XLSX, wb, `Clients_${new Date().toISOString().slice(0, 10)}.xlsx`);
       toast.success('Exported', `${allClients.length} clients exported to Excel`);
     } catch {
       toast.error('Export Failed', 'Could not export clients');

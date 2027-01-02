@@ -1,3 +1,4 @@
+import { saveXlsx } from '../utils/xlsxBoldHeader';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Col, Row, Badge, Button, Input, Spinner,
@@ -13,7 +14,6 @@ import api from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
 
 interface Payment {
   id: number; client_id: number; plan_id: number | null;
@@ -188,8 +188,7 @@ export default function Payments() {
       const ws = XLSX.utils.json_to_sheet(rows);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Payments');
-      const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      saveAs(new Blob([buf]), `Payments_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      void saveXlsx(XLSX, wb, `Payments_${new Date().toISOString().slice(0, 10)}.xlsx`);
       toast.success('Exported', `${allPayments.length} payments exported`);
     } catch { toast.error('Export Failed', 'Could not export payments'); }
     finally { setExporting(false); }

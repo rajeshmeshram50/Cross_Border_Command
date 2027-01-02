@@ -1,3 +1,4 @@
+import { saveXlsx } from '../utils/xlsxBoldHeader';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../api';
@@ -157,7 +158,7 @@ export default function PaymentDisbursementModal({ open, onClose, runId, cycleLa
       const sheet = tabRows.map((r, i) => ({ 'Sr': i + 1, 'Employee': r.name, 'Emp Code': r.emp_code, 'Department': r.department, 'Bank': r.bank, 'Account': r.account, 'IFSC': r.ifsc, 'Amount': r.amount, 'Status': r.status }));
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheet), tabLabel);
-      XLSX.writeFile(wb, `PaymentAdvice_${fileStem}.xlsx`);
+      void saveXlsx(XLSX, wb, `PaymentAdvice_${fileStem}.xlsx`);
       toast.success('Excel ready', `${tabLabel} advice exported (${tabRows.length} employees).`);
     } catch { toast.error('Export failed', 'Could not build the Excel file.'); }
   };

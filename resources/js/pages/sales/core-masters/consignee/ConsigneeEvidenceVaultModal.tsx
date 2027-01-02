@@ -1,3 +1,4 @@
+import { saveXlsx } from '../../../../utils/xlsxBoldHeader';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSegmentStatusByName, type SegmentItem } from '../../../../components/ui/SegmentBadge';
 import { PartyInfoPopup, isHighReg } from '../PartyListKit';
@@ -5,7 +6,6 @@ import { createPortal } from 'react-dom';
 import { VaultRowActions, ShipmentDocSendForSignature, type VaultShipmentDoc, type ShipmentSendParty, type ShipSendDeal } from '../customer/CustomerEvidenceVaultModal';
 import '../../../p2p/p2p-master-management/supplier-management/supplier-evidence-vault.css';
 import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import { signatureRequestsToVaultDocs, mergeTradeDocuments, overlayShipmentSigStatus, syncDealSignatures, type SigReqRow } from '../../../../utils/vaultSignatureRows';
@@ -553,11 +553,9 @@ export default function ConsigneeEvidenceVaultModal({ open, consignee, onClose, 
         'Shipment Agreements'
       );
 
-      const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
       const stamp = new Date().toISOString().slice(0, 10);
       const safeId = (consignee.id || 'consignee').replace(/[^A-Za-z0-9_-]/g, '_');
-      saveAs(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-             `EvidenceVault_${safeId}_${stamp}.xlsx`);
+      void saveXlsx(XLSX, wb, `EvidenceVault_${safeId}_${stamp}.xlsx`);
 
       const totalRows = vault.company_dd.length + vault.owner_kyc.length
                       + vault.trade_licenses.length + vault.trade_documents.length
