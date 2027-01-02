@@ -80,7 +80,10 @@ class RfqDealController extends Controller
         ]);
     }
 
-    /** PI product lines of one deal, for a linked material RFQ. The PI rate is not a target price. */
+    /**
+     * PI product lines of one deal, for a linked material RFQ. The PI rate is not a target price.
+     * A shipment whose PI lists no products gives its lead's Sourcing Required products instead.
+     */
     public function dealItems(Request $request, string $sub, int $dealId)
     {
         abort_unless(in_array($sub, [RfqRules::SUB_SHIPMENT, RfqRules::SUB_OPPORTUNITY], true), 404);
@@ -92,13 +95,16 @@ class RfqDealController extends Controller
 
         $pi = $this->dealPi($clientId, $branch, $sub, $dealId);
         $piItems = $pi ? $this->dealPiItems($pi) : collect();
+        $leadId = $sub === RfqRules::SUB_OPPORTUNITY
+            ? $dealId
+            : (int) ShipmentOrder::where('client_id', $clientId)->whereKey($dealId)->value('lead_id');
+        if ($piItems->isEmpty() && $sub === RfqRules::SUB_SHIPMENT && $leadId) {
+            $piItems = $this->requiredLeadProducts($clientId, $branch, $leadId);
+        }
         $products = $piItems->isEmpty() ? collect() : Product::with(['segment:id,name,code,regulatory_status', 'hsn:id,hsn_code', 'gstPercentage:id,percentage', 'uom:id,title'])
             ->whereIn('id', $piItems->pluck('product_id')->unique())->get()->keyBy('id');
 
         // Products already in an RFQ on this opportunity stay listed, marked unavailable (not removed).
-        $leadId = $sub === RfqRules::SUB_OPPORTUNITY
-            ? $dealId
-            : (int) ShipmentOrder::where('client_id', $clientId)->whereKey($dealId)->value('lead_id');
         $taken = $leadId ? $this->productsInOtherRfqs($clientId, $leadId, $piItems->pluck('product_id')->map(fn ($v) => (int) $v)->values()->all()) : [];
 
         return $this->ok([

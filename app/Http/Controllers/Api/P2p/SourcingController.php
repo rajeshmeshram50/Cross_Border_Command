@@ -822,7 +822,7 @@ class SourcingController extends Controller
                         ->orWhereRaw("LOWER(COALESCE(primary_email, '')) LIKE ?", [$like]);
                 });
             })
-            ->with(['segment:id,name', 'vendorType:id,name', 'addresses', 'addresses.country:id,name', 'addresses.state:id,name'])
+            ->with(['segment:id,name', 'vendorType:id,name', 'vendorTypes:id,name', 'addresses', 'addresses.country:id,name', 'addresses.state:id,name'])
             ->orderBy('company_name')
             ->get()
             ->map(function ($v) {
@@ -836,6 +836,8 @@ class SourcingController extends Controller
                 return [
                     'origin' => SupplierPricing::originOf($countryName),
                     'supplierType' => $v->vendorType->name ?? '',
+                    // A supplier can have several types; supplierType is only the first.
+                    'supplierTypes' => $v->typeList()->pluck('name')->values(),
                     'state' => $addr && $addr->state ? $addr->state->name : '',
                     'stateCode' => $addr->state_code ?? '',
                     'city' => $addr->city ?? '',

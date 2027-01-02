@@ -80,6 +80,14 @@ trait RfqConcerns
             ->whereNotNull('product_id')->orderBy('line_no')->orderBy('id')->get();
     }
 
+    /** Products of a lead marked Sourcing Required, in the caller's branch scope: a shipment's RFQ items when its PI lists no products. */
+    protected function requiredLeadProducts(int $clientId, ?int $branch, int $leadId): \Illuminate\Support\Collection
+    {
+        return \App\Models\LeadProduct::where('client_id', $clientId)->where('lead_id', $leadId)->where('sourcing_status', 'required')
+            ->whereHas('product', fn ($p) => $p->when($branch, fn ($q) => $q->where(fn ($w) => $w->whereNull('branch_id')->orWhere('branch_id', $branch))))
+            ->orderBy('id')->get();
+    }
+
     /** Country of the customer behind a deal (primary address), or null. */
     protected function dealCountry(int $clientId, string $sub, int $dealId): ?string
     {

@@ -18,9 +18,9 @@ import { bucketOf } from './useServiceItems';
 /** The Supplier Type of goods suppliers, however it is spaced ("Material/ Goods"). */
 const isGoods = (supplierType?: string | null) => supplierType?.replace(/\s/g, '').toLowerCase() === 'material/goods';
 
-/** Material: only the Material / Goods suppliers. Services: the suppliers of that kind of service. */
+/** Material: only the suppliers with Material / Goods among their types. Services: the suppliers of that kind of service. */
 const readPool = async (type: RfqType): Promise<MasterSupplier[]> => {
-  if (type === 'material') return (await loadSuppliers<MasterSupplier>()).filter(s => isGoods(s.supplierType));
+  if (type === 'material') return (await loadSuppliers<MasterSupplier>()).filter(s => [s.supplierType, ...(s.supplierTypes ?? [])].some(isGoods));
   return (await loadSupplierPool(bucketOf(type))).map(v => ({
     id: v.id, code: v.vendor_code, name: v.company_name ?? '', origin: v.origin, supplierType: v.supplier_type, contact: v.contact_person,
     country: v.country, state: v.state, stateCode: v.gst_state_code, city: v.city, currency: v.currency,

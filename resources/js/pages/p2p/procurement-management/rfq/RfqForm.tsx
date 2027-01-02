@@ -1,6 +1,7 @@
 /**
  * Create / Edit RFQ: the due date and assignee, then the items with quantity, target price and attachment.
  * A material RFQ linked to a deal takes its items from the deal's PI: they can be left out while creating, never added.
+ * On a shipment that always holds: without PI products, they are its lead's Sourcing Required products.
  * Every other RFQ adds its items through the entry row on top of the table. Attachments are uploaded on save.
  * All target prices are in one currency, and it is never picked here: a linked RFQ has its deal's (the PI's, or else that of the
  * opportunity's products), any other RFQ is in INR. An opened RFQ keeps the currency it was saved in; on a shipment, the shipment's.
@@ -54,7 +55,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const [due, setDue] = useState(row?.dueDate ?? '');
   const [assignee, setAssignee] = useState(row?.assigneeId ?? '');
   const [lines, setLines] = useState<Line[]>([]);
-  /** The items are the deal's PI products. */
+  /** The items come from the deal: no others can be added. */
   const [fixed, setFixed] = useState(false);
   const [loading, setLoading] = useState(isEdit || (!!deal && type === 'material'));
   const [page, setPage] = useState(1);
@@ -119,10 +120,11 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
         rfqApi.dealItems(sub, deal.id).then(items => {
           if (!live) return;
           setLines(items.map(({ quantity, ...i }) => ({ ...i, key: `i-${i.itemId}`, qty: String(quantity || ''), price: '', suppliers: 0 })));
-          setFixed(items.length > 0);
-          if (!items.length) readDeal(deal.id, sub === 'opportunity' ? deal.id : undefined);
+          const own = sub === 'shipment' || items.length > 0;
+          setFixed(own);
+          if (!own) readDeal(deal.id, deal.id);
           setLoading(false);
-        }, fail('Couldn’t read the PI products'));
+        }, fail('Couldn’t read the products of the deal'));
       }
     }
     return () => { live = false; };
@@ -259,6 +261,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
       return;
     }
     if (!own.length && lines.length) { toast.warning('Nothing left to ask for', `Every product of ${deal?.code || 'the deal'} is already in an RFQ.`); return; }
+    if (fixed && !lines.length) { toast.warning('Nothing to ask for', `${deal?.code || 'The deal'} has no product to source.`); return; }
     if (!lines.length) { toast.warning(`Add a ${words.one}`, `Add at least one ${words.one} to this RFQ.`); return; }
     const noQty = lines.findIndex(l => !l.takenBy && !(Number(l.qty) > 0));
     if (noQty >= 0) { setPage(Math.floor(noQty / PER_PAGE) + 1); toast.warning('Enter the quantity', lines[noQty].name); return; }
@@ -334,11 +337,11 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
               <MasterTable columns={columns} rows={rows} rowKey={l => l.key} empty="" rowClassName={l => (l.key === ENTRY ? `is-entry${editing ? ' is-edit' : ''}` : l.key === editing || l.takenBy ? 'is-off' : undefined)} />
               {!lines.length && <MasterPopupEmpty line icon={words.icon(null)}>{draft.itemId
                 ? <><b>{draft.name}</b> is selected — {Number(draft.qty) > 0 ? '' : 'enter the quantity and '}click <b>+</b> to add it to this RFQ.</>
-                : dealProducts && !dealProducts.size ? <>No product of this {sub} is marked <b>Sourcing Required</b>, so there is nothing to ask for yet.</>
+                : fixed || (dealProducts && !dealProducts.size) ? <>No product of this {sub} is marked <b>Sourcing Required</b>, so there is nothing to ask for yet.</>
                   : <>No {words.one}s added yet{!picks && <> — select a {words.one} above and click <b>+</b> to add it to this RFQ.</>}</>}</MasterPopupEmpty>}
             </MasterPopupTableBox>
             {lines.length > (picks ? PER_PAGE : 0) && <TableFooter plain unit={count(lines.length, words.one).replace(/^\d+ /, '')} total={lines.length} page={pageSafe} pageSize={PER_PAGE} onPage={setPage} />}
-            {fixed && <MasterFieldNote>{own.length === lines.length ? `All mapped products of ${(sub === 'opportunity' ? opp : ship) || 'the deal'} are in this RFQ`
+            {fixed && !!lines.length && <MasterFieldNote>{own.length === lines.length ? `All mapped products of ${(sub === 'opportunity' ? opp : ship) || 'the deal'} are in this RFQ`
               : `${count(lines.length - own.length, words.one)} already in another RFQ of this deal, so left out of this one`}</MasterFieldNote>}
           </>}
         </MasterPopupCard>

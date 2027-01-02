@@ -21,7 +21,7 @@ import { useAbort } from './useAbort';
 
 /** A row of GET /p2p/suppliers. */
 export type MasterSupplier = {
-  id: string | number; code?: string | null; name?: string; origin?: string; supplierType?: string | null; contact?: string | null;
+  id: string | number; code?: string | null; name?: string; origin?: string; supplierType?: string | null; /** Every type it has; supplierType is the first. */ supplierTypes?: string[]; contact?: string | null;
   country?: string | null; state?: string | null; stateCode?: string | null; city?: string | null; currency?: string | null;
 };
 

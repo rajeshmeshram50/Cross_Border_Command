@@ -273,7 +273,7 @@ class ServiceController extends Controller
                     self::VENDOR_TYPE_BY_NAME,
                     fn ($v) => $v[0] === $st && ($cls === null || $v[1] === $cls),
                 ));
-                $q->whereHas('vendorType', function ($t) use ($st, $cls, $legacy) {
+                $fits = function ($t) use ($st, $cls, $legacy) {
                     $t->where(function ($w) use ($st, $cls, $legacy) {
                         $w->where(function ($c) use ($st, $cls) {
                             $c->where('service_type', $st);
@@ -288,7 +288,9 @@ class ServiceController extends Controller
                             });
                         }
                     });
-                });
+                };
+                // Any of the supplier's types counts, not only the first.
+                $q->where(fn ($w) => $w->whereHas('vendorType', $fits)->orWhereHas('vendorTypes', $fits));
             });
         $origin = fn ($q, $o) => $o === SupplierPricing::INTERNATIONAL
             ? $q->whereHas('primaryAddress.country', $abroad)
