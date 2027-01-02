@@ -8,12 +8,13 @@ export type CtcFormFooterProps = {
   current: number;
   furthest: number;
   onStep: (n: number) => void;
-  actionLabel?: string;
+  actionLabel?: ReactNode;
   actionIcon?: ReactNode;
   actionBusy?: boolean;
   actionDisabled?: boolean;
   actionTitle?: string;
   onAction?: () => void;
+  note?: ReactNode;
   statusRef?: (el: HTMLSpanElement | null) => void;
   actionRef?: (el: HTMLSpanElement | null) => void;
 };
@@ -31,6 +32,7 @@ export default function CtcFormFooter(p: CtcFormFooterProps) {
         <span>Step {pad(p.current)} of {pad(p.steps.length)}</span>
         <b>{step?.label ?? ''}</b>
       </div>
+      {p.note}
       <div className="cff-dots">
         {p.steps.map(s => {
           const lock = s.n > p.furthest;

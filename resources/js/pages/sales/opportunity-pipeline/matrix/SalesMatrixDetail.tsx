@@ -867,7 +867,7 @@ export default function SalesMatrixDetail() {
             onPricesChanged={() => setPriceTick(t => t + 1)}
             locked={isSigned && stage <= 5}
             readOnly={isReadOnlyLead}
-            footAction={footAction}
+            footAction={closedLead ? null : footAction}
             piDocGate={
               !custTally          ? 'ok'
               : custTally.loading ? 'checking'
@@ -910,7 +910,12 @@ export default function SalesMatrixDetail() {
         </div>
         )}
         </div>
-        <CtcFormFooter steps={STAGES} current={stage} furthest={furthestStage} onStep={onFooterStep} actionRef={setFootAction} />
+        <CtcFormFooter steps={STAGES} current={stage} furthest={furthestStage} onStep={onFooterStep} actionRef={setFootAction}
+          {...(closedLead && {
+            note: <MkPill tone="grey" icon={MasterIcon.lock(11)}>View only</MkPill>,
+            onAction: () => (stage < 6 ? navStage((stage + 1) as StageNum) : goBack()),
+            actionLabel: stage < 6 ? <>Next{MasterIcon.chevronRight(13, 2.6)}</> : <>{MasterIcon.x(13, 2.4)}Close</>,
+          })} />
       </div>
 
       {leadPopup && leadRow && (
