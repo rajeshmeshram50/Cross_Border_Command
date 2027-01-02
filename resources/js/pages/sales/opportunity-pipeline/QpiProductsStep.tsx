@@ -10,7 +10,8 @@ import { MasterIcon, MkTag, MkPill, MkClip, MkEntity, MkLine, MkLineSep, MasterP
 import { labelCode } from './QpiBasicForm';
 import { money2In, ccySymbol } from '../../../utils/currency';
 import { formatProductCode } from '../../../utils/formatProductCode';
-import { currencyCode } from './qpiConfig';
+import { currencyCode, QPI_ICO } from './qpiConfig';
+import { sv } from '../core-masters/PartyListKit';
 
 type TaxMode = 'intra' | 'inter' | 'intl';
 
@@ -370,7 +371,7 @@ export function ProductsStep(props: {
                   <AmtCell text={money(c.rateWithTax)} />
                   <AmtCell className="is-cost" text={money(c.amount)} />
                   <td>
-                    <MkAction soft icon={MasterIcon.trashBin(15, 2.2)} label={lastLocked ? 'At least one product is required' : 'Remove this product'}
+                    <MkAction soft icon={sv(QPI_ICO.del)} label={lastLocked ? 'At least one product is required' : 'Remove this product'}
                       onClick={() => { if (lastLocked) toast.error('Cannot remove', 'At least one product is required.'); else removeProduct(p.id); }} />
                   </td>
                 </tr>
@@ -397,7 +398,7 @@ export function ProductsStep(props: {
       {removed.length > 0 && (
         <div className="qpi-rm">
           <div className="qpi-rm__hd">
-            <span className="qpi-rm__ic">{MasterIcon.trashBin(14, 2.2)}</span>
+            <span className="qpi-rm__ic">{sv(QPI_ICO.del)}</span>
             <div className="qpi-rm__t">
               <b>Removed Products</b>
               <small>{removed.length} product{removed.length === 1 ? '' : 's'} removed {form.oppId ? `from ${labelCode(form.opportunity)}` : `from this ${docLabel}`} · restore to add back to this {docLabel}</small>
