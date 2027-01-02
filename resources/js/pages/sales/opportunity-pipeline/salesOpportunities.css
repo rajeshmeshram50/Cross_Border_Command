@@ -483,7 +483,6 @@ html:root .so-w-210 { width: 210px; }
 html:root .so-w-210.is-locked { cursor: not-allowed; }
 html:root .so-w-210.is-locked > * { pointer-events: none; }
 html:root .so-shp-rem { grid-column: span 2; }
-html:root .so-shp .mk-pop-hd__ico svg { animation: so-shp-truck 1.8s ease-in-out infinite; }
 html:root .so-shp .mk-pop-hd.is-form { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .9), transparent) -40% 100% / 40% 2px no-repeat, linear-gradient(120deg, #0b4f63, var(--mk-teal-700) 38%, var(--mk-teal-600) 70%, var(--mk-teal-400)); animation: so-shp-road 2.4s linear infinite; }
 html:root .so-shp .mk-pop-btn--primary { position: relative; overflow: hidden; }
 html:root .so-shp .mk-pop-btn--primary:not(:disabled)::after { content: ''; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .45), transparent); pointer-events: none; animation: so-shp-shine 2.8s 1s ease-in-out infinite; }
@@ -516,12 +515,11 @@ html:root[data-bs-theme="dark"] .so-shp .mk-filerow .mk-ib.so-shp-re { border-co
 html:root[data-bs-theme="dark"] .so-shp .mk-filerow .mk-ib.so-shp-re:hover { background: rgba(16, 185, 129, .24); }
 html:root[data-bs-theme="dark"] .so-shp .mk-filerow .mk-ib.is-red { border-color: rgba(248, 113, 113, .35); background: rgba(239, 68, 68, .12); color: #fca5a5; }
 html:root[data-bs-theme="dark"] .so-shp .mk-filerow .mk-ib.is-red:hover { background: rgba(239, 68, 68, .24); }
-@keyframes so-shp-truck { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
 @keyframes so-shp-road { from { background-position: -40% 100%, 0 0; } to { background-position: 140% 100%, 0 0; } }
 @keyframes so-shp-shine { 0% { left: -60%; } 55%, 100% { left: 130%; } }
 @keyframes so-shp-shake { 0%, 100% { transform: none; } 20% { transform: translateX(-5px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
 @media (max-width: 640px) { html:root .so-shp-rem { grid-column: 1 / -1; } }
-@media (prefers-reduced-motion: reduce) { html:root .so-shp :is(.mk-pop-hd__ico svg, .mk-pop-hd.is-form, .mk-pop-btn--primary::after, .mk-f) { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { html:root .so-shp :is(.mk-pop-hd.is-form, .mk-pop-btn--primary::after, .mk-f) { animation: none !important; } }
 html:root .so-mb6 { margin-bottom: 6px; }
 html:root .so-s2-wrap { white-space: normal; overflow-wrap: anywhere; }
 html:root .so-stage-scroll { flex: 1; min-height: 0; padding: 8px; overflow-y: auto; }
