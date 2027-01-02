@@ -8,3 +8,7 @@
 [data-bs-theme="dark"] .svm-page .svl-desc { color: #94a3b8; }
 
 .svm-tbl .mk-tbl thead th { line-height: 1.35; }
+.svm-page .mk-wdh__header { height: auto; padding-top: 8px; padding-bottom: 8px; }
+body.svm-page-on .mk-fx-icon-btn.close { transition: background .15s, transform .12s; }
+body.svm-page-on .mk-fx-icon-btn.close:hover:not(:disabled) { background: rgba(255, 255, 255, .3); transform: rotate(90deg); }
+[data-bs-theme="dark"] body.svm-page-on .mk-fx-icon-btn.close:hover:not(:disabled) { background: rgba(4, 30, 42, .6); }

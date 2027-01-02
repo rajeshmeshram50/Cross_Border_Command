@@ -2,7 +2,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type React
 import './service-management.css';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterScrollArea, MasterToolbar, MasterTabs, MasterSubTabs, MasterFilterButton,
-  MasterSearch, MasterTable, MasterListEmpty, MasterListEmptyAction, TableFooter,
+  MasterSearch, MasterTable, MasterListEmpty, TableFooter,
   MkSr, MkCode, MkEntity, MkTag, MkStack, MkId, MkBadge, MkPill, MkCodeChip, MkLine, MkLineSep, MkTwoLine, MkClip, MkDash,
   MkCount, MkSwitch, MkActions, MkAction, MasterIcon,
   type MasterColumn,
@@ -21,6 +21,7 @@ import {
 } from './serviceApi';
 import { loadSegmentRows, segmentReg } from '../masterDataApi';
 import { apiError } from '../../../../utils/apiError';
+import { formatDmy } from '../../../../utils/formatDmy';
 import { SVC_ICONS } from './serviceIcons';
 import type { ServiceFormInput } from './ServiceFormModal';
 import { lazyPage } from '../../../../utils/lazyPage';
@@ -83,7 +84,7 @@ const COLUMNS: Record<ServiceTab, Col[]> = {
   other: [
     C.sr, C.code, C.name, C.desc, { key: 'ctype', label: 'Service Category / Type', width: 150 }, C.hsn,
     { key: 'provider', label: 'Service Provider / Vendor', width: 130 }, C.segment,
-    { key: 'billing', label: 'Billing Frequency', width: 104 }, C.uom, C.mapped, C.action,
+    { key: 'billing', label: 'Billing Frequency', width: 116 }, C.uom, C.mapped, C.action,
   ],
 };
 const LEFT: ColKey[] = ['name', 'desc'];
@@ -102,11 +103,7 @@ const isBlank = (v?: string) => !v || /^select\b/i.test(v.trim());
 const descCell = (v: string | undefined) => (isBlank(v)
   ? <MkDash />
   : <Tooltip label={v!}><span className="svl-desc">{v}</span></Tooltip>);
-const textCell = (v: string | undefined) => (isBlank(v) ? <MkDash /> : <MkTwoLine center title={<MkClip text={v!} max={16} />} />);
-const dmy = (iso?: string) => {
-  const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB') : undefined;
-};
+const textCell = (v: string | undefined, max = 16) => (isBlank(v) ? <MkDash /> : <MkTwoLine center title={<MkClip text={v!} max={max} />} />);
 const tag = (v: string | undefined) => (isBlank(v) ? <MkDash /> : <MkTag title={v}>{v}</MkTag>);
 
 export default function ServiceManagement() {
@@ -367,7 +364,6 @@ export default function ServiceManagement() {
   const columns: MasterColumn<ServiceRecord>[] = COLUMNS[tab].map(c => ({
     key: c.key, label: c.label, width: c.width,
     align: LEFT.includes(c.key) ? 'left' : undefined,
-    indent: c.key === 'name',
     render: (r: ServiceRecord, i: number) => renderCell(c.key, r, start + i, { edit, map: openMap, toggle: toggleActive, busyCode: statusBusy }, segInfo),
   }));
 
@@ -442,7 +438,7 @@ export default function ServiceManagement() {
                 ? <>Change or clear the filters to see more services.</>
                 : needle
                 ? <>Try a different code, name, category or supplier.</>
-                : <>Services added with <MasterListEmptyAction onClick={() => setGateOpen(true)}>Add Service</MasterListEmptyAction> will be listed here.</>}
+                : <>Services will be listed here once they are added.</>}
             </MasterListEmpty>
           ) : (
             <MasterTable
@@ -551,7 +547,7 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, 
     case 'sr':
       return <MkSr n={index + 1} />;
     case 'code':
-      return <MkCode code={r.code} date={dmy(r.created)} dateTitle="Service created on" />;
+      return <MkCode code={r.code} date={r.created ? formatDmy(new Date(r.created)) : undefined} dateTitle="Service created on" />;
     case 'name':
       return (
         <MkEntity icon={SVC_ICONS[(r.kind === 'other' ? sub : r.kind === 'soft' ? 'soft' : r.kind) as keyof typeof SVC_ICONS]}
@@ -593,13 +589,13 @@ function renderCell(key: ColKey, r: ServiceRecord, index: number, act: Actions, 
       );
     }
     case 'delivery':
-      return textCell(v.delivery);
+      return textCell(v.delivery, 14);
     case 'billing':
-      return textCell(v.billing);
+      return textCell(v.billing, 12);
     case 'uom':
       return textCell(v.uom);
     case 'condition':
-      return v.condition ? <MkPill tone={v.condition === 'New' ? 'teal' : 'grey'} dot>{v.condition}</MkPill> : <MkDash />;
+      return v.condition ? <MkPill tone={v.condition === 'New' ? 'teal' : 'grey'} dot><MkClip text={v.condition} max={11} /></MkPill> : <MkDash />;
     case 'mapped': {
       const n = r.suppliersCount ?? r.suppliers.length;
       return (
