@@ -301,9 +301,11 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
     </span>
   );
 
+  const fit = <R,>(cols: MasterColumn<R>[], widths: Record<string, number>) => (embedded ? cols.map(c => ({ ...c, width: widths[c.key] ?? c.width })) : cols);
+
   const currentColumns = (start: number): MasterColumn<LeadProductRow>[] => {
     const c = leadProductColumns<LeadProductRow>(info);
-    return [
+    return fit([
       { key: 'sr', label: 'Sr. No', width: 66, render: (_, i) => <MkSr n={start + i + 1} /> },
       c.product, c.segment, c.status, c.quantity, c.uom, c.currency, c.target,
       {
@@ -334,19 +336,19 @@ export default function Stage4PriceShared({ header, onNext, reloadLead, embedded
           );
         },
       },
-    ];
+    ], { product: 210 });
   };
 
   const historyColumns = (start: number): MasterColumn<SharedRow>[] => {
     const c = leadProductColumns<SharedRow>(info);
-    return [
+    return fit([
       { key: 'sr', label: 'Sr. No', width: 66, render: (_, i) => <MkSr n={start + i + 1} /> },
       { key: 'at', label: 'Date & Time', width: 92, render: r => <DateCell at={r.shared_at} /> },
       { key: 'version', label: 'Price Version', width: 92, render: versionChip },
       c.product, c.segment, c.status, c.quantity, c.uom, c.currency, c.target,
       { key: 'quoted', label: 'Quoted Price', width: 104, render: quotedCell },
       { key: 'pdf', label: 'Product Quotation PDF', width: 224, render: pdfCell },
-    ];
+    ], { sr: 52, at: 84, version: 68, product: 180, segment: 124, status: 82, quantity: 72, uom: 54, currency: 70, target: 92, quoted: 92, pdf: 218 });
   };
 
   const versionRows = historyOf ? sharedRows.filter(s => s.lead_product_id === historyOf.id).sort((a, b) => (versions.no.get(b.id) ?? 0) - (versions.no.get(a.id) ?? 0)) : [];

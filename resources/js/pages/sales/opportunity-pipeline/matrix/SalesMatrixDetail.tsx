@@ -1026,7 +1026,7 @@ export default function SalesMatrixDetail() {
       )}
 
       {priceSharedOpen && (
-        <MasterPopup formHeader width={1320} className="so-embed" icon={MasterIcon.dollar(22, 2)} title={`Price Shared · ${header.oppId}`}
+        <MasterPopup formHeader width={1320} className="so-embed so-embed-price" icon={MasterIcon.dollar(22, 2)} title={`Price Shared · ${header.oppId}`}
           sub="Quote prices per product, view versioned history and share quotation PDFs." onClose={() => setPriceSharedOpen(false)}
           footerStart={<MasterPopupNote icon={MasterIcon.info(13)}>{viewOnlyText ? <><b>View only</b> · {viewOnlyText}</> : <>Changes apply to <b>{header.oppId}</b> and stay in sync with Stage 4</>}</MasterPopupNote>}
           footer={<MasterPopupButton primary onClick={() => setPriceSharedOpen(false)}>{MasterIcon.check(14, 2.2)}Done</MasterPopupButton>}>

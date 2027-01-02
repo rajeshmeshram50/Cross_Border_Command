@@ -94,10 +94,13 @@ const STEPPER = {
   onWheel: (e: WheelEvent<HTMLInputElement>) => e.currentTarget.blur(),
 };
 
+const SEEN_PHOTOS = new Set<string>();
+const FAILED_PHOTOS = new Set<string>();
 function ProductPhoto({ src }: { src: string }) {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(() => FAILED_PHOTOS.has(src));
+  const seen = SEEN_PHOTOS.has(src);
   return src && !failed
-    ? <img src={src} alt="" loading="lazy" decoding="async" className="so-photo" onError={() => setFailed(true)} />
+    ? <img src={src} alt="" loading={seen ? 'eager' : 'lazy'} decoding={seen ? 'sync' : 'async'} className="so-photo" onLoad={() => SEEN_PHOTOS.add(src)} onError={() => { FAILED_PHOTOS.add(src); setFailed(true); }} />
     : MasterIcon.box(16, 2);
 }
 

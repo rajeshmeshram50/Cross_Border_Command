@@ -462,6 +462,9 @@ html:root .so-epk-list .mk-pick__opt .mk-pill { position: absolute; right: 8px; 
 html:root .so-epk-list .mk-pick__opt .mk-pill > i { display: none; }
 html:root .so-epk-list > * { flex-shrink: 0; }
 html:root .so-embed .mk-pop-tblbox .mk-tblwrap { max-height: max(200px, calc(100vh - 430px)); }
+html:root .so-embed-price .mk-pop-bd { max-height: calc(100vh - 186px); }
+html:root .so-embed-price .mk-pop-tblbox .mk-tblwrap { max-height: none; }
+html:root .so-embed-price .mk-tbl :is(th, td) { padding-right: 8px; padding-left: 8px; }
 html:root .so-left .mk-stack { align-items: flex-start; }
 html:root .so-left .mk-line { gap: 6px; font-size: 11px; font-weight: 600; color: #334155; }
 html:root .so-left .mk-line svg { color: var(--mk-teal-600); }
