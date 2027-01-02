@@ -306,3 +306,9 @@
 .ctcte-pop { position: fixed; z-index: 400001; }
 .ctcte-supsub { font-size: 11px; }
 .ctcte-color__a { line-height: 1; border-bottom: 3px solid var(--c, #1f2937); }
+/* CS-4268: spelling and grammar marks of the editor's check tool. */
+.ctcte-sp { text-decoration: underline wavy #e11d48; text-decoration-skip-ink: none; text-underline-offset: 3px; }
+.ctcte-gr { text-decoration: underline wavy #d97706; text-decoration-skip-ink: none; text-underline-offset: 3px; }
+.ctcte-gr.is-long { text-decoration-style: dotted; text-decoration-thickness: 2px; }
+[data-bs-theme="dark"] .ctcte-sp { text-decoration-color: #fb7185; }
+[data-bs-theme="dark"] .ctcte-gr { text-decoration-color: #fbbf24; }

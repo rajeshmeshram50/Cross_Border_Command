@@ -1004,7 +1004,7 @@ export function useClmDocChrome(editor: Editor | null, actions: ClmDocActions = 
     return false;
   };
 
-  return { menuBar, toolbar, menus, find, outline, wcBadge, dialogs, zoom, readOnly: ro, showRuler, dialogOpen: !!dialog, escUsed: (ev: Event) => dialogEsc.has(ev), menusOpen, findOpen, closeMenus, closeFind: () => setFindOpen(false), onKey };
+  return { menuBar, toolbar, menus, find, outline, wcBadge, dialogs, zoom, spell, readOnly: ro, showRuler, dialogOpen: !!dialog, escUsed: (ev: Event) => dialogEsc.has(ev), menusOpen, findOpen, closeMenus, closeFind: () => setFindOpen(false), onKey };
 }
 
 function TbBtn({ n, title, on, dis, trig, bref, onClick }: { n: IconName; title: string; on?: boolean; dis?: boolean; trig?: boolean; bref?: Ref<HTMLButtonElement>; onClick: (el: HTMLElement) => void }) {

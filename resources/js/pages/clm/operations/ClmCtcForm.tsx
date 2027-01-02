@@ -1102,6 +1102,7 @@ function Stage1(p: {
               return (
                 <ClmDocEditor
                   ctc
+                  proofNames={[p.agTitle, p.agType, p.createdBy, ...p.cps.flatMap(c => [c.name, c.referred])]}
                   eyebrow={`Case to Case Contracts${p.code ? ` · ${p.code}` : ''}`}
                   title="Draft Contract Content"
                   icon={DOC_IC.pen}

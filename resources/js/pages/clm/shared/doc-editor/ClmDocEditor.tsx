@@ -6,6 +6,7 @@ import { DEFAULT_PAGE_SETUP, clmPageSize, useClmDocChrome, type ClmDocActions, t
 import ClmDocRuler, { type ClmDocRulerProps } from './ClmDocRuler';
 import { CTC_PAGINATED_EVENT, ctcRepaginate, setCtcSheet, type CtcMargins } from '../../operations/CtcRichEditor';
 import { hfOnPage } from '../../../hrms/doc-templates/HeaderFooterPanel';
+import { useCtcProofMarks } from '../../operations/ctcProofMarks';
 import './clm-doc-editor.css';
 
 export type ClmDocChip = {
@@ -44,6 +45,8 @@ type Props = {
   returnLabel?: string;
   /** CTC (CS-4251 / CS-4267): every text button in the editor at 11.5px; other modules keep theirs. */
   ctc?: boolean;
+  /** CTC: the contract's own names (title, parties, drafter) the spelling marks never flag. */
+  proofNames?: (string | null | undefined)[];
   onCancel: () => void;
   onReturn: () => void;
   onSaveShortcut?: () => void;
@@ -125,10 +128,12 @@ export function ClmDocUploadLabel({ replace }: { replace: boolean }) {
 export default function ClmDocEditor({
   eyebrow, title = 'Draft Document Content', sub, icon = PEN, chips, editor = null, actions,
   paneIcon, paneTitle = 'Document Editor', paneSub, paneActions, side, ruler,
-  note, noteOk, saving, blockKeys, returnLabel = 'Save & Return', ctc = false,
+  note, noteOk, saving, blockKeys, returnLabel = 'Save & Return', ctc = false, proofNames,
   onCancel, onReturn, onSaveShortcut, children,
 }: Props) {
   const chrome = useClmDocChrome(editor, actions);
+  // CS-4268: CTC only — Trade Docs / Agreements keep the browser spellcheck.
+  useCtcProofMarks(ctc ? editor : null, chrome.spell, proofNames ?? []);
   const [sideHidden, setSideHidden] = useState(() => window.innerWidth <= 1100);
   const canvasRef = useRef<HTMLDivElement>(null);
   const keys = useRef({ onCancel, onSaveShortcut, saving, blockKeys, chrome });

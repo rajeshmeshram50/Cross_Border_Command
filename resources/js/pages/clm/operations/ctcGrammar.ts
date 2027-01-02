@@ -56,3 +56,36 @@ export function checkGrammar(html: string, words: number): GrammarResult {
   const score = Math.max(0, Math.round(100 - (350 * issues.length) / Math.max(words, 40)));
   return { score, sentences, issues };
 }
+
+export type GrammarMark = { at: number; len: number; message: string; long?: boolean };
+
+/** The same rules as checkGrammar, with where each hit sits in one block's text (editor highlights).
+ *  {{placeholders}} and table cells count as words; the bracket balance is a whole-draft rule and not marked here. */
+export function grammarMarks(block: string): GrammarMark[] {
+  const out: GrammarMark[] = [];
+  const text = block.replace(/\{\{[^}]*\}\}/g, m => '§'.padEnd(m.length, ' ')).replace(/\u00a0/g, ' ');
+  const add = (at: number, len: number, message: string, long = false) => out.push({ at, len, message, long });
+
+  for (const m of text.matchAll(/\b([A-Za-z]+)(\s+)\1\b/gi)) {
+    if (!/^(that|had|is)$/i.test(m[1])) add(m.index! + m[1].length + m[2].length, m[1].length, `Repeated word “${m[1]} ${m[1]}”`);
+  }
+  for (const m of text.matchAll(/[^.!?]+[.!?]*/g)) {
+    const s = m[0];
+    const lead = /^[\s"“'([]*(\d+[.)]\s*|[a-z][.)]\s+|[-•*]\s*)?/.exec(s)![0].length;
+    const rest = s.slice(lead);
+    if (!rest.trim()) continue;
+    if (/^[a-z]/.test(rest) && !/^(e\.g|i\.e|etc)/.test(rest)) add(m.index! + lead, (/^[a-z]+/.exec(rest)?.[0].length ?? 1), 'Sentence should start with a capital letter');
+    const n = (s.match(/[A-Za-z]+/g) ?? []).length;
+    if (n > 45) add(m.index! + lead, s.trimEnd().length - lead, `Very long sentence (${n} words) — consider splitting`, true);
+  }
+  for (const m of text.matchAll(/ +[,.;:!?](?!\d)/g)) add(m.index!, m[0].length, 'Space before punctuation');
+  for (const m of text.matchAll(/[a-z][,;:][A-Za-z]/g)) add(m.index! + 1, 2, 'Missing space after punctuation');
+  for (const m of text.matchAll(/\bi\b(?![.)])/g)) add(m.index!, 1, 'Pronoun “i” should be “I”');
+  for (const m of text.matchAll(/\ba\s+[aeiou][a-z]+/gi)) {
+    if (!/\ba\s+(u[nsr]|uni|use|usu|uti|one|euro|eu)/i.test(m[0])) add(m.index!, m[0].length, 'Use “an” before a vowel sound');
+  }
+  for (const m of text.matchAll(/\ban\s+[bcdfgjklmnpqrstvwxyz][a-z]+/gi)) {
+    if (!/\ban\s+(hour|honou?r|honest|heir)/i.test(m[0])) add(m.index!, m[0].length, 'Use “a” before a consonant sound');
+  }
+  return out;
+}
