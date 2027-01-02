@@ -719,7 +719,7 @@ export default function SalesLeadWorksheet() {
       </MasterPanel>
 
       <MasterFilterDrawer hideClosed
-        open={filterOpen} onClose={() => setFilterOpen(false)} title="Filter Leads" scopeLabel="Leads" resultsCount clearLink dotRing
+        open={filterOpen} onClose={() => setFilterOpen(false)} title="Filter Leads" scopeLabel="Leads" resultsCount dotRing
         total={allInTab.current || tabCount} resultCount={total} countFor={countLeads} applied={filters} groups={groups} quick={quick}
         onApply={draft => { show(() => setFilters(tidyFilters(draft))); setFilterOpen(false); }}
       />
