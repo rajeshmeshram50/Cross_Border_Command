@@ -80,7 +80,7 @@ trait RfqConcerns
             ->whereNotNull('product_id')->orderBy('line_no')->orderBy('id')->get();
     }
 
-    /** Products of a lead marked Sourcing Required, in the caller's branch scope: a shipment's RFQ items when its PI lists no products. */
+    /** Products of a lead marked Sourcing Required, in the caller's branch scope: a deal's RFQ items when its PI lists no products. */
     protected function requiredLeadProducts(int $clientId, ?int $branch, int $leadId): \Illuminate\Support\Collection
     {
         return \App\Models\LeadProduct::where('client_id', $clientId)->where('lead_id', $leadId)->where('sourcing_status', 'required')

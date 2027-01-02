@@ -171,8 +171,7 @@ class RfqController extends Controller
 
         $rfq = $this->findRfq($request, $id);
         $pi = $this->dealPiFor($rfq, $user->client_id, $branch);
-        $piItems = $pi ? $this->dealPiItems($pi) : collect();
-        $linked = $this->isLinked($rfq, $piItems);
+        $linked = $this->isLinked($rfq);
 
         $items = RfqItem::where('rfq_id', $rfq->id)->withCount('suppliers')
             ->orderBy('sort_order')->orderBy('id')->get();
@@ -486,11 +485,10 @@ class RfqController extends Controller
         return $dealId ? $this->dealPi((int) $clientId, $branch, $rfq->sub, (int) $dealId) : null;
     }
 
-    /** Items came from the deal: a material RFQ on a shipment, or on an opportunity whose PI has product lines. */
-    private function isLinked(Rfq $rfq, $piItems): bool
+    /** Items came from the deal: every material RFQ on a shipment or an opportunity. */
+    private function isLinked(Rfq $rfq): bool
     {
-        return RfqRules::isMaterial($rfq->type) && RfqRules::isDealCategory($rfq->category)
-            && ($rfq->sub === RfqRules::SUB_SHIPMENT || $piItems->isNotEmpty());
+        return RfqRules::isMaterial($rfq->type) && RfqRules::isDealCategory($rfq->category);
     }
 
     /* ---------- create / update helpers ---------- */
@@ -573,20 +571,21 @@ class RfqController extends Controller
         }
 
         if ($existing) {
-            $this->assertExistingItems($existing, $lines, $pi, $type, $category);
+            $this->assertExistingItems($existing, $lines);
         }
-        if (RfqRules::isMaterial($type)) {
+        // A saved RFQ keeps its items (above), so only a new one is checked against the deal.
+        if (! $existing && $opportunityId && RfqRules::isMaterial($type)) {
             $piProducts = $pi ? $this->dealPiItems($pi)->pluck('product_id')->map(fn ($v) => (int) $v)->unique()->all() : [];
             if ($piProducts) {
                 $bad = array_filter($lines, fn ($l) => ! in_array((int) $l['product_id'], $piProducts, true));
                 if ($bad) {
                     throw ValidationException::withMessages(['items' => ["Items must come from the deal's proforma invoice."]]);
                 }
-            } elseif (! $existing && $shipmentId) {
+            } else {
                 // No products on the PI: the lead's Sourcing Required ones, as the form loads them.
                 $needed = $this->requiredLeadProducts($clientId, $branch, (int) $opportunityId)->pluck('product_id')->map(fn ($v) => (int) $v)->all();
                 if (array_diff(array_column($lines, 'product_id'), $needed)) {
-                    throw ValidationException::withMessages(['items' => ["Items must be this shipment's products marked Sourcing Required."]]);
+                    throw ValidationException::withMessages(['items' => ["Items must be this deal's products marked Sourcing Required."]]);
                 }
             }
         }
@@ -702,16 +701,16 @@ class RfqController extends Controller
         return $lines;
     }
 
-    /** On update: no item may be added or removed when linked to a PI or a shipment; removed items must have no suppliers. */
-    private function assertExistingItems(Rfq $existing, array $lines, $pi, string $type, string $category): void
+    /** On update: the items of a deal's material RFQ stay as they are; any other removed item must have no suppliers. */
+    private function assertExistingItems(Rfq $existing, array $lines): void
     {
         $current = RfqItem::where('rfq_id', $existing->id)->withCount('suppliers')->get();
         $keptIds = array_filter(array_map(fn ($l) => $l['id'], $lines));
         $removed = $current->whereNotIn('id', $keptIds);
 
-        $linked = RfqRules::isMaterial($type) && RfqRules::isDealCategory($category)
-            && ($existing->sub === RfqRules::SUB_SHIPMENT || ($pi && $this->dealPiItems($pi)->isNotEmpty()));
-        if ($linked && (count($lines) !== $current->count() || $removed->isNotEmpty() || collect($lines)->contains(fn ($l) => empty($l['id'])))) {
+        $products = $current->pluck('product_id', 'id');
+        if ($this->isLinked($existing) && (count($lines) !== $current->count() || $removed->isNotEmpty()
+            || collect($lines)->contains(fn ($l) => empty($l['id']) || (int) $products->get($l['id']) !== (int) $l['product_id']))) {
             throw ValidationException::withMessages(['items' => ['Items come from the linked deal and cannot be added or removed.']]);
         }
 

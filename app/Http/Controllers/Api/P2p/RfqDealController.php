@@ -82,7 +82,7 @@ class RfqDealController extends Controller
 
     /**
      * PI product lines of one deal, for a linked material RFQ. The PI rate is not a target price.
-     * A shipment whose PI lists no products gives its lead's Sourcing Required products instead.
+     * A deal without PI products gives its lead's Sourcing Required products instead.
      */
     public function dealItems(Request $request, string $sub, int $dealId)
     {
@@ -98,7 +98,7 @@ class RfqDealController extends Controller
         $leadId = $sub === RfqRules::SUB_OPPORTUNITY
             ? $dealId
             : (int) ShipmentOrder::where('client_id', $clientId)->whereKey($dealId)->value('lead_id');
-        if ($piItems->isEmpty() && $sub === RfqRules::SUB_SHIPMENT && $leadId) {
+        if ($piItems->isEmpty() && $leadId) {
             $piItems = $this->requiredLeadProducts($clientId, $branch, $leadId);
         }
         $products = $piItems->isEmpty() ? collect() : Product::with(['segment:id,name,code,regulatory_status', 'hsn:id,hsn_code', 'gstPercentage:id,percentage', 'uom:id,title'])
