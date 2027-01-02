@@ -2,6 +2,7 @@
  * Create / Edit RFQ: the due date and assignee, then the items with quantity, target price and attachment.
  * A material RFQ linked to a deal takes its items from the deal's PI: they can be left out while creating, never added.
  * Every other RFQ adds its items through the entry row on top of the table. Attachments are uploaded on save.
+ * All target prices are in one currency; that of a linked deal (its PI, or its opportunity's products) cannot be changed.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -63,14 +64,21 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const [tried, setTried] = useState(false);
   /** Products other RFQs of this opportunity have, with the RFQ's code: they cannot be picked. */
   const [taken, setTaken] = useState<ReadonlyMap<number, string>>(new Map());
-  /** The linked opportunity's own products, the only ones to pick from; null when there is none or it has no products. */
+  /** The linked deal's products that need sourcing, the only ones to pick from; null when there is no deal or it has no products. */
   const [dealProducts, setDealProducts] = useState<ReadonlySet<number> | null>(null);
   const [readingDeal, setReadingDeal] = useState(false);
 
+  /* ── The currency of every target price ── */
+  const [currency, setCurrency] = useState(() => picks?.find(p => p.currency)?.currency || deal?.currency || (type === 'material' ? 'USD' : 'INR'));
+  /** The linked deal's currency, once known: the only one allowed. */
+  const [dealCurrency, setDealCurrency] = useState(deal?.piNumber && type === 'material' ? deal.currency : '');
+  const currencyOptions = useMemo(() => (dealCurrency ? CURRENCY_OPTIONS.filter(o => o.value === currency || o.value === dealCurrency) : CURRENCY_OPTIONS), [dealCurrency, currency]);
+  // An RFQ saved in another currency can still be moved to the deal's.
+  const currencyFixed = !!picks || dealCurrency === currency;
+
   /* ── The entry row ── */
-  const currency = deal?.currency || saved?.currency || (type === 'material' ? 'USD' : 'INR');
-  const blank = (cur = currency): Line => ({ ...toInfo({}), name: '', itemId: 0, key: ENTRY, qty: '', price: '', currency: cur, suppliers: 0 });
-  const [draft, setDraft] = useState<Line>(() => blank());
+  const blank = (): Line => ({ ...toInfo({}), name: '', itemId: 0, key: ENTRY, qty: '', price: '', suppliers: 0 });
+  const [draft, setDraft] = useState<Line>(blank);
   /** Key of the line being edited in the entry row. */
   const [editing, setEditing] = useState<string | null>(null);
   const resetDraft = () => { setEditing(null); setDraft(blank()); };
@@ -84,13 +92,18 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
       (onBack ?? onClose)();
     };
     // Not critical: without it every product is listed, and the server refuses one that is taken.
-    const readDeal = (leadId?: number, exceptId?: number) => {
-      if (!leadId || type !== 'material') return;
+    const readDeal = (dealId?: number, leadId?: number) => {
+      if (!sub || !dealId || type !== 'material') return;
       setReadingDeal(true);
-      rfqApi.opportunityProducts(leadId).then(l => {
+      Promise.all([rfqApi.sourcingProducts(sub, dealId), leadId ? rfqApi.opportunityProducts(leadId) : []]).then(([needed, all]) => {
         if (!live) return;
-        setTaken(new Map(l.flatMap(p => (p.rfq && p.rfq.id !== exceptId ? [[p.productId, p.rfq.code] as const] : []))));
-        if (l.length) setDealProducts(new Set(l.map(p => p.productId)));
+        setTaken(new Map(all.flatMap(p => (p.rfq && p.rfq.id !== row?.id ? [[p.productId, p.rfq.code] as const] : []))));
+        // Those an RFQ has stay listed: switched off, or to pick again when it is this RFQ.
+        if (needed.length || all.length) setDealProducts(new Set([...needed, ...all.flatMap(p => (p.rfq ? [p.productId] : []))]));
+        const own = all.find(p => p.currency)?.currency?.trim().slice(0, 3).toUpperCase();
+        if (!own) return;
+        setDealCurrency(c => c || own);
+        if (!row && !deal?.piNumber) setCurrency(own);
       }, () => {}).finally(() => { if (live) setReadingDeal(false); });
     };
     if (row) {
@@ -98,11 +111,16 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
         if (!live) return;
         setSaved(d);
         setFixed(d.linkedItems);
-        if (!d.linkedItems) readDeal(row.opportunity?.id, row.id);
+        if (!d.linkedItems) readDeal((sub === 'opportunity' ? row.opportunity : row.shipment)?.id, row.opportunity?.id);
+        else setDealCurrency(d.currency);
+        // Saved before an RFQ had one currency: a price in another one means nothing in this one, so it is typed again.
+        const cur = d.items[0]?.currency || d.currency;
+        const other = d.items.filter(i => i.currency !== cur && i.targetPrice);
+        if (other.length) toast.warning(`One currency per RFQ: ${cur}`, `Enter the target price again for ${other.map(i => i.name).join(', ')}.`);
+        setCurrency(cur);
         setDue(d.dueDate);
         setAssignee(d.assigneeId ?? '');
-        setDraft(blank(d.currency));
-        setLines(d.items.map(({ quantity, targetPrice, supplierCount, ...i }) => ({ ...i, key: `s-${i.id}`, qty: String(quantity), price: targetPrice ? String(targetPrice) : '', suppliers: supplierCount })));
+        setLines(d.items.map(({ quantity, targetPrice, supplierCount, ...i }) => ({ ...i, key: `s-${i.id}`, qty: String(quantity), price: targetPrice && i.currency === cur ? String(targetPrice) : '', suppliers: supplierCount })));
         setLoading(false);
       }, fail('Couldn’t open the RFQ'));
     } else {
@@ -110,9 +128,9 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
       if (!picks && deal && sub && type === 'material') {
         rfqApi.dealItems(sub, deal.id).then(items => {
           if (!live) return;
-          setLines(items.map(({ quantity, ...i }) => ({ ...i, key: `i-${i.itemId}`, qty: String(quantity || ''), price: '', currency, suppliers: 0 })));
+          setLines(items.map(({ quantity, ...i }) => ({ ...i, key: `i-${i.itemId}`, qty: String(quantity || ''), price: '', suppliers: 0 })));
           setFixed(items.length > 0);
-          if (!items.length && sub === 'opportunity') readDeal(deal.id);
+          if (!items.length) readDeal(deal.id, sub === 'opportunity' ? deal.id : undefined);
           setLoading(false);
         }, fail('Couldn’t read the PI products'));
       }
@@ -130,14 +148,14 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
       return;
     }
     pickRead.current = true;
-    const found = picks.flatMap(({ itemId, qty, currency: own }): Line[] => {
+    const found = picks.flatMap(({ itemId, qty }): Line[] => {
       const p = products.find(x => x.id === itemId);
-      return p ? [{ ...p, id: undefined, key: `i-${itemId}`, itemId, qty, price: '', currency: own || currency }] : [];
+      return p ? [{ ...p, id: undefined, key: `i-${itemId}`, itemId, qty, price: '' }] : [];
     });
     if (found.length < picks.length) toast.warning(`${count(picks.length - found.length, 'product')} left out`, 'Not in the Product Master of this branch.');
     setLines(found);
     setLoading(false);
-  }, [picks, products, failed.products, currency, toast, onClose]);
+  }, [picks, products, failed.products, toast, onClose]);
 
   /* ── Lookups ── */
   const services = useServiceItems(type);
@@ -145,7 +163,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const byId = useMemo(() => new Map((catalogue ?? []).map(p => [p.itemId, p])), [catalogue]);
   const options = useMemo<MasterPickOption[]>(() => {
     const used = new Set(lines.filter(l => l.key !== editing).map(l => l.itemId));
-    // Only active products, and of a linked opportunity its own; the line being edited keeps its product.
+    // Only active products, and of a linked deal its own; the line being edited keeps its product.
     const kept = lines.find(l => l.key === editing)?.itemId;
     const fits = (p: PickItem) => !!picks || p.itemId === kept || ((!p.status || p.status === 'active') && (!dealProducts || dealProducts.has(p.itemId)));
     const free = (catalogue ?? []).filter(p => !used.has(p.itemId) && fits(p));
@@ -171,7 +189,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const patch = (key: string, p: Partial<Line>) => (key === ENTRY ? setDraft(d => ({ ...d, ...p })) : setLines(l => l.map(x => (x.key === key ? { ...x, ...p } : x))));
   const pickItem = (id: string) => {
     const p = byId.get(Number(id));
-    setDraft(d => (p ? { ...d, ...p, key: ENTRY, id: d.id } : { ...blank(), qty: d.qty, price: d.price, currency: d.currency, clarity: d.clarity }));
+    setDraft(d => (p ? { ...d, ...p, key: ENTRY, id: d.id } : { ...blank(), qty: d.qty, price: d.price, clarity: d.clarity }));
   };
   const commit = () => {
     if (!draft.itemId) { toast.warning(`Select the ${words.one} first`); return; }
@@ -187,6 +205,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const remove = (l: Line) => {
     setLines(list => list.filter(x => x.key !== l.key));
     if (editing === l.key) resetDraft();
+    if (l.id && l.suppliers) toast.info(`${l.name} removed`, `Its ${count(l.suppliers, 'mapped supplier')} will be removed from this RFQ when you update it.`);
   };
 
   /** What goes into the RFQ. */
@@ -204,7 +223,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
     { key: 'item', label: `${words.One} Name`, width: 330, grow: true, align: 'left', render: l => (l.key === ENTRY ? (
       <MasterPicker single keys options={options} selected={draft.itemId ? [String(draft.itemId)] : []} onChange={v => pickItem(v[0] ?? '')} loading={!catalogue || readingDeal} noun={words.one}
         // A saved item with suppliers mapped to it cannot become another one.
-        disabled={!!draft.id && draft.suppliers > 0} softCode flat rowStatus searchCount hideCount menuClassName="mk-stm-prods" view={draft.itemId ? itemOf(draft) : undefined} pageSize={30} rows={4} menuMinWidth={620} menuStart placeholder={`Select ${words.One} Name`} groupTitle={picks ? 'Sourcing Required products' : dealProducts ? 'Products of this opportunity' : `${words.One} Master`}
+        disabled={!!draft.id && draft.suppliers > 0} softCode flat rowStatus searchCount hideCount menuClassName="mk-stm-prods" view={draft.itemId ? itemOf(draft) : undefined} pageSize={30} rows={4} menuMinWidth={620} menuStart placeholder={`Select ${words.One} Name`} groupTitle={picks ? 'Sourcing Required products' : dealProducts ? `Products of this ${sub}` : `${words.One} Master`}
         searchPlaceholder={`Search ${words.one} name, code, ${words.tax} or ${type === 'material' ? 'segment' : 'category'}`} />
     ) : itemOf(l)) },
     { key: 'qty', label: 'Quantity', width: 80, render: l => (l.takenBy ? <MkLine strong>{l.qty}</MkLine> : (
@@ -213,7 +232,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
     )) },
     { key: 'uom', label: 'UOM', width: 90, render: l => (l.uom ? <MkLine strong title={`${l.uom} (from the ${words.One} Master)`}>{l.uom}</MkLine> : <MkDash />) },
     { key: 'price', label: 'Target Price', width: 190, render: l => (l.takenBy ? <MkDash /> : (
-      <MasterPriceInput currency={l.currency} currencies={CURRENCY_OPTIONS} onCurrency={picks ? undefined : v => patch(l.key, { currency: v })} placeholder="Price" aria-label={`Target price of ${l.name || `the ${words.one}`}`} value={l.price} onChange={e => patch(l.key, { price: limitNum(e.target.value) })} />
+      <MasterPriceInput currency={currency} currencies={currencyOptions} onCurrency={currencyFixed ? undefined : setCurrency} placeholder="Price" aria-label={`Target price of ${l.name || `the ${words.one}`}`} value={l.price} onChange={e => patch(l.key, { price: limitNum(e.target.value) })} />
     )) },
     { key: 'suppliers', label: 'Supplier Count', width: 78, render: l => <MkCount value={l.id ? l.suppliers : byId.get(l.itemId)?.suppliers ?? l.suppliers} label={isEdit && l.id ? 'Suppliers mapped in this RFQ' : `Suppliers mapped in the ${words.One} Master`} /> },
     { key: 'file', label: 'Attachment', width: 226, render: l => (l.takenBy ? <MkDash /> : <AttachmentField button="Attach File" c={l.clarity} name={l.name || `the ${words.one}`} onChange={clarity => patch(l.key, { clarity })} />) },
@@ -227,13 +246,11 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
         );
       }
       if (l.takenBy) return <MkPill tone="amber" dot title={`A product goes in one RFQ per opportunity: this one is already in ${l.takenBy}`}>In {l.takenBy}</MkPill>;
-      const why = fixed && own.length === 1 ? `At least one ${words.one} is required` : l.id && l.suppliers ? 'Remove its mapped suppliers in the report first' : '';
-      const last = !!picks && own.length === 1;
+      const last = own.length === 1;
       return (
         <MkActions>
           {!fixed && !picks && <MkAction icon={MasterIcon.edit(15)} label={`Edit ${words.one}`} disabled={editing === l.key} onClick={() => { setEditing(l.key); setDraft({ ...l, key: ENTRY }); }} />}
-          <MkAction soft icon={MasterIcon.trash(15)} disabled={!!why} locked={last} label={why || (last ? `At least one ${words.one} is required` : `Remove ${words.one}`)}
-            onClick={() => (last ? toast.warning(`Cannot remove the ${words.one}`, `At least one ${words.one} is required.`) : remove(l))} />
+          <MkAction soft icon={MasterIcon.trash(15)} disabled={last} label={last ? `At least one ${words.one} is required` : `Remove ${words.one}`} onClick={() => remove(l)} />
         </MkActions>
       );
     } }]),
@@ -258,7 +275,9 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
     void run(async () => { try {
       const path = { category, sub, type };
       const dealId = row ? (sub === 'opportunity' ? row.opportunity : row.shipment)?.id : deal?.id;
-      const r = await rfqApi.save({ path, dealId: dealId ?? null, dueDate: due, assigneeId: assignee, lines: own }, row?.id);
+      const gone = saved?.items.filter(i => !own.some(l => l.id === i.id)).map(i => i.id) ?? [];
+      if (row && gone.length) await rfqApi.clearSuppliers(row.id, gone);
+      const r = await rfqApi.save({ path, dealId: dealId ?? null, dueDate: due, assigneeId: assignee, currency, lines: own }, row?.id);
       onSaved({ code: r.code, count: own.length, path, isEdit });
     } catch (x) {
       const f = apiFieldErrors(x);
@@ -282,6 +301,8 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
     { icon: MasterIcon.grid(null), label: picks ? 'Type' : 'RFQ Type', value: TYPES[type].name },
   ];
 
+  /** The assignee is set once; a new one is picked only when the server no longer accepts the saved one. */
+  const assigneeLocked = !!row?.assigneeId && assignee === row.assigneeId && !err.assignee;
   const tat = row && tatOf(row);
   const title = `${TYPES[type].name} RFQ`;
   return (
@@ -306,7 +327,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
                   onChange={v => { setDue(v); setErr(p => ({ ...p, due: undefined })); }} />
               </MasterField>
               <MasterField label="Assign To" required error={err.assignee}>
-                <MasterPicker single keys codeFirst options={people} selected={assignee ? [assignee] : []} loading={!members} noun="team member"
+                <MasterPicker single keys codeFirst options={people} selected={assignee ? [assignee] : []} loading={!members} disabled={assigneeLocked} noun="team member"
                   onChange={v => { setAssignee(v[0] ?? ''); setErr(p => ({ ...p, assignee: undefined })); }} softCode pageSize={30} rows={5} menuMinWidth={460} menuStart placeholder="Select user" groupTitle="Team Members" searchPlaceholder="Select user"
                   flat searchCount hideCount menuClassName="mk-stm-emp" />
               </MasterField>
@@ -323,7 +344,8 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
               <MasterTable columns={columns} rows={rows} rowKey={l => l.key} empty="" rowClassName={l => (l.key === ENTRY ? `is-entry${editing ? ' is-edit' : ''}` : l.key === editing || l.takenBy ? 'is-off' : undefined)} />
               {!lines.length && <MasterPopupEmpty line icon={words.icon(null)}>{draft.itemId
                 ? <><b>{draft.name}</b> is selected — {Number(draft.qty) > 0 ? '' : 'enter the quantity and '}click <b>+</b> to add it to this RFQ.</>
-                : <>No {words.one}s added yet{!picks && <> — select a {words.one} above and click <b>+</b> to add it to this RFQ.</>}</>}</MasterPopupEmpty>}
+                : dealProducts && !dealProducts.size ? <>No product of this {sub} is marked <b>Sourcing Required</b>, so there is nothing to ask for yet.</>
+                  : <>No {words.one}s added yet{!picks && <> — select a {words.one} above and click <b>+</b> to add it to this RFQ.</>}</>}</MasterPopupEmpty>}
             </MasterPopupTableBox>
             {lines.length > (picks ? PER_PAGE : 0) && <TableFooter plain unit={count(lines.length, words.one).replace(/^\d+ /, '')} total={lines.length} page={pageSafe} pageSize={PER_PAGE} onPage={setPage} />}
             {fixed && <MasterFieldNote>{own.length === lines.length ? `All mapped products of ${(sub === 'opportunity' ? opp : ship) || 'the deal'} are in this RFQ`

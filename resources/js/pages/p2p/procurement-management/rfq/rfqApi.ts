@@ -9,7 +9,7 @@ export type ListQuery = RfqPath & { page: number; per_page: number; q?: string }
 export type ListPage = { rows: RfqRow[]; total: number; page: number };
 export type DealQuery = { category: Category; sub: Sub; q: string; page: number; per_page: number };
 /** `dealId`: the linked shipment or opportunity; the server asks for it on an update too. */
-export type SaveRfq = { path: RfqPath; dealId: number | null; dueDate: string; assigneeId: string; lines: Line[] };
+export type SaveRfq = { path: RfqPath; dealId: number | null; dueDate: string; assigneeId: string; currency: string; lines: Line[] };
 /** One row of the RFQ to Supplier Mapping; `itemId`: the RFQ item it belongs to. */
 export type ItemSupplier = ApiSup & { itemId: number };
 type Quote = Record<string, unknown>;
@@ -59,12 +59,12 @@ export const rfqApi = {
     })),
   })),
   /** Creates an RFQ, or updates RFQ `id`. New attachments are uploaded first. */
-  save: async ({ path, dealId, dueDate, assigneeId, lines }: SaveRfq, id?: number) => {
+  save: async ({ path, dealId, dueDate, assigneeId, currency, lines }: SaveRfq, id?: number) => {
     const files = await Promise.all(lines.map(l => (l.clarity?.file ? uploadP2pFile(l.clarity.file, 'clarity') : l.clarity?.value || null)));
     const body = {
       ...path, deal_id: dealId, due_date: dueDate, assignee_id: Number(assigneeId),
       items: lines.map((l, i) => ({
-        ...(l.id ? { id: l.id } : {}), item_id: l.itemId, quantity: Number(l.qty), uom: l.uom || null, target_price: Number(l.price) || null, currency: l.currency, attachment: files[i],
+        ...(l.id ? { id: l.id } : {}), item_id: l.itemId, quantity: Number(l.qty), uom: l.uom || null, target_price: Number(l.price) || null, currency, attachment: files[i],
       })),
     };
     return data(id ? api.put<{ data: Saved }>(`${URL}/${id}`, body, write()) : api.post<{ data: Saved }>(URL, body, write()));
@@ -75,8 +75,10 @@ export const rfqApi = {
   /** The products of the deal's PI, with their quantity; empty when it has none. */
   dealItems: (sub: Sub, dealId: number) => data(api.get<{ data: { items: (ApiInfo & ApiTaken & { quantity: number })[] } }>(`${URL}/deals/${sub}/${dealId}/items`))
     .then(d => mergeSame(d.items.map(p => ({ ...infoOf(p), quantity: p.quantity, takenBy: p.rfq?.code })))),
-  /** An opportunity's own products, each with the RFQ that already has it. */
-  opportunityProducts: (leadId: number) => data(api.get<{ data: (ApiTaken & { productId: number })[] }>(`${URL}/opportunities/${leadId}/products`)),
+  /** An opportunity's own products, each with its currency and the RFQ that already has it. */
+  opportunityProducts: (leadId: number) => data(api.get<{ data: (ApiTaken & { productId: number; currency: string | null })[] }>(`${URL}/opportunities/${leadId}/products`)),
+  /** The deal's products marked Sourcing Required that no RFQ has yet, by id. */
+  sourcingProducts: (sub: Sub, dealId: number) => data(api.get<{ data: { items: { itemId: number }[] } }>(`${URL}/deals/${sub}/${dealId}/sourcing-products`)).then(d => d.items.map(i => i.itemId)),
   /** The RFQ of each of an opportunity's products, by product id. */
   opportunityRfqs: (leadId: number): Promise<Map<number, Saved>> => rfqApi.opportunityProducts(leadId)
     .then(l => new Map(l.flatMap(p => (p.rfq ? [[p.productId, p.rfq] as const] : [])))),
@@ -86,4 +88,9 @@ export const rfqApi = {
   mapSupplier: (id: number, itemId: number, quote: Quote) => api.post(itemUrl(id, itemId), quote, write()),
   reprice: (id: number, itemId: number, mapId: ApiSup['id'], quote: Quote) => api.patch(`${itemUrl(id, itemId)}/${mapId}/price`, quote, write()),
   removeSupplier: (id: number, itemId: number, mapId: ApiSup['id']) => api.delete(`${itemUrl(id, itemId)}/${mapId}`, write()),
+  /** Removes every mapped supplier of these items: the server keeps an item that still has one. */
+  clearSuppliers: async (id: number, itemIds: number[]) => {
+    const mapped = (await rfqApi.allSuppliers(id)).filter(s => itemIds.includes(s.itemId));
+    await Promise.all(mapped.map(s => rfqApi.removeSupplier(id, s.itemId, s.id)));
+  },
 };

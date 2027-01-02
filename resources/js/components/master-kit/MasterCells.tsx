@@ -316,7 +316,7 @@ export function MkItem({ icon, name, generic, genericIcon, genericMax = 30, kind
       {(generic || kind) && <MkLine>{generic && <MkLine teal icon={genericIcon}><MkClip text={generic} max={genericMax} /></MkLine>}{generic && kind && <MkLineSep />}{kind}</MkLine>}
       <MkLine kv>
         {code && <MkCodeChip>{code}</MkCodeChip>}<em>{taxLabel}</em>{tax || '—'}
-        {gst != null && <><MkLineSep /><em>GST</em>{gst}%</>}
+        <MkLineSep /><em>GST</em>{gst != null ? `${gst}%` : '—'}
       </MkLine>
     </MkEntity>
   );

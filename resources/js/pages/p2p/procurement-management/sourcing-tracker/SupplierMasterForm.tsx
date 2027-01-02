@@ -37,6 +37,8 @@ const REQUIRED = 'This field is required';
 type Props = {
   scope: SupplierScope;
   product: Pick<ReportProduct, 'name'>;
+  /** The item's own GST % from its master: filled in and locked. None: the rate is picked here. */
+  gst?: number | null;
   /** Reads the product's mapped suppliers, which cannot be picked again. */
   loadMapped: (signal: AbortSignal) => Promise<{ supplier_id?: number | null; source?: string }[]>;
   /** What is mapped, for the messages: "product" or "service". */
@@ -56,7 +58,7 @@ type Props = {
   edit?: MasterQuote;
 };
 
-export default function SupplierMasterForm({ scope, product, loadMapped, noun = 'product', heading = 'Supplier Master', tight, pool, reloadPool, saving, serverErrors, onClearServerErrors, onBack, onClose, onSave, edit }: Props) {
+export default function SupplierMasterForm({ scope, product, gst: itemGst, loadMapped, noun = 'product', heading = 'Supplier Master', tight, pool, reloadPool, saving, serverErrors, onClearServerErrors, onBack, onClose, onSave, edit }: Props) {
   const intl = scope === 'international';
   const toast = useToast();
   const { masters, failed: mastersFailed, retry: retryMasters } = useFormMasters();
@@ -122,7 +124,8 @@ export default function SupplierMasterForm({ scope, product, loadMapped, noun = 
   };
 
   const amount = toNum(price);
-  const gstAmount = amount * Number(gst) / 100;
+  const rate = itemGst ?? Number(gst);
+  const gstAmount = amount * rate / 100;
   const err = {
     sup: tried && !sup ? REQUIRED : serverErrors.supplier_id ?? serverErrors.origin,
     price: tried && !amount ? REQUIRED : serverErrors.price,
@@ -132,7 +135,7 @@ export default function SupplierMasterForm({ scope, product, loadMapped, noun = 
     setTried(true);
     if (!sup || !amount || (intl && !toNum(fx))) return;
     // Domestic: the server picks CGST + SGST or IGST from the supplier's state and ours.
-    const quote = intl ? { origin: scope, price: amount, currency: cur, exchange_rate: toNum(fx) } : { origin: scope, price: amount, gst_percentage: Number(gst) };
+    const quote = intl ? { origin: scope, price: amount, currency: cur, exchange_rate: toNum(fx) } : { origin: scope, price: amount, gst_percentage: rate };
     onSave({
       supplierName: sup.name ?? '',
       body: edit ? { ...quote, ...(!tight && { valid_till: validTill || null }) } : { supplier_id: sup.id, ...quote },
@@ -200,9 +203,11 @@ export default function SupplierMasterForm({ scope, product, loadMapped, noun = 
                 {validField}
               </> : <>
                 {priceField('Price (₹)', 'Enter unit price')}
-                <MasterField label="GST %" required error={serverErrors.gst_percentage}>
-                  <MasterSelectField value={gst} options={gstRatesOf(masters, savedGst).map(r => ({ value: String(r), label: `${r}%` }))} onChange={setGst} />
-                </MasterField>
+                {itemGst != null ? auto('GST %', `${itemGst}%`, undefined, serverErrors.gst_percentage) : (
+                  <MasterField label="GST %" required error={serverErrors.gst_percentage}>
+                    <MasterSelectField value={gst} options={gstRatesOf(masters, savedGst).map(r => ({ value: String(r), label: `${r}%` }))} onChange={setGst} />
+                  </MasterField>
+                )}
                 {auto('GST Amount (₹)', amount ? money('INR', gstAmount) : '', 'Auto-computed')}
                 {auto('Total Amount (₹)', amount ? money('INR', amount + gstAmount) : '', 'Auto-computed')}
                 {validField}

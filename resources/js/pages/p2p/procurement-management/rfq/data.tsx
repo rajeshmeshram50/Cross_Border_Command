@@ -111,7 +111,7 @@ export type Line = ItemInfo & {
   key: string;
   /** The saved item's id (Edit). */
   id?: number;
-  qty: string; price: string; currency: string; clarity?: Clarity; suppliers: number;
+  qty: string; price: string; clarity?: Clarity; suppliers: number;
   /** Create: the RFQ of the same deal that already asks for this product, so it is shown but left out. */
   takenBy?: string;
 };

@@ -86,7 +86,7 @@ export default function MapRfqSupplier({ rfqId, type, item, edit, onClose, onMap
 
   if (scope) {
     return (
-      <SupplierMasterForm scope={scope} product={item} noun={words.one} heading="Map Supplier" tight loadMapped={loadMapped} pool={pool} reloadPool={loadPool} saving={saving} serverErrors={serverErrors}
+      <SupplierMasterForm scope={scope} product={item} gst={item.gst} noun={words.one} heading="Map Supplier" tight loadMapped={loadMapped} pool={pool} reloadPool={loadPool} saving={saving} serverErrors={serverErrors}
         onClearServerErrors={clearServerErrors} onBack={() => { clearServerErrors(); setScope(null); }} onClose={onClose} onSave={save} edit={edit?.master} />
     );
   }
