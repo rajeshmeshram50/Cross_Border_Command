@@ -198,7 +198,7 @@ export function ProductsStep(props: {
   }, [leadProductsPending, allowedProductIds, productOptions, productsRaw, products, customerSegmentKey]);
 
   const anyProductsLoading = loadingProducts || loadingLeadProducts || leadProductsPending;
-  const showAddProductRow  = !anyProductsLoading && visibleProductOptions.length > 0;
+  const showAddProductRow  = !form.oppId && !anyProductsLoading && visibleProductOptions.length > 0;
   const pickOptions = useMemo((): ProductMappingOpt[] => {
     const opts = draft.name && !visibleProductOptions.some(o => o.value === draft.name)
       ? [...visibleProductOptions, { value: draft.name, label: displayProductLabel(draft.name) }]
