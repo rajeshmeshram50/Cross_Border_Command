@@ -4,6 +4,7 @@ import { MasterHeaderButton, MasterIcon, MasterPopupCard, MkFile, MkPill } from 
 import { Shimmer } from '../../../../../components/ui/Shimmer';
 import { useToast } from '../../../../../contexts/ToastContext';
 import { money2In } from '../../../../../utils/currency';
+import { downloadFile } from '../../../../../utils/downloadFile';
 import { formatDmy } from '../../../../../utils/formatDmy';
 import { resolveFileUrl } from '../../../../../utils/resolveFileUrl';
 import { InfoGrid, InfoItem } from '../../../insights-productivity/meeting-planner/MeetingBits';
@@ -240,7 +241,8 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
               <InfoItem label="Zip Code">{s.zip_code}</InfoItem>
             </>}
             <InfoItem label="Attachment">
-              {s.attachments?.length ? <span className="so-s6-files">{s.attachments.map((a, i) => <MkFile key={a} name={a.split('/').pop() ?? 'Attachment'} url={s.attachments_url?.[i] ?? resolveFileUrl(a)} />)}</span> : ''}
+              {s.attachments?.length ? <span className="so-s6-files">{s.attachments.map((a, i) => <MkFile key={a} name={a.split('/').pop() ?? 'Attachment'} url={s.attachments_url?.[i] ?? resolveFileUrl(a)}
+                onDownload={() => void downloadFile(s.attachments_url?.[i] ?? resolveFileUrl(a), a.split('/').pop())} />)}</span> : ''}
             </InfoItem>
             <InfoItem label="Remarks" span="full">{s.remarks}</InfoItem>
           </>)}
@@ -271,7 +273,7 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
           <InfoItem label="Document Type">{kind}</InfoItem>
           <InfoItem label="Currency">{currency}</InfoItem>
           <InfoItem label="PI Amount">{currency && pi?.grand_total != null ? money2In(currency)(Number(pi.grand_total)) : ''}</InfoItem>
-          <InfoItem label="PI Signing Status">{!pi ? '' : signing === undefined ? 'Checking…' : signing === null ? 'Could not check' : <MkPill dot tone={sigTone(signing)}>{sigLabel(signing)}</MkPill>}</InfoItem>
+          <InfoItem label="PI Signing Status">{!pi ? '' : signing === undefined ? <Shimmer width={76} height={24} radius={12} /> : signing === null ? 'Could not check' : <MkPill dot tone={sigTone(signing)}>{sigLabel(signing)}</MkPill>}</InfoItem>
           <InfoItem label="Zohobook Status">{pi && <MkPill dot tone={pi.zoho_status === 'Sync' ? 'green' : 'amber'}>{pi.zoho_status === 'Sync' ? 'Synced' : 'Pending'}</MkPill>}</InfoItem>
           <InfoItem label="Bank">{pi?.bank_label}</InfoItem>
           <InfoItem label={domestic ? 'Dispatch From' : 'INCO Term'}>{domestic ? pi?.dispatch_from : pi?.inco_term}</InfoItem>
@@ -290,7 +292,7 @@ export default function Stage6VictoryStage({ header, reloadLead, onStage, readOn
 
       {createOpen && (
         <CreateShipmentOrderModal leadId={leadId} context={shipmentContext} onClose={() => setCreateOpen(false)}
-          onCreated={() => void fetchAll()} />
+          onCreated={() => { setLoading(true); void fetchAll(); }} />
       )}
 
       {wonOpen && pi && (
