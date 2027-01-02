@@ -75,10 +75,10 @@ type Kpi = ComponentProps<typeof VaultStatCard>;
 
 const FETCH_SIZE = 200;
 const STAGES = ['Inquiry Received', 'Lead Acknowledgement', 'Product Sourcing', 'Price Shared', 'Quotation to PI Conversion', 'Victory Stage'];
-const STATE: Record<State, { label: string; tone: MkTone; ring: string }> = {
-  done: { label: 'Completed', tone: 'green', ring: '#10b981' },
-  progress: { label: 'In Progress', tone: 'amber', ring: '#0891b2' },
-  stopped: { label: 'Disqualified', tone: 'red', ring: '#e11d48' },
+const STATE: Record<State, { label: string; tone: MkTone; ring: [string, string] }> = {
+  done: { label: 'Completed', tone: 'green', ring: ['#34d399', '#059669'] },
+  progress: { label: 'In Progress', tone: 'amber', ring: ['#22d3ee', '#0891b2'] },
+  stopped: { label: 'Disqualified', tone: 'red', ring: ['#fb7185', '#e11d48'] },
 };
 
 const I = MasterIcon;
@@ -158,8 +158,9 @@ const stageCell = (l: Lead) => {
     <div className="so-sld-stage-box" title={`Stage ${l.stage} of 6 · ${STAGES[l.stage - 1]} · ${label}`}>
       <span className="so-sld-stage-ring">
         <svg width="40" height="40" viewBox="0 0 40 40" fill="none" strokeWidth="4" aria-hidden="true">
+          <defs><linearGradient id={`so-ring-${l.id}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={ring[0]} /><stop offset="1" stopColor={ring[1]} /></linearGradient></defs>
           <circle cx="20" cy="20" r="15" stroke="var(--mk-line-soft)" />
-          <circle cx="20" cy="20" r="15" pathLength="6" stroke={ring} strokeLinecap="round" strokeDasharray={`${l.stage} 6`} transform="rotate(-90 20 20)" />
+          <circle cx="20" cy="20" r="15" pathLength="6" stroke={`url(#so-ring-${l.id})`} strokeLinecap="round" strokeDasharray={`${l.stage} 6`} transform="rotate(-90 20 20)" />
         </svg>
         <b className="so-sld-stage-no">{String(l.stage).padStart(2, '0')}</b>
       </span>
@@ -345,7 +346,7 @@ export default function SalesLeadsDetails() {
           title: 'Distributed Leads Overview',
           subtitle: `How the leads assigned to ${firstName} are progressing from enquiry to PI and shipment.`,
           defaultOpen: true,
-          body: failed ? undefined : kpis.map(k => (loading ? <Shimmer key={k.label} height={168} radius={20} /> : <VaultStatCard key={k.label} {...k} />)),
+          body: failed ? undefined : kpis.map(k => (loading ? <Shimmer key={k.label} height={168} radius={20} /> : <VaultStatCard gradient key={k.label} {...k} />)),
         }}
       />
 

@@ -209,7 +209,7 @@ export default function LeadDistribution() {
           title: 'Lead Distribution Summary',
           subtitle: 'Live snapshot of the sales team, lead volume and how evenly leads are distributed.',
           defaultOpen: true,
-          body: failed ? undefined : kpis.map(k => (loading ? <Shimmer key={k.label} height={168} radius={20} /> : <VaultStatCard key={k.label} {...k} />)),
+          body: failed ? undefined : kpis.map(k => (loading ? <Shimmer key={k.label} height={168} radius={20} /> : <VaultStatCard gradient key={k.label} {...k} />)),
         }}
       />
 
