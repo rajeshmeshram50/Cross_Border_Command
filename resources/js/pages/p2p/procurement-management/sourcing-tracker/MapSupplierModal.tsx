@@ -82,8 +82,7 @@ export default function MapSupplierModal({ targetCode, product, edit, onClose, o
       if (req.card) body = { ...body, new_supplier: { ...(body.new_supplier as object), card: await uploadP2pFile(req.card, 'card') } };
       if (edit?.master) await api.patch(`${url}/${edit.mappingId}/price`, body);
       else if (edit) await api.put(`${url}/${edit.mappingId}`, body);
-      // keep_status: a product here is marked Completed by hand, not by mapping a supplier.
-      else await api.post(url, { ...body, keep_status: true });
+      else await api.post(url, body);   // also marks the product Completed
       onMapped(req.supplierName);
     } catch (e) {
       setServerErrors(apiFieldErrors(e));

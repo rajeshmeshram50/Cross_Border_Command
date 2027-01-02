@@ -226,8 +226,8 @@ export default function AssignTargetModal({ initial, lookups, onClose, onSaved }
                   <div className="mk-stm-lock">{MasterIcon.calendar(14)}{dmy(start)}{MasterIcon.lock(13)}</div>
                 </MasterField>
                 <MasterField label="Sourcing TAT" required error={err.due} extra={days != null && days >= 0 && <span className="mk-stm-lbl is-days">{days} day{days === 1 ? '' : 's'}</span>}>
-                  <span className="mk-stm-ctl">{MasterIcon.calendar(14)}<MasterDateField value={due} minDate={start} invalid={!!err.due} placeholder="Select target date"
-                    onChange={v => { setDue(v); setErr(p => ({ ...p, due: undefined })); }} /></span>
+                  <MasterDateField value={due} minDate={start} invalid={!!err.due} placeholder="Select target date"
+                    onChange={v => { setDue(v); setErr(p => ({ ...p, due: undefined })); }} />
                 </MasterField>
                 <MasterField label="Assigned To" required error={err.assignee}>
                   <span className="mk-stm-ctl">{!who && MasterIcon.user(14)}<MasterPicker single keys options={people} selected={assignee ? [assignee] : []} loading={!members} noun="team member"
@@ -248,7 +248,7 @@ export default function AssignTargetModal({ initial, lookups, onClose, onSaved }
             {loading ? <MasterPopupTableBox><ShimmerTable rows={3} cols={columns.length} /></MasterPopupTableBox>
               : !shown.length ? (
                 <MasterPopupEmpty icon={tab === 'master' ? MasterIcon.database(null) : MasterIcon.edit(null)} title={tab === 'master' ? 'No products from Master yet' : 'No new products added yet'}>
-                  Use <b>Add Product</b> to {tab === 'master' ? <>pick products from the <b>Product Master</b> with target price &amp; attachment.</> : <>add products that are <b>not in the Product Master</b>.</>}
+                  Use <em>Add Product</em> to {tab === 'master' ? <>pick products from the <em>Product Master</em> with target price &amp; attachment.</> : <>add products that are <em>not in the Product Master</em>.</>}
                 </MasterPopupEmpty>
               ) : <>
                 <MasterPopupTableBox><MasterTable columns={columns} rows={shown.slice(from, from + PER_PAGE)} rowKey={p => p.key} empty="" /></MasterPopupTableBox>

@@ -756,23 +756,6 @@ html body:has(.so-page, .smd-root) .mk-pop .mk-f__box:has(> textarea) > .mk-f__c
 html body:has(.so-page, .smd-root) .mk-pop .mk-f__box:has(> .mk-f__count) > textarea.mk-input { padding-bottom: 10px; }
 html body:has(.so-page, .smd-root) :is(.mk-pop, .smd-root) :is(.mk-pick__one > b, .mk-pick__one-t > b, .mk-select:not(.mk-price .mk-select) .master-select-value-text):not(.qpi-drawer *) { font-weight: 500; }
 html:not([data-bs-theme="dark"]) body:has(.smd-root) .mk-pop.mk-mt-red .mk-pop-btn--ghost { color: #9f1239; }
-html:root .so-rfq-emp { border-color: #cfeef5; border-radius: 16px; box-shadow: 0 24px 48px -24px rgba(8, 60, 80, .45), 0 4px 12px -6px rgba(8, 145, 178, .2); }
-html:root .so-rfq-emp .mk-pick__gh { display: none; }
-html:root .so-rfq-emp .mk-pick__opt { min-height: 54px; padding: 9px 10px; border-radius: 12px; }
-html:root .so-rfq-emp .mk-pick__av { width: 36px; height: 36px; flex-basis: 36px; border-radius: 11px; font-size: 11.5px; font-weight: 800; }
-html:root .so-rfq-emp .mk-pick__b { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 12px; }
-html:root .so-rfq-emp :is(.mk-pick__t, .mk-pick__m) { display: contents; }
-html:root .so-rfq-emp .mk-pick__t > b { grid-area: 1 / 1; font-size: 13.5px; line-height: 17px; }
-html:root .so-rfq-emp .mk-pick__code { grid-area: 1 / 2; justify-self: end; height: 17px; padding: 0 7px; border-radius: 6px; font-size: 10.5px; font-weight: 800; }
-html:root .so-rfq-emp .mk-pick__m > span:first-child { grid-area: 2 / 1; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 500; line-height: 15px; color: #6a869c; }
-html:root .so-rfq-emp .mk-pick__m > i, html:root .so-rfq-emp .mk-pick__m > span:first-child > svg { display: none; }
-html:root .so-rfq-emp .mk-pick__m > i + span { grid-area: 2 / 2; justify-self: end; display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px; border-radius: 99px; font-size: 10.5px; font-weight: 600; line-height: 13px; color: #45707f; background: #f1f5f9; }
-html:root:not([data-bs-theme="dark"]) .so-rfq-emp .mk-pick__opt.is-on .mk-pick__m > i + span { background: #fff; }
-html:root:not([data-bs-theme="dark"]) .so-rfq-emp .mk-pick__opt:hover:not(.is-on) { border-color: #d7f3f8; background: linear-gradient(100deg, #f0fdff, #f8feff); }
-html:root:not([data-bs-theme="dark"]) .so-rfq-emp .mk-pick__opt.is-on { border-color: #a5e6f1; background: linear-gradient(100deg, #e0f7fb, #f0fdff); }
-html:root[data-bs-theme="dark"] .so-rfq-emp { border-color: rgba(34, 211, 238, .25); }
-html:root[data-bs-theme="dark"] .so-rfq-emp .mk-pick__m > span:first-child { color: #a3bfcb; }
-html:root[data-bs-theme="dark"] .so-rfq-emp .mk-pick__m > i + span { color: #a3bfcb; background: rgba(255, 255, 255, .08); }
 html:root .smd-root .cfh-ref b:has(> .mk-pill) { max-width: none; overflow: visible; line-height: 1; }
 html:root .smd-root .cfh-ref .mk-pill { height: 20px; padding: 0 9px 0 7px; font-size: 10px; font-weight: 800; }
 html:root .smd-root .cfh-ref .mk-pill > i { padding: 0; color: inherit; }

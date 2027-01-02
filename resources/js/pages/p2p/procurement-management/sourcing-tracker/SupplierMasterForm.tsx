@@ -115,8 +115,9 @@ export default function SupplierMasterForm({ scope, product, loadMapped, noun = 
       pick(String(found.id), list);
       toast.success(`${name} added to Supplier Master`, 'It is now selected in this form.');
     } else {
-      // The wizard's country made it the other origin.
-      toast.info(`${name} saved`, `It is not ${intl ? 'an International' : 'a Domestic'} supplier, so it is not in this list.`);
+      // The wizard's country made it the other origin, or its type keeps it out of this list.
+      toast.info(`${name} saved`, found || !tight ? `It is not ${intl ? 'an International' : 'a Domestic'} supplier, so it is not in this list.`
+        : `Only suppliers of the right type for this ${noun} are in this list.`);
     }
   };
 
@@ -148,7 +149,7 @@ export default function SupplierMasterForm({ scope, product, loadMapped, noun = 
   // The date already saved may have passed; it can stay, or a new one is picked here.
   const validField = edit && !tight && (
     <MasterField label="Price Valid Till" error={serverErrors.valid_till} hint={validTill && validTill < todayIso() ? '(expired)' : undefined}>
-      <span className="mk-stm-ctl is-tile">{MasterIcon.calendar(14)}<MasterDateField value={validTill} minDate={todayIso()} invalid={!!serverErrors.valid_till} placeholder="dd-mm-yyyy" onChange={setValidTill} /></span>
+      <MasterDateField value={validTill} minDate={todayIso()} invalid={!!serverErrors.valid_till} placeholder="dd-mm-yyyy" onChange={setValidTill} />
     </MasterField>
   );
 

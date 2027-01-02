@@ -335,23 +335,12 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
 [data-bs-theme="dark"] .mk-auto.is-empty .mk-auto__in { background: var(--mk-d-field); }
 [data-bs-theme="dark"] .mk-auto.is-empty .mk-auto__tag { color: #cbd5e1; background: rgba(148, 163, 184, .25); }
 
-/* MasterField `auto`: grey dashed box with a lock at the end; the "Auto" tag sits after the label. */
-.mk-f.is-auto .mk-auto__in { padding-right: 34px; border: 1.5px dashed #c3d1da; background: linear-gradient(135deg, #eef3f6, #e6edf1); color: #475a68; cursor: not-allowed; }
-.mk-f__lock { position: absolute; top: 0; right: 12px; display: flex; align-items: center; height: 42px; color: #7b8f9c; pointer-events: none; }
-.mk-f.is-auto .mk-auto__tag { display: none; }
-.mk-f__auto { display: inline-flex; align-items: center; gap: 3px; height: 16px; margin-left: 2px; padding: 0 6px 0 5px; border: 1px solid #cfdbe2; border-radius: 999px; background: #e9eff2; color: #5b6f7c; font-size: 8.5px; font-weight: 700; line-height: 1; letter-spacing: .02em; text-transform: none; }
-[data-bs-theme="dark"] .mk-f.is-auto .mk-auto__in { border-color: rgba(148, 163, 184, .3); background: rgba(255, 255, 255, .03); color: #94a8bb; }
-[data-bs-theme="dark"] .mk-f__lock { color: #6b8593; }
-[data-bs-theme="dark"] .mk-f__auto { border-color: rgba(148, 163, 184, .3); background: rgba(148, 163, 184, .14); color: #a9bfcc; }
-
 /* Icon inside the box, before the value (MasterField `icon`). */
 .mk-f__wi { position: relative; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .mk-f__ic { position: absolute; top: 0; left: 13px; z-index: 1; display: flex; align-items: center; height: 42px; color: #0891b2; pointer-events: none; }
 .mk-f__ic svg { width: 14px; height: 14px; }
 .mk-f__wi :is(.mk-input, .mk-auto__in, .mk-select .master-select-wrap .master-select-toggle, .mk-date .master-datepicker-toggle) { padding-left: 35px; }
-.mk-f.is-auto .mk-f__ic { color: #7b8f9c; }
 [data-bs-theme="dark"] .mk-f__ic { color: #67e8f9; }
-[data-bs-theme="dark"] .mk-f.is-auto .mk-f__ic { color: #6b8593; }
 
 /* Section heading inside a form grid (a full-width row). */
 .mk-f-sec { display: flex; align-items: center; gap: 8px; margin-top: 4px; font: 800 10px/1 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: #0e7490; }
@@ -384,9 +373,8 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
 
 /* ── Sourcing Target Management (mk-stm) ── */
 .mk-pop.mk-stm .mk-mt-form :is(.mk-grid-2, .mk-grid-3, .mk-grid-4) { gap: var(--mk-gap); }
-/* "+" next to a label (UI sheet): 8px after it (4px label gap + 4px). Dark mode keeps the kit's tinted one. */
+/* "+" next to a label (UI sheet): 8px after it (4px label gap + 4px). */
 .mk-stm .mk-f__plus { margin-left: 4px; }
-html:not([data-bs-theme="dark"]) .mk-stm .mk-f__plus { background: linear-gradient(135deg, #22d3ee, #0891b2); }
 /* ── Fields ── */
 .mk-stm-lock { display: flex; align-items: center; gap: 9px; box-sizing: border-box; height: 42px; padding: 0 12px; border: 1px dashed #cdeef5; border-radius: 12px; background: linear-gradient(135deg, #f4f9fb, #f8fbfc); font: 700 11.5px/1 var(--mk-font); color: var(--mk-stm-ink); }
 .mk-stm-lock svg { flex-shrink: 0; color: #0891b2; }
@@ -396,22 +384,18 @@ html:not([data-bs-theme="dark"]) .mk-stm .mk-f__plus { background: linear-gradie
 /* A dropdown or date field with an icon in front */
 .mk-stm-ctl { position: relative; display: block; }
 .mk-stm-ctl > svg:first-child { position: absolute; left: 14px; top: 14px; z-index: 1; color: #0891b2; pointer-events: none; }
-.mk-stm-ctl :is(.mk-pick__trig, .master-datepicker-toggle) { padding-left: 38px; }
+.mk-stm-ctl .mk-pick__trig { padding-left: 38px; }
 .mk-stm-ctl > .mk-pick__trig:first-child { padding-left: 8px; }
-.mk-stm .mk-stm-ctl .master-datepicker-toggle { padding-right: 8px; border: 1.5px solid #dfeaf0; border-radius: 12px; background: #fbfdfe; }
-.mk-stm .mk-stm-ctl .master-datepicker-toggle.open { border-color: var(--mk-field-focus); box-shadow: var(--mk-field-open-ring); }
-.mk-stm .has-error .mk-stm-ctl .master-datepicker-toggle { border-color: #ef4444; }
-.mk-stm .mk-stm-ctl .master-datepicker-placeholder { font-weight: 500; color: #94a3b8; opacity: 1; }
-.mk-stm .mk-stm-ctl .master-datepicker-value { font-weight: 700; }
-.mk-stm .mk-stm-ctl .master-datepicker-icon { flex: 0 0 26px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: #ecfeff; color: #0891b2; font-size: 0; }
-.mk-stm .mk-stm-ctl .master-datepicker-icon::before {
-  content: ''; width: 14px; height: 14px; background: currentColor;
-  -webkit-mask: var(--mk-stm-chev) center / 14px no-repeat; mask: var(--mk-stm-chev) center / 14px no-repeat;
-}
-.mk-stm-ctl { --mk-stm-chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E"); }
-.mk-stm-ctl.is-tile > svg:first-child { left: 10px; top: 9px; box-sizing: border-box; width: 24px; height: 24px; padding: 6px; border-radius: 7px; color: #fff; background: var(--mk-stm-solid); }
-.mk-stm-ctl.is-tile .master-datepicker-toggle { padding-left: 42px; }
-.mk-stm .mk-stm-ctl.is-tile .master-datepicker-icon { background: none; color: #64748b; }
+/* Date field as in the prototype */
+.mk-stm .mk-date .master-datepicker-toggle { gap: 9px; padding: 0 8px 0 12px; border-color: #cdeef5; border-radius: 11px; background: #fff; box-shadow: none; }
+.mk-stm .mk-date .master-datepicker-toggle:hover { border-color: #a5e9f3; }
+.mk-stm .mk-date .master-datepicker-toggle:is(.open, :focus-visible) { outline: none; border-color: #22d3ee; box-shadow: 0 0 0 4px rgba(34, 211, 238, .14); }
+.mk-stm .mk-date .invalid .master-datepicker-toggle { border-color: #ef4444; }
+.mk-stm .mk-date .master-datepicker-icon { color: #0891b2; opacity: 1; }
+.mk-stm .mk-date .master-datepicker-placeholder { font-weight: 500; color: #94a3b8; opacity: 1; }
+.mk-stm .mk-date .master-datepicker-value { font-weight: 600; color: var(--mk-stm-ink); }
+.mk-stm .mk-date .master-datepicker-wrap::after { right: 8px; border: 0; background: #ecfeff; }
+.mk-stm .mk-date .master-datepicker-toggle::after { position: relative; z-index: 1; }
 /* Target price: "₹ INR" chip, the amount, "/ Bag" */
 .mk-stm-tp { display: flex; align-items: center; box-sizing: border-box; width: 100%; height: 42px; margin: 0; padding: 0 12px 0 6px; border: 1px solid #dfeaf0; border-radius: 12px; background: #fbfdfe; box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04); font-family: var(--mk-font); transition: border-color .15s, box-shadow .15s; }
 .mk-stm-tp:focus-within { border-color: var(--mk-field-focus); box-shadow: var(--mk-field-open-ring); }
@@ -436,8 +420,12 @@ html:not([data-bs-theme="dark"]) .mk-stm .mk-f__plus { background: linear-gradie
 @media (max-width: 720px) { .mk-stm-calc { grid-template-columns: 1fr 1fr; } }
 
 /* Dark mode */
-[data-bs-theme="dark"] :is(.mk-stm-lock, .mk-stm-tp, .mk-stm .mk-stm-ctl .master-datepicker-toggle) { background: var(--mk-d-field); border-color: var(--mk-d-field-line); box-shadow: none; }
-[data-bs-theme="dark"] .mk-stm .mk-stm-ctl:not(.is-tile) .master-datepicker-icon { color: #67e8f9; background: rgba(34, 211, 238, .12); }
+[data-bs-theme="dark"] .mk-stm .mk-date .master-datepicker-toggle:not(.open, :focus-visible) { border-color: var(--mk-d-field-line); }
+[data-bs-theme="dark"] .mk-stm .mk-date .master-datepicker-toggle { background: var(--mk-d-field); }
+[data-bs-theme="dark"] .mk-stm .mk-date .master-datepicker-value { color: #e2e8f0; }
+[data-bs-theme="dark"] .mk-stm .mk-date .master-datepicker-wrap::after { background: rgba(34, 211, 238, .12); }
+[data-bs-theme="dark"] :is(.mk-stm-lock, .mk-stm-tp) { background: var(--mk-d-field); border-color: var(--mk-d-field-line); box-shadow: none; }
+.mk-stm-tp.is-bad { border-color: #ef4444; }
 [data-bs-theme="dark"] .mk-stm-calc > div { background: var(--mk-d-card); border-color: var(--mk-d-line); }
 [data-bs-theme="dark"] .mk-stm-calc b { color: #e2e8f0; }
 [data-bs-theme="dark"] .mk-stm-calc > .is-total { background: rgba(34, 211, 238, .08); border-color: rgba(34, 211, 238, .3); }
@@ -447,10 +435,10 @@ html:not([data-bs-theme="dark"]) .mk-stm .mk-f__plus { background: linear-gradie
 .mk-price:focus-within { border-color: var(--mk-field-focus); box-shadow: var(--mk-field-open-ring); }
 .mk-price > input { flex: 1; min-width: 0; height: 100%; padding: 0 8px; border: 0; outline: 0; background: none; font: 700 11.5px var(--mk-font); color: #0c2c3a; }
 .mk-price > input::placeholder { font-weight: 500; color: #94a3b8; }
-.mk-price .mk-select { flex: 0 0 72px; min-width: 0; }
+.mk-price .mk-select { flex: 0 0 auto; width: auto; min-width: 0; }   /* as wide as the code, so the arrow sits right after it */
 .mk-price .mk-select .master-select-wrap .master-select-toggle { height: 28px; min-height: 28px; padding: 0 4px 0 8px; gap: 4px; border: 1px solid #bfe9f1; border-radius: 8px; background: #ecfeff; box-shadow: none; }
 .mk-price .mk-select .master-select-value-text { font-weight: 800; color: #0e7490; }
-.mk-price .mk-select .master-select-chev { width: 18px; height: 18px; flex-basis: 18px; background: none; }
+.mk-price .mk-select .master-select-chev { margin: 0; width: 18px; height: 18px; flex-basis: 18px; background: none; }
 .mk-price-code { display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; height: 28px; padding: 0 8px; border: 1px solid #bfe9f1; border-radius: 8px; background: #ecfeff; font: 800 11.5px var(--mk-font); color: #0e7490; }
 [data-bs-theme="dark"] .mk-price-code { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .mk-price .mk-select .master-select-wrap .master-select-toggle { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .3); }

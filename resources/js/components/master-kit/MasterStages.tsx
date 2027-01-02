@@ -36,7 +36,8 @@ export function MasterStages({ steps, current, reached = current, done, onGoto, 
         const canGo = !!onGoto && n <= reached;
         return (
           <Fragment key={n}>
-            {i > 0 && <div className={cx('mk-stage-link', i < reached && 'is-done')} aria-hidden="true" />}
+            {/* Green once the stage before it is complete. */}
+            {i > 0 && <div className={cx('mk-stage-link', i < (done ? reached : current) && 'is-done')} aria-hidden="true" />}
             <div
               className={cx('mk-stage', isCurrent && 'is-current', isDone && 'is-done', onGoto && (canGo ? 'is-link' : 'is-locked'))}
               {...(canGo ? { role: 'button', tabIndex: 0, onClick: () => onGoto(n), onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onGoto(n); } } } : {})}

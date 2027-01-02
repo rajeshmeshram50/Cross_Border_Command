@@ -8,7 +8,8 @@ export type ServiceBucket = { service_type: 'other_operational' | 'self_consumab
 export const bucketOf = (type: Exclude<RfqType, 'material'>): ServiceBucket =>
   (type === 'trackable' || type === 'consumable' ? { service_type: 'self_consumable', classification: type } : { service_type: type });
 
-export type PickItem = ItemInfo & { suppliers: number };
+/** `status`: a product's Product Master status; services are only loaded when active. */
+export type PickItem = ItemInfo & { suppliers: number; status?: string };
 type ApiService = {
   id: number; code: string; name: string; classification_label?: string | null; category: string | null; segment: string | null; hsn_code: string | null; gst_percentage: number | null;
   uom: string | null; primary_image: string | null; suppliers_count: number;

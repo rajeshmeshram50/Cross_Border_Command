@@ -1411,8 +1411,8 @@ const P2P_MASTER: P2pEntry[] = [
 const P2P_STAGES: { key: string; label: string; c: string; bg: string; items: P2pEntry[] }[] = [
   { key: 'amber', label: 'Procurement Management', c: P2P_C.amber, bg: P2P_C.amberBg, items: [
     { label: 'Unified Procurements Tracker', desc: 'All procurements in one place', d: '<polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/>' },
-    { label: 'Sourcing Target Management', desc: 'Assign and track sourcing targets', leaf: 'p2p.sourcing_tracker', d: '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><polyline points="8 11 10 13 14 9"/>' },
-    { label: 'Request for Quotations (RFQ)', desc: 'Create RFQs and compare quotations', leaf: 'p2p.rfq', d: P2P_D.doc + '<line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>' },
+    { label: 'Sourcing Target Management', desc: 'Assign and track sourcing targets', leaf: 'p2p.sourcing_tracker', d: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>' },
+    { label: "Request for Quotations (RFQ's)", desc: 'Create RFQs and compare quotes', leaf: 'p2p.rfq', d: P2P_D.doc + '<line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>' },
     { label: 'Journey: Procure to Pay (P2P)', desc: 'Follow each procurement to payment', leaf: 'p2p.case_to_case', d: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>' },
   ] },
   { key: 'teal', label: 'Purchase Management', c: P2P_C.teal, bg: P2P_C.tealBg, items: [

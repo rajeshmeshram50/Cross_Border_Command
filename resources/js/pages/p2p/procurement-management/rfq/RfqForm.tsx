@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MasterAutoInput, MasterDateField, MasterField, MasterFieldNote, MasterFieldSkeleton, MasterFormGrid, MasterIcon, MasterInput, MasterPicker, MasterPopup, MasterPopupButton,
-  MasterPopupCard, MasterPopupEmpty, MasterPopupNote, MasterPopupRefs, MasterPopupTableBox, MasterPriceInput, MasterTable, MkAction, MkActions, MkBadge, MkCount, MkDash, MkItem, MkLine, MkPill, MkSr, TableFooter, type MasterColumn, type MasterPickOption,
+  MasterPopupCard, MasterPopupEmpty, MasterPopupNote, MasterPopupRefs, MasterPopupTableBox, MasterPriceInput, MasterTable, MkAction, MkActions, MkBadge, MkCodeChip, MkCount, MkDash, MkItem, MkLine, MkPill, MkSr, TableFooter, type MasterColumn, type MasterPickOption,
 } from '../../../../components/master-kit';
 import { ShimmerTable } from '../../../../components/ui/Shimmer';
 import { useToast } from '../../../../contexts/ToastContext';
@@ -63,6 +63,9 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const [tried, setTried] = useState(false);
   /** Products other RFQs of this opportunity have, with the RFQ's code: they cannot be picked. */
   const [taken, setTaken] = useState<ReadonlyMap<number, string>>(new Map());
+  /** The linked opportunity's own products, the only ones to pick from; null when there is none or it has no products. */
+  const [dealProducts, setDealProducts] = useState<ReadonlySet<number> | null>(null);
+  const [readingDeal, setReadingDeal] = useState(false);
 
   /* ── The entry row ── */
   const currency = deal?.currency || saved?.currency || (type === 'material' ? 'USD' : 'INR');
@@ -80,16 +83,22 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
       toast.error(title, apiErrorMessage(e, 'Please try again.'));
       (onBack ?? onClose)();
     };
-    // Not critical: the server refuses such a product too.
-    const readTaken = (leadId?: number, exceptId?: number) => {
-      if (leadId && type === 'material') rfqApi.takenProducts(leadId, exceptId).then(m => { if (live) setTaken(m); }, () => {});
+    // Not critical: without it every product is listed, and the server refuses one that is taken.
+    const readDeal = (leadId?: number, exceptId?: number) => {
+      if (!leadId || type !== 'material') return;
+      setReadingDeal(true);
+      rfqApi.opportunityProducts(leadId).then(l => {
+        if (!live) return;
+        setTaken(new Map(l.flatMap(p => (p.rfq && p.rfq.id !== exceptId ? [[p.productId, p.rfq.code] as const] : []))));
+        if (l.length) setDealProducts(new Set(l.map(p => p.productId)));
+      }, () => {}).finally(() => { if (live) setReadingDeal(false); });
     };
     if (row) {
       rfqApi.get(row.id).then(d => {
         if (!live) return;
         setSaved(d);
         setFixed(d.linkedItems);
-        if (!d.linkedItems) readTaken(row.opportunity?.id, row.id);
+        if (!d.linkedItems) readDeal(row.opportunity?.id, row.id);
         setDue(d.dueDate);
         setAssignee(d.assigneeId ?? '');
         setDraft(blank(d.currency));
@@ -103,7 +112,7 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
           if (!live) return;
           setLines(items.map(({ quantity, ...i }) => ({ ...i, key: `i-${i.itemId}`, qty: String(quantity || ''), price: '', currency, suppliers: 0 })));
           setFixed(items.length > 0);
-          if (!items.length && sub === 'opportunity') readTaken(deal.id);
+          if (!items.length && sub === 'opportunity') readDeal(deal.id);
           setLoading(false);
         }, fail('Couldn’t read the PI products'));
       }
@@ -136,14 +145,19 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const byId = useMemo(() => new Map((catalogue ?? []).map(p => [p.itemId, p])), [catalogue]);
   const options = useMemo<MasterPickOption[]>(() => {
     const used = new Set(lines.filter(l => l.key !== editing).map(l => l.itemId));
-    // Listed under their segment, or their kind of service.
-    const free = (catalogue ?? []).filter(p => !used.has(p.itemId)).sort((a, b) => (a.kind || a.segment).localeCompare(b.kind || b.segment));
+    // Only active products, and of a linked opportunity its own; the line being edited keeps its product.
+    const kept = lines.find(l => l.key === editing)?.itemId;
+    const fits = (p: PickItem) => !!picks || p.itemId === kept || ((!p.status || p.status === 'active') && (!dealProducts || dealProducts.has(p.itemId)));
+    const free = (catalogue ?? []).filter(p => !used.has(p.itemId) && fits(p));
+    // Services are listed under their kind; products are one plain list.
+    if (type !== 'material') free.sort((a, b) => (a.kind || a.segment).localeCompare(b.kind || b.segment));
     return free.map(p => ({
-      value: String(p.itemId), title: p.name, code: p.code, icon: itemIcon(p, type), off: taken.has(p.itemId) ? `Already in ${taken.get(p.itemId)}` : undefined, group: p.kind || p.segment || undefined, keywords: `${p.segment} ${p.kind ?? ''}`,
-      sub: [`${words.tax} ${p.hsn || '—'}`, p.gst != null && `GST ${p.gst}%`, p.uom].filter(Boolean).join(' · '),
-      meta: [{ icon: MasterIcon.tag(11), text: p.generic }, { text: `${words.tax} ${p.hsn || '—'}` }, { text: p.gst != null ? `GST ${p.gst}%` : '' }],
+      value: String(p.itemId), title: p.name, desc: p.generic, icon: itemIcon(p, type), off: taken.has(p.itemId) ? `Already in ${taken.get(p.itemId)}` : undefined, keywords: `${p.code} ${p.segment} ${p.kind ?? ''}`,
+      group: type === 'material' ? undefined : p.kind || p.segment || undefined,
+      status: p.status ? { label: p.status[0].toUpperCase() + p.status.slice(1), ok: p.status === 'active' } : undefined,
+      meta: [{ icon: p.code && <MkCodeChip>{p.code}</MkCodeChip>, text: words.tax, value: { text: p.hsn || '—' } }, { text: p.gst != null ? 'GST' : '', value: { text: `${p.gst}%` } }, { text: type === 'material' ? p.segment : '' }],
     }));
-  }, [catalogue, lines, editing, taken, type, words]);
+  }, [catalogue, lines, editing, taken, type, words, picks, dealProducts]);
 
   const people = useMemo<MasterPickOption[]>(() => {
     const roleOf = (m: Member) => (picks && m.primaryRole) || m.role;
@@ -188,9 +202,9 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const columns: MasterColumn<Line>[] = [
     { key: 'sr', label: 'Sr. No', width: 52, render: (l, i) => (l.key === ENTRY ? <MkBadge tone={editing ? 'amber' : 'teal'}>{editing ? 'EDIT' : 'NEW'}</MkBadge> : <MkSr n={from + i + (noEntry ? 1 : 0)} />) },
     { key: 'item', label: `${words.One} Name`, width: 330, grow: true, align: 'left', render: l => (l.key === ENTRY ? (
-      <MasterPicker single keys options={options} selected={draft.itemId ? [String(draft.itemId)] : []} onChange={v => pickItem(v[0] ?? '')} loading={!catalogue} noun={words.one}
+      <MasterPicker single keys options={options} selected={draft.itemId ? [String(draft.itemId)] : []} onChange={v => pickItem(v[0] ?? '')} loading={!catalogue || readingDeal} noun={words.one}
         // A saved item with suppliers mapped to it cannot become another one.
-        disabled={!!draft.id && draft.suppliers > 0} softCode view={draft.itemId ? itemOf(draft) : undefined} pageSize={30} rows={4} menuMinWidth={560} menuStart placeholder={`Select ${words.One} Name`} groupTitle={`${words.One} Master`}
+        disabled={!!draft.id && draft.suppliers > 0} softCode flat rowStatus searchCount hideCount menuClassName="mk-stm-prods" view={draft.itemId ? itemOf(draft) : undefined} pageSize={30} rows={4} menuMinWidth={620} menuStart placeholder={`Select ${words.One} Name`} groupTitle={picks ? 'Sourcing Required products' : dealProducts ? 'Products of this opportunity' : `${words.One} Master`}
         searchPlaceholder={`Search ${words.one} name, code, ${words.tax} or ${type === 'material' ? 'segment' : 'category'}`} />
     ) : itemOf(l)) },
     { key: 'qty', label: 'Quantity', width: 80, render: l => (l.takenBy ? <MkLine strong>{l.qty}</MkLine> : (
@@ -258,8 +272,9 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
   const ship = row ? row.shipment?.code : sub === 'shipment' ? deal?.code : undefined;
   const opp = row ? row.opportunity?.code : deal?.opportunityCode || (sub === 'opportunity' ? deal?.code : undefined);
   const deals = [{ icon: MasterIcon.truck(null), label: 'Shipment ID', value: ship }, { icon: picks ? MasterIcon.tag(null) : MasterIcon.target(null), label: 'Opportunity ID', value: opp }];
+  const customer = (row ? saved?.customer : deal?.customer) || (loading ? '…' : '-');
   const refs = [
-    ...(isLinked(category) ? [...(sub === 'opportunity' ? deals.reverse() : deals), ...(isEdit ? [] : [{ icon: MasterIcon.user(null), label: 'Customer', value: deal?.customer }])]
+    ...(isLinked(category) ? [...(sub === 'opportunity' ? deals.reverse() : deals), { icon: MasterIcon.user(null), label: 'Customer', value: customer }]
       : [
         { icon: MasterIcon.tag(null), label: 'Category', value: cat.title },
         category === 'other' ? { icon: MasterIcon.link(null), label: 'Linked To', value: 'General — no sale or stock' } : { icon: MasterIcon.box(null), label: 'Inventory Type', value: subOf({ category, sub })?.tab },
@@ -292,8 +307,8 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
               </MasterField>
               <MasterField label="Assign To" required error={err.assignee}>
                 <MasterPicker single keys codeFirst options={people} selected={assignee ? [assignee] : []} loading={!members} noun="team member"
-                  onChange={v => { setAssignee(v[0] ?? ''); setErr(p => ({ ...p, assignee: undefined })); }} softCode pageSize={30} rows={5} menuMinWidth={400} menuStart placeholder="Select user" groupTitle="Team Members" searchPlaceholder={picks ? 'Select user' : 'Search by name, code, role or department'}
-                  flat={!!picks} hideCount={!!picks} menuClassName={picks ? 'so-rfq-emp' : undefined} />
+                  onChange={v => { setAssignee(v[0] ?? ''); setErr(p => ({ ...p, assignee: undefined })); }} softCode pageSize={30} rows={5} menuMinWidth={460} menuStart placeholder="Select user" groupTitle="Team Members" searchPlaceholder="Select user"
+                  flat searchCount hideCount menuClassName="mk-stm-emp" />
               </MasterField>
               <MasterField label="RFQ Status">
                 <MasterAutoInput label="RFQ Status" dot={tat === 'done' ? 'green' : tat === 'overdue' ? 'red' : 'teal'} value={tat === 'done' ? 'Completed' : tat === 'overdue' ? 'Overdue' : 'In Progress'} />
@@ -306,7 +321,9 @@ export default function RfqForm({ path: { category, sub, type }, deal, row, look
           {loading ? <MasterPopupTableBox><ShimmerTable rows={3} cols={7} /></MasterPopupTableBox> : <>
             <MasterPopupTableBox>
               <MasterTable columns={columns} rows={rows} rowKey={l => l.key} empty="" rowClassName={l => (l.key === ENTRY ? `is-entry${editing ? ' is-edit' : ''}` : l.key === editing || l.takenBy ? 'is-off' : undefined)} />
-              {!lines.length && <MasterPopupEmpty line icon={words.icon(null)}>No {words.one}s added yet{!picks && <> — select a {words.one} above and click <b>+</b> to add it to this RFQ.</>}</MasterPopupEmpty>}
+              {!lines.length && <MasterPopupEmpty line icon={words.icon(null)}>{draft.itemId
+                ? <><b>{draft.name}</b> is selected — {Number(draft.qty) > 0 ? '' : 'enter the quantity and '}click <b>+</b> to add it to this RFQ.</>
+                : <>No {words.one}s added yet{!picks && <> — select a {words.one} above and click <b>+</b> to add it to this RFQ.</>}</>}</MasterPopupEmpty>}
             </MasterPopupTableBox>
             {lines.length > (picks ? PER_PAGE : 0) && <TableFooter plain unit={count(lines.length, words.one).replace(/^\d+ /, '')} total={lines.length} page={pageSafe} pageSize={PER_PAGE} onPage={setPage} />}
             {fixed && <MasterFieldNote>{own.length === lines.length ? `All mapped products of ${(sub === 'opportunity' ? opp : ship) || 'the deal'} are in this RFQ`

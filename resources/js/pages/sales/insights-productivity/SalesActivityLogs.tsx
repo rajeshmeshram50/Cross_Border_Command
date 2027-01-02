@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import api from '../../../api';
 import {
   MasterDay, MasterDayEvent, MasterDays, MasterHeader, MasterHeaderButton, MasterIcon, MasterListEmpty, MasterPage, MasterPanel, MasterPeriod,
@@ -21,8 +21,10 @@ type SalesLogAction =
 /** One row of GET /sales/activity-logs. `at` is IST with its offset, e.g. 2026-12-31T10:26:58+05:30. */
 type SalesLogEvent = {
   id: string; at: string; action: SalesLogAction; module: SalesLogModule; severity: SalesLogSeverity;
+  /** Names for an action or module this page does not know yet. */
+  action_label?: string; module_label?: string;
   actor: { id: number | null; name: string | null; role: string | null; is_me: boolean };
-  record: { id: number | null; code: string | null; name: string | null; country: string | null };
+  record: { id: number | null; type?: string | null; code: string | null; name: string | null; country: string | null };
   detail: string | null;
 };
 type LogPage = {
@@ -78,6 +80,12 @@ const ACTIONS: Record<SalesLogAction, [label: string, icon: ReactNode, verb: str
   won: ['Deal won', TROPHY, 'closed as won'],
   lost: ['Lead closed', I.xCircle(null), 'closed as lost'],
 };
+/** Icon of the record an event is about. Without an opportunity, a quotation, PI or meeting is the record itself. */
+const RECORD_ICONS: Record<string, ReactNode> = {
+  lead: I.target(null), quotation: I.file(null), proforma_invoice: I.fileCheck(null), meeting: I.calendar(null), reminder: BELL, customer: I.users(null), consignee: I.truck(null),
+};
+/** "lead_reopened" → "Lead reopened", when the server sends no name either. */
+const readable = (key: string) => { const t = key.replace(/[_-]+/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const TABS: { key: Scope; label: string; icon: ReactNode }[] = [
   { key: 'all', label: 'All Activity', icon: PULSE }, { key: 'mine', label: 'My Activity', icon: I.user(null) }, { key: 'team', label: 'Team Activity', icon: I.users(null) },
 ];
@@ -88,6 +96,7 @@ const SEARCH_MAX = 100;
 
 /* The API groups days in IST, so "Today" is the IST day too, whatever the computer's time zone. */
 const istDay = (daysAgo = 0) => new Date(Date.now() + IST - daysAgo * 864e5).toISOString().slice(0, 10);
+type View = { scope: Scope; period: MasterPeriodValue<Range>; search: string; page: number; pageSize: number };
 /** First and last name, as in the app header. */
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).filter((_, i, all) => i === 0 || i === all.length - 1).map(w => w[0].toUpperCase()).join('') || 'U';
 /** "Today" with the date beside it; an older day is one bold "Monday, 21-Dec-2026". */
@@ -103,11 +112,10 @@ const isLogPage = (data: unknown): data is LogPage => Array.isArray((data as Log
 
 export default function SalesActivityLogs() {
   const toast = useToast();
-  const [scope, setScope] = useState<Scope>('all');
-  const [period, setPeriod] = useState<MasterPeriodValue<Range>>({ key: '30' });
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [view, setView] = useState<View>({ scope: 'all', period: { key: '30' }, search: '', page: 1, pageSize: 10 });
+  const { scope, period, search, page, pageSize } = view;
+  /** Every change goes back to page 1, except a page change. */
+  const change = (to: Partial<View>) => setView(v => ({ ...v, page: 1, ...to }));
   const [body, setBody] = useState<LogPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [problem, setProblem] = useState('');
@@ -120,21 +128,40 @@ export default function SalesActivityLogs() {
 
   // Only the newest request may fill the page.
   const request = useRef(0);
-  const load = useCallback(() => {
+  /** The view the list on screen was loaded for. */
+  const shown = useRef<View | null>(null);
+  useEffect(() => {
+    if (view === shown.current) return;
     const mine = ++request.current;
+    /* A failed load keeps the list and goes back to its tab, period, search and page, so they still match.
+       The error takes the whole list only when there is none yet, or the user may no longer see it. */
+    const fail = (message: string, denied = false) => {
+      setLoading(false);
+      if (shown.current && !denied) {
+        toast.error('Could not load the activity logs', `${message.replace(/[.\s]*$/, '.')} The last loaded list is still shown.`);
+        setView(shown.current);
+        return;
+      }
+      shown.current = null;
+      setBody(null);
+      setProblem(message);
+    };
     setLoading(true);
     api.get<LogPage>('/sales/activity-logs', { params: { ...filters, page, per_page: pageSize } })
       .then(({ data }) => {
         if (mine !== request.current) return;
-        if (!isLogPage(data)) { setBody(null); setProblem('The activity logs service is not available on this server yet.'); return; }
+        if (!isLogPage(data)) { fail('The activity logs service is not available on this server yet.'); return; }
+        shown.current = view;
+        setLoading(false);
         setProblem('');
         setBody(data);
-        if (page > data.meta.last_page) setPage(data.meta.last_page);
+        if (page > data.meta.last_page) setView(v => ({ ...v, page: data.meta.last_page }));
       })
-      .catch(e => { if (mine === request.current) { setBody(null); setProblem(clmApiProblem(e, 'Please try again.')); } })
-      .finally(() => { if (mine === request.current) setLoading(false); });
-  }, [filters, page, pageSize]);
-  useEffect(() => { load(); return () => { request.current++; }; }, [load]);
+      .catch(e => { if (mine === request.current) fail(clmApiProblem(e, 'Please try again.'), e?.response?.status === 403); });
+    return () => { request.current++; };
+    // filters, page and pageSize all come from view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
 
   const total = body?.meta.total ?? 0;
   const days = useMemo(() => {
@@ -145,7 +172,9 @@ export default function SalesActivityLogs() {
   }, [body]);
 
   const exportCsv = async () => {
-    if (exporting || loading) return;
+    if (exporting) return;
+    if (loading) { toast.info('List is still loading', 'Please export again once the events are shown.'); return; }
+    if (!body) { toast.warning('Nothing to export', 'The activity logs could not be loaded.'); return; }
     if (!total) { toast.warning('Nothing to export', 'There are no events in this view.'); return; }
     setExporting(true);
     try {
@@ -165,10 +194,13 @@ export default function SalesActivityLogs() {
         subtitle="See who did what and when — every action across opportunities, quotations, PIs, customers, consignees and meetings."
         actions={<MasterHeaderButton busy={exporting} onClick={exportCsv}>{exporting ? <MkSpin /> : I.download()}Export Logs</MasterHeaderButton>} />
       <MasterPanel>
-        <MasterToolbar tabs={<MasterTabs ariaLabel="Activity" value={scope} onChange={k => { setScope(k); setPage(1); }}
+        <MasterToolbar tabs={<MasterTabs ariaLabel="Activity" value={scope} onChange={k => change({ scope: k })}
           tabs={TABS.map(t => ({ ...t, count: body?.counts[t.key] }))} />}>
-          <MasterPeriod options={RANGES} value={period} onChange={v => { setPeriod(v); setPage(1); }} />
-          <MasterSearch name="sales-activity-search" value={search} onSearch={v => { setSearch(v.slice(0, SEARCH_MAX)); setPage(1); }}
+          <MasterPeriod options={RANGES} value={period} onChange={v => change({ period: v })} />
+          <MasterSearch name="sales-activity-search" value={search} onSearch={v => {
+              if (v.length > SEARCH_MAX) toast.info('Search shortened', `Only the first ${SEARCH_MAX} characters are searched.`);
+              change({ search: v.slice(0, SEARCH_MAX) });
+            }}
             placeholder="Search user, opportunity, customer, consignee, document or event ID…" />
         </MasterToolbar>
         <MasterScrollArea>
@@ -185,12 +217,14 @@ export default function SalesActivityLogs() {
               {days.map(d => (
                 <MasterDay key={d.key} {...dayHead(d.key)} end={<MkPill>{d.total} event{d.total === 1 ? '' : 's'}</MkPill>}>
                   {d.list.map(e => {
-                    // An action added on the server later still shows, with its own text.
-                    const [label, icon, verb] = ACTIONS[e.action] ?? [e.action, PULSE, 'updated'];
+                    // An action added on the server later shows with the server's name for it.
+                    const known = ACTIONS[e.action];
+                    const newLabel = e.action_label && e.action_label !== e.action ? e.action_label : readable(e.action);
+                    const [label, icon, verb] = known ?? [newLabel, PULSE, `recorded “${newLabel}” on`];
                     const [level, tone] = SEVERITY[e.severity] ?? SEVERITY.info;
                     const actor = e.actor.name || 'Unknown user';
                     // "marked OPP-0024 as Qualified": the record goes before "as …".
-                    const [before, after] = verb.split(/ (?=as )/);
+                    const [before, after] = known ? verb.split(/ (?=as )/) : [verb];
                     return (
                       <MasterDayEvent key={e.id} time={e.at.slice(11, 16)} seconds={`${e.at.slice(17, 19)}s`} icon={icon} critical={e.severity === 'critical'} avatar={initials(actor)} mine={e.actor.is_me}
                         title={<><b>{e.actor.is_me ? 'You' : actor}</b> {before} {e.record.code && <em>{e.record.code}</em>}{e.record.code && e.record.name && ' · '}{e.record.name}{after && ` ${after}`}</>}
@@ -198,8 +232,8 @@ export default function SalesActivityLogs() {
                         end={<MkPill dot tone={tone}>{level}</MkPill>}
                         badge={<MkBadge>{label}</MkBadge>} note={e.detail ?? undefined} code={e.id}
                         meta={[
-                          { icon: (e.module === 'cust' ? I.users : e.module === 'cons' ? I.truck : I.target)(null), text: e.record.code },
-                          { icon: I.grid(null), text: MODULES[e.module] ?? e.module }, { icon: I.mapPin(null), text: e.record.country },
+                          // The code is in the sentence; its record type is this icon.
+                          { icon: RECORD_ICONS[e.record.type ?? ''] ?? I.grid(null), text: MODULES[e.module] ?? (e.module_label && e.module_label !== e.module ? e.module_label : readable(e.module)) }, { icon: I.mapPin(null), text: e.record.country },
                         ].filter((m): m is { icon: ReactNode; text: string } => !!m.text)} />
                     );
                   })}
@@ -208,7 +242,7 @@ export default function SalesActivityLogs() {
             </MasterDays>
           )}
         </MasterScrollArea>
-        <TableFooter total={total} page={page} loading={!body && loading} refetching={!!body && loading} pageSize={pageSize} unit="events" onPage={setPage} onPageSize={n => { setPageSize(n); setPage(1); }} />
+        <TableFooter total={total} page={page} loading={!body && loading} refetching={!!body && loading} pageSize={pageSize} unit="events" onPage={p => change({ page: p })} onPageSize={n => change({ pageSize: n })} />
       </MasterPanel>
     </MasterPage>
   );

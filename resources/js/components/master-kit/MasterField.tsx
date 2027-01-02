@@ -16,12 +16,10 @@ export function MasterFormGrid({ cols = 3, className, children }: { cols?: 1 | 2
   return <div className={cx(`mk-grid-${cols}`, className)}>{children}</div>;
 }
 
-export function MasterField({ label, required, hint, badge, error, onAdd, addTitle, addLoading, count, countAbove, fieldKey, extra, icon, auto, className, children }: {
+export function MasterField({ label, required, hint, badge, error, onAdd, addTitle, addLoading, count, countAbove, fieldKey, extra, icon, className, children }: {
   label: ReactNode;
   /** Icon inside the box, before the value (input, dropdown, date or read-only box). */
   icon?: ReactNode;
-  /** The system fills this value (put a MasterAutoInput inside): "Auto" after the label, and a grey dashed box with a lock at its end. */
-  auto?: boolean;
   required?: boolean;
   hint?: ReactNode;
   badge?: string;
@@ -44,9 +42,9 @@ export function MasterField({ label, required, hint, badge, error, onAdd, addTit
     </span>
   );
   return (
-    <div className={cx('mk-f', error && 'has-error', auto && 'is-auto', className)} data-field={fieldKey}>
+    <div className={cx('mk-f', error && 'has-error', className)} data-field={fieldKey}>
       <span className="mk-f__label">
-        {label}{required && <span className="mk-f__req">*</span>}{badge && <span className="mk-f__badge">{badge}</span>}{auto && <span className="mk-f__auto">{MasterIcon.lock(9, 2.6)}Auto</span>}
+        {label}{required && <span className="mk-f__req">*</span>}{badge && <span className="mk-f__badge">{badge}</span>}
         {onAdd && (
           <button
             type="button"
@@ -67,7 +65,7 @@ export function MasterField({ label, required, hint, badge, error, onAdd, addTit
           {children}
           {counter}
         </div>
-      ) : icon ? <div className="mk-f__wi"><span className="mk-f__ic" aria-hidden="true">{icon}</span>{children}{auto && <span className="mk-f__lock" aria-hidden="true">{MasterIcon.lock(11, 2.4)}</span>}</div> : children}
+      ) : icon ? <div className="mk-f__wi"><span className="mk-f__ic" aria-hidden="true">{icon}</span>{children}</div> : children}
       {error && <span className="mk-f__error"><i className="ri-error-warning-line" /> {error}</span>}
     </div>
   );

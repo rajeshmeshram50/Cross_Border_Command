@@ -170,7 +170,7 @@ export default function NewSupplierForm({ scope, product, saving, serverErrors, 
       onChange={e => patch({ [k]: k === 'fx' ? limitNum(e.target.value, RATE_INT, RATE_DEC) : limitNum(e.target.value) })} />
   );
   const validTill = field('validTill', 'Price Valid Till',
-    <span className="mk-stm-ctl is-tile">{MasterIcon.calendar(14)}<MasterDateField value={f.validTill} minDate={todayIso()} invalid={!!errs.validTill} placeholder="dd-mm-yyyy" onChange={v => patch({ validTill: v })} /></span>,
+    <MasterDateField value={f.validTill} minDate={todayIso()} invalid={!!errs.validTill} placeholder="dd-mm-yyyy" onChange={v => patch({ validTill: v })} />,
     { optional: true, hint: f.validTill && f.validTill < todayIso() ? '(expired)' : undefined });
   const card = file ? { type: 'pdf' as const, value: '', file } : cardPath ? { type: 'pdf' as const, value: cardPath } : undefined;
   const tiles: [label: string, value: string, note: string, total?: boolean][] = intl ? [

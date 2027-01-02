@@ -61,6 +61,7 @@ button.mk-drop { width: 100%; text-align: left; }
 .mk-stm-up .mk-filecell__n small { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 600; line-height: 1.2; color: #0891b2; }
 .mk-stm-up .mk-filecell__acts { padding-left: 0; border-left: 0; }
 .mk-stm-up .mk-filecell__b { width: 28px; height: 28px; border-radius: 8px; }
+.mk-stm-up .mk-filecell__b:not(.is-del) { background: var(--mk-stm-solid); box-shadow: 0 4px 10px -4px rgba(var(--mk-teal-rgb), .6); }   /* View, Download and Re-upload alike */
 .mk-stm-up:is(.is-wide, .is-card) .mk-filecell { gap: 12px; height: 60px; padding: 0 12px 0 14px; }
 .mk-stm-up:is(.is-wide, .is-card) .mk-filecell__ico { flex-basis: 36px; width: 36px; height: 36px; border-radius: 10px; }
 .mk-stm-up:is(.is-wide, .is-card) .mk-filecell__ico svg { width: 17px; height: 17px; }

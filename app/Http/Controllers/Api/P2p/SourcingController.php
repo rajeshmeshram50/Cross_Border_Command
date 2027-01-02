@@ -959,8 +959,6 @@ class SourcingController extends Controller
 
         $request->validate([
             'supplier_id' => 'nullable',
-            // Sourcing Target Management marks a product Completed by hand; without this flag mapping completes it (Bulk Sourcing).
-            'keep_status' => 'nullable|boolean',
             'new_supplier' => 'nullable|array',
             'new_supplier.name' => 'required_with:new_supplier|string|max:255',
             'new_supplier.segment' => 'nullable|string|max:512',
@@ -1104,9 +1102,8 @@ class SourcingController extends Controller
             return response()->json(['status' => false, 'message' => 'Provide supplier_id or new_supplier'], 422);
         }
 
-        if (! $request->boolean('keep_status') && $p->status !== 'Completed') {
-            $p->update(['status' => 'Completed']);
-        }
+        // A mapped supplier means the product is sourced; the report's status badge can reopen it.
+        $p->update(['status' => 'Completed']);
 
         return $this->ok(['supplierCount' => $p->suppliers()->count()]);
     }
@@ -1528,6 +1525,10 @@ class SourcingController extends Controller
         foreach ($data['products'] as $i => $p) {
             if ($p['from'] === 'master' && empty($p['code']) && empty($p['product_id']) && empty($p['id'])) {
                 throw ValidationException::withMessages(["products.{$i}.code" => ['Pick a product from the Product Master.']]);
+            }
+            // Rows saved before the price became mandatory can stay without one.
+            if (empty($p['id']) && (float) str_replace(',', '', (string) ($p['target_price'] ?? '')) <= 0) {
+                throw ValidationException::withMessages(["products.{$i}.target_price" => ['Enter a target price above 0 for every product.']]);
             }
         }
 

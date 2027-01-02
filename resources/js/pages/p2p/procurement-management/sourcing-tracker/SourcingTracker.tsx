@@ -283,15 +283,15 @@ export default function SourcingTracker() {
             <MasterListEmpty icon={MasterIcon.target(null)} title="Sourcing targets could not be loaded">
               Check your connection and <MasterListEmptyAction onClick={retry}>try again</MasterListEmptyAction>.
             </MasterListEmpty>
-          ) : rows.length === 0 && !loading ? (
-            <MasterListEmpty icon={MasterIcon.target(null)} title={search ? `No sourcing targets match “${search}”` : 'No sourcing targets yet'}>
-              {search ? 'Try a different ID, product, person, date or status.'
-                : tab === 'assigned' ? 'Targets that a colleague assigns to you will appear here.'
-                : <>Use <b>Assign Sourcing Target</b> to give a team member products to source.</>}
-            </MasterListEmpty>
           ) : (
-            <MasterTable columns={columns} rows={rows} rowKey={r => r.code}
-              refetching={loading} empty="" />
+            <MasterTable columns={columns} rows={rows} rowKey={r => r.code} refetching={loading}
+              empty={loading ? '' : (
+                <MasterListEmpty icon={MasterIcon.target(null)} title={search ? `No sourcing targets match “${search}”` : 'No sourcing targets yet'}>
+                  {search ? 'Try a different ID, product, person, date or status.'
+                    : tab === 'assigned' ? 'Targets that a colleague assigns to you will appear here.'
+                    : <>Use <b>Assign Sourcing Target</b> to give a team member products to source.</>}
+                </MasterListEmpty>
+              )} />
           )}
         </MasterScrollArea>
 

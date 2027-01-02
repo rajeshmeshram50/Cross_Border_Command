@@ -41,7 +41,8 @@ export function MasterSegment<K extends string>({ options, value, onChange, size
 
 /* ── Period: ready ranges and a custom one ── */
 const PERIOD_W = 300;
-const localYmd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** The day in India (YYYY-MM-DD), whatever the computer's time zone: the server reads the dates as IST days. */
+const istYmd = (daysAgo = 0) => new Date(Date.now() + 330 * 60e3 - daysAgo * 864e5).toISOString().slice(0, 10);
 const dayMonth = (ymd: string) => new Date(`${ymd}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
 
 export type MasterPeriodValue<K extends string = string> = { key: K | 'custom'; /** Only for 'custom', YYYY-MM-DD. */ from?: string; to?: string };
@@ -56,14 +57,14 @@ export function MasterPeriod<K extends string>({ options, value, onChange }: {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [error, setError] = useState('');
-  const today = localYmd(new Date());
+  const today = istYmd();
   const open = !!pos;
 
   const toggle = () => {
     const r = bar.current?.getBoundingClientRect();
     if (open || !r) { setPos(null); return; }
     // Starts on the last 30 days.
-    setFrom(value.from || localYmd(new Date(Date.now() - 29 * 864e5))); setTo(value.to || today); setError('');
+    setFrom(value.from || istYmd(29)); setTo(value.to || today); setError('');
     setPos({ top: r.bottom + 8, left: Math.max(8, Math.min(r.right - PERIOD_W, window.innerWidth - PERIOD_W - 8)) });
   };
   const apply = () => {
@@ -103,8 +104,8 @@ export function MasterPeriod<K extends string>({ options, value, onChange }: {
       {pos && createPortal(
         <div ref={pop} className="mk-period__pop mk-std" role="dialog" aria-label="Custom date range" style={{ ...pos, width: PERIOD_W }}>
           <div className="mk-period__hd">{MasterIcon.calendar(14)}<b>Custom date range</b></div>
-          <MasterField label="From"><MasterDateField maxDate={today} value={from} onChange={v => { setFrom(v); setError(''); }} /></MasterField>
-          <MasterField label="To" error={error}><MasterDateField maxDate={today} value={to} invalid={!!error} onChange={v => { setTo(v); setError(''); }} /></MasterField>
+          <MasterField label="From"><MasterDateField maxDate={today} today={today} value={from} onChange={v => { setFrom(v); setError(''); }} /></MasterField>
+          <MasterField label="To" error={error}><MasterDateField maxDate={today} today={today} value={to} invalid={!!error} onChange={v => { setTo(v); setError(''); }} /></MasterField>
           <div className="mk-period__a">
             <MasterPopupButton onClick={() => setPos(null)}>Cancel</MasterPopupButton>
             <MasterPopupButton primary onClick={apply}>Apply</MasterPopupButton>

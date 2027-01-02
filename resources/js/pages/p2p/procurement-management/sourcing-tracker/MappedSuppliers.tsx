@@ -8,7 +8,6 @@ import {
   MasterIcon, MasterListEmptyAction, MasterMapCard, MasterPopup, MasterPopupAction, MasterPopupButton, MasterPopupEmpty, MasterPopupNote,
   MkAction, MkActions, MkDash, MkPill, MkSr, MkTextButton, type MasterColumn,
 } from '../../../../components/master-kit';
-import { useConfirm } from '../../../../contexts/ConfirmContext';
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
 import { apiErrorMessage } from './apiError';
@@ -18,6 +17,7 @@ import { dmy } from './format';
 import { DEFAULT_GST } from './formMasters';
 import type { MapEdit } from './MapSupplierModal';
 import { useAbort } from './useAbort';
+import { useSaveGuard } from './useSaveGuard';
 
 export type Vs = { percent: number; status: 'below' | 'at' | 'above' };
 /** One row of GET /p2p/sourcing-targets/{id}/products/{product}/suppliers. */
@@ -86,7 +86,7 @@ type Props = {
   noun?: string;
   /** Reads and removes the mappings; default the sourcing target's. */
   io?: SupplierIo;
-  /** The RFQ look: an Edit button in each row, the GST state code under the state and the origins counted in the heading. */
+  /** The RFQ look: an Edit button in each row (the name is then plain text), the GST state code under the state and the origins counted in the heading. */
   rowEdit?: boolean;
   canMap: boolean;
   /** Changes after a mapping is saved: the list loads again. */
@@ -102,7 +102,6 @@ export type SupplierIo = { list: (signal: AbortSignal) => Promise<ApiSup[]>; rem
 
 export default function MappedSuppliers({ targetCode, product, noun = 'product', io, rowEdit, canMap, version, onClose, onMap, onChanged, onConvert }: Props) {
   const toast = useToast();
-  const confirm = useConfirm();
   const url = `/p2p/sourcing-targets/${encodeURIComponent(targetCode)}/products/${product.id}/suppliers`;
   const source = useMemo<SupplierIo>(() => io ?? {
     list: signal => api.get<{ data: ApiSup[] }>(url, { signal }).then(r => r.data.data ?? []),
@@ -120,28 +119,26 @@ export default function MappedSuppliers({ targetCode, product, noun = 'product',
   }, [source, next]);
   useEffect(() => { load(); }, [load, version]);
 
-  const remove = useCallback((s: ApiSup) => confirm({
-    title: 'Remove this supplier?', tone: 'danger', confirmLabel: 'Remove',
-    message: `${s.name} and its price will be removed from ${product.name}.`,
-    onConfirm: async () => {
-      try {
-        await source.remove(s.id);
-        setRows(l => l && l.filter(x => x.id !== s.id));
-        toast.success('Supplier removed', `${s.name} is no longer mapped to ${product.name}.`);
-        onChanged();
-      } catch (e) {
-        toast.error('Supplier not removed', apiErrorMessage(e, 'Please try again.'));
-      }
-    },
-  }), [confirm, product.name, source, toast, onChanged]);
+  /** Removes at once, without a confirmation, as in the prototype; the bins are off while it runs. */
+  const { saving: busy, run } = useSaveGuard();
+  const remove = useCallback((s: ApiSup) => void run(async () => {
+    try {
+      await source.remove(s.id);
+      setRows(l => l && l.filter(x => x.id !== s.id));
+      toast.success('Supplier removed', `${s.name} is no longer mapped to ${product.name}.`);
+      onChanged();
+    } catch (e) {
+      toast.error('Supplier not removed', apiErrorMessage(e, 'Please try again.'));
+    }
+  }), [run, source, toast, product.name, onChanged]);
 
   const isIntlWide = !!rows?.some(isIntl);   // "International" needs a little more room
-  /* Clicking a supplier's name opens its Edit form. */
+  /* Without an Edit button in the row, clicking a supplier's name opens its Edit form. */
   const columns = useCallback((start: number): MasterColumn<ApiSup>[] => [
     { key: 'sr', label: 'Sr. No', width: 55, render: (_s, i) => <MkSr n={start + i + 1} /> },
     { key: 'name', label: 'Supplier', width: 155, grow: true, align: 'left', render: s => (
       <div className="mk-stm-two">
-        {canMap ? <MkTextButton tone="ink" title={isNew(s) ? 'Edit supplier & price' : 'Edit price'} onClick={() => onMap(editOf(s))}>{s.name || '—'}</MkTextButton> : <b title={s.name}>{s.name || '—'}</b>}
+        {canMap && !rowEdit ? <MkTextButton tone="ink" title={isNew(s) ? 'Edit supplier & price' : 'Edit price'} onClick={() => onMap(editOf(s))}>{s.name || '—'}</MkTextButton> : <b title={s.name}>{s.name || '—'}</b>}
         <small className="is-teal">{[isNew(s) ? 'S-NEW' : s.code, isNew(s) ? 'New Supplier' : 'Supplier Master'].filter(Boolean).join(' · ')}</small>
       </div>
     ) },
@@ -165,10 +162,10 @@ export default function MappedSuppliers({ targetCode, product, noun = 'product',
         {onConvert && s.canConvert && s.supplier_id != null && (
           <MkAction icon={MasterIcon.userCheck(15)} label="Convert to Supplier Master" onClick={() => onConvert(s.supplier_id!, s.name ?? '')} />
         )}
-        <MkAction soft icon={MasterIcon.trash(15)} label="Remove supplier" onClick={() => { void remove(s); }} />
+        <MkAction soft icon={MasterIcon.trash(15)} label="Remove supplier" disabled={busy} onClick={() => remove(s)} />
       </MkActions>
     ) }] : []),
-  ], [canMap, rowEdit, isIntlWide, onMap, onConvert, remove]);
+  ], [canMap, rowEdit, isIntlWide, onMap, onConvert, busy, remove]);
 
   const intlCount = rows?.filter(isIntl).length ?? 0;
   const mapButton = canMap && <MasterPopupAction onClick={() => onMap()}>{MasterIcon.plus(13, 2.6)}Map Supplier</MasterPopupAction>;

@@ -403,7 +403,7 @@ export default function CredentialForm({ meta, T, detail, init, preview = false,
   };
 
   const frozen = (label: string, icon: string, value: string): Item => ({
-    span: 1, render: cls => <MasterField label={label} className={cls} icon={ico(icon)} auto><MasterAutoInput value={value} label={label} /></MasterField>,
+    span: 1, render: cls => <MasterField label={label} className={cls} icon={ico(icon)}><MasterAutoInput value={value} label={label} /></MasterField>,
   });
 
   const selItem = (k: string, lbl: string, icon: string, req: boolean, value: string, options: CrdOption[], onChange: (v: string) => void, span = 1, lockedSel = false,

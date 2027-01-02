@@ -75,11 +75,10 @@ export const rfqApi = {
   /** The products of the deal's PI, with their quantity; empty when it has none. */
   dealItems: (sub: Sub, dealId: number) => data(api.get<{ data: { items: (ApiInfo & ApiTaken & { quantity: number })[] } }>(`${URL}/deals/${sub}/${dealId}/items`))
     .then(d => mergeSame(d.items.map(p => ({ ...infoOf(p), quantity: p.quantity, takenBy: p.rfq?.code })))),
-  /** Of an opportunity's own products: the ones another RFQ already has, with that RFQ's code. */
-  takenProducts: (leadId: number, exceptId?: number) => rfqApi.opportunityRfqs(leadId)
-    .then(m => new Map([...m].flatMap(([id, rfq]) => (rfq.id !== exceptId ? [[id, rfq.code] as const] : [])))),
+  /** An opportunity's own products, each with the RFQ that already has it. */
+  opportunityProducts: (leadId: number) => data(api.get<{ data: (ApiTaken & { productId: number })[] }>(`${URL}/opportunities/${leadId}/products`)),
   /** The RFQ of each of an opportunity's products, by product id. */
-  opportunityRfqs: (leadId: number): Promise<Map<number, Saved>> => data(api.get<{ data: (ApiTaken & { productId: number })[] }>(`${URL}/opportunities/${leadId}/products`))
+  opportunityRfqs: (leadId: number): Promise<Map<number, Saved>> => rfqApi.opportunityProducts(leadId)
     .then(l => new Map(l.flatMap(p => (p.rfq ? [[p.productId, p.rfq] as const] : [])))),
   /** Mapped suppliers of every item. */
   allSuppliers: (id: number) => data(api.get<{ data: ItemSupplier[] }>(`${URL}/${id}/suppliers`)),

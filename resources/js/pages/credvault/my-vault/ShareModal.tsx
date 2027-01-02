@@ -7,7 +7,7 @@ import {
   MasterPopupInfo, MasterPopupInfoItem, MasterPopupNote, MasterSegment, MasterTextarea, MasterFormGrid,
 } from '../../../components/master-kit';
 import { Shimmer } from '../../../components/ui/Shimmer';
-import { cap, CredLine, CvPopup, errMsg, RiskFlag, Svg, useCvMeta } from '../shared';
+import { cap, CredLine, CvPopup, errMsg, IC, RiskFlag, Svg, useCvMeta } from '../shared';
 import CrdSelect from '../form/CrdSelect';
 
 export interface ShareModalProps {
@@ -29,7 +29,6 @@ const CAPS: [string, number][] = [
   ['Sign in / autofill', 0], ['See the password', 1], ['Copy the password', 2],
   ['Edit the credential', 3], ['Re-share with others', 3], ['Delete the credential', 3],
 ];
-const TEAM_ICO = 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75M9 7a4 4 0 1 0 0 .01';
 const CLOCK = 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -185,7 +184,7 @@ export default function ShareModal({ credentialId, previewRow, previewRecipients
               <div className="d-flex flex-column gap-2">
                 <MasterPopupCard icon={<Svg icon="user" />} title="Recipient" sub="A person or a whole team inside your organisation">
                   <MasterSegment block ariaLabel="Share with" value={type} onChange={t => { setType(t); setWho(''); }}
-                      options={[{ value: 'user', label: 'Individual', icon: <Svg icon="user" size={12} /> }, { value: 'team', label: 'Team', icon: <Svg icon={TEAM_ICO} size={12} /> }]} />
+                      options={[{ value: 'user', label: 'Individual', icon: <Svg icon="user" size={12} /> }, { value: 'team', label: 'Team', icon: <Svg d={IC.users} size={12} /> }]} />
                   <MasterField label="Share With" required error={errs.who} fieldKey="who" icon={<Svg icon="user" size={14} />}>
                     <CrdSelect id="crdF_shwho" value={who} options={options.map(x => ({ value: x.id, label: x.label }))}
                       placeholder={`Select ${type === 'team' ? 'a team' : 'a person'}…`} onChange={v => { setWho(v); clr('who'); }} />

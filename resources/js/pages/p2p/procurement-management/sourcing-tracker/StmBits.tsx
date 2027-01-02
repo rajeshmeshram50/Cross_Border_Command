@@ -160,11 +160,11 @@ export function AttachmentField({ c, name, wide, button, onChange }: { c?: Clari
 }
 
 /** Target price box: "₹ INR", the amount, "/ Bag". */
-export function TargetPriceInput({ value, uom, placeholder, label, onChange }: { value: string; uom: string; placeholder: string; label: string; onChange: (v: string) => void }) {
+export function TargetPriceInput({ value, uom, placeholder, label, invalid, onChange }: { value: string; uom: string; placeholder: string; label: string; invalid?: boolean; onChange: (v: string) => void }) {
   return (
-    <label className="mk-stm-tp">
+    <label className={`mk-stm-tp${invalid ? ' is-bad' : ''}`}>
       <span>₹ INR</span>
-      <input inputMode="decimal" autoComplete="off" placeholder={placeholder} aria-label={label} value={value} onChange={e => onChange(limitNum(e.target.value))} />
+      <input inputMode="decimal" autoComplete="off" placeholder={placeholder} aria-label={label} aria-required aria-invalid={invalid} value={value} onChange={e => onChange(limitNum(e.target.value))} />
       <em>/ {uom || 'unit'}</em>
     </label>
   );

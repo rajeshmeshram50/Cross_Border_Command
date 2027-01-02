@@ -143,10 +143,9 @@ export default function RfqReport({ row, onClose }: Props) {
                 <MasterPopupEmpty icon={words.icon(null)} title={`${words.One}s could not be loaded`}>
                   Check your connection and <MasterListEmptyAction onClick={load}>try again</MasterListEmptyAction>.
                 </MasterPopupEmpty>
-              ) : !shown.length ? <MasterPopupEmpty icon={words.icon(null)} title={`No ${words.one}s match this filter`} />
-                : <>
-                  <MasterPopupTableBox><MasterTable columns={columns} rows={shown.slice(from, from + PER_PAGE)} rowKey={r => r.item.id} empty="" /></MasterPopupTableBox>
-                  <TableFooter plain unit={count(shown.length, words.one).replace(/^\d+ /, '')} total={shown.length} page={pageSafe} pageSize={PER_PAGE} onPage={setPage} />
+              ) : <>
+                  <MasterPopupTableBox><MasterTable columns={columns} rows={shown.slice(from, from + PER_PAGE)} rowKey={r => r.item.id} empty={`No ${words.one}s match this filter`} /></MasterPopupTableBox>
+                  {shown.length > 0 && <TableFooter plain unit={count(shown.length, words.one).replace(/^\d+ /, '')} total={shown.length} page={pageSafe} pageSize={PER_PAGE} onPage={setPage} />}
                 </>}
           </MasterPopupCard>
         </div>

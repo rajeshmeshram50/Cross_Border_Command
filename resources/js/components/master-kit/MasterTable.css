@@ -94,6 +94,8 @@
 .mk-tbl td.mk-empty:has(> .mk-lempty),
 .mk-tbl tbody tr:hover td.mk-empty:has(> .mk-lempty) { padding: 0; background: transparent; }
 .mk-tbl td.mk-empty:has(> .mk-lempty)::before { content: none; }
+/* On a phone the table is wider than the screen: the card stays as wide as the screen, so its text is seen without scrolling. */
+@media (max-width: 768px) { .mk-tbl td.mk-empty > .mk-lempty { box-sizing: border-box; width: calc(100vw - 86px); margin-block: 8px; padding-block: 8px; } }
 
 /* ── Small chips: Sr. No, code, segment name ── */
 :is(.mk-sr, .mk-codepill, .mk-tag) { white-space: nowrap; border: 1px solid #bfe9f1; background: #ecfeff; color: var(--mk-teal-700); }
@@ -558,11 +560,16 @@ span.mk-count:hover { transform: none; filter: none; }
 .mk-stm-list.mk-tight .mk-codepill { height: 27px; line-height: 25px; }
 .mk-stm-list.mk-tight .mk-entity { align-items: center; }
 .mk-stm-list.mk-tight .mk-entity__ico { flex-basis: 28px; width: 28px; height: 28px; border-radius: 9px; outline: 0 !important; }
-.mk-stm-list.mk-tight .mk-tbl .mk-badge { min-width: 0; height: 18px; color: #0e7490; background: #ecfeff; border-color: #bfeef4; }
+.mk-stm-list.mk-tight .mk-tbl .mk-badge { min-width: 0; height: 24px; color: #0e7490; background: #ecfeff; border-color: #bfeef4; }
 .mk-stm-list.mk-tight .mk-tbl .mk-pill { height: 23px; }
 /* Lists and popups: a plain dot in the pills, row buttons as wide as their text */
 .mk-tight.mk-tight .mk-pill.mk-pill > i { background: currentColor; box-shadow: none; }
 .mk-tight .mk-tbl .mk-act.has-label { min-width: 0; }
+.mk-tight .mk-codechip { height: 20px; padding: 0 7px; font-size: 10px; }   /* font sheet: a code beside or under a name */
+.mk-tight.mk-tight .mk-tbl :is(.mk-stm-cell, .mk-stm-two) { gap: 4px; }   /* every two-line cell: 4px, as the kit's own */
+/* A filter with no rows keeps the table's header, with one plain line under it */
+.mk-tight .mk-pop-tblbox .mk-tbl td.mk-empty { padding: 10px; font-weight: 500; background: none; }
+.mk-tight .mk-pop-tblbox .mk-tbl td.mk-empty::before { content: none; }
 .mk-tight .mk-tbl .mk-line:has(> .mk-line--teal) { flex-wrap: wrap; }   /* a long category moves the kind of service to the next line whole */
 .mk-stm-list.mk-tight .mk-stm-pg { max-width: 216px; }
 .mk-stm-list.mk-tight .mk-stm-pg__b { gap: 5px; }

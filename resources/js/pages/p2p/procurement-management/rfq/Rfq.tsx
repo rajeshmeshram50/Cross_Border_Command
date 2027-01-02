@@ -35,7 +35,7 @@ type Dialog = { kind: 'gate' } | { kind: 'create'; path: RfqPath } | { kind: 'ed
 /** Pages kept per visit (oldest dropped first). */
 const CACHE_MAX = 30;
 /** Column widths (px): the smallest, and the full one on a wide screen. */
-const FIXED_W = { sr: [42, 58], code: [84, 104], ship: [84, 104], opp: [90, 104], suppliers: [74, 92], tat: [108, 132], progress: [198, 226], act: [226, 236] } as const;
+const FIXED_W = { sr: [46, 58], code: [84, 104], ship: [84, 104], opp: [90, 104], suppliers: [74, 92], tat: [108, 132], progress: [198, 226], act: [226, 236] } as const;
 /** These columns share the width that is left, in this proportion. */
 const FLEX_W = { by: 136, to: 136, svc: 156, items: 351 } as const;
 /** The items column next to a Service Type column. */
@@ -172,7 +172,7 @@ export default function Rfq() {
     const report = (row: RfqRow) => setDlg({ kind: 'report', row });
     const doc = (d: DocRef | null) => (d ? <MkCode code={d.code} date={dmy(d.date)} /> : <MkDash />);
     const spec: Record<Col, Omit<MasterColumn<RfqRow>, 'key' | 'width'>> = {
-      sr: { label: 'Sr. No', render: (_r, i) => <MkSr n={start + i + 1} /> },
+      sr: { label: 'Sr\u00a0No', render: (_r, i) => <MkSr n={start + i + 1} /> },
       code: { label: 'RFQ ID', render: r => <MkCode code={r.code} date={dmy(r.createdDate)} dateTitle="Created on" /> },
       ship: { label: 'Shipment ID', render: r => doc(r.shipment) },
       opp: { label: 'Opportunity ID', render: r => doc(r.opportunity) },
@@ -232,13 +232,14 @@ export default function Rfq() {
             </MasterListEmpty>
           ) : !data ? (
             <ShimmerTable rows={Math.max(10, rpp)} cols={columns.length} />
-          ) : rows.length === 0 && !loading ? (
-            <MasterListEmpty icon={MasterIcon.searchCheck(null)} title={search ? `No RFQs match “${search}”` : 'No RFQs here yet'}>
-              {search ? `Try a different RFQ ID, ${words.one}, supplier or person.`
-                : 'Create an RFQ to ask suppliers for their prices.'}
-            </MasterListEmpty>
           ) : (
-            <MasterTable columns={columns} rows={rows} rowKey={r => r.id} onRowClick={row => setDlg({ kind: 'report', row })} refetching={loading} empty="" />
+            <MasterTable columns={columns} rows={rows} rowKey={r => r.id} onRowClick={row => setDlg({ kind: 'report', row })} refetching={loading}
+              empty={loading ? '' : (
+                <MasterListEmpty icon={MasterIcon.searchCheck(null)} title={search ? `No RFQs match “${search}”` : 'No RFQs here yet'}>
+                  {search ? `Try a different RFQ ID, ${words.one}, supplier or person.`
+                    : 'Create an RFQ to ask suppliers for their prices.'}
+                </MasterListEmpty>
+              )} />
           )}
         </MasterScrollArea>
 

@@ -1,6 +1,6 @@
 /**
  * Sourcing Target Report: a target's products with their price, attachment, status and mapped suppliers.
- * The creator and the assignee map suppliers here and mark each product Completed (needs one mapped supplier).
+ * The creator and the assignee map suppliers here. Mapping one marks the product Completed; its status badge changes it by hand.
  * GET /p2p/sourcing-targets/{id}/report · PATCH …/products/{product}/status
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';

@@ -7,6 +7,9 @@ import './MasterDatePicker.css';
  * string identical to the one in MasterTimePicker.tsx. */
 const PICKER_OPEN_EVENT = 'master-picker-open';
 
+/** "YYYY-MM-DD" as that day on this computer. `new Date('2026-06-01')` is UTC midnight, the day before west of UTC. */
+const toDate = (v: string) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00` : v);
+
 
 export function MasterDatePicker({
   name,
@@ -16,6 +19,7 @@ export function MasterDatePicker({
   placeholder = 'Select date',
   minDate,
   maxDate,
+  today: todayIso,
   disabled,
   invalid,
   popupClassName,
@@ -28,6 +32,8 @@ export function MasterDatePicker({
   placeholder?: string;
   minDate?: string;
   maxDate?: string;
+  /** The day to treat as today (YYYY-MM-DD) when it is not this computer's, e.g. the day in India. */
+  today?: string;
   disabled?: boolean;
   invalid?: boolean;
   /** Extra class on the portalled popup so a host can re-theme it (e.g. teal). */
@@ -48,13 +54,13 @@ export function MasterDatePicker({
   const pickerId = useId();
 
   const [viewDate, setViewDate] = useState<Date>(() => {
-    if (currentValue) return new Date(currentValue);
+    if (currentValue) return toDate(currentValue);
     // Open on the CURRENT month by default; only clamp into [minDate, maxDate]
     // when today falls outside it. (Previously it jumped straight to maxDate's
     // month — e.g. a Dec salary cap made the picker open in December.)
-    const t = new Date();
-    if (maxDate && t > new Date(maxDate)) return new Date(maxDate);
-    if (minDate && t < new Date(minDate)) return new Date(minDate);
+    const t = todayIso ? toDate(todayIso) : new Date();
+    if (maxDate && t > toDate(maxDate)) return toDate(maxDate);
+    if (minDate && t < toDate(minDate)) return toDate(minDate);
     return t;
   });
   const [popupPos, setPopupPos] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number } | null>(null);
@@ -158,7 +164,7 @@ export function MasterDatePicker({
   // day grid blank, which reads to the user as "the calendar doesn't open".
   useEffect(() => {
     if (!currentValue) return;
-    const d = new Date(currentValue);
+    const d = toDate(currentValue);
     if (!Number.isNaN(d.getTime())) setViewDate(d);
   }, [currentValue]);
 
@@ -167,18 +173,18 @@ export function MasterDatePicker({
   // Normalize to midnight so day-level comparisons aren't thrown off by the
   // "now" time-of-day that `new Date()` carries.
   const dayOnly = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const minD = minDate ? dayOnly(new Date(minDate)) : null;
-  const maxD = maxDate ? dayOnly(new Date(maxDate)) : null;
-  const today = new Date();
+  const minD = minDate ? dayOnly(toDate(minDate)) : null;
+  const maxD = maxDate ? dayOnly(toDate(maxDate)) : null;
+  const today = todayIso ? toDate(todayIso) : new Date();
   const todayDisabled =
     (!!minD && dayOnly(today) < minD) ||
     (!!maxD && dayOnly(today) > maxD);
-  const selected = currentValue ? new Date(currentValue) : null;
+  const selected = currentValue ? toDate(currentValue) : null;
   // DD-Mon-YYYY (e.g. 11-Jun-2026) — dashed, matching the app's display format.
   const MDP_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const display = (() => {
     if (!currentValue) return '';
-    const d = new Date(currentValue);
+    const d = toDate(currentValue);
     return Number.isNaN(d.getTime())
       ? ''
       : `${String(d.getDate()).padStart(2, '0')}-${MDP_MONTHS[d.getMonth()]}-${d.getFullYear()}`;
@@ -203,10 +209,10 @@ export function MasterDatePicker({
     if (!open) return;
     setView('days');
     setViewDate((() => {
-      if (currentValue) return new Date(currentValue);
-      const t = new Date();
-      if (maxDate && t > new Date(maxDate)) return new Date(maxDate);
-      if (minDate && t < new Date(minDate)) return new Date(minDate);
+      if (currentValue) return toDate(currentValue);
+      const t = todayIso ? toDate(todayIso) : new Date();
+      if (maxDate && t > toDate(maxDate)) return toDate(maxDate);
+      if (minDate && t < toDate(minDate)) return toDate(minDate);
       return t;
     })());
     // eslint-disable-next-line react-hooks/exhaustive-deps

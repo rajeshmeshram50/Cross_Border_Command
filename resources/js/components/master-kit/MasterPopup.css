@@ -597,10 +597,11 @@
 .mk-pop-empty b { font-size: 13.5px; font-weight: 900; color: #0f172a; }
 .mk-pop-empty small { font-size: 11.5px; color: #7b8ca0; }
 .mk-pop-empty em { font-style: normal; font-weight: 700; color: #0e7490; }
+.mk-stm .mk-pop-empty small { color: #64748b; }
 [data-bs-theme="dark"] .mk-pop-empty { background: rgba(8, 145, 178, .08); border-color: rgba(34, 211, 238, .3); }
 [data-bs-theme="dark"] .mk-pop-empty__ico { background: rgba(255, 255, 255, .04); border-color: rgba(34, 211, 238, .3); color: #67e8f9; }
 [data-bs-theme="dark"] .mk-pop-empty b { color: #e2e8f0; }
-[data-bs-theme="dark"] .mk-pop-empty small { color: #94a3b8; }
+[data-bs-theme="dark"] :is(.mk-pop-empty, .mk-stm .mk-pop-empty) small { color: #94a3b8; }
 [data-bs-theme="dark"] .mk-pop-empty em { color: #67e8f9; }
 [data-bs-theme="dark"] .mk-pop-empty.is-line { border-color: rgba(34, 211, 238, .3); background: none; }
 [data-bs-theme="dark"] .mk-pop-empty.is-line .mk-pop-empty__ico { background: none; }
@@ -843,8 +844,8 @@ body.mk-stm-wizard-on .mk-pop-ov:has(> .mk-stm) { z-index: 1080; }
 .mk-stm .mk-choice .mk-choice__ico { width: 52px; height: 52px; border: 0; border-radius: 15px; color: #fff; background: var(--mk-stm-solid); box-shadow: 0 10px 20px -10px rgba(8, 145, 178, .85), inset 0 1px 0 rgba(255, 255, 255, .3); }
 .mk-stm .mk-choice__ico svg { width: 22px; height: 22px; }
 .mk-stm .mk-choice__radio { display: none; }
-.mk-stm .mk-choice__tag { gap: 4px; height: 26px; border-color: #bdf0f7; background: #fff; font: 600 11px/1 var(--mk-font); letter-spacing: 0; text-transform: none; color: #0e7490; box-shadow: 0 2px 6px -3px rgba(8, 145, 178, .35); }
-.mk-stm .mk-choice__tag b { font-weight: 800; color: var(--mk-stm-ink); }
+.mk-stm .mk-choice__tag { gap: 4px; height: 24px; border-color: #bdf0f7; background: #fff; font: 700 10.5px/1 var(--mk-font); letter-spacing: 0; text-transform: none; color: #0e7490; box-shadow: 0 2px 6px -3px rgba(8, 145, 178, .35); }
+.mk-stm .mk-choice__tag b { font-weight: 700; color: var(--mk-stm-ink); }
 .mk-stm .mk-choice__t { font-size: 15px; color: var(--mk-stm-ink); }
 .mk-stm .mk-choice__d { color: #334155; }
 .mk-stm .mk-choice__pts { gap: 6px; margin: 2px 0 4px; padding: 10px 12px; border: 1px dashed #bdf0f7; border-radius: 12px; background: rgba(236, 254, 255, .6); }
@@ -878,6 +879,8 @@ body.mk-stm-wizard-on .mk-pop-ov:has(> .mk-stm) { z-index: 1080; }
 .mk-tight { --mk-grad-btn-hover: linear-gradient(135deg, #155e75 0%, #0e7490 50%, #0891b2 100%); }   /* hover too: dark left, light right */
 .mk-pop.mk-mt-pop.mk-tight :is(.mk-pop-ft, .mk-pop-ft__btns, .mk-pop-card__bar) { gap: var(--mk-gap); }
 .mk-pop.mk-mt-pop.mk-tight .mk-mt-form :is(.mk-grid-2, .mk-grid-3, .mk-grid-4) { gap: var(--mk-gap); }
+.mk-pop.mk-mt-pop.mk-tight .mk-pop-btn svg { width: 14px; height: 14px; }   /* font sheet: button icon 14px */
+.mk-tight .mk-pop-note b { padding: 2px 7px; border-radius: 7px; line-height: 15px; white-space: nowrap; }
 /* Its tables hold one short page, so only the popup scrolls: never a scrollbar inside another. */
 .mk-pop.mk-mt-pop.mk-tight .mk-pop-tblbox .mk-tblwrap { max-height: none; }
 

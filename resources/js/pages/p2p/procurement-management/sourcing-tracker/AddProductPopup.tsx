@@ -1,8 +1,8 @@
 /**
  * Add / Edit Product, in place of the Assign popup: choose the source, then pick from the Product Master (many at once)
- * or enter a new product. The target price and attachment are optional. Editing a master product keeps the product itself.
+ * or enter a new product. Every product needs a target price; the attachment is optional. Editing a master product keeps the product itself.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   MasterChoice, MasterChoices, MasterField, MasterFormGrid, MasterIcon, MasterIconButton, MasterInput, MasterPicker, MasterPopup, MasterPopupButton,
   MasterPopupCard, MasterPopupNote, MasterSelectField, MkCodeChip, MkPill, MkTextButton, type MasterPickOption,
@@ -18,6 +18,8 @@ const NAME_MAX = 150;
 const UOMS = ['Bag', 'Box', 'Can', 'Carton', 'Dozen', 'Kg', 'Litre', 'Metric Ton', 'Nos', 'Pack', 'Pcs', 'Quintal', 'Tin'];
 const TITLE = { master: 'Add Products from Master', manual: 'New Product Entry' };
 const NOTE = { master: 'Select multiple products in the dropdown', manual: 'For products that are not in the Product Master' };
+
+const priced = (p: DraftProduct) => Number(p.price) > 0;
 
 /* Keys only need to be unique within the page visit. */
 let seq = 0;
@@ -40,6 +42,9 @@ export default function AddProductPopup({ mode, code, lookups: { products: catal
   const { kind, edit } = mode;
   const [items, setItems] = useState<DraftProduct[]>(edit?.source === 'master' ? [edit] : []);
   const [entry, setEntry] = useState<DraftProduct>(() => (edit?.source === 'manual' ? edit : newManual()));
+  /** Add was clicked with a price missing: those boxes turn red. */
+  const [tried, setTried] = useState(false);
+  const form = useRef<HTMLDivElement>(null);
   const patch = (key: string, p: Partial<DraftProduct>) => setItems(l => l.map(x => (x.key === key ? { ...x, ...p } : x)));
 
   // By id, as a code can be empty in the Product Master; by code for older rows saved without the id.
@@ -49,7 +54,7 @@ export default function AddProductPopup({ mode, code, lookups: { products: catal
   }, [catalogue, list]);
   const options = useMemo<MasterPickOption[]>(() => available.map(p => ({
     value: String(p.id), title: p.name, desc: p.generic, icon: productIcon(p), keywords: p.code,
-    end: p.status && <MkPill tone={p.status === 'active' ? 'green' : 'grey'} dot>{p.status[0].toUpperCase() + p.status.slice(1)}</MkPill>,
+    end: p.status && <MkPill tone={p.status === 'active' ? 'green' : p.status === 'inactive' ? 'crimson' : 'grey'} dot>{p.status[0].toUpperCase() + p.status.slice(1)}</MkPill>,
     meta: [{ icon: p.code && <MkCodeChip>{p.code}</MkCodeChip>, text: 'HSN', value: { text: p.hsn || '—' } }, { text: 'GST', value: { text: p.gst != null ? `${p.gst}%` : '—' } }, { text: p.segment }],
   })), [available]);
   const byId = useMemo(() => new Map(available.map(p => [String(p.id), p])), [available]);
@@ -63,13 +68,20 @@ export default function AddProductPopup({ mode, code, lookups: { products: catal
   });
 
   const priceInput = (p: DraftProduct, placeholder: string, set: (v: string) => void) => (
-    <TargetPriceInput value={p.price} uom={p.uom} placeholder={placeholder} label={`Target price of ${p.name || 'the product'}`} onChange={set} />
+    <TargetPriceInput value={p.price} uom={p.uom} invalid={tried && !priced(p)} placeholder={placeholder} label={`Target price of ${p.name || 'the product'}`} onChange={set} />
   );
 
   const ready = kind === 'master' ? items.length > 0 : !!entry.name.trim();
-  // A lone "." is not a price; a price of 0 is the same as not set.
-  const clean = (p: DraftProduct): DraftProduct => ({ ...p, name: p.name.trim(), price: Number(p.price) > 0 ? p.price.replace(/^\./, '0.').replace(/\.$/, '') : '' });
+  const clean = (p: DraftProduct): DraftProduct => ({ ...p, name: p.name.trim(), price: p.price.replace(/^\./, '0.').replace(/\.$/, '') });
   const save = () => {
+    const rows = kind === 'master' ? items : [entry];
+    const missing = rows.filter(p => !priced(p));
+    if (missing.length) {
+      setTried(true);
+      form.current?.querySelectorAll<HTMLInputElement>('.mk-stm-tp input')[rows.indexOf(missing[0])]?.focus();
+      toast.warning('Enter the target price', missing.length === 1 ? `“${missing[0].name.trim()}” needs a target price above 0.` : `${missing.length} products need a target price above 0.`);
+      return;
+    }
     if (kind === 'master') { onDone(items.map(clean)); return; }
     const name = entry.name.trim().toLowerCase();
     if (list.some(p => p.source === 'manual' && p.key !== entry.key && p.name.trim().toLowerCase() === name)) {
@@ -102,7 +114,7 @@ export default function AddProductPopup({ mode, code, lookups: { products: catal
           </MasterPopupButton>
         )}
       </>}>
-      <div className="mk-mt-form">
+      <div ref={form} className="mk-mt-form">
         {kind === 'master' && !edit && failed.products && <LoadFailed what="The Product Master" onRetry={reload} />}
         {!kind && (
           <MasterPopupCard icon={MasterIcon.box(null)} title="Choose Product Source" sub="Where should the product come from? Pick one to continue">
@@ -139,7 +151,7 @@ export default function AddProductPopup({ mode, code, lookups: { products: catal
                       <div key={p.key} className={`mk-stm-sel__row${edit ? ' is-fixed' : ''}`}>
                         <ProductCell p={p} />
                         <SegmentCell p={p} />
-                        {priceInput(p, 'Target price', price => patch(p.key, { price }))}
+                        {priceInput(p, 'Target price *', price => patch(p.key, { price }))}
                         <AttachmentField c={p.clarity} name={p.name} onChange={clarity => patch(p.key, { clarity })} />
                         {!edit && (
                           <MasterIconButton red icon={MasterIcon.x(12)} label={`Remove ${p.name}`} onClick={() => setItems(l => l.filter(x => x.key !== p.key))} />
@@ -156,10 +168,10 @@ export default function AddProductPopup({ mode, code, lookups: { products: catal
         {kind === 'manual' && (
           <MasterPopupCard icon={MasterIcon.edit(null)} title="Product Details" sub="Enter a product that is not in the Product Master">
             <MasterFormGrid cols={2}>
-              <MasterField label="Product Name" className="mk-span-full">
+              <MasterField label="Product Name" required className="mk-span-full">
                 <MasterInput autoFocus maxLength={NAME_MAX} placeholder="e.g. Organic Moringa Leaf Powder 25kg" value={entry.name} onChange={e => setEntry(p => ({ ...p, name: e.target.value }))} />
               </MasterField>
-              <MasterField label="Target Price">{priceInput(entry, '0.00', price => setEntry(p => ({ ...p, price })))}</MasterField>
+              <MasterField label="Target Price" required error={tried && !priced(entry) ? 'Enter a target price above 0' : undefined}>{priceInput(entry, '0.00', price => setEntry(p => ({ ...p, price })))}</MasterField>
               <MasterField label="UOM">
                 <MasterSelectField value={entry.uom} options={uoms} searchable placeholder="Select unit of measurement" onChange={uom => setEntry(p => ({ ...p, uom }))} />
               </MasterField>

@@ -35,11 +35,12 @@ class SalesActivityLogController extends Controller
 
         $base = $this->baseQuery($user, $f);   // client + branch + visibility + period
 
+        $this->applySearch($base, $f['q']);
+
         $counts = $this->scopeCounts($user, clone $base);
 
         $filtered = clone $base;
         $this->applyScopeFilter($filtered, $user, $f['scope']);
-        $this->applySearch($filtered, $f['q']);
 
         $days = $this->dayTotals(clone $filtered);
 
@@ -261,7 +262,7 @@ class SalesActivityLogController extends Controller
         });
     }
 
-    /** counts: all / mine / team for the period (not the search or scope). */
+    /** counts: all / mine / team for the period and the search, whatever the open tab (scope). */
     private function scopeCounts(User $user, Builder $q): array
     {
         $row = $q->toBase()
@@ -296,7 +297,9 @@ class SalesActivityLogController extends Controller
             'id'       => $r->eventId(),
             'at'       => $r->created_at?->copy()->setTimezone(self::TZ)->toIso8601String(),
             'module'   => $r->module,
+            'module_label' => SalesActivity::moduleLabel($r->module),
             'action'   => $r->action,
+            'action_label' => SalesActivity::actionLabel($r->action),
             'severity' => $r->severity,
             'actor'    => [
                 'id'    => $r->user_id ? (int) $r->user_id : null,
@@ -306,6 +309,8 @@ class SalesActivityLogController extends Controller
             ],
             'record'   => [
                 'id'      => $r->record_id ? (int) $r->record_id : null,
+                // lead, quotation, proforma_invoice, meeting, reminder, customer or consignee
+                'type'    => $r->record_type,
                 'code'    => $r->record_code,
                 'name'    => $r->record_name,
                 'country' => $r->country,
