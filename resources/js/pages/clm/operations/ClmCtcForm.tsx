@@ -496,7 +496,7 @@ export default function ClmCtcForm({ editing, onClose, onSaved }: { editing: Ctc
   };
 
   return (
-    <div className="ctc-form">
+    <div className="ctc-form mk-std">
       <MasterFormStyles />
       <div className="ctc-shell">
 
@@ -1631,7 +1631,9 @@ function PdfPages({ load, loadKey, wm, loadingText, errorText }: { load: () => P
         for (let i = 1; i <= pdf.numPages; i++) {
           const page = await pdf.getPage(i);
           const base = page.getViewport({ scale: 1 });
-          const vp = page.getViewport({ scale: width / base.width });
+          // CS-4276: drawn at the screen's pixel density (shown at `width` CSS px), else the text blurs on a 125% / 150% display.
+          const dpr = Math.min(3, window.devicePixelRatio || 1);
+          const vp = page.getViewport({ scale: (width / base.width) * dpr });
           const canvas = document.createElement('canvas');
           canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
           canvas.style.cssText = 'width:100%;max-width:640px;height:auto;display:block;margin:0 auto 14px;border-radius:6px;box-shadow:0 2px 14px rgba(0,0,0,.12);background:#fff;';

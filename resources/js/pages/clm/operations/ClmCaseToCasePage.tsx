@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   MasterPage, MasterHeader, MasterHeaderButton, MasterPanel, MasterToolbar, MasterTabs, MasterSearch,
   MasterScrollArea, MasterTable, MasterListEmpty, MasterIcon,
-  MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkActions, MkAction,
+  MkSr, MkCode, MkEntity, MkLine, MkSubLine, MkSubLines, MkActions, MkAction,
   type MasterColumn,
 } from '../../../components/master-kit';
 import TableFooter from '../../../components/ui/TableFooter';
@@ -333,9 +333,13 @@ export default function ClmCaseToCasePage() {
         const v = r.dbId ? extra[r.dbId]?.version : undefined;
         return (
           <MkEntity size="lg" icon={IC.doc} title={r.title || 'Untitled contract'} maxChars={32}>
-            {isSent(r)
-              ? <MkSubLine icon={IC.send}>Sent {dashDate(r.date)}{v ? ` · Contract V${v}` : ''}</MkSubLine>
-              : <MkSubLine icon={MasterIcon.edit()}>Draft{v ? ` · Contract V${v}` : ''}</MkSubLine>}
+            {/* Created by first, then when it was sent (C2C list). */}
+            <MkSubLines>{[
+              r.createdBy && r.createdBy !== '—' ? <MkSubLine key="by" icon={MasterIcon.user()} title={`Created by ${r.createdBy}`}>{r.createdBy.length > 24 ? `${r.createdBy.slice(0, 23)}…` : r.createdBy}</MkSubLine> : null,
+              isSent(r)
+                ? <MkSubLine key="st" icon={IC.send}>Sent {dashDate(r.date)}{v ? ` · Contract V${v}` : ''}</MkSubLine>
+                : <MkSubLine key="st" icon={MasterIcon.edit()}>Draft{v ? ` · Contract V${v}` : ''}</MkSubLine>,
+            ]}</MkSubLines>
           </MkEntity>
         );
       } },
@@ -407,7 +411,7 @@ export default function ClmCaseToCasePage() {
   const openCreate = () => { setEditing(null); setFormOpen(true); };
 
   return (
-    <MasterPage className="aws-kit ctl-kit">
+    <MasterPage className="aws-kit ctl-kit mk-std">
       <MasterHeader
         icon={IC.docText}
         title="Case to Case Contracts"

@@ -396,7 +396,7 @@ export default function ClmAgreementsToApprovePage() {
   const menuRow = menuFor ? ata.find(r => r.id === menuFor.id) : null;
 
   return (
-    <MasterPage className="aws-kit ata-kit" busy={dlId !== null}>
+    <MasterPage className="aws-kit ata-kit mk-std" busy={dlId !== null}>
 
       <MasterHeader
         icon={IC.check}

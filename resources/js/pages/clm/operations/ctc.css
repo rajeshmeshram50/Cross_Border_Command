@@ -1477,7 +1477,7 @@ button.ccd-to__c:hover .ccd-to__x { opacity: 1; }
 .ctq-vh { flex: 0 1 auto; min-width: 0; }
 .ctq-vh > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @container (max-width: 400px) {
-  .ctq-vh { height: 28px; gap: 4px; padding: 0 6px 0 8px; border-radius: 9px; font-size: 10.5px; }
+  .ctq-vh { height: 28px; gap: 4px; padding: 0 6px 0 8px; border-radius: 9px; font-size: 11.5px; }
   .ctq-vh > em { min-width: 20px; height: 18px; padding: 0 5px; font-size: 10.5px; }
 }
 @container (max-width: 330px) {
@@ -1555,3 +1555,11 @@ body:has(.ctc-form) .mk-pop-ov:not([style*="z-index"]) { z-index: 9100; }
 .ctca .mk-f__note.is-error { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px; border: 1px solid #fecaca; border-radius: 10px; background: #fef2f2; font: 600 11.5px/1.4 'DM Sans', system-ui, sans-serif; letter-spacing: 0; text-transform: none; color: #b91c1c; }
 .ctca .mk-f__note.is-error > svg { flex: none; width: 13px; height: 13px; }
 [data-bs-theme="dark"] .ctca .mk-f__note.is-error { border-color: rgba(248, 113, 113, .35); background: rgba(239, 68, 68, .1); color: #fca5a5; }
+/* CS-4265: a picked value reads like the other fields (kit mk-std field text 11.5px / 700). */
+.ctc-form.mk-std .mk-pick__one > b { font-weight: 700; }
+/* CS-4256: every button in Case to Case, Agreements We Sent and To Approve at 11.5px / 40px: the header tabs
+   and the table footer (rows per page, Prev / Next, page numbers) too; the kit keeps 12px for them elsewhere. */
+:is(.aws-kit.mk-std, .ctc-pop) :is(.mk-tab, .rpp-btn, .wl-pg__btn, .wl-pg__num) { font-size: 11.5px; }
+/* View Contract: Close at the kit button weight, as Print / PDF next to it (the shared preview sets 700). */
+.mk-pop.cdpv.cdpv--ctc .mk-pop-btn--ghost { font-weight: 800; }
+.aws-kit.mk-std .mk-tab { height: 40px; }

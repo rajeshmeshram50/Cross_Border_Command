@@ -303,7 +303,7 @@ export default function ClmAgreementsSentPage() {
   const menuRow = menuFor ? rows.find(r => r.id === menuFor.id) : null;
 
   return (
-    <MasterPage className="aws-kit" busy={busyId !== null}>
+    <MasterPage className="aws-kit mk-std" busy={busyId !== null}>
       <MasterHeader
         icon={IC.send}
         title="Agreements We Sent (For Internal Approval Only)"
