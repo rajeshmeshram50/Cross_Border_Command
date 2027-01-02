@@ -75,11 +75,11 @@
 .mk-fbtn__badge {
   min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: 10.5px; font-weight: 800; line-height: 1; color: #fff; background: var(--mk-teal-600);
+  font-size: 10.5px; font-weight: 800; line-height: 1; color: #fff; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, var(--mk-grad-btn) border-box;
 }
 .mk-fbtn.is-on { color: var(--mk-ink); border-color: #67e8f9; background: linear-gradient(135deg, #ecfeff, #e0f7fb); }
 /* border-box: the gradient also fills under the transparent border. */
-.mk-fbtn.is-on .mk-fbtn__ico { color: #fff; border-color: transparent; background: linear-gradient(135deg, var(--mk-teal-400), var(--mk-teal-600)) border-box; }
+.mk-fbtn.is-on .mk-fbtn__ico { color: #fff; border-color: transparent; background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, var(--mk-grad-btn) border-box; }
 
 /* ── Search ── */
 .mk-search {
