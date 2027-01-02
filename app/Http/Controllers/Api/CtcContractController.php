@@ -56,7 +56,20 @@ class CtcContractController extends Controller
 
     private function canEdit($user, CtcContract $c): bool
     {
-        return (int) $c->created_by === (int) $user->id || $this->isAdminFor($user, $c);
+        return (int) $c->created_by === (int) $user->id || $this->isAdminFor($user, $c) || $this->byMyBranchUser($user, $c);
+    }
+
+    /** Ids of the branch users of the user's branch: what they draft is the branch's, so its employees see and work on it as their own. */
+    private function myBranchUserIds($user): array
+    {
+        if (!$user->branch_id) return [];
+        return $this->memo('branch-users:' . $user->client_id . ':' . $user->branch_id, fn () => User::where('client_id', $user->client_id)
+            ->where('branch_id', $user->branch_id)->where('user_type', 'branch_user')->pluck('id')->map(fn ($v) => (int) $v)->all());
+    }
+
+    private function byMyBranchUser($user, CtcContract $c): bool
+    {
+        return (int) $c->branch_id === (int) $user->branch_id && in_array((int) $c->created_by, $this->myBranchUserIds($user), true);
     }
 
     private function canView($user, CtcContract $c): bool
@@ -926,7 +939,12 @@ class CtcContractController extends Controller
         $base = CtcContract::select(CtcContract::LIST_COLUMNS)->with('agreementType:id,code,name')
             ->where('client_id', $user->client_id)
             ->when($branchFilter, fn($q) => $q->where('branch_id', $branchFilter))
-            ->where('created_by', $user->id);
+            // Mine, and (for an employee) what the branch user of my branch sent: same list for both.
+            ->where(function ($w) use ($user) {
+                $w->where('created_by', $user->id);
+                $ids = array_values(array_diff($this->myBranchUserIds($user), [(int) $user->id]));
+                if ($ids) $w->orWhere(fn ($b) => $b->where('branch_id', $user->branch_id)->whereIn('created_by', $ids));
+            });
         $base = $this->applySearch($base, $request)->orderByDesc('id');
 
         $st = (string) $request->query('status', '');
