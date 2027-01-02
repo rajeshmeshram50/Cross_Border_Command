@@ -120,6 +120,7 @@ class ClmImportTemplate
             . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
             . '<Default Extension="xml" ContentType="application/xml"/>'
             . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
             . $contentOverrides . '</Types>';
         $files['_rels/.rels'] = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -129,7 +130,10 @@ class ClmImportTemplate
             . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
             . '<sheets>' . $sheetEntries . '</sheets></workbook>';
         $files['xl/_rels/workbook.xml.rels'] = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' . $sheetRels . '</Relationships>';
+            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' . $sheetRels
+            . '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+            . '</Relationships>';
+        $files['xl/styles.xml'] = self::stylesXml();
 
         $tmp = tempnam(sys_get_temp_dir(), 'clmtpl');
         $zip = new ZipArchive();
@@ -156,7 +160,8 @@ class ClmImportTemplate
         foreach (array_merge([$headers], $sheet['rows'] ?? [$example]) as $r => $cells) {
             $xml = '';
             foreach (array_values($cells) as $c => $text) {
-                $xml .= '<c r="' . self::column($c) . ($r + 1) . '" t="inlineStr"><is><t>' . htmlspecialchars((string) $text, ENT_XML1) . '</t></is></c>';
+                // Row 1 is the header: style 1 (bold white on teal), see stylesXml().
+                $xml .= '<c r="' . self::column($c) . ($r + 1) . '"' . ($r === 0 ? ' s="1"' : '') . ' t="inlineStr"><is><t>' . htmlspecialchars((string) $text, ENT_XML1) . '</t></is></c>';
             }
             $rows .= '<row r="' . ($r + 1) . '">' . $xml . '</row>';
         }
@@ -175,10 +180,43 @@ class ClmImportTemplate
         }
         $dv = $count ? '<dataValidations count="' . $count . '">' . $validations . '</dataValidations>' : '';
 
+        // Column widths from the longest text in each column (header included), so nothing is cut off.
+        $cols = '';
+        foreach (array_values($headers) as $c => $header) {
+            $len = mb_strlen((string) $header);
+            foreach ($sheet['rows'] ?? [$example] as $cells) {
+                $len = max($len, mb_strlen((string) (array_values($cells)[$c] ?? '')));
+            }
+            $n = $c + 1;
+            $cols .= '<col min="' . $n . '" max="' . $n . '" width="' . min(60, max(12, $len + 3)) . '" customWidth="1"/>';
+        }
+
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
             . '<dimension ref="A1:' . $lastCol . (count($sheet['rows'] ?? [$example]) + 1) . '"/>'
+            // The header row stays in view while scrolling.
+            . '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+            . '<cols>' . $cols . '</cols>'
             . '<sheetData>' . $rows . '</sheetData>' . $dv . '</worksheet>';
+    }
+
+    /** Style 0: plain. Style 1: the header row, bold white text on teal with a thin border. */
+    private static function stylesXml(): string
+    {
+        $edge = '<color rgb="FFC9D6DA"/>';
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            . '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>'
+            . '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>'
+            . '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+            . '<fill><patternFill patternType="solid"><fgColor rgb="FF0E6E7E"/><bgColor indexed="64"/></patternFill></fill></fills>'
+            . '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
+            . '<border><left style="thin">' . $edge . '</left><right style="thin">' . $edge . '</right><top style="thin">' . $edge . '</top><bottom style="thin">' . $edge . '</bottom><diagonal/></border></borders>'
+            . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+            . '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+            . '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf></cellXfs>'
+            . '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
+            . '</styleSheet>';
     }
 
     /** Excel sheet names: max 31 characters, no []:*?/\ . */

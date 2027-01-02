@@ -134,7 +134,7 @@ const reviewColPx = (c: ImportCol) => Math.max(110, Math.round(c.w * 7), Math.ro
 
 /** Every checked row of the file: Sr No, the module's columns, then Status (Valid / its issues).
  *  The module passes only what differs: its columns, which of them are left-aligned, and how a cell reads. */
-export function ImportReviewTable<R extends { issues: string[] }>({ rows, cols, leftCols, rowKey, srHint, cell, fill }: {
+export function ImportReviewTable<R extends { issues: string[] }>({ rows, cols, leftCols, rowKey, srHint, srOf, cell, fill }: {
   rows: R[];
   cols: ImportCol[];
   /** Column keys shown left-aligned (text); the rest are centred. */
@@ -142,6 +142,8 @@ export function ImportReviewTable<R extends { issues: string[] }>({ rows, cols, 
   rowKey: (r: R) => number | string;
   /** Hover text on the Sr No (where the row is in the file). */
   srHint: (r: R) => string;
+  /** The row's number in the Excel file. When given, the first column is "Row" and shows it, so it matches the sheet and the error report. */
+  srOf?: (r: R) => number;
   cell: (r: R, key: string) => ReactNode;
   /** Stretch to the popup's width; the space left over is shared between the columns in proportion to their widths. */
   fill?: boolean;
@@ -158,7 +160,7 @@ export function ImportReviewTable<R extends { issues: string[] }>({ rows, cols, 
         </colgroup>
         <thead>
           <tr>
-            <th className="c">Sr. No</th>
+            <th className="c">{srOf ? 'Row' : 'Sr. No'}</th>
             {cols.map(c => <th key={c.k} className={align(c.k)}>{c.h}{c.req && <i className="ibp-star">*</i>}</th>)}
             <th>Status</th>
           </tr>
@@ -166,10 +168,10 @@ export function ImportReviewTable<R extends { issues: string[] }>({ rows, cols, 
         <tbody>
           {rows.map((r, idx) => (
             <tr key={rowKey(r)} className={r.issues.length ? 'is-bad' : undefined}>
-              {/* Shows 1, 2, 3…; the row's place in the file is in the hint and the error report. */}
-              <td className="c"><span className="ibp-sr" title={srHint(r)}>{idx + 1}</span></td>
+              {/* 1, 2, 3… by default; with srOf the Excel row (header is row 1), as in the error report. */}
+              <td className="c"><span className="ibp-sr" title={srHint(r)}>{srOf ? srOf(r) : idx + 1}</span></td>
               {cols.map(c => <td key={c.k} className={align(c.k)}>{cell(r, c.k)}</td>)}
-              <td><ImportIssues issues={r.issues} row={idx + 1} /></td>
+              <td><ImportIssues issues={r.issues} row={srOf ? srOf(r) : idx + 1} /></td>
             </tr>
           ))}
         </tbody>

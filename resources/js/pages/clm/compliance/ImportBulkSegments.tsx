@@ -17,7 +17,7 @@ type St = 'active' | 'inactive';
 const COLS: ImportCol[] = [
   { k: 'name', h: 'Segment Name', req: true, t: 'text', w: 40, s: 'seg', n: "Unique: each segment name can be used once. Letters, numbers, spaces and . , - ( ) & / ' % only (max 255)." },
   { k: 'reg', h: 'Regulatory Status', req: true, l: 'reg', w: 22, s: 'seg', n: 'High Regulatory or Low Regulatory.' },
-  { k: 'bc', h: 'Customer ≠ Consignee', req: false, l: 'bc', w: 22, s: 'seg', n: 'Allowed or Not Allowed. Blank = Not Allowed.' },
+  { k: 'bc', h: 'Customer ≠ Consignee', req: true, l: 'bc', w: 22, s: 'seg', n: 'Allowed or Not Allowed (required, as on the Add Segment form).' },
   { k: 'status', h: 'Segment Status', req: false, l: 'status', w: 16, s: 'seg', n: 'Active or Inactive. Blank = Active.' },
 ];
 const LISTS: Record<string, string[]> = {
@@ -93,7 +93,8 @@ function checkRow(line: number, v: SheetRow, existing: Set<string>, seen: Map<st
     return hit ?? null;
   };
   const reg = pick('reg', 'Regulatory Status', null) as Reg | null;
-  const bc = pick('bc', 'Customer ≠ Consignee', 'not_allowed') as BC | null;
+  // Required like on the Add Segment form (and the server): a blank cell is an error, not Not Allowed.
+  const bc = pick('bc', 'Customer ≠ Consignee', null) as BC | null;
   const status = pick('status', 'Segment Status', 'active') as St | null;
 
   if (!issues.length && reg) {
@@ -189,7 +190,7 @@ export default function ImportBulkSegments({ onClose, onImported }: { onClose: (
   });
 
   const reviewTable = useMemo(() => (rows && rows.length > 0 ? (
-    <ImportReviewTable rows={rows} cols={COLS} fill leftCols={TEXT_COLS} rowKey={r => r.line} srHint={r => `Excel row ${r.line}`}
+    <ImportReviewTable rows={rows} cols={COLS} fill leftCols={TEXT_COLS} rowKey={r => r.line} srHint={r => `Excel row ${r.line}`} srOf={r => r.line}
       cell={(r, k) => reviewCell(k, r.v[k])} />
   ) : undefined), [rows]);
   const preview = useMemo(

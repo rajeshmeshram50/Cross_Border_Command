@@ -558,7 +558,7 @@ class ClmSegmentController extends Controller
         if ($msg = \App\Support\ClmMasterAccess::accessDenial($request->user(), 'clm.segment', 'import')) {
             return response()->json(['status' => false, 'message' => $msg], 403);
         }
-        return $this->clmTemplateWithExisting(\App\Support\ClmImportTemplate::spec('segments'), $request->user(), \App\Models\ClmSegment::class, ['Segment Code', 'Segment Name', 'Regulatory Status', 'Customer ≠ Consignee', 'Status'], function ($r) {
+        return $this->clmTemplateWithExisting(\App\Support\ClmImportTemplate::spec('segments'), $request->user(), \App\Models\ClmSegment::class, ['Segment ID', 'Segment Name', 'Regulatory Status', 'Customer ≠ Consignee', 'Status'], function ($r) {
             return [$r->code, $r->name, $r->regulatory_status === 'highly' ? 'High Regulatory' : 'Low Regulatory', $r->buyer_consignee === 'allowed' ? 'Allowed' : 'Not Allowed', ucfirst((string) $r->status)];
         });
     }
@@ -580,7 +580,7 @@ class ClmSegmentController extends Controller
             $r['code'], $r['name'], $reg[$r['regulatory_status']] ?? $r['regulatory_status'],
             $bc[$r['buyer_consignee']] ?? $r['buyer_consignee'], ucfirst((string) $r['status']),
         ], $rows);
-        return $this->clmExportFile((string) $request->input('format', 'xlsx'), 'CLM_Segments', ['Segment Code', 'Segment Name', 'Regulatory Status', 'Customer ≠ Consignee', 'Status'], $out);
+        return $this->clmExportFile((string) $request->input('format', 'xlsx'), 'CLM_Segments', ['Segment ID', 'Segment Name', 'Regulatory Status', 'Customer ≠ Consignee', 'Status'], $out);
     }
 
     public function update(Request $request, $id)
