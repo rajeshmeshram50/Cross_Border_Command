@@ -162,3 +162,12 @@
 
 /* CTC (CS-4251 / CS-4267): Clause Library buttons at 11.5px. */
 .cdcl--ctc .cdcl-fbtn, .cdcl--ctc .cdcl-btn { font-size: 11.5px; }
+
+/* CTC: inactive clauses are listed greyed out; they can be viewed, not inserted. */
+.cdcl--ctc .cdcl-r.is-off > td { background: #f8fafc; }
+.cdcl--ctc .cdcl-r.is-off :is(.cdcl-av, .cdcl-cl__b > b, .cdcl-tag, .cdcl-pill, .cdcl-ty > b, .cdcl-sn, .cdcl-sr) { opacity: .55; filter: grayscale(1); }
+.cdcl--ctc .cdcl-off { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; box-sizing: border-box; background: #f1f5f9; border: 1px solid #cbd5e1; color: #64748b; font: 700 10px/1 'DM Sans', sans-serif; }
+.cdcl--ctc .cdcl-ab--p[aria-disabled="true"] { border: 1px dashed #b4c0cf; background: #e3e8ef; color: #a9b4c2; box-shadow: none; cursor: not-allowed; }
+[data-bs-theme="dark"] .cdcl--ctc .cdcl-r.is-off > td { background: rgba(255, 255, 255, .02); }
+[data-bs-theme="dark"] .cdcl--ctc .cdcl-off { background: rgba(148, 163, 184, .12); border-color: rgba(148, 163, 184, .35); color: #94a3b8; }
+[data-bs-theme="dark"] .cdcl--ctc .cdcl-ab--p[aria-disabled="true"] { border-color: rgba(148, 163, 184, .35); background: rgba(148, 163, 184, .12); color: #64748b; }

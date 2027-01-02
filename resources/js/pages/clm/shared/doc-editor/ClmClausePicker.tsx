@@ -9,7 +9,7 @@ import { CdeSvg } from './ClmDocChrome';
 import { clauseCode, clauseSearch } from '../clmShared';
 import './clm-clause-picker.css';
 
-type ClauseRow = { id: number; code: string; clause_type: string; name: string; content: string | null };
+type ClauseRow = { id: number; code: string; clause_type: string; name: string; content: string | null; status?: string | null };
 type TypeRow = { id: number; code: string; name: string; in_use?: number };
 
 const PER_PAGE = 5;
@@ -123,7 +123,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
   useEffect(() => { setPage(1); }, [qd, type, use]);
 
   useEffect(() => {
-    api.get('/clm/clause-library', { params: { status: 'active', lite: 1 } })
+    api.get('/clm/clause-library', { params: { ...(ctc ? {} : { status: 'active' }), lite: 1 } })
       .then(r => setNames((Array.isArray(r.data?.data) ? r.data.data as ClauseRow[] : []).map(c => c.name)))
       .catch(() => setNames([]));
   }, []);
@@ -139,7 +139,8 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
     const token = ++req.current;
     setLoading(true);
     setFailed(false);
-    const filters = { status: 'active', ...(qd ? { search: clauseSearch(qd) } : {}), ...(type ? { clause_type: type } : {}) };
+    // CTC lists every clause (inactive ones can be read, not inserted); the other editors list active ones only.
+    const filters = { ...(ctc ? {} : { status: 'active' }), ...(qd ? { search: clauseSearch(qd) } : {}), ...(type ? { clause_type: type } : {}) };
     api.get('/clm/clause-library', { params: use ? filters : { ...filters, page: serverPage, per_page: PER_PAGE } })
       .then(r => {
         if (token !== req.current) return;
@@ -153,7 +154,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
       })
       .catch(() => { if (token === req.current) { setPageRows([]); setPageTotal(0); setPool([]); setFailed(true); } })
       .finally(() => { if (token === req.current) setLoading(false); });
-  }, [serverPage, qd, type, use]);
+  }, [serverPage, qd, type, use]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -210,7 +211,9 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
   const from = total ? (page - 1) * PER_PAGE + 1 : 0;
   const shim = loading && !rows.length;
 
+  const isOff = (c: ClauseRow) => ctc && String(c.status ?? '').toLowerCase() === 'inactive';
   const insert = (c: ClauseRow) => {
+    if (isOff(c)) return;
     onInsert(`${clauseHtml(c)}<p></p>`);
     toast.success(`Clause ${clauseCode(c.code)} inserted`, c.name);
   };
@@ -243,7 +246,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
               <span className="cdcl-sh__ic"><CdeSvg d={I.list} s={14} /></span>
               <div className="cdcl-sh__t">
                 <b>Available Clauses {allTotal === null && !failed ? <i className="shimmer is-shim" aria-label="Loading count" /> : <i>{allTotal ?? 0}</i>}</b>
-                <small>Active clauses you can drop into the draft — each one is inserted at your cursor position</small>
+                <small>{ctc ? 'All clauses of the Clause Library — active ones are inserted at your cursor position, inactive ones can only be viewed' : 'Active clauses you can drop into the draft — each one is inserted at your cursor position'}</small>
               </div>
               <label className="cdcl-search">
                 <CdeSvg d={I.search} s={14} />
@@ -301,8 +304,9 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
                       const shown = open.has(c.id);
                       const m = meta.get(c.id) ?? { lines: [], text: '', words: 0 };
                       const code = typeCode.get(norm(c.clause_type || ''));
+                      const off = isOff(c);
                       return [
-                        <tr key={c.id} className={`cdcl-r${used ? ' is-used' : ''}${shown ? ' is-open' : ''}`}>
+                        <tr key={c.id} className={`cdcl-r${used ? ' is-used' : ''}${shown ? ' is-open' : ''}${off ? ' is-off' : ''}`}>
                           <td><span className="cdcl-sr">{from + i}</span></td>
                           <td className="l">
                             <div className="cdcl-cl">
@@ -311,6 +315,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
                                 <b title={c.name}>{c.name || 'Untitled clause'}</b>
                                 <div className="cdcl-cl__m">
                                   <span className="cdcl-tag">{clauseCode(c.code)}</span>
+                                  {off && <span className="cdcl-off">Inactive</span>}
                                   {used && <span className="cdcl-in"><CdeSvg d={I.check} s={9} w={3.2} />In draft</span>}
                                   <span className="cdcl-cl__s">{m.lines.length} line{m.lines.length === 1 ? '' : 's'} · {m.words} word{m.words === 1 ? '' : 's'}</span>
                                 </div>
@@ -330,7 +335,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
                           </td>
                           <td>
                             <div className="cdcl-act">
-                              <button type="button" className="cdcl-ab cdcl-ab--p" title={used ? 'Insert again' : 'Insert into draft'} aria-label="Insert clause" onClick={() => insert(c)}>
+                              <button type="button" className="cdcl-ab cdcl-ab--p" aria-disabled={off || undefined} title={off ? 'Inactive clause · activate it in the Clause Library to insert it' : used ? 'Insert again' : 'Insert into draft'} aria-label="Insert clause" onClick={() => insert(c)}>
                                 <CdeSvg d={I.plus} s={17} w={3} />
                               </button>
                               <button type="button" className={`cdcl-ab cdcl-ab--g${shown ? ' is-on' : ''}`} title={shown ? 'Hide clause' : 'View clause'} aria-label="View clause" onClick={() => toggleOpen(c.id)}>
@@ -351,7 +356,7 @@ export default function ClmClausePicker({ docCode, docKind, documentHtml, onInse
               ) : (
                 <div className="cdcl-empty">
                   <span><CdeSvg d={I.search} s={20} /></span>
-                  <b>{failed ? 'Could not load clauses' : allTotal ? 'No clauses match' : 'No active clauses yet'}</b>
+                  <b>{failed ? 'Could not load clauses' : allTotal ? 'No clauses match' : (ctc ? 'No clauses yet' : 'No active clauses yet')}</b>
                   <small>{failed ? 'Close and open the Clause Library again.' : allTotal ? 'Try a different search or filter.' : 'Add clauses in the Clause Library master first.'}</small>
                 </div>
               )}
