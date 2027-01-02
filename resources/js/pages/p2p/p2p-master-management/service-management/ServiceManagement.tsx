@@ -7,7 +7,7 @@ import {
   MkCount, MkSwitch, MkActions, MkAction, MasterIcon,
   type MasterColumn,
 } from '../../../../components/master-kit';
-import { ShimmerTable } from '../../../../components/ui/Shimmer';
+import { Shimmer } from '../../../../components/ui/Shimmer';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { useToast } from '../../../../contexts/ToastContext';
 import api from '../../../../api';
@@ -371,6 +371,8 @@ export default function ServiceManagement() {
     render: (r: ServiceRecord, i: number) => renderCell(c.key, r, start + i, { edit, map: openMap, toggle: toggleActive, busyCode: statusBusy }, segInfo),
   }));
 
+  const shimmerColumns: MasterColumn<number>[] = columns.map(c => ({ ...c, render: () => SHIMMER_CELLS[c.key as ColKey] }));
+
   return (
     <MasterPage className="svm-page">
       <MasterHeader
@@ -426,7 +428,13 @@ export default function ServiceManagement() {
 
         <MasterScrollArea>
           {loading ? (
-            <ShimmerTable rows={Math.max(1, Math.min(pageSize, rows.length || 8))} cols={columns.length} />
+            <MasterTable
+              columns={shimmerColumns}
+              rows={Array.from({ length: Math.min(pageSize, rows.length || 8) }, (_, i) => i)}
+              rowKey={i => i}
+              className="svm-tbl"
+              empty=""
+            />
           ) : rows.length === 0 ? (
             <MasterListEmpty icon={sub === 'all' ? tabIcon : SVC_ICONS[sub as keyof typeof SVC_ICONS]}
               title={filtering ? 'No services match these filters' : needle ? 'No services match your search' : `No ${curSubLabel.replace(/^All /, '').toLowerCase()} yet`}>
@@ -497,6 +505,34 @@ export default function ServiceManagement() {
     </MasterPage>
   );
 }
+
+const shimmerText = <MkStack><Shimmer width={76} height={12} /></MkStack>;
+const shimmerPill = <MkStack><Shimmer width={96} height={24} radius={999} /></MkStack>;
+const shimmerTag = <MkStack><Shimmer width={90} height={20} /></MkStack>;
+
+const SHIMMER_CELLS: Record<ColKey, ReactNode> = {
+  sr: <MkStack><Shimmer width={26} height={26} /></MkStack>,
+  code: <MkStack><Shimmer width={72} height={20} /><Shimmer width={56} height={10} /></MkStack>,
+  name: (
+    <div className="mk-entity">
+      <Shimmer width={32} height={32} radius={10} style={{ flexShrink: 0 }} />
+      <div className="mk-body"><Shimmer width="85%" height={12} /><Shimmer width="60%" height={10} /></div>
+    </div>
+  ),
+  desc: <div className="mk-body"><Shimmer width="95%" height={11} style={{ marginBottom: 5 }} /><Shimmer width="65%" height={11} /></div>,
+  kind: shimmerPill,
+  category: shimmerTag,
+  ctype: <MkStack><Shimmer width={90} height={20} /><Shimmer width={70} height={10} /></MkStack>,
+  hsn: <MkStack><Shimmer width={64} height={20} /></MkStack>,
+  provider: shimmerText,
+  segment: <MkStack><Shimmer width={90} height={24} /><Shimmer width={48} height={13} /><Shimmer width={104} height={24} radius={999} /></MkStack>,
+  delivery: shimmerText,
+  billing: shimmerText,
+  uom: <MkStack><Shimmer width={36} height={12} /></MkStack>,
+  condition: <MkStack><Shimmer width={62} height={24} radius={999} /></MkStack>,
+  mapped: <MkStack><Shimmer width={40} height={40} radius={10} /></MkStack>,
+  action: <MkActions><Shimmer width={40} height={40} radius={10} /><Shimmer width={40} height={40} radius={10} /><Shimmer width={44} height={24} radius={999} /></MkActions>,
+};
 
 type Actions = {
   edit: (r: ServiceRecord) => void;
