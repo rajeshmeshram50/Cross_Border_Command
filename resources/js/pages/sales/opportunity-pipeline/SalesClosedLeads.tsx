@@ -122,7 +122,7 @@ const UNSIGNED: Record<string, string> = {
   Recalled: 'Signed PI not available · signature request recalled',
 };
 const splitCode = (v: string): [string, string] => {
-  const m = v.match(/^(\S+)\s+[–—-]\s+(.+)$/);
+  const m = v.match(/^(.+?)\s+[–—]\s+(.+)$/) ?? v.match(/^(\S+)\s+-\s+(.+)$/);
   return m ? [m[1], m[2]] : ['', v];
 };
 
@@ -300,7 +300,7 @@ export default function SalesClosedLeads() {
     {
       key: 'log', label: 'Logistics Details', width: w(323, 264), align: 'left',
       render: r => (
-        <Tooltip label={logisticsTip(r)}><div><MkEntity icon={sv(P.truck, 16)} title={r.mode || '—'} fit>
+        <Tooltip label={logisticsTip(r)}><div className="so-log"><MkEntity icon={sv(P.truck, 16)} title={r.mode || '—'} fit>
           <MkRow>
             {!r.domestic && r.inco && <MkTag>{r.inco}</MkTag>}
             <MkLine teal icon={sv(P.shield, 11)}>Liability: {r.liability || '—'}</MkLine>
