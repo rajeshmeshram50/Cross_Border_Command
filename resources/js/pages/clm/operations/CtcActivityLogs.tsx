@@ -12,7 +12,7 @@ export type CtcLogApprover = { name?: string; role?: string; status?: string; ac
 
 type Tone = 't' | 'ok' | 'x' | 'am' | 'in' | 'vi';
 type TimelineEvent = { type?: string; text?: string | null; by?: string | null; at_iso?: string | null; at?: string | null; clarification_id?: number | null;
-  reminder_no?: number | null; reminded?: { name?: string | null; email?: string | null }[] };
+  reminder_no?: number | null; clarification_ids?: number[] | null; reminded?: { name?: string | null; email?: string | null }[] };
 type Entry = { at: Date; title: string; detail?: string; quote?: string; by: string; tone: Tone; icon: ReactNode };
 
 const svg = (d: ReactNode, w = 2.2) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
@@ -91,7 +91,10 @@ const talkOf = (events: TimelineEvent[]): Entry[] => {
     if (!at) return [];
     const make = (k: keyof typeof CAT, title: string, detail: string): Entry[] => [{ at, title, detail, quote: e.text || undefined, by: e.by || detail, tone: CAT[k].tone, icon: CAT[k].icon }];
     if (e.type === 'clarification') { const no = ++n; if (e.clarification_id) nums.set(e.clarification_id, no); return make('cq', `Clarification #${no} raised`, 'Internal approver'); }
-    if (e.type === 'response') { const no = e.clarification_id ? nums.get(e.clarification_id) : undefined; return make('rs', `Response${no ? ` to clarification #${no}` : ''}`, 'Drafter'); }
+    if (e.type === 'response') {
+      const nos = (e.clarification_ids?.length ? e.clarification_ids : e.clarification_id ? [e.clarification_id] : []).map(id => nums.get(id)).filter(Boolean);
+      return make('rs', `Response${nos.length ? ` to clarification${nos.length > 1 ? 's' : ''} ${nos.map(n => `#${n}`).join(', ')}` : ''}`, 'Drafter');
+    }
     if (e.type === 'note') return make('nt', 'Note shared with approvers', 'Visible to everyone');
     if (e.type === 'reminder') {
       const to = (e.reminded ?? []).map(x => x.name || x.email).filter(Boolean).join(', ');

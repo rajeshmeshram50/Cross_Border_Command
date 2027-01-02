@@ -329,10 +329,15 @@ class CtcContractController extends Controller
                 'by' => $a['name'], 'designation' => $a['designation'], 'department' => $a['department'], 'remark' => $a['remark'],
                 'at' => $a['acted_at'], 'at_iso' => $a['acted_at_iso']];
         }
+        $replyAt = [];
         foreach ($this->clarificationsOut($c) as $q) {
             $events[] = ['type' => 'clarification', 'v' => null, 'clarification_id' => $q['id'], 'text' => $q['query'], 'by' => $q['by'], 'remark' => null, 'at' => $q['date'], 'at_iso' => $q['date_iso']];
             if ($q['response'] !== '') {
-                $events[] = ['type' => 'response', 'v' => null, 'clarification_id' => $q['id'], 'text' => $q['response'], 'by' => $q['responded_by'], 'remark' => null, 'at' => $q['response_date'], 'at_iso' => $q['response_date_iso']];
+                // One reply sent to several open clarifications at once: one event, with every clarification it answers.
+                $same = implode('|', [$q['response'], $q['responded_by'] ?? '', $q['response_date'] ?? '']);
+                if (isset($replyAt[$same])) { $events[$replyAt[$same]]['clarification_ids'][] = $q['id']; continue; }
+                $replyAt[$same] = count($events);
+                $events[] = ['type' => 'response', 'v' => null, 'clarification_id' => $q['id'], 'clarification_ids' => [$q['id']], 'text' => $q['response'], 'by' => $q['responded_by'], 'remark' => null, 'at' => $q['response_date'], 'at_iso' => $q['response_date_iso']];
             }
         }
         foreach (array_values($c->signing_reminders ?? []) as $r) {
@@ -1858,6 +1863,8 @@ class CtcContractController extends Controller
         $drafter = $row->created_by_name ?? null;
 
         $msgs = [];
+        // One reply sent to several open clarifications at once is stored on each of them: show it once.
+        $replyAt = [];
         foreach ($clars as $i => $q) {
             $no   = $i + 1;
             $text = (string) $q['query'];
@@ -1877,12 +1884,21 @@ class CtcContractController extends Controller
                 'quote' => $parent ? preg_replace('/^Follow-up on #\d+:\s*/', '', (string) $parent['query']) : null,
             ];
             if ($q['response'] !== '') {
+                $answer = ['clarification_id' => $q['id'], 'clarification_no' => $no, 'follow_up_of_no' => $fuNo, 'quote' => $text,
+                    'asked_by' => $q['by'], 'asked_by_email' => $q['by_email'], 'resolved' => $q['resolved'], 'resolved_at' => $q['resolved_at'], 'resolved_by' => $q['resolved_by']];
+                $same = implode('|', [$q['response'], $q['responded_by'] ?? '', $q['response_date'] ?? '']);
+                if (isset($replyAt[$same])) {
+                    $msgs[$replyAt[$same]]['answers'][] = $answer;
+                    continue;
+                }
+                $replyAt[$same] = count($msgs);
                 $msgs[] = $common + [
                     'key' => 'r-' . ($q['id'] ?? $no), 'type' => 'response', 'role' => 'drafter',
                     'text' => $q['response'], 'by' => $q['responded_by'] ?: $drafter, 'by_email' => null,
                     'at' => $q['response_date'] ?? $q['date'], 'at_iso' => $q['response_date_iso'] ?? $q['date_iso'],
                     'resolved' => $q['resolved'], 'resolved_at' => $q['resolved_at'], 'resolved_by' => $q['resolved_by'],
                     'quote' => $text, 'asked_by' => $q['by'], 'asked_by_email' => $q['by_email'],
+                    'answers' => [$answer],
                 ];
             }
         }

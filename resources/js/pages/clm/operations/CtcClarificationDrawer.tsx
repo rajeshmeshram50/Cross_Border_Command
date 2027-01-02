@@ -95,6 +95,8 @@ type ApiMsg = {
   text: string; by?: string | null; at?: string | null; at_iso?: string | null; pending?: boolean; quote?: string | null;
   clarification_id?: number | null; clarification_no?: number; follow_up_of_no?: number | null;
   resolved?: boolean; asked_by?: string | null;
+  /** A reply sent once to several clarifications: every clarification it answers. */
+  answers?: { clarification_id?: number | null; clarification_no: number; follow_up_of_no?: number | null; quote?: string; asked_by?: string | null; resolved?: boolean }[];
 };
 type Feed = { msgs: ApiMsg[]; hasOlder: boolean; total: number };
 const msgsOf = (r: { data?: { data?: ApiMsg[]; meta?: { has_older?: boolean; total?: number } } }) =>
@@ -205,6 +207,19 @@ export default function CtcClarificationDrawer(p: CtcClarificationDrawerProps) {
     }
     const no = m.clarification_no ?? 0;
     const fuNo = m.follow_up_of_no ?? 0;
+    if (m.type === 'response' && (m.answers?.length ?? 0) > 1) {
+      const all = m.answers!;
+      const mineQ = mode === 'approver' ? all.filter(a => same(a.asked_by ?? '', me)) : [];
+      const open = mineQ.find(a => !a.resolved && a.clarification_id);
+      const nos = all.map(a => `#${a.clarification_no}`).join(', ');
+      return {
+        kind: 'msg', at, time: t.time, day: t.day, mine: mode === 'owner', who: mode === 'owner' ? 'You' : (m.by || drafter),
+        role: 'Drafter', tag: `${nos} · Response`, text: m.text,
+        resolved: (mineQ.length ? mineQ : all).every(a => !!a.resolved), resolveId: open ? Number(open.clarification_id) : undefined,
+        quoteHead: `Re: ${all.length} clarifications · ${nos}`,
+        quote: all.map(a => `#${a.clarification_no} ${a.asked_by || 'Approver'}: ${a.quote ?? ''}`).join(' · '),
+      };
+    }
     if (m.type === 'response') {
       const askedByMe = mode === 'approver' && same(m.asked_by ?? '', me);
       return {
