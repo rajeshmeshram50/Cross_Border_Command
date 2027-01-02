@@ -330,7 +330,7 @@ export default function AddNewLeadModal({ onClose, onSave }: {
                   <MasterPicker
                     single cards codeFirst options={customerOptions} selected={pickedId ? [pickedId] : []} onChange={v => void pickCustomer(v[0] ?? '')}
                     loading={!customers} disabled={fetching} placeholder="Select existing customer"
-                    groupTitle="Customers" noun="customer" searchPlaceholder="Search by name, code, category, country or contact…" menuStart menuMinWidth={720} pageSize={50}
+                    groupTitle="Customers" noun="customer" searchPlaceholder="Search by name, code, category, country or contact…" menuStart menuMinWidth={720} pageSize={50} menuClassName="so-anl-cust"
                   />
                 ), errors.customerName, fetching)}
               </div>
