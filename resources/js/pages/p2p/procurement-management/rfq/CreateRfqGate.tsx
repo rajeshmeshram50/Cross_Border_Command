@@ -120,7 +120,10 @@ export default function CreateRfqGate({ choice, onChoice, onType, onClose }: Pro
                 {typesOf(category, sub).flatMap((t, i) => [
                   // Freight sits second, and is not available yet.
                   linked && i === 1 && <MasterGateCard key="ffd" icon={MasterIcon.truck(null)} title="FFD / Transporter RFQ" desc="Freight forwarding, courier and transport services." cta="Coming Soon" disabled />,
-                  <MasterGateCard key={t} icon={TYPES[t].icon(null)} title={TYPES[t].title} desc={typeDesc(t)} cta="Continue" onSelect={() => open(choice, t)} />,
+                  // Goods are sourced before the deal is won, so a shipment takes service RFQs only.
+                  sub === 'shipment' && t === 'material'
+                    ? <MasterGateCard key={t} icon={TYPES[t].icon(null)} title={TYPES[t].title} desc="Not available with a Shipment ID. Create it with the Opportunity ID." cta="Not Available" disabled />
+                    : <MasterGateCard key={t} icon={TYPES[t].icon(null)} title={TYPES[t].title} desc={typeDesc(t)} cta="Continue" onSelect={() => open(choice, t)} />,
                 ])}
               </MasterGateCards>
             </>}
