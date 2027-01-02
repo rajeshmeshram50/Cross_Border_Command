@@ -4,7 +4,7 @@ import { useToast } from '../../../contexts/ToastContext';
 import { segmentLabel } from '../../../components/ui/SegmentBadge';
 import { ShimmerTableRows } from '../../../components/ui/Shimmer';
 import { ProductPicker, type ProductMappingOpt } from '../../p2p/p2p-master-management/supplier-management/supplier-map-kit';
-import { type BasicFormState, type ProductRow, type RemovedProduct, type Charges, CHARGE_FIELDS, chargesTotal, calcRow, isIntraState, splitTax, QTY_RATE_MAX, AMOUNT_MAX, TAX_PCT_MAX } from './qpiFormModel';
+import { type BasicFormState, type ProductRow, type RemovedProduct, type Charges, CHARGE_FIELDS, chargesTotal, calcRow, isIntraState, splitTax, QTY_RATE_MAX, AMOUNT_MAX } from './qpiFormModel';
 import { type MasterOpt, displayProductLabel, type ProductMasterRow } from './qpiMasters';
 import { MasterIcon, MkTag, MkPill, MkClip, MkEntity, MkLine, MkLineSep, MasterPopupEmpty, MasterFormGrid, MasterField, MasterInput, MkAction, MasterPopupButton } from '../../../components/master-kit';
 import { labelCode } from './QpiBasicForm';
@@ -238,6 +238,9 @@ export function ProductsStep(props: {
       });
     if (rows.length) setProducts(rows);
   }, [form.oppId, anyProductsLoading]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (isIntl && products.some(p => p.taxPct)) setProducts(products.map(p => (p.taxPct ? { ...p, taxPct: 0 } : p)));
+  }, [isIntl, products, setProducts]);
   const taxWord = isIntl ? 'Tax' : 'GST';
   const money = money2In(isIntl ? currencyCode(form.currency) : 'INR');
   const ccySign = ccySymbol(isIntl ? currencyCode(form.currency) : 'INR');
@@ -301,7 +304,7 @@ export function ProductsStep(props: {
     <>
       <div className="qpi-legend">
         <span className="qpi-legend__sw" />
-        Tinted cells are editable — quantity, product rate{isIntl && ' and tax %'}. Everything else is carried from the {form.oppId ? 'opportunity' : 'Product Master'} or calculated.
+        Tinted cells are editable — quantity and product rate. Everything else is carried from the {form.oppId ? 'opportunity' : 'Product Master'} or calculated.
       </div>
 
       <div className="qpi-products-wrap">
@@ -322,7 +325,7 @@ export function ProductsStep(props: {
               <th className="is-ed">Quantity</th>
               <th>UOM</th>
               <th className="is-ed">Product Rate<MkPill>Without {taxWord}</MkPill></th>
-              {PCT_HEAD[mode].map(h => <th key={h} className={isIntl ? 'is-ed' : undefined}>{h}</th>)}
+              {PCT_HEAD[mode].map(h => <th key={h}>{h}</th>)}
               {AMT_HEAD[mode].map(h => <th key={h}>{h}</th>)}
               <th>Product Rate<MkPill>With {taxWord}</MkPill></th>
               <th className="is-final">Total Product Amount<MkPill>With {taxWord}</MkPill></th>
@@ -344,9 +347,7 @@ export function ProductsStep(props: {
                 <NumCell value={draft.qty} placeholder="0" disabled={!picked} onChange={(qty) => setDraft({ ...draft, qty })} />
                 <td>{picked ? draftMaster?.uom || '—' : '—'}</td>
                 <NumCell value={draft.rate} placeholder="0.00" disabled={!picked} onChange={(rate) => setDraft({ ...draft, rate })} />
-                {isIntl
-                  ? <NumCell value={draft.taxPct} placeholder="0" disabled={!picked} max={TAX_PCT_MAX} onChange={(taxPct) => setDraft({ ...draft, taxPct })} />
-                  : draftTax.pct.map((v, i) => <td key={`p${i}`}>{picked ? `${v}%` : '—'}</td>)}
+                {draftTax.pct.map((v, i) => <td key={`p${i}`}>{picked ? `${v}%` : '—'}</td>)}
                 {draftTax.amt.map((v, i) => (picked ? <AmtCell key={`a${i}`} text={money(v)} /> : <td key={`a${i}`}>{NA}</td>))}
                 {picked ? <AmtCell text={money(calcRow(draft).rateWithTax)} /> : <td>{NA}</td>}
                 {picked ? <AmtCell className="is-cost" text={money(calcRow(draft).amount)} /> : <td className="is-cost">{NA}</td>}
@@ -364,9 +365,7 @@ export function ProductsStep(props: {
                   <NumCell value={p.qty} placeholder="0" onChange={(qty) => setLine(p.id, { qty })} />
                   <td>{m?.uom || '—'}</td>
                   <NumCell value={p.rate} placeholder="0.00" onChange={(rate) => setLine(p.id, { rate })} />
-                  {isIntl
-                    ? <NumCell value={p.taxPct} placeholder="0" max={TAX_PCT_MAX} onChange={(taxPct) => setLine(p.id, { taxPct })} />
-                    : t.pct.map((v, k) => <td key={`p${k}`}>{v}%</td>)}
+                  {t.pct.map((v, k) => <td key={`p${k}`}>{v}%</td>)}
                   {t.amt.map((v, k) => <AmtCell key={`a${k}`} text={money(v)} />)}
                   <AmtCell text={money(c.rateWithTax)} />
                   <AmtCell className="is-cost" text={money(c.amount)} />
