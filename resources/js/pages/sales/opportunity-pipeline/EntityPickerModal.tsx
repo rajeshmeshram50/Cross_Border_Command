@@ -18,7 +18,7 @@ export type PickerOption = {
   title: string;
   code?: string;
   meta?: { text?: string | null }[];
-  tag?: { label: string };
+  tag?: { label: string; className?: string };
 };
 
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any */

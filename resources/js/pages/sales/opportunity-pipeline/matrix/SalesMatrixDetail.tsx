@@ -514,7 +514,7 @@ export default function SalesMatrixDetail() {
         title: r.company,
         code: r.id,
         meta: [x.type || x.classification, [x.state, x.country].filter(Boolean).join(', '), x.contact].filter(Boolean).map(text => ({ text })),
-        tag: { label: domestic ? 'Domestic' : 'International' },
+        tag: { label: domestic ? 'Domestic' : 'International', className: domestic ? 'so-epk-type' : 'so-epk-type is-intl' },
       });
     }
     return out;
