@@ -261,7 +261,20 @@ export default function Tooltip({
 
   useEffect(() => () => {
     if (showTimer.current) window.clearTimeout(showTimer.current);
+    if (hideTimer.current) window.clearTimeout(hideTimer.current);
   }, []);
+
+  /* A short wait before hiding, cancelled when the pointer comes back. A button that lifts on hover, or a pointer on
+     its edge, fires leave -> enter in a tight loop; hiding at once made the tooltip blink, the wait absorbs it. */
+  const scheduleHide = (ms = 90) => {
+    if (hideTimer.current) window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => { hideTimer.current = null; setOpen(false); }, ms) as unknown as number;
+  };
+  const hideNow = () => {
+    if (showTimer.current) window.clearTimeout(showTimer.current);
+    if (hideTimer.current) { window.clearTimeout(hideTimer.current); hideTimer.current = null; }
+    setOpen(false);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -270,7 +283,7 @@ export default function Tooltip({
       if (!t) return;
       if (triggerRef.current?.contains(t)) return;
       if (tipRef.current?.contains(t)) return;
-      setOpen(false);
+      if (!hideTimer.current) scheduleHide();
     };
     document.addEventListener('mouseover', elsewhere, true);
     return () => document.removeEventListener('mouseover', elsewhere, true);
@@ -281,20 +294,18 @@ export default function Tooltip({
   }
 
   const onEnter = () => {
+    if (hideTimer.current) { window.clearTimeout(hideTimer.current); hideTimer.current = null; }
+    if (open) return;
     if (showTimer.current) window.clearTimeout(showTimer.current);
     showTimer.current = window.setTimeout(() => setOpen(true), delay) as unknown as number;
   };
   const onLeave = () => {
     if (showTimer.current) window.clearTimeout(showTimer.current);
 
-    if (scrollable) {
-      hideTimer.current = window.setTimeout(() => setOpen(false), 160) as unknown as number;
-      return;
-    }
-    setOpen(false);
+    scheduleHide(scrollable ? 160 : 90);
   };
   const keepOpen = () => {
-    if (hideTimer.current) window.clearTimeout(hideTimer.current);
+    if (hideTimer.current) { window.clearTimeout(hideTimer.current); hideTimer.current = null; }
   };
 
   const childProps = (children as any).props ?? {};
@@ -331,7 +342,7 @@ export default function Tooltip({
 
     onClick: (e: any) => {
       childProps.onClick?.(e);
-      onLeave();
+      hideNow();
     },
     'aria-label': childProps['aria-label'] ?? (typeof label === 'string' ? label : undefined),
   } as any);

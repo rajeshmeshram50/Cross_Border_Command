@@ -361,7 +361,7 @@ span.mk-count:hover { transform: none; filter: none; }
 
 /* The lifted buttons rise 1px on hover; while lifted, this invisible strip fills the 1px gap under them,
    so the hover area's bottom edge stays put and a cursor resting there cannot flicker the hover on and off. */
-.mk-act:is(.mk-act--soft, .has-label):hover:not(:disabled)::after { content: ''; position: absolute; inset: 0 0 -1px; }
+.mk-act:is(.mk-act--soft, .has-label):hover:not(:disabled)::after { content: ''; position: absolute; inset: 0 0 -3px; }
 
 .mk-act:disabled { opacity: .55; cursor: default; }
 /* Not allowed for this row, but still clickable so it can say why. */

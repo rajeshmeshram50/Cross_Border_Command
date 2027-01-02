@@ -195,3 +195,9 @@ textarea.mk-scrollbar::-webkit-scrollbar-track { margin: 10px 0; }
 /* ── Sourcing Target Management (mk-stm) ── */
 .mk-stm { --mk-stm-ink: #0c2c3a; --mk-stm-sub: #64748b; --mk-stm-off: #94a3b8; --mk-stm-line: #e3f1f5; --mk-stm-tile-sh: 0 6px 12px -6px rgba(8, 145, 178, .75), inset 0 1px 0 rgba(255, 255, 255, .3); --mk-stm-solid: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); }
 [data-bs-theme="dark"] .mk-stm { --mk-stm-ink: #e2e8f0; --mk-stm-sub: #94a3b8; --mk-stm-line: var(--mk-d-line); --mk-stm-solid: linear-gradient(135deg, #0b4f63, var(--mk-teal-700) 55%, var(--mk-teal-600)); }
+
+/* Kit buttons lift 1-1.5px on hover. Without this, a pointer on the bottom edge or a corner falls off the lifted button,
+   the hover drops, the button comes back under the pointer and hovers again: the button and its tooltip blink.
+   An invisible strip under the hovered button keeps the pointer on it while it is lifted. */
+:where(.mk-strip__btn, .mk-fx-fbtn.primary, .mk-fx-fb.is-pri, .mk-pop-btn--primary, .mk-pop-act, button.mk-badge--solid, button.mk-badge--teal, .mk-filecell__b, .mk-pill-btn, button.mk-count, .mk-vw-more):hover:not(:disabled) { position: relative; }
+:where(.mk-strip__btn, .mk-fx-fbtn.primary, .mk-fx-fb.is-pri, .mk-pop-btn--primary, .mk-pop-act, button.mk-badge--solid, button.mk-badge--teal, .mk-filecell__b, .mk-pill-btn, button.mk-count, .mk-vw-more):hover:not(:disabled)::after { content: ''; position: absolute; inset: 0 0 -3px; }
