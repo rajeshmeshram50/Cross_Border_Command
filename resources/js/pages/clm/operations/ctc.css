@@ -1563,3 +1563,7 @@ body:has(.ctc-form) .mk-pop-ov:not([style*="z-index"]) { z-index: 9100; }
 /* View Contract: Close at the kit button weight, as Print / PDF next to it (the shared preview sets 700). */
 .mk-pop.cdpv.cdpv--ctc .mk-pop-btn--ghost { font-weight: 800; }
 .aws-kit.mk-std .mk-tab { height: 40px; }
+/* Stage 1 step cards: the Completed / Current badge 20px high, 9px capitals at 700, with 8px clear above it
+   (it overhangs the card top by 8px, so the row is pushed down by 8px). */
+.cfp-subs { padding-top: 8px; }
+.cfp-sub__flag { height: 20px; padding: 0 10px; font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
