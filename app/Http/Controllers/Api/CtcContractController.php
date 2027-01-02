@@ -571,8 +571,44 @@ class CtcContractController extends Controller
             if ($type === '') return $cp;
             if (($id === null || $id === '') && ($dbId === null || $dbId === '')) return $cp;
             $live = $this->liveParty($type, $id, (int) $c->client_id, $dbId, $c->branch_id);
-            return $live ? array_merge($cp, $live) : $cp;
+            $cp = $live ? array_merge($cp, $live) : $cp;
+            // CS-4265: until it goes for signature, the chosen contact person reads from the master as it is now
+            // (an email changed after a rejection is the one the signing request uses).
+            if ((int) $c->stage < 3) $cp = array_merge($cp, $this->liveContact($type, $id, (int) $c->client_id, $dbId, $c->branch_id, $cp));
+            return $cp;
         }, $cps);
+    }
+
+    /** The stored contact person as the party's address rows hold it now: matched by name, else by the stored email. */
+    private function liveContact(string $type, $id, int $clientId, $dbId, $branchId, array $cp): array
+    {
+        $name  = mb_strtolower(trim((string) ($cp['contact_name'] ?? '')));
+        $email = mb_strtolower(trim((string) ($cp['contact_email'] ?? '')));
+        if ($name === '' && $email === '') return [];
+        $vendor = $type === 'supplier' || $type === 'vendor';
+        if ($vendor) {
+            $row = $this->partyByRef(\App\Models\Vendor::where('client_id', $clientId)->with('addresses'), $id, 'vendor_code', $dbId, $branchId);
+        } elseif (in_array($type, ['buyer', 'customer', 'consignee'], true)) {
+            $consignee = $type === 'consignee';
+            $q = ($consignee ? \App\Models\Consignee::query() : \App\Models\Customer::query())->where('client_id', $clientId)->with('addresses');
+            $row = $this->partyByRef($q, $id, $consignee ? 'consignee_code' : 'customer_code', $dbId, $branchId);
+        } else {
+            return [];
+        }
+        if (!$row) return [];
+        $contacts = collect($row->addresses ?? [])->map(fn ($a) => $vendor
+            ? ['name' => $a->contact_name, 'email' => $a->email, 'phone' => $a->contact_no, 'designation' => $a->designation]
+            : ['name' => $a->cp_name, 'email' => $a->cp_email, 'phone' => $a->cp_contact, 'designation' => $a->cp_designation]);
+        $low = fn ($v) => mb_strtolower(trim((string) $v));
+        $hit = ($name !== '' ? $contacts->first(fn ($x) => $low($x['name']) === $name) : null)
+            ?? ($email !== '' ? $contacts->first(fn ($x) => $low($x['email']) === $email) : null);
+        if (!$hit) return [];
+        return [
+            'contact_name'        => (string) ($hit['name'] ?: ($cp['contact_name'] ?? '')),
+            'contact_email'       => $hit['email'] !== null && $hit['email'] !== '' ? (string) $hit['email'] : ($cp['contact_email'] ?? null),
+            'contact_phone'       => $hit['phone'] !== null && $hit['phone'] !== '' ? (string) $hit['phone'] : ($cp['contact_phone'] ?? null),
+            'contact_designation' => $hit['designation'] !== null && $hit['designation'] !== '' ? (string) $hit['designation'] : ($cp['contact_designation'] ?? null),
+        ];
     }
 
     private function resolvePartyRow($q, $id, string $codeCol, $branchId = null)
