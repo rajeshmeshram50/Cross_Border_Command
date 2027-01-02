@@ -9,6 +9,7 @@ import { VaultCheck } from '../../../components/evidence-vault/VaultDealDocs';
 import Tooltip from '../../../components/ui/Tooltip';
 import { formatDmy } from '../../../utils/formatDmy';
 import { lazyPage } from '../../../utils/lazyPage';
+import { mailComposeLink } from '../core-masters/partyOrigin';
 import { encodeOppId, encodeStage } from '../../../utils/oppCrypto';
 import {
   MasterCheck, MasterDateField, MasterField, MasterFieldNote, MasterFilterButton, MasterFilterChip, MasterFilterChips, MasterFilterDrawer,
@@ -648,10 +649,10 @@ export default function SalesLeadWorksheet() {
     },
     {
       key: 'contact', label: 'Contact Details', width: 184, align: 'left',
-      render: l => (l.type === 'Manual' || (!l.phone && !l.email) ? <MkDash /> : (
+      render: l => (!l.phone && !l.email ? <MkDash /> : (
         <div className="so-slw-contact">
           {l.phone && <MkLine icon={<span className="so-slw-cyan">{I.phone(12)}</span>} title={l.phone}><span className="tnc-kit"><a className="tnc-txt" href={`tel:${l.phone}`} onClick={e => e.stopPropagation()}>{l.phone}</a></span></MkLine>}
-          {l.email && <MkLine icon={<span className="so-slw-cyan">{MAIL_ICON}</span>}><span className="tnc-kit so-slw-one-line-box"><Tooltip label={l.email}><a className="tnc-txt so-slw-one-line-text" href={`mailto:${l.email}`} onClick={e => e.stopPropagation()}>{l.email}</a></Tooltip></span></MkLine>}
+          {l.email && <MkLine icon={<span className="so-slw-cyan">{MAIL_ICON}</span>}><span className="tnc-kit so-slw-one-line-box"><Tooltip label={l.email}><a className="tnc-txt so-slw-one-line-text" {...mailComposeLink(l.email)} onClick={e => e.stopPropagation()}>{l.email}</a></Tooltip></span></MkLine>}
         </div>
       )),
     },
