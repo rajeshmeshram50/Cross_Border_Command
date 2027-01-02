@@ -135,7 +135,7 @@ export function MasterDatePicker({
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
     // Close if the user scrolls any ancestor (modal body, page, etc.) so the
     // portalled popup doesn't float in a stale position.
-    const onScroll = () => setOpen(false);
+    const onScroll = (e: Event) => { if (!popupRef.current?.contains(e.target as Node)) setOpen(false); };
     // Capture phase: modal wrappers often stopPropagation on mousedown to
     // avoid backdrop-close, which (in React 17+) also blocks the native event
     // from reaching a bubble-phase document listener — leaving this picker
@@ -297,6 +297,7 @@ export function MasterDatePicker({
             minWidth: Math.max(240, popupPos.width),
             maxHeight: popupPos.maxHeight,
             overflowY: 'auto',
+            overscrollBehavior: 'contain',
             backgroundColor: '#ffffff',
             backgroundImage: 'none',
             opacity: 1,
