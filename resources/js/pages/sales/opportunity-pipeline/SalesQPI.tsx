@@ -15,7 +15,6 @@ import {
 import { sv, P } from '../core-masters/PartyListKit';
 import VaultDeclineReason from '../../../components/evidence-vault/VaultDeclineReason';
 import { VAULT_ICON } from '../../../components/evidence-vault/vaultIcons';
-import DeleteConfirmModal from '../../../components/ui/DeleteConfirmModal';
 import VaultTrackTimeline from '../../../components/evidence-vault/VaultTrackTimeline';
 import { isResend } from '../../../components/evidence-vault/VaultDealDocs';
 import type { VaultShipmentDoc } from '../../../components/evidence-vault/vaultTypes';
@@ -307,32 +306,6 @@ export default function SalesQPI() {
     setMailFor(null);
   };
 
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: SalesDocKind; id: number; code: string } | null>(null);
-  const [deleting, setDeleting] = useState(false);
-
-  const onConfirmDelete = async () => {
-    if (!deleteTarget || deleting) return;
-    setDeleting(true);
-    try {
-      const url = deleteTarget.kind === 'quotation'
-        ? `/sales/quotations/${deleteTarget.id}`
-        : `/sales/proforma-invoices/${deleteTarget.id}`;
-      await api.delete(url);
-      toast.success(
-        deleteTarget.kind === 'quotation' ? 'Quotation cancelled' : 'PI cancelled',
-        `${deleteTarget.code} has been moved to cancelled status.`,
-      );
-      if (deleteTarget.kind === 'quotation') reloadQuotations();
-      else reloadPis();
-      setDeleteTarget(null);
-    } catch (e: any) {
-      const msg = e?.response?.data?.message ?? 'Could not cancel this record.';
-      toast.error('Delete failed', String(msg));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   const [syncingKeys, setSyncingKeys] = useState<Set<string>>(new Set());
   const syncRow = async (kind: SalesDocKind, id: number | undefined, code: string) => {
     if (!id) { toast.error('Cannot sync', 'This record has no server id yet.'); return; }
@@ -444,7 +417,7 @@ export default function SalesQPI() {
       render: r => <QpiCreator name={r.createdBy} sub={creatorSub(r)} />,
     },
     {
-      key: 'act', label: 'Action', width: 244,
+      key: 'act', label: 'Action', width: 198,
       render: r => {
         const readOnly = r.canModify === false;
         const converted = r.status === 'converted_to_pi';
@@ -463,10 +436,6 @@ export default function SalesQPI() {
         const cool = r.id ? cooldownLeft('quotation', r.id) : 0;
         const sending = isEmailing('quotation', r.id);
         const mailTip = readOnly ? READ_ONLY_HINT : sending ? 'Sending…' : cool > 0 ? `Please wait ${cool}s (max 3 per minute)` : 'Send Quotation via Email';
-        const delTip = readOnly ? READ_ONLY_HINT
-          : converted ? `Converted to ${toPi} — cannot be deleted`
-          : signed ? 'Signed quotation cannot be deleted'
-          : 'Delete Quotation';
         return (
           <MkActions>
             <MkAction soft icon={sv(QPI_ICO.convert, 15)} label={convertTip} disabled={readOnly} busy={convertingId === r.id} locked={converted || !!hasPi}
@@ -480,11 +449,6 @@ export default function SalesQPI() {
               }} />
             <MkAction soft icon={MasterIcon.mail(15)} label={mailTip} disabled={readOnly} busy={sending} locked={cool > 0}
               onClick={() => openMail('quotation', r, r.qtNo)} />
-            <MkAction soft icon={MasterIcon.trashBin(15, 2.2)} label={delTip} disabled={readOnly} locked={converted || signed}
-              onClick={() => {
-                if (converted || signed) { toast.error('Locked', delTip); return; }
-                if (r.id) setDeleteTarget({ kind: 'quotation', id: r.id, code: r.qtNo });
-              }} />
             <QpiMoreAct onOpen={(rect) => setQtMenuFor(prev => (prev?.id === r.qtNo ? null : { id: r.qtNo, rect, payload: piPayloadFromQuotation(r) }))} />
           </MkActions>
         );
@@ -723,23 +687,6 @@ export default function SalesQPI() {
             onResend={isResend(trackerFor.doc) ? () => { setTrackerFor(null); openSign(trackerFor.row); } : undefined}
           />
         )}
-
-        <DeleteConfirmModal
-          open={!!deleteTarget}
-          title={deleteTarget?.kind === 'pi' ? 'Cancel Proforma Invoice' : 'Cancel Quotation'}
-          itemName={deleteTarget?.code}
-          actionVerb="Cancel"
-          confirmLabel="Delete"
-          confirmingLabel="Deleting..."
-          subMessage={
-            deleteTarget?.kind === 'pi'
-              ? 'The PI will be marked as cancelled. The record stays in the system for audit but is no longer active.'
-              : 'The quotation will be marked as cancelled. The record stays in the system for audit but is no longer active.'
-          }
-          loading={deleting}
-          onClose={() => { if (!deleting) setDeleteTarget(null); }}
-          onConfirm={onConfirmDelete}
-        />
 
         <ConvertToPiModal
           open={!!convertTarget}
