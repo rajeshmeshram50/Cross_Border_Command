@@ -182,6 +182,19 @@ html .smd-soon-tabs em { width: 16px; height: 16px; display: grid; place-items: 
   html .smd-doc__t b { font-size: 11px; }
   html .smd-split { grid-template-columns: 1fr; }
 }
+@media (min-width: 821px) and (max-width: 1080px) {
+  html .smd-doc .smd-doc__hd { gap: 4px; }
+  html .smd-doc:not(.is-none) .smd-doc__ic { display: none; }
+  html .smd-doc .smd-doc__ring { flex-basis: 30px; height: 30px; }
+  html .smd-doc .smd-doc__ring b { font-size: 7px; }
+  html .smd-doc .smd-doc__t b { font-size: 10px; overflow-wrap: anywhere; }
+  html .smd-doc .smd-doc__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  html .smd-doc .smd-doc__row > :only-child, html .smd-doc .smd-doc__row .mk-pill { grid-column: 1 / -1; }
+  html .smd-doc .smd-doc__end { display: contents; }
+  html .smd-doc .smd-doc__row .mk-pill { justify-self: start; max-width: 100%; }
+  html .smd-doc .smd-doc__go { grid-row: 1; grid-column: 2; }
+}
+@media (min-width: 821px) and (max-width: 890px) { html .smd-doc .smd-doc__row .mk-pill { padding-inline: 6px; gap: 4px; font-size: 9px; } }
 @media (max-width: 1400px) { html .smd-soon-tabs em { display: none; } }
 html[data-bs-theme="dark"] .smd-root { background: radial-gradient(ellipse at 12% 0%, rgba(34, 211, 238, .1), transparent 45%), #0b171e; color: #cbd5e1; }
 html[data-bs-theme="dark"] :is(.smd-root, .smd-root *:not(.mk-scrollbar)) { scrollbar-color: rgba(34, 211, 238, .3) transparent; }
