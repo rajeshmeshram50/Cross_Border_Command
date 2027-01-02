@@ -67,7 +67,7 @@ export default function ClosedLeadVault({ lead, onClose }: { lead: ClosedLead; o
     return (
       <LeadEvidenceVaultModal key={`${target.ownerType}:${target.db_id}`} readOnly oppId={lead.oppId} scopeCustomerId={ids.customer} target={target}
         refs={picked ? [...refs, { label: 'Consignee', value: picked.company, chip: picked.id }] : refs}
-        onBack={() => (picked ? setPicked(null) : setView('party'))} onClose={onClose} />
+        onBack={picked ? () => setPicked(null) : undefined} onClose={onClose} />
     );
   }
   if (view === 'consignees' && ids.customer) {

@@ -166,7 +166,7 @@ export default function LeadEvidenceVaultModal({ target, oppId, refs, scopeCusto
             <VaultDocTable rows={[]} authorityLabel="Issuing Authority" renderActions={actions} skeleton={cols => <LeadTableSkeleton columns={cols.map(c => (c.key === 'name' ? { ...c, key: 'doc' } : c))} rows={5} />} />
           ) : (
             <VaultDocTable alwaysFooter key={`${tab}:${needle}`} rows={rows} authorityLabel="Issuing Authority" renderActions={actions}
-              onDownload={d => void downloadFile(d.attachment_url, d.attachment || undefined)}
+              onDownload={d => downloadFile(d.attachment_url, d.attachment || undefined)}
               empty={<VaultEmpty title={needle ? `No documents match “${q.trim()}”` : 'No documents in this category yet'} />} />
           )}
         </VaultDocSection>

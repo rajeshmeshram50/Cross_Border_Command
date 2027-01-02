@@ -278,7 +278,7 @@ export default function SalesClosedLeads() {
     { key: 'sr', label: 'Sr. No', width: 67, render: (_, i) => <MkSr n={start + i + 1} /> },
     { key: 'ship', label: 'Shipment ID', width: w(99, 107), render: r => <MkCode code={r.shipment} date={r.shipmentDate} dateTitle="Shipment date" /> },
     { key: 'opp', label: 'Opportunity ID', width: 115, render: r => <MkCode code={r.oppId} date={r.oppDate} dateTitle="Opportunity date" /> },
-    { key: 'pi', label: 'PI Number', width: w(136, 137), render: r => <MkCode code={r.piNo} date={r.piDate} dateTitle="PI date" /> },
+    { key: 'pi', label: 'PI Number', width: w(136, 137), render: r => (r.piNo ? <MkCode code={r.piNo} date={r.piDate} dateTitle="PI date" /> : <MkDash />) },
     { key: 'cust', label: 'Customer', width: w(326, 290), align: 'left', render: r => <QpiParty icon={MasterIcon.user(16)} name={r.customer.name} code={r.customer.code} place={r.customer.place} /> },
     { key: 'cons', label: 'Consignee', width: w(366, 322), align: 'left', render: r => <QpiParty icon={MasterIcon.home(16)} name={r.consignee.name} code={r.consignee.code} place={r.consignee.place} /> },
     {

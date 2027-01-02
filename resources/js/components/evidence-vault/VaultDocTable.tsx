@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { MasterTable, type MasterColumn } from '../master-kit/MasterTable';
 import { MkBadge, MkCode, MkDash, MkFile, MkEntity, MkLine, MkPill, MkSr } from '../master-kit/MasterCells';
 import TableFooter from '../ui/TableFooter';
@@ -83,12 +83,23 @@ export function VaultDocTable({ rows, authorityLabel, renderActions, onDownload,
   rows: VaultDoc[];
   authorityLabel: string;
   renderActions: (doc: VaultDoc) => ReactNode;
-  onDownload?: (doc: VaultDoc) => void;
+  onDownload?: (doc: VaultDoc) => Promise<void>;
   empty?: ReactNode;
   alwaysFooter?: boolean;
   skeleton?: (columns: MasterColumn<VaultDoc>[]) => ReactNode;
 }) {
   const [page, setPage] = useState(1);
+  const [saving, setSaving] = useState<ReadonlySet<VaultDoc>>(new Set());
+  const running = useRef(new Set<VaultDoc>());
+  const download = async (d: VaultDoc) => {
+    if (!onDownload || running.current.has(d)) return;
+    running.current.add(d);
+    setSaving(prev => new Set(prev).add(d));
+    try { await onDownload(d); } finally {
+      running.current.delete(d);
+      setSaving(prev => { const next = new Set(prev); next.delete(d); return next; });
+    }
+  };
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const cur = Math.min(page, pages);
   const start = (cur - 1) * PAGE_SIZE;
@@ -103,7 +114,7 @@ export function VaultDocTable({ rows, authorityLabel, renderActions, onDownload,
     { key: 'expiry', label: 'Expiry', width: 84, render: d => <ExpiryCell date={d.expiry_date} /> },
     { key: 'req', label: 'Required Status', width: 128, render: d => <VaultReqPill doc={d} /> },
     { key: 'file', label: 'Attachment', width: 200, render: d => (onDownload && d.attachment_url
-      ? <MkFile name={vaultFileName(d)} onView={() => window.open(d.attachment_url!, '_blank', 'noopener')} onDownload={() => onDownload(d)} />
+      ? <MkFile name={vaultFileName(d)} onView={() => window.open(d.attachment_url!, '_blank', 'noopener')} busy={saving.has(d) ? 'download' : null} disabled={saving.has(d)} onDownload={() => void download(d)} />
       : <MkFile name={vaultFileName(d)} url={d.attachment_url} none="Not uploaded" />) },
     { key: 'status', label: 'Status', width: 90, render: d => <VaultStatusPill doc={d} /> },
     { key: 'acts', label: 'Actions', width: 112, render: renderActions },
