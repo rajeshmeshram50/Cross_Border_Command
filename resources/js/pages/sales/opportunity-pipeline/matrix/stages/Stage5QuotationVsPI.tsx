@@ -26,6 +26,7 @@ import { LeadTableSkeleton, isSameParty, svg } from '../../leadMeta';
 import { useDocEmail, useSignerReminder } from '../../salesDocHooks';
 import { signFileStem } from '../../../../../components/evidence-vault/vaultSignActions';
 import { saveBlob } from '../../../../../utils/downloadFile';
+import { Shimmer } from '../../../../../components/ui/Shimmer';
 import type { QpiMailTarget } from '../../QpiMailPicker';
 import '../../salesOpportunities.css';
 
@@ -121,7 +122,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
   const [mailFor, setMailFor] = useState<QpiMailTarget | null>(null);
   const remindSigner = useSignerReminder();
   const [convertTarget, setConvertTarget] = useState<QuotationRow | null>(null);
-  const [convertPreviewCode, setConvertPreviewCode] = useState<string | null>(null);
+  const [convertPreviewCode, setConvertPreviewCode] = useState<string | null | undefined>(undefined);
   const [converting, setConverting] = useState(false);
   const [convertBlocked, setConvertBlocked] = useState<{ fromQt: string; pi: PIRow } | null>(null);
   const [advancing, setAdvancing] = useState(false);
@@ -268,7 +269,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
       return;
     }
     setConvertTarget(q);
-    setConvertPreviewCode(null);
+    setConvertPreviewCode(undefined);
     api.get('/sales/proforma-invoices/preview-code')
       .then(({ data }) => setConvertPreviewCode(data?.data?.code ?? null))
       .catch(() => setConvertPreviewCode(null));
@@ -935,7 +936,7 @@ export function DealWonPopup({ header, pi, onClose, onConfirm, onFinish }: {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [sig, setSig] = useState<string | null | undefined>(undefined);
-  const [ownerRole, setOwnerRole] = useState('');
+  const [ownerRole, setOwnerRole] = useState<string | undefined>(header.salespersonId ? undefined : '');
 
   useEffect(() => {
     if (!header.salespersonId) return;
@@ -945,7 +946,7 @@ export function DealWonPopup({ header, pi, onClose, onConfirm, onFinish }: {
         const mine = (data.data ?? []).find(p => p.salesperson_id === header.salespersonId);
         if (live) setOwnerRole(mine?.primary_role || mine?.designation || '');
       })
-      .catch(() => {});
+      .catch(() => { if (live) setOwnerRole(''); });
     return () => { live = false; };
   }, [header.salespersonId]);
 
@@ -1003,10 +1004,10 @@ export function DealWonPopup({ header, pi, onClose, onConfirm, onFinish }: {
         <InfoGrid>
           <InfoItem label="Opportunity"><MkTwoLine title={header.oppId} sub={header.oppDate} /></InfoItem>
           <InfoItem label="Customer"><MkTwoLine title={<MkClip text={pi.customer?.company_name ?? header.customer} max={30} />} sub={pi.customer?.customer_code ?? undefined} /></InfoItem>
-          <InfoItem label="Assigned To"><MkTwoLine title={header.salespersonName || 'Unassigned'} sub={ownerRole || undefined} /></InfoItem>
+          <InfoItem label="Assigned To"><MkTwoLine title={header.salespersonName || 'Unassigned'} sub={ownerRole === undefined ? <Shimmer width={96} height={10} radius={5} /> : ownerRole || undefined} /></InfoItem>
           <InfoItem label="Proforma Invoice"><MkTwoLine title={code} sub={[fmtDate(pi.created_at), source].filter(Boolean).join(' · ')} /></InfoItem>
           <InfoItem label="PI Amount"><MkTwoLine title={amount} sub={titleCase(pi.doc_type)} /></InfoItem>
-          <InfoItem label="PI Signing Status">{sig === undefined ? 'Checking…' : sig === null ? 'Could not check' : <MkPill dot tone={sigTone(sig)}>{sigLabel(sig)}</MkPill>}</InfoItem>
+          <InfoItem label="PI Signing Status">{sig === undefined ? <Shimmer width={76} height={24} radius={12} /> : sig === null ? 'Could not check' : <MkPill dot tone={sigTone(sig)}>{sigLabel(sig)}</MkPill>}</InfoItem>
         </InfoGrid>
         {typeof sig === 'string' && sig !== 'completed' && (
           <div className="so-won-note">{MasterIcon.info(14)}<span>{code} is <b>{sigLabel(sig).toLowerCase()}</b> for signature. You can still mark the deal as won — the signing status stays on the PI.</span></div>

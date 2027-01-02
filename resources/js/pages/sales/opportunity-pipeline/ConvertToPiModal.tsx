@@ -4,6 +4,7 @@ import {
   MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote, MasterPopupInfo, MasterPopupInfoItem,
   MasterPrevGroup, MasterPrevCell, MasterCheck, MasterIcon,
 } from '../../../components/master-kit';
+import { Shimmer } from '../../../components/ui/Shimmer';
 import './convertToPi.css';
 
 export const CONVERT_ICON = <><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></>;
@@ -20,7 +21,7 @@ export type ConvertToPiModalProps = {
   quotationId?: number | null;
   fromQuotation: string;
   quotationDate?: string;
-  newPiCode: string | null;
+  newPiCode: string | null | undefined;
   piDate: string;
   quotationValue: string;
   opp?: { code: string; date?: string } | null;
@@ -42,7 +43,7 @@ function ConvertPopup({
   opp, customer, consignee, docType, currency, converting, onCancel, onConfirm,
 }: ConvertToPiModalProps) {
   const [ok, setOk] = useState(false);
-  const [lines, setLines] = useState<number | null>(null);
+  const [lines, setLines] = useState<number | null | undefined>(undefined);
 
   useEffect(() => {
     if (!quotationId) return;
@@ -53,6 +54,7 @@ function ConvertPopup({
     return () => { alive = false; };
   }, [quotationId]);
 
+  const codeLoading = newPiCode === undefined;
   const piCode = newPiCode ?? 'Auto-generated';
   const domestic = String(docType ?? '').trim() === 'Domestic';
 
@@ -64,9 +66,9 @@ function ConvertPopup({
       busy={converting}
       icon={ico(CONVERT_ICON)}
       title={`Convert Quotation to PI · ${fromQuotation || '—'}`}
-      sub={`Create proforma invoice ${piCode} — customer, products, pricing & terms carry over.`}
+      sub={`Create proforma invoice${codeLoading ? '' : ` ${piCode}`} — customer, products, pricing & terms carry over.`}
       onClose={onCancel}
-      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Converts to <b>{piCode}</b></MasterPopupNote>}
+      footerStart={<MasterPopupNote icon={MasterIcon.info()}>Converts to {codeLoading ? <Shimmer width={86} height={10} radius={5} /> : <b>{piCode}</b>}</MasterPopupNote>}
       footer={(
         <>
           <MasterPopupButton onClick={onCancel}>Cancel</MasterPopupButton>
@@ -88,7 +90,7 @@ function ConvertPopup({
               <span className="cv2pi-arr">{ico(ARROW, 2.4)}</span>
               <div className="cv2pi-doc is-pi">
                 <small>Proforma Invoice</small>
-                <b title={piCode}>{piCode}</b>
+                {codeLoading ? <Shimmer width={120} height={17} radius={6} /> : <b title={piCode}>{piCode}</b>}
                 <span>Draft · {piDate}</span>
               </div>
             </div>
@@ -97,7 +99,7 @@ function ConvertPopup({
               <MasterPrevCell label="Customer" value={customer?.name} node={two(customer?.name, customer?.code)} />
               <MasterPrevCell label="Consignee" value={consignee?.name} node={two(consignee?.name, consignee?.code)} />
               <MasterPrevCell label="Document Type" value={domestic ? 'Domestic' : 'International'} node={two(domestic ? 'Domestic' : 'International', currency || (domestic ? 'INR' : undefined))} />
-              <MasterPrevCell label="Products" value={lines == null ? undefined : String(lines)} node={two(lines == null ? 'Loading…' : String(lines), 'line items')} />
+              <MasterPrevCell label="Products" value={lines == null ? undefined : String(lines)} node={lines === undefined ? <Shimmer width={70} height={14} radius={5} /> : two(lines === null ? '—' : String(lines), 'line items')} />
               <MasterPrevCell label="Grand Total" value={quotationValue} node={two(quotationValue, 'carried to PI')} />
             </MasterPrevGroup>
             <div className="cv2pi-ok">

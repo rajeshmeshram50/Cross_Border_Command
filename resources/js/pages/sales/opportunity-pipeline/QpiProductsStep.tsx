@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../../api';
-import { useToast } from '../../../contexts/ToastContext';
 import { segmentLabel } from '../../../components/ui/SegmentBadge';
 import { ShimmerTableRows } from '../../../components/ui/Shimmer';
 import { ProductPicker, type ProductMappingOpt } from '../../p2p/p2p-master-management/supplier-management/supplier-map-kit';
@@ -92,7 +91,6 @@ export function ProductsStep(props: {
 }) {
   const { form, products, setProducts, removeProduct, removed, restoreProduct, docLabel, draft, setDraft, addProduct, charges, setCharges, subTotal, grandTotal,
           productOptions, productsRaw, loadingProducts, homeStateCode, customerSegments, customerSegmentIds, showMissing } = props;
-  const toast = useToast();
 
   const [allowedProductIds, setAllowedProductIds] = useState<Set<number> | null>(null);
   const [leadPriceMap, setLeadPriceMap] = useState<Map<number, { rate: number; qty: number }>>(new Map());
@@ -371,8 +369,8 @@ export function ProductsStep(props: {
                   <AmtCell text={money(c.rateWithTax)} />
                   <AmtCell className="is-cost" text={money(c.amount)} />
                   <td>
-                    <MkAction soft icon={sv(QPI_ICO.del)} label={lastLocked ? 'At least one product is required' : 'Remove this product'}
-                      onClick={() => { if (lastLocked) toast.error('Cannot remove', 'At least one product is required.'); else removeProduct(p.id); }} />
+                    <MkAction soft disabled={lastLocked} icon={sv(QPI_ICO.del)} label={lastLocked ? 'At least one product is required' : 'Remove this product'}
+                      onClick={() => removeProduct(p.id)} />
                   </td>
                 </tr>
               );

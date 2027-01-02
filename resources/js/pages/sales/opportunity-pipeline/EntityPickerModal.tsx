@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../../../api';
 import { useToast } from '../../../contexts/ToastContext';
+import { Shimmer } from '../../../components/ui/Shimmer';
 import { LeadTableSkeleton } from './leadMeta';
 import { compliantOf, contactsOf, dmon, isHighReg, parseDate, PartyCompliantPill, PartyFlagPill, PartyInfoPopup, PartyRegPill, riskOf, useDocsPending, WA_GLYPH } from '../core-masters/PartyListKit';
 import { isDomesticCountry, mailComposeLink } from '../core-masters/partyOrigin';
@@ -145,7 +146,11 @@ export default function EntityPickerModal({ oppId, leadType, linkedId, lock, kee
           );
         },
       },
-      { key: 'comp', label: 'Compliant Status', width: 124, render: r => <PartyCompliantPill status={compliantOf(r.classification || '', riskOf(r.riskLevel ?? ''))} pending={pendingOf(r.db_id)} /> },
+      { key: 'comp', label: 'Compliant Status', width: 124, render: r => {
+        const pending = pendingOf(r.db_id);
+        if (pending === null) return <div className="so-sk-mid"><Shimmer width="78%" height={24} radius={12} className="so-sk-line" /></div>;
+        return <PartyCompliantPill status={compliantOf(r.classification || '', riskOf(r.riskLevel ?? ''))} pending={pending} />;
+      } },
       {
         key: 'act', label: 'Action', width: 84,
         render: () => (

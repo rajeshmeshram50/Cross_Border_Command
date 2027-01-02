@@ -10,6 +10,7 @@ import {
 import AttachPicker from '../../../../../components/attach-picker/AttachPicker';
 import type { StageTaskManager } from '../SalesMatrixDetail';
 import { type Currency, type CurrencyStore, type StageProps } from './stageTypes';
+import { countryIso, countryName } from '../../leadMeta';
 import '../../salesOpportunities.css';
 
 type Form = { plan: string; date: string; value: string; name: string; mobile: string; email: string };
@@ -166,10 +167,11 @@ export default function Stage1InquiryReceived({ header, onNext, reloadLead, lock
   const savedCurrency = saved?.order_value_currency ?? '';
   const fixed = locked || readOnly;
   const newValue = saved?.order_value == null;
+  const homeCurrency = countryIso(countryName((header.country ?? '').trim())) === 'IN' ? 'INR' : 'USD';
   const inMaster = (code: string) => !!code && !!currencies?.some(c => c.code === code);
   const shownCurrency = fixedCurrency || (fixed || !currencies
     ? currency || savedCurrency
-    : [currency, savedCurrency, newValue ? 'USD' : ''].find(inMaster) ?? '');
+    : [currency, savedCurrency, newValue ? homeCurrency : ''].find(inMaster) ?? '');
   const orderCurrency = shownCurrency || savedCurrency;
   const off = fixed || saving;
   const set = (key: keyof Form, value: string) => {

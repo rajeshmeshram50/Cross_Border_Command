@@ -228,7 +228,7 @@ export default function SalesQPI() {
 
   const [convertingId, setConvertingId] = useState<number | null>(null);
   const [convertTarget, setConvertTarget] = useState<Quotation | null>(null);
-  const [convertPreviewCode, setConvertPreviewCode] = useState<string | null>(null);
+  const [convertPreviewCode, setConvertPreviewCode] = useState<string | null | undefined>(undefined);
   const [convertBlocked, setConvertBlocked] = useState<{ fromQt: string; pi: PI } | null>(null);
 
   const [signFor, setSignFor] = useState<PiSignTarget | null>(null);
@@ -342,7 +342,7 @@ export default function SalesQPI() {
     }
     setConvertBlocked(null);
     setConvertTarget(qt);
-    setConvertPreviewCode(null);
+    setConvertPreviewCode(undefined);
     api.get('/sales/proforma-invoices/preview-code')
       .then(({ data }) => setConvertPreviewCode(data?.data?.code ?? null))
       .catch(() => setConvertPreviewCode(null));
