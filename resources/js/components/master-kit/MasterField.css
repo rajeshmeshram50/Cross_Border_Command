@@ -322,7 +322,7 @@ div.master-select-menu.mk-select-menu.dropdown-menu {
 [data-bs-theme="dark"] .mk-auto.is-dot .mk-auto__in { color: #67e8f9; }
 .mk-auto__tag {
   position: absolute; right: 9px; top: 50%; transform: translateY(-50%); pointer-events: none;
-  display: inline-flex; align-items: center; justify-content: center; height: 17px; padding: 0 8px; border: 0; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 8px; border: 0; border-radius: 999px;
   font: 700 8.5px/1.2 var(--font-sans); letter-spacing: .05em; text-transform: uppercase; color: #fff;
   background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 3px 8px rgba(8, 145, 178, .35);
 }

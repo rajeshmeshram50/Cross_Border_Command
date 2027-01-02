@@ -874,4 +874,3 @@ html:root .so-epk-list .so-epk-type { height: 20px; padding: 0 8px; border-color
 html:root .so-epk-list .so-epk-type.is-intl { border-color: #ddd6fe; background: #f5f3ff; color: #6d28d9; }
 html[data-bs-theme="dark"] .so-epk-list .so-epk-type { border-color: rgba(34, 211, 238, .3); background: rgba(34, 211, 238, .1); color: #67e8f9; }
 html[data-bs-theme="dark"] .so-epk-list .so-epk-type.is-intl { border-color: rgba(167, 139, 250, .35); background: rgba(139, 92, 246, .16); color: #c4b5fd; }
-html:root body:has(.so-page, .so-closed, .smd-root) .mk-tab.is-on:hover .mk-tab__ico { transform: scale(1.06); }
