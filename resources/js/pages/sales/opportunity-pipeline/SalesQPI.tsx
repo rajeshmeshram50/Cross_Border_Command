@@ -524,11 +524,14 @@ export default function SalesQPI() {
       render: r => {
         const synced = r.zoho_status === 'Sync';
         const syncing = syncingKeys.has(`pi:${r.id}`);
+        const signed = !!r.id && sigByRow[`pi:${r.id}`]?.status === 'completed';
+        const syncTip = !sigLoaded ? 'Checking signature status…' : 'Sync to Zoho Books once the PI is signed';
         return (
           <MkStack>
             <MkPill tone={synced ? 'green' : 'amber'} dot>{synced ? 'Synced' : 'Pending'}</MkPill>
             {!synced && r.canModify !== false && (
-              <MkAction showLabel icon={<IconZohoSync />} label={syncing ? 'Syncing…' : 'Sync'} busy={syncing} onClick={() => syncRow('pi', r.id, r.piNo)} />
+              <MkAction showLabel icon={<IconZohoSync />} label={syncing ? 'Syncing…' : 'Sync'} busy={syncing} locked={!signed}
+                onClick={() => { if (signed) void syncRow('pi', r.id, r.piNo); else toast.error('Locked', syncTip); }} />
             )}
           </MkStack>
         );
