@@ -186,7 +186,9 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     }
   };
 
-  const setDecision = async (items: SourcingRow[], decision: Decision) => {
+  const autoFailed = useRef(new Set<number>());
+
+  const setDecision = async (items: SourcingRow[], decision: Decision, auto = false) => {
     if (blocked() || savingIds.size) return;
     setSavingIds(new Set(items.map(r => r.id)));
     const saved = new Map<number, Partial<SourcingRow>>();
@@ -203,12 +205,19 @@ export default function Stage3ProductSourcing({ header, onNext, reloadLead, embe
     if (saved.size) {
       setRows(prev => prev.map(r => ({ ...r, ...saved.get(r.id) })));
       tick(items, false);
-      toast.success(`Marked as ${DECISION_LABEL[decision]}`, products(saved.size));
+      toast.success(`Marked as ${DECISION_LABEL[decision]}`, auto ? `${products(saved.size)} inactive in the Product Master` : products(saved.size));
       changed();
     }
-    if (failure) toast.error('Update failed', failure);
+    if (failure && auto) items.forEach(r => { if (!saved.has(r.id)) autoFailed.current.add(r.id); });
+    else if (failure) toast.error('Update failed', failure);
     setSavingIds(EMPTY_SET);
   };
+
+  useEffect(() => {
+    if (frozen || closedLead || savingIds.size) return;
+    const due = rows.filter(r => !r.sourcing_status && !isActiveStatus(r.product_status) && !autoFailed.current.has(r.id));
+    if (due.length) void setDecision(due, 'required', true);
+  }, [rows, frozen, savingIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rfqStop = (rfq: RfqRef): string | undefined => {
     const items = required.filter(r => rfqOf(r)?.key === rfq.key);
