@@ -209,7 +209,7 @@
 .esr-drag__t > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 12px/1.2 var(--esr-f); color: #0e7490; }
 
 /* version history dropdown */
-.esr-pv > .esr-ph { position: relative; z-index: 5; flex-wrap: wrap; gap: 8px; }
+.esr-pv > .esr-ph { position: relative; z-index: 20; flex-wrap: wrap; gap: 8px; }
 .esr-pv > .esr-ph > .esr-ph__t { flex: 1 1 130px; }
 .esr-pv > .esr-ph > .esr-ph__t > b { white-space: nowrap; }
 .esr-pv__acts { flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
