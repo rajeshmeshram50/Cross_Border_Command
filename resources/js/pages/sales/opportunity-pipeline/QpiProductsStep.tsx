@@ -369,7 +369,7 @@ export function ProductsStep(props: {
                   <AmtCell text={money(c.rateWithTax)} />
                   <AmtCell className="is-cost" text={money(c.amount)} />
                   <td>
-                    <MkAction soft disabled={lastLocked} icon={sv(QPI_ICO.del)} label={lastLocked ? 'At least one product is required' : 'Remove this product'}
+                    <MkAction soft disabled={lastLocked} icon={sv(QPI_ICO.del, 16, 2)} label={lastLocked ? 'At least one product is required' : 'Remove this product'}
                       onClick={() => removeProduct(p.id)} />
                   </td>
                 </tr>

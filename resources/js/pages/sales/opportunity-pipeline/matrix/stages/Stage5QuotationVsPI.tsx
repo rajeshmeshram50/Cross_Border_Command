@@ -129,7 +129,7 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
   const [wonPi, setWonPi] = useState<PIRow | null>(null);
 
   const [moreMenu, setMoreMenu] = useState<{ kind: DocType; id: number; anchor: HTMLElement } | null>(null);
-  const [menuBusy, setMenuBusy] = useState(false);
+  const [menuBusy, setMenuBusy] = useState('');
   const menuAnchor = useRef<HTMLElement | null>(null);
   const closeMenu = useCallback(() => setMoreMenu(null), []);
   const [page, setPage] = useState<Record<DocType, number>>({ quotation: 1, pi: 1 });
@@ -590,10 +590,10 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
   return (
     <>
       {menuBusy && createPortal(
-        <div className="s5-pagelock" role="status" aria-live="polite" aria-label="Opening document">
+        <div className="s5-pagelock" role="status" aria-live="polite" aria-label={menuBusy}>
           <div className="s5-pagelock-card">
             <span className="s5-pagelock-spin" />
-            <span>Opening document…</span>
+            <span>{menuBusy}…</span>
           </div>
         </div>,
         document.body,
@@ -648,13 +648,13 @@ export default function Stage5QuotationVsPI({ header, onNext, reloadLead, onPiCh
           onPick={async (action, signature) => {
             const { id, kind } = moreMenu;
             const code = menuRow.code;
-            setMenuBusy(true);
+            setMenuBusy(action === 'view' ? 'Opening document' : action === 'certificate' ? 'Downloading certificate' : `Downloading ${kind === 'pi' ? 'proforma invoice' : 'quotation'}`);
             setMoreMenu(null);
             try {
               if (action === 'certificate') await onDownloadCertificate(id, code);
               else await onPdf(action, kind, id, code, signature);
             } finally {
-              setMenuBusy(false);
+              setMenuBusy('');
             }
           }}
         />

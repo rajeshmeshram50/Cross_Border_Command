@@ -190,6 +190,8 @@
 .qpi-pt :is(th, td).is-left { text-align: left; }
 .qpi-pt th > .mk-pill { display: flex; width: max-content; margin: 5px auto 0; }
 .qpi-pt .mk-line > .mk-tag { flex: none; }
+html:not([data-bs-theme="dark"]) .qpi-pt td .mk-act.mk-act--soft:hover:not(:disabled) { color: #dc2626; background: #fef2f2; box-shadow: 0 6px 14px -7px rgba(220, 38, 38, .4); }
+[data-bs-theme="dark"] .qpi-pt td .mk-act.mk-act--soft:hover:not(:disabled) { color: #fca5a5; background: rgba(248, 113, 113, .14); box-shadow: inset 0 0 0 1px rgba(248, 113, 113, .4); }
 .qpi-pt tbody tr { --qpi-row: #fff; height: 58px; background: var(--qpi-row); }
 .qpi-pt tbody tr:nth-child(2n) { --qpi-row: #f8fcfe; }
 .qpi-pt tbody tr:hover { --qpi-row: #f0fbfe; }
