@@ -859,8 +859,10 @@ class ServiceController extends Controller
         $type = (string) $request->input('service_type', $existing?->service_type);
         $types = array_keys(Service::TYPES);
 
-        $exists = fn (string $cls) => function ($attr, $value, $fail) use ($cls, $user) {
-            if ($value !== null && ! $this->masterQuery($cls, $user)->whereKey($value)->exists()) {
+        // A value the service already has stays valid after its master row is made inactive.
+        $unchanged = fn (string $col, $value) => $existing && $value !== null && (int) $existing->{$col} === (int) $value;
+        $exists = fn (string $cls) => function ($attr, $value, $fail) use ($cls, $user, $unchanged) {
+            if ($value !== null && ! $unchanged($attr, $value) && ! $this->masterQuery($cls, $user)->whereKey($value)->exists()) {
                 $fail('The selected '.str_replace('_', ' ', preg_replace('/_id$/', '', $attr)).' is invalid or inactive.');
             }
         };
@@ -928,7 +930,8 @@ class ServiceController extends Controller
         $errors = [];
 
         if (array_key_exists('category_id', $data)) {
-            $cat = $this->masterQuery(ServiceCategory::class, $user)->whereKey($data['category_id'])
+            $cats = $unchanged('category_id', $data['category_id']) ? ServiceCategory::query() : $this->masterQuery(ServiceCategory::class, $user);
+            $cat = $cats->whereKey($data['category_id'])
                 ->where('service_type', $type)->first();
             if (! $cat || ($type === Service::TYPE_OTHER && $cat->classification !== $data['classification'])) {
                 $errors['category_id'] = ['The selected service category does not belong to this service type.'];
@@ -939,7 +942,7 @@ class ServiceController extends Controller
             $data['classification'] = null;
         }
 
-        if (array_key_exists('segment_id', $data)
+        if (array_key_exists('segment_id', $data) && ! $unchanged('segment_id', $data['segment_id'])
             && ! $this->masterQuery(Segments::class, $user)->whereKey($data['segment_id'])->exists()) {
             $errors['segment_id'] = ['The selected segment is invalid or inactive.'];
         }

@@ -499,16 +499,16 @@ export async function syncServiceSuppliers(id: number, prev: MappedSupplier[], n
   return fetchServiceSuppliers(id);
 }
 
-export type ServiceCategoryRow = ServiceBundle['service_categories'][number];
+export type ServiceCategoryRow = ServiceBundle['service_categories'][number] & { status?: string | null };
 
 const categoryCache = new Map<string, Promise<ServiceCategoryRow[]>>();
 export function loadServiceCategories(type: ApiServiceType, classification?: string, force = false): Promise<ServiceCategoryRow[]> {
   const key = `${type}:${classification ?? ''}`;
   if (!categoryCache.has(key) || force) {
-    const p = api.get<Array<ServiceCategoryRow & { status?: string | null }>>('/master/service_categories', {
-      params: { service_type: type, status: 'Active', ...(classification ? { classification } : {}) },
+    const p = api.get<ServiceCategoryRow[]>('/master/service_categories', {
+      params: { service_type: type, ...(classification ? { classification } : {}) },
     }).then(r => (Array.isArray(r.data) ? r.data : [])
-      .map(c => ({ id: c.id, name: c.name, service_type: c.service_type, classification: c.classification ?? null }))
+      .map(c => ({ id: c.id, name: c.name, service_type: c.service_type, classification: c.classification ?? null, status: c.status }))
       .sort((x, y) => x.name.localeCompare(y.name)));
     p.catch(() => { if (categoryCache.get(key) === p) categoryCache.delete(key); });
     categoryCache.set(key, p);

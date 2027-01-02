@@ -310,6 +310,21 @@ export default function ServiceManagement() {
     reload();
   };
 
+  const unmapNow = async (s: MappedSupplier): Promise<boolean> => {
+    if (!mapFor || s.mapId == null) return false;
+    const { id, code } = mapFor;
+    try {
+      await unmapServiceSupplier(id, s.mapId);
+    } catch (e) {
+      toast.error('Could not unmap the supplier', apiError(e, 'Please try again.'));
+      return false;
+    }
+    setMapFor(cur => (cur && cur.id === id ? { ...cur, suppliers: cur.suppliers.filter(x => x.mapId !== s.mapId) } : cur));
+    toast.success('Supplier unmapped', `${s.name} removed from ${code}`);
+    reload();
+    return true;
+  };
+
   const openMap = async (r: ServiceRecord) => {
     setMapFor({ ...r, suppliers: [] });
     setMapLoading(true);
@@ -472,6 +487,7 @@ export default function ServiceManagement() {
           suppliers={mapFor.suppliers}
           onClose={() => setMapFor(null)}
           onChange={saveMap}
+          onUnmap={unmapNow}
           loading={mapLoading}
           busy={mapBusy}
           bucket={bucketOf(mapFor)}

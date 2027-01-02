@@ -106,11 +106,12 @@ function AutoField({ label, value, placeholder = '—' }: { label: string; value
 }
 
 export function SupplierMapPanel({
-  serviceName, suppliers, onChange, defaultGst, loading = false, bucket = null, searchable = true,
+  serviceName, suppliers, onChange, onUnmap, defaultGst, loading = false, bucket = null, searchable = true,
 }: {
   serviceName: string;
   suppliers: MappedSupplier[];
   onChange: (next: MappedSupplier[]) => void;
+  onUnmap?: (s: MappedSupplier) => Promise<void>;
   loading?: boolean;
   defaultGst?: number;
   bucket?: SupplierBucket | null;
@@ -280,13 +281,15 @@ export function SupplierMapPanel({
 
   const remove = async (i: number) => {
     const s = suppliers[i];
+    const direct = onUnmap && s.mapId != null;
     const ok = await confirm({
       title: 'Unmap supplier?',
       message: <>“<strong>{s.name}</strong>” will be removed from this service.</>,
       icon: SVC_ICONS.binLg,
       confirmLabel: <>{SVC_ICONS.bin} Unmap</>,
+      ...(direct ? { onConfirm: () => onUnmap(s), busyLabel: 'Unmapping…' } : {}),
     });
-    if (!ok) return;
+    if (!ok || direct) return;
     onChange(suppliers.filter((_, k) => k !== i));
   };
 
@@ -496,7 +499,7 @@ export function SupplierMapPanel({
 }
 
 export default function ServiceSupplierModal({
-  code, serviceName, suppliers, onClose, onChange, defaultGst, loading = false, busy = false, bucket = null,
+  code, serviceName, suppliers, onClose, onChange, onUnmap, defaultGst, loading = false, busy = false, bucket = null,
 }: {
   code: string;
   serviceName: string;
@@ -506,20 +509,23 @@ export default function ServiceSupplierModal({
   suppliers: MappedSupplier[];
   onClose: () => void;
   onChange: (next: MappedSupplier[]) => Promise<void> | void;
+  onUnmap: (s: MappedSupplier) => Promise<boolean>;
   bucket?: SupplierBucket | null;
 }) {
-  const [draft, setDraft] = useState<MappedSupplier[]>(suppliers);
-  useEffect(() => { setDraft(suppliers); }, [suppliers]);
-  const dirty = draft !== suppliers;
-  const save = async () => { await onChange(draft); onClose(); };
+  const [draft, setDraft] = useState<MappedSupplier[] | null>(null);
+  const shown = draft ?? suppliers;
+  const save = async () => { await onChange(shown); onClose(); };
+  const unmap = async (s: MappedSupplier) => {
+    if (await onUnmap(s)) setDraft(d => d && d.filter(x => x.mapId !== s.mapId));
+  };
 
   return (
     <MasterMapFrame className="mk-std" icon={MasterIcon.userPlus()} title={`Map Service Suppliers · ${code}`} busy={busy}
       sub={`${serviceName} — link suppliers with price & GST.`}
       onClose={() => { if (isTopLayer(true)) onClose(); }}
       noteIcon={MasterIcon.info()} note={<>Changes apply to <b>{code}</b></>}
-      onSave={() => { void save(); }} saveDisabled={!dirty} loading={loading}>
-      <SupplierMapPanel serviceName={serviceName} suppliers={draft} onChange={setDraft} defaultGst={defaultGst} loading={loading} bucket={bucket} />
+      onSave={() => { void save(); }} saveDisabled={!draft} loading={loading}>
+      <SupplierMapPanel serviceName={serviceName} suppliers={shown} onChange={setDraft} onUnmap={unmap} defaultGst={defaultGst} loading={loading} bucket={bucket} />
     </MasterMapFrame>
   );
 }
