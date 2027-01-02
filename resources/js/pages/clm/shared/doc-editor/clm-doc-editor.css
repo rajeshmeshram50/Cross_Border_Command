@@ -1004,4 +1004,7 @@
 
 /* CTC (CS-4251 / CS-4267): every text button in the editor at 11.5px. */
 .cde.cde--ctc .cde-act, .cde.cde--ctc .cde-btn, .cde.cde--ctc .cde-mb__b, .cde.cde--ctc .cde-seg > button,
-.cde.cde--ctc .hfc-seg, .cde.cde--ctc .tpl-hf-bar__b, .cde.cde--ctc .mk-pop-btn { font-size: 11.5px; }
+.cde.cde--ctc .hfc-seg, .cde.cde--ctc .tpl-hf-bar__b, .cde.cde--ctc .mk-pop-btn, .cde.cde--ctc .cde-up { font-size: 11.5px; }
+/* CTC: Save & Return at the same size as the buttons at the top (40px / 11.5px / 800 on screen): they undo the editor's UI zoom, so does it. */
+.cde.cde--ctc .cde-btn { zoom: var(--cde-ui-inv); padding: 0 22px; border-radius: 13px; font-weight: 800; line-height: 1.5; }
+.cde.cde--ctc .cde-btn svg { flex-shrink: 0; width: 16px; height: 16px; }

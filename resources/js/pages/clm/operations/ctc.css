@@ -1570,3 +1570,10 @@ body:has(.ctc-form) .mk-pop-ov:not([style*="z-index"]) { z-index: 9100; }
 /* CS-4288: decline reasons / remarks in the Contract Summary and Activity Log stop after 3 lines (full text in the tooltip). */
 .ctc-clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; word-break: break-word; }
 .ctc-clamp-tip { display: block; max-height: 240px; overflow-y: auto; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+/* Row 29: the signing contact's ID sits beside the name (line 1), designation · email under it (line 2). */
+.ccp-ref .mk-pick__one.has-sub { display: grid; grid-template-columns: auto minmax(0, max-content) auto 1fr; grid-template-rows: auto auto; column-gap: 8px; row-gap: 1px; align-items: center; }
+.ccp-ref .mk-pick__one.has-sub > .mk-pick__one-ic { grid-column: 1; grid-row: 1 / span 2; }
+.ccp-ref .mk-pick__one.has-sub > .mk-pick__one-t { display: contents; }
+.ccp-ref .mk-pick__one.has-sub > .mk-pick__one-t > b { grid-column: 2; grid-row: 1; }
+.ccp-ref .mk-pick__one.has-sub > .mk-pick__code { grid-column: 3; grid-row: 1; margin-left: 0; justify-self: start; }
+.ccp-ref .mk-pick__one.has-sub > .mk-pick__one-t > small { grid-column: 2 / -1; grid-row: 2; }
