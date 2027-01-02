@@ -493,6 +493,7 @@ html:root .so-wa-small { margin-top: 3px; font: 500 11px/1.4 var(--mk-font); col
 html:root .so-wa-link { color: var(--mk-teal-600); font-weight: 600; }
 html:root .so-wa-ticked { --mk-check-on-bg: color-mix(in srgb, #10b981 7%, var(--mk-surface)); --mk-check-on-line: #6ee7b7; --mk-check-ring: rgba(16, 185, 129, .12); --mk-check-fill: linear-gradient(135deg, #059669, #10b981); }
 html:root .so-wa-consent { --mk-check-bg: #f6fdff; --mk-check-line: #cdeef5; --mk-check-style: dashed; }
+html:root .so-page .mk-tbl .mk-2l > b { font-size: 11.5px; font-weight: 700; }
 html:root .so-wa-reason { margin-top: 8px; font: 500 11px/1.4 var(--mk-font); color: var(--mk-muted); overflow-wrap: anywhere; }
 html:root .so-w-210 { width: 210px; }
 html:root .so-w-210.is-locked { cursor: not-allowed; }
@@ -821,6 +822,8 @@ html:root:not([data-bs-theme="dark"]) .mk-fx-drawer.has-dot-ring :is(.mk-fx-fb.i
 html:root .so-page :is(.mk-fbtn.is-on .mk-fbtn__ico, .mk-fbtn__badge) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat border-box, var(--mk-grad-btn) border-box; }
 html:root body:has(.so-page) .mk-afp .mk-act--soft:hover:not(:disabled) { background: linear-gradient(180deg, rgba(255, 255, 255, .18), transparent) top / 100% 50% no-repeat, var(--mk-grad-btn); box-shadow: 0 8px 16px -6px rgba(var(--mk-teal-rgb), .7), inset 0 1px 0 rgba(255, 255, 255, .3); }
 html:root[data-bs-theme="dark"] body:has(.so-page) .mk-afp .mk-act--soft:hover:not(:disabled) { background: linear-gradient(140deg, var(--mk-teal-400), var(--mk-teal-600)); }
+html:root .mk-fx-drawer.has-dot-ring .mk-fx-icon-btn.close { transition: background .15s, transform .2s; }
+html:root .mk-fx-drawer.has-dot-ring .mk-fx-icon-btn.close:hover:not(:disabled) { transform: rotate(90deg); }
 @media (max-width: 1500px) {
   html:root .smd-root :is(.cfh, .smd-stage-card, .cff) { --mk-btn-h: clamp(32px, 2.8vw, 40px); }
   html body .smd-root :is(.cfh, .smd-stage-card, .cff) .mk-strip__btn:not(#so):not(#so) { font-size: clamp(9.5px, .9vw, 11.5px); }

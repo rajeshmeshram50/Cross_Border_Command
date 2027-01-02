@@ -10,7 +10,7 @@ import {
   MkSubLine, MkSubLines, MkTag, TableFooter, type MasterColumn, type MkTone,
 } from '../../../components/master-kit';
 import { formatDmy } from '../../../utils/formatDmy';
-import { LeadTableSkeleton, LEAD_SOURCE_ICON, LEAD_TYPE_ICON, LINE, countryName, initialsOf, keyOf, leadTypeLabel } from './leadMeta';
+import { LeadTableSkeleton, LEAD_SOURCE_ICON, LEAD_TYPE_ICON, LINE, SEARCH_ICON, countryName, initialsOf, keyOf, leadTypeLabel } from './leadMeta';
 import './salesOpportunities.css';
 
 type ServerLead = {
@@ -357,7 +357,7 @@ export default function SalesLeadsDetails() {
           {loading ? (
             <LeadTableSkeleton rows={pageSize} columns={columns} />
           ) : found.length === 0 ? (
-            <MasterListEmpty icon={failed ? I.warning(30) : I.target(30)} title={failed ? 'Leads could not be loaded' : search ? 'No leads match your search' : 'No leads yet'}>
+            <MasterListEmpty icon={failed ? I.warning(30) : search ? SEARCH_ICON : I.target(30)} title={failed ? 'Leads could not be loaded' : search ? 'No leads match your search' : 'No leads yet'}>
               {failed ? 'Refresh the page to try again.' : search ? 'Try a different lead ID, customer, consignee or status.' : `Leads appear here once they are assigned to ${name}.`}
             </MasterListEmpty>
           ) : (

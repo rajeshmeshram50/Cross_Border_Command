@@ -15,7 +15,7 @@ import {
 import { sv, P } from '../core-masters/PartyListKit';
 import { QpiParty, QpiCurrency } from './QpiCells';
 import { displayCurrency, docCode, ROWS_PER_PAGE } from './qpiConfig';
-import { LeadTableSkeleton } from './leadMeta';
+import { LeadTableSkeleton, SEARCH_ICON } from './leadMeta';
 import { fetchSignedPdf } from './salesDocActions';
 import ClosedLeadVault from './ClosedLeadVault';
 import Stage3ProductSourcing from './matrix/stages/Stage3ProductSourcing';
@@ -354,7 +354,7 @@ export default function SalesClosedLeads() {
                 <MasterListEmptyAction onClick={() => setTick(t => t + 1)}>Try Again</MasterListEmptyAction>
               </MasterListEmpty>
             ) : !rows.length ? (
-              <MasterListEmpty icon={MasterIcon.box(30)} title={q ? 'No closed leads match' : `No ${scopeText} closed leads yet`}>
+              <MasterListEmpty icon={q ? SEARCH_ICON : MasterIcon.box(30)} title={q ? 'No closed leads match' : `No ${scopeText} closed leads yet`}>
                 {q ? 'Try a different search.' : 'Leads appear here once a Shipment ID is created in the last stage of the Sales Lead Journey.'}
               </MasterListEmpty>
             ) : <MasterTable columns={columns} rows={rows} rowKey={r => r.id} empty="" />}

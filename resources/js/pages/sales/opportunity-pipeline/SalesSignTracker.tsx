@@ -8,7 +8,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { useToast } from '../../../contexts/ToastContext';
 import { assertApiBlob, saveApiBlob } from '../../../utils/downloadFile';
 import { formatDmy } from '../../../utils/formatDmy';
-import { LeadTableSkeleton } from './leadMeta';
+import { LeadTableSkeleton, SEARCH_ICON } from './leadMeta';
 import { SigningTrackerModal } from './SigningTrackerModal';
 
 type ApiSigner = { name?: string | null; email?: string | null; viewed_at?: string | null };
@@ -178,7 +178,7 @@ export default function SalesSignTracker() {
         </MasterToolbar>
         <MasterScrollArea followHeader>
           {first ? <LeadTableSkeleton rows={pageSize} columns={columns} /> : !found.length ? (
-            <MasterListEmpty icon={failed ? I.warning(30) : I.fileCheck(30)} title={failed ? 'Documents could not be loaded' : search ? 'No documents match your search' : tab === 'all' ? 'No documents sent for signature yet' : 'No documents of this type sent for signature'}>
+            <MasterListEmpty icon={failed ? I.warning(30) : search ? SEARCH_ICON : I.fileCheck(30)} title={failed ? 'Documents could not be loaded' : search ? 'No documents match your search' : tab === 'all' ? 'No documents sent for signature yet' : 'No documents of this type sent for signature'}>
               {failed ? 'Press Refresh to try again.' : search ? 'Try a different name, recipient or status.' : 'Documents appear here once they are sent for e-signature.'}
             </MasterListEmpty>
           ) : <MasterTable columns={columns} rows={found.slice(start, start + pageSize)} rowKey={r => r.id} empty="" />}

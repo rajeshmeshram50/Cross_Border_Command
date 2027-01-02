@@ -1,8 +1,8 @@
 import { saveXlsx } from '../../../utils/xlsxBoldHeader';
 import { Fragment, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate } from 'react-router-dom';
-import api from '../../../api';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import api, { activeBranchParam } from '../../../api';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useToast } from '../../../contexts/ToastContext';
 import { VaultCheck } from '../../../components/evidence-vault/VaultDealDocs';
@@ -21,7 +21,7 @@ import {
 import '../../clm/shared/clm-masters.css';
 import type { LeadFormValues } from './AddNewLeadModal';
 import type { AssignMode } from './AssignLeadsModal';
-import { BUBBLE, LeadTableSkeleton, LEAD_SOURCE_ICON, LEAD_TYPE_ICON, LINE, PULSE, initialsOf, leadTypeLabel, toLead, whatsAppIcon } from './leadMeta';
+import { BUBBLE, LeadTableSkeleton, LEAD_SOURCE_ICON, LEAD_TYPE_ICON, LINE, PULSE, SEARCH_ICON, initialsOf, leadTypeLabel, toLead, whatsAppIcon } from './leadMeta';
 import './salesOpportunities.css';
 
 const AddNewLeadModal = lazyPage(() => import('./AddNewLeadModal'));
@@ -279,6 +279,14 @@ const quickFilters = (o: FilterOptions | null, loading: boolean): MasterQuickFil
   ];
 };
 
+type OwnerRow = { salesperson_id: number; salesperson_name: string; primary_role: string | null; designation: string | null };
+type ListView = {
+  person: { id: string; name: string } | null; tab: TabKey; deal: DealState; search: string; filters: MasterFilterValue; page: number; pageSize: number;
+  rows: Lead[]; total: number; counts: Partial<Record<CountKey, number>>; loadedKey: string; options: FilterOptions | null; owners: OwnerRow[]; platforms: string[]; totalLeads: number;
+};
+let keptView: { key: string; view: ListView } | null = null;
+let keptAccess: { key: string; canDistribute: boolean } | null = null;
+
 export default function SalesLeadWorksheet() {
   const toast = useToast();
   const navigate = useNavigate();
@@ -288,40 +296,46 @@ export default function SalesLeadWorksheet() {
   const perm = user?.permissions?.['sales.workplace'];
   const canView = isSuperAdmin || !!perm?.can_view;
   const canEdit = isSuperAdmin || !!perm?.can_edit;
+  const keepKey = `${user?.id ?? ''}|${activeBranchParam().branch_id ?? ''}`;
+  const navType = useNavigationType();
+  const [kept] = useState(() => {
+    const cameBack = navType === 'POP' || !!(location.state as { back?: boolean } | null)?.back;
+    return cameBack && !location.search && keptView?.key === keepKey ? keptView.view : null;
+  });
 
   const [person, setPerson] = useState<{ id: string; name: string } | null>(() => {
     const q = new URLSearchParams(location.search), id = q.get('sp');
-    return id ? { id, name: q.get('sp_name') || `#${id}` } : null;
+    return id ? { id, name: q.get('sp_name') || `#${id}` } : kept?.person ?? null;
   });
   useEffect(() => {
     if (location.search) navigate(location.pathname, { replace: true });
   }, []);
 
-  const [tab, setTab] = useState<TabKey>('all');
-  const [deal, setDeal] = useState<DealState>('in_progress');
-  const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState<MasterFilterValue>(NO_FILTERS);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [tab, setTab] = useState<TabKey>(kept?.tab ?? 'all');
+  const [deal, setDeal] = useState<DealState>(kept?.deal ?? 'in_progress');
+  const [search, setSearch] = useState(kept?.search ?? '');
+  const [filters, setFilters] = useState<MasterFilterValue>(kept?.filters ?? NO_FILTERS);
+  const [page, setPage] = useState(kept?.page ?? 1);
+  const [pageSize, setPageSize] = useState(kept?.pageSize ?? 10);
   const [reload, setReload] = useState(0);
 
-  const [rows, setRows] = useState<Lead[]>([]);
-  const [total, setTotal] = useState(0);
-  const [counts, setCounts] = useState<Partial<Record<CountKey, number>>>({});
-  const [canDistribute, setCanDistribute] = useState(false);
-  const [loadedKey, setLoadedKey] = useState('');
+  const [rows, setRows] = useState<Lead[]>(kept?.rows ?? []);
+  const [total, setTotal] = useState(kept?.total ?? 0);
+  const [counts, setCounts] = useState<Partial<Record<CountKey, number>>>(kept?.counts ?? {});
+  const [canDistribute, setCanDistribute] = useState(() => keptAccess?.key === keepKey && keptAccess.canDistribute);
+  const [loadedKey, setLoadedKey] = useState(kept?.loadedKey ?? '');
   const [failed, setFailed] = useState(false);
 
   const [selected, setSelected] = useState<Map<number, Lead>>(new Map());
   const [popup, setPopup] = useState<Popup | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [options, setOptions] = useState<FilterOptions | null>(null);
+  const [options, setOptions] = useState<FilterOptions | null>(kept?.options ?? null);
   const [optionsLoading, setOptionsLoading] = useState(false);
   const [people, setPeople] = useState<Salesperson[] | null>(null);
   const [syncAccounts, setSyncAccounts] = useState<string[]>([]);
   const accountsAsked = useRef(false);
-  const [platforms, setPlatforms] = useState<string[]>([]);
-  const [totalLeads, setTotalLeads] = useState(0);
+  const [platforms, setPlatforms] = useState<string[]>(kept?.platforms ?? []);
+  const [totalLeads, setTotalLeads] = useState(kept?.totalLeads ?? 0);
   const [refreshing, setRefreshing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportAt, setExportAt] = useState<{ top: number; right: number } | null>(null);
@@ -377,7 +391,9 @@ export default function SalesLeadWorksheet() {
         if (page > last) { setPage(last); return; }
         setRows((data.data ?? []).map(toLead));
         setTotal(data.pagination?.total ?? 0);
-        setCanDistribute(data.can_distribute !== false);
+        const canShare = data.can_distribute !== false;
+        keptAccess = { key: keepKey, canDistribute: canShare };
+        setCanDistribute(canShare);
         setLoadedKey(viewKey);
       })
       .catch((e: any) => {
@@ -389,7 +405,7 @@ export default function SalesLeadWorksheet() {
   }, [viewKey, reload, canView]);
   const loading = loadedKey !== viewKey;
 
-  const [owners, setOwners] = useState<{ salesperson_id: number; salesperson_name: string; primary_role: string | null; designation: string | null }[]>([]);
+  const [owners, setOwners] = useState<OwnerRow[]>(kept?.owners ?? []);
   useEffect(() => {
     if (!canView) return;
     let live = true;
@@ -480,9 +496,12 @@ export default function SalesLeadWorksheet() {
     }
   };
 
-  const openJourney = (l: Lead) => navigate(`/sales/matrix/${encodeOppId(l.oppId)}/stage/${encodeStage(l.stageId)}`, {
-    state: { row: { id: l.id, oppId: l.oppId, customer: l.customer || '—', customerCode: `C-${l.oppId.replace(/^OPP-/, '')}`, date: l.date, country: l.iso || '—', ownerRole: l.ownerId ? roles.get(l.ownerId) : '' } },
-  });
+  const openJourney = (l: Lead) => {
+    keptView = loading || failed ? null : { key: keepKey, view: { person, tab, deal, search, filters, page, pageSize, rows, total, counts, loadedKey, options, owners, platforms, totalLeads } };
+    navigate(`/sales/matrix/${encodeOppId(l.oppId)}/stage/${encodeStage(l.stageId)}`, {
+      state: { row: { id: l.id, oppId: l.oppId, customer: l.customer || '—', customerCode: `C-${l.oppId.replace(/^OPP-/, '')}`, date: l.date, country: l.iso || '—', ownerRole: l.ownerId ? roles.get(l.ownerId) : '' } },
+    });
+  };
 
   const saveNewLead = async (v: LeadFormValues, customerId: number | null) => {
     try {
@@ -706,7 +725,7 @@ export default function SalesLeadWorksheet() {
           {loading ? (
             <LeadTableSkeleton rows={rows.length || pageSize} columns={!canSelect && canEdit && !loadedKey ? [selectColumn, ...columns] : columns} />
           ) : rows.length === 0 ? (
-            <MasterListEmpty icon={failed ? I.warning(30) : I.target(30)} title={failed ? 'Leads could not be loaded' : narrowed ? 'No leads match' : `No ${tab === 'all' ? 'leads' : TAB_LABEL[tab].toLowerCase()} yet`}>
+            <MasterListEmpty icon={failed ? I.warning(30) : narrowed ? SEARCH_ICON : I.target(30)} title={failed ? 'Leads could not be loaded' : narrowed ? 'No leads match' : `No ${tab === 'all' ? 'leads' : TAB_LABEL[tab].toLowerCase()} yet`}>
               {failed ? <>Use <b>Refresh Leads</b> to try again.</>
                 : narrowed ? 'Try another lead ID, customer, product or owner, or clear the search and filters.'
                   : <>New enquiries will appear here. Use <b>Add New Lead</b> to enter one yourself.</>}

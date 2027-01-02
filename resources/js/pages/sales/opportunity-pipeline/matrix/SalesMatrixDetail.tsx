@@ -666,7 +666,7 @@ export default function SalesMatrixDetail() {
     navStage((stage + 1) as StageNum);
   };
 
-  const goBack = () => navigate(closedLead ? '/sales/closed-leads' : '/sales/lead-worksheet');
+  const goBack = () => navigate(closedLead ? '/sales/closed-leads' : '/sales/lead-worksheet', { state: { back: true } });
   const onFooterStep = (n: number) => (n === stage - 1 ? goPrev() : goToStage(n as StageNum));
 
   const openLeadPopup = (kind: 'activity' | 'details') => {

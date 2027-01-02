@@ -3,7 +3,7 @@ import api from '../../../api';
 import { useNavigate } from 'react-router-dom';
 import { VaultStatCard } from '../../../components/evidence-vault/VaultStatCard';
 import { Shimmer } from '../../../components/ui/Shimmer';
-import { LeadTableSkeleton, LINE, initialsOf, keyOf } from './leadMeta';
+import { LeadTableSkeleton, LINE, SEARCH_ICON, initialsOf, keyOf } from './leadMeta';
 import { useToast } from '../../../contexts/ToastContext';
 import {
   MasterHeader, MasterHeaderButton, MasterIcon, MasterListEmpty, MasterPage, MasterPanel, MasterScrollArea, MasterSearch,
@@ -221,7 +221,7 @@ export default function LeadDistribution() {
           {loading ? (
             <LeadTableSkeleton rows={pageSize} columns={columns} />
           ) : pageRows.length === 0 ? (
-            <MasterListEmpty icon={failed ? I.warning(30) : I.users(30)} title={failed ? 'Lead distribution could not be loaded' : search ? 'No salesperson matches your search' : 'No salespeople yet'}>
+            <MasterListEmpty icon={failed ? I.warning(30) : search ? SEARCH_ICON : I.users(30)} title={failed ? 'Lead distribution could not be loaded' : search ? 'No salesperson matches your search' : 'No salespeople yet'}>
               {failed ? 'Refresh the page to try again.' : search ? 'Try a different name, employee code or reporting manager.' : 'Salespeople appear here once leads are assigned to them.'}
             </MasterListEmpty>
           ) : (
