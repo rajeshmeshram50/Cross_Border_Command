@@ -2,11 +2,16 @@ import { useEffect, useState } from 'react';
 import api from '../../../../api';
 import { useToast } from '../../../../contexts/ToastContext';
 import { resolveFileUrl } from '../../../../utils/resolveFileUrl';
+import { formatDmy } from '../../../../utils/formatDmy';
+import { Shimmer } from '../../../../components/ui/Shimmer';
 import { MasterCheck, MasterIcon as I, MasterPopup, MasterPopupButton, MasterPopupCard, MasterPopupNote } from '../../../../components/master-kit';
 import { whatsAppIcon } from '../leadMeta';
 import '../salesOpportunities.css';
 
 type Status = 'connected' | 'pending' | 'not_connected' | 'opted_out';
+
+type LogRow = { action: string | null; description: string | null; actor: string | null; at: string | null };
+const CONFIRMED = /to Connected( · |$)/;
 
 type Props = {
   open: boolean;
@@ -27,7 +32,23 @@ export default function WhatsAppStatusModal({ open, leadId, oppId, company, curr
   const [saving, setSaving] = useState(false);
   const done = currentStatus === 'connected';
 
+  const [confirmed, setConfirmed] = useState<{ by: string; on: string } | null | undefined>(undefined);
+
   useEffect(() => { if (open) setTicked(false); }, [open, leadId]);
+  useEffect(() => {
+    if (!open || !done || !leadId) return;
+    let live = true;
+    setConfirmed(undefined);
+    api.get<{ data?: LogRow[] }>(`/sales/leads/${leadId}/activity`)
+      .then(({ data }) => {
+        if (!live) return;
+        const last = (data.data ?? []).filter(r => r.action === 'whatsapp_status_changed' && r.at && CONFIRMED.test(r.description ?? ''))
+          .sort((a, b) => Date.parse(b.at!) - Date.parse(a.at!))[0];
+        setConfirmed(last ? { by: last.actor || 'System', on: formatDmy(last.at) } : null);
+      })
+      .catch(() => { if (live) setConfirmed(null); });
+    return () => { live = false; };
+  }, [open, done, leadId]);
 
   if (!open) return null;
 
@@ -68,6 +89,8 @@ export default function WhatsAppStatusModal({ open, leadId, oppId, company, curr
           <span className="so-wa-tile">{I.check(18, 2.6)}</span>
           <div className="so-min0">
             <div className="so-wa-title">Communicated with the customer on WhatsApp</div>
+            {confirmed === undefined && <div className="so-wa-small"><Shimmer width={170} height={10} radius={5} /></div>}
+            {confirmed && <div className="so-wa-small so-wa-by">{I.clock(11)}<span>Confirmed by {confirmed.by} on {confirmed.on}</span></div>}
             {currentScreenshot && <div className="so-wa-small"><a className="so-wa-link" href={resolveFileUrl(currentScreenshot)} target="_blank" rel="noreferrer">View uploaded proof</a></div>}
           </div>
         </div>
