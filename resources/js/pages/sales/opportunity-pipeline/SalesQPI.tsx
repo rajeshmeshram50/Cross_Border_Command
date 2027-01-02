@@ -25,7 +25,7 @@ import { ShimmerTable } from '../../../components/ui/Shimmer';
 import {
   type QPITab, type QPIScope, type Quotation, type PI, ROWS_PER_PAGE, creatorRole, piPayloadFromQuotation,
   displayCurrency, piPayloadFromPI, type AnchorRect, QPI_ICO, PI_SIG, PI_SIG_PENDING, type PiSig, piShipDoc,
-  type PiSignTarget, READ_ONLY_HINT, type MenuExtra,
+  type PiSignTarget, READ_ONLY_HINT,
   docCode,
 } from './qpiConfig';
 import { MoreOptionsMenu } from './QpiMoreMenu';
@@ -397,7 +397,7 @@ export default function SalesQPI() {
     }
   };
 
-  const [qtMenuFor, setQtMenuFor] = useState<{ id: string; rect: AnchorRect; payload: Record<string, unknown>; extra: MenuExtra[] } | null>(null);
+  const [qtMenuFor, setQtMenuFor] = useState<{ id: string; rect: AnchorRect; payload: Record<string, unknown> } | null>(null);
   const [piMenuFor, setPiMenuFor] = useState<{ id: string; rect: AnchorRect; payload: Record<string, unknown>; sigId: number | null } | null>(null);
   const [declineFor, setDeclineFor] = useState<{ sigId: number; row: PI } | null>(null);
   const piSig = (r: PI) => (r.id ? sigByRow[`pi:${r.id}`] : undefined);
@@ -467,15 +467,6 @@ export default function SalesQPI() {
           : converted ? `Converted to ${toPi} — cannot be deleted`
           : signed ? 'Signed quotation cannot be deleted'
           : 'Delete Quotation';
-        const extra: MenuExtra[] = [
-          {
-            key: 'zoho', icon: <IconZohoSync />,
-            label: r.zoho_status === 'Sync' ? 'Sync to Zoho Books again' : 'Sync to Zoho Books',
-            sub: r.zoho_status === 'Sync' ? 'Already synced as an estimate' : 'Create the estimate in Zoho Books',
-            disabled: readOnly || syncingKeys.has(`quotation:${r.id}`),
-            onClick: () => syncRow('quotation', r.id, r.qtNo),
-          },
-        ];
         return (
           <MkActions>
             <MkAction soft icon={sv(QPI_ICO.convert, 15)} label={convertTip} disabled={readOnly} busy={convertingId === r.id} locked={converted || !!hasPi}
@@ -494,12 +485,12 @@ export default function SalesQPI() {
                 if (converted || signed) { toast.error('Locked', delTip); return; }
                 if (r.id) setDeleteTarget({ kind: 'quotation', id: r.id, code: r.qtNo });
               }} />
-            <QpiMoreAct onOpen={(rect) => setQtMenuFor(prev => (prev?.id === r.qtNo ? null : { id: r.qtNo, rect, payload: piPayloadFromQuotation(r), extra }))} />
+            <QpiMoreAct onOpen={(rect) => setQtMenuFor(prev => (prev?.id === r.qtNo ? null : { id: r.qtNo, rect, payload: piPayloadFromQuotation(r) }))} />
           </MkActions>
         );
       },
     },
-  ], [pageStart, convertingId, sigByRow, currentUser?.id, email.sending, email.cooldowns, syncingKeys, piOfOpp, piOfQuotation, customerPlace, consigneePlace, myDesignation]); // eslint-disable-line react-hooks/exhaustive-deps
+  ], [pageStart, convertingId, sigByRow, currentUser?.id, email.sending, email.cooldowns, piOfOpp, piOfQuotation, customerPlace, consigneePlace, myDesignation]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const qtDateOf = useMemo(() => new Map(quotations.map(x => [x.qtNo, x.qtDate] as [string, string])), [quotations]);
 
@@ -685,7 +676,6 @@ export default function SalesQPI() {
             rect={qtMenuFor.rect}
             payload={qtMenuFor.payload}
             sigId={null}
-            extra={qtMenuFor.extra}
             docCode={qtMenuFor.id}
             onBusyChange={(b) => setPdfBusyRowId(b ? Number(qtMenuFor.payload.id) : null)}
             onClose={() => setQtMenuFor(null)}
